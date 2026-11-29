@@ -61,7 +61,8 @@ const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { isNavigating } = await import("../src/components/dashboard/route-progress");
 const { loaderFailure } = await import("../src/lib/failure");
-const { RefreshControls } = await import("../src/components/logs/refresh-controls");
+const { RefreshControls, refreshControlsView } = await import("../src/components/logs/refresh-controls");
+const { en: logsEn } = await import("../src/messages/logs/en");
 const { Route: EventsRoute } = await import("../src/routes/events");
 const { Route: MessagesRoute } = await import("../src/routes/messages");
 
@@ -346,7 +347,7 @@ describe("RefreshControls", () => {
   test("the toggle flips the current state", () => {
     const calls: boolean[] = [];
     for (const live of [false, true]) {
-      const tree = RefreshControls({ ...idle, live, setLive: (next) => calls.push(next) });
+      const tree = refreshControlsView({ ...idle, live, setLive: (next) => calls.push(next) }, logsEn.refresh);
       const [, toggle] = (tree.props as { children: ReactElement<{ onClick: () => void }>[] })
         .children;
       toggle.props.onClick();

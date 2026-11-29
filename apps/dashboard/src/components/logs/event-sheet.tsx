@@ -9,12 +9,15 @@ import { formatCustomerId } from "../../lib/customer-id";
 import { FORWARD_MAX_ATTEMPTS, deliveryMoment, forwardReading } from "../../lib/forwarding";
 import {
   EMPTY_CELL,
+  eventKindNoun,
   eventReading,
   messageRefText,
   messageSummary,
   prettyJson,
   wamidTail,
 } from "../../lib/logs";
+import { useMessages } from "../../i18n/context";
+import { logs } from "../../messages/logs";
 import { INLINE_LINK, StatusTag, fmtTsShort } from "../../ui";
 
 /**
@@ -60,6 +63,9 @@ export interface EventDetailProps {
 }
 
 export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retrying }: EventDetailProps) {
+  const messages = useMessages(logs);
+  const m = messages.eventSheet;
+  const kind = eventKindNoun(row.type, 1, messages.kinds);
   const reading = eventReading(row.type, row.payload);
   const forward = forwardReading({
     status: row.delivery_status,
@@ -83,7 +89,7 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
 
   return (
     <div className="flex flex-col gap-4 px-4 pb-4">
-      <SheetSection label="Facts">
+      <SheetSection label={m.facts}>
         <dl className="m-0">
           {/* TWO MOMENTS, NAMED. `at` is Meta's own timestamp — when the phone
               got it, when it was read, when the customer wrote — and
@@ -93,37 +99,37 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
               rather than picking one and heading it "time". */}
           {reading.at !== null ? (
             <FactRow
-              label="Happened at"
+              label={m.happenedAt}
               value={<span title={String(reading.at)}>{fmtTsShort(reading.at)}</span>}
               mono
             />
           ) : null}
           <FactRow
-            label="Received"
+            label={m.received}
             value={<span title={String(row.received_at)}>{fmtTsShort(row.received_at)}</span>}
             mono
           />
-          <FactRow label="Kind" value={reading.kind} />
+          <FactRow label={m.kind} value={kind} />
           {reading.party ? (
             <FactRow
-              label={reading.party.direction === "from" ? "From" : "To"}
+              label={reading.party.direction === "from" ? m.from : m.to}
               value={formatCustomerId(reading.party.id)}
               mono
             />
           ) : null}
-          {reading.party?.userId ? <FactRow label="BSUID" value={reading.party.userId} mono /> : null}
-          <FactRow label="Number" value={row.phone_number_id ?? EMPTY_CELL} mono />
+          {reading.party?.userId ? <FactRow label={m.bsuid} value={reading.party.userId} mono /> : null}
+          <FactRow label={m.number} value={row.phone_number_id ?? EMPTY_CELL} mono />
           {/* A status event names a wamid; a reply or an echo names its own
               message id. Both are shown in full and both are labelled for what
               they are — the old log printed one of them under "Summary". */}
           {row.transport_message_id ? (
-            <FactRow label="About message id" value={row.transport_message_id} mono />
+            <FactRow label={m.aboutMessageId} value={row.transport_message_id} mono />
           ) : null}
-          {row.message_id ? <FactRow label="Message id" value={row.message_id} mono /> : null}
+          {row.message_id ? <FactRow label={m.messageId} value={row.message_id} mono /> : null}
         </dl>
       </SheetSection>
 
-      <SheetSection label="What arrived">
+      <SheetSection label={m.whatArrived}>
         {reading.text ? <MessagePanel>{reading.text}</MessagePanel> : null}
 
         {reading.errorCode || reading.errorMessage ? (
@@ -132,9 +138,9 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
                 and quotes in a support case; Meta's sentence beside it, marked
                 as Meta's in the section's own words rather than restated as if
                 the console had diagnosed anything (data rule 7). */}
-            <FactRow label="Error code" value={reading.errorCode ?? EMPTY_CELL} mono tone="destructive" />
+            <FactRow label={m.errorCode} value={reading.errorCode ?? EMPTY_CELL} mono tone="destructive" />
             {reading.errorMessage ? (
-              <FactRow label="Meta says" value={reading.errorMessage} tone="destructive" />
+              <FactRow label={m.metaSays} value={reading.errorMessage} tone="destructive" />
             ) : null}
           </dl>
         ) : null}
@@ -146,25 +152,19 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
           // parser learns to emit later would otherwise inherit a sentence
           // about receipts that nobody checked.
           <p className="m-0 text-muted-foreground text-sm">
-            {row.transport_message_id
-              ? `A ${reading.kind} event carries no text — it reports on the message it names.`
-              : "This event carries no text. What your server got is below."}
+            {row.transport_message_id ? m.noTextAbout(kind) : m.noText}
           </p>
         ) : null}
 
         <RawDisclosure
-          summary="Event JSON, exactly what your server got"
+          summary={m.rawSummary}
           json={prettyJson(row.payload)}
-          note={
-            others > 0
-              ? `Sent inside {"events":[…]} with ${others} other ${others === 1 ? "event" : "events"}.`
-              : 'Sent inside {"events":[…]} as the only event in its batch.'
-          }
+          note={m.rawNote(others)}
         />
       </SheetSection>
 
       <SheetSection
-        label="Forwarding"
+        label={m.forwarding}
         action={
           onRetry ? (
             <Button
@@ -174,9 +174,9 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
               className="rounded-none"
               disabled={retrying}
               onClick={onRetry}
-              aria-label={`Retry batch ${row.delivery_id ?? ""}`}
+              aria-label={messages.retry.batch(row.delivery_id ?? "")}
             >
-              {retrying ? "…" : "Retry"}
+              {retrying ? "…" : messages.retry.action}
             </Button>
           ) : null
         }
@@ -186,20 +186,20 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
           // the event→batch link existed, or one whose batch has aged out of
           // the delivery-audit window, genuinely has no forwarding record.
           <p className="m-0 text-muted-foreground text-sm">
-            No forwarding batch is recorded for this event.
+            {m.noBatch}
           </p>
         ) : (
           <dl className="m-0">
-            <FactRow label="Batch" value={`#${row.delivery_id}`} mono />
-            <FactRow label="State" value={<StatusTag status={forward.label} />} />
+            <FactRow label={m.batch} value={`#${row.delivery_id}`} mono />
+            <FactRow label={m.state} value={<StatusTag status={forward.label} />} />
             <FactRow
-              label="Attempts"
-              value={`${row.delivery_attempts ?? 0} of ${FORWARD_MAX_ATTEMPTS}`}
+              label={m.attempts}
+              value={m.attemptsOf(row.delivery_attempts ?? 0, FORWARD_MAX_ATTEMPTS)}
               mono
             />
             {moment ? (
               <FactRow
-                label={MOMENT_LABEL[moment.label]}
+                label={m.moment[moment.label]}
                 // A held batch has no next time and the console does not invent
                 // one: the label IS the answer.
                 value={moment.at === null ? EMPTY_CELL : fmtTsShort(moment.at)}
@@ -207,14 +207,14 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
               />
             ) : null}
             {row.delivery_last_error ? (
-              <FactRow label="Last error" value={row.delivery_last_error} tone="destructive" />
+              <FactRow label={m.lastError} value={row.delivery_last_error} tone="destructive" />
             ) : null}
           </dl>
         )}
       </SheetSection>
 
       {message ? (
-        <SheetSection label="Message">
+        <SheetSection label={m.message}>
           <p className="m-0 text-sm">
             {/* Data rule 2 across logs, which is the join that did not exist:
                 the wamid was printed in full on the event log and on the
@@ -224,31 +224,21 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
               search={{ message: row.outbound_id ?? undefined, ...(wabaId ? { wabaId } : {}) }}
               className={INLINE_LINK}
             >
-              Open message {messageRefText(message)}
+              {m.openMessage(messageRefText(message))}
             </Link>
           </p>
         </SheetSection>
       ) : row.transport_message_id ? (
-        <SheetSection label="Message">
+        <SheetSection label={m.message}>
           <p className="m-0 text-muted-foreground text-sm">
-            No message in this workspace matches{" "}
-            <span className="font-mono text-xs">{wamidTail(row.transport_message_id)}</span> — it was
-            sent from outside Eccos, or it is past its retention window.
+            {m.noMessage.before}{" "}
+            <span className="font-mono text-xs">{wamidTail(row.transport_message_id)}</span> {m.noMessage.after}
           </p>
         </SheetSection>
       ) : null}
     </div>
   );
 }
-
-/** What the batch's one timestamp IS. `unknown` gets a neutral noun because the
- * console knows the batch finished and does not know when. */
-const MOMENT_LABEL: Record<"finished" | "next" | "held" | "unknown", string> = {
-  finished: "Finished",
-  next: "Next attempt",
-  held: "Held since",
-  unknown: "Finished at",
-};
 
 export function EventSheet({
   open,
@@ -261,12 +251,14 @@ export function EventSheet({
   /** `null` when the address in the URL names an event that is not on this page. */
   row: InboundRow | null;
 } & Omit<EventDetailProps, "row">) {
+  const messages = useMessages(logs);
+  const m = messages.eventSheet;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
         <SheetHeader className="gap-2">
           <SheetTitle className="text-sm break-all">
-            {row ? `${row.type} · event #${row.id}` : "Event"}
+            {row ? m.title(eventKindNoun(row.type, 1, messages.kinds), row.id) : m.titleEmpty}
           </SheetTitle>
         </SheetHeader>
         {row ? (
@@ -274,8 +266,8 @@ export function EventSheet({
         ) : (
           <div className="px-4 pb-4">
             <GridEmptyState
-              label="NOT IN THIS VIEW"
-              description="This event is older than the rows on this page. Load older events to reach it."
+              label={messages.notInView}
+              description={m.notInView}
             />
           </div>
         )}

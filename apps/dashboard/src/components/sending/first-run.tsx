@@ -1,5 +1,7 @@
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
-import { SPLIT_GRID, SPLIT_MAIN, StatusTag } from "../../ui";
+import { SPLIT_GRID, SPLIT_MAIN, StatusTag, type StatusTone } from "../../ui";
+import { useMessages } from "../../i18n/context";
+import { sending } from "../../messages/sending";
 import { MACHINE_CLASS } from "../dashboard/plain-table";
 import { ApiDoor, FullRequest } from "./api-door";
 
@@ -30,6 +32,7 @@ export function FirstRun({
   example: ReactNode;
   footnote: string;
 }) {
+  const m = useMessages(sending);
   const [open, setOpen] = useState(false);
   const panelId = useId();
   return (
@@ -44,8 +47,8 @@ export function FirstRun({
         <ApiDoor {...door} open={open} onToggle={() => setOpen((was) => !was)} panelId={panelId} />
       </div>
       {open ? <FullRequest id={panelId} label={fullRequestLabel} curl={door.curl} /> : null}
-      <section aria-label="Example" className="flex flex-col gap-2">
-        <p className={`m-0 ${MACHINE_CLASS}`}>Example</p>
+      <section aria-label={m.example} className="flex flex-col gap-2">
+        <p className={`m-0 ${MACHINE_CLASS}`}>{m.example}</p>
         <div className="grid gap-8 xl:grid-cols-3">{example}</div>
         <p className="m-0 pt-1 text-sm text-muted-foreground">{footnote}</p>
       </section>
@@ -58,12 +61,15 @@ export function ExampleStep({
   step,
   title,
   tag,
+  tone,
   note,
   children,
 }: {
   step: number;
   title: string;
   tag?: string;
+  /** The tag's tone, since its word is translated. */
+  tone?: StatusTone;
   note: string;
   children: ReactNode;
 }) {
@@ -74,7 +80,7 @@ export function ExampleStep({
           <span className="font-pixel text-sm text-foreground">{step}</span>
           {title}
         </p>
-        {tag ? <StatusTag status={tag} /> : null}
+        {tag ? <StatusTag status={tag} tone={tone} /> : null}
       </div>
       <div className="flex grow flex-col">{children}</div>
       <p className="m-0 text-sm text-muted-foreground">{note}</p>

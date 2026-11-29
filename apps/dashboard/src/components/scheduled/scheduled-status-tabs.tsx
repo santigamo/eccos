@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import type { ScheduledPage, ScheduledStatus } from "@eccos/gateway-contract";
+import { useMessages } from "../../i18n/context";
 import { SCHEDULED_STATUSES } from "../../lib/scheduled";
+import { scheduled } from "../../messages/scheduled";
 import { COUNT_LINK } from "../../ui";
 import { countInk } from "../broadcasts/recipient-counts";
 
@@ -18,9 +20,10 @@ export function ScheduledStatusTabs({
   status: ScheduledStatus;
   wabaId?: string;
 }) {
+  const m = useMessages(scheduled);
   return (
     <ul
-      aria-label="scheduled sends by status"
+      aria-label={m.tabsAria}
       className="mb-3 flex list-none flex-wrap items-center gap-x-2 gap-y-1 p-0 text-[11px] font-medium tracking-wider uppercase"
     >
       {SCHEDULED_STATUSES.map((entry, i) => {
@@ -43,7 +46,7 @@ export function ScheduledStatusTabs({
               aria-current={current ? "page" : undefined}
               className={`${COUNT_LINK} ${ink}`}
             >
-              {entry} <span className="tabular-nums">{counts[entry]}</span>
+              {m.states[entry]} <span className="tabular-nums">{counts[entry]}</span>
             </Link>
           </li>
         );

@@ -1,3 +1,4 @@
+import { type ConversationsCopy, en } from "../messages/conversations/en";
 import type { ConversationSummary, CursorPage, MessageRecord } from "../server/gateway";
 import { normalizeCustomerId, shortCustomerId } from "./customer-id";
 import { normalizeSearchWabaId } from "./search";
@@ -109,14 +110,14 @@ export interface ContactReading {
 }
 
 /** Meta's contact cards, reduced to what an operator reads: a name and its numbers. */
-export function contactsOf(message: MessageRecord): ContactReading[] {
+export function contactsOf(message: MessageRecord, m: ConversationsCopy = en): ContactReading[] {
   const { contacts } = contentOf(message);
   if (!Array.isArray(contacts)) return [];
   return contacts.map((contact: unknown) => {
     const card = asRecord(contact) ?? {};
     const phones = Array.isArray(card.phones) ? card.phones : [];
     return {
-      name: str(asRecord(card.name)?.formatted_name) ?? "Unnamed contact",
+      name: str(asRecord(card.name)?.formatted_name) ?? m.unnamedContact,
       phones: phones.flatMap((phone) => {
         const number = str(asRecord(phone)?.phone);
         return number ? [number] : [];
@@ -158,7 +159,7 @@ export interface ThreadEntry {
  * operator should see. The newest edit wins, since the input is in time order,
  * and so does each sender's newest reaction: an empty one removes it.
  */
-export function threadEntries(messages: MessageRecord[]): ThreadEntry[] {
+export function threadEntries(messages: MessageRecord[], m: ConversationsCopy = en): ThreadEntry[] {
   const rows = messages.map((message) => ({
     message,
     text: message.text,
@@ -197,21 +198,24 @@ export function threadEntries(messages: MessageRecord[]): ThreadEntry[] {
       ...row,
       reactions: [...reactedBy.values()],
       myReaction: reactedBy.get("business") ?? null,
-      quoted: quotedOf(row.message, byId),
+      quoted: quotedOf(row.message, byId, m),
     }));
 }
 
 /** Who a message is from and what it reads as: the words a quote and a reply banner both show. */
-export function describeEntry(entry: Pick<ThreadEntry, "message" | "text" | "deleted">): { sender: string; preview: string } {
+export function describeEntry(
+  entry: Pick<ThreadEntry, "message" | "text" | "deleted">,
+  m: ConversationsCopy = en,
+): { sender: string; preview: string } {
   const kind = entry.deleted ? "revoke" : entry.message.type;
   return {
-    sender: entry.message.direction === "in" ? "Customer" : "You",
+    sender: entry.message.direction === "in" ? m.senders.customer : m.senders.you,
     preview:
       kind === "template"
-        ? templatePreviewOf(entry.message)
+        ? templatePreviewOf(entry.message, m)
         : entry.text !== null && !entry.deleted
           ? entry.text
-          : (TYPE_LABEL[kind] ?? kind),
+          : typeName(m, kind),
   };
 }
 
@@ -228,11 +232,12 @@ const ACTS = new Set(["edit", "revoke", "reaction"]);
 function quotedOf(
   message: MessageRecord,
   rowsById: Map<string, Pick<ThreadEntry, "message" | "text" | "deleted">>,
+  m: ConversationsCopy,
 ): ThreadEntry["quoted"] {
   if (!message.targetId || ACTS.has(message.type)) return null;
   const target = rowsById.get(message.targetId);
-  if (!target) return { id: message.targetId, found: false, sender: null, preview: "Original message not loaded" };
-  return { id: target.message.id, found: true, ...describeEntry(target) };
+  if (!target) return { id: message.targetId, found: false, sender: null, preview: m.originalNotLoaded };
+  return { id: target.message.id, found: true, ...describeEntry(target, m) };
 }
 
 /** Types a reader can neither reply to nor react to: acts on other messages, and notices. */
@@ -255,13 +260,14 @@ export function dividerBefore(
   previous: ThreadEntry | undefined,
   entry: ThreadEntry,
   now: number,
+  m: ConversationsCopy = en,
 ): { label: string; newConversation: boolean } | null {
   const at = entry.message.at;
   if (previous && utcDay(previous.message.at) === utcDay(at)) return null;
   const day = utcDay(at);
-  let label = new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-  if (day === utcDay(now)) label = "Today";
-  else if (day === utcDay(now) - 1) label = "Yesterday";
+  let label = m.dates.day(at);
+  if (day === utcDay(now)) label = m.dates.today;
+  else if (day === utcDay(now) - 1) label = m.dates.yesterday;
   return { label, newConversation: previous !== undefined && at - previous.message.at >= DAY_MS };
 }
 
@@ -286,56 +292,42 @@ export function conversationTitle(waId: string, name: string | null): string {
  * API is "Sent via Eccos"; a reply the staff wrote in the WhatsApp Business app,
  * live or imported from history, is not.
  */
-export function senderLabelOf(message: Pick<MessageRecord, "direction" | "origin">): string {
-  if (message.direction === "in") return "Customer";
-  return message.direction === "out" && message.origin === "live"
-    ? "Sent via Eccos"
-    : "Sent from the WhatsApp Business app";
+export function senderLabelOf(message: Pick<MessageRecord, "direction" | "origin">, m: ConversationsCopy = en): string {
+  if (message.direction === "in") return m.senders.customer;
+  return message.direction === "out" && message.origin === "live" ? m.senders.viaEccos : m.senders.fromApp;
 }
 
 /** What a message without text is called, in the list and the thread alike. */
-const TYPE_LABEL: Record<string, string> = {
-  image: "Photo",
-  sticker: "Sticker",
-  audio: "Audio message",
-  video: "Video",
-  document: "Document",
-  location: "Location",
-  contacts: "Contact",
-  reaction: "Reaction",
-  edit: "Edited message",
-  revoke: "Message deleted",
-  unsupported: "Unsupported message",
-  media_placeholder: "Media not available",
-  template: "Template",
-};
+function typeName(m: ConversationsCopy, kind: string): string {
+  return m.types[kind] ?? kind;
+}
 
 /** A template as a quote reads it: the body the customer read, else its name. Never its stored text,
  * which on older rows is a `template:<name>` marker. */
-function templatePreviewOf(message: MessageRecord): string {
+function templatePreviewOf(message: MessageRecord, m: ConversationsCopy): string {
   const content = contentOf(message);
   const name = str(content.name);
-  return str(asRecord(content.copy)?.body) ?? (name ? `Template: ${name}` : "Template");
+  return str(asRecord(content.copy)?.body) ?? (name ? m.templateNamed(name) : typeName(m, "template"));
 }
 
 /** The last message as the list previews it: its text or caption, else what kind it is. The staff's own sends are marked as theirs. */
-export function previewOf(last: ConversationSummary["lastMessage"]): string {
-  const body = last.type === "revoke" ? "Message deleted" : (last.text ?? TYPE_LABEL[last.type] ?? last.type);
-  return last.direction === "in" ? body : `You: ${body}`;
+export function previewOf(last: ConversationSummary["lastMessage"], m: ConversationsCopy = en): string {
+  const body = last.type === "revoke" ? typeName(m, "revoke") : (last.text ?? typeName(m, last.type));
+  return last.direction === "in" ? body : m.youPrefix(body);
 }
 
 /**
  * How long ago, in words short enough for a list. Evidence keeps its exact
  * time (`fmtTsShort` on the thread); this is only the list's at-a-glance read.
  */
-export function relativeTime(at: number, now: number): string {
+export function relativeTime(at: number, now: number, m: ConversationsCopy = en): string {
   const minutes = Math.floor(Math.max(0, now - at) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return m.relative.now;
+  if (minutes < 60) return m.relative.minutes(minutes);
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24) return m.relative.hours(hours);
   const days = Math.floor(hours / 24);
-  if (days < 30) return `${days} d ago`;
+  if (days < 30) return m.relative.days(days);
   return new Date(at).toISOString().slice(0, 10);
 }
 
@@ -353,23 +345,28 @@ export interface ServiceWindow {
  * the customer's newest inbound message, or null when none was found: with no
  * such message there is no window to be open.
  */
-export function serviceWindowOf(lastInboundAt: number | null, now: number): ServiceWindow {
+export function serviceWindowOf(lastInboundAt: number | null, now: number, m: ConversationsCopy = en): ServiceWindow {
   if (lastInboundAt === null || now - lastInboundAt >= SERVICE_WINDOW_MS) {
-    return { open: false, label: "Window closed: templates only" };
+    return { open: false, label: m.window.closed };
   }
   const left = SERVICE_WINDOW_MS - (now - lastInboundAt);
   const hours = Math.floor(left / 3_600_000);
-  const remaining = hours >= 1 ? `${hours} h` : `${Math.max(1, Math.ceil(left / 60_000))} min`;
-  return { open: true, label: `Window open, ${remaining} left` };
+  const remaining = hours >= 1 ? m.window.hours(hours) : m.window.minutes(Math.max(1, Math.ceil(left / 60_000)));
+  return { open: true, label: m.window.open(remaining) };
 }
 
 /**
  * The window the composer shows. A free-text send Meta refused as closed shuts
  * the window for the inbound it was refused on, until the customer writes again.
  */
-export function composerWindowOf(lastInboundAt: number | null, refusedAt: number | null, now: number): ServiceWindow {
+export function composerWindowOf(
+  lastInboundAt: number | null,
+  refusedAt: number | null,
+  now: number,
+  m: ConversationsCopy = en,
+): ServiceWindow {
   const refused = refusedAt !== null && refusedAt === lastInboundAt;
-  return serviceWindowOf(refused ? null : lastInboundAt, now);
+  return serviceWindowOf(refused ? null : lastInboundAt, now, m);
 }
 
 /** Whether a stored message is one the customer sent that opens or resets their window. System notices (Meta's own, such as a number change) do not. */

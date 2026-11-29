@@ -3,7 +3,8 @@ import type {
   BroadcastRecipientStatus,
   BroadcastSummary,
 } from "@eccos/gateway-contract";
-import { fmtCount } from "../ui";
+import { type BroadcastsCopy, en } from "../messages/broadcasts/en";
+import type { StatusTone } from "../ui";
 
 /**
  * How the console words a broadcast's states. Pure, so it runs under plain
@@ -23,8 +24,16 @@ export const RECIPIENT_STATUSES: readonly BroadcastRecipientStatus[] = [
   "cancelled",
 ];
 
-export function broadcastStateLabel(summary: Pick<BroadcastSummary, "status">): string {
-  return summary.status === "running" ? "sending" : summary.status;
+/** The state a tag stands for, before any language: it is what picks the tag's tone. */
+export type StateKey = "sending" | "completed" | "cancelled" | "halted" | "paused";
+
+export function broadcastStateKey(summary: Pick<BroadcastSummary, "status">, sendingPaused = false): StateKey {
+  if (summary.status === "running") return sendingPaused ? "paused" : "sending";
+  return summary.status;
+}
+
+export function broadcastStateLabel(summary: Pick<BroadcastSummary, "status">, m: BroadcastsCopy = en): string {
+  return m.states[broadcastStateKey(summary)];
 }
 
 /**
@@ -34,13 +43,33 @@ export function broadcastStateLabel(summary: Pick<BroadcastSummary, "status">): 
 export function broadcastState(
   summary: Pick<BroadcastSummary, "status" | "counts" | "haltReason">,
   sendingPaused: boolean,
+  m: BroadcastsCopy = en,
 ): { label: string; reason: string | null } {
   if (summary.status === "running" && sendingPaused) {
-    return { label: "paused", reason: `${fmtCount(summary.counts.queued)} waiting` };
+    return { label: m.states.paused, reason: m.waiting(summary.counts.queued) };
   }
-  if (summary.status === "halted") return { label: "halted", reason: summary.haltReason };
-  return { label: broadcastStateLabel(summary), reason: null };
+  if (summary.status === "halted") return { label: m.states.halted, reason: summary.haltReason };
+  return { label: broadcastStateLabel(summary, m), reason: null };
 }
+
+/** A tag's tone, read off the state and never off its translated word. */
+export const STATE_TONE: Record<string, StatusTone> = {
+  sending: "neutral",
+  completed: "success",
+  cancelled: "neutral",
+  halted: "destructive",
+  paused: "warning",
+  queued: "neutral",
+  sent: "success",
+  failed: "destructive",
+  unknown: "warning",
+  pending: "warning",
+  held: "warning",
+  duplicate: "neutral",
+  invalid: "destructive",
+  missing: "warning",
+  too_long: "destructive",
+};
 
 /**
  * Messages a minute a broadcast sends: 80% of the account's rate, in whole ticks,
@@ -57,8 +86,8 @@ export function broadcastsFirstRun(items: readonly unknown[], cursor: string | u
   return items.length === 0 && cursor === undefined;
 }
 
-export function recipientStateLabel(row: Pick<BroadcastRecipientRow, "status">): string {
-  return row.status === "unknown" ? "unknown outcome" : row.status;
+export function recipientStateLabel(row: Pick<BroadcastRecipientRow, "status">, m: BroadcastsCopy = en): string {
+  return row.status === "unknown" ? m.states.unknownOutcome : m.states[row.status];
 }
 
 /** A recipient status from the URL, or undefined. */
