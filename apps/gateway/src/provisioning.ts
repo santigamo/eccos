@@ -9,6 +9,7 @@ import {
 import {
   SMB_APP_DATA_ALREADY_SYNCED_CODE,
   SMB_APP_DATA_HISTORY_SHARING_OFF_CODE,
+  SMB_APP_DATA_WINDOW_CLOSED_CODE,
   initiateContactsSync,
   initiateHistorySync,
 } from "./meta/smb-app-data";
@@ -66,9 +67,12 @@ class AwaitingPhoneNumberError extends Error {
 const SYNC_ACCEPTED_WITHOUT_REQUEST_ID = "accepted";
 
 /**
- * Meta's refusals that settle a sync rather than leave it in doubt (eccos-7lg).
- * `2593109` only ever concerns history. Anything else after the request left
- * stays unconfirmed.
+ * Meta's answers that settle a sync rather than leave it in doubt (eccos-7lg,
+ * eccos-ce3q): a 4xx carrying a Graph error code is Meta saying no, so the data
+ * is not coming and the number still works. `2593108` (window closed) is the
+ * exception, because Meta's remedy there is offboarding. A timeout, a 5xx, a
+ * dropped connection or a 4xx with no code may have been processed, and stays
+ * unconfirmed.
  */
 function syncRefusal(kind: "contacts" | "history", error: unknown): SyncUnavailableReason | null {
   if (!(error instanceof MetaGraphError)) return null;
@@ -77,7 +81,15 @@ function syncRefusal(kind: "contacts" | "history", error: unknown): SyncUnavaila
   if (kind === "history" && isCode(SMB_APP_DATA_HISTORY_SHARING_OFF_CODE)) {
     return "history_sharing_off";
   }
-  return null;
+  if (isCode(SMB_APP_DATA_WINDOW_CLOSED_CODE)) return null;
+  const explicit = error.status >= 400 && error.status < 500 && error.status !== 408;
+  return explicit && error.code !== null ? "refused" : null;
+}
+
+/** Meta's own words for a refusal, for the operator: `Meta #10: Application does not have permission…`. */
+function metaAnswer(error: MetaGraphError): string {
+  const code = `Meta #${error.code}${error.subcode === null ? "" : `/${error.subcode}`}`;
+  return error.graphMessage ? `${code}: ${error.graphMessage}` : code;
 }
 
 /** Meta's answer is the only evidence of why a once-only sync failed, and nothing else keeps it. */
@@ -275,9 +287,11 @@ async function verifyOnboardingType(
  * 2026-09-01 to be ignored, so the requested type on its own is not evidence of
  * anything.
  *
- * A sync Meta refuses as already spent or with history sharing off is settled,
- * not failed: it is recorded as unavailable, the other sync still runs, and the
- * WABA completes (eccos-7lg).
+ * A sync Meta refuses (see `syncRefusal`) is settled, not failed: it is
+ * recorded as unavailable, the other sync still runs, and the WABA completes
+ * (eccos-7lg). Each sync is independent, so a contacts sync left in doubt does
+ * not stop history, the one on the clock, from being issued; the doubt fails
+ * the WABA once both have been tried (eccos-ce3q).
  */
 async function runCoexistenceSync(
   env: Env,
@@ -363,6 +377,8 @@ async function runCoexistenceSync(
     },
   ];
 
+  const metaAnswers: Partial<Record<"contacts" | "history", string>> = {};
+  let inDoubt: unknown = null;
   for (const step of steps) {
     if (step.startedAt !== null) continue;
     // Durably spend the one allowed call BEFORE issuing it. If this write loses
@@ -381,6 +397,7 @@ async function runCoexistenceSync(
     spend.issued = true;
     let requestId: string | null = null;
     let refusal: SyncUnavailableReason | null = null;
+    let doubt: unknown = null;
     for (const phoneNumberId of phoneNumberIds) {
       try {
         const accepted = await step.initiate(appConfig, phoneNumberId, claim.metaAccessToken);
@@ -388,10 +405,19 @@ async function runCoexistenceSync(
       } catch (error) {
         logSyncFailure(claim, phoneNumberId, step.kind, error);
         const reason = syncRefusal(step.kind, error);
-        if (!reason) throw error;
+        if (!reason) {
+          doubt ??= error;
+          continue;
+        }
         // A refusal on any number wins: that number's data is not coming.
         refusal ??= reason;
+        if (error instanceof MetaGraphError) metaAnswers[step.kind] ??= metaAnswer(error);
       }
+    }
+    // One number in doubt leaves the whole sync unconfirmed: nothing is recorded.
+    if (doubt !== null) {
+      inDoubt ??= doubt;
+      continue;
     }
     // Meta documents no request id for some responses; acceptance is the 2xx.
     // A placeholder keeps "confirmed" distinguishable from "issued, unanswered".
@@ -399,6 +425,8 @@ async function runCoexistenceSync(
       refusal ? syncUnavailableMarker(refusal) : (requestId ?? SYNC_ACCEPTED_WITHOUT_REQUEST_ID),
     );
   }
+  progress.error = syncUnavailableError(progress, metaAnswers);
+  if (inDoubt !== null) throw inDoubt;
 }
 
 export async function runClaim(

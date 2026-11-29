@@ -301,17 +301,23 @@ describe("coexistence synchronisation as a saga step", () => {
       // The start was recorded BEFORE the request went out; no confirmation came.
       expect(record.contacts_sync_started_at).toEqual(expect.any(Number));
       expect(record.contacts_sync_request_id).toBeNull();
+      // History is independent and on the clock, so it was still tried, once.
+      expect(record.history_sync_started_at).toEqual(expect.any(Number));
+      expect(record.history_sync_request_id).toBeNull();
       // Retrying must not hand the customer more of Meta's 24 hours either.
       expect(record.coexistence_sync_deadline_at).toBe(deadlineAt);
     });
-    expect(syncCalls).toHaveLength(1);
+    expect(syncCalls.map((call) => call.syncType)).toEqual([
+      SMB_APP_DATA_SYNC_TYPE.contacts,
+      SMB_APP_DATA_SYNC_TYPE.history,
+    ]);
 
-    // The operator's re-check requeues the row — and it still must not make the
-    // second call, because the first one may well have landed.
+    // The operator's re-check requeues the row — and it still must not make a
+    // second call, because the first ones may well have landed.
     await cp((instance) => instance.retryWabaProvisioning(accountId, wabaId));
     await provisionWaba(env, accountId, wabaId);
 
-    expect(syncCalls).toHaveLength(1);
+    expect(syncCalls).toHaveLength(2);
     await cp(async (instance) => {
       const waba = await instance.getWabaRecord(accountId, wabaId);
       expect(waba?.status).toBe("failed");
@@ -866,6 +872,9 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
   function refused(code: number): Response {
     return new Response(JSON.stringify({ error: { message: "refused", code } }), { status: 400 });
   }
+  function unanswered(): Response {
+    return new Response(JSON.stringify({ error: { message: "temporary" } }), { status: 503 });
+  }
 
   it("a spent contacts sync still lets history run, and the WABA goes active", async () => {
     const accountId = "acc-coex-spent-contacts";
@@ -955,22 +964,19 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
     });
   });
 
-  it("logs Meta's answer and an operator reset lets the sync be issued again", async () => {
-    const accountId = "acc-coex-reset";
-    const wabaId = "WABA_COEX_RESET";
+  it("logs Meta's answer and keeps its code and message for the operator", async () => {
+    const accountId = "acc-coex-logged";
+    const wabaId = "WABA_COEX_LOGGED";
     await createAccount(accountId);
     const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    let firstContacts = true;
-    const { syncCalls } = mockGraph((call) => {
-      if (call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts && firstContacts) {
-        firstContacts = false;
-        return new Response(
-          JSON.stringify({ error: { message: "not yet", code: 131000, error_subcode: 42 } }),
-          { status: 400 },
-        );
-      }
-      return accepted("REQ_OK");
-    });
+    mockGraph((call) =>
+      call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts
+        ? new Response(
+            JSON.stringify({ error: { message: "not yet", code: 131000, error_subcode: 42 } }),
+            { status: 400 },
+          )
+        : accepted("REQ_OK"),
+    );
 
     await begin(accountId, wabaId, "coexistence");
     await provisionWaba(env, accountId, wabaId);
@@ -984,6 +990,37 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
       subcode: 42,
       message: "not yet",
     });
+    await cp(async (instance) => {
+      const waba = await instance.getWabaRecord(accountId, wabaId);
+      expect(waba?.status).toBe("active");
+      expect(syncUnavailableReason(waba!.coexistence.contactsRequestId)).toBe("refused");
+      expect(waba?.coexistence.error).toContain(
+        "contacts sync unavailable: Meta refused it (Meta #131000/42: not yet)",
+      );
+      // Settled, so neither operator recovery applies.
+      expect(await instance.resetUnconfirmedCoexistenceSync(accountId, wabaId, "contacts")).toBe(false);
+      expect(await instance.settleCoexistenceSyncNotPermitted(accountId, wabaId, "contacts")).toBe(false);
+    });
+  });
+
+  // Before the saga settled refusals itself, a `#10` left the sync issued and
+  // unconfirmed. Those rows still exist, and the operator RPCs recover them.
+  it("an operator reset lets a sync left unconfirmed be issued again", async () => {
+    const accountId = "acc-coex-reset";
+    const wabaId = "WABA_COEX_RESET";
+    await createAccount(accountId);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    let firstContacts = true;
+    const { syncCalls } = mockGraph((call) => {
+      if (call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts && firstContacts) {
+        firstContacts = false;
+        return unanswered();
+      }
+      return accepted("REQ_OK");
+    });
+
+    await begin(accountId, wabaId, "coexistence");
+    await provisionWaba(env, accountId, wabaId);
 
     await cp(async (instance) => {
       expect(await instance.resetUnconfirmedCoexistenceSync(accountId, wabaId, "history")).toBe(false);
@@ -1002,13 +1039,13 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
     });
   });
 
-  it("an operator settling a #10 on contacts lets history run", async () => {
+  it("an operator settling a sync left unconfirmed activates the WABA without a new call", async () => {
     const accountId = "acc-coex-settle";
     const wabaId = "WABA_COEX_SETTLE";
     await createAccount(accountId);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { syncCalls } = mockGraph((call) =>
-      call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts ? refused(10) : accepted("REQ_HIST"),
+      call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts ? unanswered() : accepted("REQ_HIST"),
     );
 
     await begin(accountId, wabaId, "coexistence");
@@ -1038,7 +1075,7 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
     await createAccount(accountId);
     await createAccount("acc-coex-multi-other");
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    mockGraph((call) => (call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts ? refused(10) : accepted()));
+    mockGraph((call) => (call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts ? unanswered() : accepted()));
 
     await begin(accountId, wabaId, "coexistence", [
       ...PHONES,
@@ -1065,7 +1102,7 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
     await createAccount(otherId);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const audit = vi.spyOn(console, "log").mockImplementation(() => undefined);
-    mockGraph((call) => (call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts ? refused(10) : accepted()));
+    mockGraph((call) => (call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts ? unanswered() : accepted()));
 
     await begin(accountId, wabaId, "coexistence");
     await provisionWaba(env, accountId, wabaId);
@@ -1094,12 +1131,14 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
     ]);
   });
 
-  it("an unknown Meta error after issue still fails terminally and is never retried", async () => {
+  it("a 4xx without a Graph code after issue still fails terminally and is never retried", async () => {
     const accountId = "acc-coex-unknown-code";
     const wabaId = "WABA_COEX_UNKNOWN_CODE";
     await createAccount(accountId);
     const { syncCalls } = mockGraph((call) =>
-      call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts ? refused(2593107) : refused(100),
+      call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts
+        ? refused(2593107)
+        : new Response("", { status: 400 }),
     );
 
     await begin(accountId, wabaId, "coexistence");
@@ -1148,7 +1187,7 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
     });
   });
 
-  it("sharing off (2593109) on the contacts sync is not a documented refusal", async () => {
+  it("sharing off (2593109) on the contacts sync is still Meta saying no", async () => {
     const accountId = "acc-coex-contacts-2593109";
     const wabaId = "WABA_COEX_CONTACTS_2593109";
     await createAccount(accountId);
@@ -1157,14 +1196,130 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
     await begin(accountId, wabaId, "coexistence");
     await provisionWaba(env, accountId, wabaId);
 
-    expect(syncCalls).toHaveLength(1);
+    expect(syncCalls).toHaveLength(2);
+    await cp((instance) => {
+      const record = row(instance, wabaId);
+      expect(record.status).toBe("active");
+      expect(record.coexistence_sync_status).toBe("unavailable");
+      expect(syncUnavailableReason(record.contacts_sync_request_id as string)).toBe("refused");
+      expect(syncUnavailableReason(record.history_sync_request_id as string)).toBe(
+        "history_sharing_off",
+      );
+    });
+  });
+
+  // Production, 2026-11-26 and 2026-11-28: Meta answered `#10` to the contacts
+  // sync. The saga used to stop there and never issue history.
+  describe("Meta's #10 permission refusal", () => {
+    const PERMISSION = "(#10) Application does not have permission for this action";
+    const noPermission = () =>
+      new Response(JSON.stringify({ error: { message: PERMISSION, code: 10 } }), { status: 400 });
+
+    it("on contacts: history is still issued and the WABA goes active", async () => {
+      const accountId = "acc-coex-10-contacts";
+      const wabaId = "WABA_COEX_10_CONTACTS";
+      await createAccount(accountId);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { syncCalls } = mockGraph((call) =>
+        call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts ? noPermission() : accepted("REQ_HIST"),
+      );
+
+      await begin(accountId, wabaId, "coexistence");
+      const run = await provisionWaba(env, accountId, wabaId);
+
+      expect(run.error).toBeNull();
+      expect(syncCalls.map((call) => call.syncType)).toEqual([
+        SMB_APP_DATA_SYNC_TYPE.contacts,
+        SMB_APP_DATA_SYNC_TYPE.history,
+      ]);
+      await cp(async (instance) => {
+        const waba = await instance.getWabaRecord(accountId, wabaId);
+        expect(waba?.status).toBe("active");
+        expect(waba?.provisioningError).toBeNull();
+        expect(waba?.coexistence.status).toBe("unavailable");
+        expect(syncUnavailableReason(waba!.coexistence.contactsRequestId)).toBe("refused");
+        expect(waba?.coexistence.historyRequestId).toBe("REQ_HIST");
+        expect(waba?.coexistence.error).toBe(
+          `contacts sync unavailable: Meta refused it (Meta #10: ${PERMISSION}). The number works as a Cloud API number without that data`,
+        );
+      });
+
+      // Settled: a re-check issues nothing.
+      await cp((instance) => instance.retryWabaProvisioning(accountId, wabaId));
+      await provisionWaba(env, accountId, wabaId);
+      expect(syncCalls).toHaveLength(2);
+    });
+
+    it("on history: contacts is kept and the WABA goes active", async () => {
+      const accountId = "acc-coex-10-history";
+      const wabaId = "WABA_COEX_10_HISTORY";
+      await createAccount(accountId);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      mockGraph((call) =>
+        call.syncType === SMB_APP_DATA_SYNC_TYPE.history ? noPermission() : accepted("REQ_CONT"),
+      );
+
+      await begin(accountId, wabaId, "coexistence");
+      await provisionWaba(env, accountId, wabaId);
+
+      await cp(async (instance) => {
+        const waba = await instance.getWabaRecord(accountId, wabaId);
+        expect(waba?.status).toBe("active");
+        expect(waba?.coexistence.contactsRequestId).toBe("REQ_CONT");
+        expect(syncUnavailableReason(waba!.coexistence.historyRequestId)).toBe("refused");
+        expect(waba?.coexistence.error).toContain("message-history sync unavailable: Meta refused it (Meta #10");
+      });
+    });
+
+    it("on both: the WABA goes active with neither import", async () => {
+      const accountId = "acc-coex-10-both";
+      const wabaId = "WABA_COEX_10_BOTH";
+      await createAccount(accountId);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { syncCalls } = mockGraph(() => noPermission());
+
+      await begin(accountId, wabaId, "coexistence");
+      await provisionWaba(env, accountId, wabaId);
+
+      expect(syncCalls).toHaveLength(2);
+      await cp(async (instance) => {
+        const waba = await instance.getWabaRecord(accountId, wabaId);
+        expect(waba?.status).toBe("active");
+        expect(waba?.coexistence.status).toBe("unavailable");
+        expect(syncUnavailableReason(waba!.coexistence.contactsRequestId)).toBe("refused");
+        expect(syncUnavailableReason(waba!.coexistence.historyRequestId)).toBe("refused");
+      });
+    });
+  });
+
+  it("a contacts sync that timed out still lets history run, then fails the WABA as unconfirmed", async () => {
+    const accountId = "acc-coex-timeout";
+    const wabaId = "WABA_COEX_TIMEOUT";
+    await createAccount(accountId);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { syncCalls } = mockGraph((call) => {
+      if (call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts) {
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      }
+      return accepted("REQ_HIST");
+    });
+
+    await begin(accountId, wabaId, "coexistence");
+    await provisionWaba(env, accountId, wabaId);
+
     await cp((instance) => {
       const record = row(instance, wabaId);
       expect(record.status).toBe("failed");
       expect(record.provisioning_error).toBe(SYNC_UNCONFIRMED_ERROR);
       expect(record.coexistence_sync_status).toBe("unconfirmed");
+      expect(record.contacts_sync_started_at).toEqual(expect.any(Number));
       expect(record.contacts_sync_request_id).toBeNull();
+      expect(record.history_sync_request_id).toBe("REQ_HIST");
     });
+
+    await cp((instance) => instance.retryWabaProvisioning(accountId, wabaId));
+    await provisionWaba(env, accountId, wabaId);
+    expect(syncCalls).toHaveLength(2);
   });
 
   describe("on a WABA with several numbers", () => {
@@ -1195,7 +1350,7 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
       const accountId = "acc-coex-multi-unknown";
       const wabaId = "WABA_COEX_MULTI_UNKNOWN";
       await createAccount(accountId);
-      mockGraph((call) => (call.url.includes("PN_COEX_A") ? refused(2593107) : refused(100)));
+      mockGraph((call) => (call.url.includes("PN_COEX_A") ? refused(2593107) : unanswered()));
 
       await begin(accountId, wabaId, "coexistence", TWO_PHONES);
       await provisionWaba(env, accountId, wabaId);

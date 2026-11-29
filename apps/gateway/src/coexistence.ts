@@ -26,11 +26,12 @@
  * below distinguish "issued" from "confirmed", and an issued-but-unanswered sync
  * is terminal.
  *
- * A sync Meta *refuses* with a documented reason is different: already spent
- * (`2593107`, e.g. a number that coexisted with another provider first) or
- * history sharing turned off (`2593109`). That is an answer, not a lost one, and
- * the number works without the data, so it is recorded as unavailable and the
- * onboarding completes (eccos-7lg).
+ * A sync Meta *refuses* is different: already spent (`2593107`, e.g. a number
+ * that coexisted with another provider first), history sharing turned off
+ * (`2593109`), or any other 4xx carrying a Graph error code, such as `#10`
+ * (no permission). That is an answer, not a lost one, and the number works
+ * without the data, so it is recorded as unavailable, the other sync still runs,
+ * and the onboarding completes (eccos-7lg, eccos-ce3q).
  *
  * Eccos initiates both syncs because it keeps what they deliver: the history and
  * contacts Meta sends back arrive as webhooks and are stored with the rest of
@@ -139,8 +140,8 @@ export const NOT_COEXISTENCE_ERROR =
  * - `initiated` — both contacts and message history have been initiated.
  * - `unconfirmed` — a sync was issued and Meta never confirmed it. Terminal:
  *   each sync is allowed once, so it cannot be safely retried.
- * - `unavailable` — every sync is settled and Meta refused at least one with a
- *   documented reason (see `SyncUnavailableReason`). Terminal, and not a
+ * - `unavailable` — every sync is settled and Meta refused at least one
+ *   (see `SyncUnavailableReason`). Terminal, and not a
  *   failure: the number works, the refused data is just not coming.
  * - `not_coexistence` — Eccos recorded a coexistence onboarding and Meta says
  *   the number is not one, so nothing was issued and nothing is owed. Terminal,
@@ -380,10 +381,11 @@ export function coexistenceSyncSpentUnconfirmed(state: {
 /**
  * Why Meta refused a sync in a way that settles it: `already_synced` is
  * `2593107` (the number's one sync was spent before, possibly by another
- * provider), `history_sharing_off` is `2593109`, `not_permitted` is recorded
- * only by an operator, after reading Meta's `#10` in the logs.
+ * provider), `history_sharing_off` is `2593109`, `refused` is any other 4xx
+ * with a Graph error code (e.g. `#10`). `not_permitted` is recorded only by an
+ * operator, on a WABA that failed before the saga settled refusals itself.
  */
-export type SyncUnavailableReason = "already_synced" | "history_sharing_off" | "not_permitted";
+export type SyncUnavailableReason = "already_synced" | "history_sharing_off" | "refused" | "not_permitted";
 
 /**
  * A refusal is stored in the sync's request-id column under this prefix, so a
@@ -400,6 +402,7 @@ export function syncUnavailableMarker(reason: SyncUnavailableReason): string {
 export function syncUnavailableReason(requestId: string | null): SyncUnavailableReason | null {
   if (requestId === syncUnavailableMarker("already_synced")) return "already_synced";
   if (requestId === syncUnavailableMarker("history_sharing_off")) return "history_sharing_off";
+  if (requestId === syncUnavailableMarker("refused")) return "refused";
   if (requestId === syncUnavailableMarker("not_permitted")) return "not_permitted";
   return null;
 }
@@ -409,21 +412,24 @@ const SYNC_LABEL = { contacts: "contacts", history: "message-history" } as const
 const UNAVAILABLE_BECAUSE: Record<SyncUnavailableReason, string> = {
   already_synced: "Meta reports it was already performed for this number",
   history_sharing_off: "the business has history sharing turned off",
+  refused: "Meta refused it",
   not_permitted: "Meta refused it with a permission error",
 };
 
 /**
  * Operator-facing wording for the syncs Meta refused, or null when it refused
- * none. Names each unavailable sync and why; the console builds its own
- * customer wording from the request ids instead.
+ * none. Names each unavailable sync, why, and Meta's own answer when this
+ * attempt heard it; the console builds its own customer wording from the
+ * request ids instead.
  */
-export function syncUnavailableError(requestIds: {
-  contactsRequestId: string | null;
-  historyRequestId: string | null;
-}): string | null {
+export function syncUnavailableError(
+  requestIds: { contactsRequestId: string | null; historyRequestId: string | null },
+  metaAnswers: Partial<Record<"contacts" | "history", string>> = {},
+): string | null {
   const parts = (["contacts", "history"] as const).flatMap((kind) => {
     const reason = syncUnavailableReason(requestIds[`${kind}RequestId`]);
-    return reason ? [`${SYNC_LABEL[kind]} sync unavailable: ${UNAVAILABLE_BECAUSE[reason]}`] : [];
+    const answer = metaAnswers[kind] ? ` (${metaAnswers[kind]})` : "";
+    return reason ? [`${SYNC_LABEL[kind]} sync unavailable: ${UNAVAILABLE_BECAUSE[reason]}${answer}`] : [];
   });
   return parts.length === 0
     ? null
