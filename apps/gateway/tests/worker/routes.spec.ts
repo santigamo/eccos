@@ -245,7 +245,7 @@ describe("routes", () => {
       body: JSON.stringify({ to: "34600000000", type: "text", text: { body: "hi" } }),
     });
     expect(ok.status).toBe(200);
-    expect(await ok.json()).toEqual({ ok: true, messages: [{ id: "wamid.TEST" }] });
+    expect(await ok.json()).toEqual({ ok: true, messages: [{ id: "wamid.TEST" }], sendState: "verified" });
   });
 
   it("does not expose unscoped stateful routes", async () => {

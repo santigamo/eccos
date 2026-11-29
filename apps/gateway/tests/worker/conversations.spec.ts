@@ -491,7 +491,7 @@ describe("conversation store: send under Meta's wa_id", () => {
       body: JSON.stringify({ to: TYPED, type: "text", text: { body: "hola" } }),
     });
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, messages: [{ id: "wamid.API1" }] });
+    expect(await res.json()).toEqual({ ok: true, messages: [{ id: "wamid.API1" }], sendState: "verified" });
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       expect(i.getConversation({ waId: META_ID }).items.map((m) => m.id)).toEqual(["wamid.API1"]);
     });

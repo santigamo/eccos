@@ -48,13 +48,20 @@ Eccos checks the request before queueing anything:
 | `202` | Queued. The body is the broadcast (below). |
 | `400` | A malformed request. When recipients are invalid, `invalid` lists them (`index`, `error`, up to 100) and nothing is queued. |
 | `404` | The WhatsApp Business Account, or the phone number, is not connected to your account. |
-| `409` | Five broadcasts are already running on this WhatsApp Business Account. Wait for one to finish or cancel one. |
+| `409` | Five broadcasts are already running on this WhatsApp Business Account. Wait for one to finish or cancel one. Or `send_not_verified` / `send_blocked` (with `sendState`): the number cannot broadcast yet, see below. |
 | `413` | The request body is over 8 MB. Split the recipients into several broadcasts. |
 | `422` | `template_not_found` or `template_not_approved` (with `templateStatus`) for that name and language, or `idempotency_key_reused`. |
 | `502` | Eccos could not read your templates from Meta. Nothing was queued. |
 
 A recipient that appears twice, however it is written (`+34 600 000 001` and `34600000001`), is
 sent once; `duplicatesSkipped` counts the extra entries.
+
+**Only a number that has sent.** A broadcast starts only from a number whose
+[`sendState`](/sending-messages) is `verified`: Meta has delivered at least one message sent from
+it through Eccos. Until then the request answers `409` with `send_not_verified`, and while Meta
+refuses the number's sends with an account or billing error (`10`, `2593184`, `131042`, `131031`,
+`368`) with `send_blocked`. Send one message to a phone you can check; once Meta delivers it,
+broadcasts can start.
 
 ## How it is sent
 
@@ -79,6 +86,9 @@ sent once; `duplicatesSkipped` counts the extra entries.
 - **Sending paused, nothing lost.** While the workspace's sending is paused (see the `402` in
   [errors](/errors-and-rate-limits)), a running broadcast waits with its recipients `queued`, and
   it goes on once the subscription is active.
+- **The number gets blocked.** If Meta starts refusing the number's sends with an account or
+  billing error, including on a `failed` status of one of its earlier messages, a running
+  broadcast stops as `halted` with that code in `haltReason`.
 
 Every message is a normal send: it appears in your logs and conversations, and your webhook
 receives its `sent`, `delivered`, `read` and `failed` [status events](/event-reference). Each of

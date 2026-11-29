@@ -115,6 +115,18 @@ export function broadcastFailureCopy(
         detail: null,
         actions: ["retry"],
       };
+    case "send_not_verified":
+      return {
+        title: `${context.sender} has not delivered a message yet, so it cannot broadcast. Send one message from it first. ${nothing}`,
+        detail: null,
+        actions: [],
+      };
+    case "send_blocked":
+      return {
+        title: `Meta is refusing messages from ${context.sender}. Check its payment method and status in WhatsApp Manager. ${nothing}`,
+        detail: null,
+        actions: [],
+      };
   }
 }
 

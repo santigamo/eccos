@@ -19,6 +19,7 @@ import { watchGraph } from "./token-health";
 import { withTimeout } from "./with-timeout";
 import { getControlPlaneStub as getControlPlane } from "./control-plane-stub";
 import { WABA_ID_PATTERN, type AccountWaba } from "./control-plane";
+import { bulkRefusal, storedErrorBlockCode } from "./capabilities";
 import { eventCounts, messageDrops, webhookShape, webhookWabaIds, type MessageDrops } from "./webhook-diagnostics";
 import { isIdempotencyKey, sendBodyHash, validateSubscriberUrl } from "./gateway";
 import type { EraseByPhoneResult } from "@eccos/gateway-contract";
@@ -93,6 +94,16 @@ async function ownedWaba(
 
 /** What a send gets, with HTTP 402, while the account's billing status blocks sends. */
 const SEND_REFUSED = { ok: false, error: SEND_REFUSED_ERROR, code: SUBSCRIPTION_REQUIRED } as const;
+
+const SEND_STATE_HEADER = "X-Eccos-Send-State";
+
+/** Broadcasts and scheduled sends need a number Meta has delivered for: 409 otherwise. */
+function bulkRefused(c: AppContext, waba: AccountWaba): Response | null {
+  const refusal = bulkRefusal(waba.sendState);
+  if (!refusal) return null;
+  c.header(SEND_STATE_HEADER, waba.sendState);
+  return c.json({ ok: false, error: refusal, sendState: waba.sendState }, 409);
+}
 
 function mergeBatches(batches: MetaWebhookBatch[]): MetaWebhookBatch[] {
   const merged = new Map<string, MetaWebhookBatch>();
@@ -856,6 +867,7 @@ async function sendMessageRoute(c: AppContext) {
       409,
     );
   }
+  c.header(SEND_STATE_HEADER, target.waba.sendState);
   if (claim?.state === "done") {
     const stored = JSON.parse(claim.result) as { status: 200 | 502; body: Record<string, unknown> };
     logEvent("outbound_send", cid, stored.status, { messageType, deduped: true });
@@ -883,6 +895,8 @@ async function sendMessageRoute(c: AppContext) {
       JSON.stringify(result.error),
       target.phoneNumberId,
     );
+    // This refusal is already the evidence; the control plane learns it on the next alarm.
+    if (storedErrorBlockCode(JSON.stringify(result.error))) c.header(SEND_STATE_HEADER, "blocked");
     // Meta may have accepted it: the key stays pending so a retry cannot send it twice.
     if (sendOutcomeUnknown(result)) return c.json({ ok: false, outcome: "unknown", error: result.error }, 502);
     return respond(502, { ok: false, error: result.error });
@@ -897,7 +911,7 @@ async function sendMessageRoute(c: AppContext) {
     target.phoneNumberId,
     result.waId,
   );
-  return respond(200, { ok: true, messages: [{ id: result.id }] });
+  return respond(200, { ok: true, messages: [{ id: result.id }], sendState: target.waba.sendState });
 }
 
 app.post("/v1/wabas/:wabaId/messages", sendMessageRoute);
@@ -1014,6 +1028,11 @@ async function createBroadcastRoute(c: AppContext) {
   const waba = await getControlPlane(c.env).getWabaForSend(account.accountId, requestedWabaId(c));
   if (waba === SUBSCRIPTION_REQUIRED) return c.json(SEND_REFUSED, 402);
   if (!waba) return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  const notVerified = bulkRefused(c, waba);
+  if (notVerified) {
+    logEvent("broadcast_create", cid, 409, { wabaId: waba.wabaId, reason: waba.sendState });
+    return notVerified;
+  }
   if (Number(c.req.header("content-length") ?? 0) > MAX_BROADCAST_BODY_BYTES) {
     return c.json({ ok: false, error: "request body is too large" }, 413);
   }
@@ -1148,6 +1167,11 @@ async function putScheduledRoute(c: AppContext) {
   const waba = await getControlPlane(c.env).getWabaForSend(account.accountId, requestedWabaId(c));
   if (waba === SUBSCRIPTION_REQUIRED) return c.json(SEND_REFUSED, 402);
   if (!waba) return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  const notVerified = bulkRefused(c, waba);
+  if (notVerified) {
+    logEvent("scheduled_put", cid, 409, { wabaId: waba.wabaId, reason: waba.sendState });
+    return notVerified;
+  }
   if (Number(c.req.header("content-length") ?? 0) > MAX_SCHEDULED_BODY_BYTES) {
     return c.json({ ok: false, error: "request body is too large" }, 413);
   }

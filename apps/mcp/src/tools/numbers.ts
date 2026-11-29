@@ -88,15 +88,27 @@ function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps
       { tool: "number_recheck", call: "Call number_recheck once they have added it to check now." },
     );
   }
+  const send = sendNote(waba);
   if (coexistence.status === "not_coexistence") {
     return {
-      detail:
-        "Live. It was connected as a WhatsApp Business app number, but Meta reports it is not one, so its app contacts and chat history were not imported and will not be.",
+      detail: `Live. It was connected as a WhatsApp Business app number, but Meta reports it is not one, so its app contacts and chat history were not imported and will not be.${send}`,
       nextTool: null,
     };
   }
-  if (coexistence.status === "unavailable") return { detail: `Live. ${syncUnavailable(coexistence)}`, nextTool: null };
-  return { detail: "Live: it sends and receives messages.", nextTool: null };
+  if (coexistence.status === "unavailable") return { detail: `Live. ${syncUnavailable(coexistence)}${send}`, nextTool: null };
+  return { detail: send ? `Live: it receives messages.${send}` : "Live: it sends and receives messages.", nextTool: null };
+}
+
+/** What an active number's sending state adds; empty once Meta has delivered one of its messages. */
+function sendNote(waba: AccountWabaResource): string {
+  const { send } = waba.capabilities;
+  if (send.status === "blocked") {
+    return ` Meta is refusing its messages (error ${send.blockCode ?? "unknown"}), so broadcasts and scheduled sends are held. If the error is 10 or 2593184 the person checks Meta billing for a credit line; 131042 is a payment method problem; 131031 or 368 means Meta restricted the account.`;
+  }
+  if (send.status === "unverified") {
+    return " Sending is not verified yet: broadcasts and scheduled sends start once Meta delivers one message sent from it through Eccos.";
+  }
+  return "";
 }
 
 const provisioningStatus = z.enum(["pending", "active", "failed", "disconnected"]);
@@ -120,6 +132,17 @@ const wabaOutput = z.object({
     status: z.enum(["not_applicable", "pending", "initiated", "unconfirmed", "unavailable", "not_coexistence", "expired"]),
     historyDeadlineAt: z.string().nullable(),
   }),
+  readiness: z.enum(["pending", "failed", "disconnected", "send_blocked", "send_unverified", "ready"]),
+  capabilities: z.object({
+    receive: z.object({ status: z.enum(["unverified", "verified"]), verifiedAt: z.string().nullable() }),
+    send: z.object({
+      status: z.enum(["unverified", "verified", "blocked"]),
+      changedAt: z.string().nullable(),
+      blockCode: z.string().nullable(),
+      suspect: z.boolean(),
+    }),
+    import: z.enum(["not_applicable", "pending", "imported", "partial", "not_imported"]),
+  }),
   detail: z.string(),
   nextTool: z.string().nullable(),
 });
@@ -132,6 +155,7 @@ export const numbersList = defineTool({
   description: [
     "Lists the WhatsApp Business accounts (WABAs) connected to this workspace and the phone numbers on each, with provisioning status",
     "(pending, active, failed, or disconnected when Meta removed Eccos's access), coexistence state for numbers that also run the WhatsApp Business app, and when the stored Meta token expires.",
+    "readiness and capabilities say what each number has proven: receiving once a message arrived, sending once Meta delivered one of its messages (blocked after a billing or account refusal). Broadcasts and scheduled sends need sending verified.",
     "Each WABA carries detail (what its state means) and nextTool (number_recheck for one that is pending, failed or still has no number; connect_link_create for one that is disconnected; null when nothing is needed).",
     "Use it after a person has used a connection link, to follow provisioning, and to find the wabaId other tools take. It changes nothing.",
   ].join(" "),
@@ -170,6 +194,12 @@ export const numbersList = defineTool({
           verifiedOnboardingType: waba.coexistence.verifiedOnboardingType,
           status: waba.coexistence.status,
           historyDeadlineAt: isoTime(waba.coexistence.deadlineAt),
+        },
+        readiness: waba.readiness,
+        capabilities: {
+          receive: { status: waba.capabilities.receive.status, verifiedAt: isoTime(waba.capabilities.receive.verifiedAt) },
+          send: { ...waba.capabilities.send, changedAt: isoTime(waba.capabilities.send.changedAt) },
+          import: waba.capabilities.import,
         },
         ...wabaGuidance(waba, actor, deps),
       }));

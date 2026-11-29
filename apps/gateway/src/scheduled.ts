@@ -8,6 +8,7 @@
 import { metaErrorCodes } from "@eccos/core/send";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import type {
+  BulkSendRefusal,
   ScheduledCancelState,
   ScheduledFailure,
   ScheduledSend,
@@ -137,6 +138,7 @@ export function toScheduled(row: Row): ScheduledSend {
     attempts: Number(row.attempts),
     messageId: text(row.message_id),
     failureReason: text(row.reason) as ScheduledFailure | null,
+    heldReason: row.status === "pending" ? (text(row.held_reason) as BulkSendRefusal | null) : null,
     error: text(row.error),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
@@ -310,7 +312,7 @@ export function sweepStaleSending(sql: SqlStorage, now: number): EndedRow[] {
 export function claimDue(sql: SqlStorage, now: number, limit: number): Row[] {
   return sql
     .exec(
-      `UPDATE scheduled_sends SET status = 'sending', updated_at = ?
+      `UPDATE scheduled_sends SET status = 'sending', held_reason = NULL, updated_at = ?
        WHERE (account_id, key) IN (
          SELECT account_id, key FROM scheduled_sends
          WHERE status = 'pending' AND next_attempt_at <= ? ORDER BY next_attempt_at LIMIT ?)
@@ -318,6 +320,16 @@ export function claimDue(sql: SqlStorage, now: number, limit: number): Row[] {
       now, now, limit,
     )
     .toArray();
+}
+
+/** The number may send in bulk now: rows held for it are due at once. */
+export function resumeHeldScheduled(sql: SqlStorage, now: number): void {
+  sql.exec(
+    `UPDATE scheduled_sends SET next_attempt_at = MIN(?, expires_at), held_reason = NULL, updated_at = ?
+     WHERE status = 'pending' AND held_reason IS NOT NULL`,
+    now,
+    now,
+  );
 }
 
 /** When the step next has work: the earliest pending attempt or the earliest stale `sending` row. */

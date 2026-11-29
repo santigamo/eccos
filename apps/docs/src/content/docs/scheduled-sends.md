@@ -50,7 +50,7 @@ The response is `{ "ok": true, "scheduled": { ... } }` (see [Follow it](#follow-
 | `200` | The key was pending: it was replaced. |
 | `400` | A malformed request: the key, a time, the recipient or the template. |
 | `404` | The WhatsApp Business Account, or the phone number, is not connected to your account. |
-| `409` | `scheduled_send_not_pending` (with `status`): it was, or may have been, sent. Or `too_many_scheduled_sends`. |
+| `409` | `scheduled_send_not_pending` (with `status`): it was, or may have been, sent. Or `too_many_scheduled_sends`. Or `send_not_verified` / `send_blocked` (with `sendState`): the number cannot send in bulk yet, see [How it is sent](#how-it-is-sent). |
 | `413` | The request body is over 64 KB. |
 | `422` | `template_not_found` or `template_not_approved` (with `templateStatus`) for that name and exact language. |
 | `502` | Eccos could not read your templates from Meta. Nothing was scheduled. |
@@ -87,6 +87,12 @@ holds. Cancel works from the list for any pending send.
 - **Expiry.** Past `expiresAt` the send ends `failed` with reason `expired`, with no call to Meta.
   If the WhatsApp Business Account is disconnected, or the workspace's sending is paused, sends
   wait and then expire.
+- **Only a number that has sent.** Scheduling needs a number whose
+  [`sendState`](/sending-messages) is `verified`: Meta has delivered at least one message sent from
+  it through Eccos. Otherwise `PUT` answers `409` with `send_not_verified`, or `send_blocked` while
+  Meta refuses its sends with an account or billing error. A pending send that falls due while the
+  number is not verified is held, not sent and not cancelled: `heldReason` says why, and it goes out
+  as soon as the number is verified again, or expires at `expiresAt`.
 
 ## Follow it
 
@@ -99,7 +105,7 @@ holds. Cancel works from the list for any pending send.
     "key": "appt-8812", "status": "pending", "phoneNumberId": "1098765432", "to": "34600000001",
     "template": { "name": "appointment_reminder", "language": "es" },
     "sendAt": 1763625600000, "expiresAt": 1763629200000, "attempts": 0,
-    "messageId": null, "failureReason": null, "error": null,
+    "messageId": null, "failureReason": null, "heldReason": null, "error": null,
     "createdAt": 1762250000000, "updatedAt": 1762250000000
   }
 }
@@ -107,6 +113,8 @@ holds. Cancel works from the list for any pending send.
 
 - `status`: `pending`, `sending`, `sent` (`messageId` is the `transportMessageId` of its
   statuses), `failed`, `unknown` or `cancelled`.
+- `heldReason`: `send_not_verified` or `send_blocked` on a pending send that is due and held, `null`
+  otherwise.
 - `failureReason`: `rejected` or `expired` on `failed`, `unknown` on `unknown`; `error` is Meta's
   error when it answered with one. Times are epoch milliseconds. The template values are never
   returned.

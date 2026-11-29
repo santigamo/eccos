@@ -201,6 +201,12 @@ export function activeWaba(wabaId: string, accountId: string, phoneNumberIds: st
       error: null,
     },
     disconnection: null,
+    readiness: "ready",
+    capabilities: {
+      receive: { status: "verified", verifiedAt: 3 },
+      send: { status: "verified", changedAt: 3, blockCode: null, suspect: false },
+      import: "not_applicable",
+    },
   };
 }
 

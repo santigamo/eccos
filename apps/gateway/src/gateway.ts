@@ -81,6 +81,7 @@ import {
   listScheduledByTime,
   nextScheduledWake,
   readScheduled,
+  resumeHeldScheduled,
   type ScheduledFailure,
   type ScheduledPut,
   type ScheduledRequest,
@@ -101,6 +102,15 @@ import { watchGraph } from "./token-health";
 import { isPublicConfigKey } from "./private-config-keys";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import type { ActivationTrigger } from "./funnel";
+import { type BulkHold, storedErrorBlockCode } from "./capabilities";
+import {
+  type CapabilityFacts,
+  capabilityFacts,
+  noteCapabilities,
+  noteEventCapabilities,
+  pendingCapabilities,
+  settleCapabilities,
+} from "./capability-evidence";
 
 /** OpsAlertEnv: the three optional Telegram HQ secrets (src/ops-alert.ts). */
 interface Env extends OpsAlertEnv, SendRateLimitEnv {
@@ -510,6 +520,8 @@ export class EccosGateway extends DurableObject<Env> {
       ensureColumn("outbound_messages", "origin");
       ensureColumn("deliveries", "phone_number_id");
       ensureColumn("broadcasts", "label");
+      // Why a due scheduled send waits: the number may not send in bulk yet (`BulkSendRefusal`).
+      ensureColumn("scheduled_sends", "held_reason");
       // When a delivery reached its terminal state (`delivered` or `failed`).
       // `created_at` alone can only say when the batch was ENQUEUED, so "last
       // delivery 15 days ago" was, until now, a sentence the gateway could not
@@ -770,6 +782,7 @@ export class EccosGateway extends DurableObject<Env> {
     if (events.length === 0) return { received: 0, heldPending: hasHeld(this.sql) };
     const now = Date.now();
     const insertedIds: number[] = [];
+    let noted = false;
     this.ctx.storage.transactionSync(() => {
       const stored = events.map((ev) => this.withOrigin(ev));
       for (const ev of stored) {
@@ -797,6 +810,7 @@ export class EccosGateway extends DurableObject<Env> {
       if (stored.some((ev) => this.deliversOwnSend(ev.type, "transportMessageId" in ev ? ev.transportMessageId : null))) {
         this.noteActivation("outbound_delivered", now);
       }
+      noted = noteEventCapabilities(this.sql, this.getConfigValue("CONNECTED_AT"), stored, now);
       if (insertedIds.length > 0) {
         const phoneIds = new Set(stored.map((event) => event.phoneNumberId?.trim() || null));
         const phoneNumberId = phoneIds.size === 1 ? [...phoneIds][0] ?? null : null;
@@ -850,7 +864,7 @@ export class EccosGateway extends DurableObject<Env> {
         inserted: insertedIds.length,
       }),
     );
-    if (insertedIds.length > 0) this.wakeNow();
+    if (insertedIds.length > 0 || noted) this.wakeNow();
     return { received: events.length, heldPending: hasHeld(this.sql) };
   }
 
@@ -917,6 +931,11 @@ export class EccosGateway extends DurableObject<Env> {
         origin ? JSON.stringify(origin) : null,
         now,
       );
+      const connectedAt = this.getConfigValue("CONNECTED_AT");
+      const blockCode = status === "failed" ? storedErrorBlockCode(errorJson) : null;
+      if (blockCode && noteCapabilities(this.sql, connectedAt, { receivedAt: null, send: { state: "blocked", at: now, blockCode } })) {
+        this.wakeNow();
+      }
       if (status !== "sent" || !transportMessageId) return;
       const message = messageFromOutbound({
         id: transportMessageId,
@@ -942,6 +961,14 @@ export class EccosGateway extends DurableObject<Env> {
           this.attachLateOrigin(Number(row.id), deliveryId, transportMessageId, row.payload as string, origin);
         }
       }
+      const statuses = overtaken.flatMap((row) => {
+        try {
+          return [JSON.parse(String(row.payload)) as WhatsAppCallbackEvent];
+        } catch {
+          return [];
+        }
+      });
+      if (noteEventCapabilities(this.sql, connectedAt, statuses, now)) this.wakeNow();
     });
     // After the send, never in its way: a template's copy is read from Meta and added when it comes back.
     if (template && transportMessageId) this.ctx.waitUntil(this.recordTemplateCopy(transportMessageId, template));
@@ -1919,12 +1946,14 @@ export class EccosGateway extends DurableObject<Env> {
 
     // The token comes before the claim: a run that dies here leaves no row `sending` with nothing sent.
     const token = await this.sendToken("scheduled");
-    if (token === "missing" || token === "unavailable" || token === SUBSCRIPTION_REQUIRED) {
+    if (typeof token !== "string" || token === "missing" || token === "unavailable" || token === SUBSCRIPTION_REQUIRED) {
       // Nothing is spent: the rows wait, and expire if the WABA stays disconnected or sends stay blocked.
+      // A capability hold says why, and ends early once the number is verified (reportCapabilities).
       this.sql.exec(
-        `UPDATE scheduled_sends SET next_attempt_at = MIN(?, expires_at), updated_at = ?
+        `UPDATE scheduled_sends SET next_attempt_at = MIN(?, expires_at), held_reason = ?, updated_at = ?
          WHERE status = 'pending' AND next_attempt_at <= ?`,
         now + 30_000,
+        typeof token === "string" ? null : token.refused,
         Date.now(),
         now,
       );
@@ -2096,7 +2125,7 @@ export class EccosGateway extends DurableObject<Env> {
         now - STALE_SENDING_MS,
       );
     }
-    let token: string | "missing" | "unavailable" | null = null;
+    let token: string | BulkHold | null = null;
     for (const broadcast of running) {
       const id = String(broadcast.id);
       if (Number(broadcast.next_send_at) > now) continue;
@@ -2123,9 +2152,12 @@ export class EccosGateway extends DurableObject<Env> {
         continue;
       }
       token ??= await this.sendToken("broadcast");
-      if (token === "missing" || token === "unavailable" || token === SUBSCRIPTION_REQUIRED) {
+      if (typeof token !== "string" || token === "missing" || token === "unavailable" || token === SUBSCRIPTION_REQUIRED) {
         this.requeue(id, due.map((row) => Number(row.seq)), Date.now());
         if (token === "missing") this.endBroadcast(id, "halted", "the WhatsApp Business Account is no longer connected", Date.now());
+        else if (typeof token !== "string" && token.refused === "send_blocked") {
+          this.endBroadcast(id, "halted", `Meta blocked sending from this number (error ${token.blockCode ?? "unknown"})`, Date.now());
+        }
         // Blocked sends wait too: the broadcast goes on once the account may send again.
         else this.sql.exec(`UPDATE broadcasts SET next_send_at = ? WHERE id = ?`, Date.now() + 30_000, id);
         continue;
@@ -2564,6 +2596,31 @@ export class EccosGateway extends DurableObject<Env> {
     }
   }
 
+  /**
+   * Hands noted capability evidence to the control plane. Held scheduled sends go out once
+   * it verifies sending. False when the report failed and is retried by a later alarm.
+   */
+  private async reportCapabilities(): Promise<boolean> {
+    const pending = pendingCapabilities(this.sql);
+    if (!pending) return true;
+    let answer: Awaited<ReturnType<EccosControlPlane["recordWabaCapabilities"]>>;
+    try {
+      answer = await getControlPlaneStub(this.env).recordWabaCapabilities(this.wabaIdForOps(), pending);
+    } catch (error) {
+      this.logWarn("capabilities", "report-failed", error);
+      return false;
+    }
+    settleCapabilities(this.sql, this.getConfigValue("CONNECTED_AT"), pending, answer?.known ?? null);
+    if (answer?.verified) resumeHeldScheduled(this.sql, Date.now());
+    return true;
+  }
+
+  /** What this WABA's history shows about its capabilities, for the operator's backfill. */
+  capabilityFacts(): CapabilityFacts {
+    const noted = this.notedActivation();
+    return capabilityFacts(this.sql, noted ? { trigger: noted.trigger, at: noted.at } : null);
+  }
+
   /** Writes one normalized event into the conversation store. An inbound or echo
    * event adds a message; a status moves the message it names. Runs inside the
    * caller's transaction. */
@@ -2924,6 +2981,9 @@ export class EccosGateway extends DurableObject<Env> {
     if (hasHeld(this.sql) || this.hasBillingHeld()) wakes.push(nextSweepAt);
     await this.reportActivation();
     lap("activation");
+    // Before the scheduled and broadcast steps, so a number this run verified sends in it.
+    if (!(await this.reportCapabilities())) wakes.push(Date.now() + 60_000);
+    lap("capabilities");
 
     // After the delivery wake is known: a slow control-plane call in sync must not hold it back.
     const syncWake = await this.runSyncBatch(now);
@@ -3370,12 +3430,15 @@ export class EccosGateway extends DurableObject<Env> {
     return this.readToken(area, () => getControlPlaneStub(this.env).getMetaAccessTokenForWaba(this.wabaIdForOps()));
   }
 
-  /** As {@link metaToken}, for a send: `subscription_required` while the account's status blocks sends. */
-  private sendToken(area: string): Promise<string | "missing" | "unavailable"> {
-    return this.readToken(area, () => getControlPlaneStub(this.env).getSendTokenForWaba(this.wabaIdForOps()));
+  /** As {@link metaToken}, for a broadcast or scheduled send: `subscription_required` while the
+   * account's status blocks sends, a hold while the number's sending is not verified. */
+  private sendToken(area: string): Promise<string | "missing" | "unavailable" | BulkHold> {
+    return this.readToken<string | BulkHold>(area, async () =>
+      getControlPlaneStub(this.env).getBulkSendTokenForWaba(this.wabaIdForOps()),
+    );
   }
 
-  private async readToken(area: string, read: () => Promise<string | null>): Promise<string | "missing" | "unavailable"> {
+  private async readToken<T>(area: string, read: () => Promise<T | null>): Promise<T | "missing" | "unavailable"> {
     try {
       const token = await read();
       if (token !== null) return token;

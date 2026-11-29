@@ -9,6 +9,7 @@ import {
   pacing,
   parseBroadcastRequest,
 } from "./broadcasts";
+import { bulkRefusal } from "./capabilities";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { isIdempotencyKey, sendBodyHash } from "./gateway";
@@ -45,6 +46,8 @@ export async function createConsoleBroadcast(
   const waba = await getControlPlaneStub(env).getWabaForSend(accountId, input.wabaId);
   if (waba === SUBSCRIPTION_REQUIRED) return { ok: false, code: SUBSCRIPTION_REQUIRED, detail: null };
   if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${accountId}"`);
+  const notVerified = bulkRefusal(waba.sendState);
+  if (notVerified) return { ok: false, code: notVerified, detail: null };
   if (!waba.phones.some((phone) => phone.phoneNumberId === input.phoneNumberId)) {
     return { ok: false, code: "no_phone", detail: null };
   }

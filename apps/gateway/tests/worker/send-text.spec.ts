@@ -75,7 +75,7 @@ describe("GatewayRPC.sendText", () => {
     // not by whatever number the operator typed.
     const fetchSpy = mockSendOk();
     const result = await makeRpc().sendText(input(), TEST_ACCOUNT_ID);
-    expect(result).toEqual({ ok: true, messageId: "wamid.TEXT_SENT" });
+    expect(result).toEqual({ ok: true, messageId: "wamid.TEXT_SENT", sendState: "verified" });
 
     const [url, init] = fetchSpy.mock.calls[0]!;
     expect(String(url)).toMatch(/\/PNID1\/messages$/);
@@ -277,7 +277,7 @@ describe("GatewayRPC.sendReaction", () => {
   it("posts a reaction to the message and stores it the way an inbound reaction is read", async () => {
     const fetchSpy = mockSendOk();
     const result = await makeRpc().sendReaction(reaction(), TEST_ACCOUNT_ID);
-    expect(result).toEqual({ ok: true, messageId: "wamid.TEXT_SENT" });
+    expect(result).toEqual({ ok: true, messageId: "wamid.TEXT_SENT", sendState: "verified" });
 
     const [url, init] = fetchSpy.mock.calls[0]!;
     expect(String(url)).toMatch(/\/PNID1\/messages$/);

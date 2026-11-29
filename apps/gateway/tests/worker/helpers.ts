@@ -38,15 +38,20 @@ export async function bootstrapAccount(
     phones ?? [{ phoneNumberId: "PNID1", displayPhoneNumber: "+34600000000" }];
   const result = await runInDurableObject(getControlPlaneStub(env), async (cp) => {
     const account = cp.sql.exec("SELECT account_id FROM accounts WHERE account_id = ?", accountId).toArray()[0];
-    if (!account) {
-      const created = await cp.createAccount({ accountId });
-      await cp.registerWaba({ accountId, wabaId, metaAccessToken: "tenant-token", provisioningStatus: "active", phones: usedPhones });
-      return created.apiKey;
-    }
+    const created = account ? null : await cp.createAccount({ accountId });
     await cp.registerWaba({ accountId, wabaId, metaAccessToken: "tenant-token", provisioningStatus: "active", phones: usedPhones });
-    return null;
+    // A number that has delivered before, so broadcasts and scheduled sends may run.
+    cp.sql.exec("UPDATE wabas SET send_state = 'verified' WHERE waba_id = ?", wabaId);
+    return created?.apiKey ?? null;
   });
   return { accountId, wabaId, apiKey: result ?? "ek-account-key" };
+}
+
+/** Sets what the control plane holds about the WABA's sending (capabilities.ts). */
+export async function setSendState(state: "unverified" | "verified" | "blocked", blockCode: string | null = null, wabaId = TEST_WABA_ID): Promise<void> {
+  await runInDurableObject(getControlPlaneStub(env), (cp) => {
+    cp.sql.exec("UPDATE wabas SET send_state = ?, send_block_code = ? WHERE waba_id = ?", state, blockCode, wabaId);
+  });
 }
 
 /**
