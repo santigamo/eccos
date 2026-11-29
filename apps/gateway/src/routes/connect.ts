@@ -114,7 +114,14 @@ export type MultiExchangeResult =
       warnings?: string[];
       subscriptionRequired?: true;
     }
-  | { ok: false; error: string; code: ConnectFailureCode; partial?: true };
+  | {
+      ok: false;
+      error: string;
+      code: ConnectFailureCode;
+      partial?: true;
+      /** With `owned`: the WABAs another Eccos account holds. The caller's own Meta login sees them. */
+      ownedWabaIds?: string[];
+    };
 
 function escapeHtml(value: string): string {
   return value
@@ -503,6 +510,7 @@ export async function registerWabasForToken(
             ok: false,
             error: `waba "${match.wabaId}" is already registered to another account`,
             code: "owned",
+            ownedWabaIds: [match.wabaId],
           };
         }
         foreignWabaIds.add(match.wabaId);
@@ -512,7 +520,12 @@ export async function registerWabasForToken(
 
     const availableMatches = matches.filter((match) => !foreignWabaIds.has(match.wabaId));
     if (availableMatches.length === 0) {
-      return { ok: false, error: "no available WABA could be registered", code: "owned" };
+      return {
+        ok: false,
+        error: "no available WABA could be registered",
+        code: "owned",
+        ownedWabaIds: [...foreignWabaIds],
+      };
     }
 
     wrote = true;

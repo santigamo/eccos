@@ -832,6 +832,12 @@ export type ConnectExchangeResult =
       code: ConnectFailureCode;
       /** The failure came after registrations were written: something may be connected, so a retry is not safe. */
       partial?: true;
+      /**
+       * With `owned`: the organizations that hold the WABA. Other customers'
+       * ids, so the console server keeps only the ones the user belongs to and
+       * never sends these to the browser.
+       */
+      ownerOrganizationIds?: string[];
     };
 
 /**

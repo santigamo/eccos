@@ -407,7 +407,24 @@ describe("troubleshooting", () => {
     await settle();
     expect(heading(host)).toBe("The connection did not finish");
     expect(host.textContent).toContain("already connected to another Eccos workspace");
+    expect(host.textContent).toContain("ask an admin of that workspace to invite you");
     expect(host.textContent).not.toContain("raw");
+  });
+
+  test("a number already in the user's other workspace names it and opens it", async () => {
+    stubs.exchangeConnectCode = async () => ({
+      ok: true,
+      data: { ok: false, code: "owned", error: "raw", ownerWorkspace: { id: "org-first", name: "Raggio di Sole" } },
+    });
+    const host = await wizard();
+    await openMeta(host);
+    await act(async () => loginCallback?.({ authResponse: { code: "code-1" } }));
+    await settle();
+    expect(heading(host)).toBe("This number is already in your other workspace");
+    expect(host.textContent).toContain('already connected to your workspace "Raggio di Sole". Nothing was added here.');
+    const open = [...host.querySelectorAll("button")].find((b) => b.textContent === "Open Raggio di Sole");
+    expect(open).toBeDefined();
+    expect(host.textContent).not.toContain("Try again");
   });
 
   test("write to Santi: their words and the technical part, sent through a mailto", async () => {

@@ -5,6 +5,7 @@ import { failureCopy } from "../../lib/failure";
 import type { ConnectBlock } from "../../server/connect-block";
 import { Callout, ErrorReport } from "../ui/callout";
 import { cn } from "@/lib/utils";
+import { OpenWorkspace } from "./open-workspace";
 import { useEmbeddedSignup } from "./use-embedded-signup";
 
 export { resetConnectGuards } from "./use-embedded-signup";
@@ -140,6 +141,9 @@ export function ConnectNumberChoices({
         ) : null}
         {feedback?.tone === "error" || feedback?.tone === "blocked" ? (
           <Callout tone="error">{feedback.text}</Callout>
+        ) : null}
+        {feedback?.tone === "error" && feedback.workspace ? (
+          <OpenWorkspace workspace={feedback.workspace} className="mt-3" />
         ) : null}
         {reported ? <ErrorReport status="Not connected" labels={REPORT_LABELS} {...reported} /> : null}
       </output>

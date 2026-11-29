@@ -212,6 +212,35 @@ describe("GatewayRPC.exchangeConnectCodeForAccountId", () => {
     });
   });
 
+  it("names the organizations that hold an owned WABA, for the console to match against the user", async () => {
+    await bootstrapAccount();
+    mockGraph();
+    const holder = await cp(async (instance) => {
+      const { accountId } = await instance.ensureOrganizationAccount("org-first");
+      await instance.registerWaba({
+        accountId,
+        wabaId: "WABA_SDK",
+        metaAccessToken: "first-token",
+        provisioningStatus: "active",
+        phones: [{ phoneNumberId: "PN_SDK", displayPhoneNumber: "+34 600 000 111" }],
+      });
+      return accountId;
+    });
+    await mintState(TEST_ACCOUNT_ID, "sdk-owned");
+
+    const rpc = new GatewayRPC(createExecutionContext(), env);
+    const result = await rpc.exchangeConnectCodeForAccountId(TEST_ACCOUNT_ID, "sdk-code", "sdk-owned");
+    expect(result).toEqual({
+      ok: false,
+      error: "no available WABA could be registered",
+      code: "owned",
+      ownerOrganizationIds: ["org-first"],
+    });
+    await cp(async (instance) => {
+      expect(await instance.getWaba(holder, "WABA_SDK")).toMatchObject({ accountId: holder });
+    });
+  });
+
   it("consumes the state, so a replayed post cannot register twice", async () => {
     await bootstrapAccount();
     mockGraph();

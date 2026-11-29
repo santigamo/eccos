@@ -1432,7 +1432,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     if (!consumed) {
       return { ok: false, error: "invalid or expired OAuth state", code: "state" };
     }
-    return exchangeAndRegisterAll(
+    const result = await exchangeAndRegisterAll(
       this.env,
       (work) => this.ctx.waitUntil(work),
       authorizationCode,
@@ -1443,6 +1443,9 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       publicOrigin,
       wabaId?.trim() || undefined,
     );
+    if (result.ok || !result.ownedWabaIds) return result;
+    const { ownedWabaIds, ...failure } = result;
+    return { ...failure, ownerOrganizationIds: await controlPlane.organizationsHoldingWabas(ownedWabaIds) };
   }
 
   async getConnectLink(accountId: string): Promise<ConnectLinkSummary | null> {

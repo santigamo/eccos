@@ -249,6 +249,17 @@ describe("ConnectNumberChoices in a real DOM", () => {
     });
   }
 
+  test("an owned failure in the user's other workspace offers to open it", async () => {
+    stubs.exchangeConnectCode = async () => ({
+      ok: true,
+      data: { ok: false, code: "owned", error: "raw", ownerWorkspace: { id: "org-first", name: "First" } },
+    });
+    const host = await mountChoices();
+    await runFlow(host, FINISHED);
+    expect(live(host)).toContain('already connected to your workspace "First"');
+    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Open First")).toBe(true);
+  });
+
   test("closing Meta's window is a neutral note, not a navigation", async () => {
     const host = await mountChoices();
     await runFlow(host, { authResponse: null });

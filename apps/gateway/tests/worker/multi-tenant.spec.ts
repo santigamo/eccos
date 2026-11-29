@@ -914,6 +914,8 @@ describe("account-scoped control plane", () => {
       ok: false,
       error: "waba \"WABA_OAUTH_FOREIGN\" is already registered to another account",
       code: "owned",
+      // The caller's own Meta login sees this WABA; which account holds it stays private.
+      ownedWabaIds: ["WABA_OAUTH_FOREIGN"],
     });
     expect(graph.mock.calls.some(([input]) => String(input).includes("/oauth/access_token"))).toBe(true);
   });
