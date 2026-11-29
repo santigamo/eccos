@@ -464,7 +464,8 @@ describe("the authoring page in other languages", () => {
     const html = await render("es", { rows: [row("en_US", "APPROVED"), row("it", "PENDING")], language: "en_US" });
     expect(html).toContain(">Plantilla</h2>");
     expect(html).toContain("Común a todos los idiomas.");
-    expect(html).toContain('aria-label="Inglés (EE. UU.), en_US"');
+    // The region name depends on the runtime's ICU data ("EE. UU." or "Estados Unidos").
+    expect(html).toMatch(/aria-label="Inglés \((EE\. UU\.|Estados Unidos)\), en_US"/);
     expect(html).toContain('aria-label="Italiano, it, en revisión"');
     expect(html).toContain(">EN REVISIÓN<");
     expect(html).toContain("Bloqueada mientras un idioma esté aprobado");
