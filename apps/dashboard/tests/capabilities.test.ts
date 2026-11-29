@@ -1,0 +1,193 @@
+import { describe, expect, test } from "bun:test";
+import type { ConversationSummary, OutboundRow, ScheduledSend } from "@eccos/gateway-contract";
+import { broadcastFailureCopy } from "../src/lib/broadcast-failure";
+import {
+  BULK_REFUSAL_LINE,
+  HELD_LINE,
+  SUSPECT_LINE,
+  blockFix,
+  bulkBanner,
+  bulkRefusal,
+  checkResult,
+  readinessTag,
+  testMessage,
+} from "../src/lib/capabilities";
+import { scheduleFailureCopy } from "../src/lib/schedule-draft";
+import { scheduledOutcome } from "../src/lib/scheduled";
+import { broadcastBlock } from "../src/lib/sends-paused";
+import { arrivedMessage, refusedSendCode, replyOutcome } from "../src/lib/setup-test";
+import type { DashboardStateResult } from "../src/server/gateway";
+import { readinessOf } from "./helpers/capabilities";
+
+const START = 1_000_000_000_000;
+
+const waba = (send: Parameters<typeof readinessOf>[1] = {}, status: "active" | "pending" = "active") => ({
+  status,
+  ...readinessOf(status, send),
+});
+
+const outbound = (over: Partial<OutboundRow> = {}): OutboundRow => ({
+  id: 1,
+  transport_message_id: "wamid.1",
+  recipient: "34600111222",
+  phone_number_id: "200",
+  request: "{}",
+  status: "sent",
+  error: null,
+  created_at: START + 1_000,
+  trail: [],
+  ...over,
+});
+
+const event = (type: string, errorCode: string | null = null) => ({
+  type,
+  at: START + 5_000,
+  errorCode,
+  deliveryStatus: null,
+  deliveryAttempts: null,
+});
+
+describe("the status tag reads readiness", () => {
+  test("ready is the only Active; unverified is neutral unless suspect; blocked is red", () => {
+    expect(readinessTag(waba())).toEqual({ label: "active", line: null });
+    expect(readinessTag(waba({ status: "unverified" }))).toEqual({ label: "sending not verified", tone: "neutral", line: null });
+    expect(readinessTag(waba({ status: "unverified", suspect: true }))).toEqual({
+      label: "sending not verified",
+      tone: "warning",
+      line: SUSPECT_LINE,
+    });
+    expect(readinessTag(waba({ status: "blocked", blockCode: "10" }))).toMatchObject({ label: "send blocked", tone: "destructive" });
+  });
+
+  test("pending, failed and disconnected keep their own words and tones", () => {
+    for (const status of ["pending", "failed", "disconnected"] as const) {
+      expect(readinessTag({ status, ...readinessOf(status) })).toEqual({ label: status, line: null });
+    }
+  });
+
+  test("each blocking code gets its own fix", () => {
+    expect(blockFix("10").steps).toEqual([
+      "Business Settings → Billing and payments → Accounts → your WhatsApp account",
+      "Payment methods → Set as default on your card",
+      "If the old provider's line isn't shown as removed, ask them to revoke it",
+    ]);
+    expect(blockFix("2593184").title).toBe(blockFix("10").title);
+    expect(blockFix("131042").title).toBe("Meta won't charge this account");
+    expect(blockFix("131031").title).toBe("Meta restricted this number");
+    expect(blockFix("368").title).toBe("Meta restricted this number");
+  });
+});
+
+describe("the test verifies on delivered, never on sent", () => {
+  test("sent waits; delivered or read verifies; a blocking failure blocks; any other failure fails", () => {
+    expect(checkResult(replyOutcome([outbound()], "wamid.1"))).toEqual({ state: "waiting" });
+    expect(checkResult(replyOutcome([outbound({ trail: [event("sent")] })], "wamid.1"))).toEqual({ state: "waiting" });
+    expect(checkResult(replyOutcome([outbound({ trail: [event("delivered")] })], "wamid.1"))).toEqual({ state: "verified" });
+    expect(checkResult(replyOutcome([outbound({ trail: [event("read")] })], "wamid.1"))).toEqual({ state: "verified" });
+    expect(checkResult(replyOutcome([outbound({ trail: [event("failed", "131042")] })], "wamid.1"))).toEqual({
+      state: "blocked",
+      code: "131042",
+    });
+    expect(checkResult(replyOutcome([outbound({ trail: [event("failed", "131047")] })], "wamid.1"))).toEqual({
+      state: "failed",
+      reason: "Outside the 24-hour window",
+    });
+  });
+
+  test("a send Meta refused at once is read back by its code", () => {
+    const envelope = JSON.stringify({ error: { code: 10, message: "Application does not have permission" } });
+    const refused = outbound({ transport_message_id: null, status: "failed", error: envelope });
+    expect(refusedSendCode([refused], "+34 600 111 222", START)).toBe("10");
+    expect(refusedSendCode([refused], "34699999999", START)).toBeNull();
+    expect(refusedSendCode([outbound({ status: "failed", error: envelope })], "34600111222", START)).toBeNull();
+  });
+
+  test("only the test's own message counts as arrived, so no customer gets the reply", () => {
+    const message = testMessage(() => 0.5);
+    expect(message).toMatch(/^Eccos test [A-Z2-9]{4}$/);
+    const said = (text: string, waId: string): ConversationSummary => ({
+      waId,
+      name: null,
+      messageCount: 1,
+      unreadCount: 1,
+      markedUnread: false,
+      lastMessage: { type: "text", text, direction: "in", at: START + 1_000 },
+    });
+    expect(arrivedMessage([said("Hola, ¿abrís mañana?", "34611000000")], START, message)).toBeNull();
+    expect(arrivedMessage([said("Hola", "34611000000"), said(message.toLowerCase(), "34699000000")], START, message)?.waId).toBe(
+      "34699000000",
+    );
+  });
+});
+
+describe("bulk sends wait for a verified number", () => {
+  test("the gate opens only on verified, and says nothing for a number that is not connected", () => {
+    expect(bulkRefusal(waba())).toBeNull();
+    expect(bulkRefusal(waba({ status: "unverified" }))).toBe("send_not_verified");
+    expect(bulkRefusal(waba({ status: "blocked", blockCode: "10" }))).toBe("send_blocked");
+    expect(bulkRefusal(waba({ status: "unverified" }, "pending"))).toBeNull();
+    expect(bulkRefusal(null)).toBeNull();
+  });
+
+  test("New broadcast is disabled with the reason for the page's number", () => {
+    const root = (send: Parameters<typeof readinessOf>[1]) =>
+      ({
+        ok: true,
+        data: {
+          stage: "ready",
+          canAdminister: true,
+          canOperate: true,
+          role: "owner",
+          scope: {
+            selectedWabaId: "W",
+            resources: { account: { billingStatus: "active" }, keys: [], wabas: [{ wabaId: "W", phones: [], ...waba(send) }], phones: [] },
+          },
+        },
+      }) as unknown as DashboardStateResult;
+    expect(broadcastBlock(root({}))).toBeNull();
+    expect(broadcastBlock(root({ status: "unverified" }))).toBe(BULK_REFUSAL_LINE.send_not_verified);
+    expect(broadcastBlock(root({ status: "blocked" }))).toBe(BULK_REFUSAL_LINE.send_blocked);
+    expect(broadcastBlock(root({ status: "unverified" }), "OTHER")).toBeNull();
+  });
+
+  test("the banner leads to Test sending, or to the fix", () => {
+    expect(bulkBanner("send_not_verified", "broadcast", null)).toMatchObject({
+      title: "Test sending before your first broadcast",
+      action: "Test sending",
+    });
+    expect(bulkBanner("send_blocked", "scheduled", "131042")).toMatchObject({ action: "How to fix" });
+  });
+
+  test("a 409 from the gateway reads the same as the banner", () => {
+    const context = { template: "offer", sender: "+34 600", maxRunning: 3 };
+    for (const code of ["send_not_verified", "send_blocked"] as const) {
+      expect(broadcastFailureCopy({ code, detail: null }, context)).toEqual({
+        title: `${BULK_REFUSAL_LINE[code]} Nothing was sent.`,
+        detail: null,
+        actions: ["numbers"],
+      });
+      expect(scheduleFailureCopy({ code, detail: null }, "offer").detail).toBe(BULK_REFUSAL_LINE[code]);
+    }
+  });
+
+  test("a held scheduled send says it is held, and why", () => {
+    const row = { status: "pending", messageId: null, failureReason: null, error: null } as const;
+    expect(scheduledOutcome({ ...row, heldReason: null })).toBeNull();
+    expect(scheduledOutcome({ ...row, heldReason: "send_not_verified" } as Pick<ScheduledSend, "status" | "messageId" | "failureReason" | "error" | "heldReason">)).toEqual({
+      kind: "held",
+      reason: "send_not_verified",
+    });
+    expect(HELD_LINE.send_blocked).toBe("Goes out once Meta lets this number send, or expires.");
+  });
+});
+
+describe("the copy stays glanceable", () => {
+  const words = (text: string) => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+  test("titles are at most seven words and lines at most twelve", () => {
+    const fixes = ["10", "131042", "368"].map(blockFix);
+    const banners = (["send_not_verified", "send_blocked"] as const).flatMap((r) => [bulkBanner(r, "broadcast", "10"), bulkBanner(r, "scheduled", null)]);
+    for (const { title } of [...fixes, ...banners]) expect(words(title)).toBeLessThanOrEqual(7);
+    const lines = [SUSPECT_LINE, ...Object.values(BULK_REFUSAL_LINE), ...Object.values(HELD_LINE), ...fixes.map((f) => f.line), ...banners.map((b) => b.line)];
+    for (const line of lines) expect(words(line)).toBeLessThanOrEqual(12);
+  });
+});

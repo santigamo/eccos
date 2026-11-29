@@ -366,6 +366,11 @@ export function tokenConnectFailureCopy(
   }
 }
 
+const CREDIT_LINE: FailureCopy = {
+  title: "Meta refused this number's sends",
+  detail: "Usually a previous provider's credit line is still attached in Meta. See How to fix on Numbers.",
+};
+
 /** Meta's error code for a free-text send outside the 24-hour window: the one failure a template resolves. */
 export const WINDOW_CLOSED_CODE = "131047";
 
@@ -411,6 +416,8 @@ const META_ERROR_COPY: Record<string, FailureCopy> = {
     title: "Throughput limit reached",
     detail: "This number hit Meta's message throughput limit. Wait a moment and send again, or send more slowly.",
   },
+  "10": CREDIT_LINE,
+  "2593184": CREDIT_LINE,
   "131042": {
     title: "Payment issue",
     detail:

@@ -68,6 +68,8 @@ export const it: ConnectCopy = {
     title: "Il tuo numero è collegato",
     yourNumber: { label: "Il tuo numero" },
     continue: { action: "Continua" },
+    suspect: { line: "Meta ha rifiutato l'importazione della cronologia. Prova l'invio prima di usarlo." },
+    test: { action: "Prova l'invio" },
   },
 
   stuck: {

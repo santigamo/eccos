@@ -70,7 +70,7 @@ describe("path A: reply from Eccos", () => {
     expect(replyOutcome([outbound({ trail: [delivered(START + 5)] })], "wamid.other")).toEqual({ state: "waiting" });
     expect(replyOutcome([outbound({ trail: [delivered(START + 5)] })], "wamid.1")).toEqual({ state: "delivered", at: START + 5 });
     expect(replyOutcome([outbound({ trail: [{ ...delivered(START + 6), type: "read" }] })], "wamid.1").state).toBe("delivered");
-    expect(replyOutcome([outbound({ status: "failed", error: "boom" })], "wamid.1")).toEqual({ state: "failed", reason: null });
+    expect(replyOutcome([outbound({ status: "failed", error: "boom" })], "wamid.1")).toEqual({ state: "failed", reason: null, code: null });
   });
 
   test("a failed reply reads Meta's code in the console's words, never Meta's raw text", () => {
@@ -78,9 +78,10 @@ describe("path A: reply from Eccos", () => {
     expect(replyOutcome([outbound({ status: "failed", error: envelope })], "wamid.1")).toEqual({
       state: "failed",
       reason: "Outside the 24-hour window",
+      code: "131047",
     });
     const raw = JSON.stringify({ error: { code: 999999, message: "internal error; reference = abc" } });
-    expect(replyOutcome([outbound({ status: "failed", error: raw })], "wamid.1")).toEqual({ state: "failed", reason: null });
+    expect(replyOutcome([outbound({ status: "failed", error: raw })], "wamid.1")).toEqual({ state: "failed", reason: null, code: "999999" });
   });
 });
 

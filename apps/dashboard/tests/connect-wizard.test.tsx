@@ -21,6 +21,7 @@ const real = {
   exchangeConnectCode: gateway.exchangeConnectCode as (input: unknown) => Promise<unknown>,
   recordConnectSessionEvent: gateway.recordConnectSessionEvent as (input: unknown) => Promise<unknown>,
   getConnectReadiness: gateway.getConnectReadiness as () => Promise<unknown>,
+  getAccountResources: gateway.getAccountResources as () => Promise<unknown>,
 };
 let stubs = { ...real };
 mock.module("../src/server/gateway", () => ({
@@ -30,6 +31,7 @@ mock.module("../src/server/gateway", () => ({
   exchangeConnectCode: (input: unknown) => stubs.exchangeConnectCode(input),
   recordConnectSessionEvent: (input: unknown) => stubs.recordConnectSessionEvent(input),
   getConnectReadiness: () => stubs.getConnectReadiness(),
+  getAccountResources: () => stubs.getAccountResources(),
 }));
 
 const { act } = await import("react");
@@ -51,6 +53,11 @@ const exchanged = (over: Record<string, unknown> = {}) => ({
     status: "active",
     ...over,
   },
+});
+
+const resourcesWith = (suspect: boolean) => ({
+  ok: true,
+  data: { wabas: [{ wabaId: "100", phones: [{ phoneNumberId: "200" }], capabilities: { send: { suspect } } }] },
 });
 
 let unmount: (() => void) | null = null;
@@ -80,6 +87,7 @@ beforeEach(() => {
     exchangeConnectCode: async () => exchanged(),
     recordConnectSessionEvent: async () => ({ ok: true }),
     getConnectReadiness: async () => ({ ok: true, data: { ready: true } }),
+    getAccountResources: async () => resourcesWith(false),
   };
   window.open = (() => popup) as unknown as typeof window.open;
   (window as unknown as { FB: unknown }).FB = {
@@ -282,6 +290,21 @@ describe("connected", () => {
     await act(async () => loginCallback?.({ authResponse: { code: "code-2" } }));
     await settle();
     expect(navigated).toEqual(["/numbers"]);
+  });
+});
+
+describe("connected, and Meta may refuse its sends", () => {
+  test("a number whose history import Meta refused with #10 leads to Test sending", async () => {
+    stubs.getAccountResources = async () => resourcesWith(true);
+    const host = await wizard();
+    await openMeta(host);
+    await act(async () => loginCallback?.({ authResponse: { code: "code-1" } }));
+    await settle();
+    expect(host.textContent).toContain("Meta refused the history import.");
+    await press(host, "Test sending");
+    expect(navigated).toEqual(["/numbers?test=%22200%22"]);
+    await press(host, "Continue");
+    expect(navigated).toEqual(["/numbers?test=%22200%22", "/setup"]);
   });
 });
 

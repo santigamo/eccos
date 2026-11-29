@@ -37,10 +37,12 @@ import {
 } from "../lib/scheduled";
 import { shortWhen } from "../lib/schedule-draft";
 import { normalizeSearchWabaId } from "../lib/search";
-import { rootSendsPaused } from "../lib/sends-paused";
+import { rootSendsPaused, scopedWaba } from "../lib/sends-paused";
+import { BULK_REFUSAL_LINE, HELD_LINE, bulkRefusal } from "../lib/capabilities";
+import { BulkGateBanner } from "../components/numbers/bulk-gate-banner";
 import { gatewayOriginOrNull, listScheduled } from "../server/gateway";
 import type { ScheduledSend, ScheduledStatus } from "../server/gateway";
-import { Page, fmtCount, fmtTs } from "../ui";
+import { Page, StatusTag, fmtCount, fmtTs } from "../ui";
 
 /**
  * ── SCHEDULED ───────────────────────────────────────────────────────────────
@@ -143,6 +145,13 @@ function scheduledColumns(opts: { showPhone?: boolean; onCancel?: (row: Schedule
             return <MetaErrorCell raw={outcome.raw} />;
           case "unknown":
             return "unknown outcome";
+          case "held":
+            return (
+              <span className="inline-flex items-center gap-2">
+                <StatusTag status="held" />
+                <span className="text-xs text-muted-foreground">{HELD_LINE[outcome.reason]}</span>
+              </span>
+            );
         }
       },
       meta: { cellClassName: "text-foreground/80" },
@@ -208,6 +217,21 @@ function ScheduledPage() {
     ready?.scope.resources.wabas.find((waba) => waba.wabaId === selectedWabaId)?.phones ?? [];
   const { counts, nextCursor } = result.data;
   const canSchedule = Boolean(rootRole(root)?.canOperate && selectedWabaId && phones.length > 0);
+  const waba = scopedWaba(root, wabaId);
+  const refusal = bulkRefusal(waba);
+  const gate = canSchedule ? <BulkGateBanner waba={waba} what="scheduled" /> : null;
+  const scheduleButton = (variant: "default" | "outline") => (
+    <Button
+      type="button"
+      variant={variant}
+      size={variant === "outline" ? "sm" : "default"}
+      disabled={refusal !== null}
+      title={refusal ? BULK_REFUSAL_LINE[refusal] : undefined}
+      onClick={() => setScheduling(true)}
+    >
+      Schedule a send
+    </Button>
+  );
   const scheduleSheet =
     scheduling && selectedWabaId ? (
       <ScheduleSendSheet
@@ -229,6 +253,7 @@ function ScheduledPage() {
     const path = "…/scheduled/appt-8812";
     return (
       <Page title={TITLE} kicker="Sending" actions={refreshControls}>
+        {gate}
         <FirstRun
           label="No scheduled sends yet"
           title="Send a template at a time you choose"
@@ -236,11 +261,9 @@ function ScheduledPage() {
           action={
             canSchedule ? (
               <>
-                <Button type="button" onClick={() => setScheduling(true)}>
-                  Schedule a send
-                </Button>
+                {scheduleButton(refusal ? "outline" : "default")}
                 <span className="text-sm text-muted-foreground">
-                  No booking system? Schedule one by hand: one template, one person, one time.
+                  {refusal ? BULK_REFUSAL_LINE[refusal] : "No booking system? Schedule one by hand: one template, one person, one time."}
                 </span>
               </>
             ) : undefined
@@ -310,11 +333,7 @@ function ScheduledPage() {
       actions={
         <>
           {refreshControls}
-          {canSchedule ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => setScheduling(true)}>
-              Schedule a send
-            </Button>
-          ) : null}
+          {canSchedule ? scheduleButton("outline") : null}
         </>
       }
       intro={
@@ -334,6 +353,7 @@ function ScheduledPage() {
           sent.
         </Callout>
       ) : null}
+      {gate}
       <ScheduledStatusTabs counts={counts} status={status} wabaId={wabaId} />
       <LogGrid
         key={cursor ?? "first"}

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### The console shows what each number can do
+
+- Numbers tags each number by readiness: `Active` only once Meta has delivered one of its sends,
+  `Sending not verified` (amber with the `#10` hint when Meta refused its history import), or
+  `Send blocked` with Meta's reason. Each row reads Receive · Send · History and offers its next
+  step.
+- **Test sending** (`/numbers?test=<phoneNumberId>`): message the number from another phone with a
+  code from a QR, send one reply, and the number is verified when Meta reports it delivered. A
+  blocked number opens on the fix in Meta. A new number whose history import Meta refused with
+  `#10` goes there straight from the connect flow.
+- Broadcasts and Scheduled say when the number cannot send in bulk yet, with the way to fix it, and
+  disable New broadcast and Schedule a send. Held scheduled sends read `Held` and why.
+
 ### What a number has proven it can do (deploy the gateway first)
 
 - Every WABA now carries `capabilities` (receive, send, import) and one `readiness` word
@@ -20,7 +33,7 @@
   `send_changed_at`, `send_block_code`, `send_suspect`) and one `scheduled_sends` column
   (`held_reason`), added on each Durable Object's next start. Existing WABAs start `unverified`:
   run `bun run ops:capabilities` after the deploy and `--apply` the evidence-backed values (see
-  `docs/operations.md`, "Number capabilities"). The console's numbers page follows separately.
+  `docs/operations.md`, "Number capabilities").
 
 ### Numbers Meta took away (deploy the gateway first)
 

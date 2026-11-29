@@ -151,7 +151,13 @@ export function ConnectWizard({
       );
       break;
     case "connected":
-      screen = <ConnectedStep live={live} onContinue={onContinue ?? (() => navigate(SETUP_PATH))} />;
+      screen = (
+        <ConnectedStep
+          live={live}
+          onContinue={onContinue ?? (() => navigate(SETUP_PATH))}
+          onTest={(id) => navigate(`/numbers?test=${encodeURIComponent(JSON.stringify(id))}`)}
+        />
+      );
       break;
     case "trouble":
       screen = trouble ? (

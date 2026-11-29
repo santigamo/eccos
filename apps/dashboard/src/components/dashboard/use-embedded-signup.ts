@@ -304,7 +304,8 @@ export function useEmbeddedSignup({
         if (stayOnConnect && result.data.ok && verdict.outcome === "ok" && verdict.skipped === 0 && !refused) {
           guards.left = true;
           const phone = result.data.display_phone_number || result.data.connected[0]?.display_phone_number || "";
-          setLive((now) => ({ ...now, connected: { at: Date.now(), phone } }));
+          const phoneNumberId = result.data.phone_number_id || result.data.connected[0]?.phone_number_id || "";
+          setLive((now) => ({ ...now, connected: { at: Date.now(), phone, phoneNumberId } }));
           return;
         }
         // Anything short of a clean connect is explained by /numbers, a loader read.
