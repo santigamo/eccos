@@ -18,10 +18,12 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `webhook_ingested` | One per stored batch (WABA + phone) | `wabaId`, `phoneNumberId`, `eventCount`, `received`, `ingestMs` (the Durable Object's `ingest` call as the worker waited for it), one `n_<type>` count per event type: `n_reply`, `n_echo`, `n_status_sent` / `_delivered` / `_read` / `_failed`, `n_message_<messageType>`, `n_message_echo_<messageType>` |
 | `webhook_ignored` | A batch was parsed but not stored, or the webhook parsed to no event | `reason`, plus `wabaId`, `phoneNumberId`, `eventCount` for a batch, or `wabaIds`, `bodyBytes`, `shape` for `no_events` and `sync_only` |
 | `webhook_dropped` | Messages or echoes of a WABA parsed to no event | `wabaId`, `dropped` (count), `missing` (required fields absent, e.g. `from`; empty when they only carried nothing), `types` (`text+reaction`, `echo_text`), `keys` (their top-level key names) |
-| `webhook_held` | A batch of a WABA that is not active (`pending`: provisioning or a re-run Embedded Signup; or `failed`) was held in its Durable Object, to be ingested once it is active | `wabaId`, `phoneNumberId`, `eventCount`, `heldEvents` (total now held for the WABA) |
+| `webhook_held` | A batch of a WABA that is not active (`pending`: provisioning or a re-run Embedded Signup; `failed`; or `disconnected`) was held in its Durable Object, to be ingested once it is active | `wabaId`, `phoneNumberId`, `eventCount`, `heldEvents` (total now held for the WABA) |
 | `webhook_ingest_failed` | The Durable Object write failed (answered 503, Meta retries) | `wabaIds`, `bodyBytes`, `errorType` |
 | `webhook_hold_failed` | Holding the batch of a WABA that is not active failed (answered 503, Meta retries) | `wabaIds`, `bodyBytes`, `errorType` |
 | `webhook_sync_captured` | A coexistence sync payload was stored | `wabaId`, `fields`, and what was stored |
+| `webhook_account_update` | One per `account_update` change, acted on or not (a webhook carrying only these logs no `webhook_ignored`) | `wabaId` (`value.waba_info.waba_id` when present, else the entry id), `metaEvent` (Meta's `value.event`, e.g. `PARTNER_REMOVED`; `?` when absent), `details` (the rest of `value`: key paths, with a value only when it looks like a Meta enum, e.g. `disconnection_info.reason=PRIMARY_INACTIVITY`; `actor` keeps its key names only), `at` (Meta's event time, ms), `action` (`disconnect`, `reinstate` or null), `changed` (the WABA's status moved). A failed write is logged with `status` 503 and `errorType`, and Meta retries |
+| `waba_disconnected` | An active WABA became `disconnected` | `accountId`, `wabaId`, `reason`, `source` (`webhook`, or `meta_check` from the cron). Not a `logEvent` line: no `status` or `correlationId` |
 
 `webhook_ignored.reason`:
 
@@ -30,7 +32,7 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `no_events` | Nothing in the webhook maps to an event (a field Eccos does not forward, or every message dropped: see `webhook_dropped` and `shape`) |
 | `sync_only` | A coexistence sync webhook (`history`, `smb_app_state_sync`): stored (see `webhook_sync_captured`), nothing to forward live. Expected in bulk while a number imports its history |
 | `unknown_waba` | The WABA is not registered in the control plane |
-| `hold_full` | The WABA is `pending` or `failed` and already holds 5000 events |
+| `hold_full` | The WABA is `pending`, `failed` or `disconnected` and already holds 5000 events |
 | `phone_not_registered` | The WABA is active but the phone number id is not registered under it |
 | `invalid_waba_id` | The entry id is not a WABA id |
 | `lookup_failed` | The control plane lookup threw |
@@ -77,6 +79,19 @@ Meta's error `message` and `error_data` are never logged: they can echo the reci
 | `claim_export` | `export` | `wabaId`, `granted`, `syncMs` (flushing the claim to storage before answering). Compare with the worker's `export.claimMs` |
 | `rpc_scope` | `rpc` | `accountId`, `wabaId` of a console RPC call (Workers Logs adds the RPC method) |
 | `sync-failed`, `item-skipped`, `history-error`, ... | `history` / `retention` / `media` | `wabaId`, `error` |
+
+### Cron and the WABA registry (`GatewayRPC`, `scheduled`)
+
+These lines carry no `area` or `status`.
+
+| `event` | When | Fields |
+|---|---|---|
+| `waba_meta_check` | The cron's daily Graph read of an active WABA did not answer 2xx (a good answer logs nothing) | `accountId`, `wabaId`, `verdict` (`transient`, or `not_found` / `token_invalid` / `no_permission`), `failures` (definitive failures in a row, or `disconnected` on the second) |
+| `waba_disconnected` | See the webhook table above | `source: meta_check` here |
+| `waba_removed` | A WABA was removed from its account, or the account did not own it (`changed: false`) | `accountId`, `wabaId`, `by` (`operator` or `console`), `changed`, `phoneNumberIds`, `unsubscribed` (Meta accepted the `DELETE subscribed_apps`) |
+| `waba_remove_refused` | A removal changed nothing | `accountId`, `wabaId`, `by`, `error` (`provisioning`, or the operator guard's message) |
+
+The console's removal also writes an audit line, `area = audit`, `action = waba_remove` (ids and the phone count).
 
 ### Alerts (Telegram HQ, "Eccos ops")
 

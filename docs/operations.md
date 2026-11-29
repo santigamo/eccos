@@ -429,6 +429,13 @@ webhook.
 
 ## Removing a WABA
 
+Workspace owners and admins remove a number themselves: on the console's Numbers page, the row's
+menu → **Remove number**, or **Remove** on a disconnected WABA. That calls
+`GatewayApi.removeAccountWaba(wabaId, accountId)`, which runs the same removal as the operator
+call below; the console's confirmation stands in for `confirmActiveWabaId`, so an active WABA is
+removed too. It removes the whole WABA, every number on it. The console logs an audit line
+(`action = waba_remove`, ids and the phone count).
+
 When a customer has to onboard the same number into a new WABA (for example, the old one is stuck
 with a previous provider's credit line, Meta `#10` / `2593184`), the old WABA blocks it: it still
 counts toward `mayAddNumber`, so a `setup` account cannot add the number, and the phone ownership
@@ -451,16 +458,58 @@ keep retrying until they expire.
   data-lifecycle decision (`docs/data-lifecycle.md`). The Durable Object is named by the WABA id
   alone, so if the **same WABA id** is ever registered again, to this account or another, it comes
   back with that data and forwarding config: erase or reset it before registering it elsewhere.
-- **Not touched:** the app's subscription on Meta (remove it in WhatsApp Manager if needed), the
-  account's connect links, and the funnel clock (`connected_at`, `activated_at`). On a `setup`
+- **Unsubscribed, best effort:** after the rows are gone, the gateway sends
+  `DELETE /<wabaId>/subscribed_apps` with the token the WABA held, so Meta stops sending its
+  webhooks. A refusal (Meta already removed the access, the WABA is deleted) or a timeout is
+  ignored and the removal stands; `waba_removed.unsubscribed` says which. A later Embedded Signup of
+  the same WABA subscribes again.
+- **Not touched:** the account's connect links, and the funnel clock (`connected_at`, `activated_at`). On a `setup`
   account, read `listAccountResources(accountId).account.funnel` afterwards: inbound traffic on the
   stuck WABA may have started the activation window while sends never worked, and that is settled
   with the billing tooling, not by removing WABAs.
 - **Guards:** a WABA the account does not own returns `false` and changes nothing. An `active` WABA
   with phones is refused (it throws) unless `confirmActiveWabaId` repeats its id, so a typo or an
   edited command cannot cut off a live number. A `pending` WABA whose provisioning attempt still
-  holds its lease is refused; retry after a minute. Every call is logged as `waba_removed` (with the
-  removed `phoneNumberIds`) or `waba_remove_refused` (with the error).
+  holds its lease is refused (the operator call throws, the console's answers `provisioning`); retry
+  after a minute. Every call is logged as `waba_removed` (with the removed `phoneNumberIds`, `by`
+  and `unsubscribed`) or `waba_remove_refused` (with the error).
+
+## Disconnected WABAs
+
+A WABA is `disconnected` when it was `active` and Meta stopped letting Eccos use it. Two sources
+mark it, both only on an `active` row:
+
+- **Meta's `account_update` webhook**, at once
+  ([reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/account_update)):
+  `ACCOUNT_DELETED` → `account_deleted`, `PARTNER_REMOVED` → `partner_removed`,
+  `PARTNER_APP_UNINSTALLED` → `app_uninstalled`, and `DISABLED_UPDATE` with
+  `ban_info.waba_ban_state = DISABLE` → `account_disabled`. Partner events name the WABA in
+  `value.waba_info.waba_id`; the others in the entry id. An event older than the WABA's last
+  provisioning (`provisioned_at`) is about an earlier onboarding and is ignored. A later
+  `DISABLED_UPDATE` with `REINSTATE` makes a WABA disconnected for `account_disabled` active again.
+  Every other event (`ACCOUNT_VIOLATION`, `ACCOUNT_RESTRICTION`, `PARTNER_ADDED`,
+  `ACCOUNT_OFFBOARDED`, ...) changes nothing, and every one is logged as `webhook_account_update`.
+- **The daily Graph read**, in the five-minute cron: up to 20 active WABAs per run, each read once a
+  day with `GET /<wabaId>?fields=id` and its own token (skipped in the day after it was provisioned).
+  A Graph 4xx with code `100` → `not_found`, `190` → `token_invalid`, `10` or `200`-`299` →
+  `no_permission` is definitive; the WABA is read again an hour later and the second definitive
+  failure in a row disconnects it. A 5xx, a timeout, a rate limit or any other code counts for
+  nothing (read again in an hour), and a 2xx resets the count. Logged as `waba_meta_check`.
+
+While disconnected: sends are refused like for any WABA that is not active, its webhooks are held
+(5000 events, 3 days) as for `failed`, and the console shows it on Numbers with the reason, the
+time, **Reconnect** (the add-number fork) and **Remove**. The row keeps `disconnected_at` and
+`disconnect_reason`.
+
+**Billing and `mayAddNumber`.** Billing prices numbers on `active` WABAs only, so a disconnected
+WABA stops being billed at once. `mayAddNumber` still counts its numbers, like those of a `failed`
+WABA, because reconnecting the same WABA is the usual way back and must not need a free slot: a
+`setup` account that wants a different number removes the disconnected one first, which frees it.
+
+**Recovery.** A new Embedded Signup of the same WABA (Reconnect) re-registers it as `pending` and
+clears the disconnection. For a false positive (Meta still serves the WABA), the operator's
+`reconcileWaba` re-runs provisioning from `disconnected` just as from `failed`; if Meta refuses, the
+WABA ends `failed`.
 
 ## Follow-ups
 

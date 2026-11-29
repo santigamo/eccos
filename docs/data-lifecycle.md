@@ -263,7 +263,8 @@ only code that touches them.
 - **Serving.** Read only through the `getMedia` RPC, scoped to the owning account, and streamed by
   the dashboard's `/media/<wabaId>/<mediaId>` route to a signed-in member of the workspace.
 - **Not yet wired.** `deleteMediaForWaba` purges a whole WABA's prefix, but nothing calls it yet.
-  The operator's `removeWaba` (`docs/operations.md`, "Removing a WABA") only unlinks the WABA from
+  Removing a WABA, by the operator's `removeWaba` or a workspace admin's Remove number on the
+  console (`docs/operations.md`, "Removing a WABA"), only unlinks the WABA from
   the control plane and leaves its Durable Object and R2 media in place on purpose; a path that
   deletes a WABA's data must call it.
 

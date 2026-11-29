@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Numbers Meta took away (deploy the gateway first)
+
+- A WABA can now be **`disconnected`**: Meta's `account_update` webhook (`ACCOUNT_DELETED`,
+  `PARTNER_REMOVED`, `PARTNER_APP_UNINSTALLED`, a `DISABLED_UPDATE` ban) marks it at once, and the
+  cron reads each active WABA from Graph once a day and marks it after two definitive refusals in a
+  row. Every `account_update` is now logged (`webhook_account_update`) instead of `webhook_ignored`.
+  The console shows the reason with Reconnect and Remove; the MCP `numbers_list` reports it.
+- Owners and admins **remove a number** themselves on Numbers. Removing (console or operator) now
+  also drops the app's Meta webhook subscription, best effort. See `docs/operations.md`.
+- Control-plane migration: four `wabas` columns (`disconnected_at`, `disconnect_reason`,
+  `meta_check_next_at`, `meta_check_failures`), added on the Durable Object's next start. The
+  console calls the new `GatewayRPC.removeAccountWaba`, so deploy the gateway before the console.
+
 ### Operator alerts
 
 - The daily Telegram census is gone, and with it the daily token check and expiry warnings.
