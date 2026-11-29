@@ -165,8 +165,9 @@ customer's rows in every status (a pending one is then never sent). Each logged 
 `{scheduleKey}` in `outbound_messages.origin`. `scheduled_failed` events are ordinary
 `inbound_events` and `deliveries` rows.
 
-Webhooks of a registered WABA that is not active, `pending` (provisioning, or a re-run Embedded Signup) or
-`failed` (an operator can still recover it), are
+Webhooks of a `disconnected` WABA (Meta removed Eccos's access, or the account is gone) are ingested
+and forwarded like an active one's: only its sends stop. Webhooks of a registered WABA that is not active,
+`pending` (provisioning, or a re-run Embedded Signup) or `failed` (an operator can still recover it), are
 held in `held_webhooks` until it is active, then ingested like any other webhook. The hold is
 capped at 5000 events per WABA (beyond it a batch is ignored as `hold_full`); a batch Meta
 redelivers is held again and counts toward the cap, though the release ingests it once. A held
@@ -262,10 +263,22 @@ only code that touches them.
   503 and can be repeated.
 - **Serving.** Read only through the `getMedia` RPC, scoped to the owning account, and streamed by
   the dashboard's `/media/<wabaId>/<mediaId>` route to a signed-in member of the workspace.
-- **Not yet wired.** `deleteMediaForWaba` purges a whole WABA's prefix, but nothing calls it yet.
-  The operator's `removeWaba` (`docs/operations.md`, "Removing a WABA") only unlinks the WABA from
-  the control plane and leaves its Durable Object and R2 media in place on purpose; a path that
-  deletes a WABA's data must call it.
+- **A removed WABA.** `deleteMediaForWaba` purges a whole WABA's prefix, with the Durable Object's
+  storage, in two cases (`docs/operations.md`, "Removing a WABA"): 30 days after the WABA was
+  removed (by the operator's `removeWaba` or a workspace admin's Remove number) when nobody
+  registered it since, and at once when a different account provisions it. The same account
+  reconnecting it within the 30 days keeps everything.
+
+## A removed WABA
+
+Removing a WABA unlinks it from the control plane and keeps its Durable Object and R2 media for
+**30 days**. Within them, the same workspace connecting the same account again gets its history,
+contacts, media and forwarding config back. After them, the five-minute cron deletes the Durable
+Object's storage and the media (`waba_purged`). A different account provisioning the same WABA, at
+any time, deletes all of it before its first configuration (`waba_data_reset`), forwarding target
+and secret included. Retention does not run on a removed WABA (its window lives in the control
+plane), so the 30 days are the bound on what a removal keeps. Pending scheduled sends are cancelled
+and running broadcasts stopped at the removal.
 
 ## Right to erasure (`eraseByPhone`)
 

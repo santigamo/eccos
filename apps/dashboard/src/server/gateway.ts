@@ -90,6 +90,7 @@ import type {
   OutboundListOpts,
   OutboundRow,
   ReconcileWabaResult,
+  RemoveWabaResult,
   ResubscribeResult,
   RetryFailedResult,
   ScopedOrg,
@@ -150,6 +151,7 @@ export type {
   ThreadView,
   ProvisioningStatus,
   ReconcileWabaResult,
+  RemoveWabaResult,
   HeldEvents,
   ReplayHeldResult,
   ResubscribeResult,
@@ -2299,4 +2301,43 @@ export const recheckNumber = createServerFn({ method: "POST" })
       }
       return gateway.reconcileWaba(data.wabaId, account.accountId);
     }, "configure"),
+  );
+
+/**
+ * Remove one WABA, and its numbers, from the workspace: the same removal the
+ * operator's `removeWaba` runs. Admin+ with a fresh second factor (the
+ * `remove-number` step-up row). The page's AlertDialog is the confirmation, so
+ * an active WABA is removed too.
+ */
+export const removeNumber = createServerFn({ method: "POST" })
+  .validator(validateWabaInput)
+  .handler(({ data }): Promise<Result<RemoveWabaResult>> =>
+    withGateway(async (gateway) => {
+      const actor = await requireActor("remove-number");
+      const account = await resolveOrganizationAccount(gateway);
+      const audit = (outcome: "success" | "denied" | "failed", detail?: string, phones: number | null = null) =>
+        auditEvent({
+          action: "waba_remove",
+          actorUserId: actor.session.userId,
+          organizationId: actor.organizationId,
+          accountId: account.accountId,
+          resource: { wabaId: data.wabaId, phones },
+          outcome,
+          detail,
+        });
+      if (!account.resources.wabas.some((waba) => waba.wabaId === data.wabaId)) {
+        audit("denied", "not_owned");
+        return { ok: false, code: "not_found" } satisfies RemoveWabaResult;
+      }
+      let result: RemoveWabaResult;
+      try {
+        result = await gateway.removeAccountWaba(data.wabaId, account.accountId);
+      } catch (err) {
+        audit("failed", "error");
+        throw err;
+      }
+      if (result.ok) audit("success", result.unsubscribed ? undefined : "not_unsubscribed", result.phoneNumberIds.length);
+      else audit("failed", result.code);
+      return result;
+    }),
   );

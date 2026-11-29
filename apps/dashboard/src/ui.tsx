@@ -85,6 +85,8 @@ const STATUS_TONES: Record<string, StatusTone> = {
   unhealthy: "destructive",
   unreachable: "destructive",
   failed: "destructive",
+  // A number Meta stopped letting Eccos use (`lib/provisioning-copy.ts`).
+  disconnected: "destructive",
   rejected: "destructive",
   // A template language Meta refused to create (the authoring page).
   "not created": "destructive",

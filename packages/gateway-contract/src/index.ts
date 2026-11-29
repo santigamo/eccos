@@ -532,6 +532,15 @@ export interface SetSubscriberConfigInput {
 export type ResubscribeResult = { ok: true } | { ok: false; error: string };
 
 /**
+ * Outcome of removing a WABA from the account. `unsubscribed`: Meta accepted the
+ * removal of this app's webhook subscription (best effort, never blocks the removal).
+ * `provisioning`: an attempt holds the WABA right now; nothing changed.
+ */
+export type RemoveWabaResult =
+  | { ok: true; phoneNumberIds: string[]; unsubscribed: boolean }
+  | { ok: false; code: "not_found" | "provisioning" };
+
+/**
  * Outcome of an operator-triggered provisioning re-check (eccos-lpk).
  *
  * Two layers, because "the attempt ran" and "the WABA is connected" are
@@ -650,7 +659,27 @@ export interface AccountPhoneResource {
   displayPhoneNumber: string;
 }
 
-export type ProvisioningStatus = "pending" | "active" | "failed";
+/** `disconnected`: the WABA was active, then Meta removed Eccos's access to it or the WABA is gone. */
+export type ProvisioningStatus = "pending" | "active" | "failed" | "disconnected";
+
+/**
+ * Why a WABA is `disconnected`. The first four come from Meta's `account_update`
+ * webhook; the last three from the daily Graph read failing twice in a row.
+ */
+export type WabaDisconnectReason =
+  | "account_deleted"
+  | "partner_removed"
+  | "app_uninstalled"
+  | "account_disabled"
+  | "not_found"
+  | "token_invalid"
+  | "no_permission";
+
+/** Present only while the WABA is `disconnected`. `at` is Unix ms. */
+export interface WabaDisconnection {
+  reason: WabaDisconnectReason;
+  at: number;
+}
 
 /** How a WABA was onboarded: `coexistence` is the WhatsApp Business app flow. */
 export type WabaOnboardingType = "standard" | "coexistence";
@@ -723,6 +752,7 @@ export interface AccountWabaResource {
   /** Coexistence state (eccos-vss). Already travelled over the binding before it
    * was declared here; declaring it is what lets the console read it. */
   coexistence: CoexistenceResource;
+  disconnection: WabaDisconnection | null;
 }
 
 /** Enumeration of an account's durable resources as seen by the operator.
@@ -1440,6 +1470,9 @@ export interface GatewayApi {
    * the one operator method that does not require an already-active WABA).
    * Idempotent and lease-guarded: it never provisions alongside the cron. */
   reconcileWaba(wabaId: string, accountId: string): Promise<ReconcileWabaResult>;
+  /** Remove a WABA and its numbers from the account, whatever its status; the data plane keeps
+   * its history. Same removal as the operator's `removeWaba`; see docs/operations.md, "Removing a WABA". */
+  removeAccountWaba(wabaId: string, accountId: string): Promise<RemoveWabaResult>;
   /** Right-to-erasure (GDPR Art. 17): delete/redact every stored trace of a customer,
    * named by phone number or by BSUID, across the gateway tables. */
   eraseByPhone(phone: string, wabaId: string, accountId: string): Promise<EraseByPhoneResult>;

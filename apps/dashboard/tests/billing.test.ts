@@ -1,13 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { signPayload } from "@eccos/core/signature";
 import type { AccountBilling, AccountBillingInput, GatewayApi } from "@eccos/gateway-contract";
-import { billingReturnUrl, billingState, checkoutUrl } from "../src/billing/account";
+import { billableCount, billingReturnUrl, billingState, checkoutUrl } from "../src/billing/account";
 import { billingConfig } from "../src/billing/config";
 import { billingFor } from "../src/billing/context";
 import { creemClient, type Creem, type Subscription } from "../src/billing/creem";
 import { monthlyPriceEuros, statusForSubscription } from "../src/billing/plan";
 import { reconcileBilling } from "../src/billing/reconcile";
 import { BILLING_WEBHOOK_PATH, billingWebhook, handleBillingWebhook, syncSubscription } from "../src/billing/webhook";
+
+describe("billableCount", () => {
+  const waba = (status: string, phones: number) =>
+    ({ status, phones: Array.from({ length: phones }, (_, i) => ({ phoneNumberId: `p${i}` })) }) as never;
+
+  test("prices active and disconnected WABAs, so a disconnect and reconnect is not charged twice", () => {
+    expect(billableCount([waba("active", 2), waba("disconnected", 1), waba("pending", 1), waba("failed", 3)])).toBe(3);
+  });
+});
 
 const ENV = { CREEM_API_KEY: "creem_test_key", CREEM_WEBHOOK_SECRET: "whsec", CREEM_PRODUCT_ID: "prod_1" };
 const config = billingConfig(ENV);

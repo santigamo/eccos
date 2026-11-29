@@ -252,6 +252,7 @@ const {
   getDeployment,
   resubscribe,
   recheckNumber,
+  removeNumber,
   sendTemplateTest,
   sendText,
   sendReaction,
@@ -2205,6 +2206,87 @@ describe("recheckNumber (pending number on /numbers)", () => {
   });
 });
 
+/** Remove number on /numbers: admin role, the account from the link, an ids-only audit line. */
+describe("removeNumber", () => {
+  async function audited(run: () => Promise<unknown>): Promise<Record<string, unknown>[]> {
+    const emitted: string[] = [];
+    const original = console.info;
+    console.info = (line: string) => {
+      emitted.push(String(line));
+    };
+    try {
+      await run();
+    } finally {
+      console.info = original;
+    }
+    return emitted.filter((line) => line.includes('"area":"audit"')).map((line) => JSON.parse(line));
+  }
+
+  test("removes the owned WABA with the server-resolved account id and audits ids and the count", async () => {
+    const calls: unknown[][] = [];
+    withResources({
+      removeAccountWaba: async (...args: unknown[]) => {
+        calls.push(args);
+        return { ok: true, phoneNumberIds: ["phone-1"], unsubscribed: true };
+      },
+    });
+    let res: unknown;
+    const lines = await audited(async () => {
+      res = await removeNumber({ data: { wabaId: "waba-a" } });
+    });
+    expect(res).toEqual({ ok: true, data: { ok: true, phoneNumberIds: ["phone-1"], unsubscribed: true } });
+    expect(calls).toEqual([["waba-a", "account-a"]]);
+    expect(lines).toEqual([
+      expect.objectContaining({ action: "waba_remove", accountId: "account-a", outcome: "success", resource: { wabaId: "waba-a", phones: 1 }, detail: null }),
+    ]);
+  });
+
+  test("a WABA the account does not own never reaches the gateway, and is audited as denied", async () => {
+    let called = false;
+    withResources({
+      removeAccountWaba: async () => {
+        called = true;
+        return { ok: true, phoneNumberIds: [], unsubscribed: true };
+      },
+    });
+    let res: unknown;
+    const lines = await audited(async () => {
+      res = await removeNumber({ data: { wabaId: "waba-someone-else" } });
+    });
+    expect(res).toEqual({ ok: true, data: { ok: false, code: "not_found" } });
+    expect(called).toBe(false);
+    expect(lines).toEqual([expect.objectContaining({ outcome: "denied", detail: "not_owned" })]);
+  });
+
+  test("an operator is refused before the gateway is reached", async () => {
+    let called = false;
+    withResources({
+      removeAccountWaba: async () => {
+        called = true;
+        return { ok: true, phoneNumberIds: [], unsubscribed: true };
+      },
+    });
+    fakeDeniedActions = new Set(["configure", "administer", "erase"]);
+    const res = await removeNumber({ data: { wabaId: "waba-a" } });
+    expect(res).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
+    expect(called).toBe(false);
+  });
+
+  test("a gateway that throws leaves a failure audit line", async () => {
+    withResources({
+      removeAccountWaba: async () => {
+        throw new Error("control plane unavailable");
+      },
+    });
+    let res: unknown;
+    const lines = await audited(async () => {
+      res = await removeNumber({ data: { wabaId: "waba-a" } });
+    });
+    expect(res).toMatchObject({ ok: false });
+    expect(lines).toEqual([expect.objectContaining({ action: "waba_remove", outcome: "failed", detail: "error" })]);
+  });
+});
+
 /**
  * The pasted-token connect form (eccos-up9), from the server boundary's side.
  *
@@ -2559,6 +2641,7 @@ describe("step-up rows of the capability matrix", () => {
     ["openConnectLink", () => openConnectLink({ data: { fresh: true } })],
     ["setConversationRetention", () => setConversationRetention({ data: { days: 90 } })],
     ["resubscribe", () => resubscribe()],
+    ["removeNumber", () => removeNumber({ data: { wabaId: "waba-a" } })],
   ];
 
   /** A binding where any mutation reaching the gateway is recorded. */
@@ -2578,6 +2661,7 @@ describe("step-up rows of the capability matrix", () => {
       setConversationRetention: record("setConversationRetention"),
       setSubscriberConfig: record("setSubscriberConfig"),
       resubscribe: record("resubscribe"),
+      removeAccountWaba: record("removeNumber"),
       listApiKeys: async () => [],
       getConversationRetention: async () => null,
     });

@@ -115,6 +115,9 @@ export type SensitiveAction =
   /** One template translation deleted from the console. Carries wabaId, the
    * template name and its Graph id — identifiers only, never content. */
   | "template_delete"
+  /** A WABA and its numbers removed from the workspace. Ids and the phone count only;
+   * `detail` is the refusal code, or `not_unsubscribed` when Meta kept the webhook subscription. */
+  | "waba_remove"
   | "api_key_issue"
   | "api_key_revoke"
   /** The workspace renamed. Ids only, never the name; `detail` says when the gateway's copy did not follow. */

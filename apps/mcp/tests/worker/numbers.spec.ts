@@ -54,6 +54,24 @@ describe("numbers_list", () => {
     });
   });
 
+  it("says why a WABA is disconnected and points at a new connection link", async () => {
+    await seedA({
+      ...wabaIn("disconnected", "waba-1", "acct-a", ["111"]),
+      disconnection: { reason: "partner_removed", at: 1 },
+    });
+    const client = await connect(await grantToken(owner()));
+    const result = (await call(client, "numbers_list")).structuredContent as { wabas: Record<string, unknown>[] };
+    await client.close();
+
+    expect(result.wabas[0]).toMatchObject({
+      status: "disconnected",
+      nextTool: "connect_link_create",
+      detail: expect.stringMatching(
+        /^Disconnected: the business removed Eccos as a partner of the WhatsApp Business account\. Eccos can no longer send from it; messages Meta still delivers keep arriving\./,
+      ),
+    });
+  });
+
   it("names only tools a viewer may call", async () => {
     await seedA(wabaIn("pending", "waba-1", "acct-a", ["111"]));
     const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]));

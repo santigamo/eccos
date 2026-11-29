@@ -1,16 +1,24 @@
 import { useState } from "react";
 import { Link } from "@tanstack/react-router";
+import { MoreHorizontalIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { recheckNumber } from "../../server/gateway";
 import type { AccountResources } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
-import { failedWabaCopy, recheckNotice, syncUnavailableCopy } from "../../lib/provisioning-copy";
+import { disconnectedCopy, failedWabaCopy, recheckNotice, syncUnavailableCopy } from "../../lib/provisioning-copy";
 import { wabaLabel } from "../../lib/wabas";
-import { INLINE_LINK, StatusTag } from "../../ui";
+import { INLINE_LINK, StatusTag, fmtTs, fmtTsShort } from "../../ui";
+import { RemoveNumberDialog } from "./remove-number-dialog";
 import { SupportText } from "./support-text";
 import { CELL, ROW, Th } from "./plain-table";
 
 type Notice = { ok: boolean; text: string };
+
+type Waba = AccountResources["wabas"][number];
+
+/** Where Re-check can change something; on `disconnected` it is the way back from a false positive. */
+const RECHECKABLE: ReadonlySet<string> = new Set(["pending", "failed", "disconnected"]);
 
 type NumberRow = {
   key: string;
@@ -20,6 +28,7 @@ type NumberRow = {
   status: string;
   /** Coexistence sync state of the WABA this number belongs to (eccos-vss). */
   coexistence: string;
+  waba: Waba;
 };
 
 /**
@@ -38,16 +47,23 @@ export function NumbersTable({
   nextWabaId,
   supportEmail,
   onRefresh,
+  canRemove = false,
+  onReconnect,
 }: {
   resources: AccountResources;
   /** The selected WABA, when it is confirmed to have no forwarding target: raises the NEXT note for its live numbers. */
   nextWabaId?: string;
   supportEmail?: string | null;
-  /** Re-read the loader once a re-check changed something. The route owns it. */
+  /** Re-read the loader once a re-check or a removal changed something. The route owns it. */
   onRefresh?: () => void | Promise<void>;
+  /** The member's role may remove numbers (owner/admin, like connecting); the server refuses either way. */
+  canRemove?: boolean;
+  /** Opens the add-number fork, which also reconnects a WABA already here. */
+  onReconnect?: () => void;
 }) {
   const [rechecking, setRechecking] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [removing, setRemoving] = useState<Waba | null>(null);
 
   const rows: NumberRow[] = resources.wabas.flatMap((waba) =>
     waba.phones.map((phone) => ({
@@ -57,6 +73,7 @@ export function NumbersTable({
       wabaId: waba.wabaId,
       status: waba.status,
       coexistence: waba.coexistence.status,
+      waba,
     })),
   );
   const pendingRows = rows.filter((row) => row.status === "pending").length;
@@ -76,12 +93,13 @@ export function NumbersTable({
     ),
   ];
   const failedWabas = resources.wabas.filter((waba) => waba.status === "failed");
+  const disconnectedWabas = resources.wabas.filter((waba) => waba.status === "disconnected");
   // A WABA with no numbers produces no rows at all, so without these it would be
   // connected and completely invisible here (Embedded Signup v4). Split by
   // status, because the two say opposite things to an operator: one resolves
   // itself and one does not.
   const awaitingPhoneWabas = resources.wabas.filter(
-    (waba) => waba.phones.length === 0 && waba.status !== "failed",
+    (waba) => waba.phones.length === 0 && (waba.status === "pending" || waba.status === "active"),
   );
 
   async function onRecheck(wabaId: string) {
@@ -138,12 +156,21 @@ export function NumbersTable({
                   <StatusTag status={row.status} />
                 </td>
                 <td className={CELL}>
-                  <RowAction
-                    row={row}
-                    running={rechecking === row.wabaId}
-                    disabled={rechecking !== null}
-                    onRecheck={onRecheck}
-                  />
+                  {canRemove ? (
+                    <RowMenu
+                      row={row}
+                      disabled={rechecking !== null}
+                      onRecheck={onRecheck}
+                      onRemove={() => setRemoving(row.waba)}
+                    />
+                  ) : (
+                    <RowAction
+                      row={row}
+                      running={rechecking === row.wabaId}
+                      disabled={rechecking !== null}
+                      onRecheck={onRecheck}
+                    />
+                  )}
                 </td>
               </tr>
             ))}
@@ -159,6 +186,13 @@ export function NumbersTable({
           rechecking={rechecking}
           disabled={rechecking !== null}
           onRecheck={onRecheck}
+        />
+      ) : null}
+      {disconnectedWabas.length > 0 ? (
+        <DisconnectedNote
+          wabas={disconnectedWabas}
+          onReconnect={onReconnect}
+          onRemove={canRemove ? setRemoving : undefined}
         />
       ) : null}
       {failedWabas.length > 0 ? <FailedNote wabas={failedWabas} supportEmail={supportEmail} /> : null}
@@ -178,13 +212,123 @@ export function NumbersTable({
       >
         {notice?.text}
       </output>
+      {removing ? (
+        <RemoveNumberDialog
+          waba={removing}
+          onOpenChange={(open) => (open ? undefined : setRemoving(null))}
+          onRemoved={async () => void (await onRefresh?.())}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * The row's writing acts in one kebab (data rule 5): Re-check where it can change
+ * something, and Remove, which removes the row's whole WABA.
+ */
+function RowMenu({
+  row,
+  disabled,
+  onRecheck,
+  onRemove,
+}: {
+  row: NumberRow;
+  disabled: boolean;
+  onRecheck: (wabaId: string) => void;
+  onRemove: () => void;
+}) {
+  const who = row.displayPhoneNumber || row.phoneNumberId;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="rounded-none"
+            aria-label={`Actions for ${who}`}
+            disabled={disabled}
+          />
+        }
+      >
+        <MoreHorizontalIcon aria-hidden="true" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-40">
+        {RECHECKABLE.has(row.status) ? (
+          <DropdownMenuItem onClick={() => onRecheck(row.wabaId)}>Re-check</DropdownMenuItem>
+        ) : null}
+        <DropdownMenuItem variant="destructive" onClick={onRemove}>
+          Remove number
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * WABAs Meta stopped letting Eccos use (`disconnected`): why, since when, and the
+ * two ways out. Reconnecting is the add-number fork, which re-registers a WABA
+ * already here; removing frees the workspace of it.
+ */
+function DisconnectedNote({
+  wabas,
+  onReconnect,
+  onRemove,
+}: {
+  wabas: Waba[];
+  onReconnect?: () => void;
+  onRemove?: (waba: Waba) => void;
+}) {
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-(--line) pt-3">
+      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">Disconnected from Meta</p>
+      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        {wabas.map((waba) => (
+          <li key={waba.wabaId} className="flex flex-col gap-2">
+            <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">
+              <span className="font-medium text-foreground">{wabaLabel(waba)}</span> — {disconnectedCopy(waba)}
+              {waba.disconnection ? (
+                <>
+                  {" "}
+                  <span className="font-mono text-xs" title={fmtTs(waba.disconnection.at)}>
+                    Since {fmtTsShort(waba.disconnection.at)}.
+                  </span>
+                </>
+              ) : null}
+            </p>
+            {onReconnect || onRemove ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {onReconnect ? (
+                  <Button type="button" variant="outline" size="sm" className="rounded-none" onClick={onReconnect}>
+                    Reconnect
+                  </Button>
+                ) : null}
+                {onRemove ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="rounded-none"
+                    aria-label={`Remove ${wabaLabel(waba)}`}
+                    onClick={() => onRemove(waba)}
+                  >
+                    Remove
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
 
 /**
  * Re-check only exists where it can change something: a number Meta has not
- * confirmed yet, or one whose provisioning gave up. An active row holds the
+ * confirmed yet, one whose provisioning gave up, or one marked disconnected. An active row holds the
  * column's rhythm with a muted em-dash instead of a dead button.
  */
 function RowAction({
@@ -198,7 +342,7 @@ function RowAction({
   disabled: boolean;
   onRecheck: (wabaId: string) => void;
 }) {
-  if (row.status !== "pending" && row.status !== "failed") {
+  if (!RECHECKABLE.has(row.status)) {
     return <span className="text-muted-foreground">—</span>;
   }
   return (

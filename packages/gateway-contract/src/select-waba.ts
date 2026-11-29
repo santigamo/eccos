@@ -38,5 +38,6 @@ export function selectWaba(
   // An EXPLICITLY requested pending/failed WABA still throws.
   if (selected.status === "pending") throw new Error(`WABA "${selected.wabaId}" is still provisioning`);
   if (selected.status === "failed") throw new Error(`WABA "${selected.wabaId}" provisioning failed`);
+  // A disconnected WABA keeps its history and still receives; only its sends are refused.
   return selected;
 }

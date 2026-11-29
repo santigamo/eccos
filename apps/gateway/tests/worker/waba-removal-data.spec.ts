@@ -1,0 +1,126 @@
+import { env } from "cloudflare:workers";
+import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EccosControlPlane } from "../../src/control-plane";
+import type { EccosGateway } from "../../src/gateway";
+import { getControlPlaneStub } from "../../src/control-plane-stub";
+import { getGatewayStubForWaba } from "../../src/gateway-stub";
+import { runClaim } from "../../src/provisioning";
+import { GatewayRPC } from "../../src/rpc";
+import { purgeRemovedWabas } from "../../src/waba-purge";
+import { REMOVAL_GRACE_MS } from "../../src/waba-removals";
+import { holdAlarms } from "./helpers";
+
+const WABA = "WABA_HANDOVER";
+const OLD = "acc-old-owner";
+const NEW = "acc-new-owner";
+const PHONE = { phoneNumberId: "PN_HANDOVER", displayPhoneNumber: "+34 600 000 201" };
+
+const cp = <T>(fn: (instance: EccosControlPlane) => T | Promise<T>) => runInDurableObject(getControlPlaneStub(env), fn);
+const data = <T>(fn: (instance: EccosGateway) => T | Promise<T>) => runInDurableObject(getGatewayStubForWaba(env, WABA), fn);
+const rpc = () => new GatewayRPC(createExecutionContext(), env);
+const count = (table: string) => data((i) => Number(i.sql.exec(`SELECT COUNT(*) AS n FROM ${table}`).one().n));
+
+/** Registers the WABA for `accountId` and runs one provisioning attempt, as Embedded Signup does. */
+async function provision(accountId: string): Promise<void> {
+  await cp((i) =>
+    i.beginWabaProvisioning({ accountId, wabaId: WABA, metaAccessToken: `token-${accountId}`, callbackUrl: "https://gateway.example/webhooks/meta", phones: [PHONE] }),
+  );
+  const claim = await cp((i) => i.claimWabaProvisioning(accountId, WABA));
+  await runClaim(env, claim!);
+}
+
+/** History, a forwarding target and a pending scheduled send, as a working owner leaves them. */
+async function useIt(accountId: string): Promise<void> {
+  await getGatewayStubForWaba(env, WABA).saveConfig({ SUBSCRIBER_WEBHOOK_URL: "https://old-owner.example/hook", SUBSCRIBER_SECRET: "old-secret" });
+  await getGatewayStubForWaba(env, WABA).ingest([
+    { type: "message", from: "34600000009", messageId: "wamid.OLD", at: Date.now(), phoneNumberId: PHONE.phoneNumberId, messageType: "text", text: "hola" },
+  ]);
+  await data((i) =>
+    i.sql.exec(
+      `INSERT INTO scheduled_sends (account_id, key, phone_number_id, recipient, template_name, language, components, status,
+         send_at, expires_at, next_attempt_at, attempts, created_at, updated_at)
+       VALUES (?, 'later', ?, '34600000009', 'promo', 'es', '[]', 'pending', ?, ?, ?, 0, 1, 1)`,
+      accountId,
+      PHONE.phoneNumberId,
+      Date.now() + 3600_000,
+      Date.now() + 7200_000,
+      Date.now() + 3600_000,
+    ),
+  );
+}
+
+beforeEach(async () => {
+  await holdAlarms(getGatewayStubForWaba(env, WABA));
+  await cp(async (i) => {
+    await i.createAccount({ accountId: OLD });
+    await i.createAccount({ accountId: NEW });
+  });
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ success: true }), { status: 200 }));
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await reset();
+});
+
+describe("a removed WABA's data", () => {
+  it("cancels its pending scheduled sends on removal and keeps its history for the grace period", async () => {
+    await provision(OLD);
+    await useIt(OLD);
+    await expect(rpc().removeAccountWaba(WABA, OLD)).resolves.toMatchObject({ ok: true });
+
+    expect(await data((i) => i.sql.exec(`SELECT status FROM scheduled_sends WHERE key = 'later'`).one().status)).toBe("cancelled");
+    expect(await count("messages")).toBe(1);
+    expect(await cp((i) => i.removedOwnerOfWaba(WABA))).toBe(OLD);
+  });
+
+  it("is wiped, forwarding target and secret included, when another account provisions the WABA", async () => {
+    await provision(OLD);
+    await useIt(OLD);
+    await rpc().removeAccountWaba(WABA, OLD);
+
+    await provision(NEW);
+
+    expect(await count("messages")).toBe(0);
+    expect(await count("inbound_events")).toBe(0);
+    expect(await count("scheduled_sends")).toBe(0);
+    const config = await getGatewayStubForWaba(env, WABA).getSubscriberConfig();
+    expect(config).toMatchObject({ url: null, hasSecret: false });
+    expect(await data((i) => i.sql.exec(`SELECT value FROM ops_state WHERE key = 'owner_account'`).one().value)).toBe(NEW);
+    expect(await cp((i) => i.removedOwnerOfWaba(WABA))).toBeNull();
+    const [waba] = (await rpc().listAccountResources(NEW)).wabas;
+    expect(waba?.status).toBe("active");
+  });
+
+  it("is kept when the same account reconnects within the grace period, and never purged after", async () => {
+    await provision(OLD);
+    await useIt(OLD);
+    await rpc().removeAccountWaba(WABA, OLD);
+
+    await provision(OLD);
+
+    expect(await count("messages")).toBe(1);
+    expect((await getGatewayStubForWaba(env, WABA).getSubscriberConfig()).url).toBe("https://old-owner.example/hook");
+    expect(await cp((i) => i.removedOwnerOfWaba(WABA))).toBeNull();
+    await cp((i) => i.sql.exec("INSERT INTO waba_removals (waba_id, account_id, removed_at) VALUES (?, ?, 0)", "WABA_OTHER_GONE", OLD));
+    await purgeRemovedWabas(env);
+    expect(await count("messages")).toBe(1);
+  });
+
+  it("is purged by the cron once the grace period is over, and not before", async () => {
+    await provision(OLD);
+    await useIt(OLD);
+    await rpc().removeAccountWaba(WABA, OLD);
+
+    await purgeRemovedWabas(env);
+    expect(await count("messages")).toBe(1);
+
+    await cp((i) => i.sql.exec("UPDATE waba_removals SET removed_at = ?", Date.now() - REMOVAL_GRACE_MS - 1));
+    await purgeRemovedWabas(env);
+    expect(await count("messages")).toBe(0);
+    expect((await getGatewayStubForWaba(env, WABA).getSubscriberConfig()).url).toBeNull();
+    expect(await cp((i) => i.removedOwnerOfWaba(WABA))).toBeNull();
+  });
+});

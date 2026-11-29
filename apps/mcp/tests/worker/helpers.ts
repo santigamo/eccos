@@ -200,6 +200,7 @@ export function activeWaba(wabaId: string, accountId: string, phoneNumberIds: st
       historyRequestId: null,
       error: null,
     },
+    disconnection: null,
   };
 }
 

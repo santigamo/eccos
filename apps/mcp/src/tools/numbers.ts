@@ -1,4 +1,4 @@
-import type { AccountWabaResource, CoexistenceResource } from "@eccos/gateway-contract";
+import type { AccountWabaResource, CoexistenceResource, WabaDisconnectReason } from "@eccos/gateway-contract";
 import { z } from "zod";
 import { offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
@@ -20,6 +20,17 @@ const REASON_COPY = {
   not_permitted: REFUSED,
 } as const;
 
+/** The console's `disconnectedCopy` (lib/provisioning-copy.ts), for an agent. */
+const DISCONNECT_REASON: Record<WabaDisconnectReason, string> = {
+  account_deleted: "Meta reports the WhatsApp Business account was deleted.",
+  partner_removed: "the business removed Eccos as a partner of the WhatsApp Business account.",
+  app_uninstalled: "the business removed the Eccos app's access in Meta.",
+  account_disabled: "Meta disabled the WhatsApp Business account.",
+  not_found: "Meta no longer finds the WhatsApp Business account, or Eccos may not see it.",
+  token_invalid: "Meta no longer accepts the access the business granted Eccos.",
+  no_permission: "Eccos no longer has permission to use the WhatsApp Business account.",
+};
+
 /** The console's `syncUnavailableCopy` (lib/provisioning-copy.ts): one sentence per sync Meta refused. */
 function syncUnavailable(coexistence: CoexistenceResource): string {
   const lines = (["contacts", "history"] as const).flatMap((kind) => {
@@ -36,6 +47,13 @@ function syncUnavailable(coexistence: CoexistenceResource): string {
  */
 function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps): { detail: string; nextTool: string | null } {
   const { coexistence } = waba;
+  if (waba.status === "disconnected") {
+    const why = waba.disconnection ? DISCONNECT_REASON[waba.disconnection.reason] : "Meta stopped letting Eccos use it.";
+    return offer(deps, actor, `Disconnected: ${why} Eccos can no longer send from it; messages Meta still delivers keep arriving.`, {
+      tool: "connect_link_create",
+      call: "If the account still exists, the person connects it again through a new connection link (connect_link_create with replace: true). Otherwise a workspace owner or admin removes it on the console's Numbers page.",
+    });
+  }
   if (waba.status === "failed") {
     const subject = waba.phones.length > 0 ? "This number is" : "This WhatsApp Business account is";
     // Once a once-only import was requested, connecting again would re-issue it: support only.
@@ -81,7 +99,7 @@ function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps
   return { detail: "Live: it sends and receives messages.", nextTool: null };
 }
 
-const provisioningStatus = z.enum(["pending", "active", "failed"]);
+const provisioningStatus = z.enum(["pending", "active", "failed", "disconnected"]);
 
 const wabaOutput = z.object({
   wabaId: z.string(),
@@ -113,8 +131,8 @@ export const numbersList = defineTool({
   title: "List connected WhatsApp numbers",
   description: [
     "Lists the WhatsApp Business accounts (WABAs) connected to this workspace and the phone numbers on each, with provisioning status",
-    "(pending, active or failed), coexistence state for numbers that also run the WhatsApp Business app, and when the stored Meta token expires.",
-    "Each WABA carries detail (what its state means) and nextTool (number_recheck for one that is pending, failed or still has no number; null when nothing is needed).",
+    "(pending, active, failed, or disconnected when Meta removed Eccos's access), coexistence state for numbers that also run the WhatsApp Business app, and when the stored Meta token expires.",
+    "Each WABA carries detail (what its state means) and nextTool (number_recheck for one that is pending, failed or still has no number; connect_link_create for one that is disconnected; null when nothing is needed).",
     "Use it after a person has used a connection link, to follow provisioning, and to find the wabaId other tools take. It changes nothing.",
   ].join(" "),
   inputSchema: z.object({}),
@@ -212,6 +230,7 @@ export const numberRecheck = defineTool({
       active: [`WABA ${waba.wabaId} is active.`, "Call numbers_list to see its numbers."],
       pending: ["Meta has not confirmed the webhook subscription yet. Eccos keeps retrying on its own.", "Call numbers_list in a few minutes."],
       failed: ["This number could not be connected.", "Call numbers_list for what to do next."],
+      disconnected: ["Meta still does not let Eccos use this account.", "Call numbers_list for what to do next."],
     }[result.status] as [string, string];
     return {
       wabaId: waba.wabaId,

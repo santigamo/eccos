@@ -85,6 +85,7 @@ import type {
   OutboundListOpts,
   OutboundRow,
   ReconcileWabaResult,
+  RemoveWabaResult,
   ResubscribeResult,
   RetryFailedResult,
   RetryFailedWindow,
@@ -573,7 +574,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const orgId = requireAccountId(org?.organizationId, "organizationId is required");
     const { accountId, resources } = await getControlPlaneStub(this.env).resolveOrganizationContext(orgId);
     // No active WABA is "nothing to read yet", not a failure (see the console's root loader).
-    if (resources.wabas.every((waba) => waba.status !== "active")) {
+    // A disconnected one still has its history to read.
+    if (resources.wabas.every((waba) => waba.status !== "active" && waba.status !== "disconnected")) {
       return { accountId, resources, status: null };
     }
     const waba = selectWaba(accountId, resources.wabas, org.wabaId);
@@ -942,16 +944,67 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     accountId: string,
     options: { confirmActiveWabaId?: string } = {},
   ): Promise<boolean> {
+    const result = await this.removeFromRegistry(wabaId, accountId, "operator", options);
+    if (!result.ok && result.code === "provisioning") {
+      throw new Error(`WABA "${String(wabaId).trim()}" is being provisioned; retry once the attempt finishes (at most a minute)`);
+    }
+    return result.ok;
+  }
+
+  /** The console's removal: the confirmation is the console's own dialog, so an active WABA needs no repeat of its id. */
+  async removeAccountWaba(wabaId: string, accountId: string): Promise<RemoveWabaResult> {
+    const id = String(wabaId).trim();
+    return this.removeFromRegistry(id, accountId, "console", { confirmActiveWabaId: id });
+  }
+
+  /**
+   * Removes the WABA from the control plane, asks Meta to drop this app's webhook
+   * subscription with the token it held, and stops its scheduled sends and broadcasts.
+   * Both are best effort: Meta may already have removed the access, and the removal stands.
+   * The data plane is kept for the grace period of `waba-removals.ts`, then purged.
+   */
+  private async removeFromRegistry(
+    wabaId: string,
+    accountId: string,
+    by: "operator" | "console",
+    options: { confirmActiveWabaId?: string },
+  ): Promise<RemoveWabaResult> {
     const account = requireAccountId(accountId, "accountId is required");
     const id = String(wabaId).trim();
+    const controlPlane = getControlPlaneStub(this.env);
+    const log = (event: string, fields: Record<string, unknown>) =>
+      console.log(JSON.stringify({ event, accountId: account, wabaId: id, by, ...fields }));
     try {
-      const phones = await getControlPlaneStub(this.env).removeWaba(account, id, options);
-      const phoneNumberIds = phones?.map((phone) => phone.phoneNumberId) ?? [];
-      console.log(JSON.stringify({ event: "waba_removed", accountId: account, wabaId: id, changed: phones !== null, phoneNumberIds }));
-      return phones !== null;
+      const token = await controlPlane
+        .getWabaRecord(account, id)
+        .then((waba) => waba?.metaAccessToken ?? null)
+        .catch(() => null);
+      const removed = await controlPlane.removeWaba(account, id, options);
+      if (removed === "provisioning") {
+        log("waba_remove_refused", { changed: false, error: "provisioning" });
+        return { ok: false, code: "provisioning" };
+      }
+      if (removed === null) {
+        log("waba_removed", { changed: false, phoneNumberIds: [] });
+        return { ok: false, code: "not_found" };
+      }
+      const unsubscribed = token
+        ? await Promise.resolve()
+            .then(() => unsubscribeApp(getAppConfig(this.env), id, token))
+            .then(
+            () => true,
+            () => false,
+          )
+        : false;
+      // Without this they would wait for a token that never comes, and expire.
+      const stopped = await this.stubFor(id)
+        .stopOutbound()
+        .catch(() => null);
+      const phoneNumberIds = removed.map((phone) => phone.phoneNumberId);
+      log("waba_removed", { changed: true, phoneNumberIds, unsubscribed, stopped });
+      return { ok: true, phoneNumberIds, unsubscribed };
     } catch (err) {
-      const error = err instanceof Error ? err.message : String(err);
-      console.log(JSON.stringify({ event: "waba_remove_refused", accountId: account, wabaId: id, changed: false, error }));
+      log("waba_remove_refused", { changed: false, error: err instanceof Error ? err.message : String(err) });
       throw err;
     }
   }

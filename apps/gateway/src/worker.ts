@@ -28,6 +28,9 @@ import { exportCooldownMs } from "./export-usage";
 import { isSubscriptionRequired, SEND_REFUSED_ERROR, SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { reconcilePendingWabas, reconcileWaba } from "./provisioning";
 import { syncFieldsByWaba } from "./sync-capture";
+import { parseAccountUpdates } from "@eccos/core/account-update";
+import { checkActiveWabas, checkWaba } from "./meta-check";
+import { purgeRemovedWabas } from "./waba-purge";
 import { EccosGateway as Gateway } from "./gateway";
 import { EccosControlPlane as ControlPlane } from "./control-plane";
 import { sentryOptions } from "./sentry";
@@ -233,15 +236,15 @@ app.get("/webhooks/meta", (c) => {
 
 type BatchRoute = { action: "ingest"; phoneNumberIds: string[] } | { action: "hold" } | { action: "ignore"; reason: string };
 
-/** Ingest when the WABA and phone are registered and active; hold while the WABA is
- * pending (provisioning or re-provisioning) or failed (an operator can still recover it),
- * so its messages are not lost; else ignore. */
+/** Ingest when the WABA and phone are registered and active or disconnected (Meta may still
+ * deliver: only sends stop); hold while the WABA is pending (provisioning or re-provisioning)
+ * or failed (an operator can still recover it), so its messages are not lost; else ignore. */
 async function routeBatch(cp: ReturnType<typeof getControlPlane>, batch: MetaWebhookBatch): Promise<BatchRoute> {
   if (!WABA_ID_PATTERN.test(batch.wabaId)) return { action: "ignore", reason: "invalid_waba_id" };
   try {
     const waba = await cp.getWabaById(batch.wabaId);
     if (!waba) return { action: "ignore", reason: "unknown_waba" };
-    if (waba.status !== "active") return { action: "hold" };
+    if (waba.status !== "active" && waba.status !== "disconnected") return { action: "hold" };
     const phoneNumberIds = waba.phones.map((p) => p.phoneNumberId);
     if (batch.phoneNumberId !== null && !phoneNumberIds.includes(batch.phoneNumberId)) {
       return { action: "ignore", reason: "phone_not_registered" };
@@ -273,6 +276,42 @@ function ignoreBatch(cid: string, batch: MetaWebhookBatch, reason: string): void
     phoneNumberId: batch.phoneNumberId,
     eventCount: batch.events.length,
   });
+}
+
+const PARTNER_REASONS: ReadonlySet<string> = new Set(["partner_removed", "app_uninstalled"]);
+
+/**
+ * Logs every `account_update` change, acted on or not, and marks the WABA when Meta says it is
+ * gone or Eccos lost access (`waba-disconnect.ts`). Throws when the mark could not be stored.
+ */
+async function applyAccountUpdates(c: AppContext, cid: string, payload: unknown): Promise<number> {
+  const cp = getControlPlane(c.env);
+  const updates = parseAccountUpdates(payload);
+  for (const update of updates) {
+    const wabaId = update.wabaId !== null && WABA_ID_PATTERN.test(update.wabaId) ? update.wabaId : null;
+    // A partner event that does not name this app may be about another partner: Graph decides.
+    const partnerEvent = update.action?.kind === "disconnect" && PARTNER_REASONS.has(update.action.reason);
+    const ours = !partnerEvent || update.partnerAppId === getAppConfig(c.env).META_APP_ID;
+    const action = update.action === null ? null : ours ? update.action.kind : "check";
+    const meta = { wabaId, metaEvent: update.event, details: update.details, at: update.at, action };
+    let accountId: string | null = null;
+    try {
+      if (wabaId && update.action?.kind === "disconnect" && ours) {
+        accountId = await cp.markWabaDisconnected(wabaId, update.action.reason, update.at);
+        if (accountId) console.log(JSON.stringify({ event: "waba_disconnected", accountId, wabaId, reason: update.action.reason, source: "webhook" }));
+      } else if (wabaId && action === "check") {
+        const waba = await cp.getWabaById(wabaId);
+        if (waba?.status === "active") c.executionCtx.waitUntil(checkWaba(c.env, waba.accountId, wabaId).catch(() => undefined));
+      } else if (wabaId && update.action?.kind === "reinstate") {
+        accountId = await cp.reinstateDisabledWaba(wabaId, update.at);
+      }
+    } catch (error) {
+      logEvent("webhook_account_update", cid, 503, { ...meta, changed: false, errorType: error instanceof Error ? error.name : "unknown" });
+      throw error;
+    }
+    logEvent("webhook_account_update", cid, 200, { ...meta, changed: accountId !== null });
+  }
+  return updates.length;
 }
 
 app.post("/webhooks/meta", async (c) => {
@@ -325,11 +364,18 @@ app.post("/webhooks/meta", async (c) => {
     });
     return c.json({ ok: false, error: "sync capture failed" }, 503);
   }
+  let accountUpdates = 0;
+  try {
+    accountUpdates = await applyAccountUpdates(c, cid, payload);
+  } catch {
+    return c.json({ ok: false, error: "account update failed" }, 503);
+  }
   const batches = mergeBatches([...parseMetaWebhookBatches(payload), ...parseMetaEchoesBatches(payload)]);
   const drops = messageDrops(payload);
   for (const drop of drops) logEvent("webhook_dropped", cid, 200, { ...drop });
   alertDrops(c, drops);
   if (batches.length === 0) {
+    if (accountUpdates > 0 && !syncCaptured) return c.json({ ok: true, received: 0 });
     logEvent("webhook_ignored", cid, 200, {
       reason: syncCaptured ? "sync_only" : "no_events",
       wabaIds: webhookWabaIds(payload),
@@ -1279,6 +1325,13 @@ const worker = {
     await getControlPlane(env)
       .sendFunnelMail()
       .catch(() => console.warn(JSON.stringify({ level: "warn", area: "funnel", event: "mail-error" })));
+    // Last: up to 20 Graph reads must not delay the funnel's timers and mail.
+    await checkActiveWabas(env).catch(() =>
+      console.warn(JSON.stringify({ level: "warn", area: "meta_check", event: "meta-check-error" })),
+    );
+    await purgeRemovedWabas(env).catch(() =>
+      console.warn(JSON.stringify({ level: "warn", area: "purge", event: "purge-error" })),
+    );
   },
 };
 

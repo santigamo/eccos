@@ -22,6 +22,8 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `webhook_ingest_failed` | The Durable Object write failed (answered 503, Meta retries) | `wabaIds`, `bodyBytes`, `errorType` |
 | `webhook_hold_failed` | Holding the batch of a WABA that is not active failed (answered 503, Meta retries) | `wabaIds`, `bodyBytes`, `errorType` |
 | `webhook_sync_captured` | A coexistence sync payload was stored | `wabaId`, `fields`, and what was stored |
+| `webhook_account_update` | One per `account_update` change, acted on or not (a webhook carrying only these logs no `webhook_ignored`) | `wabaId` (`value.waba_info.waba_id` when present, else the entry id), `metaEvent` (Meta's `value.event`, e.g. `PARTNER_REMOVED`; `?` when absent), `details` (the rest of `value`: key paths, with a value only when it looks like a Meta enum, e.g. `disconnection_info.reason=PRIMARY_INACTIVITY`; `actor` keeps its key names only), `at` (Meta's event time, ms), `action` (`disconnect`, `reinstate`, `check` for a partner event that does not name this app: Graph is read for that WABA at once, or null), `changed` (the WABA's status moved). A failed write is logged with `status` 503 and `errorType`, and Meta retries |
+| `waba_disconnected` | An active WABA became `disconnected` | `accountId`, `wabaId`, `reason`, `source` (`webhook`, or `meta_check` from the cron). Not a `logEvent` line: no `status` or `correlationId` |
 
 `webhook_ignored.reason`:
 
@@ -78,6 +80,23 @@ Meta's error `message` and `error_data` are never logged: they can echo the reci
 | `rpc_scope` | `rpc` | `accountId`, `wabaId` of a console RPC call (Workers Logs adds the RPC method) |
 | `sync-failed`, `item-skipped`, `history-error`, ... | `history` / `retention` / `media` | `wabaId`, `error` |
 
+### Cron and the WABA registry (`GatewayRPC`, `scheduled`)
+
+These lines carry no `area` or `status`.
+
+| `event` | When | Fields |
+|---|---|---|
+| `waba_meta_check` | The cron's daily Graph read of an active WABA did not answer 2xx (a good answer logs nothing) | `accountId`, `wabaId`, `verdict` (`transient`, or `not_found` / `token_invalid` / `no_permission`), `failures` (definitive failures in a row, or `disconnected` on the second) |
+| `waba_disconnected` | See the webhook table above | `source: meta_check` here |
+| `waba_removed` | A WABA was removed from its account, or the account did not own it (`changed: false`) | `accountId`, `wabaId`, `by` (`operator` or `console`), `changed`, `phoneNumberIds`, `unsubscribed` (Meta accepted the `DELETE subscribed_apps`), `stopped` (`{ scheduled, broadcasts }` cancelled or stopped; null when that call failed) |
+| `waba_remove_refused` | A removal changed nothing | `accountId`, `wabaId`, `by`, `error` (`provisioning`, or the operator guard's message) |
+| `waba_meta_check_suspended` | Two or more WABAs of one run were refused definitively: none was counted, and one Telegram ops alert goes out at most once a day (`level: warn`) | `refused`, `checked`, `verdicts` |
+| `waba_data_reset` | A WABA's first provisioning by another account deleted the previous owner's data, media and forwarding config | `accountId` (the new owner), `wabaId` |
+| `waba_purged` | The cron deleted the data of a WABA removed more than 30 days ago | `wabaId` |
+| `waba_purge_failed` | That purge failed; the next run retries (`level: warn`) | `wabaId`, `errorType` |
+
+The console's removal also writes an audit line, `area = audit`, `action = waba_remove` (ids and the phone count).
+
 ### Alerts (Telegram HQ, "Eccos ops")
 
 Alerts are for platform problems, not one customer's own systems. A customer's failing or
@@ -92,6 +111,9 @@ and logs an `area = ops-alert` warning.
   Matching logs: `webhook_dropped`.
 - **WhatsApp token rejected:** Meta answered a Graph call with error 190, so it revoked our access
   to that WABA (see [operations.md](operations.md#meta-token-expiry)).
+- **Daily Meta check refused several WABAs at once:** two or more definitive refusals in one cron
+  run, so nothing was marked disconnected. At most once a day. Matching logs:
+  `waba_meta_check_suspended`. A single WABA disconnected raises no alert.
 
 ## Queries
 

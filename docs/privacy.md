@@ -219,7 +219,8 @@ operator account).
   conversation (messages, contacts, phone ↔ BSUID pairs), held webhook batches (`held`, see
   [data-lifecycle.md](./data-lifecycle.md)) and non-secret config rows. It requires the owning
   account key. Export and erasure only check ownership, so they also work on a WABA that is not
-  active (pending or failed provisioning). The response is streamed in pages, one collection
+  active (pending or failed provisioning, or `disconnected` when Meta removed Eccos's access; a
+  disconnected WABA also stays readable in the console). The response is streamed in pages, one collection
   after another, so it is not one snapshot across collections, and a WABA can export once per
   `EXPORT_COOLDOWN_SECONDS` (default 900; `429` with `Retry-After` inside it). The RPC surface also
   exposes `exportData()` for the private dashboard binding: one snapshot, no cooldown.
@@ -231,6 +232,11 @@ operator account).
 - Normal operation removes relay-buffer content automatically after ~30 days and the remaining
   delivery metadata after ~90 (§2). Conversation history is not removed by that sweep: it stays
   until a number is erased, or until the workspace's window (if set) passes.
+- **Removing a number** (Remove number in the console, or the operator's `removeWaba`) keeps the
+  WABA's stored data for **30 days**, then deletes it all, media included. It comes back only if the
+  same workspace connects the same account within those 30 days; another workspace connecting it
+  gets none of it, because its data is deleted first
+  ([data-lifecycle.md](./data-lifecycle.md#a-removed-waba)).
 - <a id="erasure"></a>**Per-number erasure (GDPR Art. 17)** — `EccosGateway.eraseByPhone(phone)`,
   exposed as `GatewayRPC.eraseByPhone()` (operator RPC, service binding only) and as
   `POST /v1/wabas/<WABA_ID>/privacy/erasure` with body `{"phone": "+34..."}` behind the account

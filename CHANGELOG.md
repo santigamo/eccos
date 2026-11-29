@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Numbers Meta took away (deploy the gateway first)
+
+- A WABA can now be **`disconnected`**: Meta's `account_update` webhook (`ACCOUNT_DELETED`, a
+  `DISABLED_UPDATE` ban, and partner events that name this app) marks it at once, and the cron reads
+  each active WABA from Graph about once a day and marks it after two definitive refusals in a row.
+  Several refusals in one run count for nothing and alert the operator once. A disconnected WABA
+  still receives and forwards; only its sends stop. It stays billed until removed. Every
+  `account_update` is now logged (`webhook_account_update`) instead of `webhook_ignored`. The
+  console shows the reason with Re-check, Reconnect and Remove; the MCP `numbers_list` reports it.
+- Owners and admins **remove a number** themselves on Numbers (with step-up). Removing (console or
+  operator) now also drops the app's Meta webhook subscription, best effort, and cancels the WABA's
+  pending scheduled sends and running broadcasts. Its data is kept for 30 days, then purged; another
+  account provisioning the same WABA deletes it at once, forwarding config included. See
+  `docs/operations.md`.
+- Control-plane migration: five `wabas` columns (`disconnected_at`, `disconnect_reason`,
+  `meta_check_next_at`, `meta_check_failures`, `reinstated_at`) and two tables (`waba_removals`,
+  `meta_check_state`), added on the Durable Object's next start. The console calls the new
+  `GatewayRPC.removeAccountWaba`, so deploy the gateway before the console.
+
 ### Coexistence onboarding
 
 - A permission refusal from Meta on a coexistence sync (`#10`, `#200`-`#299`), like `2593107` and
