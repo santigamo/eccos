@@ -430,11 +430,12 @@ webhook.
 ## Removing a WABA
 
 Workspace owners and admins remove a number themselves: on the console's Numbers page, the row's
-menu → **Remove number**, or **Remove** on a disconnected WABA. That calls
-`GatewayApi.removeAccountWaba(wabaId, accountId)`, which runs the same removal as the operator
-call below; the console's confirmation stands in for `confirmActiveWabaId`, so an active WABA is
-removed too. It removes the whole WABA, every number on it. The console logs an audit line
-(`action = waba_remove`, ids and the phone count).
+menu → **Remove number**, or **Remove** on a disconnected WABA. It needs a fresh second factor
+(step-up row `remove-number`). That calls `GatewayApi.removeAccountWaba(wabaId, accountId)`, which
+runs the same removal as the operator call below; the console's confirmation stands in for
+`confirmActiveWabaId`, so an active WABA is removed too. It removes the whole WABA, every number on
+it. The console logs an audit line (`action = waba_remove`, ids and the phone count), also when it
+is refused or fails.
 
 When a customer has to onboard the same number into a new WABA (for example, the old one is stuck
 with a previous provider's credit line, Meta `#10` / `2593184`), the old WABA blocks it: it still
@@ -444,20 +445,27 @@ check refuses a `phone_number_id` registered to another WABA. Such a WABA usuall
 `GatewayRPC.removeWaba(wabaId, accountId, { confirmActiveWabaId: wabaId })` remotely.
 
 Remove it **right before** the customer runs Embedded Signup again: from the removal on, Meta's
-webhooks for the old WABA are dropped (answered 200 and ignored), not held. Check its scheduled sends
-and broadcasts first: they stay in the old WABA's Durable Object, are not moved to the new one, and
-keep retrying until they expire.
+webhooks for the old WABA are dropped (answered 200 and ignored), not held.
 
 - **Removed:** the control plane's `wabas` row and its `phones` rows. The console stops listing the
   WABA, `mayAddNumber` and billing stop counting its numbers, and the `/v1/wabas/<id>`
   routes and console RPCs answer as for a WABA the account does not own (export and erasure
   included). Pending subscriber-secret claims for it are cancelled.
-- **Kept:** the WABA's Durable Object (history, contacts, deliveries, held webhooks, forwarding URL
-  and secret) and its R2 media under `waba/<wabaId>/media/`. Its alarm goes quiet: nothing in it
-  retries on a timer once the control plane no longer knows the WABA. Deleting the data is a
-  data-lifecycle decision (`docs/data-lifecycle.md`). The Durable Object is named by the WABA id
-  alone, so if the **same WABA id** is ever registered again, to this account or another, it comes
-  back with that data and forwarding config: erase or reset it before registering it elsewhere.
+- **Stopped:** its pending scheduled sends are cancelled and its running broadcasts stopped, in its
+  Durable Object (`waba_removed.stopped` has the counts; null when that call failed, and then they
+  wait for a token that never comes and expire).
+- **Kept for 30 days, then purged:** the WABA's Durable Object (history, contacts, deliveries,
+  forwarding URL and secret) and its R2 media under `waba/<wabaId>/media/`. The removal leaves a
+  tombstone in the control plane (`waba_removals`: WABA id, account id, `removed_at`). If the **same
+  account** registers the same WABA again within 30 days, the tombstone goes and everything comes
+  back. After 30 days with nobody registering it, the cron deletes the Durable Object's storage and
+  the media (`waba_purged`). If **another account** provisions the same WABA, at any time, its first
+  provisioning attempt deletes all of it first, forwarding config included, before anything is
+  configured (`waba_data_reset`). The data plane stamps its owner (`ops_state.owner_account`) at
+  provisioning, so this holds for later removals too. A Durable Object provisioned before this
+  existed carries no stamp: only a tombstone tells it apart, so a WABA removed before this release
+  and connected by another account would keep its data. Until the purge, retention does not run on
+  a removed WABA (its window lives in the control plane); 30 days is the bound.
 - **Unsubscribed, best effort:** after the rows are gone, the gateway sends
   `DELETE /<wabaId>/subscribed_apps` with the token the WABA held, so Meta stops sending its
   webhooks. A refusal (Meta already removed the access, the WABA is deleted) or a timeout is
@@ -471,8 +479,8 @@ keep retrying until they expire.
   with phones is refused (it throws) unless `confirmActiveWabaId` repeats its id, so a typo or an
   edited command cannot cut off a live number. A `pending` WABA whose provisioning attempt still
   holds its lease is refused (the operator call throws, the console's answers `provisioning`); retry
-  after a minute. Every call is logged as `waba_removed` (with the removed `phoneNumberIds`, `by`
-  and `unsubscribed`) or `waba_remove_refused` (with the error).
+  after a minute. Every call is logged as `waba_removed` (with the removed `phoneNumberIds`, `by`,
+  `unsubscribed` and `stopped`) or `waba_remove_refused` (with the error).
 
 ## Disconnected WABAs
 
@@ -481,35 +489,59 @@ mark it, both only on an `active` row:
 
 - **Meta's `account_update` webhook**, at once
   ([reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/reference/account_update)):
-  `ACCOUNT_DELETED` → `account_deleted`, `PARTNER_REMOVED` → `partner_removed`,
-  `PARTNER_APP_UNINSTALLED` → `app_uninstalled`, and `DISABLED_UPDATE` with
-  `ban_info.waba_ban_state = DISABLE` → `account_disabled`. Partner events name the WABA in
-  `value.waba_info.waba_id`; the others in the entry id. An event older than the WABA's last
-  provisioning (`provisioned_at`) is about an earlier onboarding and is ignored. A later
-  `DISABLED_UPDATE` with `REINSTATE` makes a WABA disconnected for `account_disabled` active again.
-  Every other event (`ACCOUNT_VIOLATION`, `ACCOUNT_RESTRICTION`, `PARTNER_ADDED`,
-  `ACCOUNT_OFFBOARDED`, ...) changes nothing, and every one is logged as `webhook_account_update`.
-- **The daily Graph read**, in the five-minute cron: up to 20 active WABAs per run, each read once a
-  day with `GET /<wabaId>?fields=id` and its own token (skipped in the day after it was provisioned).
-  A Graph 4xx with code `100` → `not_found`, `190` → `token_invalid`, `10` or `200`-`299` →
-  `no_permission` is definitive; the WABA is read again an hour later and the second definitive
-  failure in a row disconnects it. A 5xx, a timeout, a rate limit or any other code counts for
-  nothing (read again in an hour), and a 2xx resets the count. Logged as `waba_meta_check`.
+  `ACCOUNT_DELETED` → `account_deleted` and `DISABLED_UPDATE` with `ban_info.waba_ban_state =
+  DISABLE` → `account_disabled`, both naming the WABA in the entry id. `PARTNER_APP_UNINSTALLED` →
+  `app_uninstalled` and `PARTNER_REMOVED` → `partner_removed` name it in `value.waba_info.waba_id`,
+  and mark it only when `waba_info.partner_app_id` is this deployment's `META_APP_ID`: otherwise the
+  event may be about another partner, so the gateway reads Graph for that WABA at once instead
+  (`action: check`). Meta's examples of `PARTNER_REMOVED` carry no `partner_app_id`, so in practice
+  it always goes through Graph. An event older than the WABA's last provisioning (`provisioned_at`)
+  is about an earlier onboarding and is ignored. A `DISABLED_UPDATE` with `REINSTATE` makes a WABA
+  disconnected for `account_disabled` active again and records the lift's time (`reinstated_at`); a
+  `DISABLE` older than that, delivered late, changes nothing. Every other event
+  (`ACCOUNT_VIOLATION`, `ACCOUNT_RESTRICTION`, `PARTNER_ADDED`, `ACCOUNT_OFFBOARDED`, ...) changes
+  nothing, and every one is logged as `webhook_account_update`.
+- **The daily Graph read**, in the five-minute cron after the funnel's timers and mail: up to 20
+  active WABAs per run, each read with `GET /<wabaId>?fields=id` and its own token, about once a day
+  (a day plus up to six hours, so WABAs connected together drift apart; skipped in the day after it
+  was provisioned). A Graph 4xx with code `100` and subcode `33` → `not_found`, `190` →
+  `token_invalid`, `10` or `200`-`299` → `no_permission` is definitive; the WABA is read again an
+  hour later and the second definitive failure in a row disconnects it. A 5xx, a timeout, a rate
+  limit or any other code counts for nothing (read again in an hour), and a 2xx resets the count.
+  Logged as `waba_meta_check`.
+- **Mass-failure guard.** When two or more WABAs of one run are refused definitively, that is a
+  platform problem (the app, its secret, a Meta incident), not customers leaving: none of them is
+  counted, all are read again in an hour, the run logs `waba_meta_check_suspended`, and one Telegram
+  ops alert goes out at most once a day. A single disconnect raises no alert; its log line is the
+  record.
 
-While disconnected: sends are refused like for any WABA that is not active, its webhooks are held
-(5000 events, 3 days) as for `failed`, and the console shows it on Numbers with the reason, the
-time, **Reconnect** (the add-number fork) and **Remove**. The row keeps `disconnected_at` and
-`disconnect_reason`.
+While disconnected: **only sends are refused** (the API, the console, scheduled sends, which wait
+and expire, and broadcasts, which halt as "no longer connected"). Inbound webhooks are ingested and
+forwarded exactly as for an active WABA, because Meta may still deliver (an expired token, for
+example), and history, logs and export stay readable. The console shows it on Numbers with the
+reason, the time, **Re-check**, **Reconnect** (the add-number fork) and **Remove**. The row keeps
+`disconnected_at` and `disconnect_reason`.
 
-**Billing and `mayAddNumber`.** Billing prices numbers on `active` WABAs only, so a disconnected
-WABA stops being billed at once. `mayAddNumber` still counts its numbers, like those of a `failed`
-WABA, because reconnecting the same WABA is the usual way back and must not need a free slot: a
-`setup` account that wants a different number removes the disconnected one first, which frees it.
+**Billing and `mayAddNumber`.** A disconnected WABA stays billed, like an active one, until it is
+removed: billing would otherwise prorate it down on the disconnect and charge it again on a
+reconnect in the same period (`billing/creem.ts`). `mayAddNumber` counts every number registered to
+the account, whatever its status, until it is removed. Reconnecting the same WABA never needs a free
+slot (a registration always keeps the WABAs and phones the account already has); a `setup` account
+that wants a different number removes the disconnected one first, which frees the slot.
 
-**Recovery.** A new Embedded Signup of the same WABA (Reconnect) re-registers it as `pending` and
-clears the disconnection. For a false positive (Meta still serves the WABA), the operator's
-`reconcileWaba` re-runs provisioning from `disconnected` just as from `failed`; if Meta refuses, the
-WABA ends `failed`.
+**Recovery.** **Re-check** (the console, or `reconcileWaba`) re-runs provisioning from
+`disconnected` just as from `failed`: for a false positive (Meta still serves the WABA) it ends
+`active`, and if Meta refuses it ends `failed`. A new Embedded Signup of the same WABA (Reconnect)
+re-registers it as `pending` and clears the disconnection.
+
+**Right after deploy.** Every active WABA is due for its first read, at 20 per run. WABAs whose
+token Meta no longer accepts (a 60-day token from before System User tokens, for example) will be
+disconnected about an hour after their first read: their sends already fail, and their inbound keeps
+flowing. To see them beforehand, read `listAccountResources(accountId).wabas[].tokenExpiresAt` over
+the service binding, the way `scripts/ops-billing.ts` reaches `GATEWAY` (`getPlatformProxy` with
+`scripts/ops.wrangler.jsonc`), for each account (`listBilledAccounts` lists the billed ones; a
+`setup` account is reached through its organization id with `getOrganizationAccountLink`). A value
+in the past is at risk; `0` means it never expires and `null` that it was never read.
 
 ## Follow-ups
 

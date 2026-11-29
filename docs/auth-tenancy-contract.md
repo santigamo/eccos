@@ -124,6 +124,7 @@ defaults; `operator` and `viewer` are configured custom roles):
 | Embedded Signup `/connect` start, token attach | admin | — | Issues the account-bound OAuth state. No step-up: Meta's window opens on the click, before the start answers, so a refusal would only show after the customer went through Meta |
 | Embedded Signup callback / code exchange | admin | — (by design) | Must present the state the start issued. Meta's code is single-use and lives 30 seconds, so a step-up refusal here would lose it and force the whole flow again |
 | Connection link: make or replace | admin | **Yes** | One per workspace; see below. Reading its status needs no step-up |
+| Remove a number (`removeNumber`) | admin | **Yes** | Removes the whole WABA from the workspace (step-up row `remove-number`); ids-only audit line `waba_remove`, also on refusal or failure |
 | Conversation retention write | admin | **Yes** | Shortening it purges history |
 | Export data | admin | **Yes** | |
 | GDPR erasure (`eraseByPhone`) | owner | **Yes** | Owner-only destructive action |
@@ -236,7 +237,8 @@ Connected agents. A demotion needs no handling: the live role check refuses firs
   eccos-0x0.11. Provider secrets live only in Worker secrets/bindings; the interface ships in
   eccos-0x0.2 so auth flows are testable with a stub sender.
 - **MFA policy**: TOTP is **required for owner/admin roles before sensitive actions** — connection
-  links, export, erasure, membership/role changes, conversation retention and resubscribe (§4). Enrollment
+  links, export, erasure, membership/role changes, conversation retention, resubscribe and number
+  removal (§4). Enrollment
   and enforcement are implemented (`eccos-eyel`; docs/auth-hardening.md, "Step-up enforcement");
   this contract fixes the policy. **Setting up TOTP requires a code mailed to the account's
   verified address**, so the password alone never yields a second factor, and every change to
