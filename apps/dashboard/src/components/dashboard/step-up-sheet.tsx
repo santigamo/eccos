@@ -2,8 +2,10 @@ import type { StepUpReason } from "@eccos/auth-baseline/step-up";
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { invalidateRoutes, rootRouteId } from "../../lib/invalidate";
-import { registerStepUpPrompt, settleStepUp, STEP_UP_COPY } from "../../lib/step-up";
-import { lockedMessage, twoFactorErrorMessage, VERIFY_UNAVAILABLE } from "../../lib/two-factor";
+import { useMessages } from "../../i18n/context";
+import { registerStepUpPrompt, settleStepUp } from "../../lib/step-up";
+import { settings } from "../../messages/settings";
+import type { SettingsCopy } from "../../messages/settings/en";
 import { confirmStepUpCode } from "../../server/step-up";
 import { TwoFactorCodeForm } from "../auth/two-factor-code-form";
 import { TwoFactorSetup } from "./two-factor";
@@ -16,23 +18,23 @@ import {
 } from "@/components/ui/sheet";
 
 /** Check a code against the current session; the message to show, or null when it passed. */
-async function verifyOnSession(code: string, backup: boolean): Promise<string | null> {
+async function verifyOnSession(code: string, backup: boolean, m: SettingsCopy["stepUp"]): Promise<string | null> {
   const result = await confirmStepUpCode({ data: { code, backup } }).catch(() => null);
-  if (!result) return VERIFY_UNAVAILABLE;
+  if (!result) return m.unavailable;
   if (result.ok) return null;
   switch (result.code) {
     case "unavailable":
-      return VERIFY_UNAVAILABLE;
+      return m.unavailable;
     case "locked":
-      return lockedMessage(result.minutes);
+      return m.locked(result.minutes);
     case "signed-out":
-      return "This session is no longer signed in. Reload the page and sign in.";
+      return m.signedOut;
     case "used":
-      return "That code was already used. Wait for your authenticator to show a new one.";
+      return m.used;
     case "not-enrolled":
-      return "Two-factor authentication is not set up on this account yet. Finish it under Settings.";
+      return m.notEnrolled;
     default:
-      return twoFactorErrorMessage("INVALID_CODE");
+      return m.invalidCode;
   }
 }
 
@@ -50,6 +52,7 @@ export function StepUpSheet({
   finalFocus?: RefObject<HTMLElement | null>;
 }) {
   const router = useRouter();
+  const m = useMessages(settings).stepUp;
   const [reason, setReason] = useState<StepUpReason | null>(null);
   // Enrolling here also stepped the session up. From then on the action that
   // asked is confirmed, however the sheet comes to close.
@@ -71,7 +74,7 @@ export function StepUpSheet({
     settleStepUp(ok);
   }
 
-  const copy = reason ? STEP_UP_COPY[reason] : null;
+  const copy = reason ? m[reason] : null;
   return (
     <Sheet
       open={reason !== null}
@@ -97,7 +100,7 @@ export function StepUpSheet({
               onDone={() => settle(true)}
             />
           ) : reason ? (
-            <TwoFactorCodeForm verify={verifyOnSession} onVerified={() => settle(true)} />
+            <TwoFactorCodeForm verify={(code, backup) => verifyOnSession(code, backup, m)} onVerified={() => settle(true)} />
           ) : null}
         </div>
       </SheetContent>

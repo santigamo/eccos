@@ -26,12 +26,7 @@ import {
 } from "./auth/tenant";
 import { activeWorkspace } from "./lib/workspaces";
 import { isReseller } from "./billing/reseller";
-import {
-  INVITATION_COPY,
-  INVITATION_RETRY,
-  INVITATION_SIGNED_OUT,
-  INVITATION_UNAVAILABLE,
-} from "./lib/invitation-copy";
+import { INVITATION_COPY, type InvitationErrorKey } from "./lib/invitation-copy";
 
 export interface OrganizationView {
   id: string;
@@ -357,19 +352,20 @@ export interface InvitationFailure {
   ok: false;
   /** `signed-out` goes to sign-in, `retry` is transient, `unavailable` will not change by asking again. */
   kind: "signed-out" | "retry" | "unavailable";
-  error: string;
+  /** A key the console words in the active language (`messages/members`, `accept.errors`), never a sentence. */
+  error: InvitationErrorKey;
 }
 
 /** Classify an invitation failure and give it allowlisted copy (`lib/invitation-copy.ts`). */
 export function invitationFailure(err: unknown): InvitationFailure {
   const code = authErrorCode(err);
   if (code === "UNAUTHORIZED" || err instanceof UnauthorizedError) {
-    return { ok: false, kind: "signed-out", error: INVITATION_SIGNED_OUT };
+    return { ok: false, kind: "signed-out", error: "signedOut" };
   }
   const mapped = INVITATION_COPY[code];
   if (mapped) return { ok: false, kind: "unavailable", error: mapped };
   warnUnmapped("invitation-failed", code, err);
-  return { ok: false, kind: "retry", error: INVITATION_RETRY };
+  return { ok: false, kind: "retry", error: "retry" };
 }
 
 export const acceptInviteInput = z
@@ -451,7 +447,7 @@ export const getInvitation = createServerFn({ method: "GET" })
       // get-invitation raises "not found" from a bare status, with no code of
       // its own; it must read like the accept's, or the pair is an id oracle.
       if (authErrorCode(err) === "BAD_REQUEST") {
-        return { ok: false, kind: "unavailable", error: INVITATION_UNAVAILABLE };
+        return { ok: false, kind: "unavailable", error: "unavailable" };
       }
       return invitationFailure(err);
     }

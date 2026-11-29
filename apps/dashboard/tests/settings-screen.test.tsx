@@ -13,7 +13,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 
 const { SettingsView } = await import("../src/routes/settings");
-const { roleLabel } = await import("../src/components/dashboard/workspace-panel");
+const { rolesLabel } = await import("../src/lib/member-roles");
+const { en: settingsCopy } = await import("../src/messages/settings/en");
 const { ConversationRetentionPanel, RETENTION_CHOICES, saveRetentionChoice } = await import(
   "../src/components/dashboard/conversation-retention"
 );
@@ -139,9 +140,9 @@ describe("SettingsView before an account exists", () => {
   });
 });
 
-test("roleLabel reads a comma-separated role string", () => {
-  expect(roleLabel("admin")).toBe("Admin");
-  expect(roleLabel("owner,admin")).toBe("Owner, Admin");
+test("rolesLabel reads a comma-separated role string", () => {
+  expect(rolesLabel("admin")).toBe("Admin");
+  expect(rolesLabel("owner,admin")).toBe("Owner, Admin");
 });
 
 describe("Conversation history control (Settings)", () => {
@@ -153,7 +154,7 @@ describe("Conversation history control (Settings)", () => {
     expect(html).toContain("The short buffer used for forwarding is separate");
     expect(html).toContain("Keep conversations");
     expect(html).toContain("Keep forever");
-    expect(RETENTION_CHOICES.map((choice) => choice.label)).toEqual([
+    expect(RETENTION_CHOICES.map((choice) => (choice.days === null ? settingsCopy.retention.forever : settingsCopy.retention.afterDays(choice.days)))).toEqual([
       "Keep forever",
       "Delete after 30 days",
       "Delete after 90 days",

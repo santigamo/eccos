@@ -22,17 +22,14 @@ import { requireStepUp } from "./auth/step-up";
 import { stepUpReasonOfError } from "./auth/step-up-guard";
 import { ForbiddenError } from "./auth/tenant";
 import { auditEvent, type SensitiveAction } from "./server/audit";
-import type { Result } from "./server/gateway";
+import type { Failure, Result } from "./server/gateway";
 import { classifyFailure } from "./server/classify-failure";
 import { authErrorCode } from "./organizations";
-import { failureCopy } from "./lib/failure";
 import {
-  ASK_TO_MANAGE_MEMBERS,
   INVITATION_RATE_LIMITED,
   LAST_OWNER,
   MEMBERS_COPY,
-  MEMBERS_RETRY,
-  MEMBERS_SIGNED_OUT,
+  type MembersErrorKey,
   OWNER_PROTECTED,
   ROLE_NOT_OFFERED,
 } from "./lib/members-copy";
@@ -70,7 +67,10 @@ export interface MembersPage {
 
 export interface MembersFailure {
   ok: false;
-  error: string;
+  /** A key the console words (`messages/members`), or `failure`, which carries the classified `failure` to word. */
+  error: MembersErrorKey | "failure";
+  /** Present when `error` is `failure`: the console's own copy for it (`lib/failure.ts`). */
+  failure?: Failure;
   /** The member or invitation no longer exists here: re-read the page. */
   gone?: boolean;
   /** Refused for step-up: `withStepUp` asks the operator and runs the write again. */
@@ -180,13 +180,10 @@ async function membersFailure(thrown: unknown): Promise<MembersFailure> {
   const mapped = MEMBERS_COPY[code];
   if (mapped) return GONE.has(code) ? { ok: false, error: mapped, gone: true } : { ok: false, error: mapped };
   const failure = await classifyFailure(err);
-  if (failure.kind === "unauthenticated") return { ok: false, error: MEMBERS_SIGNED_OUT };
-  if (failure.kind === "unreachable") return { ok: false, error: MEMBERS_RETRY };
-  return {
-    ok: false,
-    error: failure.reason === "missing-permission" ? ASK_TO_MANAGE_MEMBERS : failureCopy(failure).detail,
-    ...(isStepUpReason(failure.reason) ? { reason: failure.reason } : {}),
-  };
+  if (failure.kind === "unauthenticated") return { ok: false, error: "signedOut" };
+  if (failure.kind === "unreachable") return { ok: false, error: "retry" };
+  if (failure.reason === "missing-permission") return { ok: false, error: "askToManage" };
+  return { ok: false, error: "failure", failure, ...(isStepUpReason(failure.reason) ? { reason: failure.reason } : {}) };
 }
 
 /**

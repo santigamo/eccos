@@ -3,6 +3,9 @@ import { useState, type FormEvent } from "react";
 import { CONNECT_RETURN_PATH, connectWithToken } from "../../server/gateway";
 import type { TokenWabaCandidate } from "../../server/gateway";
 import { failureCopy, tokenConnectFailureCopy } from "../../lib/failure";
+import { useMessages } from "../../i18n/context";
+import { attachToken } from "../../messages/attach-token";
+import { errors } from "../../messages/errors";
 import { AUTH_ERROR_BANNER_CLASS } from "../auth/auth-page";
 import {
   Frame,
@@ -64,6 +67,8 @@ import { cn } from "@/lib/utils";
  * same question again.
  */
 export function TokenConnectPanel() {
+  const m = useMessages(attachToken).panel;
+  const e = useMessages(errors);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,7 +94,7 @@ export function TokenConnectPanel() {
     try {
       const res = await connectWithToken({ data: { token, ...(selector ? { wabaId: selector } : {}) } });
       if (!res.ok) {
-        setError(failureCopy(res).detail);
+        setError(failureCopy(res, e.failure).detail);
         return;
       }
       const outcome = res.data;
@@ -160,14 +165,12 @@ export function TokenConnectPanel() {
           {/* Machine voice: the register the design contract gives panel
               titles (Inter, 11px, uppercase, tracking-wider). */}
           <FrameTitle className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-            Attach by token
+            {m.title}
           </FrameTitle>
           <FrameDescription className="max-w-prose text-pretty">
-            For a token issued by this deployment&apos;s own Meta app — the Cloud
-            API test number&apos;s token, or a system-user token from the same
-            app. A managed workspace connects its own number with{" "}
-            <strong className="font-medium text-foreground">Connect with Meta</strong>{" "}
-            on the Numbers page.
+            {m.descriptionBefore}
+            <strong className="font-medium text-foreground">{m.connectWithMeta}</strong>
+            {m.descriptionAfter}
           </FrameDescription>
         </FrameHeader>
 
@@ -183,7 +186,7 @@ export function TokenConnectPanel() {
               htmlFor="connect-token"
               className="mb-1 block text-[11px] font-medium tracking-wider text-muted-foreground uppercase"
             >
-              Meta access token
+              {m.token}
             </label>
             {/* Masked: it is a live credential on a screen that may be shared,
                 and this panel's own reason for existing is a screencast.
@@ -210,13 +213,9 @@ export function TokenConnectPanel() {
             {/* The functional register, `·`-separated: what the surface costs
                 to use, not how well we think it works. */}
             <p className="mt-2 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-              This deployment&apos;s Meta app only · Test tokens expire in about
-              a day
+              {m.onlyThisApp}
             </p>
-            <p className="mt-2 text-xs text-muted-foreground">
-              Nothing is stored in this browser. When a test token expires,
-              paste a fresh one here to renew it — the number stays attached.
-            </p>
+            <p className="mt-2 text-xs text-muted-foreground">{m.nothingStored}</p>
           </div>
           {askWabaId ? (
             <WabaIdQuestion value={wabaId} onChange={setWabaId} explain={error === null} />
@@ -227,7 +226,7 @@ export function TokenConnectPanel() {
               thing on. `w-fit self-start` because a submit stretched to the
               column reads as a banner, not a control. */}
           <Button type="submit" variant="outline" className="w-fit self-start" disabled={busy}>
-            {busy ? "Attaching…" : "Attach number"}
+            {busy ? m.attaching : m.attach}
           </Button>
         </form>
 
@@ -259,12 +258,10 @@ export function TokenCandidateList({
   busy: boolean;
   onPick: (wabaId: string) => void;
 }) {
+  const m = useMessages(attachToken).candidates;
   return (
     <div className="mt-5">
-      <p className="m-0 text-sm text-muted-foreground">
-        This token reaches more than one WhatsApp Business Account. Nothing was
-        attached — pick the one to connect.
-      </p>
+      <p className="m-0 text-sm text-muted-foreground">{m.intro}</p>
       {/* The ghost-row anatomy of the /numbers connect fork: `--ghost-fill`
           under a `--line-strong` edge that turns green on hover. `gap-2`, not a
           shared 1px seam: these are controls at a fork, not table rows. */}
@@ -288,7 +285,7 @@ export function TokenCandidateList({
                   ? candidate.phones
                       .map((phone) => phone.displayPhoneNumber || phone.phoneNumberId)
                       .join(" · ")
-                  : "No phone number"}
+                  : m.noPhone}
               </span>
             </button>
           </li>
@@ -315,21 +312,15 @@ export function WabaIdQuestion({
   onChange: (value: string) => void;
   explain: boolean;
 }) {
+  const m = useMessages(attachToken).question;
   return (
     <div>
-      {explain ? (
-        <p className="m-0 mb-3 text-sm text-muted-foreground">
-          Meta accepted this token but did not say which WhatsApp Business
-          Account it reaches — a system-user token usually does not. Nothing
-          was attached. Enter the account&apos;s id if you know it, and Meta
-          will be asked whether this token can read it.
-        </p>
-      ) : null}
+      {explain ? <p className="m-0 mb-3 text-sm text-muted-foreground">{m.explain}</p> : null}
       <label
         htmlFor="connect-waba-id"
         className="mb-1 block text-[11px] font-medium tracking-wider text-muted-foreground uppercase"
       >
-        WhatsApp Business Account id
+        {m.label}
       </label>
       {/* Mono for the same reason as the token: what is checked here is
           character shape. Not masked: an id is an identifier, not a secret. */}
@@ -347,7 +338,7 @@ export function WabaIdQuestion({
       />
       {/* The functional register, `·`-separated: where the id is, and its shape. */}
       <p className="mt-2 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-        Shown under WhatsApp accounts in Business settings · Digits only
+        {m.hint}
       </p>
     </div>
   );

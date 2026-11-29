@@ -9,20 +9,22 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { updateMemberRole, type MemberRole, type MembersMutation, type MemberView } from "../../members";
-import { roleInSentence } from "../../lib/member-roles";
+import { useMessages } from "../../i18n/context";
+import { roleLabel } from "../../lib/member-roles";
+import { membersError } from "../../lib/members-error";
+import { type MembersCopy, en } from "../../messages/members/en";
+import { errors } from "../../messages/errors";
+import { members } from "../../messages/members";
 import { RoleChoices } from "./role-choices";
 import { followSignIn } from "../../lib/follow-sign-in";
 import { withStepUp } from "../../lib/step-up";
 import { StepUpSheet } from "./step-up-sheet";
-import { MEMBERS_RETRY } from "../../lib/members-copy";
 
 /** What moving from one role to another costs, or null when it costs nothing worth saying. */
-export function roleChangeCost(from: string, to: MemberRole): string | null {
+export function roleChangeCost(from: string, to: MemberRole, m: MembersCopy["changeRole"] = en.changeRole): string | null {
   if (from === to) return null;
-  if (from === "admin") {
-    return "They stop managing numbers, API keys, billing and members, and the connection link they made stops working.";
-  }
-  if (to === "admin") return "They will manage numbers, API keys, billing and members.";
+  if (from === "admin") return m.fromAdmin;
+  if (to === "admin") return m.toAdmin;
   return null;
 }
 
@@ -41,10 +43,13 @@ export function ChangeRoleDialog({
   /** Every answer, so the page can re-read on success or on a member that is gone. */
   onResult: (result: MembersMutation) => void;
 }) {
+  const all = useMessages(members);
+  const e = useMessages(errors);
+  const m = all.changeRole;
   const [role, setRole] = useState<MemberRole | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const cost = role ? roleChangeCost(target.role, role) : null;
+  const cost = role ? roleChangeCost(target.role, role, m) : null;
 
   async function onConfirm() {
     if (!role) return;
@@ -54,9 +59,9 @@ export function ChangeRoleDialog({
       const result = await withStepUp(() => updateMemberRole({ data: { memberId: target.memberId, role } }));
       onResult(result);
       if (result.ok || result.gone) onOpenChange(false);
-      else setError(result.error);
+      else setError(membersError(result, all.errors, e.failure));
     } catch (err) {
-      if (!followSignIn(err)) setError(MEMBERS_RETRY);
+      if (!followSignIn(err)) setError(all.errors.retry);
     } finally {
       setSaving(false);
     }
@@ -76,13 +81,11 @@ export function ChangeRoleDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Change role</DialogTitle>
-          <DialogDescription>
-            {target.name || target.email} is {roleInSentence(target.role)}.
-          </DialogDescription>
+          <DialogTitle>{m.title}</DialogTitle>
+          <DialogDescription>{all.roleSentence(target.name || target.email, roleLabel(target.role, all.roles))}</DialogDescription>
         </DialogHeader>
         <fieldset disabled={saving} className="m-0 flex flex-col gap-2 border-0 p-0">
-          <legend className="sr-only">New role</legend>
+          <legend className="sr-only">{m.newRole}</legend>
           <RoleChoices name="change-role" value={role} current={target.role} onChange={setRole} />
         </fieldset>
         <output aria-live="polite" aria-atomic="true" className="flex flex-col gap-1 empty:hidden">
@@ -91,7 +94,7 @@ export function ChangeRoleDialog({
         </output>
         <DialogFooter>
           <Button type="button" variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
-            Cancel
+            {m.cancel}
           </Button>
           <Button
             type="button"
@@ -99,7 +102,7 @@ export function ChangeRoleDialog({
             aria-busy={saving}
             disabled={saving || !role || role === target.role}
           >
-            {saving ? "Saving…" : "Change role"}
+            {saving ? m.saving : m.save}
           </Button>
         </DialogFooter>
         {/* Nested: step-up for this write opens inside this surface. */}

@@ -11,7 +11,8 @@ import {
 import { FailureView } from "../components/dashboard/failure";
 import { SectionsSkeleton } from "../components/dashboard/settings-section";
 import { activeWorkspace } from "../lib/workspaces";
-import { adminOnlyCopy } from "../lib/failure";
+import { useMessages } from "../i18n/context";
+import { settings } from "../messages/settings";
 import { rootRole } from "../lib/root-role";
 import { BillingPanel } from "../components/dashboard/billing-panel";
 import { ConversationRetentionPanel } from "../components/dashboard/conversation-retention";
@@ -32,12 +33,17 @@ export const Route = createFileRoute("/settings")({
   // page refuses gets cheap refusals here, and the view does not render them.
   loader: () => Promise.all([getConversationRetention(), getBilling()]),
   component: SettingsPage,
-  pendingComponent: () => (
-    <Page title="Settings" kicker="Configuration">
+  pendingComponent: SettingsPending,
+});
+
+function SettingsPending() {
+  const m = useMessages(settings).page;
+  return (
+    <Page title={m.title} kicker={m.kicker}>
       <SectionsSkeleton heights={["h-44", "h-40", "h-36"]} />
     </Page>
-  ),
-});
+  );
+}
 
 function SettingsPage() {
   const root = useLoaderData({ from: "__root__" });
@@ -97,8 +103,9 @@ export function SettingsView({
   onChanged?: () => void;
   onRenamed?: () => void;
 }) {
+  const m = useMessages(settings);
   return (
-    <Page title="Settings" kicker="Configuration">
+    <Page title={m.page.title} kicker={m.page.kicker}>
       {rootFailure ? (
         <FailureView failure={rootFailure} />
       ) : (
@@ -112,7 +119,7 @@ export function SettingsView({
                   {retention ? <ConversationRetentionPanel retention={retention} onChanged={onChanged} /> : null}
                 </>
               ) : (
-                <RoleNote copy={adminOnlyCopy("settings", billingOn)} />
+                <RoleNote copy={{ title: m.adminOnly.title, detail: m.adminOnly.detail(billingOn) }} />
               )}
             </>
           ) : null}

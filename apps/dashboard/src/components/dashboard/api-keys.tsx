@@ -8,6 +8,9 @@ import {
 } from "../../server/gateway";
 import { curlCommand, gatewayUrl, wabaPath } from "../../lib/curl";
 import { failureCopy } from "../../lib/failure";
+import { useMessages } from "../../i18n/context";
+import { apiKeys } from "../../messages/api-keys";
+import { errors } from "../../messages/errors";
 import { INLINE_LINK, fmtTs, fmtTsShort } from "../../ui";
 import {
   AlertDialog,
@@ -43,6 +46,8 @@ export function ApiKeysPanel({
   gatewayOrigin?: string | null;
   onChanged?: () => void;
 }) {
+  const m = useMessages(apiKeys);
+  const e = useMessages(errors);
   const [label, setLabel] = useState("");
   const [creating, setCreating] = useState(false);
   const [issued, setIssued] = useState<IssuedApiKey | null>(null);
@@ -56,7 +61,7 @@ export function ApiKeysPanel({
     try {
       const res = await issueApiKey({ data: { label } });
       if (!res.ok) {
-        setError(failureCopy(res).detail);
+        setError(failureCopy(res, e.failure).detail);
         return;
       }
       setIssued(res.data);
@@ -71,8 +76,8 @@ export function ApiKeysPanel({
     <>
       <SettingsSection
         id="keys"
-        title="Keys"
-        description="Keys let your server send messages and export data through the Eccos API on behalf of this workspace."
+        title={m.keys.title}
+        description={m.keys.description}
       >
         {keys.ok ? (
           <SectionFrame flush>
@@ -81,7 +86,7 @@ export function ApiKeysPanel({
               <form onSubmit={onCreate} aria-busy={creating} className="flex flex-wrap items-end gap-2">
                 <div className="w-full max-w-sm">
                   <label htmlFor="api-key-label" className={`mb-1.5 block ${MACHINE_CLASS}`}>
-                    Label
+                    {m.keys.label}
                   </label>
                   <Input
                     id="api-key-label"
@@ -92,11 +97,11 @@ export function ApiKeysPanel({
                     data-lpignore="true"
                     data-form-type="other"
                     onChange={(event) => setLabel(event.target.value)}
-                    placeholder="e.g. production server"
+                    placeholder={m.keys.placeholder}
                   />
                 </div>
                 <Button type="submit" disabled={creating}>
-                  {creating ? "Creating…" : "Create key"}
+                  {creating ? m.keys.creating : m.keys.create}
                 </Button>
               </form>
               {error ? (
@@ -117,8 +122,8 @@ export function ApiKeysPanel({
       {keys.ok ? (
         <SettingsSection
           id="send"
-          title="Send a message"
-          description="Your server sends with a key in the Authorization header. The example uses this workspace's WhatsApp account, and a new key once you create one."
+          title={m.send.title}
+          description={m.send.description}
         >
           <SectionFrame>
             <SendSnippet wabaId={wabaId} gatewayOrigin={gatewayOrigin} apiKey={issued?.apiKey} />
@@ -140,7 +145,8 @@ export function ApiKeysPanel({
 }
 
 function KeysUnavailable({ keys }: { keys: Extract<Result<AccountKeyResource[]>, { ok: false }> }) {
-  const copy = failureCopy(keys);
+  const e = useMessages(errors);
+  const copy = failureCopy(keys, e.failure);
   return (
     <div>
       <span className={`block ${MACHINE_CLASS}`}>{copy.title}</span>
@@ -151,18 +157,18 @@ function KeysUnavailable({ keys }: { keys: Extract<Result<AccountKeyResource[]>,
 
 /** The raw key, shown once. Exported so it can be rendered directly in tests. */
 export function IssuedKeyNotice({ issued, onDone }: { issued: IssuedApiKey; onDone: () => void }) {
+  const m = useMessages(apiKeys);
   return (
     <div className="border border-(--line-strong) bg-(--ghost-fill) p-3">
-      <span className={`block ${MACHINE_CLASS}`}>New key</span>
+      <span className={`block ${MACHINE_CLASS}`}>{m.issued.title}</span>
       <code className="mt-2 block font-mono text-xs break-all text-foreground">{issued.apiKey}</code>
       <p className="mt-2 mb-0 text-xs text-warning-foreground">
-        Copy it now. You won't see this key again: Eccos stores only its hash. The send example below carries it
-        until you press Done.
+        {m.issued.warning}
       </p>
       <div className="mt-3 flex gap-2">
-        <CopyButton value={issued.apiKey} variant="outline" size="sm" />
+        <CopyButton value={issued.apiKey} labels={m.copy} variant="outline" size="sm" />
         <Button type="button" variant="outline" size="sm" onClick={onDone}>
-          Done
+          {m.issued.done}
         </Button>
       </div>
     </div>
@@ -179,14 +185,12 @@ export function KeyTable({
   keys: AccountKeyResource[];
   onRevoke: (key: AccountKeyResource) => void;
 }) {
+  const m = useMessages(apiKeys).table;
   if (keys.length === 0) {
     return (
       <div className="border-t border-(--line) px-5 py-4">
-        <span className={`block ${MACHINE_CLASS}`}>No keys yet</span>
-        <p className="mt-1.5 mb-0 text-sm text-muted-foreground">
-          Keys you create appear here. Your server needs one to send through
-          the API; Conversations in this console works without it.
-        </p>
+        <span className={`block ${MACHINE_CLASS}`}>{m.empty}</span>
+        <p className="mt-1.5 mb-0 text-sm text-muted-foreground">{m.emptyBody}</p>
       </div>
     );
   }
@@ -197,13 +201,13 @@ export function KeyTable({
         <thead>
           <tr className="border-y border-(--line)">
             <th scope="col" className={`w-[60%] ${HEAD_CELL}`}>
-              Key
+              {m.key}
             </th>
             <th scope="col" className={`w-[25%] ${HEAD_CELL}`}>
-              Created
+              {m.created}
             </th>
             <th scope="col" className={HEAD_CELL}>
-              <span className="sr-only">Actions</span>
+              <span className="sr-only">{m.actions}</span>
             </th>
           </tr>
         </thead>
@@ -212,7 +216,7 @@ export function KeyTable({
             <tr key={key.keyId}>
               {/* max-w-0 lets an auto-layout cell truncate instead of pushing the other columns out. */}
               <td className="max-w-0 px-5 py-3 align-middle">
-                <span className={`block truncate ${IDENTITY_TIER}`} title={key.label ?? undefined}>{key.label ?? "Unlabelled"}</span>
+                <span className={`block truncate ${IDENTITY_TIER}`} title={key.label ?? undefined}>{key.label ?? m.unlabelled}</span>
                 <span className={`block font-mono break-all ${SECONDARY_TIER}`}>{key.keyId}</span>
               </td>
               <td className={`px-5 py-3 align-middle whitespace-nowrap ${SUPPORT_TIER}`}>
@@ -221,11 +225,11 @@ export function KeyTable({
               <td className="px-5 py-3 text-right align-middle">
                 {key.revokedAt === null ? (
                   <Button type="button" variant="outline" size="sm" onClick={() => onRevoke(key)}>
-                    Revoke
+                    {m.revoke}
                   </Button>
                 ) : (
                   <span className={`whitespace-nowrap ${SUPPORT_TIER}`}>
-                    Revoked <KeyDate at={key.revokedAt} />
+                    {m.revoked} <KeyDate at={key.revokedAt} />
                   </span>
                 )}
               </td>
@@ -255,6 +259,8 @@ function RevokeKeyDialog({
   onOpenChange: (open: boolean) => void;
   onRevoked?: () => void;
 }) {
+  const m = useMessages(apiKeys);
+  const e = useMessages(errors);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -264,11 +270,11 @@ function RevokeKeyDialog({
     try {
       const res = await revokeApiKey({ data: { keyId: target.keyId } });
       if (!res.ok) {
-        setError(failureCopy(res).detail);
+        setError(failureCopy(res, e.failure).detail);
         return;
       }
       if (!res.data) {
-        setError("This key is already revoked. Reload the page to see its state.");
+        setError(m.revoke.alreadyRevoked);
         return;
       }
       onRevoked?.();
@@ -282,23 +288,21 @@ function RevokeKeyDialog({
     <AlertDialog open onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Revoke this key?</AlertDialogTitle>
+          <AlertDialogTitle>{m.revoke.title}</AlertDialogTitle>
           <AlertDialogDescription>
             <span className="block font-mono text-[11px] break-all text-foreground">
-              {target.label ?? "Unlabelled"} · {target.keyId}
+              {target.label ?? m.table.unlabelled} · {target.keyId}
             </span>
-            <span className="mt-1 block">
-              Requests using it are refused from now on. This cannot be undone.
-            </span>
+            <span className="mt-1 block">{m.revoke.body}</span>
           </AlertDialogDescription>
         </AlertDialogHeader>
         <output aria-live="polite" aria-atomic="true">
           {error ? <span className="block text-xs text-destructive-foreground">{error}</span> : null}
         </output>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={busy}>{m.revoke.cancel}</AlertDialogCancel>
           <AlertDialogAction type="button" onClick={onConfirm} aria-busy={busy} disabled={busy}>
-            {busy ? "Revoking…" : "Revoke key"}
+            {busy ? m.revoke.revoking : m.revoke.confirm}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -322,6 +326,7 @@ export function sendSnippet({ wabaId, gatewayOrigin, apiKey, to }: SnippetInput)
 
 /** How a key is used: the send endpoint, with this workspace's WABA and a just-issued key when known. */
 export function SendSnippet(input: SnippetInput) {
+  const m = useMessages(apiKeys).send;
   const snippet = sendSnippet(input);
   return (
     <div>
@@ -334,7 +339,7 @@ export function SendSnippet(input: SnippetInput) {
         rel="noreferrer"
         className={`mt-2 inline-block text-sm ${INLINE_LINK}`}
       >
-        Read the API guide
+        {m.guide}
       </a>
     </div>
   );

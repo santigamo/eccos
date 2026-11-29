@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { setSubscriberConfig, type SubscriberConfig } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
+import { useMessages } from "../../i18n/context";
+import { errors } from "../../messages/errors";
+import { webhooks } from "../../messages/webhooks";
 import {
   Frame,
   FramePanel,
@@ -76,6 +79,8 @@ export function ForwardingTargetPanel({
   /** Called after a write lands, so the route can re-read its loader. */
   onSaved?: () => void;
 }) {
+  const m = useMessages(webhooks);
+  const e = useMessages(errors);
   const [url, setUrl] = useState(config.url ?? "");
   const [secret, setSecret] = useState("");
   const [reveal, setReveal] = useState(false);
@@ -102,7 +107,7 @@ export function ForwardingTargetPanel({
         setNotice({ ok: true, text: done });
         onSaved?.();
       } else {
-        setNotice({ ok: false, text: failureCopy(res).detail });
+        setNotice({ ok: false, text: failureCopy(res, e.failure).detail });
       }
     } finally {
       setSaving(false);
@@ -115,7 +120,7 @@ export function ForwardingTargetPanel({
     // `secret` is OMITTED when untouched, never sent as "": the empty string is
     // refused by both this console's validator and the gateway, precisely so a
     // blank box cannot silently mean two things.
-    void write({ url: url.trim(), ...(trimmed ? { secret: trimmed } : {}) }, "Saved. Forwarding target updated.");
+    void write({ url: url.trim(), ...(trimmed ? { secret: trimmed } : {}) }, m.target.saved);
   }
 
   const hasTarget = config.url !== null;
@@ -124,7 +129,7 @@ export function ForwardingTargetPanel({
     <Frame variant="default" spacing="lg">
       <FramePanel fit>
         <FrameHeader className="gap-1.5 pt-0">
-          <FrameTitle className={MACHINE_CLASS}>Forwarding target</FrameTitle>
+          <FrameTitle className={MACHINE_CLASS}>{m.target.title}</FrameTitle>
           {hasTarget ? null : (
             /* Data rule 6: structure, and no action of its own, because the
                form below IS the action. Both promises are the gateway's: saving
@@ -132,14 +137,9 @@ export function ForwardingTargetPanel({
                past the content window is deleted (`pruneExpired` in
                apps/gateway/src/gateway.ts, docs/privacy.md). */
             <FrameDescription className="max-w-prose text-pretty">
-              <span className={`block ${MACHINE_CLASS}`}>No forwarding target</span>
+              <span className={`block ${MACHINE_CLASS}`}>{m.target.noTarget}</span>
               <span className="mt-1.5 block">
-                The URL on your server where Eccos sends every message and status
-                as it arrives. You only need one if your own system should
-                receive them; Conversations works without it. Until you set one,
-                events are held: saving a target sends everything still held, and
-                each event is deleted{" "}
-                {retentionDays ? `${retentionDays} days after it arrived` : "when its retention window ends"}.
+                {m.target.noTargetBody(retentionDays ? m.notices.retentionDays(retentionDays) : m.notices.retentionEnds)}
               </span>
             </FrameDescription>
           )}
@@ -148,7 +148,7 @@ export function ForwardingTargetPanel({
         <form onSubmit={onSubmit} aria-busy={saving} className="mt-5 flex flex-col gap-4">
           <div>
             <label htmlFor="subscriber-url" className={LABEL_CLASS}>
-              Forwarding URL
+              {m.target.url}
             </label>
             {/* Mono: what an operator checks in a URL is character shape — a
                 path typo, a stray port — not words. */}
@@ -178,7 +178,7 @@ export function ForwardingTargetPanel({
           {/* The page's ONE primary. Everything else on /webhooks is a ghost. */}
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" className="w-fit" disabled={saving}>
-              {saving ? "Saving…" : "Save"}
+              {saving ? m.target.saving : m.target.save}
             </Button>
             {hasTarget && !confirmingRemove ? (
               <Button
@@ -188,7 +188,7 @@ export function ForwardingTargetPanel({
                 disabled={saving}
                 onClick={() => setConfirmingRemove(true)}
               >
-                Remove target
+                {m.target.remove}
               </Button>
             ) : null}
           </div>
@@ -198,7 +198,7 @@ export function ForwardingTargetPanel({
           <RemoveTargetConfirm
             busy={saving}
             onCancel={() => setConfirmingRemove(false)}
-            onConfirm={() => void write({ url: null }, "Removed. Events are waiting for a target.")}
+            onConfirm={() => void write({ url: null }, m.target.removed)}
           />
         ) : null}
 
@@ -231,11 +231,12 @@ export function SigningSecretField({
   onGenerate: () => void;
   onToggleReveal: () => void;
 }) {
+  const m = useMessages(webhooks).target;
   const unsaved = value.length > 0;
   return (
     <div>
       <label htmlFor="subscriber-secret" className={LABEL_CLASS}>
-        Signing secret
+        {m.secret}
       </label>
       <div className="flex items-start gap-2">
         <Input
@@ -248,14 +249,14 @@ export function SigningSecretField({
           spellCheck={false}
           onChange={(event) => onChange(event.target.value)}
           className="font-mono"
-          placeholder={hasStoredSecret ? "leave blank to keep the stored secret" : "no secret set"}
+          placeholder={hasStoredSecret ? m.keepSecret : m.noSecretSet}
         />
         <Button type="button" variant="outline" onClick={onGenerate}>
-          Generate
+          {m.generate}
         </Button>
         {unsaved ? (
           <Button type="button" variant="outline" onClick={onToggleReveal}>
-            {revealed ? "Hide" : "Show"}
+            {revealed ? m.hide : m.show}
           </Button>
         ) : null}
       </div>
@@ -264,8 +265,7 @@ export function SigningSecretField({
           queue keeps retrying while the two sides disagree — nothing is dropped
           in the window where the server is still verifying the old key. */}
       <p className={`mt-2 ${MACHINE_CLASS}`}>
-        Write-only · Lost it? set a new one here and on your server — deliveries
-        retry while the two disagree
+        {m.writeOnly}
       </p>
     </div>
   );
@@ -288,19 +288,16 @@ export function RemoveTargetConfirm({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const m = useMessages(webhooks).target;
   return (
     <div className="mt-4 border-t border-(--line) pt-4">
-      <p className="m-0 text-sm text-muted-foreground">
-        Remove the forwarding target? Nothing is forwarded afterwards, and events
-        wait in the queue instead of failing against a destination that is gone.
-        The signing secret is kept.
-      </p>
+      <p className="m-0 text-sm text-muted-foreground">{m.confirmRemove}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={onConfirm}>
-          {busy ? "Removing…" : "Remove target"}
+          {busy ? m.removing : m.remove}
         </Button>
         <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
-          Cancel
+          {m.cancel}
         </Button>
       </div>
     </div>

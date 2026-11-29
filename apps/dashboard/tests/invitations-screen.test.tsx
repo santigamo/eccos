@@ -37,9 +37,9 @@ describe("invitations screen", () => {
   });
 
   test("an invitation that cannot be read shows its copy and no Accept button", () => {
-    const html = render({ invitation: { ok: false, kind: "unavailable", error: "This invitation is not available." } });
+    const html = render({ invitation: { ok: false, kind: "unavailable", error: "unavailable" } });
     expect(html).toContain("This invitation cannot be opened");
-    expect(html).toContain("This invitation is not available.");
+    expect(html).toContain("This invitation is not available to the account you are signed in with.");
     expect(html).not.toContain("<button");
   });
 
@@ -50,13 +50,13 @@ describe("invitations screen", () => {
   });
 
   test("a failed accept keeps the workspace name and shows the server's copy", () => {
-    const html = render({ invitation: open, error: "Verify your email address, then open the invitation link again." });
+    const html = render({ invitation: open, error: "unverified" });
     expect(html).toContain("Join NACEX 2801");
     expect(html).toContain("Verify your email address");
   });
 
   test("a transient failure offers Try again and does not say the invitation cannot be opened", () => {
-    const html = render({ invitation: { ok: false, kind: "retry", error: "Something went wrong." } });
+    const html = render({ invitation: { ok: false, kind: "retry", error: "retry" } });
     expect(html).toContain("This invitation could not be loaded");
     expect(html).toContain("Try again</button>");
     expect(html).not.toContain("cannot be opened");
@@ -72,7 +72,7 @@ describe("invitations screen", () => {
 
   test("with no workspace the bare page says who is signed in and offers both ways out", () => {
     const html = render({
-      invitation: { ok: false, kind: "unavailable", error: "nope" },
+      invitation: { ok: false, kind: "unavailable", error: "unavailable" },
       signedInAs: "wrong@corp.test",
       hasWorkspace: false,
     });
@@ -98,7 +98,7 @@ describe("loadInvitation", () => {
       expect(invitation).toEqual({
         ok: false,
         kind: "unavailable",
-        error: "This link is incomplete. Open it again from your invitation email.",
+        error: "badLink",
       });
       expect(render({ invitation })).toContain("This invitation cannot be opened");
     }
@@ -108,7 +108,7 @@ describe("loadInvitation", () => {
     expect(await loadInvitation("inv_1", throws(new Error("fetch failed")))).toEqual({
       ok: false,
       kind: "retry",
-      error: "Something went wrong with this invitation. Please try again.",
+      error: "retry",
     });
   });
 

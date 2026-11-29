@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import { useMessages } from "../../i18n/context";
+import { settings } from "../../messages/settings";
 import { heldBackupCodes, subscribeBackupCodes } from "../../lib/backup-codes";
 import { BackupCodes } from "./two-factor";
 import {
@@ -15,6 +17,7 @@ import {
  * be shown again.
  */
 export function BackupCodesSheet() {
+  const m = useMessages(settings).twoFactor;
   const held = useSyncExternalStore(subscribeBackupCodes, heldBackupCodes, () => null);
   return (
     <Sheet open={held !== null} disablePointerDismissal onOpenChange={() => {}}>
@@ -24,10 +27,8 @@ export function BackupCodesSheet() {
         className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-md"
       >
         <SheetHeader className="gap-2">
-          <SheetTitle>Save your backup codes</SheetTitle>
-          <SheetDescription>
-            Two-factor authentication is on. What you were doing continues once these are saved.
-          </SheetDescription>
+          <SheetTitle>{m.saveCodes}</SheetTitle>
+          <SheetDescription>{m.saveCodesBody}</SheetDescription>
         </SheetHeader>
         <div className="px-4 pb-4">
           {held ? <BackupCodes codes={held.codes} onDone={held.confirm} /> : null}

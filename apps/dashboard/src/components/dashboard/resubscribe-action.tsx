@@ -1,6 +1,9 @@
 import { useState } from "react";
 import { resubscribe } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
+import { useMessages } from "../../i18n/context";
+import { errors } from "../../messages/errors";
+import { webhooks } from "../../messages/webhooks";
 import { withStepUp } from "../../lib/step-up";
 import { Button } from "@/components/ui/button";
 
@@ -36,6 +39,8 @@ function NoticeBox({ notice }: { notice: Notice | null }) {
  * the forwarding target's Save.
  */
 export function ResubscribeAction({ wabaId }: { wabaId?: string }) {
+  const m = useMessages(webhooks).resubscribe;
+  const e = useMessages(errors);
   const [running, setRunning] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
@@ -45,9 +50,9 @@ export function ResubscribeAction({ wabaId }: { wabaId?: string }) {
     try {
       const res = await withStepUp(() => resubscribe({ data: { wabaId } }));
       if (!res.ok) {
-        setNotice({ ok: false, text: failureCopy(res).detail });
+        setNotice({ ok: false, text: failureCopy(res, e.failure).detail });
       } else if (res.data.ok) {
-        setNotice({ ok: true, text: "Re-subscribed. Meta accepted the webhook subscription." });
+        setNotice({ ok: true, text: m.done });
       } else {
         setNotice({ ok: false, text: res.data.error });
       }
@@ -58,10 +63,7 @@ export function ResubscribeAction({ wabaId }: { wabaId?: string }) {
 
   return (
     <div>
-      <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">
-        Re-run the Meta webhook subscription handshake for this app. Use this after
-        changing the callback URL, or if Meta disabled the subscription.
-      </p>
+      <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">{m.description}</p>
       <div className="mt-3">
         <Button
           variant="outline"
@@ -69,7 +71,7 @@ export function ResubscribeAction({ wabaId }: { wabaId?: string }) {
           disabled={running}
           aria-busy={running}
         >
-          {running ? "Re-subscribing…" : "Re-subscribe"}
+          {running ? m.running : m.action}
         </Button>
       </div>
       <NoticeBox notice={notice} />

@@ -412,11 +412,11 @@ describe("createWorkspaceErrorCopy", () => {
 });
 
 describe("invitation server functions", () => {
-  const UNAVAILABLE = /not available to the account you are signed in with/;
+  const UNAVAILABLE = "unavailable";
   const RETRY = {
     ok: false,
     kind: "retry",
-    error: "Something went wrong with this invitation. Please try again.",
+    error: "retry",
   };
 
   async function invite(auth: ReturnType<typeof createAuth>, db: Database, email: string) {
@@ -503,7 +503,7 @@ describe("invitation server functions", () => {
       await getInvitation({ data: { invitationId } }),
       await acceptInvitation({ data: { invitationId } }),
     ]) {
-      expect(result).toMatchObject({ ok: false, kind: "unavailable", error: expect.stringMatching(UNAVAILABLE) });
+      expect(result).toMatchObject({ ok: false, kind: "unavailable", error: UNAVAILABLE });
     }
   });
 
@@ -518,7 +518,7 @@ describe("invitation server functions", () => {
         await getInvitation({ data: { invitationId: id } }),
         await acceptInvitation({ data: { invitationId: id } }),
       ]) {
-        expect(result).toMatchObject({ ok: false, kind: "unavailable", error: expect.stringMatching(UNAVAILABLE) });
+        expect(result).toMatchObject({ ok: false, kind: "unavailable", error: UNAVAILABLE });
       }
     }
   });
@@ -541,12 +541,12 @@ describe("invitation server functions", () => {
   });
 
   test("only recognised codes get their own sentence; the rest are transient and logged without their message", () => {
-    const GONE = { ok: false, kind: "unavailable", error: "This invitation is no longer valid. Ask for a new one." };
+    const GONE = { ok: false, kind: "unavailable", error: "noLongerValid" };
     expect(invitationFailure({ body: { code: "ORGANIZATION_NOT_FOUND" } })).toEqual(GONE);
     expect(invitationFailure({ body: { code: "INVITER_IS_NO_LONGER_A_MEMBER_OF_THE_ORGANIZATION" } })).toEqual(GONE);
     expect(invitationFailure({ body: { code: "EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION" } })).toMatchObject({
       kind: "unavailable",
-      error: expect.stringMatching(/Verify your email address/),
+      error: "unverified",
     });
     expect(invitationFailure({ status: "UNAUTHORIZED" }).kind).toBe("signed-out");
 

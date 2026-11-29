@@ -13,7 +13,7 @@ installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { InviteMemberForm } = await import("../src/components/dashboard/invite-member-sheet");
-const { MEMBERS_RETRY } = await import("../src/lib/members-copy");
+const { en: membersCopy } = await import("../src/messages/members/en");
 
 let unmount: (() => void) | null = null;
 
@@ -50,7 +50,7 @@ describe("InviteMemberForm", () => {
     await act(async () => {
       host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
-    expect(host.querySelector("output")!.textContent).toBe(MEMBERS_RETRY);
+    expect(host.querySelector("output")!.textContent).toBe(membersCopy.errors.retry);
     expect(host.querySelector("button[type=submit]")!.textContent).toBe("Send invitation");
   });
 

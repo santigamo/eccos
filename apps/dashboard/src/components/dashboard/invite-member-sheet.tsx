@@ -3,18 +3,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { inviteMember, memberEmail, type MemberRole } from "../../members";
+import { useMessages } from "../../i18n/context";
 import { INVITATION_LIFETIME_DAYS } from "../../lib/invitation-expiry";
+import { membersError } from "../../lib/members-error";
+import { type MembersCopy, en } from "../../messages/members/en";
+import { errors } from "../../messages/errors";
+import { members } from "../../messages/members";
 import { followSignIn } from "../../lib/follow-sign-in";
 import { withStepUp } from "../../lib/step-up";
 import { StepUpSheet } from "./step-up-sheet";
-import { MEMBERS_RETRY } from "../../lib/members-copy";
 import { RoleChoices } from "./role-choices";
 
 /** The server's own rule for the address, so the form refuses what the server would. */
-export function inviteEmailProblem(value: string): string | null {
-  return value.trim() === "" || memberEmail.safeParse(value).success
-    ? null
-    : "Enter a full email address, like name@company.com.";
+export function inviteEmailProblem(value: string, m: MembersCopy["invite"] = en.invite): string | null {
+  return value.trim() === "" || memberEmail.safeParse(value).success ? null : m.emailProblem;
 }
 
 const LABEL = "mb-1 block text-[11px] font-medium tracking-wider text-muted-foreground uppercase";
@@ -36,6 +38,9 @@ export function InviteMemberForm({
   onDirtyChange?: (dirty: boolean) => void;
   onInvited?: () => void;
 }) {
+  const all = useMessages(members);
+  const e = useMessages(errors);
+  const m = all.invite;
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<MemberRole>("operator");
   const [sending, setSending] = useState(false);
@@ -49,12 +54,12 @@ export function InviteMemberForm({
     try {
       const result = await withStepUp(() => inviteMember({ data: { email, role, organizationId } }));
       if (!result.ok) {
-        setError(result.error);
+        setError(membersError(result, all.errors, e.failure));
         return;
       }
       onInvited?.();
     } catch (err) {
-      if (!followSignIn(err)) setError(MEMBERS_RETRY);
+      if (!followSignIn(err)) setError(all.errors.retry);
     } finally {
       setSending(false);
       onBusyChange?.(false);
@@ -66,7 +71,7 @@ export function InviteMemberForm({
       <fieldset disabled={sending} className="contents">
         <div>
           <label htmlFor="invite-email" className={LABEL}>
-            Email
+            {m.email}
           </label>
           <Input
             id="invite-email"
@@ -76,19 +81,19 @@ export function InviteMemberForm({
             maxLength={320}
             value={email}
             onChange={(event) => {
-              event.target.setCustomValidity(inviteEmailProblem(event.target.value) ?? "");
+              event.target.setCustomValidity(inviteEmailProblem(event.target.value, m) ?? "");
               setEmail(event.target.value);
               onDirtyChange?.(event.target.value.trim() !== "");
             }}
-            placeholder="name@company.com"
+            placeholder={m.emailPlaceholder}
           />
         </div>
         <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-          <legend className={LABEL}>Role</legend>
+          <legend className={LABEL}>{m.role}</legend>
           <RoleChoices name="invite-role" value={role} onChange={setRole} />
         </fieldset>
         <div>
-          <Button type="submit">{sending ? "Sending…" : "Send invitation"}</Button>
+          <Button type="submit">{sending ? m.sending : m.send}</Button>
         </div>
       </fieldset>
       {/* Mounted even when empty: a live region that fills up is announced. */}
@@ -113,6 +118,7 @@ export function InviteMemberSheet({
   onOpenChange: (open: boolean) => void;
   onInvited: () => void;
 }) {
+  const m = useMessages(members).invite;
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const guarded = busy || dirty;
@@ -130,10 +136,8 @@ export function InviteMemberSheet({
     >
       <SheetContent side="right" className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-md">
         <SheetHeader className="gap-2">
-          <SheetTitle className="text-sm">Invite member</SheetTitle>
-          <SheetDescription>
-            They get an email with a link to join this workspace. It works for {INVITATION_LIFETIME_DAYS} days.
-          </SheetDescription>
+          <SheetTitle className="text-sm">{m.title}</SheetTitle>
+          <SheetDescription>{m.description(INVITATION_LIFETIME_DAYS)}</SheetDescription>
         </SheetHeader>
         <InviteMemberForm organizationId={organizationId} onBusyChange={setBusy} onDirtyChange={setDirty} onInvited={onInvited} />
         {/* Nested: step-up for this write opens inside this surface. */}
