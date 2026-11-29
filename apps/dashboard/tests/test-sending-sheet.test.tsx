@@ -22,7 +22,7 @@ const { SendCheck } = await import("../src/components/numbers/test-sending-sheet
 const phone = { phoneNumberId: "200", displayPhoneNumber: "+34 622 940 513" };
 const render = (send: Parameters<typeof readinessOf>[1]) =>
   renderToStaticMarkup(
-    <SendCheck waba={{ wabaId: "100", status: "active", ...readinessOf("active", send) }} phone={phone} canBroadcast onDone={() => {}} />,
+    <SendCheck waba={{ wabaId: "100", status: "active", ...readinessOf("active", send) }} phone={phone} onDone={() => {}} />,
   );
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 

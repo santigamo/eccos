@@ -170,6 +170,7 @@ export function NumbersTable({
                           variant="outline"
                           size="sm"
                           className="rounded-none"
+                          aria-label={`${step === "test" ? "Test sending" : "How to fix"} ${row.displayPhoneNumber || row.phoneNumberId}`}
                           onClick={() => onTest?.(row.phoneNumberId)}
                         >
                           {step === "test" ? "Test sending" : "How to fix"}

@@ -203,7 +203,7 @@ function BroadcastsPage() {
   const newSearch = wabaId ? { wabaId } : {};
   const blocked = broadcastBlock(root, wabaId);
   const newBroadcast = !canOperate ? null : blocked ? (
-    <Button type="button" disabled title={blocked}>
+    <Button type="button" variant="outline" disabled title={blocked}>
       New broadcast
     </Button>
   ) : (

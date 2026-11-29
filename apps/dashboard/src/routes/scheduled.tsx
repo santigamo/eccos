@@ -261,7 +261,7 @@ function ScheduledPage() {
           action={
             canSchedule ? (
               <>
-                {scheduleButton("default")}
+                {scheduleButton(refusal ? "outline" : "default")}
                 <span className="text-sm text-muted-foreground">
                   {refusal ? BULK_REFUSAL_LINE[refusal] : "No booking system? Schedule one by hand: one template, one person, one time."}
                 </span>

@@ -29,11 +29,9 @@ function Head({
 /** Meta delivered the reply: the number has proven both directions. */
 export function VerifiedResult({
   waba,
-  canBroadcast,
   onDone,
 }: {
   waba: Pick<AccountWabaResource, "wabaId" | "status" | "readiness" | "capabilities">;
-  canBroadcast: boolean;
   onDone: () => void;
 }) {
   const proven = {
@@ -52,17 +50,15 @@ export function VerifiedResult({
         ink="text-ink"
         rail="border-l-(--mark)"
         title="Your number can send and receive"
-        line="Meta delivered the reply. Broadcasts and scheduled sends are on."
+        line="Meta delivered the reply, so this number can send in bulk."
       />
       <div className="border-t border-(--line) pt-4">
         <CapabilityLine waba={proven} />
       </div>
       <div className="flex flex-wrap items-center gap-4">
-        {canBroadcast ? (
-          <Link to="/broadcasts/new" search={{ wabaId: waba.wabaId }} className={buttonVariants()}>
-            Create a broadcast
-          </Link>
-        ) : null}
+        <Link to="/broadcasts/new" search={{ wabaId: waba.wabaId }} className={buttonVariants()}>
+          Create a broadcast
+        </Link>
         <button type="button" className={TEXT_ACTION} onClick={onDone}>
           Done
         </button>

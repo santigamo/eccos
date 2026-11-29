@@ -1,4 +1,4 @@
-import type { ConversationSummary, InboundRow, OutboundRow } from "@eccos/gateway-contract";
+import type { ConversationSummary, InboundRow, MessageRecord, OutboundRow } from "@eccos/gateway-contract";
 import { knownMetaError } from "./failure";
 import { errorReading } from "./logs";
 
@@ -36,6 +36,15 @@ export function arrivedMessage(conversations: ConversationSummary[], since: numb
       (!text || (c.lastMessage.text ?? "").toUpperCase().includes(text.toUpperCase())),
   );
   return hit ? { waId: hit.waId, text: hit.lastMessage.text ?? "", at: hit.lastMessage.at } : null;
+}
+
+/** The coded message in one thread since `since`, whatever was written after it. */
+export function codedMessage(records: MessageRecord[], since: number, text: string): Arrived | null {
+  const code = text.toUpperCase();
+  const hit = records.find(
+    (m) => m.direction === "in" && m.at >= since - CLOCK_SLACK_MS && (m.text ?? "").toUpperCase().includes(code),
+  );
+  return hit ? { waId: hit.waId, text: hit.text ?? "", at: hit.at } : null;
 }
 
 /** `reason` is the console's words for Meta's error code, null when it has none. */

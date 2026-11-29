@@ -113,9 +113,9 @@ export function LiveStep({
   );
 }
 
-/** Meta refused this number's history import with #10, so its sends may be refused too. */
-function useSendSuspect(phoneNumberId: string | undefined): boolean {
-  const [suspect, setSuspect] = useState(false);
+/** Meta refused this number's history import with #10, so its sends may be refused too. Null until read. */
+function useSendSuspect(phoneNumberId: string | undefined): boolean | null {
+  const [suspect, setSuspect] = useState<boolean | null>(phoneNumberId ? null : false);
   useEffect(() => {
     if (!phoneNumberId) return;
     let current = true;
@@ -124,7 +124,7 @@ function useSendSuspect(phoneNumberId: string | undefined): boolean {
         const waba = res.ok ? res.data.wabas.find((w) => w.phones.some((p) => p.phoneNumberId === phoneNumberId)) : undefined;
         if (current) setSuspect(waba?.capabilities.send.suspect === true);
       })
-      .catch(() => {});
+      .catch(() => current && setSuspect(false));
     return () => {
       current = false;
     };
@@ -147,7 +147,7 @@ export function ConnectedStep({
 }) {
   const { connected: t } = useConnectCopy();
   const phoneNumberId = live.connected?.phoneNumberId;
-  const suspect = useSendSuspect(phoneNumberId) && Boolean(phoneNumberId);
+  const suspect = useSendSuspect(phoneNumberId);
   return (
     <WizardCard>
       <div className="flex flex-col gap-2">
@@ -159,20 +159,23 @@ export function ConnectedStep({
         </WizardHeading>
         {suspect ? <p className="m-0 text-sm text-warning-foreground">{t.suspect.line}</p> : null}
       </div>
-      <WizardFooter>
-        {suspect ? (
-          <button type="button" onClick={onContinue} className="self-start text-sm font-medium text-muted-foreground hover:text-foreground">
-            {t.continue.action}
-          </button>
-        ) : (
-          <span />
-        )}
-        {suspect && phoneNumberId ? (
-          <PrimaryAction onClick={() => onTest(phoneNumberId)}>{t.test.action}</PrimaryAction>
-        ) : (
-          <PrimaryAction onClick={onContinue}>{t.continue.action}</PrimaryAction>
-        )}
-      </WizardFooter>
+      {suspect === null ? null : (
+        <WizardFooter>
+          {suspect && phoneNumberId ? (
+            <>
+              <button type="button" onClick={onContinue} className="self-start text-sm font-medium text-muted-foreground hover:text-foreground">
+                {t.continue.action}
+              </button>
+              <PrimaryAction onClick={() => onTest(phoneNumberId)}>{t.test.action}</PrimaryAction>
+            </>
+          ) : (
+            <>
+              <span />
+              <PrimaryAction onClick={onContinue}>{t.continue.action}</PrimaryAction>
+            </>
+          )}
+        </WizardFooter>
+      )}
     </WizardCard>
   );
 }

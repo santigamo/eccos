@@ -42,7 +42,7 @@ type NumbersSearch = ConnectOutcomeSearch & { wabaId?: string; test?: string };
 export const Route = createFileRoute("/numbers")({
   validateSearch: (search: Record<string, unknown>): NumbersSearch => ({
     wabaId: normalizeSearchWabaId(search.wabaId),
-    test: normalizeSearchWabaId(typeof search.test === "number" ? String(search.test) : search.test),
+    test: normalizeSearchWabaId(Number.isSafeInteger(search.test) ? String(search.test) : search.test),
     connectError: normalizeConnectError(search.connectError),
     connectSkipped: normalizeConnectSkipped(search.connectSkipped),
   }),
@@ -305,10 +305,14 @@ export function NumbersView({
           key={testing.phone.phoneNumberId}
           waba={testing.waba}
           phone={testing.phone}
-          canBroadcast={canOperate}
           onOpenChange={(open) => (open ? undefined : onTest?.(undefined))}
           onSettled={() => void onRefresh?.()}
         />
+      ) : null}
+      {test && canOperate && !testing ? (
+        <output className="mt-4 block text-sm text-muted-foreground">
+          Number {test} is not connected here, so it cannot be tested.
+        </output>
       ) : null}
       {/* Mounted only while open, so a previous attempt's inline error never
           greets the next one — the same remount-per-opening idiom /templates

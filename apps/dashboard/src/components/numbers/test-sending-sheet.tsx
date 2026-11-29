@@ -6,8 +6,17 @@ import { usePoll } from "../../hooks/use-poll";
 import { type CheckResult, BLOCK_CODES, checkResult, testMessage } from "../../lib/capabilities";
 import { friendlyFailure, sendTextFailureCopy } from "../../lib/failure";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
-import { type Arrived, arrivedMessage, plusNumber, refusedSendCode, replyOutcome, TEST_REPLY } from "../../lib/setup-test";
-import { listConversations, listOutbound, sendText } from "../../server/gateway";
+import {
+  type Arrived,
+  arrivedMessage,
+  CLOCK_SLACK_MS,
+  codedMessage,
+  plusNumber,
+  refusedSendCode,
+  replyOutcome,
+  TEST_REPLY,
+} from "../../lib/setup-test";
+import { getConversation, listConversations, listOutbound, sendText } from "../../server/gateway";
 import { Stepper } from "../connect-wizard/stepper";
 import { refusesClose } from "../logs/retry-failed-sheet";
 import { SelfTestQr } from "../setup-paths/self-test-qr";
@@ -25,13 +34,11 @@ type Phone = Pick<AccountPhoneResource, "phoneNumberId" | "displayPhoneNumber">;
 export function TestSendingSheet({
   waba,
   phone,
-  canBroadcast,
   onOpenChange,
   onSettled,
 }: {
   waba: Waba;
   phone: Phone;
-  canBroadcast: boolean;
   onOpenChange: (open: boolean) => void;
   /** The number's state changed: re-read it. */
   onSettled: () => void;
@@ -59,7 +66,6 @@ export function TestSendingSheet({
           <SendCheck
             waba={waba}
             phone={phone}
-            canBroadcast={canBroadcast}
             onBusyChange={setBusy}
             onDone={() => onOpenChange(false)}
             onSettled={onSettled}
@@ -74,14 +80,12 @@ export function TestSendingSheet({
 export function SendCheck({
   waba,
   phone,
-  canBroadcast,
   onBusyChange,
   onDone,
   onSettled,
 }: {
   waba: Waba;
   phone: Phone;
-  canBroadcast: boolean;
   onBusyChange?: (busy: boolean) => void;
   onDone: () => void;
   onSettled?: () => void;
@@ -97,7 +101,7 @@ export function SendCheck({
     onSettled?.();
   }
 
-  if (result.state === "verified") return <VerifiedResult waba={waba} canBroadcast={canBroadcast} onDone={onDone} />;
+  if (result.state === "verified") return <VerifiedResult waba={waba} onDone={onDone} />;
   if (result.state === "blocked") {
     return (
       <BlockedResult
@@ -135,7 +139,15 @@ function TestRun({
 
   usePoll(async () => {
     const res = await listConversations({ data: { wabaId, limit: 10 } });
-    if (res.ok) setArrived(arrivedMessage(res.data.items, since, message));
+    if (!res.ok) return;
+    const last = arrivedMessage(res.data.items, since, message);
+    if (last) return setArrived(last);
+    // An away message or a second text can follow the code: read the recent threads.
+    for (const c of res.data.items.filter((c) => c.lastMessage.at >= since - CLOCK_SLACK_MS).slice(0, 3)) {
+      const thread = await getConversation({ data: { wabaId, waId: c.waId, limit: 10 } });
+      const hit = thread.ok ? codedMessage(thread.data.items, since, message) : null;
+      if (hit) return setArrived(hit);
+    }
   }, arrived === null);
 
   usePoll(async () => {

@@ -155,7 +155,7 @@ export function ConnectWizard({
         <ConnectedStep
           live={live}
           onContinue={onContinue ?? (() => navigate(SETUP_PATH))}
-          onTest={(id) => navigate(`/numbers?test=${encodeURIComponent(id)}`)}
+          onTest={(id) => navigate(`/numbers?test=${encodeURIComponent(JSON.stringify(id))}`)}
         />
       );
       break;

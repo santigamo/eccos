@@ -302,9 +302,9 @@ describe("connected, and Meta may refuse its sends", () => {
     await settle();
     expect(host.textContent).toContain("Meta refused the history import.");
     await press(host, "Test sending");
-    expect(navigated).toEqual(["/numbers?test=200"]);
+    expect(navigated).toEqual(["/numbers?test=%22200%22"]);
     await press(host, "Continue");
-    expect(navigated).toEqual(["/numbers?test=200", "/setup"]);
+    expect(navigated).toEqual(["/numbers?test=%22200%22", "/setup"]);
   });
 });
 
