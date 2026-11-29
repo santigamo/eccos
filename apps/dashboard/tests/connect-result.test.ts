@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ConnectExchangeResult } from "@eccos/gateway-contract";
 import {
-  CONNECT_CANCELLED_MESSAGE,
   QR_CODE_STEP,
   SIGNUP_ERRORS,
   type SignupErrorCode,
@@ -10,16 +9,19 @@ import {
   connectAudit,
   forBrowser,
   judgeExchange,
-  ownedByYourWorkspace,
-  popupBlockedMessage,
-  popupHintMessage,
   reportedSignupError,
   returnPathFor,
   secondsBucket,
   watchPopup,
 } from "../src/lib/connect-result";
-import { en } from "../src/lib/connect-link/en";
-import { es } from "../src/lib/connect-link/es";
+import { en } from "../src/messages/connect-link/en";
+import { es } from "../src/messages/connect-link/es";
+import { errors } from "../src/messages/errors";
+
+const { connect } = errors.en;
+const CONNECT_CANCELLED_MESSAGE = connect.cancelled;
+const popupBlockedMessage = connect.popupBlocked;
+const popupHintMessage = connect.popupHint;
 
 const phone = { waba_id: "100", phone_number_id: "200", display_phone_number: "+1 555 0100" };
 
@@ -67,13 +69,11 @@ describe("judgeExchange", () => {
     expect(returnPathFor("/numbers", 0)).toBe("/numbers");
   });
 
-  test("every gateway failure code says something and keeps its code", () => {
+  test("every gateway failure code keeps its code, and every locale words it", () => {
     for (const code of ["state", "denied", "owned", "no_waba", "failed"] as const) {
       const verdict = judgeExchange({ ok: false, error: "raw upstream text", code });
-      expect(verdict).toMatchObject({ navigate: false, outcome: code });
-      if (verdict.navigate) throw new Error("unreachable");
-      expect(verdict.message.length).toBeGreaterThan(20);
-      expect(verdict.message).not.toContain("raw upstream text");
+      expect(verdict).toEqual({ navigate: false, outcome: code });
+      for (const locale of Object.values(errors)) expect(locale.connect.failures[code].length).toBeGreaterThan(20);
     }
   });
 
@@ -81,9 +81,7 @@ describe("judgeExchange", () => {
     for (const m of [connectCancelledMessage(), connectCancelledMessage(QR_CODE_STEP), popupBlockedMessage("app.eccos.chat"), popupHintMessage("app.eccos.chat")]) {
       expect(m).not.toContain("—");
     }
-    const failed = judgeExchange({ ok: false, error: "x", code: "failed" });
-    if (failed.navigate) throw new Error("unreachable");
-    expect(failed.message).toBe("The connection could not be completed. Try again.");
+    expect(connect.failures.failed).toBe("The connection could not be completed. Try again.");
   });
 });
 
@@ -110,7 +108,6 @@ describe("an owned WABA held by a workspace of the same user", () => {
     expect(judgeExchange(result)).toEqual({
       navigate: false,
       outcome: "owned",
-      message: ownedByYourWorkspace("Raggio di Sole"),
       workspace: { id: "org-first", name: "Raggio di Sole" },
     });
   });

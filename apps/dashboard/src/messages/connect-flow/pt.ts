@@ -1,4 +1,4 @@
-import type { SignupErrorCode, SignupErrorCopy } from "../connect-result";
+import type { SignupErrorCode, SignupErrorCopy } from "../../lib/connect-result";
 import type { ConnectCopy } from "./en";
 
 const signupErrors: Record<SignupErrorCode, SignupErrorCopy> = {

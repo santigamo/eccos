@@ -1,5 +1,5 @@
 import { isNotFound, isRedirect } from "@tanstack/react-router";
-import { STEP_UP_COPY } from "./step-up";
+import { type ErrorCopy, en } from "../messages/errors/en";
 import { errorReading } from "./logs";
 import type {
   CreateTemplateFailureCode,
@@ -41,19 +41,17 @@ export function loaderFailure(err: unknown): Failure {
   return { ok: false, kind: "unreachable", error: err instanceof Error ? err.message : String(err) };
 }
 
-export function failureCopy(failure: Failure): FailureCopy {
-  if (failure.kind === "unauthenticated") {
-    return {
-      title: "Signed out",
-      detail: "This session is no longer signed in. Sign in again to continue.",
-    };
-  }
+/** `m` is the active locale's failure messages (messages/errors); English where a caller has not migrated yet. */
+export function failureCopy(failure: Failure, m: ErrorCopy["failure"] = en.failure): FailureCopy {
+  if (failure.kind === "unauthenticated") return m.unauthenticated;
   if (failure.kind === "forbidden") {
-    return forbiddenCopy(failure);
+    const reason = failure.reason ?? "other";
+    // A refusal with no reason code of its own: the server's own words, rather than an invented cause.
+    return reason === "other" ? { title: m.forbidden.other.title, detail: failure.error } : m.forbidden[reason];
   }
   // Transport or RPC failure: the one case where blaming the gateway is a
   // statement of fact, so the underlying message is the detail.
-  return { title: "Gateway unreachable", detail: failure.error };
+  return { title: m.unreachable.title, detail: failure.error };
 }
 
 /**
@@ -64,48 +62,6 @@ export function failureCopy(failure: Failure): FailureCopy {
 export function friendlyFailure(failure: Failure, fallback: string): string {
   const { detail } = failureCopy(failure);
   return detail === failure.error ? fallback : detail;
-}
-
-function forbiddenCopy(failure: Failure): FailureCopy {
-  switch (failure.reason) {
-    case "no-organization":
-      return {
-        title: "No workspace yet",
-        detail:
-          "This account does not belong to a workspace. Create one to connect a WhatsApp number, or ask an admin to invite you to theirs.",
-      };
-    case "select-organization":
-      return {
-        title: "Choose a workspace",
-        detail:
-          "You belong to more than one workspace and none is selected for this session. Pick the one you want to work in.",
-      };
-    case "not-a-member":
-      return {
-        title: "Not your workspace",
-        detail:
-          "This session is not a member of the workspace it asked for. Sign in with the account that belongs to it, or ask an admin for an invitation.",
-      };
-    case "missing-permission":
-      // Worded to serve both a whole page and a single refused action, since
-      // the same mapping backs the inline notices.
-      return {
-        title: "Not available to your role",
-        detail:
-          "Your role in this workspace does not allow this. Ask an owner or an admin to widen it.",
-      };
-    case "totp-required":
-    case "reauth-required": {
-      const { title, refused } = STEP_UP_COPY[failure.reason];
-      return { title, detail: refused };
-    }
-    case "workspace-changed":
-      return { title: "Workspace changed", detail: "You switched workspace in another tab. Reload this page." };
-    default:
-      // A refusal with no reason code of its own: report it as the refusal it
-      // is, using the server's own words rather than inventing a cause.
-      return { title: "Not allowed", detail: failure.error };
-  }
 }
 
 /** A page, or part of one, that only an owner or admin may use. Billing is named only while it is on. */
@@ -133,83 +89,18 @@ export function adminOnlyCopy(page: "api-keys" | "settings", billing = false): F
 export function sendTestFailureCopy(
   code: SendTestFailureCode,
   detail: string | null,
+  m: ErrorCopy["send"] = en.send,
 ): FailureCopy {
-  switch (code) {
-    case "subscription_required":
-      return {
-        title: "Sending is paused",
-        detail: "This workspace has no active subscription, so nothing was sent. Reactivate it in Settings, under Billing.",
-      };
-    case "rate_limited":
-      return {
-        title: "Send limit reached",
-        detail:
-          "This workspace has hit its send rate limit. The limit is shared with the API, so wait a moment and try again.",
-      };
-    case "no_phone":
-      return {
-        title: "Number no longer available",
-        detail:
-          "That number is not registered on this WhatsApp Business account any more. Reload the page and pick another.",
-      };
-    case "recipient_not_allowlisted":
-      // The single most likely failure during App Review filming, and the one
-      // Meta's own error text explains worst.
-      return {
-        title: "Recipient not allowed",
-        detail:
-          "This recipient is not on the test number's allowed list. Add it under WhatsApp > API Setup in the Meta App Dashboard and try again.",
-      };
-    case "template_not_found":
-      return {
-        title: "Template not available",
-        detail:
-          "Meta has no approved translation of this template for the language selected. Check its status in WhatsApp Manager.",
-      };
-    case "in_progress":
-      return {
-        title: "Send not confirmed",
-        detail:
-          "An earlier attempt of this send has not been confirmed and may already have been sent. Check the conversation before sending again.",
-      };
-    case "unknown":
-      return {
-        title: "Send not confirmed",
-        detail:
-          "Meta did not confirm this send, so it may already have been sent. Check the conversation before sending again.",
-      };
-    case "key_reused":
-      return {
-        title: "Send not repeated",
-        detail: "This send was already used for a different message. Reload the page and try again.",
-      };
-    case "parameter_mismatch":
-      return {
-        title: "Parameters do not match",
-        detail:
-          "Meta expected different parameters for this template. Its approved content may have changed since this page loaded.",
-      };
-    default:
-      return {
-        title: "Meta refused the send",
-        detail: detail ?? "Meta refused the message without saying why.",
-      };
-  }
+  if (code === "graph") return { title: m.graph.title, detail: detail ?? m.graph.detail };
+  return m[code];
 }
 
 /**
  * What the console says about a refused free-text send. The window refusal is
  * the only code of its own; every other one reads as the template send reads it.
  */
-export function sendTextFailureCopy(code: SendTextFailureCode, detail: string | null): FailureCopy {
-  if (code === "window_closed") {
-    return {
-      title: "Outside the 24-hour window",
-      detail:
-        "WhatsApp only allows free text within 24 hours of the customer's last message. Send an approved template instead.",
-    };
-  }
-  return sendTestFailureCopy(code, detail);
+export function sendTextFailureCopy(code: SendTextFailureCode, detail: string | null, m: ErrorCopy["send"] = en.send): FailureCopy {
+  return code === "window_closed" ? m.window_closed : sendTestFailureCopy(code, detail, m);
 }
 
 /**

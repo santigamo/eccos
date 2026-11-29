@@ -34,9 +34,14 @@ export function windowPhase(left: number): WindowPhase {
 
 /** "2 d 23 h left", "23 h left", "48 min left": every countdown in the console, rounded down. */
 export function timeLeft(left: number): string {
-  if (left >= DAY) return `${Math.floor(left / DAY)} d ${Math.floor((left % DAY) / HOUR)} h left`;
-  if (left >= HOUR) return `${Math.floor(left / HOUR)} h left`;
-  return `${Math.max(1, Math.floor(left / MINUTE))} min left`;
+  return `${countdown(left, { day: "d", hour: "h", minute: "min" })} left`;
+}
+
+/** "2 d 23 h", "23 h", "48 min", with a locale's unit abbreviations. */
+export function countdown(left: number, units: { day: string; hour: string; minute: string }): string {
+  if (left >= DAY) return `${Math.floor(left / DAY)} ${units.day} ${Math.floor((left % DAY) / HOUR)} ${units.hour}`;
+  if (left >= HOUR) return `${Math.floor(left / HOUR)} ${units.hour}`;
+  return `${Math.max(1, Math.floor(left / MINUTE))} ${units.minute}`;
 }
 
 /** Whole days, rounded up: a deadline 5 days out reads "5 days", never below one. */

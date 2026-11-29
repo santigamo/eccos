@@ -39,6 +39,7 @@ mock.module("@tanstack/react-router", () => ({
 
 const { NumbersTable } = await import("../src/components/dashboard/numbers-table");
 const { recheckNotice } = await import("../src/lib/provisioning-copy");
+const { LocaleProvider } = await import("../src/i18n/context");
 
 type Status = "pending" | "active" | "failed" | "disconnected";
 
@@ -509,5 +510,26 @@ describe("NumbersTable: what each number has proven", () => {
   test("a member who may not send gets no Test sending", () => {
     const state = resources({ wabaId: "waba-a", status: "active", phones: 1, send: { status: "unverified" } });
     expect(text(render(state))).not.toContain("Test sending");
+  });
+});
+
+describe("in the console's language", () => {
+  test("a Spanish console renders the table, its tags and its notes in Spanish", () => {
+    const state = resources(
+      { wabaId: "waba-a", status: "active", phones: 1, send: { status: "unverified" } },
+      { wabaId: "waba-b", status: "pending", phones: 1 },
+    );
+    const html = text(
+      renderToStaticMarkup(
+        <LocaleProvider initial="es">
+          <NumbersTable resources={state} nextWabaId="waba-a" onTest={() => {}} />
+        </LocaleProvider>,
+      ),
+    );
+    expect(html).toContain("Número");
+    expect(html).toContain("Probar envío");
+    for (const english of ["Next step", "Waiting on Meta", "Test sending", "This number is live", "Re-check"]) {
+      expect(html).not.toContain(english);
+    }
   });
 });

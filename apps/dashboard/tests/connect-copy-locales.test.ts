@@ -1,49 +1,30 @@
 import { describe, expect, test } from "bun:test";
-import { CONNECT_COPY, CONNECT_LANGUAGES, pickConnectLanguage } from "../src/lib/connect-flow/language";
-import { en as linkEn } from "../src/lib/connect-link/en";
-import { es as linkEs } from "../src/lib/connect-link/es";
+import { LOCALES, cookieLocale, localeCookie, preferredLanguage, resolveLocale } from "../src/i18n/locales";
+import { connectFlow } from "../src/messages/connect-flow";
+import { connectLink } from "../src/messages/connect-link";
 
-/** The structure of a copy module: keys, array lengths and function arities, with every string filled in. */
-function shape(value: unknown, path = "copy"): unknown {
-  if (typeof value === "string") {
-    if (value.trim() === "") throw new Error(`${path} is empty`);
-    if (value.includes("—")) throw new Error(`${path} has an em dash`);
-    return "string";
-  }
-  if (typeof value === "function") return `function/${value.length}`;
-  if (Array.isArray(value)) return value.map((item, i) => shape(item, `${path}[${i}]`));
-  if (value && typeof value === "object") {
-    return Object.fromEntries(
-      Object.keys(value)
-        .sort()
-        .map((key) => [key, shape((value as Record<string, unknown>)[key], `${path}.${key}`)]),
-    );
-  }
-  return typeof value;
-}
+/** Key parity for every catalog, this one included, lives in tests/i18n-catalogs.test.ts. */
 
-describe("every locale module carries the same keys as English", () => {
-  test.each(CONNECT_LANGUAGES.filter((language) => language !== "en"))("the connect flow in %s", (language) => {
-    expect(shape(CONNECT_COPY[language], language)).toEqual(shape(CONNECT_COPY.en, "en"));
-    expect(CONNECT_COPY[language].lang).toBe(language);
-  });
+const strings = (value: unknown): string[] =>
+  typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(strings) : [];
 
-  test("the connection link in es", () => {
-    expect(shape(linkEs, "es")).toEqual(shape(linkEn, "en"));
-  });
+test("the connect flow and the connection link use no em dash", () => {
+  const modules = [...Object.values(connectFlow), ...Object.values(connectLink)];
+  expect(modules.flatMap(strings).filter((s) => s.includes("—"))).toEqual([]);
+});
 
-  test("a translated module is translated, not a copy of English", () => {
-    for (const language of CONNECT_LANGUAGES.filter((l) => l !== "en")) {
-      expect(CONNECT_COPY[language].start.title).not.toBe(CONNECT_COPY.en.start.title);
-      expect(CONNECT_COPY[language].stuck.title).not.toBe(CONNECT_COPY.en.stuck.title);
-    }
+describe("a translated connect flow is translated, not a copy of English", () => {
+  test.each(LOCALES.filter((locale) => locale !== "en"))("%s", (locale) => {
+    expect(connectFlow[locale].lang).toBe(locale);
+    expect(connectFlow[locale].start.title).not.toBe(connectFlow.en.start.title);
+    expect(connectFlow[locale].stuck.title).not.toBe(connectFlow.en.stuck.title);
   });
 });
 
 /** Words, not marks: "Number greyed out / Not eligible" is five. */
 const words = (text: string) => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
 
-/** The budget each key class may spend, from en.ts's header. */
+/** The budget each key class may spend, from messages/connect-flow/en.ts's header. */
 const LIMITS: Record<string, number> = { title: 7, line: 12, warn: 12, label: 5, action: 4, detail: 40 };
 
 function overBudget(value: unknown, path: string, out: string[]): string[] {
@@ -63,23 +44,30 @@ function overBudget(value: unknown, path: string, out: string[]): string[] {
 }
 
 describe("the connect flow stays within its word budget", () => {
-  test.each(CONNECT_LANGUAGES)("%s", (language) => {
-    const copy = CONNECT_COPY[language];
-    const { signupErrors, ...rest } = copy;
-    expect(overBudget(rest, language, [])).toEqual([]);
+  test.each(LOCALES)("%s", (locale) => {
+    const { signupErrors, ...rest } = connectFlow[locale];
+    expect(overBudget(rest, locale, [])).toEqual([]);
     for (const [code, error] of Object.entries(signupErrors)) {
       expect({ code, sentences: error.body.split(/[.!?](?:\s|$)/).filter((part) => part.trim()).length }).toEqual({ code, sentences: 1 });
     }
   });
 });
 
-describe("pickConnectLanguage", () => {
+describe("the console's locale", () => {
   test("the browser's highest ranked of English, Spanish, Italian and Portuguese", () => {
-    expect(pickConnectLanguage("it-IT,it;q=0.9,en;q=0.8")).toBe("it");
-    expect(pickConnectLanguage("pt-BR,pt;q=0.9")).toBe("pt");
-    expect(pickConnectLanguage("ca-ES,ca;q=0.9,es;q=0.8,en;q=0.7")).toBe("es");
-    expect(pickConnectLanguage("en-GB,en;q=0.9,es;q=0.8")).toBe("en");
-    expect(pickConnectLanguage("de-DE,fr;q=0.9")).toBe("en");
-    expect(pickConnectLanguage(null)).toBe("en");
+    expect(preferredLanguage("it-IT,it;q=0.9,en;q=0.8", LOCALES)).toBe("it");
+    expect(preferredLanguage("pt-BR,pt;q=0.9", LOCALES)).toBe("pt");
+    expect(preferredLanguage("ca-ES,ca;q=0.9,es;q=0.8,en;q=0.7", LOCALES)).toBe("es");
+    expect(preferredLanguage("en-GB,en;q=0.9,es;q=0.8", LOCALES)).toBe("en");
+    expect(preferredLanguage("de-DE,fr;q=0.9", LOCALES)).toBe("en");
+    expect(preferredLanguage(null, LOCALES)).toBe("en");
+  });
+
+  test("an explicit choice in the cookie wins over the browser's languages", () => {
+    expect(resolveLocale("theme=x; eccos-locale=pt", "es-ES,es")).toBe("pt");
+    expect(resolveLocale("eccos-locale=fr", "es-ES,es")).toBe("es");
+    expect(resolveLocale(null, null)).toBe("en");
+    expect(cookieLocale(localeCookie("it", true).split(";")[0])).toBe("it");
+    expect(localeCookie("es", false)).not.toContain("Secure");
   });
 });

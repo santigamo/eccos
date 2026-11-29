@@ -1,11 +1,8 @@
-import { createContext, useContext } from "react";
-import { type ConnectCopy, en } from "../../lib/connect-flow/en";
+import { useMessages } from "../../i18n/context";
+import { connectFlow } from "../../messages/connect-flow";
+import type { ConnectCopy } from "../../messages/connect-flow/en";
 
-const ConnectCopyContext = createContext<ConnectCopy>(en);
-
-export const ConnectCopyProvider = ConnectCopyContext.Provider;
-
-/** The connect flow's words, in the language the wizard shows. */
+/** The connect flow's words, in the console's language. */
 export function useConnectCopy(): ConnectCopy {
-  return useContext(ConnectCopyContext);
+  return useMessages(connectFlow);
 }

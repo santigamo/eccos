@@ -32,6 +32,10 @@ import { normalizeSearchWabaId } from "../lib/search"
 import { PRE_WORKSPACE_ROUTES, hasWabaScope, requirementSatisfied } from "../lib/scope-requirements"
 import type { Bootstrap } from "../lib/bootstrap"
 import { THEME_STORAGE_KEY, syncThemeColor } from "../lib/theme"
+import { LocaleProvider, useLocale, useMessages } from "../i18n/context"
+import { shell } from "../messages/shell"
+import { browserLocale } from "../i18n/locales"
+import { getRequestLocale } from "../server/locale"
 import appCss from "../app.css?url"
 
 type ScopeSearch = { wabaId?: string }
@@ -107,7 +111,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // The checklist read is deliberately NOT folded into `getDashboardState`:
     // that shape drives the root redirect and the stage machine, and display
     // data has no business deciding where an operator lands.
-    const [user, forwardingTarget, analytics, deployment, heldMessages] = await Promise.all([
+    const [user, forwardingTarget, analytics, deployment, heldMessages, locale] = await Promise.all([
       getSessionUser(),
       // No WABA yet means no forwarding target, without asking the gateway.
       // `null` is a read that failed: unknown, never "no target".
@@ -120,8 +124,10 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
       state.ok && sendingPaused(state.data)
         ? getHeldEvents().then((held) => (held.ok ? held.data.messages : null), () => null)
         : Promise.resolve(null),
+      // Read from the request on the server so the first paint is in it; the browser has the same cookie.
+      typeof window === "undefined" ? getRequestLocale().catch(() => "en" as const) : browserLocale(),
     ])
-    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages }
+    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale }
   },
   head: () => ({
     meta: [
@@ -262,6 +268,7 @@ function RootComponent() {
   useRootRefresh()
   useEffect(() => watchUnhandledSignIn(window), [])
   return (
+    <LocaleProvider initial={state.locale}>
     <RootDocument
       lanternExempt={LANTERN_EXEMPT_PATHS.has(pathname)}
       analytics={analyticsFor(pathname, state.analytics)}
@@ -284,6 +291,7 @@ function RootComponent() {
         <Outlet />
       )}
     </RootDocument>
+    </LocaleProvider>
   )
 }
 
@@ -302,8 +310,10 @@ function RootDocument({
   // An override changes what the browser chrome should show, and the metas'
   // own media queries cannot know about it.
   useEffect(() => syncThemeColor(), [])
+  const { locale } = useLocale()
+  const { skipToContent } = useMessages(shell)
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang={locale} suppressHydrationWarning>
       <head>
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a constant from module code; no request data reaches it. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
@@ -319,7 +329,7 @@ function RootDocument({
           href="#main-content"
           className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[100] focus:px-4 focus:py-2 focus:bg-background focus:text-foreground focus:border focus:border-ring focus:text-sm"
         >
-          Skip to main content
+          {skipToContent}
         </a>
         {/* Above the chrome and outside it: a navigation is an app-level
             event, and the pre-auth screens navigate too. */}

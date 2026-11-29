@@ -29,7 +29,6 @@ export type SetupStepState = "done" | "in-progress" | "todo";
 
 export interface SetupStep {
   id: SetupStepId;
-  label: string;
   /** The real page for this step; `null` when done and not repeatable. */
   href: string | null;
   state: SetupStepState;
@@ -88,7 +87,6 @@ export function setupSteps(state: DashboardState, hasForwardingTarget: boolean):
   return [
     {
       id: "workspace",
-      label: "Workspace",
       // A todo workspace exists only for no-organization sessions, where the
       // root loader forces every route to /onboarding anyway.
       href: state.stage === "no-organization" ? "/onboarding" : null,
@@ -96,7 +94,6 @@ export function setupSteps(state: DashboardState, hasForwardingTarget: boolean):
     },
     {
       id: "number",
-      label: "Number",
       href: "/numbers",
       state: state.stage === "ready" ? "done" : (resources?.wabas.length ?? 0) > 0 ? "in-progress" : "todo",
     },
@@ -104,7 +101,6 @@ export function setupSteps(state: DashboardState, hasForwardingTarget: boolean):
       // Either way out of Eccos counts: a forwarding target for a tool, an API
       // key for software that sends, or an activation from the inbox.
       id: "setup",
-      label: "Webhook or API key",
       href: "/setup",
       state: hasForwardingTarget || hasLiveKey || activated ? "done" : "todo",
     },
@@ -113,7 +109,6 @@ export function setupSteps(state: DashboardState, hasForwardingTarget: boolean):
       // template for minutes to days, so a send would gate first run on
       // Meta's review queue.
       id: "message",
-      label: "First message",
       href: "/events",
       state: humanMessageCount(byType) > 0 ? "done" : "todo",
     },

@@ -59,7 +59,8 @@ for this origin only (`src/lib/theme.ts`, try/catch around storage access), is a
 before first paint by `THEME_BOOT` in `src/routes/__root.tsx`, and is deliberately not
 synced with eccos.chat. The selector is `ThemeMenu`, a Theme submenu in the sidebar user
 menu (`src/components/blocks/app-shell-7/components/nav-user.tsx`); its placement is
-provisional.
+provisional. `LanguageMenu`, the Language submenu, sits under it, each language named in itself;
+the console's languages are in `apps/dashboard/README.md` ("Languages").
 
 ## Token contract
 

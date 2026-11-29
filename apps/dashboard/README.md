@@ -81,6 +81,40 @@ the operator back to `/numbers` in the console. The callback also finishes provi
 by the time the page loads; one that Meta has not confirmed yet stays `pending`, says so on
 `/numbers`, and can be re-checked from its row while the gateway's cron keeps retrying.
 
+## Languages
+
+The console speaks English, Spanish, Italian and Portuguese, with English the source. There is no
+i18n library: messages are typed TypeScript modules, so a missing key or a wrong argument is a type
+error, and a language switch re-renders in place (the connect wizard keeps its state, Meta's window
+included).
+
+- `src/i18n/locales.ts` — the locales, the `eccos-locale` cookie, and `resolveLocale` (cookie, then
+  `Accept-Language`, then English). The root loader resolves it on the server so the first paint is
+  already in the right language; `src/i18n/context.tsx` holds it (`LocaleProvider`, `useLocale`,
+  `useMessages`). The user menu's Language row and the connect flow's switcher both call `setLocale`.
+- `src/i18n/format.ts` — `plural`, `formatNumber`, `formatDate`, `formatRelative`, all `Intl` in a
+  given locale. Evidence timestamps stay exact ISO/UTC (`fmtTs`), as the data rules require.
+- `src/messages/<area>/` — one folder per area: `en.ts` (exports `en` and its type), `es.ts`,
+  `it.ts`, `pt.ts` typed as English's, and `index.ts` exporting the `Catalog`.
+- `src/messages/errors/` — the words for codes the gateway and server functions return. A server
+  function returns a code (`ConnectReadinessCode`, a `Failure` reason, a `*FailureCode`), never a
+  sentence. State that holds something to say holds a `Said` (`(m) => m.connect.notPrepared`), so a
+  language switch rewords it too.
+
+**Adding a string.** Add the key to the area's `en.ts`, then to `es.ts`, `it.ts` and `pt.ts` (the
+types refuse a missing one), and read it with `const m = useMessages(area)`. A value with a number in
+it is a function that picks its form with `plural(locale, n, { one, other })`. Write product copy in
+each language, not a literal translation; a label inside Meta or the WhatsApp Business app is the
+one Meta shows in that language. Spanish is Spain's with tú, Italian uses tu, Portuguese is Brazil's.
+
+**Translating an area.** Create `src/messages/<area>/`, move the area's literals there (English
+unchanged), and give lib functions that build copy the area's messages as their last parameter,
+English by default, so callers not migrated yet keep working. Then add the area's paths to
+`MIGRATED` in `tests/i18n-allowlist.ts`: `tests/i18n-hardcoded-text.test.ts` fails on any JSX text or
+`title`/`placeholder`/`aria-label`/`label` literal left there, and `tests/i18n-catalogs.test.ts`
+checks every catalog for the same keys in all four locales. A literal that is the same in every
+language (a brand, a sample code) goes in `ALLOWED` with its reason.
+
 ## Deploying
 
 Deploy one customer dashboard Worker. The WABA each RPC call targets is resolved from the

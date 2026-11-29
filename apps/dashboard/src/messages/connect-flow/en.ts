@@ -1,4 +1,4 @@
-import type { SignupErrorCode, SignupErrorCopy } from "../connect-result";
+import type { SignupErrorCode, SignupErrorCopy } from "../../lib/connect-result";
 
 /**
  * Word budget, enforced by tests/connect-copy-locales.test.ts on every locale:

@@ -14,8 +14,8 @@ const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { renderToString } = await import("react-dom/server");
 const { ConnectLinkLanding } = await import("../src/components/connect-link/landing");
-const { en } = await import("../src/lib/connect-link/en");
-const { es } = await import("../src/lib/connect-link/es");
+const { en } = await import("../src/messages/connect-link/en");
+const { es } = await import("../src/messages/connect-link/es");
 const { COEXISTENCE_FEATURE_TYPE } = await import("../src/lib/embedded-signup");
 
 type LoginCallback = (response: { authResponse?: { code?: string } | null }) => void;

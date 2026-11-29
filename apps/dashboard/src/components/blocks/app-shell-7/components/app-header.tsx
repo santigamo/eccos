@@ -1,4 +1,6 @@
 import { SidebarTrigger } from "@/components/ui/sidebar"
+import { useMessages } from "@/i18n/context"
+import { shell } from "@/messages/shell"
 
 import { Logo } from "./logo"
 import { MastheadBreadcrumb } from "./masthead-breadcrumb"
@@ -10,6 +12,7 @@ import { MastheadBreadcrumb } from "./masthead-breadcrumb"
  * bar is allowed.
  */
 export function AppHeader() {
+  const m = useMessages(shell)
   return (
     <header className="sticky top-0 z-50 flex w-full items-center border-b bg-(--nav-bg) backdrop-blur-[14px]">
       <div className="flex h-(--header-height) w-full items-center gap-2 px-4">
@@ -49,7 +52,7 @@ export function AppHeader() {
         {/* Geist Pixel, here and nowhere else in the bar: a brand accent read
             once, not a control read all day (docs/DASHBOARD-DESIGN.md). */}
         <span className="text-muted-foreground font-pixel ml-auto shrink-0 text-xs tracking-[0.04em] uppercase">
-          Operator Console
+          {m.console}
         </span>
       </div>
     </header>

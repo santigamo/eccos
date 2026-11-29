@@ -3,13 +3,16 @@ import type { AccountWabaResource } from "@eccos/gateway-contract";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { bulkBanner, bulkRefusal } from "../../lib/capabilities";
+import { useMessages } from "../../i18n/context";
+import { capabilities } from "../../messages/capabilities";
 
 /** Above Broadcasts and Scheduled while the number may not send in bulk; the way to fix it is on /numbers. */
 export function BulkGateBanner({ waba, what }: { waba: AccountWabaResource | null; what: "broadcast" | "scheduled" }) {
+  const m = useMessages(capabilities);
   const refusal = bulkRefusal(waba);
   const phone = waba?.phones[0];
   if (!refusal || !waba || !phone) return null;
-  const copy = bulkBanner(refusal, what, waba.capabilities.send.blockCode);
+  const copy = bulkBanner(refusal, what, waba.capabilities.send.blockCode, m);
   return (
     <div
       className={cn(

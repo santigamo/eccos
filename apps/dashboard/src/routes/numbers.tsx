@@ -8,8 +8,6 @@ import { getHeldEvents } from "../server/gateway";
 import { HeldReplay } from "../components/dashboard/held-replay";
 import { FailureView } from "../components/dashboard/failure";
 import { ConnectWizard } from "../components/connect-wizard/connect-wizard";
-import { browserConnectLanguage, type ConnectLanguage } from "../lib/connect-flow/language";
-import { getConnectLanguage } from "../server/connect-language";
 import { ConnectLinkButton } from "../components/dashboard/connect-link-dialog";
 import { NumbersTable } from "../components/dashboard/numbers-table";
 import { TestSendingSheet } from "../components/numbers/test-sending-sheet";
@@ -35,6 +33,8 @@ import type { ConnectFailureCode, HeldEvents } from "@eccos/gateway-contract";
 import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { targetMissing } from "../lib/forwarding";
 import { normalizeSearchWabaId } from "../lib/search";
+import { useMessages } from "../i18n/context";
+import { numbers } from "../messages/numbers";
 
 /** Scope selector plus the Embedded Signup outcome the gateway redirects with. */
 type NumbersSearch = ConnectOutcomeSearch & { wabaId?: string; test?: string };
@@ -48,12 +48,11 @@ export const Route = createFileRoute("/numbers")({
   }),
   // What the connect fork owes (the role), and what a pause left held, read with the page, not the shell.
   loader: async () => {
-    const [blocked, held, language] = await Promise.all([
+    const [blocked, held] = await Promise.all([
       getConnectBlock(),
       getHeldEvents().catch(() => null),
-      getConnectLanguage().catch(browserConnectLanguage),
     ]);
-    return { blocked, held: held?.ok ? held.data : null, language };
+    return { blocked, held: held?.ok ? held.data : null };
   },
   component: NumbersPage,
 });
@@ -70,10 +69,11 @@ function NumbersPage() {
   const router = useRouter();
   const navigate = Route.useNavigate();
   const { wabaId, test, connectError, connectSkipped } = Route.useSearch();
-  const { blocked, held, language } = Route.useLoaderData();
+  const { blocked, held } = Route.useLoaderData();
+  const m = useMessages(numbers).page;
   if (!root.ok) {
     return (
-      <Page title="Numbers" kicker="Connection">
+      <Page title={m.title} kicker={m.kicker}>
         <FailureView failure={root} />
       </Page>
     );
@@ -101,7 +101,7 @@ function NumbersPage() {
     );
     const closed = resources?.account?.canAddNumber === false;
     return (
-      <Page title="Connect WhatsApp" kicker="First run" actions={closed || !canConnect ? undefined : <ConnectLinkButton />}>
+      <Page title={m.firstRunTitle} kicker={m.firstRunKicker} actions={closed || !canConnect ? undefined : <ConnectLinkButton />}>
         {/* Centred and LIFTED, the house treatment for a single-purpose frame
             — the same one `/workspaces/new` uses, and for the same reason: on a
             tall viewport a top-anchored panel leaves the eye and the cursor far
@@ -126,7 +126,6 @@ function NumbersPage() {
               canManageBilling={canManageBilling}
               canConnect={canConnect}
               blocked={blocked}
-              language={language}
             />
             {/* NOTHING POINTS AT THE PASTED-TOKEN PATH FROM HERE, on purpose.
                 A sentence used to send operators to it in Settings; it is now
@@ -202,7 +201,6 @@ export function NumbersView({
   connectError,
   connectSkipped,
   blocked,
-  language,
   held,
   canOperate = false,
   test,
@@ -217,8 +215,6 @@ export function NumbersView({
   onTest?: (phoneNumberId: string | undefined) => void;
   /** What stops the signed-in user connecting right now, for the add-number fork. */
   blocked?: ConnectBlock | null;
-  /** The connect flow's language, from the browser's. */
-  language?: ConnectLanguage;
   /** Events stored while the workspace was paused; null when unread. */
   held?: HeldEvents | null;
   resources: AccountResources;
@@ -240,6 +236,7 @@ export function NumbersView({
   onReplayed?: () => void | Promise<void>;
 }) {
   const [adding, setAdding] = useState(false);
+  const m = useMessages(numbers).page;
   /**
    * True between `FB.login` and its callback — Meta's popup is open and the
    * fork still owns the `message` listener and the exchange closure.
@@ -276,8 +273,8 @@ export function NumbersView({
   const testing = test ? findPhone(resources, test) : null;
   return (
     <Page
-      title="Numbers"
-      kicker="Connection"
+      title={m.title}
+      kicker={m.kicker}
       actions={
         <>
           {resources.account?.canAddNumber === false || !canConnect ? null : <ConnectLinkButton />}
@@ -311,7 +308,7 @@ export function NumbersView({
       ) : null}
       {test && canOperate && !testing ? (
         <output className="mt-4 block text-sm text-muted-foreground">
-          Number {test} is not connected here, so it cannot be tested.
+          {m.notConnected(test)}
         </output>
       ) : null}
       {/* Mounted only while open, so a previous attempt's inline error never
@@ -327,7 +324,6 @@ export function NumbersView({
           busy={busy}
           onBusyChange={setBusy}
           blocked={blocked}
-          language={language}
           notice={notice("mb-0")}
           canConnect={canConnect}
         />
@@ -335,12 +331,6 @@ export function NumbersView({
     </Page>
   );
 }
-
-/** The add-number dialog's description: the same steps and guides as the first number. */
-export const ADD_NUMBER_DESCRIPTION = "The same steps as your first number. Meta opens in its own window.";
-
-/** Shown in place of the connect fork to a member whose role may not connect. */
-export const ASK_AN_ADMIN = "Ask an owner or admin of this workspace to connect a number.";
 
 /**
  * First run. A closed workspace has nothing to reconnect, so the gateway would
@@ -354,7 +344,6 @@ export function FirstRunConnect({
   canManageBilling = true,
   canConnect = true,
   blocked,
-  language,
 }: {
   closed: boolean;
   billing: boolean;
@@ -363,14 +352,14 @@ export function FirstRunConnect({
   canConnect?: boolean;
   /** What stops the signed-in user connecting right now: a role that may not. */
   blocked?: ConnectBlock | null;
-  language?: ConnectLanguage;
 }) {
+  const m = useMessages(numbers).page;
   if (closed && billing) return <SubscriptionGate subscribed={subscribed} canManage={canManageBilling} />;
-  if (!canConnect) return <p className="m-0 text-sm text-muted-foreground">{ASK_AN_ADMIN}</p>;
+  if (!canConnect) return <p className="m-0 text-sm text-muted-foreground">{m.askAnAdmin}</p>;
   return (
     <>
       {closed ? <SubscriptionNotice billing={false} numbers={0} reconnect={false} className="mb-0" /> : null}
-      <ConnectWizard closed={closed} blocked={blocked} language={language} />
+      <ConnectWizard closed={closed} blocked={blocked} />
     </>
   );
 }
@@ -402,12 +391,10 @@ function AddNumberDialog({
   busy,
   onBusyChange,
   blocked,
-  language,
   notice,
   canConnect,
 }: {
   blocked?: ConnectBlock | null;
-  language?: ConnectLanguage;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   busy: boolean;
@@ -417,6 +404,7 @@ function AddNumberDialog({
   canConnect: boolean;
 }) {
   const description = useRef<HTMLParagraphElement>(null);
+  const m = useMessages(numbers).page;
   return (
     <Dialog
       open={open}
@@ -431,15 +419,15 @@ function AddNumberDialog({
     >
       <DialogContent initialFocus={description} className="sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Add another number</DialogTitle>
+          <DialogTitle>{m.addTitle}</DialogTitle>
           <DialogDescription ref={description} tabIndex={-1}>
-            {canConnect ? ADD_NUMBER_DESCRIPTION : ASK_AN_ADMIN}
+            {canConnect ? m.addDescription : m.askAnAdmin}
           </DialogDescription>
         </DialogHeader>
         {canConnect ? (
           <>
             {notice}
-            <ConnectWizard inDialog onBusyChange={onBusyChange} blocked={blocked} language={language} />
+            <ConnectWizard inDialog onBusyChange={onBusyChange} blocked={blocked} />
           </>
         ) : null}
       </DialogContent>
@@ -476,6 +464,7 @@ export function AddNumberButton({
   expanded: boolean;
   onToggle: (expanded: boolean) => void;
 }) {
+  const m = useMessages(numbers).page;
   return (
     <Button
       type="button"
@@ -483,7 +472,7 @@ export function AddNumberButton({
       aria-expanded={expanded}
       onClick={() => onToggle(true)}
     >
-      + Add number
+      {m.addNumber}
     </Button>
   );
 }

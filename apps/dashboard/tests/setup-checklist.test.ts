@@ -62,13 +62,13 @@ describe("setupSteps", () => {
   });
 
   test("four steps, each pointing at the page that produces its fact", () => {
-    expect(setupSteps(ready(1), true).map((step) => [step.id, step.label, step.href])).toEqual([
+    expect(setupSteps(ready(1), true).map((step) => [step.id, step.href])).toEqual([
       // A done workspace is not repeatable: no href, or it would open the
       // page that creates ANOTHER workspace (docs/console-gaps-2026-09.md §2).
-      ["workspace", "Workspace", null],
-      ["number", "Number", "/numbers"],
-      ["setup", "Webhook or API key", "/setup"],
-      ["message", "First message", "/events"],
+      ["workspace", null],
+      ["number", "/numbers"],
+      ["setup", "/setup"],
+      ["message", "/events"],
     ]);
   });
 

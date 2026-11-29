@@ -436,8 +436,8 @@ describe("the add-number dialog in a real DOM", () => {
     const host = await mountDialog(5_000);
     await launch(host);
     await settle();
-    await act(async () => answer({ ok: true, data: { ready: false, reason: "No public address." } }));
-    expect(text(host)).not.toContain("No public address.");
+    await act(async () => answer({ ok: true, data: { ready: false, reason: "no-public-origin" } }));
+    expect(text(host)).not.toContain("it has no public address");
     expect(isLive(host)).toBe(true);
     await act(async () => loginCallback?.({ authResponse: null }));
     expect(heading(host)).toBe(PICKER);
@@ -458,10 +458,10 @@ describe("the add-number dialog in a real DOM", () => {
   });
 
   test("a gateway that cannot connect disables Open Meta with the reason, without creating a state", async () => {
-    stubs.getConnectReadiness = async () => ({ ok: true, data: { ready: false, reason: "No public address." } });
+    stubs.getConnectReadiness = async () => ({ ok: true, data: { ready: false, reason: "no-public-origin" } });
     const host = await mountDialog();
     await choose(host);
-    expect(text(host)).toContain("No public address.");
+    expect(text(host)).toContain("it has no public address");
     expect(button(host, "Open Meta").disabled).toBe(true);
     expect(handoffs).toBe(0);
   });

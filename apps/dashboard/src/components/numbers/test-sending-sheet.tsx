@@ -9,7 +9,6 @@ import {
   type TestWaits,
   BLOCK_CODES,
   checkResult,
-  STALLED_LINE,
   TEST_WAITS,
   testMessage,
 } from "../../lib/capabilities";
@@ -25,6 +24,10 @@ import { Waiting } from "../setup-paths/waiting";
 import { Callout } from "../ui/callout";
 import { INLINE_LINK } from "../../ui";
 import { BlockedResult, VerifiedResult } from "./check-result";
+import { useMessages } from "../../i18n/context";
+import { capabilities } from "../../messages/capabilities";
+import { errors } from "../../messages/errors";
+import { testSending } from "../../messages/test-sending";
 
 type Waba = Pick<AccountWabaResource, "wabaId" | "status" | "readiness" | "capabilities">;
 type Phone = Pick<AccountPhoneResource, "phoneNumberId" | "displayPhoneNumber">;
@@ -47,6 +50,7 @@ export function TestSendingSheet({
 }) {
   const [busy, setBusy] = useState(false);
   const description = useRef<HTMLParagraphElement>(null);
+  const m = useMessages(testSending);
   return (
     <Sheet
       open
@@ -62,8 +66,8 @@ export function TestSendingSheet({
       <SheetContent side="right" initialFocus={description} className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
         <SheetHeader className="gap-2 px-6 pt-6">
           <p className="m-0 font-mono text-xs text-muted-foreground">{phone.displayPhoneNumber}</p>
-          <SheetTitle className="text-lg font-semibold">Test sending</SheetTitle>
-          <SheetDescription ref={description} tabIndex={-1} className="text-sm outline-none">One message from another phone, one reply from Eccos.</SheetDescription>
+          <SheetTitle className="text-lg font-semibold">{m.title}</SheetTitle>
+          <SheetDescription ref={description} tabIndex={-1} className="text-sm outline-none">{m.description}</SheetDescription>
         </SheetHeader>
         <div className="px-6 pb-6">
           <SendCheck
@@ -148,6 +152,9 @@ function TestRun({
   onRestart: () => void;
   now?: () => number;
 }) {
+  const m = useMessages(testSending);
+  const { stalled: stalledLine } = useMessages(capabilities);
+  const { send: sendCopy } = useMessages(errors);
   const [since] = useState(now);
   const [message] = useState(() => testMessage());
   const [arrived, setArrived] = useState<Arrived | null>(null);
@@ -176,7 +183,7 @@ function TestRun({
     const res = await listOutbound({ data: { wabaId } });
     if (!res.ok) return;
     const result = checkResult(replyOutcome(res.data, sent));
-    if (result.state === "failed") setFailure(`Meta did not deliver the reply${result.reason ? `: ${result.reason}` : ""}.`);
+    if (result.state === "failed") setFailure(m.delivered.refused(result.reason));
     else if (result.state !== "waiting") onResult(result);
   }, waitingFor === "delivery" && !timedOut);
 
@@ -197,14 +204,14 @@ function TestRun({
     try {
       const payload = { wabaId, phoneNumberId: phone.phoneNumberId, to: arrived.waId, text: TEST_REPLY };
       const res = await sendKeyed(gate.current, payload, (data) => sendText({ data }));
-      if (!res.ok) return setFailure(friendlyFailure(res, "We couldn't send the reply. Try again in a moment."));
+      if (!res.ok) return setFailure(friendlyFailure(res, m.reply.failed));
       if (res.data.ok) return setSent(res.data.messageId);
       if (res.data.code === "graph") {
         const rows = await listOutbound({ data: { wabaId } });
         const code = rows.ok ? refusedSendCode(rows.data, arrived.waId, clicked) : null;
         if (code && BLOCK_CODES.has(code)) return onResult({ state: "blocked", code });
       }
-      setFailure(sendTextFailureCopy(res.data.code, res.data.detail).detail);
+      setFailure(sendTextFailureCopy(res.data.code, res.data.detail, sendCopy).detail);
     } finally {
       setBusy(false);
       onBusyChange?.(false);
@@ -214,11 +221,11 @@ function TestRun({
   return (
     <div className="flex flex-col gap-6">
       <p className="m-0 text-sm text-pretty text-muted-foreground">
-        Customers writing already? Reply to one in{" "}
+        {m.inConversations.before}{" "}
         <Link to="/conversations" search={{ wabaId }} className={INLINE_LINK}>
-          Conversations
+          {m.inConversations.link}
         </Link>{" "}
-        and you're done.
+        {m.inConversations.after}
       </p>
       <Stepper
         steps={[
@@ -226,61 +233,61 @@ function TestRun({
             key: "write",
             text: (
               <>
-                From another phone, send <span className="font-mono whitespace-nowrap text-foreground">{message}</span> to{" "}
+                {m.write.send} <span className="font-mono whitespace-nowrap text-foreground">{message}</span> {m.write.to}{" "}
                 <span className="font-mono whitespace-nowrap text-foreground">{phone.displayPhoneNumber}</span>
               </>
             ),
-            note: "Use a personal phone, not the one with the Business app.",
+            note: m.write.note,
             state: arrived ? "done" : "now",
             extra: arrived ? (
               <p className="m-0 flex flex-col gap-0.5 text-sm">
-                <span className="text-ink">Received from {plusNumber(arrived.waId)}</span>
+                <span className="text-ink">{m.write.receivedFrom(plusNumber(arrived.waId))}</span>
                 <span className="font-mono text-xs text-muted-foreground">“{arrived.text}”</span>
               </p>
             ) : (
               <div className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-4">
-                  <CopyLink value={message} label="Copy message" />
-                  <CopyLink value={phone.displayPhoneNumber} label="Copy number" />
+                  <CopyLink value={message} label={m.write.copyMessage} />
+                  <CopyLink value={phone.displayPhoneNumber} label={m.write.copyNumber} />
                 </div>
                 <div className="flex items-center gap-3">
                   <QrCode
                     value={waLink(phone.displayPhoneNumber, message)}
-                    label={`QR code that opens WhatsApp with the message to ${phone.displayPhoneNumber}`}
+                    label={m.write.qrLabel(phone.displayPhoneNumber)}
                     className="size-32"
                   />
-                  <span className="text-[13px] leading-4.5 text-muted-foreground">Or scan this QR: WhatsApp opens with it typed.</span>
+                  <span className="text-[13px] leading-4.5 text-muted-foreground">{m.write.scan}</span>
                 </div>
                 {timedOut ? (
-                  <Stalled line={STALLED_LINE.arrival} onTryAgain={onRestart} />
+                  <Stalled line={stalledLine.arrival} onTryAgain={onRestart} />
                 ) : (
-                  <Waiting>Waiting for your message.</Waiting>
+                  <Waiting>{m.write.waiting}</Waiting>
                 )}
               </div>
             ),
           },
           {
             key: "reply",
-            text: "Send the reply from Eccos",
-            note: "It also shows in the Business app. That is expected.",
+            text: m.reply.text,
+            note: m.reply.note,
             state: sent ? "done" : arrived ? "now" : "next",
             extra:
               arrived && !sent ? (
                 <Button type="button" disabled={busy} aria-busy={busy} onClick={() => void reply()}>
-                  Send reply
+                  {m.reply.action}
                 </Button>
               ) : undefined,
           },
           {
             key: "delivered",
-            text: "Meta delivers it",
-            note: "We wait for delivered, not just sent.",
+            text: m.delivered.text,
+            note: m.delivered.note,
             state: sent ? "now" : "next",
             extra:
               timedOut && waitingFor === "delivery" ? (
-                <Stalled line={STALLED_LINE.delivery} onTryAgain={replyAgain} />
+                <Stalled line={stalledLine.delivery} onTryAgain={replyAgain} />
               ) : sent && !failure ? (
-                <Waiting>Waiting for Meta's delivered receipt.</Waiting>
+                <Waiting>{m.delivered.waiting}</Waiting>
               ) : undefined,
           },
         ]}
@@ -292,16 +299,17 @@ function TestRun({
         </Callout>
       ) : null}
       <p className="m-0 border-t border-(--line) pt-4 text-sm text-muted-foreground">
-        Only one phone? Skip this: your first delivered message verifies it.
+        {m.onePhone}
       </p>
     </div>
   );
 }
 
 function TryAgain({ onClick }: { onClick: () => void }) {
+  const m = useMessages(testSending);
   return (
     <button type="button" className="ml-2 text-foreground underline underline-offset-4" onClick={onClick}>
-      Try again
+      {m.tryAgain}
     </button>
   );
 }

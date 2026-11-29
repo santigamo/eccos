@@ -211,14 +211,7 @@ describe("the sidebar's groups", () => {
     // Eight items do not need collapsing; what the grouping buys is that the
     // `requires` levels cluster, so a fresh account dims the whole LOGS group
     // as "later" rather than three unrelated grey rows.
-    expect(NAV_MAIN.map((group) => group.label)).toEqual([
-      null,
-      "Setup",
-      "Inbox",
-      "Sending",
-      "Logs",
-      "Workspace",
-    ]);
+    expect(NAV_MAIN.map((group) => group.id)).toEqual(["overview", "setup", "inbox", "sending", "logs", "workspace"]);
     expect(NAV_MAIN.map((group) => group.items.map((item) => item.href))).toEqual([
       ["/"],
       ["/numbers", "/webhooks", "/api-keys"],

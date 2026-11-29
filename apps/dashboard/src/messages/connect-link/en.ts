@@ -1,4 +1,4 @@
-import type { SignupErrorCode, SignupErrorCopy } from "../connect-result";
+import type { SignupErrorCode, SignupErrorCopy } from "../../lib/connect-result";
 
 const PAGE_LINKED: SignupErrorCopy = {
   title: "A Facebook Page is linked to this number",
