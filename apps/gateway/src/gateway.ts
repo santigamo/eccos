@@ -207,6 +207,9 @@ const MIN_CONTENT_RETENTION_DAYS = 7;
 const MAX_CONTENT_RETENTION_DAYS = 90;
 const DEFAULT_DELIVERY_RETENTION_DAYS = 90;
 const OPERATOR_MAX_PAGE = 200;
+// Durable Object SQL binds at most 100 variables per statement, so a list of ids
+// goes in as one JSON array: `IN ${JSON_IDS}` bound to `JSON.stringify(ids)`.
+const JSON_IDS = "(SELECT value FROM json_each(?))";
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Well under the 2 MB DO SQLite row limit; history webhooks can be many MB. */
 export const SYNC_PART_BYTES = 512 * 1024;
@@ -851,16 +854,11 @@ export class EccosGateway extends DurableObject<Env> {
         // `delivery_id` of the batch that first carried it, which is the honest
         // answer: that is the batch the subscriber received it in.
         if (batch) {
-          const deliveryId = Number(batch.id);
-          // Durable Object SQL binds at most 100 variables per statement.
-          for (let i = 0; i < insertedIds.length; i += 99) {
-            const ids = insertedIds.slice(i, i + 99);
-            this.sql.exec(
-              `UPDATE inbound_events SET delivery_id = ? WHERE id IN (${ids.map(() => "?").join(", ")})`,
-              deliveryId,
-              ...ids,
-            );
-          }
+          this.sql.exec(
+            `UPDATE inbound_events SET delivery_id = ? WHERE id IN ${JSON_IDS}`,
+            Number(batch.id),
+            JSON.stringify(insertedIds),
+          );
         }
       }
     });
@@ -1278,9 +1276,9 @@ export class EccosGateway extends DurableObject<Env> {
     for (const row of this.sql
       .exec(
         `SELECT delivery_id, COUNT(*) AS c FROM inbound_events
-         WHERE delivery_id IN (${batchIds.map(() => "?").join(", ")})
+         WHERE delivery_id IN ${JSON_IDS}
          GROUP BY delivery_id`,
-        ...batchIds,
+        JSON.stringify(batchIds),
       )
       .toArray()) {
       counts.set(Number(row.delivery_id), Number(row.c));
@@ -1461,7 +1459,7 @@ export class EccosGateway extends DurableObject<Env> {
   /**
    * Hangs each message's status callbacks off it — the message's trail.
    *
-   * ONE query for the whole page (`transport_message_id IN (…)`), against the
+   * ONE query for the whole page (`transport_message_id IN json_each(…)`), against the
    * existing `uq_inbound_status` index, rather than one per row: a per-row read
    * would turn a 50-row page into 51 statements, and Cloudflare bills rows
    * scanned. A message with no wamid (a refused send) contributes no key and
@@ -1478,9 +1476,9 @@ export class EccosGateway extends DurableObject<Env> {
                 d.status AS delivery_status, d.attempts AS delivery_attempts
          FROM inbound_events e
          LEFT JOIN deliveries d ON d.id = e.delivery_id
-         WHERE e.transport_message_id IN (${wamids.map(() => "?").join(", ")})
+         WHERE e.transport_message_id IN ${JSON_IDS}
          ORDER BY e.id ASC`,
-        ...wamids,
+        JSON.stringify(wamids),
       )
       .toArray()) {
       const wamid = event.transport_message_id as string;
@@ -2558,15 +2556,15 @@ export class EccosGateway extends DurableObject<Env> {
         const row = this.sql.exec(`SELECT wa_id FROM messages WHERE id = ?`, wamid).toArray()[0];
         if (row) waIds.add(row.wa_id as string);
       }
-      const placeholders = [...waIds].map(() => "?").join(", ");
-      const mediaIds = this.mediaIdsOf(`wa_id IN (${placeholders})`, ...waIds);
+      const waIdList = JSON.stringify([...waIds]);
+      const mediaIds = this.mediaIdsOf(`wa_id IN ${JSON_IDS}`, waIdList);
       counts.messagesDeleted = this.sql
-        .exec(`DELETE FROM messages WHERE wa_id IN (${placeholders}) RETURNING id`, ...waIds)
+        .exec(`DELETE FROM messages WHERE wa_id IN ${JSON_IDS} RETURNING id`, waIdList)
         .toArray().length;
       counts.contactsDeleted = this.sql
-        .exec(`DELETE FROM contacts WHERE wa_id IN (${placeholders}) RETURNING wa_id`, ...waIds)
+        .exec(`DELETE FROM contacts WHERE wa_id IN ${JSON_IDS} RETURNING wa_id`, waIdList)
         .toArray().length;
-      this.sql.exec(`DELETE FROM conversation_reads WHERE wa_id IN (${placeholders})`, ...waIds);
+      this.sql.exec(`DELETE FROM conversation_reads WHERE wa_id IN ${JSON_IDS}`, waIdList);
       this.tombstoneUnreferencedMedia(mediaIds);
     });
     // The R2 objects go in the same request, so a successful erasure has deleted
@@ -3684,7 +3682,7 @@ export class EccosGateway extends DurableObject<Env> {
         .toArray()
         .map((row) => String(row.media_id));
       if (ids.length === 0) return true;
-      this.sql.exec(`DELETE FROM media WHERE media_id IN (${ids.map(() => "?").join(", ")})`, ...ids);
+      this.sql.exec(`DELETE FROM media WHERE media_id IN ${JSON_IDS}`, JSON.stringify(ids));
       try {
         await deleteMediaObjects(this.env.MEDIA, this.wabaIdForOps(), ids);
       } catch (error) {
