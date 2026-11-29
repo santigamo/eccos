@@ -129,6 +129,11 @@ describe("the test verifies on delivered, never on sent", () => {
       text: message.toLowerCase(),
       at: START + 1_000,
     });
+    // Typed by hand: autocorrect may change the words, the code still counts; inside another word it does not.
+    const code = message.split(" ").at(-1) ?? "";
+    expect(codedArrival([said(`Ecos text ${code.toLowerCase()}`, "34699000000")], "200", START, message)?.waId).toBe("34699000000");
+    expect(codedArrival([said(code, "34699000000")], "200", START, message)?.waId).toBe("34699000000");
+    expect(codedArrival([said(`${code}X`, "34699000000")], "200", START, message)).toBeNull();
   });
 });
 

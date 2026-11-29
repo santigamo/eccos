@@ -46,6 +46,7 @@ export function TestSendingSheet({
   onSettled: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const description = useRef<HTMLParagraphElement>(null);
   return (
     <Sheet
       open
@@ -58,11 +59,11 @@ export function TestSendingSheet({
         onOpenChange(next);
       }}
     >
-      <SheetContent side="right" className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
+      <SheetContent side="right" initialFocus={description} className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
         <SheetHeader className="gap-2 px-6 pt-6">
           <p className="m-0 font-mono text-xs text-muted-foreground">{phone.displayPhoneNumber}</p>
           <SheetTitle className="text-lg font-semibold">Test sending</SheetTitle>
-          <SheetDescription className="text-sm">One message from another phone, one reply from Eccos.</SheetDescription>
+          <SheetDescription ref={description} tabIndex={-1} className="text-sm outline-none">One message from another phone, one reply from Eccos.</SheetDescription>
         </SheetHeader>
         <div className="px-6 pb-6">
           <SendCheck
@@ -225,7 +226,7 @@ function TestRun({
             key: "write",
             text: (
               <>
-                From another phone, send <span className="font-mono text-foreground">{message}</span> to{" "}
+                From another phone, send <span className="font-mono whitespace-nowrap text-foreground">{message}</span> to{" "}
                 <span className="font-mono whitespace-nowrap text-foreground">{phone.displayPhoneNumber}</span>
               </>
             ),
@@ -246,7 +247,7 @@ function TestRun({
                   <QrCode
                     value={waLink(phone.displayPhoneNumber, message)}
                     label={`QR code that opens WhatsApp with the message to ${phone.displayPhoneNumber}`}
-                    className="size-24"
+                    className="size-32"
                   />
                   <span className="text-[13px] leading-4.5 text-muted-foreground">Or scan this QR: WhatsApp opens with it typed.</span>
                 </div>
@@ -290,6 +291,9 @@ function TestRun({
           {sent ? <TryAgain onClick={replyAgain} /> : null}
         </Callout>
       ) : null}
+      <p className="m-0 border-t border-(--line) pt-4 text-sm text-muted-foreground">
+        Only one phone? Skip this: your first delivered message verifies it.
+      </p>
     </div>
   );
 }

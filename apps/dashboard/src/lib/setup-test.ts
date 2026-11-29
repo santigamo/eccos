@@ -34,16 +34,17 @@ export function arrivedMessage(conversations: ConversationSummary[], since: numb
 }
 
 /**
- * Test sending: the message carrying `text` that this phone received since `since`.
+ * Test sending: a message carrying the code at the end of `text` (`Eccos test 4F7K`), as a
+ * word in any case, that this phone received since `since`: typed by hand it may lose the rest.
  * Read from the inbound log, which names the receiving phone, so the reply goes from
  * the phone that was written to and never to a customer.
  */
 export function codedArrival(rows: InboundRow[], phoneNumberId: string, since: number, text: string): Arrived | null {
-  const code = text.toUpperCase();
+  const code = new RegExp(`\\b${text.split(" ").at(-1)}\\b`, "i");
   for (const row of rows) {
     if (!WRITTEN.has(row.type) || row.phone_number_id !== phoneNumberId || row.received_at < since - CLOCK_SLACK_MS) continue;
     const written = writtenOf(row);
-    if (written.from && written.text.toUpperCase().includes(code)) return { waId: written.from, text: written.text, at: written.at };
+    if (written.from && code.test(written.text)) return { waId: written.from, text: written.text, at: written.at };
   }
   return null;
 }
