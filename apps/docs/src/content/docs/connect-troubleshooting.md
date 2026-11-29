@@ -177,6 +177,9 @@ connection. Scanning the QR code sometimes fails.
 If the number is on the phone you are using to read Meta's window, open the console on a computer
 instead: a phone cannot scan its own screen.
 
+If Meta says at this step that the number does not have enough activity, see
+[the number is new to the WhatsApp Business app](#the-number-is-new-to-the-whatsapp-business-app).
+
 ## The pairing with your phone fails (#4563004)
 
 **What it means.** At the QR code step Meta pairs the WhatsApp Business app on your phone with the
@@ -188,9 +191,6 @@ asleep, or the app is out of date.
 1. Update WhatsApp Business from your phone's app store.
 2. Open the app and keep it open, with the screen on, until Meta's window finishes.
 3. Start again. If the QR code does not scan, choose **"Use an access code instead"**.
-
-If Meta says at this step that the number does not have enough activity, see
-[the number is new to the WhatsApp Business app](#the-number-is-new-to-the-whatsapp-business-app).
 
 ## "That connection attempt expired before Meta answered. Start it again."
 

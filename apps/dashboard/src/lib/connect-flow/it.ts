@@ -105,7 +105,7 @@ export const it: ConnectCopy = {
       },
       {
         title: "Un numero che nessun altro servizio WhatsApp sta usando",
-        body: "Un chatbot, un CRM o un'agenzia ha già collegato questo numero? Chiedi prima di liberarlo. Se lo usi solo sul telefono, va tutto bene.",
+        body: "Un chatbot, un CRM o un'agenzia ha già collegato questo numero? Chiedigli prima di liberarlo. Se lo usi solo sul telefono, va tutto bene.",
       },
     ],
     ownership: "Il tuo numero e il tuo account Meta restano tuoi.",
@@ -173,7 +173,7 @@ export const it: ConnectCopy = {
   screens: {
     login: {
       title: "Accedi con Facebook",
-      body: "Usa il tuo account. Se ti chiede “Continuare come…?”, rispondi di sì.",
+      body: "Usa il tuo account. Se ti chiede “Continua come…?”, rispondi di sì.",
     },
     business: {
       title: "Scegli la tua azienda",

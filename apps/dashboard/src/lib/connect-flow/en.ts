@@ -1,4 +1,4 @@
-import type { SignupErrorCode, SignupErrorCopy } from "../connect-result";
+import { SIGNUP_ERRORS } from "../connect-result";
 
 /** A numbered instruction, with an optional note under it and an optional link to open. */
 export type GuideStep = { text: string; note?: string; link?: { href: string; label: string } };
@@ -8,56 +8,6 @@ export type Guide = { title: string; body: string; steps: GuideStep[] };
 
 const BUSINESS_SETTINGS = "https://business.facebook.com/settings";
 const META_AI_FAQ = "https://faq.whatsapp.com/1326310392254030";
-
-const PAGE_LINKED: SignupErrorCopy = {
-  title: "A Facebook Page is linked to this number",
-  body: "In Meta Business Suite, remove the Page under Settings, Accounts, Pages, or use another number.",
-};
-
-const signupErrors: Record<SignupErrorCode, SignupErrorCopy> = {
-  "3441067": {
-    title: "Another business portfolio holds this number",
-    body: "Usually your previous WhatsApp provider. Ask them to release the number, then start again.",
-  },
-  "3441069": {
-    title: "This number is on the regular WhatsApp app",
-    body: "Move it to the WhatsApp Business app and choose the Business app option, or use another number.",
-  },
-  "3441070": {
-    title: "This number is in use on WhatsApp",
-    body: "If it is on the Business app, start again with the Business app option. Otherwise use another number, or delete its WhatsApp account first.",
-  },
-  "3441072": {
-    title: "This number is on the WhatsApp Business app",
-    body: "Start again and choose the Business app option, or use a number that is not on the app.",
-  },
-  "3441090": {
-    title: "Another account in your portfolio holds this number",
-    body: "Remove it from that WhatsApp Business account in WhatsApp Manager, then start again.",
-  },
-  "3441071": {
-    title: "Your Facebook account needs two-factor authentication",
-    body: "The portfolio that owns this number requires it. Turn it on in Facebook's security settings, then start again.",
-  },
-  "3441075": {
-    title: "Two-step verification is on for this number",
-    body: "This is the number's WhatsApp PIN, not your Facebook login. Turn it off, then start again.",
-  },
-  "2655145": {
-    title: "Meta has restricted your Facebook account",
-    body: "Review the restriction in Meta's Business Support Home, or ask someone else in your business to connect the number.",
-  },
-  "2655123": PAGE_LINKED,
-  "2655082": PAGE_LINKED,
-  "3441093": {
-    title: "This number is still being disconnected",
-    body: "That can take from a few minutes to more than a day. Try again later, or use another number.",
-  },
-  "2494064": {
-    title: "This number is registered elsewhere on WhatsApp",
-    body: "It may be on the WhatsApp app or with another API provider. Remove it there first, or use another number.",
-  },
-};
 
 /** The connect flow (first-run wizard and the add-number dialog), in English. Every locale carries the same keys. */
 export const en = {
@@ -414,7 +364,7 @@ export const en = {
     workspaceTitle: "This number is already in your other workspace",
   },
 
-  signupErrors,
+  signupErrors: SIGNUP_ERRORS,
   unknownSignupError: "Meta didn't connect the number",
   unknownSignupBody: "The Meta window was closed before a number was connected. Nothing changed. Start again when you are ready.",
 

@@ -18,7 +18,6 @@ export function LanguageSwitch({
           key={code}
           type="button"
           lang={code}
-          aria-label={LANGUAGE_NAMES[code]}
           aria-pressed={code === language}
           onClick={() => onChange(code)}
           className={cn(
@@ -28,7 +27,9 @@ export function LanguageSwitch({
               : "border-transparent text-muted-foreground hover:border-(--ghost-edge-hover) hover:text-foreground",
           )}
         >
-          {code}
+          <abbr title={LANGUAGE_NAMES[code]} className="no-underline">
+            {code}
+          </abbr>
         </button>
       ))}
     </fieldset>

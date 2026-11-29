@@ -419,7 +419,7 @@ describe("troubleshooting", () => {
     expect(host.textContent).toContain(path);
     expect(host.textContent).toContain("Meta shows one blocker at a time.");
     expect(host.textContent).toContain(`Meta error ${code} · session f34b51d`);
-    await press(host, "I fixed it, open Meta again");
+    act(() => control(host, "I fixed it, open Meta again").click());
     expect(loginCalls).toBe(2);
   });
 
@@ -558,9 +558,9 @@ describe("languages", () => {
     const host = await wizard({ language: "es" });
     expect(heading(host)).toBe(CONNECT_COPY.es.ready.title);
     expect(host.querySelector("[lang]")?.getAttribute("lang")).toBe("es");
-    await act(async () => (host.querySelector('button[aria-label="Italiano"]') as HTMLElement).click());
+    await act(async () => (host.querySelector('button[lang="it"]') as HTMLElement).click());
     expect(heading(host)).toBe(CONNECT_COPY.it.ready.title);
-    expect(host.querySelector('button[aria-label="Italiano"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector('button[lang="it"]')?.getAttribute("aria-pressed")).toBe("true");
   });
 });
 
