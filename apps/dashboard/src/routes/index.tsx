@@ -9,6 +9,8 @@ import {
 } from "../components/reui/frame";
 import { cn } from "@/lib/utils";
 import { healthReading, type HealthBanner, type HealthReading } from "../lib/health";
+import { useMessages } from "../i18n/context";
+import { status as statusMessages } from "../messages/status";
 import { humanMessageCount } from "../lib/setup-checklist";
 import type { DashboardScope, GatewayStatus } from "../server/gateway";
 import {
@@ -31,6 +33,8 @@ export const Route = createFileRoute("/")({
 
 function StatusPage() {
   const result = useLoaderData({ from: "__root__" });
+  const messages = useMessages(statusMessages);
+  const { page: m } = messages;
   useFreshRootOnMount();
 
   if (!result.ok) {
@@ -38,7 +42,7 @@ function StatusPage() {
     // so this branch renders bare — give it the same page padding as the shell.
     return (
       <main id="main-content" className="min-h-svh px-4 py-6 md:px-8 md:py-8">
-        <Page title="Status" kicker="Gateway">
+        <Page title={m.title} kicker={m.kicker}>
           <FailureView failure={result} />
         </Page>
       </main>
@@ -53,10 +57,11 @@ function StatusPage() {
     result.hasForwardingTarget,
     result.deployment.contentRetentionDays,
     scope.resources.wabas.find((waba) => waba.wabaId === scope.selectedWabaId)?.readiness,
+    messages,
   );
 
   return (
-    <Page title="Status" kicker="Gateway" actions={<HealthBadge reading={reading} />}>
+    <Page title={m.title} kicker={m.kicker} actions={<HealthBadge reading={reading} />}>
       <StatusBanner banners={reading.banners} wabaId={result.data.scope.selectedWabaId} />
       <StatusView status={result.data.status} scope={result.data.scope} />
     </Page>
@@ -92,9 +97,10 @@ function StatusBanner({ banners, wabaId }: { banners: HealthBanner[]; wabaId: st
 }
 
 function HealthBadge({ reading }: { reading: HealthReading }) {
+  const { page: m } = useMessages(statusMessages);
   return (
     <div className="flex items-center">
-      <span className="sr-only">Gateway status: </span>
+      <span className="sr-only">{m.gatewayStatus}</span>
       <StatusTag status={reading.label} />
     </div>
   );
@@ -102,18 +108,19 @@ function HealthBadge({ reading }: { reading: HealthReading }) {
 
 function StatusView({ status, scope }: { status: GatewayStatus; scope: DashboardScope }) {
   const { connection, counts } = status;
+  const { connection: m } = useMessages(statusMessages).page;
   return (
     <>
       <FactsStripSection counts={counts} selectedWabaId={scope.selectedWabaId} quiet={status.health === "healthy"} />
 
       {/* `fit`: the connection panel sizes to its four fields. Without it the
           panel grows to fill its frame and opens a hole under the list. */}
-      <StatusPanel title="Connection" fit className="mt-6">
+      <StatusPanel title={m.title} fit className="mt-6">
         <dl className="m-0 divide-y divide-(--frame-panel-border-color)">
-          <Field label="WABA ID" value={connection.wabaId} />
-          <Field label="Phone number ID" value={connection.phoneNumberId} />
-          <Field label="Display phone" value={connection.displayPhone} />
-          <Field label="Connected at" value={connection.connectedAt} />
+          <Field label={m.wabaId} value={connection.wabaId} />
+          <Field label={m.phoneNumberId} value={connection.phoneNumberId} />
+          <Field label={m.displayPhone} value={connection.displayPhone} />
+          <Field label={m.connectedAt} value={connection.connectedAt} />
         </dl>
       </StatusPanel>
 
@@ -128,30 +135,31 @@ function StatusView({ status, scope }: { status: GatewayStatus; scope: Dashboard
 
 function ScopePanel({ scope }: { scope: DashboardScope }) {
   const account = scope.resources.account;
+  const { scope: m } = useMessages(statusMessages).page;
   return (
-    <StatusPanel title="Scope" fit className="mt-6">
+    <StatusPanel title={m.title} fit className="mt-6">
       <dl className="m-0 divide-y divide-(--frame-panel-border-color)">
-        <Field label="Mode" value="Account scoped" />
-        <Field label="Account" value={account?.name || null} />
-        <Field label="Account ID" value={account?.accountId || scope.accountId} />
-        <Field label="Selected WABA" value={scope.selectedWabaId} />
+        <Field label={m.mode} value={m.accountScoped} />
+        <Field label={m.account} value={account?.name || null} />
+        <Field label={m.accountId} value={account?.accountId || scope.accountId} />
+        <Field label={m.selectedWaba} value={scope.selectedWabaId} />
       </dl>
       <div className="border-t border-(--frame-panel-border-color) pt-3">
-        <p className="text-muted-foreground text-xs uppercase tracking-wider">Registered WABAs and phones</p>
+        <p className="text-muted-foreground text-xs uppercase tracking-wider">{m.registered}</p>
         <ul className="m-0 mt-3 list-none space-y-3 p-0">
           {scope.resources.wabas.map((waba) => (
             <li key={waba.wabaId}>
               <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-foreground">
                 <span className="font-mono text-xs">{waba.wabaId}</span>
                 {waba.wabaId === scope.selectedWabaId ? (
-                  <span className="text-muted-foreground text-[11px] uppercase tracking-wider">selected</span>
+                  <span className="text-muted-foreground text-[11px] uppercase tracking-wider">{m.selected}</span>
                 ) : null}
               </p>
               <ul className="m-0 mt-1 list-none space-y-1 border-l border-(--line) pl-3 text-muted-foreground text-xs">
                 {waba.phones.map((phone) => (
                   <li key={phone.phoneNumberId}>
                     <span className="font-mono">{phone.phoneNumberId}</span>
-                    <span className="ml-2">{phone.displayPhoneNumber || "not labelled"}</span>
+                    <span className="ml-2">{phone.displayPhoneNumber || m.notLabelled}</span>
                   </li>
                 ))}
               </ul>
@@ -183,16 +191,17 @@ function FactsStripSection({
   const deliveries = countTotal(counts.deliveries);
   const byType = counts.inboundByType ?? {};
   const humanEvents = humanMessageCount(byType);
+  const m = useMessages(statusMessages).page;
   return (
-    <FactsStrip label="Traffic at a glance">
+    <FactsStrip label={m.traffic}>
       <FactCell
-        kicker="Events"
-        caption="callbacks received"
+        kicker={m.events.kicker}
+        caption={m.events.caption}
         value={
           <Link
             to="/events"
             search={{ wabaId: selectedWabaId }}
-            aria-label={`${counts.inbound} events received`}
+            aria-label={m.events.aria(counts.inbound)}
             className={COUNT_LINK}
           >
             {counts.inbound}
@@ -203,18 +212,16 @@ function FactsStripSection({
             many were a human. This cell used to be "Inbound / events received",
             which on a workspace whose only traffic was its own delivery
             receipts read as inbound customer messages that did not exist. */}
-        <p className="mt-3 text-muted-foreground text-sm">
-          {humanEvents === 1 ? "1 from a person" : `${humanEvents} from a person`}
-        </p>
+        <p className="mt-3 text-muted-foreground text-sm">{m.events.fromPeople(humanEvents)}</p>
       </FactCell>
       <FactCell
-        kicker="Messages"
-        caption="messages sent"
+        kicker={m.messages.kicker}
+        caption={m.messages.caption}
         value={
           <Link
             to="/messages"
             search={{ wabaId: selectedWabaId }}
-            aria-label={`${outbound} messages sent`}
+            aria-label={m.messages.aria(outbound)}
             className={COUNT_LINK}
           >
             {outbound}
@@ -224,13 +231,13 @@ function FactsStripSection({
         <StatusCounts label="messages" counts={counts.outbound} target="messages" wabaId={selectedWabaId} quiet={quiet} />
       </FactCell>
       <FactCell
-        kicker="Forwards"
-        caption="batches to your server"
+        kicker={m.forwards.kicker}
+        caption={m.forwards.caption}
         value={
           <Link
             to="/deliveries"
             search={{ wabaId: selectedWabaId }}
-            aria-label={`${deliveries} forwarding batches`}
+            aria-label={m.forwards.aria(deliveries)}
             className={COUNT_LINK}
           >
             {deliveries}

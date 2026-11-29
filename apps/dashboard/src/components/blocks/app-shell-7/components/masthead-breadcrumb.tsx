@@ -7,6 +7,7 @@ import type { AccountWabaResource } from "@eccos/gateway-contract"
 import type { Membership } from "@/auth/tenant"
 import { useWorkspaceSwitch } from "@/hooks/use-workspace-switch"
 import { useMessages } from "@/i18n/context"
+import { errors } from "@/messages/errors"
 import { shell } from "@/messages/shell"
 import {
   activeWorkspace,
@@ -194,6 +195,7 @@ export function WorkspaceSwitcher({
 }) {
   const { pendingId, error, choose } = useWorkspaceSwitch()
   const { breadcrumb: b } = useMessages(shell)
+  const errorMessages = useMessages(errors)
   const active = activeWorkspace(workspaces, activeWorkspaceId)
   // A list of one is not a choice. Most operators are in exactly one workspace
   // forever, and for them the menu holds only "New workspace" — which is still
@@ -270,7 +272,7 @@ export function WorkspaceSwitcher({
             : undefined
         }
       >
-        {error}
+        {error?.(errorMessages)}
       </output>
     </>
   )

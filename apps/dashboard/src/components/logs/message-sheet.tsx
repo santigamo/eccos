@@ -9,11 +9,15 @@ import { forwardReading } from "../../lib/forwarding";
 import {
   EMPTY_CELL,
   errorReading,
+  eventKindNoun,
   messageSummary,
   messageSummaryText,
   prettyJson,
   requestReading,
 } from "../../lib/logs";
+import { useMessages } from "../../i18n/context";
+import { errors } from "../../messages/errors";
+import { logs } from "../../messages/logs";
 import { COUNT_LINK, INLINE_LINK, StatusTag, fmtTsShort } from "../../ui";
 
 /**
@@ -59,16 +63,17 @@ export interface MessageDetailProps {
 }
 
 export function MessageDetail({ row, hasForwardingTarget, wabaId }: MessageDetailProps) {
+  const m = useMessages(logs).messageSheet;
   const trail = row.trail ?? [];
   const error = row.error ? errorReading(row.error) : null;
   return (
     <div className="flex flex-col gap-4 px-4 pb-4">
-      <SheetSection label="Facts">
+      <SheetSection label={m.facts}>
         <dl className="m-0">
-          <FactRow label="To" value={row.recipient} mono />
-          <FactRow label="From number" value={row.phone_number_id ?? EMPTY_CELL} mono />
+          <FactRow label={m.to} value={row.recipient} mono />
+          <FactRow label={m.fromNumber} value={row.phone_number_id ?? EMPTY_CELL} mono />
           <FactRow
-            label="Sent at"
+            label={m.sentAt}
             value={<span title={String(row.created_at)}>{fmtTsShort(row.created_at)}</span>}
             mono
           />
@@ -76,28 +81,26 @@ export function MessageDetail({ row, hasForwardingTarget, wabaId }: MessageDetai
               no longer prints 60 characters of base64 on every row. This is the
               id a developer pastes into a Meta support case, so it is never
               truncated here. */}
-          <FactRow label="Meta message id" value={row.transport_message_id ?? EMPTY_CELL} mono />
-          <FactRow label="Meta status" value={<StatusTag status={row.status} />} />
-          {error ? <FactRow label="Error" value={error.label} tone="destructive" /> : null}
+          <FactRow label={m.metaMessageId} value={row.transport_message_id ?? EMPTY_CELL} mono />
+          <FactRow label={m.metaStatus} value={<StatusTag status={row.status} />} />
+          {error ? <FactRow label={m.error} value={error.label} tone="destructive" /> : null}
         </dl>
         {error?.read ? (
-          <RawDisclosure summary="Meta's error, exactly as stored" json={prettyJson(row.error ?? "")} />
+          <RawDisclosure summary={m.rawErrorSummary} json={prettyJson(row.error ?? "")} />
         ) : null}
       </SheetSection>
 
-      <SheetSection label="What was sent">
+      <SheetSection label={m.whatWasSent}>
         <SentContent request={row.request} wabaId={wabaId} />
       </SheetSection>
 
-      <SheetSection label="Trail">
+      <SheetSection label={m.trail}>
         {trail.length === 0 ? (
           // Two different silences, and they are not the same fact. A refused
           // send never got a wamid, so no callback can ever be about it; an
           // accepted one with nothing back is simply still waiting.
           <p className="m-0 text-muted-foreground text-sm">
-            {row.status === "failed"
-              ? "Meta refused this send, so it has no message id and no status callback can be about it."
-              : "Nothing has come back from Meta about this message yet."}
+            {row.status === "failed" ? m.trailRefused : m.trailEmpty}
           </p>
         ) : (
           <ul className="m-0 list-none space-y-0 p-0">
@@ -130,22 +133,23 @@ export function MessageDetail({ row, hasForwardingTarget, wabaId }: MessageDetai
  * operator that their `hello_world` send was somehow damaged.
  */
 function SentContent({ request, wabaId }: { request: string; wabaId?: string }) {
+  const messages = useMessages(logs);
+  const m = messages.messageSheet;
   if (!request) {
     return (
       <p className="m-0 text-muted-foreground text-sm">
-        The request body is past its retention window and has been removed.
+        {m.expired}
       </p>
     );
   }
-  const reading = requestReading(request);
+  const reading = requestReading(request, messages.slots);
   if (!reading) {
     return (
       <>
         <p className="m-0 text-muted-foreground text-sm">
-          The stored request is not JSON, so there is nothing to read out of it. It is below
-          exactly as it was stored.
+          {m.notJson}
         </p>
-        <RawDisclosure summary="Request body, exactly as sent to Meta" json={prettyJson(request)} />
+        <RawDisclosure summary={m.rawRequestSummary} json={prettyJson(request)} />
       </>
     );
   }
@@ -158,8 +162,8 @@ function SentContent({ request, wabaId }: { request: string; wabaId?: string }) 
         <dl className={text ? "mt-3 mb-0" : "m-0"}>
           {template ? (
             <>
-              <FactRow label="Template" value={template.name ?? EMPTY_CELL} mono />
-              <FactRow label="Language" value={template.language ?? EMPTY_CELL} mono />
+              <FactRow label={m.template} value={template.name ?? EMPTY_CELL} mono />
+              <FactRow label={m.language} value={template.language ?? EMPTY_CELL} mono />
             </>
           ) : null}
           {values.map((value) => (
@@ -173,9 +177,7 @@ function SentContent({ request, wabaId }: { request: string; wabaId?: string }) 
 
       {!text && values.length === 0 ? (
         <p className="m-0 text-muted-foreground text-sm">
-          {reading.kind === "template"
-            ? "This send filled no parameters — every word in it is the template's own copy."
-            : `The console has no reading for a ${reading.kind} send. What went to Meta is below.`}
+          {reading.kind === "template" ? m.noParameters : m.noReading(reading.kind)}
         </p>
       ) : null}
 
@@ -190,16 +192,16 @@ function SentContent({ request, wabaId }: { request: string; wabaId?: string }) 
             search={wabaId ? { wabaId } : {}}
             className={`text-ink ${COUNT_LINK}`}
           >
-            Open {template.name} in Templates
+            {m.openTemplate(template.name)}
           </Link>{" "}
-          — the template as it stands now, not what this message carried.
+          {m.templateNote}
         </p>
       ) : null}
 
       {/* The Meta body AS SENT, not a reconstruction: the exact JSON the gateway
           posted, which is what makes a parameter-mismatch argument with Meta
           settleable. */}
-      <RawDisclosure summary="Request body, exactly as sent to Meta" json={prettyJson(request)} />
+      <RawDisclosure summary={m.rawRequestSummary} json={prettyJson(request)} />
     </>
   );
 }
@@ -214,7 +216,9 @@ function TrailRow({
   hasForwardingTarget: boolean;
   wabaId?: string;
 }) {
-  const failure = event.type === "failed" ? metaErrorCopy(event.errorCode) : null;
+  const messages = useMessages(logs);
+  const metaCopy = useMessages(errors).meta;
+  const failure = event.type === "failed" ? metaErrorCopy(event.errorCode, null, metaCopy) : null;
   const forward = forwardReading({
     status: event.deliveryStatus,
     attempts: event.deliveryAttempts,
@@ -230,7 +234,7 @@ function TrailRow({
             event.type === "failed" ? "text-destructive-foreground text-sm" : "text-foreground text-sm"
           }
         >
-          {event.type}
+          {eventKindNoun(event.type, 1, messages.kinds)}
         </span>
         {event.errorCode ? (
           <span className="font-mono text-destructive-foreground text-xs">{event.errorCode}</span>
@@ -244,7 +248,7 @@ function TrailRow({
             <>
               {" "}
               <Link to="/templates" search={wabaId ? { wabaId } : {}} className={INLINE_LINK}>
-                Open Templates
+                {messages.messageSheet.openTemplates}
               </Link>
             </>
           ) : null}
@@ -275,12 +279,14 @@ export function MessageSheet({
    * page — a pasted link into an older row. */
   row: OutboundRow | null;
 } & Omit<MessageDetailProps, "row">) {
+  const messages = useMessages(logs);
+  const m = messages.messageSheet;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
         <SheetHeader className="gap-2">
           <SheetTitle className="font-mono text-sm break-all">
-            {row ? messageSummaryText(messageSummary(row.id, row.request)) : "Message"}
+            {row ? messageSummaryText(messageSummary(row.id, row.request)) : m.title}
           </SheetTitle>
         </SheetHeader>
         {row ? (
@@ -288,8 +294,8 @@ export function MessageSheet({
         ) : (
           <div className="px-4 pb-4">
             <GridEmptyState
-              label="NOT IN THIS VIEW"
-              description="This message is older than the rows on this page. Load older messages to reach it."
+              label={messages.notInView}
+              description={m.notInView}
             />
           </div>
         )}
