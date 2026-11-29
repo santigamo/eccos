@@ -6,6 +6,8 @@ import {
   validatePhoneNumberLength,
 } from "libphonenumber-js/max";
 import { isBsuid } from "@eccos/core/bsuid";
+import type { Locale } from "../i18n/locales";
+import { type BroadcastsCopy, en } from "../messages/broadcasts/en";
 
 export type { CountryCode };
 
@@ -35,40 +37,28 @@ export type PhoneProblem =
   | "no_code"
   | "ambiguous";
 
-export const PHONE_PROBLEMS: Record<PhoneProblem, string> = {
-  excel: "Excel rewrote it",
-  letters: "letters in the number",
-  too_short: "too short",
-  too_long: "too long",
-  invalid: "not a valid number",
-  no_phone: "no phone number",
-  no_code: "no country code",
-  ambiguous: "no country code",
-};
+export const PHONE_PROBLEMS: Record<PhoneProblem, string> = en.phone.problems;
 
 /** The long reading, for a cell's title and the skipped-rows file. */
 export function phoneProblemDetail(
   problem: PhoneProblem,
   raw: string,
   country: CountryCode | null,
+  m: BroadcastsCopy = en,
 ): string {
-  if (problem === "excel")
-    return `Excel turned this number into ${raw}. Format the column as text and export again.`;
-  if (problem === "no_phone") return "No phone number";
+  const copy = m.phone;
+  if (problem === "excel") return copy.excel(raw);
+  if (problem === "no_phone") return copy.noPhone;
   if (problem === "invalid") {
     const number = parsePhoneNumberFromString(raw.replace(/[^\d+]/g, "").replace(/^00/, "+"));
-    const where = number?.country ? countryName(number.country) : number && `+${number.countryCallingCode}`;
-    return where ? `Not a valid ${where} number` : "Not a phone number";
+    const where = number?.country ? countryName(number.country, m.locale) : number && `+${number.countryCallingCode}`;
+    return where ? copy.notValidFor(where) : copy.notAPhone;
   }
-  if (problem === "ambiguous") {
-    return "No country code, and it reads as a number of another country too. Write it with its + code.";
-  }
+  if (problem === "ambiguous") return copy.ambiguous;
   if (problem === "no_code") {
-    return country
-      ? `No country code, and not a valid ${countryName(country)} number`
-      : "No country code, and no country chosen for numbers without one";
+    return country ? copy.noCodeCountry(countryName(country, m.locale)) : copy.noCodeNone;
   }
-  return PHONE_PROBLEMS[problem];
+  return copy.problems[problem];
 }
 
 const SCIENTIFIC = /^\d+(?:[.,]\d+)?e\+?\d+$/i;
@@ -143,15 +133,15 @@ export function countryOf(
   );
 }
 
-export function countryName(code: CountryCode): string {
-  return new Intl.DisplayNames(["en"], { type: "region" }).of(code) ?? code;
+export function countryName(code: CountryCode, locale: Locale = "en"): string {
+  return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code;
 }
 
-/** Every country with its calling code, by English name: "+34 Spain". */
-export function countryOptions(): { code: CountryCode; label: string }[] {
+/** Every country with its calling code, by its name in `locale`: "+34 Spain". */
+export function countryOptions(locale: Locale = "en"): { code: CountryCode; label: string }[] {
   return getCountries()
-    .map((code) => ({ code, name: countryName(code) }))
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((code) => ({ code, name: countryName(code, locale) }))
+    .sort((a, b) => a.name.localeCompare(b.name, locale))
     .map(({ code, name }) => ({
       code,
       label: `+${getCountryCallingCode(code)} ${name}`,

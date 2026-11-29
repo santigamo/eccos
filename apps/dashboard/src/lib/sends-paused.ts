@@ -1,6 +1,8 @@
 import { blocksSends } from "@eccos/gateway-contract/billing-status";
 import type { AccountWabaResource } from "@eccos/gateway-contract";
 import type { DashboardState, DashboardStateResult } from "../server/gateway";
+import type { BulkSendRefusal } from "@eccos/gateway-contract";
+import { type BroadcastsCopy, en } from "../messages/broadcasts/en";
 import { BULK_REFUSAL_LINE, bulkRefusal } from "./capabilities";
 
 /**
@@ -33,14 +35,20 @@ export function scopedWaba(root: DashboardStateResult | undefined, wabaId?: stri
 /**
  * Why a broadcast cannot start from the console now: sending paused, a workspace
  * in its unpaid setup window, or a number that may not send in bulk yet. Null when
- * it can. The server refuses either way.
+ * it can. The server refuses either way. `refusals` is the active language's line for a number
+ * that may not send in bulk (messages/capabilities).
  */
-export function broadcastBlock(root: DashboardStateResult | undefined, wabaId?: string): string | null {
+export function broadcastBlock(
+  root: DashboardStateResult | undefined,
+  wabaId?: string,
+  m: BroadcastsCopy = en,
+  refusals: Record<BulkSendRefusal, string> = BULK_REFUSAL_LINE,
+): string | null {
   if (!root?.ok) return null;
-  if (sendingPaused(root.data)) return "Sending is paused for this workspace, so a broadcast cannot start.";
+  if (sendingPaused(root.data)) return m.block.paused;
   const state = root.data;
   const resources = state.stage === "ready" ? state.scope.resources : state.stage === "account-ready" ? state.resources : null;
-  if (resources?.account?.billingStatus === "setup") return "Broadcasts start from the console once this workspace is subscribed.";
+  if (resources?.account?.billingStatus === "setup") return m.block.setup;
   const refusal = bulkRefusal(scopedWaba(root, wabaId));
-  return refusal ? BULK_REFUSAL_LINE[refusal] : null;
+  return refusal ? refusals[refusal] : null;
 }

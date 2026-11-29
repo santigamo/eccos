@@ -24,10 +24,13 @@ import { normalizeSearchTrail, type PageTrail } from "../lib/page-trail";
 import { RefreshControls } from "../components/logs/refresh-controls";
 import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { useLiveRefresh } from "../hooks/use-live-refresh";
+import { useMessages } from "../i18n/context";
 import {
   RECIPIENT_STATUSES,
+  STATE_TONE,
   broadcastPace,
   broadcastState,
+  broadcastStateKey,
   normalizeBroadcastId,
   normalizeRecipientStatus,
   normalizeSeqCursor,
@@ -39,9 +42,10 @@ import { EMPTY_CELL, wamidTail } from "../lib/logs";
 import { LIVE_STALE_MS } from "../lib/route-stale";
 import { normalizeSearchWabaId } from "../lib/search";
 import { rootSendsPaused } from "../lib/sends-paused";
+import { broadcasts, type BroadcastsCopy } from "../messages/broadcasts";
 import { getBroadcast } from "../server/gateway";
 import type { BroadcastRecipientRow } from "../server/gateway";
-import { FactCell, FactsStrip, Page, StatusTag, fmtCount, fmtTs } from "../ui";
+import { FactCell, FactsStrip, Page, StatusTag, fmtTs } from "../ui";
 
 /**
  * ── ONE BROADCAST ───────────────────────────────────────────────────────────
@@ -67,36 +71,42 @@ export const Route = createFileRoute("/broadcasts_/$broadcastId")({
     return getBroadcast({ data: { broadcastId, ...deps } }).catch(loaderFailure);
   },
   component: BroadcastPage,
-  pendingComponent: () => (
-    <GridPending title="Broadcast" kicker="Sending" columns={recipientColumns()} />
-  ),
+  pendingComponent: BroadcastPending,
 });
 
 const columnHelper = createColumnHelper<DataGridFeatures, BroadcastRecipientRow>();
 
-function recipientColumns() {
+function BroadcastPending() {
+  const m = useMessages(broadcasts);
+  return <GridPending title={m.detailTitle} kicker={m.kicker} columns={recipientColumns(m)} />;
+}
+
+function recipientColumns(m: BroadcastsCopy) {
+  const columns = m.detail.columns;
   return [
     columnHelper.accessor("seq", {
       id: "seq",
-      header: "#",
+      header: columns.seq,
       cell: (info) => <span className="font-mono text-xs tabular-nums">{info.getValue() + 1}</span>,
       meta: { headerClassName: "text-right", cellClassName: "text-right whitespace-nowrap" },
     }),
     columnHelper.accessor("to", {
       id: "to",
-      header: "To",
+      header: columns.to,
       cell: (info) => <span className="font-mono text-xs">{info.getValue()}</span>,
       meta: { cellClassName: "whitespace-nowrap" },
     }),
     columnHelper.accessor("status", {
       id: "state",
-      header: "State",
-      cell: (info) => <StatusTag status={recipientStateLabel(info.row.original)} />,
+      header: columns.state,
+      cell: (info) => (
+        <StatusTag status={recipientStateLabel(info.row.original, m)} tone={STATE_TONE[info.row.original.status]} />
+      ),
       meta: { cellClassName: "whitespace-nowrap" },
     }),
     columnHelper.accessor("attempts", {
       id: "attempts",
-      header: "Attempts",
+      header: columns.attempts,
       cell: (info) =>
         info.getValue() === 0 ? (
           <span className="text-muted-foreground">{EMPTY_CELL}</span>
@@ -107,7 +117,7 @@ function recipientColumns() {
     }),
     columnHelper.accessor("messageId", {
       id: "message",
-      header: "Message",
+      header: columns.message,
       cell: (info) => {
         const id = info.getValue();
         return id ? (
@@ -122,7 +132,7 @@ function recipientColumns() {
     }),
     columnHelper.accessor("error", {
       id: "error",
-      header: "Error",
+      header: columns.error,
       cell: (info) => <MetaErrorCell raw={info.getValue()} />,
       meta: { cellClassName: "text-foreground/80" },
     }),
@@ -135,6 +145,8 @@ function BroadcastPage() {
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
   const router = useRouter();
+  const m = useMessages(broadcasts);
+  const d = m.detail;
   const liveRefresh = useLiveRefresh("broadcast");
   const [cancelOpen, setCancelOpen] = useState(false);
   const rows = useMemo(() => (result.ok && result.data ? result.data.recipients.items : []), [result]);
@@ -146,7 +158,7 @@ function BroadcastPage() {
 
   if (!result.ok) {
     return (
-      <Page title="Broadcast" kicker="Sending" actions={refreshControls}>
+      <Page title={m.detailTitle} kicker={m.kicker} actions={refreshControls}>
         <FailureView failure={result} />
       </Page>
     );
@@ -154,13 +166,13 @@ function BroadcastPage() {
 
   if (result.data === null) {
     return (
-      <Page title="Broadcast" kicker="Sending">
+      <Page title={m.detailTitle} kicker={m.kicker}>
         <GridEmptyState
-          label="BROADCAST NOT FOUND"
-          description="It may belong to another workspace, or have been removed by the content retention window."
+          label={d.notFound.label}
+          description={d.notFound.description}
           action={
             <Link to="/broadcasts" search={backSearch} className="text-sm underline underline-offset-4">
-              Back to broadcasts
+              {d.notFound.back}
             </Link>
           }
         />
@@ -171,13 +183,15 @@ function BroadcastPage() {
   const { broadcast, recipients } = result.data;
   const { counts, delivery } = broadcast;
   const running = broadcast.status === "running";
-  const state = broadcastState(broadcast, rootSendsPaused(root));
+  const paused = rootSendsPaused(root);
+  const state = broadcastState(broadcast, paused, m);
+  const stateKey = broadcastStateKey(broadcast, paused);
   const nextCursor = recipients.nextCursor;
 
   const filter = (
     <>
       <label className="sr-only" htmlFor="recipient-status-filter">
-        Filter recipients by state
+        {d.filterLabel}
       </label>
       <Select
         value={status ?? "all"}
@@ -192,13 +206,17 @@ function BroadcastPage() {
         }
       >
         <SelectTrigger id="recipient-status-filter" size="sm" className="w-36">
-          <SelectValue>{(value: string | null) => (value === "all" ? "all recipients" : value)}</SelectValue>
+          <SelectValue>
+            {(value: string | null) =>
+              value === "all" ? d.allRecipients : (m.states[value as keyof typeof m.states] ?? value)
+            }
+          </SelectValue>
         </SelectTrigger>
         <SelectContent align="end">
-          <SelectItem value="all">all recipients</SelectItem>
+          <SelectItem value="all">{d.allRecipients}</SelectItem>
           {RECIPIENT_STATUSES.map((value) => (
             <SelectItem key={value} value={value}>
-              {value}
+              {m.states[value]}
             </SelectItem>
           ))}
         </SelectContent>
@@ -209,8 +227,8 @@ function BroadcastPage() {
   const emptyState =
     status !== undefined || cursor !== undefined ? (
       <GridEmptyState
-        label="NO MATCHES"
-        description="No recipients match this view."
+        label={d.noMatches.label}
+        description={d.noMatches.description}
         action={
           <Button
             type="button"
@@ -219,18 +237,18 @@ function BroadcastPage() {
             className="h-auto p-0 text-sm"
             onClick={() => navigate({ search: () => (wabaId ? { wabaId } : {}) })}
           >
-            Clear filter
+            {d.noMatches.clear}
           </Button>
         }
       />
     ) : (
-      <GridEmptyState label="NO RECIPIENTS" description="This broadcast holds no recipients." />
+      <GridEmptyState label={d.noRecipients.label} description={d.noRecipients.description} />
     );
 
   return (
     <Page
       title={broadcast.label ?? `${broadcast.template.name} · ${broadcast.template.language}`}
-      kicker="Sending"
+      kicker={m.kicker}
       actions={
         <>
           <Link
@@ -238,47 +256,42 @@ function BroadcastPage() {
             search={backSearch}
             className="text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
           >
-            ← Broadcasts
+            {m.back}
           </Link>
           {refreshControls}
           {running ? (
             <Button type="button" variant="outline" size="sm" onClick={() => setCancelOpen(true)}>
-              Cancel broadcast
+              {d.cancel}
             </Button>
           ) : null}
         </>
       }
     >
       <div className="mb-3 flex items-center gap-2">
-        <StatusTag status={state.label} />
+        <StatusTag status={state.label} tone={STATE_TONE[stateKey]} />
         {broadcast.label ? (
           <span className="font-mono text-xs text-muted-foreground">
             {broadcast.template.name} · {broadcast.template.language}
           </span>
         ) : null}
-        {state.label === "paused" ? (
-          <span className="text-xs text-muted-foreground">{state.reason}</span>
-        ) : null}
+        {stateKey === "paused" ? <span className="text-xs text-muted-foreground">{state.reason}</span> : null}
       </div>
       {broadcast.status === "halted" ? (
         <Callout tone="error" className="mb-4">
-          Stopped: {broadcast.haltReason ?? "the gateway stopped this broadcast"}
+          {d.stopped(broadcast.haltReason)}
         </Callout>
-      ) : state.label === "paused" ? (
+      ) : stateKey === "paused" ? (
         <Callout tone="warning" className="mb-4">
-          Sending is paused for this workspace. The {fmtCount(counts.queued)} queued recipients are waiting; nothing is
-          lost. The broadcast goes on by itself once the subscription is active.
+          {d.pausedNote(counts.queued)}
         </Callout>
       ) : null}
 
-      <FactsStrip label="Broadcast totals">
+      <FactsStrip label={d.totals}>
         <FactCell
-          kicker="Recipients"
+          kicker={d.recipientsKicker}
           value={broadcast.total}
           caption={
-            broadcast.duplicatesSkipped === 0
-              ? "no duplicates"
-              : `${fmtCount(broadcast.duplicatesSkipped)} ${broadcast.duplicatesSkipped === 1 ? "duplicate" : "duplicates"} skipped`
+            broadcast.duplicatesSkipped === 0 ? d.noDuplicates : d.duplicatesSkipped(broadcast.duplicatesSkipped)
           }
         >
           <RecipientCounts
@@ -287,35 +300,35 @@ function BroadcastPage() {
             wabaId={selectedWabaId}
           />
         </FactCell>
-        <FactCell kicker="Sent" value={counts.sent} caption="Eccos → Meta accepted" />
+        <FactCell kicker={d.sentKicker} value={counts.sent} caption={d.sentCaption} />
         <FactCell
-          kicker="Delivered"
+          kicker={d.deliveredKicker}
           value={delivery.delivered}
-          caption={`${delivery.read} read · ${delivery.failed} failed after sending`}
+          caption={d.deliveredCaption(delivery.read, delivery.failed)}
         />
       </FactsStrip>
       <p className="mt-3 text-sm text-muted-foreground">
-        Created <span className="font-mono text-xs">{fmtTs(broadcast.createdAt)}</span> ·{" "}
-        paced at up to {broadcastPace(broadcast.ratePerMinute)} a minute · finished{" "}
+        {d.created} <span className="font-mono text-xs">{fmtTs(broadcast.createdAt)}</span> ·{" "}
+        {d.paced(broadcastPace(broadcast.ratePerMinute))} · {d.finished}{" "}
         <span className="font-mono text-xs">
           {broadcast.finishedAt === null ? EMPTY_CELL : fmtTs(broadcast.finishedAt)}
         </span>{" "}
-        · phone <span className="font-mono text-xs">{broadcast.phoneNumberId}</span> · id{" "}
+        · {d.phone} <span className="font-mono text-xs">{broadcast.phoneNumberId}</span> · {d.id}{" "}
         <span className="font-mono text-xs select-all">{broadcast.id}</span>
       </p>
 
       <div className="mt-6 flex items-center justify-between gap-3 pb-3">
-        <SectionHeading title="Recipients" />
+        <SectionHeading title={d.recipients} />
         {filter}
       </div>
       <LogGrid
         key={cursor ?? "first"}
-        columns={recipientColumns()}
+        columns={recipientColumns(m)}
         data={rows}
         emptyMessage={emptyState}
         getRowId={(row) => String(row.seq)}
       />
-      <LogPager param="cursor" cursor={cursor} trail={trail} nextCursor={nextCursor} firstLabel="First" />
+      <LogPager param="cursor" cursor={cursor} trail={trail} nextCursor={nextCursor} firstLabel={d.first} />
 
       {cancelOpen && selectedWabaId ? (
         <CancelBroadcastDialog

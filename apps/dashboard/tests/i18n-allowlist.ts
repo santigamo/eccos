@@ -20,6 +20,13 @@ export const MIGRATED: string[] = [
   "src/components/dashboard/subscription-notice.tsx",
   "src/components/dashboard/support-text.tsx",
   "src/routes/numbers.tsx",
+  "src/components/broadcasts",
+  "src/components/scheduled",
+  "src/components/sending",
+  "src/routes/broadcasts.tsx",
+  "src/routes/broadcasts_.new.tsx",
+  "src/routes/broadcasts_.$broadcastId.tsx",
+  "src/routes/scheduled.tsx",
 ];
 
 export const ALLOWED: { file: string; text: string; why: string }[] = [
@@ -29,4 +36,11 @@ export const ALLOWED: { file: string; text: string; why: string }[] = [
   { file: "src/components/connect-wizard/fix-card.tsx", text: "A7K2-9PQ4", why: "a sample access code in an illustration" },
   { file: "src/components/connect-wizard/start-step.tsx", text: "B", why: "the WhatsApp Business app icon's letter" },
   { file: "src/components/connect-wizard/write-step.tsx", text: "S", why: "Santi's monogram" },
+  { file: "src/components/broadcasts/compose-message.tsx", text: "https://…", why: "a URL placeholder" },
+  { file: "src/components/scheduled/scheduled-example.tsx", text: "appt-8812", why: "a sample schedule key, as the API takes it" },
+  {
+    file: "src/components/scheduled/scheduled-example.tsx",
+    text: "appointment_reminder · en · +34 600 111 222",
+    why: "a sample template name, language code and number",
+  },
 ];

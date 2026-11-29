@@ -1,6 +1,8 @@
 import { Link } from "@tanstack/react-router";
 import type { BroadcastSummary } from "@eccos/gateway-contract";
 import { RECIPIENT_STATUSES } from "../../lib/broadcasts";
+import { useMessages } from "../../i18n/context";
+import { broadcasts } from "../../messages/broadcasts";
 import { COUNT_LINK } from "../../ui";
 
 /** Red only where an operator may have to act; progress states stay muted. */
@@ -23,11 +25,12 @@ export function RecipientCounts({
   counts: BroadcastSummary["counts"];
   wabaId?: string;
 }) {
+  const m = useMessages(broadcasts);
   const entries = RECIPIENT_STATUSES.filter((status) => counts[status] > 0);
   if (entries.length === 0) return null;
   return (
     <ul
-      aria-label="recipients by status"
+      aria-label={m.detail.countsAria}
       className="mt-3 flex list-none flex-wrap items-center gap-x-2 gap-y-1 p-0 text-[11px] font-medium tracking-wider uppercase"
     >
       {entries.map((status, i) => (
@@ -43,7 +46,7 @@ export function RecipientCounts({
             search={{ status, ...(wabaId ? { wabaId } : {}) }}
             className={`${COUNT_LINK} ${countInk(status)}`}
           >
-            {status} <span className="tabular-nums">{counts[status]}</span>
+            {m.states[status]} <span className="tabular-nums">{counts[status]}</span>
           </Link>
         </li>
       ))}

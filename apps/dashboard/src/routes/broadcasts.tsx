@@ -13,7 +13,9 @@ import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { FailureView } from "../components/dashboard/failure";
 import { FirstRun } from "../components/sending/first-run";
 import { useLiveRefresh } from "../hooks/use-live-refresh";
-import { broadcastState, broadcastsFirstRun, normalizeBroadcastId } from "../lib/broadcasts";
+import { formatNumber } from "../i18n/format";
+import { useMessages } from "../i18n/context";
+import { STATE_TONE, broadcastState, broadcastStateKey, broadcastsFirstRun, normalizeBroadcastId } from "../lib/broadcasts";
 import { broadcastCurl, wabaPath } from "../lib/curl";
 import { loaderFailure } from "../lib/failure";
 import { rootRole } from "../lib/root-role";
@@ -21,9 +23,11 @@ import { LIVE_STALE_MS } from "../lib/route-stale";
 import { normalizeSearchWabaId } from "../lib/search";
 import { broadcastBlock, rootSendsPaused, scopedWaba } from "../lib/sends-paused";
 import { BulkGateBanner } from "../components/numbers/bulk-gate-banner";
+import { broadcasts, type BroadcastsCopy } from "../messages/broadcasts";
+import { capabilities } from "../messages/capabilities";
 import { gatewayOriginOrNull, listBroadcasts } from "../server/gateway";
 import type { BroadcastSummary } from "../server/gateway";
-import { COUNT_LINK, Page, StatusTag, fmtCount, fmtTs } from "../ui";
+import { COUNT_LINK, Page, StatusTag, fmtTs } from "../ui";
 import { Button, buttonVariants } from "@/components/ui/button";
 
 /**
@@ -36,7 +40,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 
 type BroadcastsSearch = { wabaId?: string; cursor?: string; trail?: PageTrail };
 
-const GUIDE = { href: "https://docs.eccos.chat/bulk-sending", label: "Bulk sending guide" };
+const GUIDE_HREF = "https://docs.eccos.chat/bulk-sending";
 
 export const Route = createFileRoute("/broadcasts")({
   staleTime: LIVE_STALE_MS,
@@ -54,9 +58,7 @@ export const Route = createFileRoute("/broadcasts")({
     return { list, origin };
   },
   component: BroadcastsPage,
-  pendingComponent: () => (
-    <GridPending title="Broadcasts" kicker="Sending" columns={broadcastColumns({ paused: false })} />
-  ),
+  pendingComponent: BroadcastsPending,
 });
 
 const columnHelper = createColumnHelper<DataGridFeatures, BroadcastSummary>();
@@ -66,14 +68,32 @@ const numeric = {
   cellClassName: "text-right whitespace-nowrap",
 };
 
-const countCell = (value: number) => <span className="font-mono text-xs tabular-nums">{fmtCount(value)}</span>;
+const countCell = (m: BroadcastsCopy, value: number) => (
+  <span className="font-mono text-xs tabular-nums">{formatNumber(m.locale, value)}</span>
+);
 
-function broadcastColumns({ wabaId, showPhone = false, paused }: { wabaId?: string; showPhone?: boolean; paused: boolean }) {
+function BroadcastsPending() {
+  const m = useMessages(broadcasts);
+  return <GridPending title={m.title} kicker={m.kicker} columns={broadcastColumns({ m, paused: false })} />;
+}
+
+function broadcastColumns({
+  m,
+  wabaId,
+  showPhone = false,
+  paused,
+}: {
+  m: BroadcastsCopy;
+  wabaId?: string;
+  showPhone?: boolean;
+  paused: boolean;
+}) {
+  const columns = m.list.columns;
   return [
     // The row's door: the same anatomy as the MESSAGE cell on /messages.
     columnHelper.accessor("template", {
       id: "broadcast",
-      header: "Broadcast",
+      header: columns.broadcast,
       cell: (info) => {
         const row = info.row.original;
         return (
@@ -104,18 +124,19 @@ function broadcastColumns({ wabaId, showPhone = false, paused }: { wabaId?: stri
     }),
     columnHelper.accessor("createdAt", {
       id: "created",
-      header: "Created",
+      header: columns.created,
       cell: (info) => <span className="font-mono text-xs">{fmtTs(info.getValue())}</span>,
       meta: { cellClassName: "whitespace-nowrap" },
     }),
     columnHelper.accessor("status", {
       id: "state",
-      header: "State",
+      header: columns.state,
       cell: (info) => {
-        const { label, reason } = broadcastState(info.row.original, paused);
+        const { label, reason } = broadcastState(info.row.original, paused, m);
+        const tone = STATE_TONE[broadcastStateKey(info.row.original, paused)];
         return (
           <span className="inline-flex items-center gap-2">
-            <StatusTag status={label} />
+            <StatusTag status={label} tone={tone} />
             {reason ? <span className="max-w-64 truncate text-xs text-muted-foreground" title={reason}>{reason}</span> : null}
           </span>
         );
@@ -124,34 +145,34 @@ function broadcastColumns({ wabaId, showPhone = false, paused }: { wabaId?: stri
     }),
     columnHelper.accessor("total", {
       id: "recipients",
-      header: "Recipients",
-      cell: (info) => countCell(info.getValue()),
+      header: columns.recipients,
+      cell: (info) => countCell(m, info.getValue()),
       meta: numeric,
     }),
     columnHelper.display({
       id: "sent",
-      header: "Sent",
-      cell: (info) => countCell(info.row.original.counts.sent),
+      header: columns.sent,
+      cell: (info) => countCell(m, info.row.original.counts.sent),
       meta: numeric,
     }),
     columnHelper.display({
       id: "delivered",
-      header: "Delivered",
-      cell: (info) => countCell(info.row.original.delivery.delivered),
+      header: columns.delivered,
+      cell: (info) => countCell(m, info.row.original.delivery.delivered),
       meta: numeric,
     }),
     columnHelper.display({
       id: "read",
-      header: "Read",
-      cell: (info) => countCell(info.row.original.delivery.read),
+      header: columns.read,
+      cell: (info) => countCell(m, info.row.original.delivery.read),
       meta: numeric,
     }),
     columnHelper.display({
       id: "failed",
-      header: "Failed",
+      header: columns.failed,
       cell: (info) => {
         const { failed, unknown } = info.row.original.counts;
-        if (failed + unknown === 0) return countCell(0);
+        if (failed + unknown === 0) return countCell(m, 0);
         return (
           <span className="inline-flex gap-2">
             {(
@@ -170,8 +191,7 @@ function broadcastColumns({ wabaId, showPhone = false, paused }: { wabaId?: stri
                   onClick={(event) => event.stopPropagation()}
                   className={`font-mono text-xs tabular-nums text-destructive-foreground ${COUNT_LINK}`}
                 >
-                  {fmtCount(count)}
-                  {status === "unknown" ? " unknown" : ""}
+                  {status === "unknown" ? m.list.unknownCount(count) : formatNumber(m.locale, count)}
                 </Link>
               ))}
           </span>
@@ -183,7 +203,7 @@ function broadcastColumns({ wabaId, showPhone = false, paused }: { wabaId?: stri
       ? [
           columnHelper.accessor("phoneNumberId", {
             id: "phone_number_id",
-            header: "Phone",
+            header: columns.phone,
             cell: (info) => <span className="font-mono text-xs">{info.getValue()}</span>,
             meta: { cellClassName: "text-foreground/80 break-all" },
           }),
@@ -197,18 +217,20 @@ function BroadcastsPage() {
   const { wabaId, cursor, trail } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
+  const m = useMessages(broadcasts);
+  const caps = useMessages(capabilities);
   const liveRefresh = useLiveRefresh("broadcasts");
   const refreshControls = <RefreshControls {...liveRefresh} />;
   const canOperate = rootRole(root)?.canOperate ?? false;
   const newSearch = wabaId ? { wabaId } : {};
-  const blocked = broadcastBlock(root, wabaId);
+  const blocked = broadcastBlock(root, wabaId, m, caps.bulkRefusal);
   const newBroadcast = !canOperate ? null : blocked ? (
     <Button type="button" variant="outline" disabled title={blocked}>
-      New broadcast
+      {m.newBroadcast}
     </Button>
   ) : (
     <Link to="/broadcasts/new" search={newSearch} className={buttonVariants()}>
-      New broadcast
+      {m.newBroadcast}
     </Link>
   );
   const gate = canOperate ? <BulkGateBanner waba={scopedWaba(root, wabaId)} what="broadcast" /> : null;
@@ -216,7 +238,7 @@ function BroadcastsPage() {
 
   if (!result.ok) {
     return (
-      <Page title="Broadcasts" kicker="Sending" actions={refreshControls}>
+      <Page title={m.title} kicker={m.kicker} actions={refreshControls}>
         <FailureView failure={result} />
       </Page>
     );
@@ -227,35 +249,34 @@ function BroadcastsPage() {
   const phones =
     ready?.scope.resources.wabas.find((waba) => waba.wabaId === selectedWabaId)?.phones ?? [];
   const backSearch = selectedWabaId ? { wabaId: selectedWabaId } : {};
+  const guide = { href: GUIDE_HREF, label: m.guide };
 
   if (broadcastsFirstRun(rows, cursor)) {
     return (
-      <Page title="Broadcasts" kicker="Sending" actions={refreshControls}>
+      <Page title={m.title} kicker={m.kicker} actions={refreshControls}>
         {gate}
         <FirstRun
-          label="No broadcasts yet"
-          title="Send one template to your whole list"
-          lede="Bring a list of up to 10,000 people and Eccos sends each one their own message: an offer, an order that is ready, a change in opening hours."
+          label={m.list.firstRun.label}
+          title={m.list.firstRun.title}
+          lede={m.list.firstRun.lede}
           door={{
-            sentence: "Your system sends the template and the list in one request.",
+            sentence: m.list.firstRun.doorSentence,
             requests: [{ method: "POST", path: wabaPath(selectedWabaId, "/broadcasts") }],
             curl: broadcastCurl(selectedWabaId, origin),
-            guide: GUIDE,
+            guide,
             canCreateKey: rootRole(root)?.canAdminister ?? false,
           }}
           action={
             newBroadcast ? (
               <>
                 {newBroadcast}
-                <span className="text-sm text-muted-foreground">
-                  {blocked ?? "Paste a list or upload a CSV. You need a template Meta has approved."}
-                </span>
+                <span className="text-sm text-muted-foreground">{blocked ?? m.list.firstRun.hint}</span>
               </>
             ) : undefined
           }
-          fullRequestLabel="The full request · one recipient shown"
+          fullRequestLabel={m.list.firstRun.fullRequest}
           example={<BroadcastExample />}
-          footnote="A broadcast starts as soon as Eccos accepts the request. You can cancel it here while it runs; messages already sent cannot be recalled."
+          footnote={m.list.firstRun.footnote}
         />
       </Page>
     );
@@ -263,8 +284,8 @@ function BroadcastsPage() {
 
   return (
     <Page
-      title="Broadcasts"
-      kicker="Sending"
+      title={m.title}
+      kicker={m.kicker}
       actions={
         <>
           {refreshControls}
@@ -273,9 +294,9 @@ function BroadcastsPage() {
       }
       intro={
         <>
-          One approved template to up to 10,000 people. Eccos paces the sends and reports every recipient here.{" "}
-          <a href={GUIDE.href} target="_blank" rel="noreferrer" className="underline underline-offset-4 hover:text-foreground">
-            {GUIDE.label} ↗
+          {m.list.intro}{" "}
+          <a href={guide.href} target="_blank" rel="noreferrer" className="underline underline-offset-4 hover:text-foreground">
+            {guide.label} ↗
           </a>
         </>
       }
@@ -283,15 +304,15 @@ function BroadcastsPage() {
       {gate}
       <LogGrid
         key={cursor ?? "first"}
-        columns={broadcastColumns({ wabaId: selectedWabaId, showPhone: phones.length > 1, paused: rootSendsPaused(root) })}
+        columns={broadcastColumns({ m, wabaId: selectedWabaId, showPhone: phones.length > 1, paused: rootSendsPaused(root) })}
         data={rows}
         emptyMessage={
           <GridEmptyState
-            label="NO MORE BROADCASTS"
-            description="There are no older broadcasts."
+            label={m.list.noMore.label}
+            description={m.list.noMore.description}
             action={
               <Link to="/broadcasts" search={backSearch} className="text-sm underline underline-offset-4">
-                Back to the newest
+                {m.list.noMore.back}
               </Link>
             }
           />
