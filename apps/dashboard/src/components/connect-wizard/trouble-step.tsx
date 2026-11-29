@@ -79,8 +79,9 @@ export function TroubleStep({
     default:
       return (
         <FixCardView
+          key={trouble}
           fix={trouble}
-          refs={meta?.error.refs}
+          refs={onBack ? undefined : meta?.error.refs}
           onDone={() => onRetry(trouble === "regular-app")}
           onBack={onBack}
           onOtherNumber={onOtherNumber}

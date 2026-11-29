@@ -174,7 +174,7 @@ export function FixCardView({
           </fieldset>
         ) : null}
         {card.detail ? (
-          <details className="group w-full sm:w-auto">
+          <details className="w-full sm:w-auto">
             <summary className={cn(TEXT_LINK, "cursor-pointer list-none")}>{t.fix.stepByStep.label}</summary>
             <p className="m-0 mt-2 max-w-prose text-[13px] leading-5 text-muted-foreground">{card.detail}</p>
           </details>
@@ -184,7 +184,7 @@ export function FixCardView({
         <p className="m-0 flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
           {t.fix.seeAlso.label}
           {others.map((blocker) => (
-            <button key={blocker} type="button" onClick={() => onSeeAlso(blocker)} className="hover:[&>span]:border-(--ghost-edge-hover)">
+            <button key={blocker} type="button" onClick={() => onSeeAlso(blocker)} className="focus-visible:ring-1 focus-visible:ring-ring/50 focus-visible:outline-none hover:[&>span]:border-(--ghost-edge-hover)">
               <Chip>{t.said.tiles[blocker].label}</Chip>
             </button>
           ))}

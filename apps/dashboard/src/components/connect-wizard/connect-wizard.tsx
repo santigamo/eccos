@@ -83,13 +83,16 @@ export function ConnectWizard({
   /** Screens the customer opened from another one, newest last: Back pops it. */
   const [opened, setOpened] = useState<Trouble[]>([]);
 
+  const outcome = launched ? troubleFor(feedback) : null;
   // A new outcome from Meta replaces whatever the customer was browsing.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: resets on each new feedback only.
-  useEffect(() => setOpened([]), [feedback]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: resets when the outcome changes, not on every message.
+  useEffect(() => setOpened([]), [outcome]);
 
-  const trouble = opened.at(-1) ?? (launched ? troubleFor(feedback) : null);
+  const trouble = opened.at(-1) ?? outcome;
   const view = writing ? "write" : live.connected ? "connected" : trouble ? "trouble" : starting && live.launchedAt ? "live" : "start";
-  const progress = view === "start" ? 1 : 2;
+  const progress = launched || view === "connected" ? 2 : 1;
+  /** What lets Meta open, from any screen: not on the start screen's gates alone. */
+  const canOpen = !closed && signup.unavailable === null && signup.block === null && starting === null;
 
   // Each new screen moves focus to its heading, so a reader hears where they are. Not on first paint.
   const root = useRef<HTMLDivElement>(null);
@@ -105,6 +108,7 @@ export function ConnectWizard({
   }, [view, trouble]);
 
   function open(next: ConnectPath) {
+    if (!canOpen && !signup.block) return;
     setPath(next);
     setOpened([]);
     setWriting(false);
@@ -181,7 +185,7 @@ export function ConnectWizard({
           onOpen={() => open(path)}
           onRegular={() => show("regular-app")}
           awaiting={awaiting === path}
-          disabled={closed || signup.unavailable !== null || signup.block !== null || starting !== null}
+          disabled={!canOpen}
           notice={
             <>
               {signup.block === "missing-permission" ? (

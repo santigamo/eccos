@@ -50,7 +50,7 @@ function overBudget(value: unknown, path: string, out: string[]): string[] {
   if (Array.isArray(value)) value.forEach((item, i) => overBudget(item, `${path}[${i}]`, out));
   else if (value && typeof value === "object") {
     for (const [key, item] of Object.entries(value)) {
-      const limit = LIMITS[key];
+      const limit = /title$/i.test(key) ? LIMITS.title : LIMITS[key];
       if (typeof item === "string" && limit !== undefined && words(item) > limit) out.push(`${path}.${key} (${words(item)} > ${limit})`);
       if ((key === "path" || key === "iphone") && Array.isArray(item)) {
         if (item.length > 4) out.push(`${path}.${key} has ${item.length} chips`);

@@ -13,6 +13,3 @@ export type ConnectLive = {
   finishedAt?: number;
   connected?: { at: number; phone: string };
 };
-
-/** A step's state in a stepper: done, the current one, or still to come. */
-export type LiveState = "done" | "now" | "next";

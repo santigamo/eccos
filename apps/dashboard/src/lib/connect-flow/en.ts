@@ -41,7 +41,6 @@ export const en = {
   steps: ["Start", "Meta", "Set up", "Test"],
   progress: (step: number, total: number) => `Step ${step} of ${total}`,
   back: "Back",
-  stepStates: { done: "Done: ", now: "Now: ", next: "Next: " },
   copyLabels: { copy: "Copy", copied: "Copied", failed: "Copy failed" },
   founder: { stuck: "Stuck?", write: "Write to Santi" },
 

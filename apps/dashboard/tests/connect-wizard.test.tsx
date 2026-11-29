@@ -199,8 +199,16 @@ describe("start", () => {
       loginCallback = cb;
       options = opts;
     };
-    await press(host, "Done, open Meta");
+    act(() => control(host, "Done, open Meta").click());
     expect(JSON.stringify(options)).toContain("whatsapp_business_app_onboarding");
+  });
+
+  test("the regular-WhatsApp card cannot open Meta where the start screen could not", async () => {
+    const host = await wizard({ closed: true });
+    await press(host, "I have regular WhatsApp");
+    await press(host, "Done, open Meta");
+    expect(loginCalls).toBe(0);
+    expect(progress(host)).toBe("Step 1 of 4 · Start");
   });
 
   test("a closed workspace cannot open Meta, and a role that may not connect is told so", async () => {
@@ -317,6 +325,8 @@ describe("a code Meta reported opens its fix card", () => {
     const host = await reported("3441060");
     await press(host, "Facebook Page");
     expect(heading(host)).toBe("Unlink the Facebook Page");
+    // Meta's references belong to the card Meta's code opened, not to the one linked from it.
+    expect(host.textContent).not.toContain("Meta error 3441060");
     await press(host, "Back");
     expect(heading(host)).toBe("Disconnect Meta's AI");
   });
@@ -401,7 +411,9 @@ describe("other outcomes", () => {
     await openMeta(host);
     expect(heading(host)).toBe("Your browser blocked Meta");
     window.open = (() => popup) as unknown as typeof window.open;
-    await press(host, "Open Meta again");
+    act(() => control(host, "Open Meta again").click());
+    expect(loginCalls).toBe(2);
+    await settle();
     expect(heading(host)).toBe("Keep going in Meta's window");
   });
 

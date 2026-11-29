@@ -3,7 +3,7 @@ title: "Connecting a number: troubleshooting"
 description: "Fix the errors Meta shows when you connect a WhatsApp Business app number to Eccos (coexistence): #2655122, #3441060, #2655123, #4563004, the QR code step and its access code, an expired attempt and a number that is greyed out."
 ---
 
-This page is for numbers you connect with **"I use this number in the WhatsApp Business app"**
+This page is for numbers you connect with **"In WhatsApp Business"** and **Open Meta**
 on the console's **Numbers** page. Each section is named after the message or error code Meta
 shows in its window, so you can match it to your screen.
 
@@ -80,8 +80,7 @@ your phone.
    **Unlink**.
 5. Check that the tab no longer lists your number.
 
-**Retry.** In the Eccos console, open **Numbers** (press **+ Add number** if you already have a number connected) and choose **"I use this
-number in the WhatsApp Business app"**. When Meta asks for the number, choose **"Add a new phone
+**Retry.** In the Eccos console, open **Numbers** (press **+ Add number** if you already have a number connected) and choose **"In WhatsApp Business"**. When Meta asks for the number, choose **"Add a new phone
 number"** and type it by hand instead of picking it from the list.
 
 ## "Connected to Meta Business Agent" (#3441060)
@@ -101,7 +100,7 @@ to choose one of them.
 
 Meta's own guide: [turn off the AI agent in WhatsApp Business](https://faq.whatsapp.com/1326310392254030).
 
-**Retry.** Start again from **Numbers** with **"I use this number in the WhatsApp Business app"**.
+**Retry.** Start again from **Numbers** with **"In WhatsApp Business"**.
 
 ## "Already connected to a Facebook Page" (#2655123)
 
@@ -115,7 +114,7 @@ with this number. Your WhatsApp chats and contacts stay.
 
 1. Use the link in Meta's error message to unlink your account, if it shows one.
 2. Otherwise, unlink it in the WhatsApp Business app: **Settings**, then **Business tools**, then
-   **Facebook & Instagram**, then **Unlink**. You can also remove the Page in Meta Business Suite
+   **Facebook & Instagram**, then **Remove WhatsApp**. You can also remove the Page in Meta Business Suite
    under **Settings**, **Accounts**, **Pages**.
 
 **Alternatives** if you want to keep a WhatsApp button on the Page:
@@ -124,7 +123,7 @@ with this number. Your WhatsApp chats and contacts stay.
 - put a `https://wa.me/<your number>` link on the Page instead (the number in international
   format, digits only).
 
-**Retry.** Start again from **Numbers** with **"I use this number in the WhatsApp Business app"**.
+**Retry.** Start again from **Numbers** with **"In WhatsApp Business"**.
 
 ## Another portfolio or provider holds the number (#3441067)
 
@@ -135,7 +134,7 @@ a CRM or an agency you used before. Only they can release it.
 
 1. Ask that provider to release the number from their WhatsApp Business account.
 2. Wait for their confirmation. It can take a day or two.
-3. Start again from **Numbers** with **"I use this number in the WhatsApp Business app"**.
+3. Start again from **Numbers** with **"In WhatsApp Business"**.
 
 ## Messages stopped after linking the number to a Facebook Page
 
@@ -156,8 +155,7 @@ different number for the Page, or a `wa.me` link.
 3. Go to **Users**, then **Partners**.
 4. Select **Eccos** and remove it as a partner.
 5. Wait about 5 minutes.
-6. In the Eccos console, open **Numbers** (press **+ Add number** if you already have a number connected) and choose **"I use this number
-   in the WhatsApp Business app"**. Go through Meta's window to the end.
+6. In the Eccos console, open **Numbers** (press **+ Add number** if you already have a number connected) and choose **"In WhatsApp Business"**. Go through Meta's window to the end.
 
 Reconnect from the Eccos console, not by adding Eccos as a partner again by hand. Until you
 reconnect, sending from Eccos stops too. Then send a test message to the number and check that it
@@ -224,8 +222,7 @@ Business app before it allows coexistence. This is what we see in practice, not 
 documents, and the exact time can vary.
 
 **Fix it.** Keep using the number in the WhatsApp Business app for about a week (sending and
-receiving real messages), then start again with **"I use this number in the WhatsApp Business
-app"**.
+receiving real messages), then start again with **"In WhatsApp Business"**.
 
 ## "Your WhatsApp Business app contacts were not imported"
 

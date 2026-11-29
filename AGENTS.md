@@ -55,7 +55,7 @@ Bun workspace (`packages/*` + `apps/*`); the Bun self-host target lives at `src/
 - Code, identifiers, comments, and user-facing strings are in **English**. Two exceptions, both
   read by small businesses who connect a number: the public connection-link page (`/connect` in
   the console) serves Spanish when `Accept-Language` prefers it, and the connect flow (the
-  first-run wizard on /numbers, its guides, and the add-number dialog) serves English, Spanish,
+  wizard on /numbers, its fix cards, and the same wizard inside the add-number dialog) serves English, Spanish,
   Italian or Portuguese from the browser's languages, with a switcher. Their strings live in one
   module per language (`apps/dashboard/src/lib/connect-link/{en,es}.ts`,
   `apps/dashboard/src/lib/connect-flow/{en,es,it,pt}.ts`), and a path inside Meta or the WhatsApp

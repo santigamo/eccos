@@ -23,7 +23,6 @@ export const pt: ConnectCopy = {
   steps: ["Começar", "Meta", "Configurar", "Testar"],
   progress: (step: number, total: number) => `Etapa ${step} de ${total}`,
   back: "Voltar",
-  stepStates: { done: "Feito: ", now: "Agora: ", next: "Depois: " },
   copyLabels: { copy: "Copiar", copied: "Copiado", failed: "Não foi possível copiar" },
   founder: { stuck: "Travou?", write: "Escreva para o Santi" },
 
@@ -113,7 +112,7 @@ export const pt: ConnectCopy = {
     release:
       "Olá. Estamos levando nosso número de WhatsApp para outro provedor. Vocês podem liberá-lo da sua conta do WhatsApp Business para que possamos conectá-lo lá? A Meta informa que ele ainda está no seu portfólio empresarial (erro 3441067). Muito obrigado.",
     failTitle: "A conexão não terminou",
-    workspaceTitle: "Este número está no seu outro espaço de trabalho",
+    workspaceTitle: "Este número está no seu outro espaço",
   },
 
   cards: {
