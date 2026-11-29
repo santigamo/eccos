@@ -4,10 +4,10 @@ import type { ReactNode } from "react";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
 /**
- * Embedded Signup's result, driven through a real DOM: what the customer is
- * told, and whether they are sent to /numbers, for every outcome the flow can
- * end in. Meta's SDK and the server functions are stubbed; navigation and the
- * popup watchdog are the component's own seams.
+ * The add-number dialog (the connect wizard with `inDialog`) driven through a
+ * real DOM: what the customer is told, and whether they are sent to /numbers,
+ * for every outcome Embedded Signup can end in. Meta's SDK and the server
+ * functions are stubbed; navigation and the popup watchdog are the wizard's own seams.
  */
 
 GlobalRegistrator.register();
@@ -37,7 +37,8 @@ mock.module("../src/server/gateway", () => ({
 
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { CONNECT_RELEASE_NOTE, ConnectNumberChoices, resetConnectGuards } = await import("../src/components/dashboard/connect-number");
+const { ConnectWizard } = await import("../src/components/connect-wizard/connect-wizard");
+const { resetConnectGuards } = await import("../src/components/dashboard/use-embedded-signup");
 
 type LoginCallback = (response: { authResponse?: { code?: string } | null }) => void;
 
@@ -60,7 +61,6 @@ let navigated: string[] = [];
 let loginCallback: LoginCallback | null = null;
 let loginCalls = 0;
 let handoffs = 0;
-let handoffTtlMs = 30 * 60_000;
 let order: string[] = [];
 let exchanges: { code: string; state: string }[] = [];
 
@@ -70,7 +70,6 @@ beforeEach(() => {
   loginCallback = null;
   loginCalls = 0;
   handoffs = 0;
-  handoffTtlMs = 30 * 60_000;
   order = [];
   exchanges = [];
   stubs = {
@@ -84,11 +83,7 @@ beforeEach(() => {
       order.push("start");
       return {
         ok: true,
-        data: {
-          state: `state-${handoffs}`,
-          url: "https://gateway.test/connect",
-          expiresAt: Date.now() + handoffTtlMs,
-        },
+        data: { state: `state-${handoffs}`, url: "https://gateway.test/connect", expiresAt: Date.now() + 30 * 60_000 },
       };
     },
     exchangeConnectCode: async (input: unknown) => {
@@ -122,45 +117,66 @@ afterAll(async () => {
 });
 
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))));
-
-let rerender: (node: ReactNode) => void = () => {};
+const wait = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
 
 async function mount(node: ReactNode): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   await act(async () => root.render(node));
-  rerender = (next) => root.render(next);
   unmount = () => root.unmount();
   await settle();
   return host;
 }
 
-type Blocked = "missing-permission" | null;
+type Props = Partial<Parameters<typeof ConnectWizard>[0]>;
 
-const choices = (popupWatchdogMs: number, blocked: Blocked) => (
-  <ConnectNumberChoices
-    navigate={(path) => navigated.push(path)}
-    popupWatchdogMs={popupWatchdogMs}
-    abandonDelayMs={10}
-    blocked={blocked}
-  />
-);
+const mountDialog = (popupWatchdogMs = 3_000, props: Props = {}) =>
+  mount(
+    <ConnectWizard
+      inDialog
+      navigate={(path) => navigated.push(path)}
+      popupWatchdogMs={popupWatchdogMs}
+      abandonDelayMs={10}
+      {...props}
+    />,
+  );
 
-const mountChoices = (popupWatchdogMs = 3_000, blocked: Blocked = null) =>
-  mount(choices(popupWatchdogMs, blocked));
+const NEW = "It is a new number, or it is not on WhatsApp";
+const APP = "In the WhatsApp Business app on my phone";
+const BRIEF = "This is what Meta will ask you";
+const SLOW = "Don't see Meta's window?";
+const PICKER = "Which message did Meta show?";
+const FAILED = "The connection did not finish";
 
-function card(host: HTMLElement, title: string): HTMLButtonElement {
-  const found = [...host.querySelectorAll("button")].find((b) => b.textContent?.includes(title));
-  if (!found) throw new Error(`no card ${title}`);
+/** A button whose text is exactly `label`, or a path card whose text starts with it. */
+function button(host: HTMLElement, label: string): HTMLButtonElement {
+  const found = [...host.querySelectorAll("button")].find(
+    (b) => b.textContent === label || ([NEW, APP].includes(label) && b.textContent?.startsWith(label)),
+  );
+  if (!found) throw new Error(`no button "${label}" in: ${host.textContent}`);
   return found;
 }
+const has = (host: HTMLElement, label: string) => [...host.querySelectorAll("button")].some((b) => b.textContent === label);
+const text = (host: HTMLElement) => host.textContent ?? "";
+const heading = (host: HTMLElement) => host.querySelector("h2")?.textContent ?? "";
+/** Meta's window is out and the dialog shows its live status. */
+const isLive = (host: HTMLElement) => ["Opening Meta's window", "Meta's window is open"].includes(heading(host));
+/** The rail around a status headline: its tone is in the class. */
+const statusRail = (host: HTMLElement) => host.querySelector("h2")?.parentElement?.className ?? "";
 
-const live = (host: HTMLElement) => host.querySelector("output")?.textContent ?? "";
+const choose = (host: HTMLElement, path = NEW) => act(async () => button(host, path).click());
+/** "Open Meta" on the brief, synchronously: the click's task is where FB.login must run. */
+const openMeta = (host: HTMLElement) => act(() => button(host, "Open Meta").click());
+/** The same click in an async act, so what it starts settles inside act: React's scheduler may belong to an earlier test file's DOM. */
+async function launch(host: HTMLElement, path = NEW) {
+  await choose(host, path);
+  await act(async () => button(host, "Open Meta").click());
+}
 
-/** Click the new-number card, then have Meta's window report `response`. */
+/** Open Meta for a new number, then have Meta's window report `response`. */
 async function runFlow(host: HTMLElement, response: Parameters<LoginCallback>[0]) {
-  await act(async () => card(host, "A new number").click());
+  await launch(host);
   await settle();
   expect(loginCalls).toBe(1);
   await act(async () => loginCallback?.(response));
@@ -174,11 +190,12 @@ describe("what stands before Meta's window", () => {
   // after it, so a refused start is found with the window already open.
   test("a start refused after the click says so at once and exchanges nothing", async () => {
     stubs.startConnect = async () => ({ ok: false, kind: "forbidden", reason: "missing-permission", error: "x" });
-    const host = await mountChoices();
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog();
+    await launch(host);
     await settle();
     expect(loginCalls).toBe(1);
-    expect(live(host)).toContain("Close Meta's window");
+    expect(heading(host)).toBe(FAILED);
+    expect(text(host)).toContain("Close Meta's window");
 
     // A code from the window that was left open buys nothing: no state was issued.
     await act(async () => loginCallback?.(FINISHED));
@@ -186,53 +203,64 @@ describe("what stands before Meta's window", () => {
     expect(navigated).toEqual([]);
   });
 
-  test("a role that may not connect is told so before any card can be pressed", async () => {
-    const host = await mountChoices(3_000, "missing-permission");
-    expect(card(host, "A new number").disabled).toBe(true);
-    expect(host.textContent).toContain("Your role in this workspace does not allow this");
-    expect(host.textContent).not.toContain("two-factor");
+  test("a role that may not connect is told so on the brief, and Meta cannot be opened", async () => {
+    const host = await mountDialog(3_000, { blocked: "missing-permission" });
+    await choose(host);
+    expect(button(host, "Open Meta").disabled).toBe(true);
+    expect(text(host)).toContain("Your role in this workspace does not allow this");
+    expect(text(host)).not.toContain("two-factor");
+  });
+
+  test("the Business app path asks about other WhatsApp tools, defaulting to No, and lists the provider on Yes", async () => {
+    const host = await mountDialog();
+    await choose(host, APP);
+    expect(text(host)).toContain("Have you used this number with another WhatsApp tool or Meta feature?");
+    expect(text(host)).not.toContain("Another WhatsApp provider");
+    const yes = host.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1];
+    await act(async () => yes?.click());
+    expect(text(host)).toContain("Another WhatsApp provider, such as a chatbot, a CRM or an agency");
   });
 });
 
-describe("ConnectNumberChoices in a real DOM", () => {
-  test("the live region is mounted empty and gets filled", async () => {
-    const host = await mountChoices();
-    expect(host.querySelector("output")).not.toBeNull();
-    expect(live(host)).toBe("");
+describe("the add-number dialog in a real DOM", () => {
+  test("it starts at the path, with no way back", async () => {
+    const host = await mountDialog();
+    expect(heading(host)).toBe("Where do you use this number today?");
+    expect(has(host, "Back")).toBe(false);
   });
 
   test("a connected number goes to /numbers", async () => {
-    const host = await mountChoices();
+    const host = await mountDialog();
     await runFlow(host, FINISHED);
     expect(navigated).toEqual(["/numbers"]);
-    expect(live(host)).toBe("");
+    expect(text(host)).not.toContain("Not connected");
   });
 
   test("pending provisioning goes to /numbers too", async () => {
     stubs.exchangeConnectCode = async () => exchanged({ status: "pending" });
-    const host = await mountChoices();
+    const host = await mountDialog();
     await runFlow(host, FINISHED);
     expect(navigated).toEqual(["/numbers"]);
   });
 
   test("failed provisioning goes to /numbers with no retry message", async () => {
     stubs.exchangeConnectCode = async () => exchanged({ status: "failed" });
-    const host = await mountChoices();
+    const host = await mountDialog();
     await runFlow(host, FINISHED);
     expect(navigated).toEqual(["/numbers"]);
-    expect(live(host)).toBe("");
+    expect(text(host)).not.toContain(FAILED);
   });
 
   test("no phone number goes to /numbers, where it is explained", async () => {
     stubs.exchangeConnectCode = async () => exchanged({ connected: [], phone_number_id: "" });
-    const host = await mountChoices();
+    const host = await mountDialog();
     await runFlow(host, FINISHED);
     expect(navigated).toEqual(["/numbers"]);
   });
 
   test("skipped accounts are carried to /numbers", async () => {
     stubs.exchangeConnectCode = async () => exchanged({ warnings: ["x"] });
-    const host = await mountChoices();
+    const host = await mountDialog();
     await runFlow(host, FINISHED);
     expect(navigated).toEqual(["/numbers?connectSkipped=1"]);
   });
@@ -240,12 +268,13 @@ describe("ConnectNumberChoices in a real DOM", () => {
   for (const code of ["owned", "denied", "state", "no_waba", "failed"]) {
     test(`a ${code} failure stays here with a message and a live retry`, async () => {
       stubs.exchangeConnectCode = async () => ({ ok: true, data: { ok: false, code, error: "raw" } });
-      const host = await mountChoices();
+      const host = await mountDialog();
       await runFlow(host, FINISHED);
       expect(navigated).toEqual([]);
-      expect(live(host).length).toBeGreaterThan(20);
-      expect(live(host)).not.toContain("raw");
-      expect(card(host, "A new number").disabled).toBe(false);
+      expect(heading(host)).toBe(FAILED);
+      expect(host.querySelector("h2")?.nextElementSibling?.textContent?.length ?? 0).toBeGreaterThan(20);
+      expect(text(host)).not.toContain("raw");
+      expect(button(host, "Try again").disabled).toBe(false);
     });
   }
 
@@ -254,52 +283,55 @@ describe("ConnectNumberChoices in a real DOM", () => {
       ok: true,
       data: { ok: false, code: "owned", error: "raw", ownerWorkspace: { id: "org-first", name: "First" } },
     });
-    const host = await mountChoices();
+    const host = await mountDialog();
     await runFlow(host, FINISHED);
-    expect(live(host)).toContain('already connected to your workspace "First"');
-    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Open First")).toBe(true);
-    // Neutral, as in the wizard: nothing broke, the number is just elsewhere.
-    expect(host.querySelector("output")?.innerHTML).not.toContain("border-l-destructive");
+    expect(text(host)).toContain('already connected to your workspace "First"');
+    expect(has(host, "Open First")).toBe(true);
+    // Neutral: nothing broke, the number is just elsewhere.
+    expect(statusRail(host)).not.toContain("border-l-destructive");
   });
 
-  test("closing Meta's window is a neutral note, not a navigation", async () => {
-    const host = await mountChoices();
+  test("closing Meta's window is a neutral question, not a navigation", async () => {
+    const host = await mountDialog();
     await runFlow(host, { authResponse: null });
     expect(navigated).toEqual([]);
-    expect(live(host)).toContain("Nothing changed");
-    expect(live(host)).not.toContain("Not connected");
-    expect(host.querySelector("output")?.innerHTML).not.toContain("border-l-destructive");
-    expect(card(host, "A new number").disabled).toBe(false);
+    expect(heading(host)).toBe(PICKER);
+    expect(text(host)).toContain("Nothing changed");
+    expect(text(host)).not.toContain("Not connected");
+    expect(statusRail(host)).not.toContain("border-l-destructive");
+    expect(button(host, "Start again").disabled).toBe(false);
   });
 
   test("a thrown exchange is an unknown outcome: /numbers, no raw text, no retry", async () => {
     stubs.exchangeConnectCode = async () => {
       throw new Error("Failed to fetch");
     };
-    const host = await mountChoices();
+    const host = await mountDialog();
     await runFlow(host, FINISHED);
     expect(navigated).toEqual(["/numbers"]);
-    expect(live(host)).toBe("");
+    expect(text(host)).not.toContain("Failed to fetch");
+    expect(text(host)).not.toContain(FAILED);
   });
 
   test("an unreachable result after the state was spent is unknown too", async () => {
     stubs.exchangeConnectCode = async () => ({ ok: false, kind: "unreachable", error: "boom" });
-    const host = await mountChoices();
+    const host = await mountDialog();
     await runFlow(host, FINISHED);
     expect(navigated).toEqual(["/numbers"]);
-    expect(live(host)).not.toContain("boom");
+    expect(text(host)).not.toContain("boom");
   });
 
   test("mounting loads nothing from the gateway and starts nothing", async () => {
-    await mountChoices();
+    await mountDialog();
     expect(handoffs).toBe(0);
     expect(loginCalls).toBe(0);
   });
 
   test("the click calls FB.login in its own task, with nothing left to await", async () => {
-    const host = await mountChoices();
+    const host = await mountDialog();
+    await choose(host);
     // A synchronous act: no microtask or timer may run between click and login.
-    act(() => card(host, "A new number").click());
+    openMeta(host);
     expect(loginCalls).toBe(1);
     // The handoff is requested only after the window exists, in parallel with it.
     expect(handoffs).toBe(1);
@@ -307,34 +339,32 @@ describe("ConnectNumberChoices in a real DOM", () => {
   });
 
   test("the SDK is invoked before the click handler returns, even if the config is slow later", async () => {
-    const host = await mountChoices();
+    const host = await mountDialog();
+    await choose(host);
     stubs.getEmbeddedSignupConfig = () => new Promise(() => {});
     stubs.startConnect = () => new Promise(() => {});
-    act(() => card(host, "A new number").click());
+    openMeta(host);
     expect(loginCalls).toBe(1);
   });
 
-  test("a click before the SDK loaded shows Open Meta for the chosen path, keeps it selected, and that click logs in synchronously", async () => {
+  test("a click before the SDK loaded says Meta is ready, and the next Open Meta logs in synchronously", async () => {
     stubs.getEmbeddedSignupConfig = async () => {
       throw new Error("offline");
     };
     const busy: boolean[] = [];
-    const host = await mount(<ConnectNumberChoices navigate={(path) => navigated.push(path)} onBusyChange={(b) => busy.push(b)} />);
-    stubs.getEmbeddedSignupConfig = real.getEmbeddedSignupConfig === stubs.getEmbeddedSignupConfig ? stubs.getEmbeddedSignupConfig : (async () => ({
-      ok: true,
-      data: { appId: "app", configId: "cfg", graphVersion: "v25.0" },
-    }));
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog(3_000, { onBusyChange: (b) => busy.push(b) });
+    stubs.getEmbeddedSignupConfig = async () => ({ ok: true, data: { appId: "app", configId: "cfg", graphVersion: "v25.0" } });
+    await choose(host);
+    await act(async () => button(host, "Open Meta").click());
     await settle();
     expect(loginCalls).toBe(0);
     expect(handoffs).toBe(0);
-    const open = [...host.querySelectorAll("button")].find((b) => b.textContent === "Open Meta for a new number");
-    expect(open).toBeDefined();
-    expect(card(host, "A new number").disabled).toBe(true);
+    expect(heading(host)).toBe(BRIEF);
+    expect(text(host)).toContain("Ready. Meta opens in its own window.");
     // Waiting for the click that opens Meta is not a flow in flight: Escape still works.
     expect(busy.at(-1)).toBe(false);
 
-    act(() => open?.click());
+    openMeta(host);
     expect(loginCalls).toBe(1);
     await act(async () => loginCallback?.(FINISHED));
     await settle();
@@ -346,32 +376,35 @@ describe("ConnectNumberChoices in a real DOM", () => {
     let rejectFirst: (e: Error) => void = () => {};
     stubs.getEmbeddedSignupConfig = () => {
       calls += 1;
-      if (calls === 1) return new Promise((_, reject) => {
+      if (calls === 1)
+        return new Promise((_, reject) => {
           rejectFirst = reject;
         });
       return Promise.resolve({ ok: true, data: { appId: "app", configId: "cfg", graphVersion: "v25.0" } });
     };
-    const host = await mountChoices();
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog();
+    await choose(host);
+    await act(async () => button(host, "Open Meta").click());
     await act(async () => rejectFirst(new Error("offline")));
     await settle();
-    expect(live(host)).toBe("");
-    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Open Meta for a new number")).toBe(true);
+    expect(heading(host)).toBe(BRIEF);
+    expect(text(host)).not.toContain("offline");
+    expect(text(host)).toContain("Ready. Meta opens in its own window.");
   });
 
   test("a failed handoff is shown at once, while Meta's window is open, with what to do", async () => {
-    const host = await mountChoices();
+    const host = await mountDialog();
     stubs.startConnect = async () => ({ ok: false, kind: "unreachable", error: "down" });
-    await act(async () => card(host, "A new number").click());
+    await launch(host);
     await settle();
-    expect(live(host)).toContain("down");
-    expect(live(host)).toContain("Close Meta's window and try again");
-    expect(card(host, "A new number").disabled).toBe(false);
+    expect(text(host)).toContain("down");
+    expect(text(host)).toContain("Close Meta's window and try again");
+    expect(button(host, "Try again").disabled).toBe(false);
     // The window's later result changes nothing and exchanges nothing.
     await act(async () => loginCallback?.(FINISHED));
     await settle();
     expect(exchanges).toEqual([]);
-    expect(live(host)).toContain("down");
+    expect(text(host)).toContain("down");
   });
 
   test("a handoff that fails after its attempt was replaced is not lost when its code arrives", async () => {
@@ -380,19 +413,19 @@ describe("ConnectNumberChoices in a real DOM", () => {
       new Promise((resolve) => {
         rejectStart = resolve;
       });
-    const host = await mountChoices(20);
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog(20);
+    await launch(host);
     await settle();
     const first = loginCallback;
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 60))));
-    const again = [...host.querySelectorAll("button")].find((b) => b.textContent === "Start again");
-    await act(async () => again?.click());
+    await wait(60);
+    await act(async () => button(host, "Cancel and go back").click());
     await act(async () => rejectStart({ ok: false, kind: "unreachable", error: "down" }));
     await settle();
-    expect(live(host)).toBe("");
+    expect(heading(host)).toBe(BRIEF);
+    expect(text(host)).not.toContain("down");
     await act(async () => first?.(FINISHED));
     await settle();
-    expect(live(host)).toContain("could not be prepared");
+    expect(text(host)).toContain("could not be prepared");
     expect(exchanges).toEqual([]);
   });
 
@@ -402,14 +435,15 @@ describe("ConnectNumberChoices in a real DOM", () => {
       new Promise((resolve) => {
         answer = resolve;
       });
-    const host = await mountChoices(5_000);
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog(5_000);
+    await launch(host);
     await settle();
     await act(async () => answer({ ok: true, data: { ready: false, reason: "No public address." } }));
-    expect(live(host)).toBe("");
-    expect(card(host, "A new number").disabled).toBe(true);
+    expect(text(host)).not.toContain("No public address.");
+    expect(isLive(host)).toBe(true);
     await act(async () => loginCallback?.({ authResponse: null }));
-    expect(card(host, "A new number").disabled).toBe(false);
+    expect(heading(host)).toBe(PICKER);
+    expect(button(host, "Start again").disabled).toBe(false);
   });
 
   test("a callback inside FB.login with no code creates no handoff and arms no watchdog", async () => {
@@ -417,26 +451,29 @@ describe("ConnectNumberChoices in a real DOM", () => {
       loginCalls += 1;
       cb({ authResponse: null });
     };
-    const host = await mountChoices(20);
-    act(() => card(host, "A new number").click());
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 60))));
+    const host = await mountDialog(20);
+    await launch(host);
+    await wait(60);
     expect(handoffs).toBe(0);
-    expect(live(host)).toContain("Nothing changed");
+    expect(text(host)).toContain("Nothing changed");
+    expect(text(host)).not.toContain(SLOW);
   });
 
-  test("a gateway that cannot connect disables the cards with the reason, without creating a state", async () => {
+  test("a gateway that cannot connect disables Open Meta with the reason, without creating a state", async () => {
     stubs.getConnectReadiness = async () => ({ ok: true, data: { ready: false, reason: "No public address." } });
-    const host = await mountChoices();
-    expect(live(host)).toBe("No public address.");
-    expect(card(host, "A new number").disabled).toBe(true);
+    const host = await mountDialog();
+    await choose(host);
+    expect(text(host)).toContain("No public address.");
+    expect(button(host, "Open Meta").disabled).toBe(true);
     expect(handoffs).toBe(0);
   });
 
-  test("an unreachable readiness check leaves the cards to the click", async () => {
+  test("an unreachable readiness check leaves Open Meta to the click", async () => {
     stubs.getConnectReadiness = async () => ({ ok: false, kind: "unreachable", error: "down" });
-    const host = await mountChoices();
-    expect(live(host)).toBe("");
-    expect(card(host, "A new number").disabled).toBe(false);
+    const host = await mountDialog();
+    await choose(host);
+    expect(text(host)).not.toContain("down");
+    expect(button(host, "Open Meta").disabled).toBe(false);
   });
 
   test("a callback delivered inside window.open for a refused window is ignored", async () => {
@@ -448,10 +485,10 @@ describe("ConnectNumberChoices in a real DOM", () => {
       cb({ authResponse: null });
     };
     try {
-      const host = await mountChoices();
-      act(() => card(host, "A new number").click());
-      expect(live(host)).toContain("blocked");
-      expect(live(host)).not.toContain("Nothing changed");
+      const host = await mountDialog();
+      await launch(host);
+      expect(heading(host)).toBe("Your browser stopped Meta's window");
+      expect(text(host)).not.toContain(PICKER);
     } finally {
       window.open = original;
     }
@@ -466,17 +503,17 @@ describe("ConnectNumberChoices in a real DOM", () => {
       window.open("https://www.facebook.com/", "_blank");
     };
     try {
-      const host = await mountChoices();
-      act(() => card(host, "A new number").click());
-      expect(live(host)).toContain("blocked");
-      expect(live(host)).toContain(window.location.host);
-      expect(live(host)).not.toContain("Start again");
-      expect(card(host, "A new number").disabled).toBe(false);
+      const host = await mountDialog();
+      await launch(host);
+      expect(heading(host)).toBe("Your browser stopped Meta's window");
+      expect(text(host)).toContain(window.location.host);
+      expect(text(host)).not.toContain("Start again");
+      expect(button(host, "Open Meta again").disabled).toBe(false);
       // Nothing was requested from the gateway for a window that never opened.
       expect(handoffs).toBe(0);
       // A late callback from the refused attempt is not a cancel.
       await act(async () => loginCallback?.({ authResponse: null }));
-      expect(live(host)).toContain("blocked");
+      expect(heading(host)).toBe("Your browser stopped Meta's window");
     } finally {
       window.open = original;
     }
@@ -491,11 +528,12 @@ describe("ConnectNumberChoices in a real DOM", () => {
       window.open("https://www.facebook.com/", "_blank");
     };
     try {
-      const host = await mountChoices(20);
-      act(() => card(host, "A new number").click());
-      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 60))));
-      expect(live(host)).toContain("Don't see Meta's window?");
-      expect(live(host)).toContain("Start again");
+      const host = await mountDialog(20);
+      await launch(host);
+      await wait(60);
+      expect(isLive(host)).toBe(true);
+      expect(text(host)).toContain(SLOW);
+      expect(has(host, "Cancel and go back")).toBe(true);
     } finally {
       window.open = original;
     }
@@ -509,9 +547,9 @@ describe("ConnectNumberChoices in a real DOM", () => {
       return { ok: true };
     };
     (window as unknown as { umami: unknown }).umami = { track: (n: string, d: unknown) => tracked.push([n, d]) };
-    const host = await mountChoices();
+    const host = await mountDialog();
     await runFlow(host, { authResponse: null });
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 40))));
+    await wait(40);
     expect(events).toEqual([{ event: "POPUP_CLOSED" }]);
     expect(tracked.find(([n]) => n === "es_abandon")?.[1]).toEqual({ step: "none", events: 0, after: "<10s" });
     delete (window as unknown as { umami?: unknown }).umami;
@@ -529,16 +567,14 @@ describe("ConnectNumberChoices in a real DOM", () => {
     await settle();
     await post("CANCEL", { current_step: "PHONE_NUMBER_SETUP" });
     await act(async () => loginCallback?.({ authResponse: null }));
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 40))));
+    await wait(40);
     expect(events).toContainEqual({ event: "CANCEL", currentStep: "PHONE_NUMBER_SETUP" });
     expect(events).toContainEqual({ event: "POPUP_CLOSED", currentStep: "PHONE_NUMBER_SETUP" });
     expect(tracked.find(([n]) => n === "es_abandon")?.[1]).toMatchObject({ step: "PHONE_NUMBER_SETUP", events: 1 });
     delete (window as unknown as { umami?: unknown }).umami;
   });
 
-  const wait = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
-
-  /** Open an observable Meta window from the Business app card; returns the window and a way to post as it. */
+  /** Open an observable Meta window on the Business app path; returns the window and a way to post as it. */
   async function openObserved(popupWatchdogMs?: number) {
     const popup = { closed: false };
     const original = window.open;
@@ -548,8 +584,8 @@ describe("ConnectNumberChoices in a real DOM", () => {
       loginCallback = cb;
       window.open("https://www.facebook.com/", "_blank");
     };
-    const host = await mountChoices(popupWatchdogMs, null);
-    await act(async () => card(host, "WhatsApp Business app").click());
+    const host = await mountDialog(popupWatchdogMs);
+    await launch(host, APP);
     window.open = original;
     const post = (event: string, data: Record<string, unknown>) =>
       act(async () => {
@@ -570,22 +606,23 @@ describe("ConnectNumberChoices in a real DOM", () => {
     const { host, post } = await openObserved();
     await post("CANCEL", QR);
     await act(async () => loginCallback?.({ authResponse: null }));
-    expect(live(host)).toContain("closed at the QR code step. Nothing changed.");
-    expect(live(host)).toContain("for about a week");
-    expect(live(host)).not.toContain("Meta error");
+    expect(heading(host)).toBe("Meta's window closed at the QR code step");
+    expect(text(host)).toContain("Nothing changed.");
+    expect(text(host)).toContain("for about a week");
+    expect(text(host)).not.toContain("Meta error");
   });
 
   const REPORTED = { error_message: "x", error_code: "524126", session_id: "f34b51d", timestamp: "1" };
 
-  test("a CANCEL that lands after the window closed still names the step and Meta's references", async () => {
+  test("a CANCEL that lands after the window closed keeps Meta's error and its references", async () => {
     const { host, post } = await openObserved();
     await post("ERROR", REPORTED);
     await act(async () => loginCallback?.({ authResponse: null }));
-    expect(live(host)).toContain("Meta didn't connect the number");
-    expect(live(host)).toContain("The Meta window was closed before a number was connected");
+    expect(text(host)).toContain("Meta didn't connect the number");
+    expect(text(host)).toContain("The Meta window was closed before a number was connected");
     await post("CANCEL", QR);
-    expect(live(host)).toContain("closed at the QR code step");
-    expect(live(host)).toContain("Meta error 524126 · session f34b51d");
+    expect(text(host)).toContain("Meta didn't connect the number");
+    expect(text(host)).toContain("Meta error 524126 · session f34b51d");
   });
 
   test("an error the customer got past is not quoted on a later cancel", async () => {
@@ -593,24 +630,22 @@ describe("ConnectNumberChoices in a real DOM", () => {
     await post("ERROR", REPORTED);
     await post("FINISH_ONLY_WABA", { waba_id: "100" });
     await act(async () => loginCallback?.({ authResponse: null }));
-    expect(live(host)).toContain("Nothing changed");
-    expect(live(host)).not.toContain("Meta error");
-    expect(live(host)).not.toContain("Not connected");
+    expect(heading(host)).toBe(PICKER);
+    expect(text(host)).toContain("Nothing changed");
+    expect(text(host)).not.toContain("Meta error");
+    expect(text(host)).not.toContain("Not connected");
   });
 
-  test("a known Meta error says what happened and what to do, with Meta's references", async () => {
+  test("a known Meta error opens its guide, with Meta's references and a retry", async () => {
     const { host, post } = await openObserved();
     await post("ERROR", { ...REPORTED, error_code: "3441067" });
     await act(async () => loginCallback?.({ authResponse: null }));
-    expect(live(host)).toContain("Not connected");
-    expect(live(host)).toContain("Another business portfolio holds this number");
-    expect(live(host)).toContain("Usually your previous WhatsApp provider. Ask them to release the number, then start again.");
-    expect(live(host)).toContain("Meta error 3441067 · session f34b51d");
-    expect(live(host)).not.toContain("The Meta window was closed");
-    // The heads-up gives way to the error, and the cards come back under "Start again".
-    expect(host.textContent).not.toContain(CONNECT_RELEASE_NOTE.lead);
-    expect(host.textContent).toContain("Start again");
-    expect(card(host, "A new number").disabled).toBe(false);
+    expect(text(host)).toContain("Not connected");
+    expect(heading(host)).toBe("Another provider is still holding this number");
+    expect(text(host)).toContain("Only they can let it go.");
+    expect(text(host)).toContain("Meta error 3441067 · session f34b51d");
+    expect(text(host)).not.toContain("The Meta window was closed");
+    expect(button(host, "I fixed it, open Meta again").disabled).toBe(false);
   });
 
   test("Copy puts Meta's references on the clipboard, from the keyboard too", async () => {
@@ -624,8 +659,7 @@ describe("ConnectNumberChoices in a real DOM", () => {
       const { host, post } = await openObserved();
       await post("ERROR", { ...REPORTED, error_code: "3441067" });
       await act(async () => loginCallback?.({ authResponse: null }));
-      const copy = [...host.querySelectorAll("button")].find((b) => b.textContent === "Copy");
-      if (!copy) throw new Error("no Copy button");
+      const copy = button(host, "Copy");
       // A native button: focusable, and Enter or Space activates it.
       expect(copy.tagName).toBe("BUTTON");
       expect(copy.getAttribute("type")).toBe("button");
@@ -639,41 +673,37 @@ describe("ConnectNumberChoices in a real DOM", () => {
     }
   });
 
-  test("asks to release a number another provider holds, before Meta opens", async () => {
-    const host = await mountChoices();
-    expect(host.textContent).toContain(`${CONNECT_RELEASE_NOTE.lead} ${CONNECT_RELEASE_NOTE.rest}`);
-  });
-
   test("a late CANCEL from an older window does not rewrite a newer attempt", async () => {
     const { host, post } = await openObserved();
     await act(async () => loginCallback?.({ authResponse: null }));
-    await act(async () => card(host, "A new number").click());
+    await act(async () => button(host, "Start again").click());
     await post("CANCEL", QR);
-    expect(live(host)).toBe("");
+    expect(isLive(host)).toBe(true);
+    expect(text(host)).not.toContain("QR code step");
   });
 
   test("the first Meta message clears the behind-this-window hint", async () => {
     const { host, post } = await openObserved(20);
     await wait(60);
-    expect(live(host)).toContain("Don't see Meta's window?");
+    expect(text(host)).toContain(SLOW);
     await post("START", {});
-    expect(live(host)).toBe("");
+    expect(text(host)).not.toContain(SLOW);
   });
 
   test("a Meta message before the watchdog fires means no hint at all", async () => {
     const { host, post } = await openObserved(20);
     await post("START", {});
     await wait(60);
-    expect(live(host)).toBe("");
+    expect(text(host)).not.toContain(SLOW);
   });
 
-  test("losing focus after the hint keeps it and its Start again: allowing pop-ups takes focus too", async () => {
-    const host = await mountChoices(20);
-    await act(async () => card(host, "A new number").click());
+  test("losing focus after the hint keeps it and its way out: allowing pop-ups takes focus too", async () => {
+    const host = await mountDialog(20);
+    await launch(host);
     await wait(60);
     await act(async () => void window.dispatchEvent(new Event("blur")));
-    expect(live(host)).toContain("Don't see Meta's window?");
-    expect(live(host)).toContain("Start again");
+    expect(text(host)).toContain(SLOW);
+    expect(has(host, "Cancel and go back")).toBe(true);
   });
 
   test("a message from an older attempt's window does not clear a newer attempt's hint", async () => {
@@ -682,22 +712,22 @@ describe("ConnectNumberChoices in a real DOM", () => {
     const original = window.open;
     window.open = (() => ({ closed: false })) as unknown as typeof window.open;
     try {
-      await act(async () => card(host, "A new number").click());
+      await act(async () => button(host, "Start again").click());
       await wait(60);
       await post("CANCEL", QR);
-      expect(live(host)).toContain("Don't see Meta's window?");
-      expect(live(host)).toContain("Start again");
+      expect(text(host)).toContain(SLOW);
+      expect(has(host, "Cancel and go back")).toBe(true);
     } finally {
       window.open = original;
     }
   });
 
   test("a retry after a cancel logs in again and exchanges with its own handoff", async () => {
-    const host = await mountChoices();
+    const host = await mountDialog();
     await runFlow(host, { authResponse: null });
     expect(handoffs).toBe(1);
 
-    act(() => card(host, "A new number").click());
+    act(() => button(host, "Start again").click());
     expect(loginCalls).toBe(2);
     await act(async () => loginCallback?.(FINISHED));
     await settle();
@@ -705,25 +735,25 @@ describe("ConnectNumberChoices in a real DOM", () => {
     expect(exchanges).toEqual([{ code: "code-1", state: "state-2" }]);
   });
 
-  test("a window that cannot be observed gets a neutral note that claims nothing, and Start again", async () => {
-    const host = await mountChoices(20);
-    await act(async () => card(host, "A new number").click());
+  test("a window that cannot be observed gets a neutral note that claims nothing, and a way out", async () => {
+    const host = await mountDialog(20);
+    await launch(host);
     await settle();
     await wait(60);
-    expect(live(host)).toContain("Don't see Meta's window?");
-    expect(live(host)).not.toContain("should be open");
-    expect(live(host)).toContain("Start again");
-    // Message only: the cards stay disabled until the customer resets.
-    expect(card(host, "A new number").disabled).toBe(true);
+    expect(text(host)).toContain(SLOW);
+    expect(text(host)).not.toContain("should be open");
+    expect(has(host, "Cancel and go back")).toBe(true);
+    // Message only: the dialog stays on the live status until the customer resets.
+    expect(isLive(host)).toBe(true);
     expect(navigated).toEqual([]);
   });
 
   test("a behind-this-window note followed by a completed callback still exchanges and navigates", async () => {
-    const host = await mountChoices(20);
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog(20);
+    await launch(host);
     await settle();
     await wait(60);
-    expect(live(host)).toContain("Don't see Meta's window?");
+    expect(text(host)).toContain(SLOW);
 
     await act(async () => loginCallback?.(FINISHED));
     await settle();
@@ -739,8 +769,8 @@ describe("ConnectNumberChoices in a real DOM", () => {
         release = resolve;
       });
     };
-    const host = await mountChoices();
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog();
+    await launch(host);
     await settle();
     await act(async () => {
       loginCallback?.(FINISHED);
@@ -752,42 +782,42 @@ describe("ConnectNumberChoices in a real DOM", () => {
     expect(navigated).toEqual(["/numbers"]);
   });
 
-  test("Start again resets the view so the customer can pick again", async () => {
-    const host = await mountChoices(20);
-    await act(async () => card(host, "A new number").click());
+  test("Cancel and go back resets the view so the customer can open Meta again", async () => {
+    const host = await mountDialog(20);
+    await launch(host);
     await settle();
     await wait(60);
 
-    const again = [...host.querySelectorAll("button")].find((b) => b.textContent === "Start again");
-    await act(async () => again?.click());
-    expect(live(host)).toBe("");
-    expect(card(host, "A new number").disabled).toBe(false);
+    await act(async () => button(host, "Cancel and go back").click());
+    expect(heading(host)).toBe(BRIEF);
+    expect(text(host)).not.toContain(SLOW);
+    expect(button(host, "Open Meta").disabled).toBe(false);
   });
 
   test("a window that took focus is not a blocked popup", async () => {
-    const host = await mountChoices(20);
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog(20);
+    await launch(host);
     await settle();
     window.dispatchEvent(new Event("blur"));
     await wait(60);
-    expect(live(host)).toBe("");
-    expect(card(host, "A new number").disabled).toBe(true);
+    expect(text(host)).not.toContain(SLOW);
+    expect(isLive(host)).toBe(true);
   });
 
   test("a page hidden by a popup opening as a tab is not a blocked popup either", async () => {
-    const host = await mountChoices(20);
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog(20);
+    await launch(host);
     await settle();
     Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
     Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
     await wait(60);
-    expect(live(host)).toBe("");
+    expect(text(host)).not.toContain(SLOW);
   });
 
   test("once the page is leaving, a second window's code is not exchanged", async () => {
-    const host = await mountChoices(20);
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog(20);
+    await launch(host);
     await settle();
     await wait(60);
     await act(async () => loginCallback?.(FINISHED));
@@ -806,11 +836,11 @@ describe("ConnectNumberChoices in a real DOM", () => {
       calls += 1;
       return calls === 1 ? { ok: true, data: { ok: false, code: "failed", error: "x" } } : exchanged();
     };
-    const host = await mountChoices();
+    const host = await mountDialog();
     await runFlow(host, FINISHED);
     expect(navigated).toEqual([]);
 
-    await act(async () => card(host, "A new number").click());
+    await act(async () => button(host, "Try again").click());
     await settle();
     await act(async () => loginCallback?.({ authResponse: { code: "code-2" } }));
     await settle();
@@ -824,96 +854,93 @@ describe("ConnectNumberChoices in a real DOM", () => {
       new Promise((resolve) => {
         release = resolve;
       });
-    const host = await mountChoices(20);
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog(20);
+    await launch(host);
     await settle();
     await wait(60);
-    expect(live(host)).toContain("Don't see Meta's window?");
+    expect(text(host)).toContain(SLOW);
 
     await act(async () => loginCallback?.(FINISHED));
-    expect(live(host)).toBe("");
+    expect(text(host)).not.toContain(SLOW);
     await act(async () => release(exchanged()));
     await settle();
   });
 
-  test("Start again does nothing while an exchange is in flight", async () => {
+  test("once Meta answered, the exchange in flight cannot be cancelled", async () => {
     let release: (value: unknown) => void = () => {};
     stubs.exchangeConnectCode = () =>
       new Promise((resolve) => {
         release = resolve;
       });
-    const host = await mountChoices(20);
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog(20);
+    await launch(host);
     await settle();
     await wait(60);
-    const again = [...host.querySelectorAll("button")].find((b) => b.textContent === "Start again");
     await act(async () => loginCallback?.(FINISHED));
-    await act(async () => again?.click());
-    expect(card(host, "A new number").disabled).toBe(true);
+    expect(has(host, "Cancel and go back")).toBe(false);
+    expect(isLive(host)).toBe(true);
     await act(async () => release(exchanged()));
     await settle();
   });
 
-  async function blockThenStartAgain(host: HTMLElement) {
-    await act(async () => card(host, "A new number").click());
+  async function slowThenCancel(host: HTMLElement) {
+    await launch(host);
     await settle();
     const staleCallback = loginCallback;
     await wait(60);
-    const again = [...host.querySelectorAll("button")].find((b) => b.textContent === "Start again");
-    await act(async () => again?.click());
+    await act(async () => button(host, "Cancel and go back").click());
     return staleCallback;
   }
 
-  test("an old window's cancel after Start again changes nothing on screen but is still recorded", async () => {
+  test("an old window's cancel after Cancel and go back changes nothing on screen but is still recorded", async () => {
     const events: unknown[] = [];
     stubs.recordConnectSessionEvent = async (input: unknown) => {
       events.push((input as { data: unknown }).data);
       return { ok: true };
     };
-    const host = await mountChoices(20);
-    const stale = await blockThenStartAgain(host);
+    const host = await mountDialog(20);
+    const stale = await slowThenCancel(host);
     await act(async () => stale?.({ authResponse: null }));
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 40))));
-    expect(live(host)).toBe("");
+    await wait(40);
+    expect(heading(host)).toBe(BRIEF);
     expect(events).toEqual([{ event: "POPUP_CLOSED" }]);
   });
 
   test("an old window's cancel does not stop the watchdog of the newer attempt", async () => {
-    const host = await mountChoices(60);
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog(60);
+    await launch(host);
     await settle();
     const stale = loginCallback;
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 100))));
-    const again = [...host.querySelectorAll("button")].find((b) => b.textContent === "Start again");
+    await wait(100);
     // Reset by hand, then open a second window and let the first one report a cancel.
-    await act(async () => again?.click());
-    await act(async () => card(host, "A new number").click());
+    await act(async () => button(host, "Cancel and go back").click());
+    openMeta(host);
     await settle();
     await act(async () => stale?.({ authResponse: null }));
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 100))));
-    expect(live(host)).toContain("Don't see Meta's window?");
+    await wait(100);
+    expect(text(host)).toContain(SLOW);
   });
 
-  test("an old window's cancel does not re-enable the cards of a newer attempt", async () => {
-    const host = await mountChoices(20);
-    const stale = await blockThenStartAgain(host);
-    await act(async () => card(host, "A new number").click());
+  test("an old window's cancel does not end a newer attempt", async () => {
+    const host = await mountDialog(20);
+    const stale = await slowThenCancel(host);
+    openMeta(host);
     await settle();
     await act(async () => stale?.({ authResponse: null }));
-    expect(live(host)).toBe("");
-    expect(card(host, "A new number").disabled).toBe(true);
+    expect(isLive(host)).toBe(true);
+    expect(text(host)).not.toContain(PICKER);
   });
 
   test("a visibilitychange while the page is still visible does not stop the watchdog", async () => {
-    const host = await mountChoices(20);
-    await act(async () => card(host, "A new number").click());
+    const host = await mountDialog(20);
+    await launch(host);
     await settle();
     document.dispatchEvent(new Event("visibilitychange"));
     await wait(60);
-    expect(live(host)).toContain("Don't see Meta's window?");
+    expect(text(host)).toContain(SLOW);
   });
 
-  test("a remounted panel cannot exchange a second code while the first is in flight", async () => {
+  test("a remounted dialog cannot exchange a second code while the first is in flight", async () => {
     let release: (value: unknown) => void = () => {};
     stubs.exchangeConnectCode = (input: unknown) => {
       exchanges.push((input as { data: { code: string; state: string } }).data);
@@ -921,16 +948,16 @@ describe("ConnectNumberChoices in a real DOM", () => {
         release = resolve;
       });
     };
-    const first = await mountChoices();
-    await act(async () => card(first, "A new number").click());
+    const first = await mountDialog();
+    await launch(first);
     await settle();
     const firstCallback = loginCallback;
 
     // The dialog is closed with X mid-flow and opened again.
     act(() => unmount?.());
     document.body.innerHTML = "";
-    const second = await mountChoices();
-    await act(async () => card(second, "A new number").click());
+    const second = await mountDialog();
+    await launch(second);
     await settle();
     const secondCallback = loginCallback;
 

@@ -1,3 +1,4 @@
+import { type ConnectCopy, en } from "./connect-flow/en";
 import type { ConnectPath } from "./embedded-signup";
 
 /**
@@ -19,36 +20,15 @@ export type ConnectLive = {
 export type LiveState = "done" | "now" | "next";
 export type LiveRow = { id: string; label: string; note?: string; state: LiveState; at?: number };
 
-const SCREENS: Record<ConnectPath, string> = {
-  "business-app": "Log in, choose your business, scan the code, old chats.",
-  "new-number": "Log in, choose your business, your number and name, the code.",
-};
-
 /** The four facts, in order: done when observed, the first unobserved one is now. */
-export function liveRows(live: ConnectLive, path: ConnectPath): LiveRow[] {
+export function liveRows(live: ConnectLive, path: ConnectPath, copy: ConnectCopy["live"] = en.live): LiveRow[] {
+  const { rows } = copy;
   const facts: { id: string; at?: number; label: [done: string, todo: string]; note?: string }[] = [
-    { id: "opened", at: live.openedAt, label: ["Meta's window opened", "Meta's window opens"] },
-    {
-      id: "finished",
-      at: live.finishedAt,
-      label: ["You finished Meta's four screens", "You finish Meta's four screens"],
-      note: `${SCREENS[path]} We cannot see inside Meta's window, so this one waits for you.`,
-    },
-    {
-      id: "connected",
-      at: live.connected?.at,
-      label: ["Meta handed your number to Eccos", "Meta hands your number to Eccos"],
-      note: "Automatic. It takes a few seconds.",
-    },
+    { id: "opened", at: live.openedAt, label: rows.opened },
+    { id: "finished", at: live.finishedAt, label: rows.finished, note: `${copy.screens[path]} ${copy.waits}` },
+    { id: "connected", at: live.connected?.at, label: rows.connected, note: copy.automatic },
     // Observed after this wizard ends (first 2xx delivery or first outbound delivered).
-    {
-      id: "first-message",
-      at: undefined,
-      label: ["Your first message went through", "Your first message goes through"],
-      note: live.connected
-        ? "One minute more. Choose what you want to do and we test it together."
-        : "The last step. We do it together.",
-    },
+    { id: "first-message", at: undefined, label: rows.first, note: live.connected ? copy.firstAfter : copy.firstBefore },
   ];
   const current = facts.findIndex((fact) => fact.at === undefined);
   return facts.map((fact, i) => {

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { useConnectCopy } from "./copy";
 import { Stepper } from "./stepper";
 import { BackAction, PrimaryAction, Rail, TextAction, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
 
@@ -19,21 +20,6 @@ function AppIcon({ app }: { app: App }) {
   );
 }
 
-const APPS: { app: App; title: string; name: string }[] = [
-  { app: "regular", title: "A phone inside a bubble", name: "The app is called WhatsApp." },
-  { app: "business", title: "A letter B inside a bubble", name: "The app is called WhatsApp Business." },
-];
-
-const MOVE_TO_BUSINESS = [
-  { key: "install", text: "Install WhatsApp Business from your phone's app store." },
-  { key: "sign-in", text: "Open it and sign in with the same number.", note: "It offers to bring your chats." },
-  {
-    key: "use",
-    text: "Use it as usual.",
-    note: "Meta often asks for about a week of normal use before it lets you connect.",
-  },
-];
-
 /**
  * 1.2b: the clarifying question. Catches the regular WhatsApp case before
  * Meta's window opens, where it would only fail (3441069).
@@ -47,14 +33,19 @@ export function IconStep({
   onOtherNumber: () => void;
   onBack: () => void;
 }) {
+  const copy = useConnectCopy();
+  const t = copy.icon;
+  const otherNumber = copy.trouble.otherNumber;
   const [app, setApp] = useState<App | null>(null);
+  const apps: { app: App; title: string; name: string }[] = [
+    { app: "regular", ...t.regular },
+    { app: "business", ...t.business },
+  ];
   return (
     <WizardCard>
-      <WizardHeading title="Which WhatsApp icon is on your phone?">
-        Look at the app you open to answer your customers.
-      </WizardHeading>
-      <div role="radiogroup" aria-label="Which WhatsApp icon is on your phone?" className="flex flex-col gap-2 sm:flex-row">
-        {APPS.map((option) => {
+      <WizardHeading title={t.title}>{t.lead}</WizardHeading>
+      <div role="radiogroup" aria-label={t.title} className="flex flex-col gap-2 sm:flex-row">
+        {apps.map((option) => {
           const checked = app === option.app;
           return (
             <label
@@ -91,22 +82,20 @@ export function IconStep({
       {app === "regular" ? (
         <Rail tone="warning" className="gap-3">
           <div className="flex flex-col gap-1.5">
-            <p className="m-0 text-[15px] leading-5 font-semibold text-foreground">Then move the number to WhatsApp Business first</p>
-            <p className="m-0 text-sm text-muted-foreground">
-              Meta only links the Business app. Moving takes about ten minutes and your chats come with you.
-            </p>
+            <p className="m-0 text-[15px] leading-5 font-semibold text-foreground">{t.moveTitle}</p>
+            <p className="m-0 text-sm text-muted-foreground">{t.moveBody}</p>
           </div>
-          <Stepper steps={MOVE_TO_BUSINESS} className="pt-0.5" />
+          <Stepper steps={t.moveSteps.map((step) => ({ key: step.text, ...step }))} className="pt-0.5" />
         </Rail>
       ) : null}
       <WizardFooter>
         <div className="flex flex-wrap items-center gap-5">
           <BackAction onClick={onBack} />
-          {app === "regular" ? <TextAction onClick={onOtherNumber}>Use a different number</TextAction> : null}
+          {app === "regular" ? <TextAction onClick={onOtherNumber}>{otherNumber}</TextAction> : null}
         </div>
         {app ? (
           <PrimaryAction onClick={onBusinessApp} icon={app === "regular" ? null : undefined}>
-            {app === "regular" ? "I moved it, continue" : "Continue"}
+            {app === "regular" ? t.movedContinue : t.continue}
           </PrimaryAction>
         ) : null}
       </WizardFooter>

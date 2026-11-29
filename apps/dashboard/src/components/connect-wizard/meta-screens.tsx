@@ -1,5 +1,6 @@
 import type { ConnectPath } from "../../lib/embedded-signup";
 import { cn } from "@/lib/utils";
+import { useConnectCopy } from "./copy";
 
 /** Thumbnails of Meta's screens: shapes, not screenshots, so they never claim Meta's exact pixels. */
 type Sketch = "login" | "business" | "qr" | "history" | "details" | "code";
@@ -71,51 +72,15 @@ function Thumb({ sketch }: { sketch: Sketch }) {
   }
 }
 
-const LOGIN = {
-  sketch: "login",
-  title: "Log in with Facebook",
-  body: 'Use your own account. If it asks "Continue as you?", say yes.',
-} as const;
-const BUSINESS = {
-  sketch: "business",
-  title: "Choose your business",
-  body: 'Meta calls it a "business portfolio". Pick yours from the list. If the list is empty, create one with the name of your business.',
-} as const;
-
-const META_SCREENS: Record<ConnectPath, { sketch: Sketch; title: string; body: string }[]> = {
-  "business-app": [
-    LOGIN,
-    BUSINESS,
-    {
-      sketch: "qr",
-      title: "Scan a square code with your phone",
-      body: "Meta sends a message to your WhatsApp Business app. Open it, tap the button, and point the phone at the code on your computer screen.",
-    },
-    {
-      sketch: "history",
-      title: "Decide about your old chats",
-      body: "Say yes to see your recent chats in Eccos too. Say no to start from today. Both work, and your phone keeps everything either way.",
-    },
-  ],
-  "new-number": [
-    LOGIN,
-    BUSINESS,
-    {
-      sketch: "details",
-      title: "Type your number and your business name",
-      body: "Write the number with its country code. The name is what your customers will see, so use the real name of your business.",
-    },
-    {
-      sketch: "code",
-      title: "Enter the code Meta sends you",
-      body: "Choose SMS or a call. A six-digit code reaches the phone in a few seconds. Type it into Meta's window.",
-    },
-  ],
+const SKETCHES: Record<ConnectPath, Sketch[]> = {
+  "business-app": ["login", "business", "qr", "history"],
+  "new-number": ["login", "business", "details", "code"],
 };
 
 /** Meta's four screens for a path, in order, each with its thumbnail. */
 export function MetaScreens({ path }: { path: ConnectPath }) {
-  const screens = META_SCREENS[path];
+  const { screens: copy } = useConnectCopy();
+  const screens = SKETCHES[path].map((sketch) => ({ sketch, ...copy[sketch] }));
   return (
     <ol className="m-0 list-none p-0">
       {screens.map((screen, i) => (
@@ -132,6 +97,7 @@ export function MetaScreens({ path }: { path: ConnectPath }) {
           <div className="flex min-w-0 flex-1 flex-col gap-1">
             <p className="m-0 text-[15px] leading-5 font-semibold text-foreground">{screen.title}</p>
             <p className="m-0 text-sm text-muted-foreground">{screen.body}</p>
+            {"accessCode" in screen ? <p className="m-0 text-sm text-foreground">{screen.accessCode}</p> : null}
           </div>
         </li>
       ))}

@@ -7,8 +7,9 @@ import { getConnectBlock, type ConnectBlock } from "../server/connect-block";
 import { getHeldEvents } from "../server/gateway";
 import { HeldReplay } from "../components/dashboard/held-replay";
 import { FailureView } from "../components/dashboard/failure";
-import { CONNECT_FORK_DESCRIPTION, ConnectNumberChoices } from "../components/dashboard/connect-number";
 import { ConnectWizard } from "../components/connect-wizard/connect-wizard";
+import { browserConnectLanguage, type ConnectLanguage } from "../lib/connect-flow/language";
+import { getConnectLanguage } from "../server/connect-language";
 import { ConnectLinkButton } from "../components/dashboard/connect-link-dialog";
 import { NumbersTable } from "../components/dashboard/numbers-table";
 import { SubscriptionGate, SubscriptionNotice } from "../components/dashboard/subscription-notice";
@@ -44,8 +45,12 @@ export const Route = createFileRoute("/numbers")({
   }),
   // What the connect fork owes (the role), and what a pause left held, read with the page, not the shell.
   loader: async () => {
-    const [blocked, held] = await Promise.all([getConnectBlock(), getHeldEvents().catch(() => null)]);
-    return { blocked, held: held?.ok ? held.data : null };
+    const [blocked, held, language] = await Promise.all([
+      getConnectBlock(),
+      getHeldEvents().catch(() => null),
+      getConnectLanguage().catch(browserConnectLanguage),
+    ]);
+    return { blocked, held: held?.ok ? held.data : null, language };
   },
   component: NumbersPage,
 });
@@ -61,7 +66,7 @@ function NumbersPage() {
   const root = useLoaderData({ from: "__root__" });
   const router = useRouter();
   const { wabaId, connectError, connectSkipped } = Route.useSearch();
-  const { blocked, held } = Route.useLoaderData();
+  const { blocked, held, language } = Route.useLoaderData();
   if (!root.ok) {
     return (
       <Page title="Numbers" kicker="Connection">
@@ -117,6 +122,7 @@ function NumbersPage() {
               canManageBilling={canManageBilling}
               canConnect={canConnect}
               blocked={blocked}
+              language={language}
             />
             {/* NOTHING POINTS AT THE PASTED-TOKEN PATH FROM HERE, on purpose.
                 A sentence used to send operators to it in Settings; it is now
@@ -163,13 +169,13 @@ function NumbersPage() {
  *
  * On first run the fork is the whole point of the screen and sits centred and
  * alone (`NumbersPage` above). Once numbers exist, adding another is an
- * occasional act, so the same `ConnectNumberChoices` opens in a centred dialog
+ * occasional act, so the same wizard opens in a centred dialog, starting at the path,
  * from the "+ Add number" button in the header's action slot.
  *
  * WHY A CENTRED DIALOG AND NOT A SIDE SHEET, which is what /templates uses for
  * its own header action: the overlay rule in docs/DASHBOARD-DESIGN.md splits
  * them by register, and this one is a DECISION, not a task. It has no fields
- * and no submit — the two cards ARE the actions — it leaves the page either
+ * and no submit — it walks to Meta and its guides — it leaves the page either
  * way, and its consequence copy ("A number on WhatsApp today stops working in
  * the app") is the reason the fork exists as a screen at all. The house
  * sheets are all `sm:max-w-md`, a width that wraps that line. And the list
@@ -189,12 +195,15 @@ export function NumbersView({
   connectError,
   connectSkipped,
   blocked,
+  language,
   held,
   onRefresh,
   onReplayed,
 }: {
   /** What stops the signed-in user connecting right now, for the add-number fork. */
   blocked?: ConnectBlock | null;
+  /** The connect flow's language, from the browser's. */
+  language?: ConnectLanguage;
   /** Events stored while the workspace was paused; null when unread. */
   held?: HeldEvents | null;
   resources: AccountResources;
@@ -287,6 +296,7 @@ export function NumbersView({
           busy={busy}
           onBusyChange={setBusy}
           blocked={blocked}
+          language={language}
           notice={notice("mb-0")}
           canConnect={canConnect}
         />
@@ -294,6 +304,9 @@ export function NumbersView({
     </Page>
   );
 }
+
+/** The add-number dialog's description: the same steps and guides as the first number. */
+export const ADD_NUMBER_DESCRIPTION = "The same steps as your first number. Meta opens in its own window.";
 
 /** Shown in place of the connect fork to a member whose role may not connect. */
 export const ASK_AN_ADMIN = "Ask an owner or admin of this workspace to connect a number.";
@@ -310,6 +323,7 @@ export function FirstRunConnect({
   canManageBilling = true,
   canConnect = true,
   blocked,
+  language,
 }: {
   closed: boolean;
   billing: boolean;
@@ -318,13 +332,14 @@ export function FirstRunConnect({
   canConnect?: boolean;
   /** What stops the signed-in user connecting right now: a role that may not. */
   blocked?: ConnectBlock | null;
+  language?: ConnectLanguage;
 }) {
   if (closed && billing) return <SubscriptionGate subscribed={subscribed} canManage={canManageBilling} />;
   if (!canConnect) return <p className="m-0 text-sm text-muted-foreground">{ASK_AN_ADMIN}</p>;
   return (
     <>
       {closed ? <SubscriptionNotice billing={false} numbers={0} reconnect={false} className="mb-0" /> : null}
-      <ConnectWizard closed={closed} blocked={blocked} />
+      <ConnectWizard closed={closed} blocked={blocked} language={language} />
     </>
   );
 }
@@ -356,10 +371,12 @@ function AddNumberDialog({
   busy,
   onBusyChange,
   blocked,
+  language,
   notice,
   canConnect,
 }: {
   blocked?: ConnectBlock | null;
+  language?: ConnectLanguage;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   busy: boolean;
@@ -381,17 +398,17 @@ function AddNumberDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent initialFocus={description}>
+      <DialogContent initialFocus={description} className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>Add another number</DialogTitle>
           <DialogDescription ref={description} tabIndex={-1}>
-            {canConnect ? CONNECT_FORK_DESCRIPTION : ASK_AN_ADMIN}
+            {canConnect ? ADD_NUMBER_DESCRIPTION : ASK_AN_ADMIN}
           </DialogDescription>
         </DialogHeader>
         {canConnect ? (
           <>
             {notice}
-            <ConnectNumberChoices onBusyChange={onBusyChange} blocked={blocked} />
+            <ConnectWizard inDialog onBusyChange={onBusyChange} blocked={blocked} language={language} />
           </>
         ) : null}
       </DialogContent>

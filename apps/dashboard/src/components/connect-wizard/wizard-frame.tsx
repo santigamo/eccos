@@ -1,22 +1,22 @@
-import type { ReactNode } from "react";
+import { type ReactNode, createContext, useContext } from "react";
 import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useConnectCopy } from "./copy";
 
+/** The steps' names in English, for the technical part support reads. */
 export const WIZARD_STEPS = ["Get ready", "Your number", "What Meta shows", "Connect", "Set up", "Test"] as const;
 
 /** "Step n of 6 · name", over six segments. The segments repeat the label, so they are hidden from readers. */
-export function WizardProgress({ step, label = WIZARD_STEPS[step - 1] }: { step: number; label?: string }) {
+export function WizardProgress({ step, label }: { step: number; label?: string }) {
+  const t = useConnectCopy();
   return (
     <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
       <p className="m-0 text-[11px] leading-3.5 font-medium tracking-wider text-muted-foreground uppercase">
-        <span className="text-foreground">
-          Step {step} of {WIZARD_STEPS.length}
-        </span>{" "}
-        · {label}
+        <span className="text-foreground">{t.progress(step, t.steps.length)}</span> · {label ?? t.steps[step - 1]}
       </p>
       <div aria-hidden="true" className="flex items-center gap-1">
-        {WIZARD_STEPS.map((name, i) => (
+        {t.steps.map((name, i) => (
           <span key={name} className={cn("h-0.5 flex-1 sm:w-8 sm:flex-none", i < step ? "bg-foreground" : "bg-(--line)")} />
         ))}
       </div>
@@ -24,10 +24,19 @@ export function WizardProgress({ step, label = WIZARD_STEPS[step - 1] }: { step:
   );
 }
 
-/** The bordered card one step lives in. On a phone the page is the card. */
+/** False inside a surface that is already framed, such as a dialog. */
+export const WizardFramed = createContext(true);
+
+/** The bordered card one step lives in. On a phone, or in a dialog, the surface is the card. */
 export function WizardCard({ children }: { children: ReactNode }) {
+  const framed = useContext(WizardFramed);
   return (
-    <section tabIndex={-1} className="flex flex-col gap-6 outline-none sm:border sm:border-border sm:bg-card sm:p-7">{children}</section>
+    <section
+      tabIndex={-1}
+      className={cn("flex flex-col gap-6 outline-none", framed && "sm:border sm:border-border sm:bg-card sm:p-7")}
+    >
+      {children}
+    </section>
   );
 }
 
@@ -87,7 +96,8 @@ export function PrimaryAction({
   );
 }
 
-export function BackAction({ onClick, children = "Back" }: { onClick: () => void; children?: ReactNode }) {
+export function BackAction({ onClick, children }: { onClick: () => void; children?: ReactNode }) {
+  const t = useConnectCopy();
   return (
     <button
       type="button"
@@ -95,7 +105,7 @@ export function BackAction({ onClick, children = "Back" }: { onClick: () => void
       className="flex items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground"
     >
       <ArrowLeftIcon aria-hidden="true" className="size-3.5" />
-      {children}
+      {children ?? t.back}
     </button>
   );
 }
@@ -129,9 +139,10 @@ const MONOGRAM = "flex shrink-0 items-center justify-center border border-(--lin
 
 /** The founder's way in, on every screen. `large` is the "still stuck" variant under a problem. */
 export function FounderNote({ onWrite, large = false }: { onWrite: () => void; large?: boolean }) {
+  const { founder } = useConnectCopy();
   const link = (
     <button type="button" onClick={onWrite} className="font-medium text-foreground underline decoration-1 underline-offset-3">
-      Write to Santi
+      {founder.write}
     </button>
   );
   if (!large) {
@@ -141,7 +152,8 @@ export function FounderNote({ onWrite, large = false }: { onWrite: () => void; l
           S
         </span>
         <p className="m-0 text-[13px] leading-4.5 text-muted-foreground">
-          Stuck at any point? {link}, who built Eccos. He answers himself.
+          {founder.stuck} {link}
+          {founder.who}
         </p>
       </div>
     );
@@ -152,9 +164,9 @@ export function FounderNote({ onWrite, large = false }: { onWrite: () => void; l
         S
       </span>
       <div className="flex flex-col gap-0.5">
-        <p className="m-0 text-sm font-semibold text-foreground">Still stuck? Write to me.</p>
+        <p className="m-0 text-sm font-semibold text-foreground">{founder.stillStuck}</p>
         <p className="m-0 text-[13px] leading-4.5 text-muted-foreground">
-          I'm Santi and I built Eccos. Tell me what happened and I will sort it out with you. {link}
+          {founder.sortIt} {link}
         </p>
       </div>
     </div>

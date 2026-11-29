@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { CheckIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { LiveState } from "@/lib/connect-live";
+import { useConnectCopy } from "./copy";
 
 export type StepperStep = {
   key: string;
@@ -16,9 +17,6 @@ export type StepperStep = {
   /** Under the note, such as a copy button. */
   extra?: ReactNode;
 };
-
-/** The marker is drawn, so a reader hears the state instead. */
-const STATE_WORDS: Record<LiveState, string> = { done: "Done: ", now: "Now: ", next: "Next: " };
 
 function Marker({ index, state }: { index: number; state?: LiveState }) {
   if (state === "done") {
@@ -46,6 +44,8 @@ function Marker({ index, state }: { index: number; state?: LiveState }) {
 
 /** The vertical stepper: a 20px square marker, a thread to the next step, the instruction and its note. */
 export function Stepper({ steps, className }: { steps: StepperStep[]; className?: string }) {
+  // The marker is drawn, so a reader hears the state instead.
+  const { stepStates } = useConnectCopy();
   return (
     <ol className={cn("m-0 flex list-none flex-col p-0", className)}>
       {steps.map((step, i) => {
@@ -68,7 +68,7 @@ export function Stepper({ steps, className }: { steps: StepperStep[]; className?
                         : "text-foreground",
                   )}
                 >
-                  {step.state ? <span className="sr-only">{STATE_WORDS[step.state]}</span> : null}
+                  {step.state ? <span className="sr-only">{stepStates[step.state]}</span> : null}
                   {step.text}
                 </span>
                 {step.note ? <span className="text-[13px] leading-4.5 text-muted-foreground">{step.note}</span> : null}

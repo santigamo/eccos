@@ -55,7 +55,7 @@ export function ConnectOutcome({
   canManageBilling = true,
 }: ConnectOutcomeSearch & { billing?: boolean; canManageBilling?: boolean }) {
   // Counted once per gateway redirect: a reload or Back renders the same URL.
-  // Success carries no parameter; it is tracked in `connect-number.tsx`.
+  // Success carries no parameter; it is tracked in `use-embedded-signup.ts`.
   useEffect(() => {
     if (!connectError && !connectSkipped) return;
     if (revisitedDocument()) return;

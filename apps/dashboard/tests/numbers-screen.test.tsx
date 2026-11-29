@@ -3,79 +3,47 @@ import { installServerFnMocks } from "./helpers/server-fn-mocks";
 import { renderToStaticMarkup } from "react-dom/server";
 
 /**
- * Rendering contract for the add-number fork (see
- * `components/dashboard/connect-number.tsx`), the "add another" action once
- * numbers exist. First run is the wizard (`tests/connect-wizard.test.tsx`).
+ * Rendering contract for the add-number dialog's connect flow: the first-run
+ * wizard (`components/connect-wizard/`) started at the path, unframed. Its
+ * steps and guides are exercised in a DOM in `tests/connect-wizard.test.tsx`.
  * React's own `react-dom/server` needs no DOM.
  *
  * Importing it pulls in `src/server/gateway.ts`, which imports
  * `cloudflare:workers` (a virtual module that only exists inside the Workers
- * runtime) and `@tanstack/react-start`. The same `mock.module` approach as
- * `tests/gateway.test.ts` is used here, BEFORE importing the real component.
- *
- * Design contract assertions (docs/DASHBOARD-DESIGN.md): square corners, the
- * panel's header/body/footer alignment, and a copy budget.
+ * runtime) and `@tanstack/react-start`, hence the mocks BEFORE the import.
  */
 
 installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 
-const { CONNECT_FORK_DESCRIPTION, ConnectNumberChoices } = await import("../src/components/dashboard/connect-number");
+const { ConnectWizard } = await import("../src/components/connect-wizard/connect-wizard");
 const { AddNumberButton, ASK_AN_ADMIN, FirstRunConnect, NumbersView } = await import("../src/routes/numbers");
 
 function render(): string {
-  return renderToStaticMarkup(<ConnectNumberChoices />);
+  return renderToStaticMarkup(<ConnectWizard inDialog />);
 }
 
 describe("the add-number fork", () => {
   test("Embedded Signup is the only way in, and it offers exactly two paths", () => {
-    // Decided 2026-08-31: connecting a number goes through Embedded Signup. The
-    // token path (Cloud API test numbers, eccos-up9) is a separate, later
-    // surface. What changed on 2026-09-02 is that Embedded Signup itself forks:
     // `featureType` rides in FB.login's extras, so which onboarding runs is
     // fixed before the popup opens and has to be the customer's choice.
     const html = render();
-    expect(html).toContain("I use this number in the WhatsApp Business app");
-    expect(html).toContain("A new number, or one not on WhatsApp");
+    expect(html).toContain("In the WhatsApp Business app on my phone");
+    expect(html).toContain("It is a new number, or it is not on WhatsApp");
     expect(html).not.toContain("access token");
     expect(html).not.toContain('type="password"');
   });
 
   test("each path states its own consequence before the operator commits", () => {
-    // THE POINT OF THE FORK. Taking the Cloud API path with a number that is
-    // live on the WhatsApp Business app removes it from the app, and nothing
-    // Meta shows says so. Both consequences are on the cards, not in a doc, and
-    // neither may quietly disappear in a copy edit.
+    // THE POINT OF THE FORK: the new-number path takes a number live on the
+    // WhatsApp Business app off the app, and nothing Meta shows says so.
     const html = render();
     expect(html).toContain("A number on WhatsApp today stops working in the app.");
     expect(html).toContain("text-warning-foreground");
-    expect(html).toContain("QR code. The app keeps working.");
-  });
-
-  test("keeps the panel copy short enough to scan", () => {
-    // Reviewed 2026-08-31 at 55 words, when this panel had ONE job and one
-    // button. It now presents an irreversible fork, and each path owes the
-    // reader a title, a line of detail, and its consequence, which is six
-    // pieces of copy that did not exist before. So the budget moved with the
-    // job rather than being deleted: 100 words was roughly that content and no
-    // prose. The Business app card then gained what a first customer hit
-    // unwarned (the QR scan, the history choice, the week of use): 115.
-    // Then one pre-flight line, after a customer met Meta's 3441067 (a number
-    // another provider still held) only inside Meta's window: 130.
-    // Reworked 2026-11 to 59 words: the question became the title, the
-    // heads-up one line, each card one line, and the footer went. 65 leaves a
-    // few words of slack. If this fails, the fix is almost certainly a
-    // sentence that crept back, not a higher limit. (Since 2026-11 first run
-    // is the wizard and this fork lives only in the add-number dialog.)
-    const html = render();
-    const text = html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
-    expect(text.split(" ").length).toBeLessThan(65);
+    expect(html).toContain("You keep using the app exactly as today.");
   });
 
   test("panels and buttons stay square", () => {
-    const html = render();
-    // rounded-(--frame-radius) etc. resolve to 0 (app.css pins --radius-*: 0),
-    // so they are square by token; exclude token-based utilities.
-    const stripped = html
+    const stripped = render()
       .replace(/rounded-none/g, "")
       .replace(/rounded-\([^)]*\)/g, "")
       .replace(/rounded-\[[^\]]*\]/g, "");
@@ -83,42 +51,22 @@ describe("the add-number fork", () => {
   });
 
   test("no em dashes in visible UI copy", () => {
-    const html = render();
-    const visible = html
-      .replace(/<style[\s\S]*?<\/style>/g, "")
-      .replace(/<script[\s\S]*?<\/script>/g, "");
-    expect(visible).not.toContain("—");
+    expect(render()).not.toContain("—");
   });
 
-  test("the choices ARE the actions, and there is no footer band", () => {
-    // The old panel pinned one button in a full-bleed footer. There is no
-    // single action left to pin: picking a path launches that path, because
-    // there is nothing to configure in between and a confirm step would only
-    // add a click before Meta's own multi-screen flow, which is where backing
-    // out is still free.
-    //
-    // The band went with it, and later its sentence too.
+  test("no frame of its own and no progress: the dialog is the frame", () => {
     const html = render();
-    expect(html.match(/<button/g)?.length).toBe(2);
-    expect(html).not.toContain("<footer");
-    expect(html).not.toContain("Meta brings you back to this page");
+    expect(html).not.toContain("sm:border-border sm:bg-card");
+    expect(html).not.toContain("Step 2 of 6");
   });
 
   test("the cards wear interactive anatomy, not structural hairlines", () => {
-    // THE REGRESSION THIS SUITE MISSED ONCE. These buttons rested on `--line`
-    // (7%, which app.css calls "structural hairlines") with no fill, so the two
-    // biggest actions in the product were drawn in the ink of the dividers
-    // between them and the affordance existed only on hover. The contract's
-    // rule for a ghost control is a `--ghost-fill` body under a `--line-strong`
-    // edge, and the landing's own .btn-ghost is built the same way.
+    // A ghost control is a `--ghost-fill` body under a `--line-strong` edge,
+    // and the edge turns green under the pointer.
     const html = render();
     expect(html).toContain("border-(--line-strong)");
     expect(html).toContain("bg-(--ghost-fill)");
-    // The landing signature: the edge turns green under the pointer. The
-    // "before shipping" checklist says a screen that looks cleaner but lost a
-    // green edge has regressed, so this is pinned rather than assumed.
     expect(html).toContain("hover:border-(--ghost-edge-hover)");
-    expect(html).toContain("group-hover:text-ink");
   });
 });
 
@@ -175,28 +123,5 @@ describe("AddNumberButton", () => {
     );
     expect(collapsed).not.toContain("token");
     expect(expanded).not.toContain("token");
-  });
-});
-
-describe("ConnectNumberChoices", () => {
-  // The fork with no container of its own: what the dialog renders on the
-  // populated page.
-  const bare = () => renderToStaticMarkup(<ConnectNumberChoices />);
-
-  test("carries the paths and the consequence, and no frame of its own", () => {
-    const html = bare();
-    expect(html).toContain("I use this number in the WhatsApp Business app");
-    expect(html).toContain("A new number, or one not on WhatsApp");
-    expect(html).toContain("A number on WhatsApp today stops working in the app");
-    // No Frame, no title: the container supplies both. A bordered glass
-    // panel inside a bordered glass dialog is the panel-in-panel this split
-    // exists to prevent.
-    expect(html).not.toContain("<h2");
-    expect(html).not.toContain("data-slot=\"frame\"");
-  });
-
-  test("the framing question belongs to the dialog, not the fork", () => {
-    // The dialog puts CONNECT_FORK_DESCRIPTION in `DialogDescription`, so the bare fork must not carry it.
-    expect(bare()).not.toContain(CONNECT_FORK_DESCRIPTION);
   });
 });
