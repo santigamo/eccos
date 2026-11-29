@@ -38,7 +38,7 @@ mock.module("@tanstack/react-router", () => ({
 const { NumbersTable } = await import("../src/components/dashboard/numbers-table");
 const { recheckNotice } = await import("../src/lib/provisioning-copy");
 
-type Status = "pending" | "active" | "failed";
+type Status = "pending" | "active" | "failed" | "disconnected";
 
 /** Default coexistence state: an ordinary number that owes Meta nothing. */
 function coexistenceOf(status: CoexistenceSyncStatus): CoexistenceResource {
@@ -79,6 +79,7 @@ function resources(
         displayPhoneNumber: `+34 600 000 00${index}`,
       })),
       coexistence: coexistenceOf(waba.coexistence ?? "not_applicable"),
+      disconnection: waba.status === "disconnected" ? { reason: "partner_removed" as const, at: Date.UTC(2026, 10, 20, 9, 30) } : null,
     })),
     phones: [],
   };
@@ -416,5 +417,33 @@ describe("NumbersTable", () => {
     expect(html).toContain("One WhatsApp Business account is connected but has no business phone number yet");
     expect(html).toContain("Connection failed");
     expect(html).toContain("waba-broken");
+  });
+
+  test("a disconnected number says why and since when, and offers reconnect and remove", () => {
+    const state = resources({ wabaId: "waba-gone", status: "disconnected", phones: 1 });
+    const html = renderToStaticMarkup(<NumbersTable resources={state} canRemove onReconnect={() => undefined} />);
+    const body = text(html);
+    expect(html).toContain("disconnected");
+    expect(body).toContain("Disconnected from Meta");
+    expect(body).toContain("Eccos was removed as a partner of this WhatsApp Business account in Meta.");
+    expect(body).toContain("Since 2026-11-20 09:30:00 UTC.");
+    expect(body).toContain("Reconnect");
+    expect(html).toContain('aria-label="Remove +34 600 000 000"');
+    // Not a phone-less account waiting on a number, and not a re-check.
+    expect(body).not.toContain("Waiting on a phone number");
+    expect(body).not.toContain("Re-check");
+  });
+
+  test("a member who may not remove sees the reason without the actions", () => {
+    const html = render(resources({ wabaId: "waba-gone", status: "disconnected", phones: 0 }));
+    expect(text(html)).toContain("Disconnected from Meta");
+    expect(html).not.toContain("<button");
+  });
+
+  test("an owner or admin gets one kebab per row instead of the bare re-check", () => {
+    const state = resources({ wabaId: "waba-a", status: "active", phones: 1 });
+    const html = renderToStaticMarkup(<NumbersTable resources={state} canRemove />);
+    expect(html).toContain('aria-label="Actions for +34 600 000 000"');
+    expect(html).not.toContain('<span class="text-muted-foreground">—</span>');
   });
 });

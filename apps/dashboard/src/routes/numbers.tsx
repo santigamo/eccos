@@ -270,6 +270,8 @@ export function NumbersView({
           nextWabaId={nextWabaId}
           supportEmail={supportEmail}
           onRefresh={onRefresh}
+          canRemove={canConnect}
+          onReconnect={canConnect ? () => setAdding(true) : undefined}
         />
       </div>
       {/* Mounted only while open, so a previous attempt's inline error never

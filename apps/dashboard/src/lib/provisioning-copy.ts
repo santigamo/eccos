@@ -1,4 +1,4 @@
-import type { AccountWabaResource, CoexistenceResource } from "@eccos/gateway-contract";
+import type { AccountWabaResource, CoexistenceResource, WabaDisconnectReason } from "@eccos/gateway-contract";
 
 /**
  * What a customer reads about a number's provisioning, keyed on structured
@@ -79,4 +79,33 @@ export function failedWabaCopy(waba: Pick<AccountWabaResource, "coexistence" | "
     return `${subject} not connected: Eccos started importing your WhatsApp Business app data and could not finish. Contact Eccos support.`;
   }
   return `${subject} not connected yet: Eccos could not finish the setup. Connect it again; if it still fails, contact Eccos support.`;
+}
+
+const DISCONNECT_COPY: Record<WabaDisconnectReason, string> = {
+  account_deleted: "Meta reports that this WhatsApp Business account was deleted.",
+  partner_removed: "Eccos was removed as a partner of this WhatsApp Business account in Meta.",
+  app_uninstalled: "The Eccos app's access to this WhatsApp Business account was removed in Meta.",
+  account_disabled: "Meta disabled this WhatsApp Business account.",
+  not_found: "Meta no longer finds this WhatsApp Business account, or no longer lets Eccos see it.",
+  token_invalid: "Meta no longer accepts the access this account granted Eccos.",
+  no_permission: "Eccos no longer has permission to use this WhatsApp Business account.",
+};
+
+/** Why a `disconnected` WABA stopped, and the two ways out. */
+export function disconnectedCopy(waba: Pick<AccountWabaResource, "disconnection">): string {
+  const why = waba.disconnection ? DISCONNECT_COPY[waba.disconnection.reason] : "Meta stopped letting Eccos use this account.";
+  return `${why} It no longer sends or receives through Eccos. Reconnect it if the account still exists in Meta, or remove it from this workspace.`;
+}
+
+/** What removing a WABA from the workspace does, for its confirmation. */
+export function removeNumberCopy(waba: Pick<AccountWabaResource, "phones">): string[] {
+  return [
+    ...(waba.phones.length > 1
+      ? [`This removes the whole WhatsApp Business account, with its ${waba.phones.length} numbers.`]
+      : []),
+    "Eccos stops receiving and sending messages for it, including scheduled sends and broadcasts.",
+    "Conversations and media are kept. They show again if you connect this same account later.",
+    "The number is not deleted in Meta: it stays in your WhatsApp Business account.",
+    "To use it with Eccos again, connect it with Add number.",
+  ];
 }

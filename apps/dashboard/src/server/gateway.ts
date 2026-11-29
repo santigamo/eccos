@@ -90,6 +90,7 @@ import type {
   OutboundListOpts,
   OutboundRow,
   ReconcileWabaResult,
+  RemoveWabaResult,
   ResubscribeResult,
   RetryFailedResult,
   ScopedOrg,
@@ -150,6 +151,7 @@ export type {
   ThreadView,
   ProvisioningStatus,
   ReconcileWabaResult,
+  RemoveWabaResult,
   HeldEvents,
   ReplayHeldResult,
   ResubscribeResult,
@@ -2294,4 +2296,32 @@ export const recheckNumber = createServerFn({ method: "POST" })
       }
       return gateway.reconcileWaba(data.wabaId, account.accountId);
     }, "configure"),
+  );
+
+/**
+ * Remove one WABA, and its numbers, from the workspace: the same removal the
+ * operator's `removeWaba` runs. Admin+, like connecting a number. The page's
+ * AlertDialog is the confirmation, so an active WABA is removed too.
+ */
+export const removeNumber = createServerFn({ method: "POST" })
+  .validator(validateWabaInput)
+  .handler(({ data }): Promise<Result<RemoveWabaResult>> =>
+    withGateway(async (gateway) => {
+      const actor = await requireActor("administer");
+      const account = await resolveOrganizationAccount(gateway);
+      const owned = account.resources.wabas.some((waba) => waba.wabaId === data.wabaId);
+      const result: RemoveWabaResult = owned
+        ? await gateway.removeAccountWaba(data.wabaId, account.accountId)
+        : { ok: false, code: "not_found" };
+      auditEvent({
+        action: "waba_remove",
+        actorUserId: actor.session.userId,
+        organizationId: actor.organizationId,
+        accountId: account.accountId,
+        resource: { wabaId: data.wabaId, phones: result.ok ? result.phoneNumberIds.length : null },
+        outcome: result.ok ? "success" : "failed",
+        detail: result.ok ? (result.unsubscribed ? undefined : "not_unsubscribed") : result.code,
+      });
+      return result;
+    }),
   );
