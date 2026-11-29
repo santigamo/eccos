@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import type { AccountPhoneResource, AccountWabaResource } from "@eccos/gateway-contract";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -14,13 +15,15 @@ import {
 } from "../../lib/capabilities";
 import { friendlyFailure, sendTextFailureCopy } from "../../lib/failure";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
-import { type Arrived, codedArrival, plusNumber, refusedSendCode, replyOutcome, TEST_REPLY } from "../../lib/setup-test";
+import { type Arrived, codedArrival, plusNumber, refusedSendCode, replyOutcome, TEST_REPLY, waLink } from "../../lib/setup-test";
 import { listInbound, listOutbound, sendText } from "../../server/gateway";
 import { Stepper } from "../connect-wizard/stepper";
 import { refusesClose } from "../logs/retry-failed-sheet";
-import { SelfTestQr } from "../setup-paths/self-test-qr";
+import { QrCode } from "../dashboard/qr-code";
+import { CopyLink } from "../setup-paths/self-test-qr";
 import { Waiting } from "../setup-paths/waiting";
 import { Callout } from "../ui/callout";
+import { INLINE_LINK } from "../../ui";
 import { BlockedResult, VerifiedResult } from "./check-result";
 
 type Waba = Pick<AccountWabaResource, "wabaId" | "status" | "readiness" | "capabilities">;
@@ -43,6 +46,7 @@ export function TestSendingSheet({
   onSettled: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const description = useRef<HTMLParagraphElement>(null);
   return (
     <Sheet
       open
@@ -55,11 +59,11 @@ export function TestSendingSheet({
         onOpenChange(next);
       }}
     >
-      <SheetContent side="right" className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
+      <SheetContent side="right" initialFocus={description} className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
         <SheetHeader className="gap-2 px-6 pt-6">
           <p className="m-0 font-mono text-xs text-muted-foreground">{phone.displayPhoneNumber}</p>
           <SheetTitle className="text-lg font-semibold">Test sending</SheetTitle>
-          <SheetDescription className="text-sm">One message from another phone, one reply from Eccos.</SheetDescription>
+          <SheetDescription ref={description} tabIndex={-1} className="text-sm outline-none">One message from another phone, one reply from Eccos.</SheetDescription>
         </SheetHeader>
         <div className="px-6 pb-6">
           <SendCheck
@@ -209,11 +213,23 @@ function TestRun({
 
   return (
     <div className="flex flex-col gap-6">
+      <p className="m-0 text-sm text-pretty text-muted-foreground">
+        Customers writing already? Reply to one in{" "}
+        <Link to="/conversations" search={{ wabaId }} className={INLINE_LINK}>
+          Conversations
+        </Link>{" "}
+        and you're done.
+      </p>
       <Stepper
         steps={[
           {
             key: "write",
-            text: "Write to your number from another phone",
+            text: (
+              <>
+                From another phone, send <span className="font-mono whitespace-nowrap text-foreground">{message}</span> to{" "}
+                <span className="font-mono whitespace-nowrap text-foreground">{phone.displayPhoneNumber}</span>
+              </>
+            ),
             note: "Use a personal phone, not the one with the Business app.",
             state: arrived ? "done" : "now",
             extra: arrived ? (
@@ -223,7 +239,18 @@ function TestRun({
               </p>
             ) : (
               <div className="flex flex-col gap-3">
-                <SelfTestQr phone={phone.displayPhoneNumber} text={message} />
+                <div className="flex flex-wrap items-center gap-4">
+                  <CopyLink value={message} label="Copy message" />
+                  <CopyLink value={phone.displayPhoneNumber} label="Copy number" />
+                </div>
+                <div className="flex items-center gap-3">
+                  <QrCode
+                    value={waLink(phone.displayPhoneNumber, message)}
+                    label={`QR code that opens WhatsApp with the message to ${phone.displayPhoneNumber}`}
+                    className="size-32"
+                  />
+                  <span className="text-[13px] leading-4.5 text-muted-foreground">Or scan this QR: WhatsApp opens with it typed.</span>
+                </div>
                 {timedOut ? (
                   <Stalled line={STALLED_LINE.arrival} onTryAgain={onRestart} />
                 ) : (
@@ -264,10 +291,9 @@ function TestRun({
           {sent ? <TryAgain onClick={replyAgain} /> : null}
         </Callout>
       ) : null}
-      <div className="flex flex-col gap-1 border-t border-(--line) pt-4">
-        <p className="m-0 text-sm font-medium text-foreground">Only have one phone?</p>
-        <p className="m-0 text-sm text-muted-foreground">Skip this. The first message Meta delivers verifies sending on its own.</p>
-      </div>
+      <p className="m-0 border-t border-(--line) pt-4 text-sm text-muted-foreground">
+        Only one phone? Skip this: your first delivered message verifies it.
+      </p>
     </div>
   );
 }

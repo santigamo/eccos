@@ -10,8 +10,8 @@ installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 const routerModule = await import("@tanstack/react-router");
 mock.module("@tanstack/react-router", () => ({
   ...routerModule,
-  Link: (props: { to: string; children: React.ReactNode; className?: string }) => (
-    <a href={props.to} className={props.className}>
+  Link: (props: { to: string; search?: Record<string, string>; children: React.ReactNode; className?: string }) => (
+    <a href={props.search ? `${props.to}?${new URLSearchParams(props.search)}` : props.to} className={props.className}>
       {props.children}
     </a>
   ),
@@ -29,12 +29,23 @@ const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "
 describe("Test sending", () => {
   test("an unverified number starts with the message from another phone, and nothing to reply to yet", () => {
     const html = render({ status: "unverified" });
-    expect(text(html)).toContain("Write to your number from another phone");
-    expect(html).toMatch(/“Eccos test [A-Z2-9]{4}”/);
+    expect(text(html)).toMatch(/From another phone, send Eccos test [A-Z2-9]{4} to \+34 622 940 513/);
+    expect(text(html)).toContain("Copy message");
+    expect(text(html)).toContain("Copy number");
+    expect(text(html)).toContain("Or scan this QR");
+    expect(html).toContain('aria-label="QR code that opens WhatsApp with the message to +34 622 940 513"');
     expect(text(html)).toContain("Waiting for your message.");
     expect(html).not.toContain("Send reply");
     expect(text(html)).toContain("We wait for delivered, not just sent.");
-    expect(text(html)).toContain("The first message Meta delivers verifies sending on its own.");
+  });
+
+  test("a number with customers already writing is pointed at Conversations, in one short line", () => {
+    const html = render({ status: "unverified" });
+    expect(html).toContain('href="/conversations?wabaId=100"');
+    const line = text(html.match(/<p[^>]*>Customers writing already\?[\s\S]*?<\/p>/)?.[0] ?? "");
+    expect(line).toContain("Reply to one in Conversations and you&#x27;re done.");
+    expect(line.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length).toBeLessThanOrEqual(12);
+    expect(text(html)).toContain("Only one phone? Skip this: your first delivered message verifies it.");
   });
 
   test("a blocked number opens on the fix, with Meta's code and the way back to the test", () => {
