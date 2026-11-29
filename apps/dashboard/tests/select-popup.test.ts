@@ -85,7 +85,7 @@ describe("select popup width", () => {
     ).text();
     const trigger = route.slice(route.indexOf("<SelectTrigger"));
     expect(trigger.slice(0, 200)).toMatch(/className="w-\d/);
-    expect(route).toContain('value === "all" ? "all states"');
+    expect(route).toContain('value === "all" ? m.deliveries.allStates');
   });
 
   test("every log filter uses the same trigger idiom", async () => {

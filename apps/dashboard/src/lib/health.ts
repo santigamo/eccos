@@ -1,10 +1,12 @@
 import type { WabaReadiness } from "@eccos/gateway-contract";
+import { en, type StatusCopy } from "../messages/status/en";
 import type { GatewayStatus, Health } from "../server/gateway";
-import { heldSentence, targetMissing } from "./forwarding";
+import { targetMissing } from "./forwarding";
 
 /**
  * What the Status page SAYS about the gateway's health: pure, so the sentences
  * are asserted without a DOM. Type-only imports keep it runnable under `bun test`.
+ * The sentences live in messages/status; `messages` is the active locale's.
  */
 
 export interface HealthBanner {
@@ -16,6 +18,7 @@ export interface HealthBanner {
 }
 
 export interface HealthReading {
+  /** The English state token (`Healthy`); the tag words it, and its tone is keyed on it. */
   label: string;
   /** Empty while there is nothing to say. */
   banners: HealthBanner[];
@@ -27,52 +30,47 @@ const HEALTH_LABEL: Record<Health, string> = {
   unhealthy: "Unhealthy",
 };
 
-const FAILED_QUEUE = { to: "/deliveries", label: "Open forwarding queue", search: { status: "failed" } };
+const failedQueue = (m: StatusCopy["health"]) => ({ to: "/deliveries", label: m.openQueue, search: { status: "failed" } });
 
 /** What a word says when the gateway sends no `signals` (it predates them). */
-const GENERIC_BANNER: Record<Health, HealthBanner | null> = {
-  healthy: null,
-  degraded: { detail: "The gateway is running with reduced capacity.", rail: "border-l-warning" },
-  unhealthy: { detail: "Forwarding to your server is failing.", rail: "border-l-destructive" },
-};
-
-const READINESS_BANNER: Partial<Record<WabaReadiness, string>> = {
-  send_blocked: "Meta is refusing sends from this number.",
-  disconnected: "This number is disconnected from Eccos.",
-};
+function genericBanner(health: Health, m: StatusCopy["health"]): HealthBanner | null {
+  if (health === "degraded") return { detail: m.generic.degraded, rail: "border-l-warning" };
+  if (health === "unhealthy") return { detail: m.generic.unhealthy, rail: "border-l-destructive" };
+  return null;
+}
 
 function hhmmUtc(ms: number): string {
   return new Date(ms).toISOString().slice(11, 16);
 }
 
-function reasonBanner(status: GatewayStatus): HealthBanner | null {
+function reasonBanner(status: GatewayStatus, m: StatusCopy["health"]): HealthBanner | null {
   const signals = status.signals;
-  if (!signals) return GENERIC_BANNER[status.health];
+  if (!signals) return genericBanner(status.health, m);
   switch (signals.reason) {
     case "circuit_open":
       return {
-        detail: "Forwarding to your server is failing; retrying automatically.",
+        detail: m.circuitOpen,
         rail: "border-l-destructive",
-        action: { to: "/webhooks", label: "Check webhooks" },
+        action: { to: "/webhooks", label: m.checkWebhooks },
       };
     case "batch_failed":
-      if (signals.failedBatchAt === null) return GENERIC_BANNER.unhealthy;
+      if (signals.failedBatchAt === null) return genericBanner("unhealthy", m);
       return {
-        detail: `The forwarding batch at ${hhmmUtc(signals.failedBatchAt)} UTC failed after every retry. Check your server, then retry it.`,
+        detail: m.batchFailed(hhmmUtc(signals.failedBatchAt)),
         rail: "border-l-destructive",
-        action: FAILED_QUEUE,
+        action: failedQueue(m),
       };
     case "forwarding_delayed":
       return {
-        detail: "Forwarding to your server is delayed and retrying.",
+        detail: m.forwardingDelayed,
         rail: "border-l-warning",
-        action: { to: "/deliveries", label: "Open forwarding queue", search: { status: "pending" } },
+        action: { to: "/deliveries", label: m.openQueue, search: { status: "pending" } },
       };
     case "sends_failing":
       return {
-        detail: `${signals.transientFailedLastHour} messages failed to reach Meta in the last hour.`,
+        detail: m.sendsFailing(signals.transientFailedLastHour),
         rail: "border-l-warning",
-        action: { to: "/messages", label: "Open failed messages", search: { status: "failed" } },
+        action: { to: "/messages", label: m.openFailedMessages, search: { status: "failed" } },
       };
     default:
       return null;
@@ -89,27 +87,25 @@ export function healthReading(
   hasForwardingTarget: boolean | null,
   retentionDays?: number | null,
   readiness?: WabaReadiness,
+  messages: StatusCopy = en,
 ): HealthReading {
+  const m = messages.health;
   const banners: HealthBanner[] = [];
-  const reason = reasonBanner(status);
+  const reason = reasonBanner(status, m);
   if (reason) banners.push(reason);
   const retryable = status.signals?.retryableFailed ?? 0;
   if (status.health === "healthy" && retryable > 0) {
-    banners.push({
-      detail: `Forwarding is healthy; ${retryable} earlier ${retryable === 1 ? "batch" : "batches"} can still be retried.`,
-      rail: "border-l-(--line-strong)",
-      action: FAILED_QUEUE,
-    });
+    banners.push({ detail: m.retryable(retryable), rail: "border-l-(--line-strong)", action: failedQueue(m) });
   }
   const held = status.counts.deliveries.pending ?? 0;
   if (targetMissing(hasForwardingTarget) && held > 0) {
     banners.push({
-      detail: heldSentence(held, retentionDays),
+      detail: messages.held.sentence(held, retentionDays),
       rail: "border-l-warning",
-      action: { to: "/webhooks", label: "Set a forwarding target" },
+      action: { to: "/webhooks", label: m.setTarget },
     });
   }
-  const numbers = readiness ? READINESS_BANNER[readiness] : undefined;
-  if (numbers) banners.push({ detail: numbers, rail: "border-l-warning", action: { to: "/numbers", label: "Open numbers" } });
+  const numbers = readiness === "send_blocked" || readiness === "disconnected" ? m.readiness[readiness] : undefined;
+  if (numbers) banners.push({ detail: numbers, rail: "border-l-warning", action: { to: "/numbers", label: m.openNumbers } });
   return { label: HEALTH_LABEL[status.health], banners };
 }
