@@ -182,6 +182,36 @@ documents, and the exact time can vary.
 receiving real messages), then start again with **"I use this number in the WhatsApp Business
 app"**.
 
+## "Your WhatsApp Business app contacts were not imported"
+
+**What it means.** The number is connected: it sends and receives messages through Eccos. After
+connecting, Eccos asks Meta to import your app contacts and your chat history, and Meta refused
+one of them, often with error `#10` ("Application does not have permission for this action").
+Your contacts and past chats stay in the app on your phone; Conversations shows messages from now
+on.
+
+**Fix it.** Nothing to do for the number to work. Meta allows each import only once per
+connection, so Eccos does not ask again by itself. If you need the import, email Eccos support.
+
+## "Eccos asked Meta to import … and Meta did not answer"
+
+**What it means.** The number is not connected yet. Meta never answered one of the import
+requests, and because Meta allows each import only once, Eccos cannot safely ask again on its own.
+Your WhatsApp Business app keeps working on your phone.
+
+**Fix it.** Email Eccos support, who can finish the connection. Do not connect the number again,
+and do not create a second workspace to connect it there: Meta's window will finish, but Eccos
+refuses a number another workspace already holds.
+
+## "Already connected to your workspace …" or "to another Eccos workspace"
+
+**What it means.** The WhatsApp Business account you picked in Meta's window is already connected
+to Eccos in a different workspace. Nothing was added to the workspace you are in.
+
+**Fix it.** If the console names the workspace, it is one of yours: press **Open** with its name
+to switch to it. If it does not name one, the account belongs to a workspace you are not a member
+of: ask an admin of that workspace to invite you.
+
 ## What to send support
 
 If none of these sections matches, or a fix does not work, email Eccos support with:
