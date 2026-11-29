@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### What a number has proven it can do (deploy the gateway first)
+
+- Every WABA now carries `capabilities` (receive, send, import) and one `readiness` word
+  (`pending`, `failed`, `disconnected`, `send_blocked`, `send_unverified`, `ready`) on
+  `listAccountResources` and the MCP `numbers_list`. Receiving is verified by the first inbound
+  message or echo; sending only when Meta delivers or reads one of Eccos's own sends, and it is
+  blocked by a refusal with `10`, `2593184`, `131042`, `131031` or `368`, at once or on a `failed`
+  status. A reconnect starts over.
+- Single sends are never refused for it: `POST /messages` answers `X-Eccos-Send-State` and
+  `sendState` in its 200 body, and the console's send results carry `sendState`.
+- Broadcasts and scheduled sends need a verified number: creating one answers `409`
+  `send_not_verified` or `send_blocked` (the console gets the same codes). A pending scheduled send
+  that falls due meanwhile is held with `heldReason` and goes out once the number is verified, or
+  expires; a running broadcast halts when the number is blocked.
+- Control-plane migration: five `wabas` columns (`receive_verified_at`, `send_state`,
+  `send_changed_at`, `send_block_code`, `send_suspect`) and one `scheduled_sends` column
+  (`held_reason`), added on each Durable Object's next start. Existing WABAs start `unverified`:
+  run `bun run ops:capabilities` after the deploy and `--apply` the evidence-backed values (see
+  `docs/operations.md`, "Number capabilities"). The console's numbers page follows separately.
+
 ### Numbers Meta took away (deploy the gateway first)
 
 - A WABA can now be **`disconnected`**: Meta's `account_update` webhook (`ACCOUNT_DELETED`, a

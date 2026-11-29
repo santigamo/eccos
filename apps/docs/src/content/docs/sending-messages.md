@@ -23,10 +23,24 @@ The body is a Meta Cloud API message object, passed through unchanged except tha
 Success:
 
 ```json
-{ "ok": true, "messages": [{ "id": "wamid.HBgL..." }] }
+{ "ok": true, "messages": [{ "id": "wamid.HBgL..." }], "sendState": "verified" }
 ```
 
 Keep the `id`: it is the `transportMessageId` of the status events you will receive.
+
+`sendState` says whether Meta lets this number send, as Eccos last saw it. Every send that reaches Meta
+also answers it in the `X-Eccos-Send-State` header, refusals included:
+
+- `unverified`: no message from this number has been delivered yet. Single sends go out as usual;
+  [broadcasts](/bulk-sending) and [scheduled sends](/scheduled-sends) wait for this to change.
+- `verified`: Meta delivered or read at least one message sent from this number through Eccos.
+- `blocked`: Meta refused a send from this number with an account or billing error (`10`,
+  `2593184`, `131042`, `131031` or `368`). Single sends still go to Meta, and the first one
+  delivered makes the number `verified` again.
+
+A send Meta refuses with one of those codes answers with `X-Eccos-Send-State: blocked` at once.
+A refusal about the recipient, the 24-hour window, the template or the rate (`131047`, `131026`,
+`131049`, `132000`, `130429`, ...) does not change it.
 
 Start with an approved template. Free-form text only reaches contacts who wrote to you in the
 last 24 hours; otherwise Meta accepts the request and then fails it with error `131047`. Use

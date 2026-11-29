@@ -67,7 +67,7 @@ describe("GatewayRPC.sendTemplateTest", () => {
     // 2) and the row that retention and erasure govern.
     const fetchSpy = mockSendOk();
     const result = await makeRpc().sendTemplateTest(input({ bodyParams: ["Ada"] }), TEST_ACCOUNT_ID);
-    expect(result).toEqual({ ok: true, messageId: "wamid.SENT" });
+    expect(result).toEqual({ ok: true, messageId: "wamid.SENT", sendState: "verified" });
 
     const [url, init] = fetchSpy.mock.calls[0]!;
     expect(String(url)).toMatch(/\/PNID1\/messages$/);
@@ -98,7 +98,7 @@ describe("GatewayRPC.sendTemplateTest", () => {
       input({ bodyValues: { customer_name: " Ana ", order_id: "A-1" } }),
       TEST_ACCOUNT_ID,
     );
-    expect(result).toEqual({ ok: true, messageId: "wamid.SENT" });
+    expect(result).toEqual({ ok: true, messageId: "wamid.SENT", sendState: "verified" });
     const body = JSON.parse(String(fetchSpy.mock.calls[0]![1]?.body));
     expect(body.template.components).toEqual([
       {
@@ -154,7 +154,7 @@ describe("GatewayRPC.sendTemplateTest", () => {
       input({ bodyParams: ["Ada"], buttonParams: [{ index: 0, text: "https://e.cc/track/T-4" }] }),
       TEST_ACCOUNT_ID,
     );
-    expect(result).toEqual({ ok: true, messageId: "wamid.SENT" });
+    expect(result).toEqual({ ok: true, messageId: "wamid.SENT", sendState: "verified" });
     const body = JSON.parse(String(fetchSpy.mock.calls[0]![1]?.body));
     expect(body.template.components).toEqual([
       { type: "body", parameters: [{ type: "text", text: "Ada" }] },
@@ -416,7 +416,7 @@ describe("GatewayRPC.sendTemplateTest", () => {
       }),
       TEST_ACCOUNT_ID,
     );
-    expect(result).toEqual({ ok: true, messageId: "wamid.SENT" });
+    expect(result).toEqual({ ok: true, messageId: "wamid.SENT", sendState: "verified" });
     const body = JSON.parse(String(fetchSpy.mock.calls[0]![1]?.body));
     expect(body.template).toEqual({
       name: "hello_world",

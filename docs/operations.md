@@ -588,6 +588,54 @@ the service binding, the way `scripts/ops-billing.ts` reaches `GATEWAY` (`getPla
 `setup` account is reached through its organization id with `getOrganizationAccountLink`). A value
 in the past is at risk; `0` means it never expires and `null` that it was never read.
 
+## Number capabilities
+
+`waba.status` says whether Eccos is connected to a WABA. What the number has *proven* it can do
+lives next to it, in five `wabas` columns, and reaches the console, `listAccountResources` and the
+MCP `numbers_list` as `capabilities` plus one `readiness` word (`pending`, `failed`,
+`disconnected`, `send_blocked`, `send_unverified`, `ready`):
+
+| Column | Written when |
+|---|---|
+| `receive_verified_at` | The first `reply`, `message`, `echo` or `message_echo` the WABA's Durable Object ingests. Once. |
+| `send_state` = `verified` | A `delivered` or `read` status of one of Eccos's own sends (`outbound_messages`). Never a 200 or a `sent` status. Clears `send_block_code` and `send_suspect`. |
+| `send_state` = `blocked`, `send_block_code` | A send refused at once, or a `failed` status of an own send, with `10`, `2593184`, `131042`, `131031` or `368`. Recipient, window, template and rate codes change nothing. |
+| `send_changed_at` | Each change, at the evidence's own time (Meta's on a status): older evidence never undoes newer. |
+| `send_suspect` | Provisioning ends `active` with a coexistence sync recorded `unavailable:not_permitted`. Only a hint: the console shows the billing check. |
+
+A registration (connect, reconnect) resets all five: a new connection has proven nothing.
+Re-check does not. The data plane notes evidence as events arrive and reports it to the control
+plane on its next alarm (`capability-evidence.ts`), so a change shows within seconds. Only an
+`active` WABA takes evidence.
+
+**What it gates.** Single sends (the API, the inbox, console tests) always go to Meta: Meta refuses
+`#10`/`2593184` without charging, and the first one delivered heals the number. Each send answer
+carries `X-Eccos-Send-State` (and `sendState` in the API's 200 body and the console's results).
+Broadcasts and scheduled sends need `verified`: creating one answers `409 send_not_verified` or
+`send_blocked`. A pending scheduled send that falls due meanwhile is held, not spent, with
+`heldReason` set; it is retried every 30 seconds and goes out on the same alarm that verifies the
+number, or expires at its `expires_at`. A running broadcast waits while the number is only
+unverified and halts (`haltReason` names the code) once it is blocked.
+
+**Backfill, once after deploying.** WABAs connected before this start `unverified`, so their bulk
+sends stop until a delivery proves them. `scripts/ops-capabilities.ts` (same remote binding as
+[Billing status](#billing-status)) prints, for every WABA, the evidence its history holds (latest
+inbound, latest delivered own send, latest blocking code, the activation trigger, a coexistence
+`#10`, pending scheduled sends and running broadcasts) and what it would write:
+
+```bash
+bun run ops:capabilities            # read-only table
+bun run ops:capabilities --apply    # writes evidence-backed values only
+```
+
+`--apply` writes only what the evidence shows, through the same path as the data plane
+(`GatewayRPC.applyWabaCapabilities`): `operator decides` rows are left `unverified`. Look first at
+rows marked `LOSES BULK`, which have queued scheduled sends or a running broadcast: ask the customer
+to send one message, or write `verified` for that WABA with `applyWabaCapabilities` once you have
+seen a delivered message in Meta's own tools. Messages and statuses come from the conversation
+store (as far back as the account's conversation retention); a send Meta refused at once only from
+the outbound log (the content window, 30 days).
+
 ## Follow-ups
 
 - No alerting is wired up (no email/Slack/PagerDuty on sustained `readiness_check` 503s or a

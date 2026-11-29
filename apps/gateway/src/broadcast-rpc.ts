@@ -9,6 +9,7 @@ import {
   pacing,
   parseBroadcastRequest,
 } from "./broadcasts";
+import { bulkRefusal } from "./capabilities";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { isIdempotencyKey, sendBodyHash } from "./gateway";
@@ -68,6 +69,7 @@ export async function createConsoleBroadcast(
     language: input.languageCode,
     key: idempotencyKey,
     bodyHash: await sendBodyHash(input.phoneNumberId, payload),
+    notVerified: bulkRefusal(waba.sendState),
     templateFields: ["category", "parameter_format", "components"],
     build: (template) => {
       const built = broadcastBody(input, template);

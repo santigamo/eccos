@@ -50,7 +50,7 @@ describe("sending to a BSUID", () => {
       { wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", to: BSUID, text: "hi" },
       TEST_ACCOUNT_ID,
     );
-    expect(result).toEqual({ ok: true, messageId: "wamid.B" });
+    expect(result).toEqual({ ok: true, messageId: "wamid.B", sendState: "verified" });
     const sent = JSON.parse(String(fetchSpy.mock.calls[0]![1]?.body));
     expect(sent.recipient).toBe(BSUID);
     expect(sent).not.toHaveProperty("to");
@@ -66,7 +66,7 @@ describe("sending to a BSUID", () => {
         { wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", to, templateName: "hello_world", languageCode: "en_US" },
         TEST_ACCOUNT_ID,
       );
-    expect(await send(BSUID)).toEqual({ ok: true, messageId: "wamid.B" });
+    expect(await send(BSUID)).toEqual({ ok: true, messageId: "wamid.B", sendState: "verified" });
     expect(JSON.parse(String(fetchSpy.mock.calls[0]![1]?.body)).recipient).toBe(BSUID);
     await expect(send("US-1349")).rejects.toThrow("to must be 5-15 digits or a BSUID");
     // The template's copy is looked up after the send; only the sends count here.

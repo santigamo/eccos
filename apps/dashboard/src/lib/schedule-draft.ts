@@ -166,5 +166,9 @@ export function scheduleFailureCopy(
       return { title, detail: `Meta no longer lists ${template}. Nothing was scheduled.` };
     case "templates_unreachable":
       return { title, detail: "Eccos could not check the template with Meta. Nothing was scheduled. Try again." };
+    case "send_not_verified":
+      return { title, detail: "This number has not delivered a message yet. Send one message from it first, then schedule." };
+    case "send_blocked":
+      return { title, detail: "Meta is refusing messages from this number. Check its payment method and status in WhatsApp Manager." };
   }
 }

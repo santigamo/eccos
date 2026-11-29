@@ -119,6 +119,12 @@ describe("numbers_list", () => {
       tokenExpiry: "expires",
       tokenExpiresAt: "2027-01-01T00:00:00.000Z",
       coexistence: { onboardingType: "standard", verifiedOnboardingType: null, status: "not_applicable", historyDeadlineAt: null },
+      readiness: "ready",
+      capabilities: {
+        receive: { status: "verified", verifiedAt: "1970-01-01T00:00:00.003Z" },
+        send: { status: "verified", changedAt: "1970-01-01T00:00:00.003Z", blockCode: null, suspect: false },
+        import: "not_applicable",
+      },
       detail: "Live: it sends and receives messages.",
       nextTool: null,
     });
@@ -146,6 +152,26 @@ describe("numbers_list", () => {
       coexistence: { onboardingType: "coexistence", status: "expired", historyDeadlineAt: "2026-11-20T00:00:00.000Z" },
       detail:
         "This number is not connected: the 24-hour window to import its WhatsApp Business app chat history ran out. Do not reconnect it; the person should contact Eccos support.",
+    });
+  });
+
+  it("says when a live number cannot send in bulk yet, or Meta refuses its sends", async () => {
+    const unverified = activeWaba("waba-1", "acct-a", ["111"]);
+    unverified.readiness = "send_unverified";
+    unverified.capabilities = { ...unverified.capabilities, send: { status: "unverified", changedAt: null, blockCode: null, suspect: false } };
+    const blocked = activeWaba("waba-2", "acct-a", ["222"]);
+    blocked.readiness = "send_blocked";
+    blocked.capabilities = { ...blocked.capabilities, send: { status: "blocked", changedAt: 5, blockCode: "131042", suspect: false } };
+    await seedA(unverified, blocked);
+    const client = await connect(await grantToken(owner()));
+    const { wabas } = (await call(client, "numbers_list")).structuredContent as { wabas: Record<string, unknown>[] };
+    await client.close();
+
+    expect(wabas[0]).toMatchObject({ readiness: "send_unverified", detail: expect.stringMatching(/^Live: it receives messages\. Sending is not verified yet/) });
+    expect(wabas[1]).toMatchObject({
+      readiness: "send_blocked",
+      capabilities: { send: { status: "blocked", blockCode: "131042" } },
+      detail: expect.stringContaining("Meta is refusing its messages (error 131042)"),
     });
   });
 

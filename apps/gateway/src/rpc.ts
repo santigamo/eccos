@@ -25,6 +25,8 @@ import { isIdempotencyKey, resolveRetentionDays, sendBodyHash } from "./gateway"
 import { checkSendRate } from "./send-rate-limit";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { broadcastPreflight, createConsoleBroadcast } from "./broadcast-rpc";
+import { bulkRefusal, type CapabilityEvidence, type KnownCapabilities } from "./capabilities";
+import type { CapabilityReview } from "./capability-backfill";
 import type {
   AccountKeyResource,
   BroadcastPreflight,
@@ -497,6 +499,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
     if (waba === SUBSCRIPTION_REQUIRED) return { ok: false, code: SUBSCRIPTION_REQUIRED, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
+    const notVerified = bulkRefusal(waba.sendState);
+    if (notVerified) return { ok: false, code: notVerified, detail: null };
     if (!waba.phones.some((phone) => phone.phoneNumberId === input.phoneNumberId)) {
       return { ok: false, code: "no_phone", detail: null };
     }
@@ -1135,7 +1139,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
         input.phoneNumberId,
         result.waId,
       );
-      return { ok: true, messageId: result.id };
+      return { ok: true, messageId: result.id, sendState: waba.sendState };
     });
   }
 
@@ -1244,7 +1248,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       // Sent from the open thread, so its operator has read it, whatever the list showed.
       // Best effort: the message is out, and a failed mark must not read as a failed send.
       await stub.markConversation({ waId: result.waId ?? input.to, read: true }).catch(() => {});
-      return { ok: true, messageId: result.id };
+      return { ok: true, messageId: result.id, sendState: waba.sendState };
     });
   }
 
@@ -1417,6 +1421,33 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
 
   async listBilledAccounts(): Promise<BilledAccount[]> {
     return getControlPlaneStub(this.env).listBilledAccounts();
+  }
+
+  /**
+   * Operator-only and outside `GatewayApi`: every WABA's stored capabilities with the evidence
+   * its history holds, for the backfill (`docs/operations.md`, "Number capabilities").
+   */
+  async reviewWabaCapabilities(): Promise<CapabilityReview[]> {
+    const rows = await getControlPlaneStub(this.env).listWabaCapabilities();
+    return Promise.all(
+      rows.map(async (row) => ({
+        ...row,
+        // Only an active WABA takes evidence; reading another would create its object for nothing.
+        facts:
+          row.status === "active"
+            ? await getGatewayStubForWaba(this.env, row.wabaId)
+                .capabilityFacts()
+                .catch(() => null)
+            : null,
+      })),
+    );
+  }
+
+  /** Operator-only: writes the backfill's evidence for one WABA through the data plane's own path. */
+  async applyWabaCapabilities(wabaId: string, evidence: CapabilityEvidence, suspect: boolean): Promise<KnownCapabilities | null> {
+    const known = await getControlPlaneStub(this.env).applyWabaCapabilities(wabaId, evidence, suspect);
+    console.log(JSON.stringify({ level: "info", area: "rpc", event: "capabilities_applied", wabaId, known }));
+    return known;
   }
 
   /** Idempotent organization→account provisioning (contract §2). Creates no API

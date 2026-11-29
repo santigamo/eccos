@@ -50,7 +50,7 @@ describe("console send idempotency", () => {
     const log = vi.spyOn(console, "log");
     const first = await sendText("key-1");
     const second = await sendText("key-1");
-    expect(first).toEqual({ ok: true, messageId: "wamid.1" });
+    expect(first).toEqual({ ok: true, messageId: "wamid.1", sendState: "verified" });
     expect(second).toEqual(first);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(await outboundRows()).toHaveLength(1);
@@ -69,17 +69,17 @@ describe("console send idempotency", () => {
     await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
     expect(await sendText("key-1")).toEqual({ ok: false, code: "in_progress", detail: null });
     release();
-    expect(await first).toEqual({ ok: true, messageId: "wamid.1" });
-    expect(await sendText("key-1")).toEqual({ ok: true, messageId: "wamid.1" });
+    expect(await first).toEqual({ ok: true, messageId: "wamid.1", sendState: "verified" });
+    expect(await sendText("key-1")).toEqual({ ok: true, messageId: "wamid.1", sendState: "verified" });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it("different keys, and no key, each send", async () => {
     const fetchSpy = mockMeta();
-    expect(await sendText("key-1")).toEqual({ ok: true, messageId: "wamid.1" });
-    expect(await sendText("key-2")).toEqual({ ok: true, messageId: "wamid.2" });
-    expect(await sendText()).toEqual({ ok: true, messageId: "wamid.3" });
-    expect(await sendText()).toEqual({ ok: true, messageId: "wamid.4" });
+    expect(await sendText("key-1")).toEqual({ ok: true, messageId: "wamid.1", sendState: "verified" });
+    expect(await sendText("key-2")).toEqual({ ok: true, messageId: "wamid.2", sendState: "verified" });
+    expect(await sendText()).toEqual({ ok: true, messageId: "wamid.3", sendState: "verified" });
+    expect(await sendText()).toEqual({ ok: true, messageId: "wamid.4", sendState: "verified" });
     expect(fetchSpy).toHaveBeenCalledTimes(4);
   });
 
@@ -124,8 +124,8 @@ describe("console send idempotency", () => {
         },
         TEST_ACCOUNT_ID,
       );
-    expect(await send()).toEqual({ ok: true, messageId: "wamid.1" });
-    expect(await send()).toEqual({ ok: true, messageId: "wamid.1" });
+    expect(await send()).toEqual({ ok: true, messageId: "wamid.1", sendState: "verified" });
+    expect(await send()).toEqual({ ok: true, messageId: "wamid.1", sendState: "verified" });
     // The template's copy is looked up after the send; only the sends count here.
     expect(fetchSpy.mock.calls.filter(([input]) => String(input).endsWith("/messages"))).toHaveLength(1);
   });

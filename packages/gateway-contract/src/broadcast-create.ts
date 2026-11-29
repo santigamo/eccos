@@ -1,4 +1,4 @@
-import type { BroadcastSummary, TemplateHeaderMedia } from "./index";
+import type { BroadcastSummary, BulkSendRefusal, TemplateHeaderMedia } from "./index";
 
 /** The gateway refuses a recipient whose components, as JSON, are longer than this. */
 export const MAX_RECIPIENT_COMPONENTS_BYTES = 8 * 1024;
@@ -50,7 +50,8 @@ export type CreateBroadcastFailureCode =
   | "parameter_mismatch"
   | "templates_unreachable"
   /** The idempotency key was used for a different broadcast. */
-  | "key_reused";
+  | "key_reused"
+  | BulkSendRefusal;
 
 export type CreateBroadcastResult =
   | { ok: true; broadcast: BroadcastSummary; replayed: boolean }

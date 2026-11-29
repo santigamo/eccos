@@ -252,6 +252,8 @@ export interface ScheduledSend {
   attempts: number;
   messageId: string | null;
   failureReason: ScheduledFailure | null;
+  /** Due but held until the number may send in bulk, and why; it expires at `expiresAt` if that never comes. */
+  heldReason: BulkSendRefusal | null;
   /** Meta's error envelope as stored (JSON text); the route parses it. */
   error: string | null;
   createdAt: number;
@@ -300,7 +302,8 @@ export type ScheduleSendFailureCode =
   /** `templateStatus` is Meta's status for it. */
   | "template_not_approved"
   /** Meta could not be asked about the template; nothing was scheduled. */
-  | "templates_unreachable";
+  | "templates_unreachable"
+  | BulkSendRefusal;
 
 export type ScheduleSendResult =
   | { ok: true; scheduled: ScheduledSend }
@@ -753,6 +756,33 @@ export interface AccountWabaResource {
    * was declared here; declaring it is what lets the console read it. */
   coexistence: CoexistenceResource;
   disconnection: WabaDisconnection | null;
+  readiness: WabaReadiness;
+  capabilities: WabaCapabilities;
+}
+
+/** Whether Meta lets this number send, as Eccos last saw it: `verified` only once Meta
+ * delivered one of its own sends, `blocked` after an account or billing refusal. */
+export type SendState = "unverified" | "verified" | "blocked";
+
+/** Why a broadcast or scheduled send cannot start: bulk sending needs a `verified` number. */
+export type BulkSendRefusal = "send_not_verified" | "send_blocked";
+
+/** The connection status first, then whether the number may send. */
+export type WabaReadiness = "pending" | "failed" | "disconnected" | "send_blocked" | "send_unverified" | "ready";
+
+/** What Eccos has seen this number do. `import` restates `coexistence` in one word. */
+export interface WabaCapabilities {
+  receive: { status: "unverified" | "verified"; verifiedAt: number | null };
+  send: {
+    status: SendState;
+    /** Unix ms of the last change; null when it has not changed since the number connected. */
+    changedAt: number | null;
+    /** Meta's code that blocked it (`10`, `2593184`, `131042`, `131031` or `368`), null otherwise. */
+    blockCode: string | null;
+    /** A coexistence sync was refused with a permission error: sending may be refused too. */
+    suspect: boolean;
+  };
+  import: "not_applicable" | "pending" | "imported" | "partial" | "not_imported";
 }
 
 /** Enumeration of an account's durable resources as seen by the operator.
@@ -1164,7 +1194,7 @@ export type SendTestFailureCode =
   | "graph";
 
 export type SendTemplateTestResult =
-  | { ok: true; messageId: string }
+  | { ok: true; messageId: string; sendState?: SendState }
   | { ok: false; code: SendTestFailureCode; detail: string | null };
 
 /**
@@ -1229,7 +1259,7 @@ export type SendTextFailureCode =
   | "graph";
 
 export type SendTextResult =
-  | { ok: true; messageId: string }
+  | { ok: true; messageId: string; sendState?: SendState }
   | { ok: false; code: SendTextFailureCode; detail: string | null };
 
 /**
