@@ -10,7 +10,9 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useMessages } from "../../i18n/context";
 import { followSignIn } from "../../lib/follow-sign-in";
+import { sending } from "../../messages/sending";
 
 export type CancelError = { title: string; detail: string };
 
@@ -39,6 +41,7 @@ export function CancelDialog({
   /** Called once the act is done, so the route re-reads. */
   onDone: () => void;
 }) {
+  const m = useMessages(sending);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<CancelError | null>(null);
 
@@ -55,7 +58,7 @@ export function CancelDialog({
       onOpenChange(false);
     } catch (thrown) {
       if (followSignIn(thrown)) return;
-      setError({ title: "Could not cancel", detail: thrown instanceof Error ? thrown.message : String(thrown) });
+      setError({ title: m.couldNotCancel, detail: thrown instanceof Error ? thrown.message : String(thrown) });
     } finally {
       setBusy(false);
     }

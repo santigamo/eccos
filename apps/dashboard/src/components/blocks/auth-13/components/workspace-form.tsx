@@ -5,6 +5,8 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Logo } from "@/components/blocks/app-shell-7/components/logo";
 import { AUTH_ERROR_BANNER_CLASS } from "@/components/auth/auth-page";
+import { useMessages } from "@/i18n/context";
+import { auth } from "@/messages/auth";
 import { validateWorkspaceName } from "./validation";
 
 type FormSubmitHandler = NonNullable<ComponentProps<"form">["onSubmit"]>;
@@ -45,6 +47,7 @@ export interface WorkspaceFormProps {
  * body is its own component rather than this one growing a mode.
  */
 export function WorkspaceForm(props: WorkspaceFormProps) {
+  const { workspace } = useMessages(auth);
   return (
     <div className="mx-auto flex w-full max-w-[22rem] flex-col gap-8">
       {/* Heading */}
@@ -58,11 +61,10 @@ export function WorkspaceForm(props: WorkspaceFormProps) {
 
         <div className="flex flex-col gap-2">
           <h1 className="text-3xl leading-tight font-semibold text-balance">
-            Create your workspace
+            {workspace.title}
           </h1>
           <p className="text-muted-foreground text-base text-pretty">
-            Name your workspace to get your own Eccos account and start
-            connecting WhatsApp numbers.
+            {workspace.intro}
           </p>
         </div>
       </div>
@@ -89,13 +91,10 @@ export function WorkspaceFormFields({
   onSubmit,
   fieldErrors: externalErrors,
   onFieldClear,
-  submitLabel = "Create workspace",
-  pendingLabel = "Creating workspace…",
 }: WorkspaceFormProps & {
   idPrefix: string;
-  submitLabel?: string;
-  pendingLabel?: string;
 }) {
+  const m = useMessages(auth);
   const [localErrors, setLocalErrors] = useState<Record<string, string | null>>({});
   const fieldErrors = { ...localErrors, ...externalErrors };
   const clearField = (key: string) => {
@@ -110,7 +109,7 @@ export function WorkspaceFormFields({
       noValidate
       onSubmit={(event) => {
         const errors: Record<string, string | null> = {
-          name: validateWorkspaceName(name),
+          name: validateWorkspaceName(name, m.validation),
         };
         if (Object.values(errors).some(Boolean)) {
           setLocalErrors(errors);
@@ -126,7 +125,7 @@ export function WorkspaceFormFields({
             htmlFor={nameId}
             className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase"
           >
-            Workspace name
+            {m.workspace.nameLabel}
           </FieldLabel>
           <Input
             id={nameId}
@@ -136,7 +135,7 @@ export function WorkspaceFormFields({
               clearField("name");
             }}
             autoComplete="organization"
-            placeholder="Dunder Mifflin"
+            placeholder={m.workspace.namePlaceholder}
             aria-invalid={fieldErrors.name || error ? true : undefined}
             aria-describedby={
               [fieldErrors.name ? `${nameId}-error` : null, error ? errorId : null]
@@ -160,7 +159,7 @@ export function WorkspaceFormFields({
       ) : null}
 
       <Button type="submit" disabled={pending} className="w-full">
-        {pending ? pendingLabel : submitLabel}
+        {pending ? m.workspace.pending : m.workspace.submit}
       </Button>
     </form>
   );

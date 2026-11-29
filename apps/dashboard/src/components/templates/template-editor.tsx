@@ -12,6 +12,7 @@ import { analyzeTemplate, canSendTemplate, normalizeTemplateName } from "@eccos/
 import { COUNT_LINK, Page, SPLIT_GRID, SPLIT_MAIN, StatusTag } from "../../ui";
 import { IDENTITY_TIER, MACHINE_CLASS, SECONDARY_TIER, SectionHeading, SUPPORT_TIER } from "../dashboard/plain-table";
 import { Row, Rows, SectionFrame } from "../dashboard/settings-section";
+import { useMessages } from "../../i18n/context";
 import { createTemplate, editTemplate } from "../../server/gateway";
 import { createTemplateFailureCopy, editTemplateFailureCopy } from "../../lib/failure";
 import { invalidatePage, invalidateRoutes } from "../../lib/invalidate";
@@ -37,9 +38,11 @@ import {
   type TabState,
 } from "../../lib/template-group";
 import { dropHandoff, peekHandoff, putHandoff } from "../../lib/template-handoff";
-import { languageLabel, mostUsedLanguage, nextFreeLanguage } from "../../lib/template-languages";
+import { mostUsedLanguage, nextFreeLanguage } from "../../lib/template-languages";
+import { errors } from "../../messages/errors";
+import { templates } from "../../messages/templates";
 import { afterCreate, movedCategory, refusal, requestFor, submitSerially } from "../../lib/template-submit";
-import { authoringReading, categoryLabel, templateView, type TemplateRecord } from "../../lib/template-view";
+import { authoringReading, categoryLabel, statusTag, templateView, type TemplateRecord } from "../../lib/template-view";
 import { DeleteTemplateDialog, type DeleteTarget } from "./delete-template-dialog";
 import { leaveBlocker } from "../../lib/leave-blocker";
 import { DiscardDraftDialog } from "./discard-draft-dialog";
@@ -123,6 +126,8 @@ export function TemplateEditor(props: TemplateEditorProps) {
   const { mode, wabaId, wabaParam, businessName, phones, rows, onLanguage } = props;
   const router = useRouter();
   const navigate = useNavigate();
+  const m = useMessages(templates);
+  const e = useMessages(errors);
   const [state, setState] = useState(() => initialState(props));
   const [submitting, setSubmitting] = useState(false);
   const [receipt, setReceipt] = useState(() => (props.name && peekHandoff(props.name)?.receipt) || "");
@@ -131,13 +136,13 @@ export function TemplateEditor(props: TemplateEditorProps) {
   const name = state.name;
 
   const group = mode === "edit" ? rows.filter((row) => row.name === name) : [];
-  const lock = mode === "edit" ? categoryLock(group) : null;
-  const tabs = buildTabs({ ...state, rows: group });
+  const lock = mode === "edit" ? categoryLock(group, m) : null;
+  const tabs = buildTabs({ ...state, rows: group }, m);
   const active = tabs.find((tab) => tab.language === props.language) ?? tabs[0];
   const sending = submission(tabs);
   const created = Object.entries(state.languages).flatMap(([code, own]) => (own.added && own.sent ? [code] : []));
-  const blocker = barBlocker(mode, name, sending);
-  const note = blocker ?? barNote(mode, sending, created);
+  const blocker = barBlocker(mode, name, sending, m);
+  const note = blocker ?? barNote(mode, sending, created, m);
   const dirty =
     (mode === "create" && (state.name.trim() !== "" || state.category !== state.initialCategory)) ||
     tabs.some((tab) => tab.dirty);
@@ -184,11 +189,13 @@ export function TemplateEditor(props: TemplateEditorProps) {
 
   async function send(tab: LanguageTab, moved: string[]): Promise<Notice | null> {
     const request = requestFor(tab, { wabaId, name, category: state.category });
-    if (request.kind === "edit") return refusal(await editTemplate({ data: request.data }), editTemplateFailureCopy);
+    if (request.kind === "edit") return refusal(await editTemplate({ data: request.data }), editTemplateFailureCopy, e.failure);
     const result = await createTemplate({ data: request.data });
     const category = movedCategory(result, state.category);
-    if (category) moved.push(`Meta categorized ${languageLabel(tab.language)} as ${category}.`);
-    return refusal(result, createTemplateFailureCopy);
+    if (category) {
+      moved.push(m.editor.categorized(m.languageName(tab.language), (m.categories[category.toLowerCase()] ?? category).toUpperCase()));
+    }
+    return refusal(result, createTemplateFailureCopy, e.failure);
   }
 
   async function submit() {
@@ -196,13 +203,13 @@ export function TemplateEditor(props: TemplateEditorProps) {
     setSubmitting(true);
     setReceipt("");
     const moved: string[] = [];
-    const outcome = await submitSerially(sending, (tab) => send(tab, moved)).finally(() => setSubmitting(false));
+    const outcome = await submitSerially(sending, (tab) => send(tab, moved), m.unanswered).finally(() => setSubmitting(false));
     const done = outcome.done;
     const failed = outcome.failed ? { language: outcome.failed.item.language, notice: outcome.failed.notice } : null;
     const receipt = [
-      done.length > 0 ? `${listLanguages(done.map((tab) => tab.language))} sent to Meta for review.` : null,
+      done.length > 0 ? m.editor.sentForReview(listLanguages(done.map((tab) => tab.language), m)) : null,
       ...moved,
-      outcome.failed ? refusalLine({ ...outcome.failed.item, error: outcome.failed.notice }) : null,
+      outcome.failed ? refusalLine({ ...outcome.failed.item, error: outcome.failed.notice }, m) : null,
     ]
       .filter(Boolean)
       .join(" ");
@@ -211,8 +218,8 @@ export function TemplateEditor(props: TemplateEditorProps) {
       const next = afterCreate(name, wabaParam, done.length, failed?.language ?? null);
       if (next) {
         if (next.to === "/templates") {
-          toast(`${name} submitted in ${done.length} ${done.length === 1 ? "language" : "languages"}.`, {
-            description: ["Meta reviews each one, usually within minutes.", ...moved].join(" "),
+          toast(m.editor.submittedToast(name, done.length), {
+            description: [m.editor.submittedToastDetail, ...moved].join(" "),
           });
         } else {
           // Created languages are `added` and `sent`; the rest keep their drafts and the refusal.
@@ -236,16 +243,16 @@ export function TemplateEditor(props: TemplateEditorProps) {
         exampleValues(active.draft).flatMap((value, index) => (value.trim() ? [[String(index + 1), value.trim()]] : [])),
       )
     : {};
-  const stored = active ? storedView(active) : null;
+  const stored = active ? storedView(active, m) : null;
   const reviewed = tabs.filter((tab) => tab.status !== null || tab.error);
   const listSearch = { wabaId: wabaParam };
   const duplicable = active?.row ? authoringReading(active.row).ok : false;
-  const categoryNote = lock ?? (group.some((row) => !categoryMovable(row)) ? "Applies to rejected and paused languages" : null);
+  const categoryNote = lock ?? (group.some((row) => !categoryMovable(row)) ? m.editor.categoryAppliesTo : null);
 
   return (
     <Page
-      title={mode === "create" ? "New template" : name}
-      kicker="Cloud API"
+      title={mode === "create" ? m.authoring.newTemplate : name}
+      kicker={m.kicker}
       actions={
         <Link
           to="/templates"
@@ -253,7 +260,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
           className={`inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground ${COUNT_LINK}`}
         >
           <ChevronLeftIcon aria-hidden="true" className="size-4" />
-          Templates
+          {m.authoring.back}
         </Link>
       }
     >
@@ -263,18 +270,16 @@ export function TemplateEditor(props: TemplateEditorProps) {
           <fieldset disabled={submitting} className="m-0 flex min-w-0 flex-col gap-8 border-0 p-0">
             <section aria-labelledby="template-shared-title" className="flex flex-col gap-3">
               <div className="flex flex-col gap-1">
-                <SectionHeading id="template-shared-title" title="Template" />
+                <SectionHeading id="template-shared-title" title={m.editor.sharedTitle} />
                 <p className={`m-0 ${SUPPORT_TIER}`}>
-                  {mode === "create"
-                    ? "Shared by every language. The name can't be changed once Meta has it."
-                    : "Shared by every language."}
+                  {mode === "create" ? m.editor.sharedCreate : m.editor.sharedEdit}
                 </p>
               </div>
               {mode === "create" ? (
                 <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_14rem]">
                   <div>
                     <label htmlFor="template-name" className={`mb-1 block ${MACHINE_CLASS}`}>
-                      Name
+                      {m.editor.name}
                     </label>
                     <Input
                       id="template-name"
@@ -285,7 +290,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
                       // Coerced as typed, as WhatsApp Manager does, so it never shows a name Meta would refuse.
                       onChange={(event) => setState((prev) => ({ ...prev, name: normalizeTemplateName(event.target.value) }))}
                     />
-                    <p className="m-0 mt-1 text-xs text-muted-foreground">Lowercase letters, numbers and underscores.</p>
+                    <p className="m-0 mt-1 text-xs text-muted-foreground">{m.editor.nameHint}</p>
                   </div>
                   <CategoryField value={state.category} onChange={(category) => setState((prev) => ({ ...prev, category }))} />
                 </div>
@@ -293,7 +298,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
                 <SectionFrame flush>
                   <Rows>
                     <Row
-                      label="Name"
+                      label={m.editor.name}
                       action={
                         duplicable && active ? (
                           <Link
@@ -301,16 +306,16 @@ export function TemplateEditor(props: TemplateEditorProps) {
                             search={{ wabaId: wabaParam, from: name, language: active.language }}
                             className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
                           >
-                            Duplicate as new name
+                            {m.editor.duplicateAsNew}
                           </Link>
                         ) : null
                       }
                     >
                       <span className="font-mono text-sm font-normal">{name}</span>
                     </Row>
-                    <Row label="Category" action={categoryNote ? <span className={SECONDARY_TIER}>{categoryNote}</span> : null}>
+                    <Row label={m.editor.category} action={categoryNote ? <span className={SECONDARY_TIER}>{categoryNote}</span> : null}>
                       {lock ? (
-                        categoryLabel(state.category)
+                        categoryLabel(state.category, m)
                       ) : (
                         <CategoryField value={state.category} onChange={(category) => setState((prev) => ({ ...prev, category }))} bare />
                       )}
@@ -322,14 +327,14 @@ export function TemplateEditor(props: TemplateEditorProps) {
 
             <section aria-labelledby="template-content-title" className="flex flex-col gap-3">
               <div className="flex flex-col gap-1">
-                <SectionHeading id="template-content-title" title="Content" />
-                <p className={`m-0 ${SUPPORT_TIER}`}>One version per language. Meta reviews each one on its own.</p>
+                <SectionHeading id="template-content-title" title={m.editor.contentTitle} />
+                <p className={`m-0 ${SUPPORT_TIER}`}>{m.editor.contentHint}</p>
               </div>
               {active ? (
                 <SectionFrame flush>
                   <Tabs value={active.language} onValueChange={(value) => onLanguage(String(value))}>
                     <div className="flex items-stretch border-b border-(--line)">
-                      <TabsList aria-label="Languages" className="overflow-x-auto">
+                      <TabsList aria-label={m.editor.languages} className="overflow-x-auto">
                         {tabs.map((tab) => (
                           <LanguageTabLabel key={tab.language} tab={tab} />
                         ))}
@@ -341,7 +346,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
                           className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 border-l border-(--line) px-4 text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
                         >
                           <PlusIcon aria-hidden="true" className="size-3.5" />
-                          Add language
+                          {m.editor.addLanguage}
                         </button>
                       ) : null}
                     </div>
@@ -402,20 +407,20 @@ export function TemplateEditor(props: TemplateEditorProps) {
                   className="rounded-none"
                   onClick={() => navigate({ to: "/templates", search: listSearch })}
                 >
-                  Cancel
+                  {m.editor.cancel}
                 </Button>
                 <Button type="button" aria-busy={submitting} disabled={Boolean(blocker) || submitting} onClick={submit}>
-                  {submitting ? "Submitting…" : primaryLabel(mode, sending, active.language)}
+                  {submitting ? m.editor.submitting : primaryLabel(mode, sending, active.language, m)}
                 </Button>
               </div>
             </div>
           ) : null}
         </div>
 
-        <aside className="flex flex-col gap-6 lg:sticky lg:top-4" aria-label="Preview">
+        <aside className="flex flex-col gap-6 lg:sticky lg:top-4" aria-label={m.send.preview}>
           {active ? (
             <div className="flex flex-col gap-2">
-              <p className={`m-0 ${MACHINE_CLASS}`}>Preview · {languageLabel(active.language)}</p>
+              <p className={`m-0 ${MACHINE_CLASS}`}>{m.editor.preview(m.languageName(active.language))}</p>
               {stored ? (
                 <WhatsAppPreview
                   businessName={businessName}
@@ -442,19 +447,19 @@ export function TemplateEditor(props: TemplateEditorProps) {
           ) : null}
           {mode === "edit" && reviewed.length > 0 ? (
             <div className="flex flex-col gap-2">
-              <p className={`m-0 ${MACHINE_CLASS}`}>Meta review</p>
+              <p className={`m-0 ${MACHINE_CLASS}`}>{m.editor.metaReview}</p>
               <ul className="m-0 list-none divide-y divide-(--line) border-y border-(--line) p-0">
                 {reviewed.map((tab) => {
                   const category = tab.row?.category?.toUpperCase();
                   return (
                     <li key={tab.language} className="flex items-center gap-3 py-2.5">
-                      <span className={IDENTITY_TIER}>{languageLabel(tab.language)}</span>
+                      <span className={IDENTITY_TIER}>{m.languageName(tab.language)}</span>
                       <span className="font-mono text-[11px] text-muted-foreground">{tab.language}</span>
                       {category && category !== state.category ? (
-                        <span className={SECONDARY_TIER}>{categoryLabel(category)}</span>
+                        <span className={SECONDARY_TIER}>{categoryLabel(category, m)}</span>
                       ) : null}
                       <span className="ml-auto">
-                        <StatusTag status={tab.status ?? "not created"} />
+                        <StatusTag status={statusTag(tab.status ?? "not created", m).label} tone={statusTag(tab.status ?? "not created", m).tone} />
                       </span>
                     </li>
                   );
@@ -508,13 +513,15 @@ export function TemplateEditor(props: TemplateEditorProps) {
 
 /** A tab: the language, its code in mono, and its state word, which is also in its accessible name. */
 function LanguageTabLabel({ tab }: { tab: LanguageTab }) {
+  const m = useMessages(templates);
   const state = tabState(tab);
-  const label = languageLabel(tab.language);
+  const label = m.languageName(tab.language);
+  const word = state ? m.tabStates[state] : null;
   return (
-    <TabsTab value={tab.language} aria-label={`${label}, ${tab.language}${state ? `, ${state.toLowerCase()}` : ""}`}>
+    <TabsTab value={tab.language} aria-label={m.editor.tabAria(label, tab.language, word)}>
       <span>{label}</span>
       <span className="font-mono text-[11px] text-muted-foreground">{tab.language}</span>
-      {state ? <span className={cn(MACHINE_CLASS, STATE_INK[state])}>{state}</span> : null}
+      {state ? <span className={cn(MACHINE_CLASS, STATE_INK[state])}>{word?.toUpperCase()}</span> : null}
     </TabsTab>
   );
 }
@@ -529,15 +536,16 @@ function CategoryField({
   /** Inside a label/value row, which already names it. */
   bare?: boolean;
 }) {
+  const m = useMessages(templates);
   const select = (
     <Select value={value} onValueChange={(next) => next && onChange(next as TemplateCategory)}>
-      <SelectTrigger id="template-category" aria-label={bare ? "Category" : undefined} className="w-full max-w-xs rounded-none">
-        <SelectValue>{(current: string) => categoryLabel(current)}</SelectValue>
+      <SelectTrigger id="template-category" aria-label={bare ? m.editor.category : undefined} className="w-full max-w-xs rounded-none">
+        <SelectValue>{(current: string) => categoryLabel(current, m)}</SelectValue>
       </SelectTrigger>
       <SelectContent align="start">
         {CATEGORIES.map((entry) => (
-          <SelectItem key={entry.value} value={entry.value}>
-            {entry.label}
+          <SelectItem key={entry} value={entry}>
+            {categoryLabel(entry, m)}
           </SelectItem>
         ))}
       </SelectContent>
@@ -547,18 +555,19 @@ function CategoryField({
   return (
     <div>
       <label htmlFor="template-category" className={`mb-1 block ${MACHINE_CLASS}`}>
-        Category
+        {m.editor.category}
       </label>
       {select}
-      <p className="m-0 mt-1 text-xs text-muted-foreground">Meta may reassign it on review.</p>
+      <p className="m-0 mt-1 text-xs text-muted-foreground">{m.editor.categoryHint}</p>
     </div>
   );
 }
 
 /** The page's own shape while the template list loads. */
-export function TemplateEditorPending({ title, kicker = "Cloud API" }: { title: string; kicker?: string }) {
+export function TemplateEditorPending({ title, kicker }: { title: string; kicker?: string }) {
+  const m = useMessages(templates);
   return (
-    <Page title={title} kicker={kicker}>
+    <Page title={title} kicker={kicker ?? m.kicker}>
       <div className={SPLIT_GRID} aria-busy="true">
         <div className={`flex flex-col gap-6 ${SPLIT_MAIN}`}>
           <Skeleton className="h-24" />

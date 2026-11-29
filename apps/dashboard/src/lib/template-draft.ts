@@ -13,16 +13,14 @@ import {
   URL_VARIABLE,
   type DraftButton,
 } from "@eccos/core/template-rules";
-import { languageLabel } from "./template-languages";
+import { type TemplatesCopy, en } from "../messages/templates/en";
+import { ruleMessage } from "./template-rule-copy";
 
 /** AUTHENTICATION is absent by design: those templates are preset content plus
  * OTP buttons, a different creation shape, not a missing option. */
 export type TemplateCategory = "MARKETING" | "UTILITY";
 
-export const CATEGORIES: { value: TemplateCategory; label: string }[] = [
-  { value: "UTILITY", label: "Utility" },
-  { value: "MARKETING", label: "Marketing" },
-];
+export const CATEGORIES: TemplateCategory[] = ["UTILITY", "MARKETING"];
 
 /** A URL button. For a dynamic URL `example` is only the `{{1}}` value; the
  * console builds the example URL Meta asks for from the URL template. */
@@ -53,8 +51,7 @@ export function blankDraft(language: string): LanguageDraft {
 }
 
 /** Said above an APPROVED language once it is edited, where the operator decides. */
-export const APPROVED_EDIT_NOTICE =
-  "This template is approved. Submitting sends it back to Meta's review, and sends with it may fail until Meta approves it again, which can take up to 24 hours. An approved template can be edited once every 24 hours and up to 10 times in 30 days. If it is in active use, duplicate it as a new template instead.";
+export const APPROVED_EDIT_NOTICE = en.panel.approvedEditNotice;
 
 /** The example URL Meta reviews, built from the URL template and its `{{1}}` value. */
 export function exampleUrlFor(url: string, value: string): string {
@@ -107,18 +104,23 @@ export function isDraftDirty(draft: LanguageDraft, initial: LanguageDraft | null
   );
 }
 
-/** Why this language cannot be sent yet, or `null`. `verb` is "created" or "submitted". */
-export function languageBlocker(draft: LanguageDraft, verb: string): string | null {
-  const label = languageLabel(draft.language);
-  if (!draft.body.trim()) return `${label} needs a body before it can be ${verb}.`;
+/** Why this language cannot be sent yet, or `null`. `verb` is "created" or "submitted" ("sent" reads as submitted). */
+export function languageBlocker(
+  draft: LanguageDraft,
+  verb: "created" | "submitted" | "sent",
+  m: TemplatesCopy = en,
+): string | null {
+  const label = m.languageName(draft.language);
+  const g = m.group;
+  if (!draft.body.trim()) return g.needsBody(label, verb === "created" ? "created" : "submitted");
   const body = analyzeDraftBody(draft.body);
-  if (!body.ok) return `${label}: ${body.reason}`;
+  if (!body.ok) return g.withLanguage(label, ruleMessage(body.rule, m.rules));
   const missing = exampleValues(draft).findIndex((value) => !value.trim());
-  if (missing >= 0) return `${label} needs an example for {{${missing + 1}}}.`;
+  if (missing >= 0) return g.needsExample(label, missing + 1);
   const footer = analyzeDraftFooter(draft.footer);
-  if (!footer.ok) return `${label}: ${footer.reason}`;
+  if (!footer.ok) return g.withLanguage(label, ruleMessage(footer.rule, m.rules));
   const buttons = analyzeDraftButtons(coreButtons(draft));
-  if (!buttons.ok) return `${label}: ${buttons.reason}`;
+  if (!buttons.ok) return g.withLanguage(label, ruleMessage(buttons.rule, m.rules));
   return null;
 }
 

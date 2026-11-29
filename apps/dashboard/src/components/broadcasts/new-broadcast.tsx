@@ -28,8 +28,7 @@ import {
 import {
   type BroadcastFailureCopy,
   broadcastFailureCopy,
-  EARLIER_ATTEMPT,
-  NO_ANSWER,
+  noAnswer,
 } from "../../lib/broadcast-failure";
 import { downloadCsv } from "../../lib/download-csv";
 import { failureCopy } from "../../lib/failure";
@@ -54,7 +53,12 @@ import {
   type TemplateRecord,
 } from "../../lib/template-view";
 import { createBroadcast } from "../../server/gateway";
-import { COUNT_LINK, fmtCount, Page, SPLIT_GRID, SPLIT_MAIN } from "../../ui";
+import { useMessages } from "../../i18n/context";
+import { type BroadcastsCopy, broadcasts } from "../../messages/broadcasts";
+import { capabilities } from "../../messages/capabilities";
+import { errors, type ErrorCopy } from "../../messages/errors";
+import type { Failure as GatewayFailure } from "../../server/gateway";
+import { COUNT_LINK, Page, SPLIT_GRID, SPLIT_MAIN } from "../../ui";
 import { SectionHeading, SUPPORT_TIER } from "../dashboard/plain-table";
 import { SectionFrame } from "../dashboard/settings-section";
 import { DiscardDraftDialog } from "../templates/discard-draft-dialog";
@@ -89,10 +93,43 @@ interface Frozen {
   mapping: Mapping;
 }
 
+/** What a refused or unanswered start looks like on the page. */
 interface Failure {
   copy: BroadcastFailureCopy;
   /** Rows the gateway refused, as "# 118 · reason". */
   rows?: string[];
+}
+
+/**
+ * What went wrong, kept as the answer itself until it renders, so a language
+ * switch rewords it.
+ */
+type FailureState =
+  | { kind: "gateway"; failure: GatewayFailure }
+  | {
+      kind: "refused";
+      answer: Parameters<typeof broadcastFailureCopy>[0];
+      context: { template: string; sender: string; maxRunning: number };
+      rows?: string[];
+    }
+  | { kind: "no_answer" };
+
+function failureView(
+  state: FailureState,
+  m: BroadcastsCopy,
+  e: ErrorCopy,
+  refusals: Parameters<typeof broadcastFailureCopy>[3],
+): Failure {
+  switch (state.kind) {
+    case "gateway": {
+      const copy = failureCopy(state.failure, e.failure);
+      return { copy: { title: copy.title, detail: copy.detail, actions: [] } };
+    }
+    case "refused":
+      return { copy: broadcastFailureCopy(state.answer, state.context, m, refusals), rows: state.rows };
+    case "no_answer":
+      return { copy: noAnswer(m) };
+  }
 }
 
 const HTTPS_LINK = /^https:\/\/\S+$/;
@@ -131,6 +168,9 @@ export function NewBroadcast({
 }) {
   const router = useRouter();
   const navigate = useNavigate();
+  const m = useMessages(broadcasts);
+  const e = useMessages(errors);
+  const refusals = useMessages(capabilities).bulkRefusal;
   const { ready } = useMemo(() => broadcastTemplates(templates), [templates]);
   const [templateKey, setTemplateKey] = useState(() =>
     ready.some((row) => templateId(row) === initialTemplate)
@@ -149,7 +189,7 @@ export function NewBroadcast({
   const [frozen, setFrozen] = useState<Frozen | null>(null);
   /** The frozen payload the consent box was ticked for: another payload asks again. */
   const [consentFor, setConsentFor] = useState<string | null>(null);
-  const [failure, setFailure] = useState<Failure | null>(null);
+  const [failure, setFailure] = useState<FailureState | null>(null);
   /** A send got no answer: it may have started, whatever is edited afterwards. */
   const [uncertain, setUncertain] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -165,7 +205,7 @@ export function NewBroadcast({
     [template],
   );
   const vars = sendability?.kind === "ready" ? sendability : null;
-  const slots = useMemo(() => (vars ? slotsOf(vars) : []), [vars]);
+  const slots = useMemo(() => (vars ? slotsOf(vars, m) : []), [vars, m]);
   const view = useMemo(
     () => (template ? templateView(template) : null),
     [template],
@@ -177,8 +217,8 @@ export function NewBroadcast({
   );
   const check = useMemo(
     () =>
-      table && mapping ? checkList(table, mapping, slots, worstHeader) : null,
-    [table, mapping, slots, worstHeader],
+      table && mapping ? checkList(table, mapping, slots, worstHeader, m) : null,
+    [table, mapping, slots, worstHeader, m],
   );
   const sender = phones.find((phone) => phone.phoneNumberId === phoneNumberId);
   const senderLabel = sender?.displayPhoneNumber || phoneNumberId;
@@ -236,7 +276,7 @@ export function NewBroadcast({
     total: check?.rows.length ?? 0,
     bytes: json ? payloadBytes(json) : 0,
     pacePerMinute: preflight.pacePerMinute,
-  });
+  }, m);
 
   const dirty = table !== null || label.trim() !== "";
   const leave = useBlocker(leaveBlocker(dirty));
@@ -255,7 +295,7 @@ export function NewBroadcast({
     const next = row ? analyzeTemplate(row) : null;
     if (table && next?.kind === "ready")
       setMapping(
-        autoMapping(table, slotsOf(next), mapping?.country ?? senderCountry),
+        autoMapping(table, slotsOf(next, m), mapping?.country ?? senderCountry),
       );
   }
 
@@ -276,7 +316,7 @@ export function NewBroadcast({
   }
 
   function downloadSkipped(list: ListTable, by: Mapping, of: ListCheck) {
-    downloadCsv(`${slug(list.name ?? "list")}-skipped.csv`, skippedCsv(list, by, of));
+    downloadCsv(`${slug(list.name ?? "list")}-skipped.csv`, skippedCsv(list, by, of, m));
   }
 
   function enterReview() {
@@ -322,17 +362,12 @@ export function NewBroadcast({
         });
         if (!result.ok) {
           if (result.kind === "unreachable") setUncertain(true);
-          const copy = failureCopy(result);
-          setFailure({
-            copy: { title: copy.title, detail: copy.detail, actions: [] },
-          });
+          setFailure({ kind: "gateway", failure: result });
           return false;
         }
         const answer = result.data;
         if (answer.ok) {
-          toast(
-            `Broadcast started · ${fmtCount(answer.broadcast.total)} recipients`,
-          );
+          toast(m.compose.started(answer.broadcast.total));
           await invalidateRoutes(router, "/broadcasts");
           navigate({
             to: "/broadcasts/$broadcastId",
@@ -344,11 +379,13 @@ export function NewBroadcast({
         }
         const sent = frozen.check.rows.filter((row) => row.state === "send");
         setFailure({
-          copy: broadcastFailureCopy(answer, {
+          kind: "refused",
+          answer,
+          context: {
             template: `${frozen.payload.templateName} (${frozen.payload.languageCode})`,
             sender: frozen.sender,
             maxRunning: preflight.maxRunning,
-          }),
+          },
           rows: answer.invalid?.map(
             (entry) =>
               `# ${sent[entry.index]?.row ?? entry.index + 1} · ${entry.error}`,
@@ -357,7 +394,7 @@ export function NewBroadcast({
         return false;
       } catch {
         setUncertain(true);
-        setFailure({ copy: NO_ANSWER });
+        setFailure({ kind: "no_answer" });
         return false;
       } finally {
         setSubmitting(false);
@@ -368,14 +405,14 @@ export function NewBroadcast({
   const listSearch = wabaParam ? { wabaId: wabaParam } : {};
   const earlier = uncertain ? (
     <Callout tone="warning">
-      {EARLIER_ATTEMPT}{" "}
+      {m.failure.earlierAttempt}{" "}
       <Link
         to="/broadcasts"
         search={listSearch}
         target="_blank"
         className="underline underline-offset-4"
       >
-        Broadcasts ↗
+        {m.compose.broadcastsLink}
       </Link>
     </Callout>
   ) : null;
@@ -386,7 +423,7 @@ export function NewBroadcast({
       className={`inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground ${COUNT_LINK}`}
     >
       <ChevronLeftIcon aria-hidden="true" className="size-4" />
-      Edit
+      {m.compose.edit}
     </button>
   ) : (
     <Link
@@ -395,14 +432,14 @@ export function NewBroadcast({
       className={`inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground ${COUNT_LINK}`}
     >
       <ChevronLeftIcon aria-hidden="true" className="size-4" />
-      Broadcasts
+      {m.compose.back}
     </Link>
   );
 
   return (
     <Page
-      title={review ? "Review broadcast" : "New broadcast"}
-      kicker="Sending"
+      title={review ? m.compose.reviewTitle : m.compose.title}
+      kicker={m.kicker}
       actions={back}
     >
       {review && frozen ? (
@@ -424,7 +461,7 @@ export function NewBroadcast({
               <output aria-live="polite" aria-atomic="true">
                 {failure ? (
                   <FailureNote
-                    failure={failure}
+                    failure={failureView(failure, m, e, refusals)}
                     template={frozen.template}
                     wabaParam={wabaParam}
                     phoneNumberId={frozen.payload.phoneNumberId}
@@ -449,10 +486,8 @@ export function NewBroadcast({
               className="flex flex-col gap-3"
             >
               <div className="flex flex-col gap-1">
-                <SectionHeading id="broadcast-message-title" title="Message" />
-                <p className={`m-0 ${SUPPORT_TIER}`}>
-                  One approved template, sent to everyone on the list.
-                </p>
+                <SectionHeading id="broadcast-message-title" title={m.compose.messageTitle} />
+                <p className={`m-0 ${SUPPORT_TIER}`}>{m.compose.messageNote}</p>
               </div>
               <SectionFrame flush>
                 <ComposeMessage
@@ -479,12 +514,9 @@ export function NewBroadcast({
               <div className="flex flex-col gap-1">
                 <SectionHeading
                   id="broadcast-recipients-title"
-                  title="Recipients"
+                  title={m.compose.recipientsTitle}
                 />
-                <p className={`m-0 ${SUPPORT_TIER}`}>
-                  One row per person. Up to {fmtCount(preflight.maxRecipients)}{" "}
-                  rows.
-                </p>
+                <p className={`m-0 ${SUPPORT_TIER}`}>{m.compose.recipientsNote(preflight.maxRecipients)}</p>
               </div>
               <SectionFrame flush>
                 {table && mapping && check ? (
@@ -534,7 +566,7 @@ export function NewBroadcast({
                   <>
                     <span className="text-foreground">{compose.note}</span>
                     <br />
-                    Nothing is sent until you confirm on the next step.
+                    {m.compose.nothingSent}
                   </>
                 )
               }
@@ -546,20 +578,20 @@ export function NewBroadcast({
                   navigate({ to: "/broadcasts", search: listSearch })
                 }
               >
-                Cancel
+                {m.compose.cancel}
               </Button>
               <Button
                 type="button"
                 disabled={Boolean(compose.blocker)}
                 onClick={enterReview}
               >
-                Review broadcast
+                {m.compose.review}
               </Button>
             </ActionBar>
           </div>
           <aside
             className="flex flex-col gap-6 lg:sticky lg:top-4"
-            aria-label="Preview"
+            aria-label={m.compose.preview}
           >
             <RowPreview
               noun="Row"
@@ -568,7 +600,7 @@ export function NewBroadcast({
               onIndex={setPreviewIndex}
               slots={slots}
               view={view}
-              businessName={senderLabel || "Your business"}
+              businessName={senderLabel || m.compose.business}
               headerImageUrl={
                 headerMedia === "image" && HTTPS_LINK.test(link) ? link : null
               }
@@ -584,10 +616,8 @@ export function NewBroadcast({
           onKeep={leave.reset}
           onDiscard={leave.proceed}
           copy={{
-            title: "Discard this broadcast?",
-            description: submitting
-              ? "This broadcast is still being started. Leaving now abandons Eccos' answer; it may already be running."
-              : "Nothing has been sent. The list is not saved anywhere.",
+            title: m.compose.discard.title,
+            description: submitting ? m.compose.discard.submitting : m.compose.discard.idle,
           }}
         />
       ) : null}
@@ -633,6 +663,7 @@ function FrozenReview({
   onDownload: () => void;
   notes: ReactNode;
 }) {
+  const m = useMessages(broadcasts).compose;
   const marketing = frozen.template.category?.toUpperCase() === "MARKETING";
   const rows = frozen.check.rows.filter((row) => row.state === "send");
   const link = frozen.headerLink;
@@ -658,10 +689,7 @@ function FrozenReview({
           />
           {notes}
           <ActionBar
-            note={
-              blocked ??
-              (marketing && !consent ? "Tick the consent box to send." : "")
-            }
+            note={blocked ?? (marketing && !consent ? m.note.tick : "")}
           >
             <Button
               type="button"
@@ -669,7 +697,7 @@ function FrozenReview({
               disabled={submitting || rows.length === 0}
               onClick={onTest}
             >
-              Send a test first
+              {m.actions.test}
             </Button>
             <Button
               type="button"
@@ -679,15 +707,13 @@ function FrozenReview({
               }
               onClick={onSend}
             >
-              {submitting
-                ? "Starting…"
-                : `Send to ${fmtCount(frozen.payload.recipients.length)} recipients`}
+              {submitting ? m.actions.starting : m.actions.send(frozen.payload.recipients.length)}
             </Button>
           </ActionBar>
         </div>
         <aside
           className="flex flex-col gap-6 lg:sticky lg:top-4"
-          aria-label="Preview"
+          aria-label={m.preview}
         >
           <RowPreview
             noun="Recipient"
@@ -696,7 +722,7 @@ function FrozenReview({
             onIndex={onIndex}
             slots={frozen.slots}
             view={frozen.view}
-            businessName={frozen.sender || "Your business"}
+            businessName={frozen.sender || m.business}
             headerImageUrl={
               frozen.payload.headerMedia?.format === "image" &&
               HTTPS_LINK.test(link)
@@ -787,6 +813,7 @@ export function FailureNote({
   onReload: () => void;
 }) {
   const { copy, rows } = failure;
+  const labels = useMessages(broadcasts).failure.actions;
   const action = "text-sm text-foreground underline underline-offset-4";
   return (
     <Callout tone="error">
@@ -815,7 +842,7 @@ export function FailureNote({
                     className={action}
                     onClick={onEdit}
                   >
-                    Back to edit
+                    {labels.edit}
                   </button>
                 );
               case "retry":
@@ -826,7 +853,7 @@ export function FailureNote({
                     className={action}
                     onClick={onRetry}
                   >
-                    Try again
+                    {labels.retry}
                   </button>
                 );
               case "reload":
@@ -837,7 +864,7 @@ export function FailureNote({
                     className={action}
                     onClick={onReload}
                   >
-                    Reload the template
+                    {labels.reload}
                   </button>
                 );
               case "numbers":
@@ -848,7 +875,7 @@ export function FailureNote({
                     search={{ ...(wabaParam ? { wabaId: wabaParam } : {}), test: phoneNumberId }}
                     className={action}
                   >
-                    Open Numbers
+                    {labels.numbers}
                   </Link>
                 );
               case "broadcasts":
@@ -860,7 +887,7 @@ export function FailureNote({
                     target="_blank"
                     className={action}
                   >
-                    View broadcasts ↗
+                    {labels.broadcasts}
                   </Link>
                 );
               case "template":
@@ -873,7 +900,7 @@ export function FailureNote({
                     target="_blank"
                     className={action}
                   >
-                    Open template ↗
+                    {labels.template}
                   </Link>
                 );
             }

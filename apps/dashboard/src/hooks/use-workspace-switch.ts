@@ -3,6 +3,7 @@
 import { followSignIn } from "../lib/follow-sign-in"
 import { useState } from "react"
 
+import type { ErrorCopy, Said } from "../messages/errors"
 import { selectOrganization } from "../organizations"
 import { resetClientState } from "./client-state"
 
@@ -24,15 +25,15 @@ import { resetClientState } from "./client-state"
 export interface WorkspaceSwitch {
   /** The workspace currently being switched to, or null when idle. */
   pendingId: string | null
-  /** The refusal to show, verbatim from the server. */
-  error: string | null
+  /** The refusal to show, worded at render so a language switch rewords it; the server's own sentence rides inside it. */
+  error: Said | null
   /** Switch to `organizationId`. A no-op while another switch is in flight. */
   choose: (organizationId: string) => void
 }
 
 export function useWorkspaceSwitch(): WorkspaceSwitch {
   const [pendingId, setPendingId] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<Said | null>(null)
 
   function choose(organizationId: string) {
     if (pendingId !== null) return
@@ -42,7 +43,8 @@ export function useWorkspaceSwitch(): WorkspaceSwitch {
       try {
         const result = await selectOrganization({ data: { organizationId } })
         if (!result.ok) {
-          setError(result.error)
+          const detail = result.error
+          setError(() => (m: ErrorCopy) => m.workspaceSwitch(detail))
           setPendingId(null)
           return
         }
@@ -53,7 +55,8 @@ export function useWorkspaceSwitch(): WorkspaceSwitch {
         window.location.reload()
       } catch (err) {
         if (followSignIn(err)) return
-        setError(err instanceof Error ? err.message : String(err))
+        const detail = err instanceof Error ? err.message : String(err)
+        setError(() => (m: ErrorCopy) => m.workspaceSwitch(detail))
         setPendingId(null)
       }
     })()

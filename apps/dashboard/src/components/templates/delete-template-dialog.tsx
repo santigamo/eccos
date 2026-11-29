@@ -10,7 +10,11 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { deleteTemplate } from "../../server/gateway";
+import { useMessages } from "../../i18n/context";
 import { failureCopy } from "../../lib/failure";
+import { errors } from "../../messages/errors";
+import { type TemplatesCopy, en } from "../../messages/templates/en";
+import { templates } from "../../messages/templates";
 
 /**
  * What deleting THIS row actually costs, in Meta's own terms.
@@ -21,10 +25,8 @@ import { failureCopy } from "../../lib/failure";
  * documented, and inventing a hedge ("this may block the name…") would be the
  * console guessing out loud. Exported so the wording is asserted directly.
  */
-export function deleteConfirmCopy(status: string | undefined): string {
-  return status?.toUpperCase() === "APPROVED"
-    ? "Deleting an approved template blocks its name from reuse for 30 days."
-    : "This permanently removes the template.";
+export function deleteConfirmCopy(status: string | undefined, m: TemplatesCopy = en): string {
+  return status?.toUpperCase() === "APPROVED" ? m.deleteDialog.approved : m.deleteDialog.other;
 }
 
 /** The one template translation the dialog is open for. */
@@ -57,6 +59,9 @@ export function DeleteTemplateDialog({
   onOpenChange,
   onDeleted,
 }: DeleteTemplateDialogProps) {
+  const copy = useMessages(templates);
+  const m = copy.deleteDialog;
+  const e = useMessages(errors);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<{ title: string; detail: string } | null>(null);
 
@@ -71,14 +76,14 @@ export function DeleteTemplateDialog({
         // A boundary failure (unreachable / unauthenticated / forbidden) keeps
         // its own mapping — a role without `configure` lands here and reads as
         // "Not available to your role", not as a dead gateway.
-        const copy = failureCopy(result);
-        setError({ title: copy.title, detail: copy.detail });
+        const failure = failureCopy(result, e.failure);
+        setError({ title: failure.title, detail: failure.detail });
         return;
       }
       if (!result.data.ok) {
         setError({
-          title: "Meta refused the deletion",
-          detail: result.data.detail ?? "Meta refused it without saying why.",
+          title: m.refused,
+          detail: result.data.detail ?? m.refusedNoReason,
         });
         return;
       }
@@ -93,12 +98,12 @@ export function DeleteTemplateDialog({
     <AlertDialog open onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete this template?</AlertDialogTitle>
+          <AlertDialogTitle>{m.title}</AlertDialogTitle>
           <AlertDialogDescription>
             <span className="block font-mono text-[11px] break-all text-foreground">
               {target.name} {"·"} {target.language}
             </span>
-            <span className="mt-1 block">{deleteConfirmCopy(target.status)}</span>
+            <span className="mt-1 block">{deleteConfirmCopy(target.status, copy)}</span>
           </AlertDialogDescription>
         </AlertDialogHeader>
 
@@ -114,14 +119,14 @@ export function DeleteTemplateDialog({
         </output>
 
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={deleting}>{m.cancel}</AlertDialogCancel>
           <AlertDialogAction
             type="button"
             onClick={onConfirm}
             aria-busy={deleting}
             disabled={deleting}
           >
-            {deleting ? "Deleting…" : "Delete template"}
+            {deleting ? m.busy : m.confirm}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

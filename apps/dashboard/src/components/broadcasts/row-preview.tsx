@@ -1,8 +1,9 @@
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useMessages } from "../../i18n/context";
+import { broadcasts } from "../../messages/broadcasts";
 import type { TemplateView } from "../../lib/template-view";
 import type { RowCheck, Slot } from "../../lib/recipient-list";
-import { fmtCount } from "../../ui";
 import { MACHINE_CLASS } from "../dashboard/plain-table";
 import { WhatsAppPreview } from "../templates/whatsapp-preview";
 
@@ -44,16 +45,15 @@ export function RowPreview({
   businessName: string;
   headerImageUrl: string | null;
 }) {
+  const m = useMessages(broadcasts).compose;
   const row = rows[index];
   if (!view) return null;
+  const nounLabel = noun === "Row" ? m.rowNoun : m.recipientNoun;
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
         <p className={`m-0 ${MACHINE_CLASS}`}>
-          Preview
-          {row
-            ? ` · ${noun} ${fmtCount(index + 1)} of ${fmtCount(rows.length)}`
-            : ""}
+          {row ? m.previewOf(nounLabel, index + 1, rows.length) : m.previewBare}
         </p>
         {rows.length > 1 ? (
           <div className="flex gap-1">
@@ -61,7 +61,7 @@ export function RowPreview({
               type="button"
               variant="outline"
               size="icon-xs"
-              aria-label={`Previous ${noun.toLowerCase()}`}
+              aria-label={m.step[noun].previous}
               disabled={index === 0}
               onClick={() => onIndex(index - 1)}
             >
@@ -71,7 +71,7 @@ export function RowPreview({
               type="button"
               variant="outline"
               size="icon-xs"
-              aria-label={`Next ${noun.toLowerCase()}`}
+              aria-label={m.step[noun].next}
               disabled={index >= rows.length - 1}
               onClick={() => onIndex(index + 1)}
             >
@@ -93,7 +93,7 @@ export function RowPreview({
       />
       {row ? (
         <p className="m-0 text-sm text-muted-foreground">
-          To <span className="font-mono text-foreground">{row.to || "—"}</span>
+          {m.to} <span className="font-mono text-foreground">{row.to || "—"}</span>
         </p>
       ) : null}
     </div>

@@ -1,7 +1,11 @@
 import { useState } from "react";
 import { TriangleAlertIcon } from "lucide-react";
 import { usePoll } from "../../hooks/use-poll";
+import { formatDate } from "../../i18n/format";
+import { useLocale, useMessages } from "../../i18n/context";
+import { rich } from "../../lib/rich-text";
 import { forwardOutcome, type ForwardOutcome, plusNumber, shortTime } from "../../lib/setup-test";
+import { setup } from "../../messages/setup";
 import { listInbound } from "../../server/gateway";
 import { Stepper } from "../connect-wizard/stepper";
 import {
@@ -15,11 +19,9 @@ import {
   WizardHeading,
 } from "../connect-wizard/wizard-frame";
 import type { Proof } from "./activation-paywall";
-import { OTHER_PHONE, SelfTestQr } from "./self-test-qr";
-import type { ToolGuide } from "./tool-guides";
-
-const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+import { SelfTestQr } from "./self-test-qr";
+import type { Tool } from "./tool-guides";
+import { CLOCK } from "./use-latest-exchange";
 
 /**
  * Path B's live test (2.B3), and its failure (2.B4). Success is the first
@@ -29,7 +31,7 @@ const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-dig
  * `last_error` ("subscriber returned 404").
  */
 export function ToolTest({
-  guide,
+  tool,
   wabaId,
   phone,
   savedAt,
@@ -37,7 +39,7 @@ export function ToolTest({
   onBack,
   onSuccess,
 }: {
-  guide: ToolGuide;
+  tool: Tool;
   wabaId: string;
   phone: string;
   savedAt: number;
@@ -45,9 +47,13 @@ export function ToolTest({
   onBack: () => void;
   onSuccess: (proof: Proof) => void;
 }) {
+  const m = useMessages(setup);
+  const { locale } = useLocale();
+  const guide = m.guides[tool];
+  const named = tool === "other" ? null : guide.name;
   const [since, setSince] = useState(savedAt);
   const [outcome, setOutcome] = useState<ForwardOutcome>({ state: "waiting" });
-  const name = capital(guide.name);
+  const clock = (at: number) => formatDate(locale, at, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
   usePoll(async () => {
     const res = await listInbound({ data: { wabaId, limit: 20 } });
@@ -56,13 +62,9 @@ export function ToolTest({
     setOutcome(next);
     if (next.state === "accepted") {
       onSuccess({
-        title: next.message.from ? plusNumber(next.message.from) : "Your message",
-        messages: [{ key: "in", direction: "in", text: next.message.text || "Message", at: next.message.at }],
-        note: (
-          <>
-            {name} accepted it at <span className="font-mono text-xs text-foreground">{shortTime(next.at)}</span>.
-          </>
-        ),
+        title: next.message.from ? plusNumber(next.message.from) : m.test.fallbackChat,
+        messages: [{ key: "in", direction: "in", text: next.message.text || m.test.fallbackText, at: next.message.at }],
+        note: rich(m.proof.accepted(guide.nameCap, shortTime(next.at, locale)), CLOCK),
       });
     }
   }, outcome.state === "waiting" || outcome.state === "arrived");
@@ -75,41 +77,31 @@ export function ToolTest({
           <div className="flex flex-col gap-2">
             <p className="m-0 flex items-center gap-2 text-[11px] leading-3.5 font-semibold tracking-wider text-warning-foreground uppercase">
               <TriangleAlertIcon aria-hidden="true" className="size-3.5" />
-              Not received yet
+              {m.test.notReceived}
             </p>
             {unreachable ? (
-              <WizardHeading title="We couldn't reach that address">
-                Check it's correct and your {guide.owner} is on. Your message is safe in Eccos.
-              </WizardHeading>
+              <WizardHeading title={m.test.unreachableTitle}>{m.test.unreachableBody(guide.owner)}</WizardHeading>
             ) : (
-              <WizardHeading title={`Your message arrived, but ${guide.name} did not accept it`}>
-                {name} answered with an error ({outcome.httpStatus}). Most often the address was copied incompletely, or
-                the {guide.owner} is switched off. Your message is safe in Eccos.
+              <WizardHeading title={m.test.refusedTitle(guide.name)}>
+                {m.test.refusedBody(guide.nameCap, outcome.httpStatus, guide.owner)}
               </WizardHeading>
             )}
           </div>
           <p className="m-0 font-mono text-xs text-muted-foreground">
-            {unreachable ? "No answer from the address" : `${name} answered ${outcome.httpStatus}`} · {clock(outcome.at)}
+            {unreachable ? m.test.noAnswer : m.test.answered(guide.nameCap, outcome.httpStatus)} · {clock(outcome.at)}
           </p>
         </Rail>
         <div>
-          <SectionLabel>What to do</SectionLabel>
+          <SectionLabel>{m.test.whatToDo}</SectionLabel>
           <Stepper
             steps={[
-              { key: "fix", text: guide.fix },
-              {
-                key: "again",
-                text:
-                  guide.name === "your system"
-                    ? "Check the address with your developer and paste it here."
-                    : `Copy the address again in ${guide.name} and paste it here.`,
-                note: "Check that nothing is missing at the end.",
-              },
+              { key: "fix", text: rich(guide.fix) },
+              { key: "again", text: m.test.copyAgain(named), note: m.test.copyAgainNote },
             ]}
           />
         </div>
         <WizardFooter>
-          <TextAction onClick={onChangeAddress}>Change the address</TextAction>
+          <TextAction onClick={onChangeAddress}>{m.test.changeAddress}</TextAction>
           <PrimaryAction
             icon={null}
             onClick={() => {
@@ -118,7 +110,7 @@ export function ToolTest({
               setOutcome({ state: "waiting" });
             }}
           >
-            Try again
+            {m.test.tryAgain}
           </PrimaryAction>
         </WizardFooter>
       </WizardCard>
@@ -128,29 +120,32 @@ export function ToolTest({
   const arrived = outcome.state === "arrived" || outcome.state === "accepted";
   return (
     <WizardCard>
-      <WizardHeading title="Now send a WhatsApp to your number">
-        Scan the code with another phone and tap send. We show you here the moment {guide.name} receives it.
-      </WizardHeading>
+      <WizardHeading title={m.test.nowTitle}>{m.test.nowIntro(guide.name)}</WizardHeading>
       <div className="flex flex-col gap-7 sm:flex-row sm:items-start">
-        <SelfTestQr phone={phone} footnote={OTHER_PHONE} />
+        <SelfTestQr phone={phone} footnote={m.selfTest.otherPhone} />
         <div className="flex min-w-0 flex-1 flex-col gap-4">
-          <p className="m-0 text-[11px] leading-3.5 font-medium tracking-wider text-muted-foreground uppercase">Live</p>
+          <p className="m-0 text-[11px] leading-3.5 font-medium tracking-wider text-muted-foreground uppercase">{m.test.live}</p>
           <Stepper
             steps={[
-              { key: "saved", text: "Address saved", state: "done", aside: shortTime(savedAt) },
+              { key: "saved", text: m.test.saved, state: "done", aside: shortTime(savedAt, locale) },
               arrived
-                ? { key: "message", text: "Message arrived", state: "done", aside: shortTime(outcome.message.at) }
-                : { key: "message", text: "Waiting for a message on your number", note: guide.listen, state: "now" },
+                ? { key: "message", text: m.test.messageArrived, state: "done", aside: shortTime(outcome.message.at, locale) }
+                : {
+                    key: "message",
+                    text: m.test.waitingMessage,
+                    note: rich(guide.listen, { strong: "font-medium text-foreground" }),
+                    state: "now",
+                  },
               {
                 key: "confirmed",
-                text: `${name} confirms it received it`,
-                note: "That completes your setup.",
+                text: m.test.confirms(guide.nameCap),
+                note: m.test.completes,
                 state: arrived ? "now" : "next",
               },
             ]}
           />
           <output className="block border-t border-border pt-3 text-[13px] leading-4.5 text-muted-foreground">
-            {arrived ? `Message arrived. Waiting for ${guide.name} to answer.` : "This page updates on its own."}
+            {arrived ? m.test.arrivedLine(guide.name) : m.test.updates}
           </output>
         </div>
       </div>

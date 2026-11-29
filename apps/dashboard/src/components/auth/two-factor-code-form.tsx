@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/auth/auth-client";
-import { twoFactorErrorMessage, VERIFY_UNAVAILABLE } from "@/lib/two-factor";
+import { twoFactorErrorMessage } from "@/lib/two-factor";
+import { useMessages } from "@/i18n/context";
+import { type TwoFactorCopy, twoFactor } from "@/messages/two-factor";
 import { MACHINE_CLASS } from "@/components/dashboard/plain-table";
 import { ArrowRightIcon } from "lucide-react";
 
@@ -13,27 +15,27 @@ import { ArrowRightIcon } from "lucide-react";
  * Check a code through Better Auth's own endpoints: against a sign-in's
  * pending challenge, or as the first code of an enrollment.
  */
-export async function verifyChallenge(code: string, backup: boolean): Promise<string | null> {
+export async function verifyChallenge(code: string, backup: boolean, m: TwoFactorCopy["errors"]): Promise<string | null> {
   const result = await (
     backup
       ? authClient.twoFactor.verifyBackupCode({ code })
       : authClient.twoFactor.verifyTotp({ code })
   ).catch(() => null);
-  if (!result) return VERIFY_UNAVAILABLE;
-  return result.error ? twoFactorErrorMessage(result.error.code) : null;
+  if (!result) return m.unavailable;
+  return result.error ? twoFactorErrorMessage(result.error.code, m) : null;
 }
 
 /**
  * The authenticator code, or a backup code. `verify` says what the code is
  * checked against (a sign-in's challenge, or the current session for step-up)
- * and returns the message to show, or null when it passed.
+ * and returns the message to show (in the messages it is given), or null when it passed.
  */
 export function TwoFactorCodeForm({
   verify,
   onVerified,
   enrolling = false,
 }: {
-  verify: (code: string, backup: boolean) => Promise<string | null>;
+  verify: (code: string, backup: boolean, m: TwoFactorCopy["errors"]) => Promise<string | null>;
   onVerified: () => void;
   /** The first code of an enrollment: no backup codes exist yet, and the
    * button is a ghost because it sits on a page with its own primary. */
@@ -41,6 +43,7 @@ export function TwoFactorCodeForm({
 }) {
   // Not a fixed id: Settings and the step-up sheet can both be on screen.
   const id = useId();
+  const m = useMessages(twoFactor);
   const [code, setCode] = useState("");
   const [backup, setBackup] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +53,7 @@ export function TwoFactorCodeForm({
     event.preventDefault();
     setPending(true);
     setError(null);
-    const refusal = await verify(code.trim(), backup);
+    const refusal = await verify(code.trim(), backup, m.errors);
     setPending(false);
     if (refusal) setError(refusal);
     else onVerified();
@@ -59,13 +62,11 @@ export function TwoFactorCodeForm({
   return (
     <form className="flex flex-col gap-5" onSubmit={onSubmit} noValidate>
       <p className="text-muted-foreground m-0 text-sm text-pretty">
-        {backup
-          ? "Enter one of the backup codes you saved when you set up two-factor authentication. Each works once."
-          : "Enter the 6-digit code from your authenticator app."}
+        {backup ? m.code.backupHint : m.code.appHint}
       </p>
       <Field className="gap-2">
         <FieldLabel htmlFor={id} className={MACHINE_CLASS}>
-          {backup ? "Backup code" : "Code"}
+          {backup ? m.code.backupLabel : m.code.codeLabel}
         </FieldLabel>
         <Input
           id={id}
@@ -91,7 +92,7 @@ export function TwoFactorCodeForm({
           variant={enrolling ? "outline" : "default"}
           disabled={pending || !code.trim()}
         >
-          {pending ? "Verifying…" : enrolling ? "Turn on" : "Verify"}
+          {pending ? m.code.verifying : enrolling ? m.code.turnOn : m.code.verify}
           {enrolling ? null : <ArrowRightIcon aria-hidden="true" data-icon="inline-end" />}
         </Button>
         {enrolling ? null : (
@@ -104,7 +105,7 @@ export function TwoFactorCodeForm({
               setError(null);
             }}
           >
-            {backup ? "Use the authenticator app" : "Use a backup code"}
+            {backup ? m.code.useApp : m.code.useBackup}
           </button>
         )}
       </div>

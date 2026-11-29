@@ -1,4 +1,5 @@
 import type { BulkSendRefusal, ScheduledSend, ScheduledStatus } from "@eccos/gateway-contract";
+import { type ScheduledCopy, en } from "../messages/scheduled/en";
 
 /**
  * How the console reads a scheduled send. Pure and type-only on the contract, so it
@@ -20,17 +21,12 @@ export function scheduledFirstRun(counts: Record<ScheduledStatus, number>): bool
 }
 
 /** What an empty tab says while other tabs hold rows. */
-export const SCHEDULED_EMPTY: Record<ScheduledStatus, { label: string; description: string }> = {
-  pending: {
-    label: "NOTHING PENDING",
-    description: "No sends are waiting to go out. The ones that ended are under the other tabs.",
-  },
-  sending: { label: "NOTHING SENDING", description: "No send is going out right now." },
-  sent: { label: "NONE SENT YET", description: "Sends that went out appear here." },
-  failed: { label: "NO FAILED SENDS", description: "No scheduled send was refused by Meta or expired." },
-  unknown: { label: "NO UNKNOWN OUTCOMES", description: "Every send that was attempted got an answer from Meta." },
-  cancelled: { label: "NONE CANCELLED", description: "No scheduled send was cancelled." },
-};
+export function scheduledEmpty(m: ScheduledCopy = en): Record<ScheduledStatus, { label: string; description: string }> {
+  const { pending, sending, sent, failed, unknown, cancelled } = m.empty;
+  return { pending, sending, sent, failed, unknown, cancelled };
+}
+
+export const SCHEDULED_EMPTY = scheduledEmpty();
 
 /** A scheduled status from the URL, or undefined. */
 export function normalizeScheduledStatus(value: unknown): ScheduledStatus | undefined {
@@ -71,17 +67,12 @@ export function scheduledOutcome(
 }
 
 /** Why a send can no longer be cancelled, for "It already ended: …". */
-export function endedPhrase(row: Pick<ScheduledSend, "status" | "failureReason">): string {
+export function endedPhrase(row: Pick<ScheduledSend, "status" | "failureReason">, m: ScheduledCopy = en): string {
+  const ended = m.cancelDialog.ended;
   switch (row.status) {
-    case "sending":
-      return "is being sent";
-    case "sent":
-      return "was sent";
     case "failed":
-      return row.failureReason === "expired" ? "expired" : "failed";
-    case "unknown":
-      return "has an unknown outcome";
+      return row.failureReason === "expired" ? ended.expired : ended.failed;
     default:
-      return row.status;
+      return ended[row.status];
   }
 }

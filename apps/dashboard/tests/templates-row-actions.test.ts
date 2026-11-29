@@ -67,7 +67,7 @@ describe("column widths", () => {
     // loader runs and snap back the moment the rows land. A skeleton that
     // predicts a different layout from the one replacing it is worse than none.
     const pending = route.slice(route.indexOf("const pendingColumns"));
-    expect(pending.slice(0, 400)).toContain("nameColumn()");
+    expect(pending.slice(0, 400)).toContain("nameColumn(m)");
     expect(pending.slice(0, 400)).toContain("languageColumn");
     expect(pending.slice(0, 400)).toContain("statusColumn");
     expect(pending.slice(0, 400)).toContain("categoryColumn");

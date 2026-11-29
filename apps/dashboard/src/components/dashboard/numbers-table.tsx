@@ -253,7 +253,7 @@ export function NumbersTable({
           : "failure" in notice
             ? failureCopy(notice.failure, e.failure).detail
             : "raw" in notice
-              ? notice.raw
+              ? e.recheck(notice.raw)
               : recheckNotice(notice.status, m)}
       </output>
       {removing ? (

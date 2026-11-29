@@ -11,6 +11,9 @@ import { normalizeSearchLanguage, normalizeSearchWabaId } from "../lib/search";
 import { broadcastBlock } from "../lib/sends-paused";
 import type { TemplateRecord } from "../lib/template-view";
 import { getBroadcastPreflight, listTemplates } from "../server/gateway";
+import { useMessages } from "../i18n/context";
+import { broadcasts } from "../messages/broadcasts";
+import { capabilities } from "../messages/capabilities";
 import { Page } from "../ui";
 
 type NewBroadcastSearch = { wabaId?: string; template?: string; language?: string; step?: "review" };
@@ -33,10 +36,17 @@ export const Route = createFileRoute("/broadcasts_/new")({
     return { templates, preflight };
   },
   component: NewBroadcastPage,
-  pendingComponent: () => <TemplateEditorPending title="New broadcast" kicker="Sending" />,
+  pendingComponent: NewBroadcastPending,
 });
 
+function NewBroadcastPending() {
+  const m = useMessages(broadcasts);
+  return <TemplateEditorPending title={m.compose.title} kicker={m.kicker} />;
+}
+
 function NewBroadcastPage() {
+  const m = useMessages(broadcasts);
+  const caps = useMessages(capabilities);
   const { templates, preflight } = Route.useLoaderData();
   const { wabaId, template, language, step } = Route.useSearch();
   const navigate = Route.useNavigate();
@@ -50,7 +60,7 @@ function NewBroadcastPage() {
   const failure = !preflight.ok ? preflight : !templates.ok ? templates : null;
   if (failure) {
     return (
-      <Page title="New broadcast" kicker="Sending">
+      <Page title={m.compose.title} kicker={m.kicker}>
         <FailureView failure={failure} />
       </Page>
     );
@@ -62,8 +72,8 @@ function NewBroadcastPage() {
   const phones = scope?.resources.wabas.find((waba) => waba.wabaId === selectedWabaId)?.phones ?? [];
   if (!templates.data.ok) {
     return (
-      <Page title="New broadcast" kicker="Sending">
-        <Callout tone="error">Eccos could not read your templates from Meta. Reload the page to try again.</Callout>
+      <Page title={m.compose.title} kicker={m.kicker}>
+        <Callout tone="error">{m.compose.templatesUnreadable}</Callout>
       </Page>
     );
   }
@@ -76,7 +86,7 @@ function NewBroadcastPage() {
       templates={rows}
       preflight={preflight.data}
       phones={phones}
-      blocked={broadcastBlock(root, selectedWabaId)}
+      blocked={broadcastBlock(root, selectedWabaId, m, caps.bulkRefusal)}
       initialTemplate={template && language ? `${template}:${language}` : undefined}
       reviewing={step === "review"}
       onStep={onStep}

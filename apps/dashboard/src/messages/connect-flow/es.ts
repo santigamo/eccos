@@ -23,6 +23,8 @@ export const es: ConnectCopy = {
   steps: ["Empezar", "Meta", "Configurar", "Probar"],
   progress: (step: number, total: number) => `Paso ${step} de ${total}`,
   back: "Atrás",
+  /** What a screen reader hears for a live step's state, which is only drawn. */
+  stepper: { done: "Hecho: ", now: "Ahora: ", next: "Después: " },
   copyLabels: { copy: "Copiar", copied: "Copiado", failed: "No se pudo copiar" },
   founder: { stuck: "¿Atascado?", write: "Escribe a Santi" },
 

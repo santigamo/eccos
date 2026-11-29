@@ -9,11 +9,8 @@
  */
 
 import type { ReactNode } from "react";
-import {
-  MAIL_SUPPRESSED_CODE,
-  MAIL_UNDELIVERABLE_CODE,
-  undeliverableMessage,
-} from "@/auth/mail";
+import { MAIL_SUPPRESSED_CODE, MAIL_UNDELIVERABLE_CODE } from "@/auth/mail";
+import { type AuthCopy, en } from "@/messages/auth/en";
 import {
   Frame,
   FramePanel,
@@ -28,28 +25,35 @@ export type AuthErrorCode =
   | (string & {});
 
 /**
- * Map a Better Auth client error to the user-facing message. Anti-enumeration
+ * Map a Better Auth client error to the user-facing message, in the messages it
+ * is given (English by default). Anti-enumeration
  * rules (contract §7/§8):
  * - `USER_ALREADY_EXISTS` must NOT confirm existence: callers route it to the
  *   generic "check your inbox" success state instead of rendering this message.
  * - `EMAIL_NOT_VERIFIED` is the user's own sign-in attempt; the verification
  *   notice is allowed because the address was typed into a session attempt.
- * - Anything unknown falls back to the caller-supplied default, never the raw
- *   server text.
+ * - A code the console words gets its own sentence; anything else falls back
+ *   to the caller-supplied default, never the raw server text.
  */
 export function authErrorMessage(
   error: { status?: number; code?: string; message?: string } | null | undefined,
   fallback: string,
+  m: AuthCopy["errors"] = en.errors,
 ): string {
   if (!error) return fallback;
-  switch (error.code) {
-    case "EMAIL_NOT_VERIFIED":
-      return "Verify your email address first, then sign in again.";
-    default:
-      return error.message && error.message.length < 200
-        ? error.message
-        : fallback;
-  }
+  if (error.code && Object.hasOwn(m.codes, error.code)) return m.codes[error.code] as string;
+  return error.status === 429 ? m.rateLimited : fallback;
+}
+
+/**
+ * What an `?error=` the page was opened with says. The value comes from a URL
+ * anyone can write, so only a code the console words is worded; any other is
+ * the generic line, never the text itself.
+ */
+export function authSearchError(value: string | null | undefined, m: AuthCopy["errors"] = en.errors): string | null {
+  if (!value) return null;
+  const code = value.toUpperCase();
+  return Object.hasOwn(m.codes, code) ? (m.codes[code] as string) : m.generic;
 }
 
 /**
@@ -57,8 +61,7 @@ export function authErrorMessage(
  * error is something else (eccos-3ne).
  *
  * Keyed on the STABLE CODE the adapter attaches, never on error text, and the
- * wording comes from `undeliverableMessage` so the console and the server agree
- * on one sentence. Suppression gets its own message: retyping a blocked address
+ * wording comes from the console's messages. Suppression gets its own message: retyping a blocked address
  * cannot fix it, so the typo advice would send the reader in a circle.
  *
  * Only sign-up and invitation are allowed to render this. The password-reset
@@ -67,14 +70,11 @@ export function authErrorMessage(
  */
 export function mailUndeliverableMessage(
   error: { code?: string; message?: string } | null | undefined,
+  m: AuthCopy["errors"] = en.errors,
 ): string | null {
   if (!error) return null;
-  if (error.code === MAIL_SUPPRESSED_CODE) {
-    return undeliverableMessage("recipient_suppressed");
-  }
-  if (error.code === MAIL_UNDELIVERABLE_CODE) {
-    return undeliverableMessage("permanent_failure");
-  }
+  if (error.code === MAIL_SUPPRESSED_CODE) return m.suppressed;
+  if (error.code === MAIL_UNDELIVERABLE_CODE) return m.undeliverable;
   return null;
 }
 
@@ -126,24 +126,10 @@ export interface ResendOutcome {
  * caller's IP and the path, so it says something about the caller's own
  * clicking, never about the address they typed.
  */
-export function resendVerificationOutcome(status: number | null): ResendOutcome {
-  if (status === null) {
-    return {
-      kind: "unreachable",
-      message: "Could not reach Eccos. Check your connection and try again.",
-    };
-  }
-  if (status === 429) {
-    return {
-      kind: "limited",
-      message:
-        "You have asked for this a few times. Wait a few minutes, then try again — the earlier links still work.",
-    };
-  }
-  return {
-    kind: "sent",
-    message: "Verification email sent again. It can take a minute to arrive. If it never does, check the address above for a typo.",
-  };
+export function resendVerificationOutcome(status: number | null, m: AuthCopy["resend"] = en.resend): ResendOutcome {
+  if (status === null) return { kind: "unreachable", message: m.unreachable };
+  if (status === 429) return { kind: "limited", message: m.limited };
+  return { kind: "sent", message: m.sent };
 }
 
 /**

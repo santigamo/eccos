@@ -9,6 +9,8 @@
 
 import { useId, useState } from "react";
 import { EyeIcon, EyeOffIcon } from "lucide-react";
+import { useMessages } from "../../i18n/context";
+import { auth } from "../../messages/auth";
 import { Input } from "../ui/input";
 
 export interface PasswordFieldProps {
@@ -36,6 +38,7 @@ export function PasswordField({
   minLength,
   required,
 }: PasswordFieldProps) {
+  const m = useMessages(auth);
   const [visible, setVisible] = useState(false);
   const toggleId = useId();
   const describedBy = [errorId, toggleId].filter(Boolean).join(" ");
@@ -63,7 +66,7 @@ export function PasswordField({
           type="button"
           id={toggleId}
           onClick={() => setVisible((v) => !v)}
-          aria-label={visible ? "Hide password" : "Show password"}
+          aria-label={visible ? m.fields.hidePassword : m.fields.showPassword}
           aria-pressed={visible}
           className="absolute right-1.5 rounded-none px-1.5 py-0.5 text-muted-foreground hover:text-foreground focus-visible:outline focus-visible:outline-1 focus-visible:outline-ring"
         >

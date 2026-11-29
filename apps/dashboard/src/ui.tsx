@@ -9,6 +9,10 @@ import {
   FrameTitle,
 } from "@/components/reui/frame"
 import { cn } from "@/lib/utils"
+import { useMessages } from "./i18n/context"
+import { errors } from "./messages/errors"
+import { shell } from "./messages/shell"
+import { status as statusMessages, type StatusCopy } from "./messages/status"
 
 /** Format an epoch-ms timestamp as an ISO string, tolerating null / garbage. */
 export function fmtTs(ms: number | string | null | undefined): string {
@@ -121,6 +125,7 @@ const TONE_CLASSES: Record<StatusTone, string> = {
 export function StatusTag({ status, tone: given }: { status: string; tone?: StatusTone }) {
   const lower = status.toLowerCase()
   const tone = given ?? STATUS_TONES[lower] ?? STATUS_TONES[lower.split(" ")[0] ?? ""] ?? "neutral"
+  const label = statusWord(useMessages(statusMessages).words, status)
   return (
     <span
       className={cn(
@@ -128,9 +133,26 @@ export function StatusTag({ status, tone: given }: { status: string; tone?: Stat
         TONE_CLASSES[tone]
       )}
     >
-      {status}
+      {label}
     </span>
   )
+}
+
+/**
+ * What a status token reads as in the active language. The token (`failed`,
+ * `retrying 2/6`) is what the data carries and what the tone is keyed on; a word
+ * the catalog does not have, or one a caller already translated, shows as given.
+ */
+export function statusWord(words: StatusCopy["words"], status: string): string {
+  const word = (key: string) => (Object.hasOwn(words, key) ? words[key] : undefined)
+  const key = status.toLowerCase()
+  const direct = word(key)
+  // A word the catalog spells as the token itself (English) keeps the caller's own casing.
+  if (direct) return direct === key ? status : direct
+  const [first = "", ...rest] = status.split(" ")
+  const lead = word(first.toLowerCase())
+  if (!lead || rest.length === 0) return status
+  return lead === first.toLowerCase() ? status : `${lead} ${rest.join(" ")}`
 }
 
 /**
@@ -183,23 +205,24 @@ export function StatusCounts({
   /** `failed` in muted ink: past failures on a healthy gateway are not an incident. */
   quiet?: boolean
 }) {
+  const m = useMessages(statusMessages)
   const entries = Object.entries(counts)
   if (entries.length === 0) {
     return (
-      <p className="mt-3 text-muted-foreground text-sm">No {label} recorded yet.</p>
+      <p className="mt-3 text-muted-foreground text-sm">{m.counts.empty[label] ?? m.counts.emptyOther(label)}</p>
     )
   }
   const search = wabaId ? { wabaId } : undefined
   return (
     <ul
-      aria-label={`${label} by status`}
+      aria-label={m.counts.by[label] ?? m.counts.byOther(label)}
       className="mt-3 flex list-none flex-wrap items-center gap-x-2 gap-y-1 p-0 text-[11px] font-medium tracking-wider uppercase"
     >
       {entries.map(([status, n], i) => {
         const className = cn(COUNT_LINK, countInk(status, quiet))
         const body = (
           <>
-            {status} <span className="tabular-nums">{n}</span>
+            {statusWord(m.words, status)} <span className="tabular-nums">{n}</span>
           </>
         )
         return (
@@ -321,22 +344,20 @@ export function FactCell({
  * than reaching for this card directly (eccos-k5a).
  */
 export function Unreachable({ error }: { error: string }) {
+  const { gatewayCard: m } = useMessages(errors)
   return (
     <Frame variant="default" spacing="sm">
       <FramePanel fit>
         <FrameHeader>
-          <FrameTitle>Gateway unreachable</FrameTitle>
+          <FrameTitle>{m.title}</FrameTitle>
           <FrameDescription>
-            The dashboard could not reach the gateway over the <code className="text-foreground bg-muted px-1 text-xs">GATEWAY</code> service binding.
+            {m.before} <code className="text-foreground bg-muted px-1 text-xs">GATEWAY</code> {m.after}
           </FrameDescription>
         </FrameHeader>
         <pre className="mt-2 overflow-auto rounded-(--frame-radius) border border-(--frame-panel-border-color) bg-muted/40 p-3 text-xs text-muted-foreground whitespace-pre-wrap break-words">
           {error}
         </pre>
-        <p className="text-muted-foreground text-xs">
-          If this persists, check that the gateway Worker is deployed and the
-          service binding points at it, then reload the page.
-        </p>
+        <p className="text-muted-foreground text-xs">{m.hint}</p>
       </FramePanel>
     </Frame>
   )
@@ -353,7 +374,7 @@ export const PageNotice = createContext<ReactNode>(null)
  */
 export function Page({
   title,
-  kicker = "Operator console",
+  kicker,
   actions,
   intro,
   fill,
@@ -369,13 +390,15 @@ export function Page({
   children: ReactNode
 }) {
   const notice = useContext(PageNotice)
+  const operatorConsole = useMessages(shell).console
+  const kickerText = kicker ?? operatorConsole
   return (
     <div className={fill ? "flex min-h-0 flex-1 flex-col" : "flex min-h-full flex-col"}>
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3 pb-4">
         <div className="flex min-w-0 flex-col gap-1.5">
-          {kicker ? (
+          {kickerText ? (
             <span className="font-pixel text-xs tracking-[0.04em] uppercase text-muted-foreground">
-              {kicker}
+              {kickerText}
             </span>
           ) : null}
           <h1 className="text-[1.75rem] font-normal tracking-[-0.012em] leading-[1.16] text-foreground [font-variation-settings:'opsz'_32]">

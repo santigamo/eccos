@@ -4,9 +4,9 @@ import { acceptInvitation, acceptInviteInput, getInvitation, type InvitationFail
 import { authClient } from "../auth/auth-client";
 import { signInHref } from "../auth/redirect-target";
 import { followSignIn } from "../lib/follow-sign-in";
-import type { InvitationErrorKey } from "../lib/invitation-copy";
+import type { InvitationCode } from "../lib/auth-codes";
 import { useMessages } from "../i18n/context";
-import { members } from "../messages/members";
+import { auth } from "../messages/auth";
 import { Button } from "../components/ui/button";
 import { FrameDescription, FrameHeader, FrameTitle } from "../components/reui/frame";
 import { AuthCard, AUTH_ERROR_BANNER_CLASS } from "../components/auth/auth-page";
@@ -16,7 +16,7 @@ type InvitationsSearch = { id?: string };
 /** `null` when the link carries no invitation id. */
 type InvitationRead = Awaited<ReturnType<typeof getInvitation>> | null;
 
-const RETRY: InvitationFailure = { ok: false, kind: "retry", error: "retry" };
+const RETRY: InvitationFailure = { ok: false, kind: "retry", code: "retry" };
 
 /** Sign-in, returning to this invitation as whoever signs in. */
 export function invitationSignInHref(id: string | undefined): string {
@@ -32,7 +32,7 @@ export function invitationSignInHref(id: string | undefined): string {
 export async function loadInvitation(id: string | undefined, read = getInvitation): Promise<InvitationRead> {
   if (id === undefined) return null;
   const input = acceptInviteInput.safeParse({ invitationId: id });
-  if (!input.success) return { ok: false, kind: "unavailable", error: "badLink" };
+  if (!input.success) return { ok: false, kind: "unavailable", code: "bad-link" };
   const invitation = await read({ data: input.data }).catch((err: unknown): InvitationFailure => {
     if (isRedirect(err) || isNotFound(err)) throw err;
     return RETRY;
@@ -61,18 +61,18 @@ const root = getRouteApi("__root__");
  */
 function InvitationsPage() {
   const router = useRouter();
+  const { invitation: m } = useMessages(auth);
   const invitationId = Route.useSearch().id;
   const loaded = Route.useLoaderData();
   const user = root.useLoaderData({ select: (data) => data.user });
   const [refused, setRefused] = useState<InvitationFailure | null>(null);
-  const [error, setError] = useState<InvitationErrorKey | null>(null);
+  const [error, setError] = useState<InvitationCode | "sign-out-failed" | null>(null);
   const [pending, setPending] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
-  const documentTitle = useMessages(members).accept.documentTitle;
   useEffect(() => {
-    document.title = documentTitle;
-  }, [documentTitle]);
+    document.title = m.tab;
+  }, [m]);
 
   // A refusal belongs to the invitation it was about.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on a new link, not on every render.
@@ -105,7 +105,7 @@ function InvitationsPage() {
     // Asking again cannot change "unavailable", so it replaces the invitation
     // and takes the Accept button with it.
     if (result.kind === "unavailable") setRefused(result);
-    else setError(result.error);
+    else setError(result.code);
     setPending(false);
   }
 
@@ -117,7 +117,7 @@ function InvitationsPage() {
       if (result.error) throw result.error;
     } catch {
       // Still signed in: leaving for /signin would bounce straight back here.
-      setError("signOutRetry");
+      setError("sign-out-failed");
       setSigningOut(false);
       return;
     }
@@ -151,7 +151,7 @@ export function InvitationsView({
   onSignOut,
 }: {
   invitation: InvitationRead;
-  error: InvitationErrorKey | null;
+  error: InvitationCode | "sign-out-failed" | null;
   pending: boolean;
   onAccept: () => void;
   onRetry: () => void;
@@ -161,9 +161,10 @@ export function InvitationsView({
   signingOut: boolean;
   onSignOut: () => void;
 }) {
-  const m = useMessages(members).accept;
+  const { invitation: m } = useMessages(auth);
   const failure = invitation && !invitation.ok ? invitation : null;
-  const shown = error ?? failure?.error ?? null;
+  const code = error ?? failure?.code ?? null;
+  const shown = code ? m.errors[code] : null;
   const name = invitation?.ok ? invitation.data.organizationName || m.fallbackName : "";
   const joined = invitation?.ok === true && invitation.data.joined;
   return (
@@ -181,14 +182,14 @@ export function InvitationsView({
           </>
         ) : (
           <>
-            <FrameTitle>{failure ? m.unavailableTitle : m.missingTitle}</FrameTitle>
-            <FrameDescription>{m.openLink}</FrameDescription>
+            <FrameTitle>{failure ? m.closedTitle : m.noneTitle}</FrameTitle>
+            <FrameDescription>{m.closedBody}</FrameDescription>
           </>
         )}
       </FrameHeader>
       {shown ? (
         <p className={AUTH_ERROR_BANNER_CLASS} role="alert">
-          {m.errors[shown]}
+          {shown}
         </p>
       ) : null}
       {invitation?.ok ? (

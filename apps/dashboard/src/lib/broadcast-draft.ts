@@ -7,7 +7,7 @@ import type {
   CreateBroadcastInput,
   TemplateHeaderMediaFormat,
 } from "@eccos/gateway-contract";
-import { fmtCount } from "../ui";
+import { type BroadcastsCopy, en } from "../messages/broadcasts/en";
 import {
   cleanValue,
   type ListCheck,
@@ -136,10 +136,9 @@ export function estimateMinutes(
 }
 
 /** "51 min", "3 h 12 min". */
-export function fmtMinutes(minutes: number): string {
-  if (minutes < 60) return `${minutes} min`;
-  const rest = minutes % 60;
-  return `${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ""}`;
+export function fmtMinutes(minutes: number, m: BroadcastsCopy = en): string {
+  if (minutes < 60) return m.compose.minutes(minutes);
+  return m.compose.hoursMinutes(Math.floor(minutes / 60), minutes % 60);
 }
 
 /** What the compose bar needs to say, first blocker first. */
@@ -164,41 +163,36 @@ export interface ComposeState {
   pacePerMinute: number;
 }
 
-export function composeNote(state: ComposeState): {
+export function composeNote(state: ComposeState, m: BroadcastsCopy = en): {
   blocker: string | null;
   note: string;
 } {
-  const blocker = composeBlocker(state);
+  const blocker = composeBlocker(state, m);
   if (blocker) return { blocker, note: blocker };
   const minutes = fmtMinutes(
     estimateMinutes(state.sendable, state.pacePerMinute),
+    m,
   );
   return {
     blocker: null,
-    note: `${fmtCount(state.sendable)} of ${fmtCount(state.total)} rows will be sent, in about ${minutes}.`,
+    note: m.compose.note.willSend(state.sendable, state.total, minutes),
   };
 }
 
-function composeBlocker(state: ComposeState): string | null {
+function composeBlocker(state: ComposeState, m: BroadcastsCopy): string | null {
+  const note = m.compose.note;
   if (state.blocked) return state.blocked;
-  if (state.noSender)
-    return "This WhatsApp Business Account has no phone number to send from yet.";
+  if (state.noSender) return note.noSender;
   if (!state.hasTemplate)
-    return state.hasList
-      ? "Choose a template to continue."
-      : "Choose a template and add your list.";
-  if (!state.hasList) return "Add your list to continue.";
+    return state.hasList ? note.chooseTemplate : note.chooseTemplateAndList;
+  if (!state.hasList) return note.addList;
   if (state.tooManyRows !== null) {
-    return `This list has ${fmtCount(state.tooManyRows)} rows. A broadcast holds up to ${fmtCount(state.maxRecipients)}: split it into two.`;
+    return note.tooManyRows(state.tooManyRows, state.maxRecipients);
   }
-  if (!state.phoneMapped)
-    return "Choose the column that holds the phone numbers.";
-  if (state.unmapped) return `Choose a column for ${state.unmapped.label}.`;
-  if (state.headerMissing)
-    return `Add the link to the ${state.headerMissing} for the header.`;
-  if (state.sendable === 0)
-    return "No row in this list can be sent. Check the phone column.";
-  if (state.bytes > MAX_BROADCAST_BYTES)
-    return "This list is too large to send as one broadcast. Split it into two.";
+  if (!state.phoneMapped) return note.choosePhoneColumn;
+  if (state.unmapped) return note.chooseColumn(state.unmapped.label);
+  if (state.headerMissing) return note.addHeaderLink[state.headerMissing];
+  if (state.sendable === 0) return note.nothingSendable;
+  if (state.bytes > MAX_BROADCAST_BYTES) return note.tooLarge;
   return null;
 }

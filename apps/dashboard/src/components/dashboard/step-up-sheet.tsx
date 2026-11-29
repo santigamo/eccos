@@ -4,8 +4,8 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import { invalidateRoutes, rootRouteId } from "../../lib/invalidate";
 import { useMessages } from "../../i18n/context";
 import { registerStepUpPrompt, settleStepUp } from "../../lib/step-up";
-import { settings } from "../../messages/settings";
-import type { SettingsCopy } from "../../messages/settings/en";
+import { lockedMessage, twoFactorErrorMessage } from "../../lib/two-factor";
+import { type TwoFactorCopy, twoFactor } from "../../messages/two-factor";
 import { confirmStepUpCode } from "../../server/step-up";
 import { TwoFactorCodeForm } from "../auth/two-factor-code-form";
 import { TwoFactorSetup } from "./two-factor";
@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/sheet";
 
 /** Check a code against the current session; the message to show, or null when it passed. */
-async function verifyOnSession(code: string, backup: boolean, m: SettingsCopy["stepUp"]): Promise<string | null> {
+async function verifyOnSession(code: string, backup: boolean, m: TwoFactorCopy["errors"]): Promise<string | null> {
   const result = await confirmStepUpCode({ data: { code, backup } }).catch(() => null);
   if (!result) return m.unavailable;
   if (result.ok) return null;
@@ -26,7 +26,7 @@ async function verifyOnSession(code: string, backup: boolean, m: SettingsCopy["s
     case "unavailable":
       return m.unavailable;
     case "locked":
-      return m.locked(result.minutes);
+      return lockedMessage(result.minutes, m);
     case "signed-out":
       return m.signedOut;
     case "used":
@@ -34,7 +34,7 @@ async function verifyOnSession(code: string, backup: boolean, m: SettingsCopy["s
     case "not-enrolled":
       return m.notEnrolled;
     default:
-      return m.invalidCode;
+      return twoFactorErrorMessage("INVALID_CODE", m);
   }
 }
 
@@ -52,7 +52,7 @@ export function StepUpSheet({
   finalFocus?: RefObject<HTMLElement | null>;
 }) {
   const router = useRouter();
-  const m = useMessages(settings).stepUp;
+  const m = useMessages(twoFactor);
   const [reason, setReason] = useState<StepUpReason | null>(null);
   // Enrolling here also stepped the session up. From then on the action that
   // asked is confirmed, however the sheet comes to close.
@@ -74,7 +74,7 @@ export function StepUpSheet({
     settleStepUp(ok);
   }
 
-  const copy = reason ? m[reason] : null;
+  const copy = reason ? m.stepUp[reason] : null;
   return (
     <Sheet
       open={reason !== null}
@@ -100,7 +100,7 @@ export function StepUpSheet({
               onDone={() => settle(true)}
             />
           ) : reason ? (
-            <TwoFactorCodeForm verify={(code, backup) => verifyOnSession(code, backup, m)} onVerified={() => settle(true)} />
+            <TwoFactorCodeForm verify={verifyOnSession} onVerified={() => settle(true)} />
           ) : null}
         </div>
       </SheetContent>

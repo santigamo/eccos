@@ -41,6 +41,8 @@ export const en = {
   steps: ["Start", "Meta", "Set up", "Test"],
   progress: (step: number, total: number) => `Step ${step} of ${total}`,
   back: "Back",
+  /** What a screen reader hears for a live step's state, which is only drawn. */
+  stepper: { done: "Done: ", now: "Now: ", next: "Next: " },
   copyLabels: { copy: "Copy", copied: "Copied", failed: "Copy failed" },
   founder: { stuck: "Stuck?", write: "Write to Santi" },
 

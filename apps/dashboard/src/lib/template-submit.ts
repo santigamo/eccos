@@ -1,5 +1,7 @@
 import type { CreateTemplateInput, EditTemplateInput } from "@eccos/gateway-contract";
 import type { Result } from "../server/gateway";
+import { type ErrorCopy, en as errorsEn } from "../messages/errors/en";
+import { en } from "../messages/templates/en";
 import { failureCopy, type FailureCopy } from "./failure";
 import { draftContent, type TemplateCategory } from "./template-draft";
 import type { LanguageTab, Notice } from "./template-group";
@@ -25,8 +27,9 @@ type Answer<C extends string> = { ok: true; category?: string } | { ok: false; c
 export function refusal<C extends string>(
   result: Result<Answer<C>>,
   copy: (code: C, detail: string | null) => FailureCopy,
+  failure: ErrorCopy["failure"] = errorsEn.failure,
 ): Notice | null {
-  if (!result.ok) return failureCopy(result);
+  if (!result.ok) return failureCopy(result, failure);
   if (result.data.ok) return null;
   const { code, detail } = result.data;
   return { ...copy(code, detail), ...((code === "graph" || code === "invalid") && detail ? { secondary: detail } : {}) };
@@ -39,19 +42,17 @@ export function movedCategory(result: Result<Answer<string>>, requested: string)
 }
 
 /** A send that threw instead of answering. Meta may or may not have the language. */
-export const UNANSWERED: Notice = {
-  title: "No answer",
-  detail: "The request failed before Meta answered. Reload the template to see whether Meta has this language, then try again.",
-};
+export const UNANSWERED: Notice = en.unanswered;
 
 /** Sends each item in order and stops at the first refusal; a throw counts as one. Nothing after it is attempted. */
 export async function submitSerially<T>(
   items: T[],
   send: (item: T) => Promise<Notice | null>,
+  unanswered: Notice = UNANSWERED,
 ): Promise<{ done: T[]; failed: { item: T; notice: Notice } | null }> {
   const done: T[] = [];
   for (const item of items) {
-    const notice = await send(item).catch(() => UNANSWERED);
+    const notice = await send(item).catch(() => unanswered);
     if (notice) return { done, failed: { item, notice } };
     done.push(item);
   }

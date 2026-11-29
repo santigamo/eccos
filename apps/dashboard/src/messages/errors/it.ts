@@ -1,6 +1,11 @@
 import { plural } from "../../i18n/format";
 import type { ErrorCopy } from "./en";
 
+const CREDIT_LINE = {
+  title: "Meta ha rifiutato gli invii di questo numero",
+  detail: "Di solito è la linea di credito di un fornitore precedente ancora collegata in Meta. Vedi Come risolvere in Numeri.",
+};
+
 export const it: ErrorCopy = {
   failure: {
     unauthenticated: { title: "Disconnesso", detail: "Questa sessione non è più attiva. Accedi di nuovo per continuare." },
@@ -117,4 +122,174 @@ export const it: ErrorCopy = {
     },
     graph: { title: "Meta ha rifiutato l'invio", detail: "Meta ha rifiutato il messaggio senza dire perché." },
   },
+
+  adminOnly: {
+    "api-keys": {
+      title: "Solo proprietari e admin",
+      detail: "Un proprietario o admin di questo spazio di lavoro crea e revoca le sue chiavi API. Chiedine una a uno di loro.",
+    },
+    settings: {
+      title: "Gestito da un proprietario o admin",
+      detail: (billing: boolean) =>
+        `Un proprietario o admin di questo spazio di lavoro gestisce ${billing ? "la fatturazione e la cronologia delle conversazioni" : "la cronologia delle conversazioni"}.`,
+    },
+  },
+
+  createTemplate: {
+    name_taken: {
+      title: "Nome già in uso",
+      detail: "Esiste già un modello con questo nome in questa lingua. Scegli un altro nome, oppure gestisci quello esistente in WhatsApp Manager.",
+    },
+    invalid: { title: "Meta ha rifiutato il modello", detail: "Qualcosa nel nome, nella lingua o nel testo non rispetta le regole di formato di Meta." },
+    rate_limited: {
+      title: "Limite di creazione raggiunto",
+      detail: "Meta sta limitando la creazione di modelli per questo account. Aspetta qualche minuto e riprova.",
+    },
+    graph: { title: "Meta ha rifiutato il modello", detail: "Meta ha rifiutato il modello senza dire perché." },
+  },
+
+  editTemplate: {
+    not_found: {
+      title: "Modello non trovato",
+      detail: "Questa traduzione non è più in questo account WhatsApp Business. Ricarica l'elenco e riprova.",
+    },
+    invalid: {
+      title: "Meta ha rifiutato la modifica",
+      detail:
+        "Il contenuto non rispetta le regole di formato di Meta, oppure il modello non è modificabile in questo momento. Si possono modificare solo i modelli approvati, rifiutati o in pausa.",
+    },
+    rate_limited: {
+      title: "Troppe richieste",
+      detail: "Meta sta limitando le modifiche ai modelli per questo account. Aspetta qualche minuto e riprova.",
+    },
+    graph: { title: "Meta ha rifiutato la modifica", detail: "Meta ha rifiutato la modifica senza dire perché." },
+  },
+
+  tokenConnect: {
+    foreign_app: {
+      title: "Questo token è stato emesso da un'altra app",
+      detail:
+        "Meta permette a un'app di ispezionare solo i token emessi da lei, e questo viene da un'altra app. Per collegare un numero della tua azienda, usa Collega con Meta nella pagina Numeri.",
+    },
+    invalid_token: {
+      title: "Meta non accetta più questo token",
+      detail: "È scaduto o è stato revocato. Il token di prova dell'App Dashboard dura circa un giorno: copiane uno nuovo e incollalo qui.",
+    },
+    no_waba: {
+      title: "Nessun account WhatsApp indicato",
+      detail:
+        "Meta non ha detto a quale account WhatsApp Business arriva questo token. Non è stato collegato nulla. Inserisci l'id dell'account e a Meta verrà chiesto se questo token può leggerlo.",
+    },
+    no_access: {
+      title: "Questo token non può leggere quell'account",
+      detail: (metaSaid: string | null) =>
+        `Meta non ha permesso a questo token di leggere l'account WhatsApp Business che hai indicato. Controlla l'id e che l'account sia assegnato all'utente di sistema del token con i permessi WhatsApp.${metaSaid ? ` Meta ha detto: ${metaSaid}` : ""}`,
+    },
+    no_phone: {
+      title: "Nessun numero su quell'account",
+      detail:
+        "Meta ha permesso a questo token di leggere l'account WhatsApp Business che hai indicato, ma non ha nessun numero di telefono. Aggiungine uno in WhatsApp Manager, poi collega di nuovo.",
+    },
+    multiple: {
+      title: "Più di un account",
+      detail: "Questo token arriva a più account WhatsApp Business. Scegli quello da collegare: non è stato collegato nulla.",
+    },
+    owned: {
+      title: "Già collegato altrove",
+      detail: "Questo account WhatsApp Business appartiene a un altro spazio di lavoro Eccos. Va scollegato lì prima di poterlo collegare qui.",
+    },
+    subscription_required: { title: "Nessun nuovo numero", detail: "Questo spazio di lavoro non può aggiungere nuovi numeri, quindi non è stato collegato nulla." },
+    failed: { title: "Meta ha rifiutato il collegamento", detail: "Meta ha rifiutato il collegamento senza dire perché." },
+  },
+
+  meta: {
+    codes: {
+      "131047": {
+        title: "Fuori dalla finestra di 24 ore",
+        detail:
+          "Il cliente non ha scritto nelle ultime 24 ore, quindi WhatsApp accetta solo un modello approvato. Invia un modello per riprendere la conversazione.",
+      },
+      "131026": {
+        title: "Il destinatario non può ricevere messaggi",
+        detail:
+          "Il numero non è su WhatsApp, usa un'app non aggiornata o non ha accettato gli ultimi termini di WhatsApp. Chiedi al cliente di aggiornare WhatsApp e di scrivere prima a questo numero.",
+      },
+      "131049": {
+        title: "Trattenuto da Meta",
+        detail:
+          "Meta non ha consegnato questo messaggio per tutelare l'interesse del cliente, di solito perché ha ricevuto molti messaggi di marketing. Non è un errore di Eccos: riprova più tardi invece di rinviarlo subito.",
+      },
+      "131050": {
+        title: "Il cliente non vuole più messaggi di marketing",
+        detail: "Il cliente ha scelto di non ricevere più messaggi di marketing da questa azienda. Non riprovare.",
+      },
+      "131051": {
+        title: "Tipo di messaggio non supportato",
+        detail: "WhatsApp non supporta questo tipo di messaggio. Invialo con un tipo supportato.",
+      },
+      "131053": {
+        title: "Caricamento del file non riuscito",
+        detail: "Meta non è riuscita a caricare il file di questo messaggio. Controlla che tipo e dimensione siano supportati, poi invia di nuovo.",
+      },
+      "131056": {
+        title: "Troppi messaggi a questo cliente",
+        detail:
+          "Questo numero ha inviato troppi messaggi allo stesso cliente in poco tempo. Aspetta prima di scrivergli di nuovo; gli altri clienti non sono interessati.",
+      },
+      "130429": {
+        title: "Limite di velocità raggiunto",
+        detail: "Questo numero ha raggiunto il limite di messaggi al secondo di Meta. Aspetta un attimo e invia di nuovo, oppure invia più lentamente.",
+      },
+      "10": CREDIT_LINE,
+      "2593184": CREDIT_LINE,
+      "131042": {
+        title: "Problema di pagamento",
+        detail: "Meta ha trovato un problema con il metodo di pagamento di questo account WhatsApp Business. Controlla la fatturazione in WhatsApp Manager.",
+      },
+      "131031": {
+        title: "Account bloccato",
+        detail: "Meta ha bloccato questo account WhatsApp Business, di solito per una violazione delle norme. Controlla il suo stato in WhatsApp Manager.",
+      },
+      "368": {
+        title: "Bloccato per violazione delle norme",
+        detail: "Meta ha limitato questo account WhatsApp Business per aver violato una norma della piattaforma. Controlla la violazione in WhatsApp Manager.",
+      },
+      "132000": {
+        title: "I parametri non corrispondono",
+        detail: "L'invio non ha compilato le variabili del modello come approvato. Controlla il modello e invia tutti i valori che si aspetta.",
+      },
+      "132001": {
+        title: "Modello non disponibile",
+        detail: "Il modello non esiste in questa lingua o non è ancora approvato. Controlla nome, lingua e stato in Modelli.",
+      },
+      "132015": {
+        title: "Modello in pausa",
+        detail: "Meta ha messo in pausa questo modello per bassa qualità. Modificalo e invia di nuovo quando Meta lo approva.",
+      },
+      "132016": {
+        title: "Modello disattivato",
+        detail: "Meta ha disattivato questo modello in modo definitivo dopo ripetute pause per bassa qualità. Crea un nuovo modello con contenuto diverso.",
+      },
+    },
+    unknown: { title: "Errore di Meta", noDescription: "La console non ha ancora una descrizione per questo codice.", noReason: "Meta non ha detto perché." },
+  },
+
+  /** What a failure screen offers to do next. */
+  actions: {
+    signIn: "Accedi",
+    createWorkspace: "Crea uno spazio di lavoro",
+    yourWorkspaces: "I tuoi spazi di lavoro",
+    openWorkspace: (name: string) => `Apri ${name}`,
+  },
+
+  gatewayCard: {
+    title: "Gateway non raggiungibile",
+    before: "La dashboard non è riuscita a raggiungere il gateway tramite il service binding",
+    after: ".",
+    hint: "Se il problema persiste, controlla che il Worker del gateway sia distribuito e che il service binding punti a lui, poi ricarica la pagina.",
+  },
+
+  workspaceSwitch: (detail: string) => `Impossibile cambiare spazio di lavoro (${detail}). Riprova.`,
+
+  recheck: (detail: string) => `Il controllo non è andato a buon fine (${detail}). Riprova tra un momento.`,
 };

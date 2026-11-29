@@ -1,5 +1,5 @@
-import type { CreateBroadcastFailureCode } from "@eccos/gateway-contract";
-import { fmtCount } from "../ui";
+import type { BulkSendRefusal, CreateBroadcastFailureCode } from "@eccos/gateway-contract";
+import { type BroadcastsCopy, en } from "../messages/broadcasts/en";
 import { BULK_REFUSAL_LINE } from "./capabilities";
 
 /** The console's own refusal: a workspace in its unpaid setup window starts no broadcast from here. */
@@ -22,7 +22,10 @@ export interface BroadcastFailureCopy {
   actions: BroadcastAction[];
 }
 
-/** Every refusal said in the operator's terms, and what they can do next (the API's answer never drives UI). */
+/**
+ * Every refusal said in the operator's terms, and what they can do next (the API's answer never drives UI).
+ * `refusals` is the active language's line for a number that may not send in bulk (messages/capabilities).
+ */
 export function broadcastFailureCopy(
   failure: {
     code: ConsoleBroadcastFailureCode;
@@ -31,106 +34,56 @@ export function broadcastFailureCopy(
     templateStatus?: string;
   },
   context: { template: string; sender: string; maxRunning: number },
+  m: BroadcastsCopy = en,
+  refusals: Record<BulkSendRefusal, string> = BULK_REFUSAL_LINE,
 ): BroadcastFailureCopy {
-  const nothing = "Nothing was sent.";
+  const f = m.failure;
   switch (failure.code) {
     case "invalid_recipients": {
       // The gateway names at most 100 rows.
       const refused = failure.invalid?.length ?? 0;
-      return {
-        title: `Eccos refused ${refused >= 100 ? "at least 100" : fmtCount(refused)} rows of this list. ${nothing}`,
-        detail: null,
-        actions: ["edit"],
-      };
+      return { title: f.invalidRecipients(refused, refused >= 100), detail: null, actions: ["edit"] };
     }
     case "invalid_request":
-      return {
-        title: `The broadcast could not be built. ${nothing}`,
-        detail: failure.detail,
-        actions: ["edit"],
-      };
+      return { title: f.invalidRequest, detail: failure.detail, actions: ["edit"] };
     case "subscription_required":
-      return {
-        title: `Sending is paused for this workspace. ${nothing}`,
-        detail: null,
-        actions: [],
-      };
+      return { title: f.subscriptionRequired, detail: null, actions: [] };
     case "setup_window":
-      return {
-        title: `Broadcasts start from the console once this workspace is subscribed. ${nothing}`,
-        detail: null,
-        actions: [],
-      };
+      return { title: f.setupWindow, detail: null, actions: [] };
     case "no_phone":
-      return {
-        title: `${context.sender} is no longer connected to this account. ${nothing}`,
-        detail: null,
-        actions: ["edit"],
-      };
+      return { title: f.noPhone(context.sender), detail: null, actions: ["edit"] };
     case "too_many_running":
-      return {
-        title: `${fmtCount(context.maxRunning)} broadcasts are already running on this WhatsApp Business Account. Wait for one to finish, or cancel one. Your list is still here.`,
-        detail: null,
-        actions: ["broadcasts", "retry"],
-      };
+      return { title: f.tooManyRunning(context.maxRunning), detail: null, actions: ["broadcasts", "retry"] };
     case "too_large":
-      return {
-        title:
-          "This list is too large to send as one broadcast. Split it into two.",
-        detail: null,
-        actions: ["edit"],
-      };
+      return { title: f.tooLarge, detail: null, actions: ["edit"] };
     case "template_not_approved":
       return {
-        title: `${context.template} is no longer approved: Meta now lists it as ${failure.templateStatus ?? "not approved"}. ${nothing}`,
+        title: f.templateNotApproved(context.template, failure.templateStatus ?? null),
         detail: null,
         actions: ["template", "edit"],
       };
     case "template_not_found":
-      return {
-        title: `${context.template} no longer exists at Meta. ${nothing}`,
-        detail: null,
-        actions: ["template", "edit"],
-      };
+      return { title: f.templateNotFound(context.template), detail: null, actions: ["template", "edit"] };
     case "template_unsupported":
-      return {
-        title: `${context.template} has parts the console cannot send. ${nothing}`,
-        detail: failure.detail,
-        actions: ["edit"],
-      };
+      return { title: f.templateUnsupported(context.template), detail: failure.detail, actions: ["edit"] };
     case "parameter_mismatch":
-      return {
-        title: `This template's variables changed since you opened this page. ${nothing}`,
-        detail: null,
-        actions: ["reload"],
-      };
+      return { title: f.parameterMismatch, detail: null, actions: ["reload"] };
     case "key_reused":
-      return {
-        title:
-          "This review was already used for a different broadcast. Check Broadcasts, then edit the list to start a new one.",
-        detail: null,
-        actions: ["broadcasts", "edit"],
-      };
+      return { title: f.keyReused, detail: null, actions: ["broadcasts", "edit"] };
     case "templates_unreachable":
-      return {
-        title: `Eccos could not check the template with Meta. ${nothing}`,
-        detail: null,
-        actions: ["retry"],
-      };
+      return { title: f.templatesUnreachable, detail: null, actions: ["retry"] };
     case "send_not_verified":
     case "send_blocked":
-      return { title: `${BULK_REFUSAL_LINE[failure.code]} ${nothing}`, detail: null, actions: ["numbers"] };
+      return { title: `${refusals[failure.code]} ${f.nothingSent}`, detail: null, actions: ["numbers"] };
   }
 }
 
 /** After a send with no answer: kept on the page through any edit, because a changed list is a new key. */
-export const EARLIER_ATTEMPT =
-  "An earlier attempt may have started. Check Broadcasts before sending again.";
+export const EARLIER_ATTEMPT = en.failure.earlierAttempt;
 
 /** No answer at all: the key is kept, so trying again cannot start a second broadcast. */
-export const NO_ANSWER: BroadcastFailureCopy = {
-  title:
-    "No answer from Eccos. Trying again is safe: it will not start a second broadcast.",
-  detail: null,
-  actions: ["retry"],
-};
+export function noAnswer(m: BroadcastsCopy = en): BroadcastFailureCopy {
+  return { title: m.failure.noAnswer, detail: null, actions: ["retry"] };
+}
+
+export const NO_ANSWER: BroadcastFailureCopy = noAnswer();

@@ -1,33 +1,28 @@
+import { useMessages } from "../../i18n/context";
+import { broadcasts } from "../../messages/broadcasts";
 import { MACHINE_CLASS } from "../dashboard/plain-table";
 import { ExampleStep } from "../sending/first-run";
 import { WhatsAppPreview } from "../templates/whatsapp-preview";
 
-const LIST = [
-  ["+34 600 111 222", "Ana", "Friday"],
-  ["+34 600 333 444", "Luis", "Saturday"],
-];
-
-const REPORT = [
-  ["Recipients", "2,431"],
-  ["Sent", "1,170"],
-  ["Delivered", "1,102"],
-];
-
 /** The /broadcasts first-run example: a list, the message each row becomes, the report. */
 export function BroadcastExample() {
+  const all = useMessages(broadcasts);
+  const m = all.list.example;
   return (
     <>
-      <ExampleStep step={1} title="Your list" note="Your system sends the list in one request.">
+      <ExampleStep step={1} title={m.listTitle} note={m.listNote}>
         <table className="w-full border-collapse font-mono text-xs">
           <thead>
             <tr className="border-b border-(--line) text-left text-muted-foreground">
-              <th className="pb-1 font-normal">phone</th>
-              <th className="pb-1 font-normal">name</th>
-              <th className="pb-1 font-normal">pickup</th>
+              {m.headers.map((header) => (
+                <th key={header} className="pb-1 font-normal">
+                  {header}
+                </th>
+              ))}
             </tr>
           </thead>
           <tbody>
-            {LIST.map(([phone, name, day]) => (
+            {m.rows.map(([phone, name, day]) => (
               <tr key={phone} className="text-foreground">
                 <td className="pt-1.5">{phone}</td>
                 <td className="pt-1.5">{name}</td>
@@ -36,20 +31,20 @@ export function BroadcastExample() {
             ))}
           </tbody>
         </table>
-        <p className="m-0 mt-1 font-mono text-xs text-muted-foreground">… 2,429 more rows</p>
+        <p className="m-0 mt-1 font-mono text-xs text-muted-foreground">{m.more(2429)}</p>
       </ExampleStep>
-      <ExampleStep step={2} title="One message per row" note="Each person gets the template with their own details.">
+      <ExampleStep step={2} title={m.messageTitle} note={m.messageNote}>
         <WhatsAppPreview
-          businessName="Your business"
+          businessName={m.business}
           header={null}
-          body="Hi {{1}}, your order is ready. Pick it up on {{2}}."
-          bodyValues={{ 1: "Ana", 2: "Friday" }}
+          body={m.body}
+          bodyValues={m.values}
           markValues
         />
       </ExampleStep>
-      <ExampleStep step={3} title="The report" tag="sending" note="Who got it, who read it, and who failed and why.">
+      <ExampleStep step={3} title={m.reportTitle} tag={all.states.sending} tone="neutral" note={m.reportNote}>
         <dl className="m-0 grid grid-cols-3 gap-2">
-          {REPORT.map(([label, value]) => (
+          {m.report.map(([label, value]) => (
             <div key={label} className="flex flex-col gap-0.5">
               <dt className={MACHINE_CLASS}>{label}</dt>
               <dd className="m-0 font-pixel text-xl text-foreground">{value}</dd>
@@ -57,7 +52,7 @@ export function BroadcastExample() {
           ))}
         </dl>
         <p className="m-0 mt-2 text-xs text-muted-foreground">
-          640 read · 1,241 queued · <span className="text-destructive-foreground">20 failed</span>
+          {m.reportRead} <span className="text-destructive-foreground">{m.reportFailed}</span>
         </p>
       </ExampleStep>
     </>

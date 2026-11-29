@@ -57,7 +57,7 @@ installServerFnMocks({
 
 const {
   createOrganization,
-  createWorkspaceErrorCopy,
+  createWorkspaceFailureCode,
   acceptInvitation,
   getInvitation,
   invitationFailure,
@@ -343,8 +343,8 @@ describe("workspace slugs are minted, never derived", () => {
  * The provider's text is the leak vector this change is about: a message that
  * varies with the state of ANOTHER tenant is an oracle wherever it surfaces.
  */
-describe("createWorkspaceErrorCopy", () => {
-  const RETRY = "Could not create the workspace right now. Please try again.";
+describe("createWorkspaceFailureCode", () => {
+  const RETRY = "retry";
 
   test("a real duplicate-slug error collapses into the generic retry line", async () => {
     const { auth, db } = await createTestAuth();
@@ -383,7 +383,7 @@ describe("createWorkspaceErrorCopy", () => {
     expect(thrown).toBeTruthy();
     expect(String((thrown as Error).message)).toMatch(/exist/i);
     // And none of it reaches the browser.
-    expect(createWorkspaceErrorCopy(thrown)).toBe(RETRY);
+    expect(createWorkspaceFailureCode(thrown)).toBe(RETRY);
   });
 
   test("the allowlisted conditions keep their own sentence", async () => {
@@ -395,29 +395,23 @@ describe("createWorkspaceErrorCopy", () => {
     } catch (err) {
       thrown = err;
     }
-    expect(createWorkspaceErrorCopy(thrown)).toBe(
-      "Your session has expired. Sign in again to create a workspace.",
-    );
+    expect(createWorkspaceFailureCode(thrown)).toBe("signed-out");
   });
 
   test("anything unrecognised — a binding failure, a plain Error — is the retry line", () => {
-    expect(createWorkspaceErrorCopy(new Error("GATEWAY service binding is not configured"))).toBe(
+    expect(createWorkspaceFailureCode(new Error("GATEWAY service binding is not configured"))).toBe(
       RETRY,
     );
-    expect(createWorkspaceErrorCopy("D1_ERROR: UNIQUE constraint failed: organization.slug")).toBe(
+    expect(createWorkspaceFailureCode("D1_ERROR: UNIQUE constraint failed: organization.slug")).toBe(
       RETRY,
     );
-    expect(createWorkspaceErrorCopy(null)).toBe(RETRY);
+    expect(createWorkspaceFailureCode(null)).toBe(RETRY);
   });
 });
 
 describe("invitation server functions", () => {
   const UNAVAILABLE = "unavailable";
-  const RETRY = {
-    ok: false,
-    kind: "retry",
-    error: "retry",
-  };
+  const RETRY = { ok: false, kind: "retry", code: "retry" };
 
   async function invite(auth: ReturnType<typeof createAuth>, db: Database, email: string) {
     await signInAsServerFnCaller(auth, db, "reseller@corp.test");
@@ -503,7 +497,7 @@ describe("invitation server functions", () => {
       await getInvitation({ data: { invitationId } }),
       await acceptInvitation({ data: { invitationId } }),
     ]) {
-      expect(result).toMatchObject({ ok: false, kind: "unavailable", error: UNAVAILABLE });
+      expect(result).toMatchObject({ ok: false, kind: "unavailable", code: UNAVAILABLE });
     }
   });
 
@@ -518,7 +512,7 @@ describe("invitation server functions", () => {
         await getInvitation({ data: { invitationId: id } }),
         await acceptInvitation({ data: { invitationId: id } }),
       ]) {
-        expect(result).toMatchObject({ ok: false, kind: "unavailable", error: UNAVAILABLE });
+        expect(result).toMatchObject({ ok: false, kind: "unavailable", code: UNAVAILABLE });
       }
     }
   });
@@ -541,12 +535,12 @@ describe("invitation server functions", () => {
   });
 
   test("only recognised codes get their own sentence; the rest are transient and logged without their message", () => {
-    const GONE = { ok: false, kind: "unavailable", error: "noLongerValid" };
+    const GONE = { ok: false, kind: "unavailable", code: "no-longer-valid" };
     expect(invitationFailure({ body: { code: "ORGANIZATION_NOT_FOUND" } })).toEqual(GONE);
     expect(invitationFailure({ body: { code: "INVITER_IS_NO_LONGER_A_MEMBER_OF_THE_ORGANIZATION" } })).toEqual(GONE);
     expect(invitationFailure({ body: { code: "EMAIL_VERIFICATION_REQUIRED_FOR_INVITATION" } })).toMatchObject({
       kind: "unavailable",
-      error: "unverified",
+      code: "unverified",
     });
     expect(invitationFailure({ status: "UNAUTHORIZED" }).kind).toBe("signed-out");
 

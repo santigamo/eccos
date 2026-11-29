@@ -7,9 +7,12 @@ import {
   type RowCheck,
   type Slot,
   skippedCount,
-  STATE_TAGS,
 } from "../../lib/recipient-list";
-import { COUNT_LINK, fmtCount, StatusTag } from "../../ui";
+import { useMessages } from "../../i18n/context";
+import { formatNumber } from "../../i18n/format";
+import { STATE_TONE } from "../../lib/broadcasts";
+import { broadcasts, type BroadcastsCopy } from "../../messages/broadcasts";
+import { COUNT_LINK, StatusTag } from "../../ui";
 import {
   CELL,
   MACHINE_CLASS,
@@ -39,6 +42,9 @@ export function RecipientTable({
   onPreview: (row: number) => void;
   onDownload: () => void;
 }) {
+  const m = useMessages(broadcasts);
+  const t = m.table;
+  const count = (value: number) => formatNumber(m.locale, value);
   const [view, setView] = useState<View>("all");
   const [page, setPage] = useState(0);
   const skipped = skippedCount(check);
@@ -48,11 +54,11 @@ export function RecipientTable({
   const shown = rows.slice(page * PAGE, page * PAGE + PAGE);
   const last = Math.max(0, Math.ceil(rows.length / PAGE) - 1);
   const views: { id: View; label: string; count: number; ink?: string }[] = [
-    { id: "all", label: "All", count: check.rows.length },
-    { id: "send", label: "Will send", count: check.counts.send },
+    { id: "all", label: t.all, count: check.rows.length },
+    { id: "send", label: t.willSend, count: check.counts.send },
     {
       id: "skipped",
-      label: "Skipped",
+      label: t.skipped,
       count: skipped,
       ink: skipped > 0 ? "text-warning-foreground" : undefined,
     },
@@ -62,13 +68,12 @@ export function RecipientTable({
     <div className="flex flex-col gap-3">
       {skipped * 5 > check.rows.length ? (
         <Callout tone="warning">
-          More than a fifth of this list will not be sent. Check the phone
-          column and the country code.
+          {t.fifth}
         </Callout>
       ) : null}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <fieldset className="m-0 flex gap-5 border-0 p-0">
-          <legend className="sr-only">Rows by state</legend>
+          <legend className="sr-only">{t.rowsByState}</legend>
           {views.map((entry) => (
             <button
               key={entry.id}
@@ -85,7 +90,7 @@ export function RecipientTable({
               }`}
             >
               {entry.label}{" "}
-              <span className="tabular-nums">{fmtCount(entry.count)}</span>
+              <span className="tabular-nums">{count(entry.count)}</span>
             </button>
           ))}
         </fieldset>
@@ -95,8 +100,7 @@ export function RecipientTable({
             onClick={onDownload}
             className={`text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground`}
           >
-            Download the {fmtCount(skipped)} skipped{" "}
-            {skipped === 1 ? "row" : "rows"} (CSV)
+            {t.downloadSkipped(skipped)}
           </button>
         ) : null}
       </div>
@@ -106,9 +110,9 @@ export function RecipientTable({
           <thead className="bg-muted">
             <tr className="border-b border-(--line)">
               <th className={`${CELL} w-14 font-medium ${MACHINE_CLASS}`}>
-                Row
+                {t.row}
               </th>
-              <th className={`${CELL} font-medium ${MACHINE_CLASS}`}>To</th>
+              <th className={`${CELL} font-medium ${MACHINE_CLASS}`}>{t.to}</th>
               {slots.map((slot) => (
                 <th
                   key={slot.id}
@@ -117,7 +121,7 @@ export function RecipientTable({
                   {slot.label}
                 </th>
               ))}
-              <th className={`${CELL} font-medium ${MACHINE_CLASS}`}>Check</th>
+              <th className={`${CELL} font-medium ${MACHINE_CLASS}`}>{t.check}</th>
             </tr>
           </thead>
           <tbody>
@@ -126,6 +130,7 @@ export function RecipientTable({
                 key={row.row}
                 slots={slots}
                 row={row}
+                m={m}
                 previewed={row.row === previewRow}
                 onPreview={onPreview}
               />
@@ -136,16 +141,14 @@ export function RecipientTable({
 
       <div className="flex items-center justify-between gap-3">
         <p className={`m-0 ${SUPPORT_TIER}`}>
-          {rows.length === 0
-            ? "No rows in this view."
-            : `Rows ${fmtCount(page * PAGE + 1)}–${fmtCount(page * PAGE + shown.length)} of ${fmtCount(rows.length)}. Click a row to see its message.`}
+          {rows.length === 0 ? t.noRows : t.range(page * PAGE + 1, page * PAGE + shown.length, rows.length)}
         </p>
         <div className="flex gap-1">
           <Button
             type="button"
             variant="outline"
             size="icon-sm"
-            aria-label="Previous rows"
+            aria-label={t.previous}
             disabled={page === 0}
             onClick={() => setPage(page - 1)}
           >
@@ -155,7 +158,7 @@ export function RecipientTable({
             type="button"
             variant="outline"
             size="icon-sm"
-            aria-label="Next rows"
+            aria-label={t.next}
             disabled={page >= last}
             onClick={() => setPage(page + 1)}
           >
@@ -170,11 +173,13 @@ export function RecipientTable({
 function RecipientRow({
   slots,
   row,
+  m,
   previewed,
   onPreview,
 }: {
   slots: Slot[];
   row: RowCheck;
+  m: BroadcastsCopy;
   previewed: boolean;
   onPreview: (row: number) => void;
 }) {
@@ -190,7 +195,7 @@ function RecipientRow({
         <button
           type="button"
           className={COUNT_LINK}
-          aria-label={`Preview row ${row.row}`}
+          aria-label={m.table.previewRow(row.row)}
           onClick={() => onPreview(row.row)}
         >
           {row.row}
@@ -208,20 +213,20 @@ function RecipientRow({
           className={`${CELL} ${skipped ? "text-muted-foreground" : "text-foreground"}`}
         >
           {row.values[i] || (
-            <span className="text-warning-foreground italic">empty</span>
+            <span className="text-warning-foreground italic">{m.table.empty}</span>
           )}
         </td>
       ))}
       <td className={`${CELL} whitespace-nowrap`}>
         {row.state === "send" ? (
           previewed ? (
-            <span className="text-xs text-ink">In the preview</span>
+            <span className="text-xs text-ink">{m.table.inPreview}</span>
           ) : (
             <span className="text-muted-foreground">—</span>
           )
         ) : (
           <span className="inline-flex items-center gap-2">
-            <StatusTag status={STATE_TAGS[row.state]} />
+            <StatusTag status={m.table.tags[row.state]} tone={STATE_TONE[row.state]} />
             {row.reason ? (
               <span className="text-xs text-muted-foreground">
                 {row.reason}
