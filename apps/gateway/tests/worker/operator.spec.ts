@@ -116,7 +116,7 @@ describe("EccosGateway operator reads", () => {
       }
       const outbound = i.listOutbound({ limit: 200 });
       expect(outbound).toHaveLength(200);
-      expect(outbound[0]?.trail.map((event) => event.type)).toEqual(["delivered"]);
+      expect(outbound.every((row) => row.trail.length === 1 && row.trail[0]?.type === "delivered")).toBe(true);
       const inbound = i.listInbound({ limit: 200 });
       expect(inbound).toHaveLength(200);
       expect(inbound.every((row) => row.delivery_event_count === 1)).toBe(true);
