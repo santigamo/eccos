@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { ConversationSummary, OutboundRow, ScheduledSend } from "@eccos/gateway-contract";
+import type { InboundRow, OutboundRow, ScheduledSend } from "@eccos/gateway-contract";
 import { broadcastFailureCopy } from "../src/lib/broadcast-failure";
 import {
   BULK_REFUSAL_LINE,
   HELD_LINE,
+  STALLED_LINE,
   SUSPECT_LINE,
   blockFix,
   bulkBanner,
@@ -15,7 +16,7 @@ import {
 import { scheduleFailureCopy } from "../src/lib/schedule-draft";
 import { scheduledOutcome } from "../src/lib/scheduled";
 import { broadcastBlock } from "../src/lib/sends-paused";
-import { arrivedMessage, refusedSendCode, replyOutcome } from "../src/lib/setup-test";
+import { codedArrival, refusedSendCode, replyOutcome } from "../src/lib/setup-test";
 import type { DashboardStateResult } from "../src/server/gateway";
 import { readinessOf } from "./helpers/capabilities";
 
@@ -102,21 +103,32 @@ describe("the test verifies on delivered, never on sent", () => {
     expect(refusedSendCode([outbound({ status: "failed", error: envelope })], "34600111222", START)).toBeNull();
   });
 
-  test("only the test's own message counts as arrived, so no customer gets the reply", () => {
+  test("only the test's own message, written to the tested phone, counts as arrived", () => {
     const message = testMessage(() => 0.5);
     expect(message).toMatch(/^Eccos test [A-Z2-9]{4}$/);
-    const said = (text: string, waId: string): ConversationSummary => ({
-      waId,
-      name: null,
-      messageCount: 1,
-      unreadCount: 1,
-      markedUnread: false,
-      lastMessage: { type: "text", text, direction: "in", at: START + 1_000 },
+    const said = (text: string, from: string, phone = "200", over: Partial<InboundRow> = {}): InboundRow => ({
+      id: 1,
+      type: "message",
+      transport_message_id: null,
+      message_id: "wamid.in",
+      phone_number_id: phone,
+      payload: JSON.stringify({ from, text }),
+      received_at: START + 1_000,
+      delivery_status: "pending",
+      delivery_attempts: 0,
+      delivery_last_error: null,
+      delivery_finished_at: null,
+      ...over,
     });
-    expect(arrivedMessage([said("Hola, ¿abrís mañana?", "34611000000")], START, message)).toBeNull();
-    expect(arrivedMessage([said("Hola", "34611000000"), said(message.toLowerCase(), "34699000000")], START, message)?.waId).toBe(
-      "34699000000",
-    );
+    expect(codedArrival([said("Hola, ¿abrís mañana?", "34611000000")], "200", START, message)).toBeNull();
+    // The same code written to another phone of the WABA: the reply would go from the wrong number.
+    expect(codedArrival([said(message, "34699000000", "201")], "200", START, message)).toBeNull();
+    expect(codedArrival([said(message, "34699000000", "200", { type: "status" })], "200", START, message)).toBeNull();
+    expect(codedArrival([said("Hola", "34611000000"), said(message.toLowerCase(), "34699000000")], "200", START, message)).toEqual({
+      waId: "34699000000",
+      text: message.toLowerCase(),
+      at: START + 1_000,
+    });
   });
 });
 
@@ -187,7 +199,7 @@ describe("the copy stays glanceable", () => {
     const fixes = ["10", "131042", "368"].map(blockFix);
     const banners = (["send_not_verified", "send_blocked"] as const).flatMap((r) => [bulkBanner(r, "broadcast", "10"), bulkBanner(r, "scheduled", null)]);
     for (const { title } of [...fixes, ...banners]) expect(words(title)).toBeLessThanOrEqual(7);
-    const lines = [SUSPECT_LINE, ...Object.values(BULK_REFUSAL_LINE), ...Object.values(HELD_LINE), ...fixes.map((f) => f.line), ...banners.map((b) => b.line)];
+    const lines = [SUSPECT_LINE, ...Object.values(STALLED_LINE), ...Object.values(BULK_REFUSAL_LINE), ...Object.values(HELD_LINE), ...fixes.map((f) => f.line), ...banners.map((b) => b.line)];
     for (const line of lines) expect(words(line)).toBeLessThanOrEqual(12);
   });
 });

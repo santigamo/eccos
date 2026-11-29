@@ -1,4 +1,4 @@
-import type { ConversationSummary, InboundRow, MessageRecord, OutboundRow } from "@eccos/gateway-contract";
+import type { ConversationSummary, InboundRow, OutboundRow } from "@eccos/gateway-contract";
 import { knownMetaError } from "./failure";
 import { errorReading } from "./logs";
 
@@ -27,24 +27,25 @@ export function waLink(phone: string, text = TEST_MESSAGE): string {
 
 export type Arrived = { waId: string; text: string; at: number };
 
-/** Path A: someone wrote to the number since the test started; with `text`, only that message. */
-export function arrivedMessage(conversations: ConversationSummary[], since: number, text?: string): Arrived | null {
-  const hit = conversations.find(
-    (c) =>
-      c.lastMessage.direction === "in" &&
-      c.lastMessage.at >= since - CLOCK_SLACK_MS &&
-      (!text || (c.lastMessage.text ?? "").toUpperCase().includes(text.toUpperCase())),
-  );
+/** Path A: someone wrote to the number since the test started. */
+export function arrivedMessage(conversations: ConversationSummary[], since: number): Arrived | null {
+  const hit = conversations.find((c) => c.lastMessage.direction === "in" && c.lastMessage.at >= since - CLOCK_SLACK_MS);
   return hit ? { waId: hit.waId, text: hit.lastMessage.text ?? "", at: hit.lastMessage.at } : null;
 }
 
-/** The coded message in one thread since `since`, whatever was written after it. */
-export function codedMessage(records: MessageRecord[], since: number, text: string): Arrived | null {
+/**
+ * Test sending: the message carrying `text` that this phone received since `since`.
+ * Read from the inbound log, which names the receiving phone, so the reply goes from
+ * the phone that was written to and never to a customer.
+ */
+export function codedArrival(rows: InboundRow[], phoneNumberId: string, since: number, text: string): Arrived | null {
   const code = text.toUpperCase();
-  const hit = records.find(
-    (m) => m.direction === "in" && m.at >= since - CLOCK_SLACK_MS && (m.text ?? "").toUpperCase().includes(code),
-  );
-  return hit ? { waId: hit.waId, text: hit.text ?? "", at: hit.at } : null;
+  for (const row of rows) {
+    if (!WRITTEN.has(row.type) || row.phone_number_id !== phoneNumberId || row.received_at < since - CLOCK_SLACK_MS) continue;
+    const written = writtenOf(row);
+    if (written.from && written.text.toUpperCase().includes(code)) return { waId: written.from, text: written.text, at: written.at };
+  }
+  return null;
 }
 
 /** `reason` is the console's words for Meta's error code, null when it has none. */

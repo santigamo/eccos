@@ -1,22 +1,21 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { AccountPhoneResource, AccountWabaResource } from "@eccos/gateway-contract";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { usePoll } from "../../hooks/use-poll";
-import { type CheckResult, BLOCK_CODES, checkResult, testMessage } from "../../lib/capabilities";
+import {
+  type CheckResult,
+  type TestWaits,
+  BLOCK_CODES,
+  checkResult,
+  STALLED_LINE,
+  TEST_WAITS,
+  testMessage,
+} from "../../lib/capabilities";
 import { friendlyFailure, sendTextFailureCopy } from "../../lib/failure";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
-import {
-  type Arrived,
-  arrivedMessage,
-  CLOCK_SLACK_MS,
-  codedMessage,
-  plusNumber,
-  refusedSendCode,
-  replyOutcome,
-  TEST_REPLY,
-} from "../../lib/setup-test";
-import { getConversation, listConversations, listOutbound, sendText } from "../../server/gateway";
+import { type Arrived, codedArrival, plusNumber, refusedSendCode, replyOutcome, TEST_REPLY } from "../../lib/setup-test";
+import { listInbound, listOutbound, sendText } from "../../server/gateway";
 import { Stepper } from "../connect-wizard/stepper";
 import { refusesClose } from "../logs/retry-failed-sheet";
 import { SelfTestQr } from "../setup-paths/self-test-qr";
@@ -83,12 +82,14 @@ export function SendCheck({
   onBusyChange,
   onDone,
   onSettled,
+  waits = TEST_WAITS,
 }: {
   waba: Waba;
   phone: Phone;
   onBusyChange?: (busy: boolean) => void;
   onDone: () => void;
   onSettled?: () => void;
+  waits?: TestWaits;
 }) {
   const { send } = waba.capabilities;
   const [run, setRun] = useState(0);
@@ -113,20 +114,34 @@ export function SendCheck({
       />
     );
   }
-  return <TestRun key={run} wabaId={waba.wabaId} phone={phone} onBusyChange={onBusyChange} onResult={settle} />;
+  return (
+    <TestRun
+      key={run}
+      wabaId={waba.wabaId}
+      phone={phone}
+      waits={waits}
+      onBusyChange={onBusyChange}
+      onResult={settle}
+      onRestart={() => setRun((n) => n + 1)}
+    />
+  );
 }
 
 function TestRun({
   wabaId,
   phone,
+  waits,
   onBusyChange,
   onResult,
+  onRestart,
   now = Date.now,
 }: {
   wabaId: string;
   phone: Phone;
+  waits: TestWaits;
   onBusyChange?: (busy: boolean) => void;
   onResult: (result: CheckResult) => void;
+  onRestart: () => void;
   now?: () => number;
 }) {
   const [since] = useState(now);
@@ -135,20 +150,22 @@ function TestRun({
   const [sent, setSent] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [stalled, setStalled] = useState<keyof TestWaits | null>(null);
   const gate = useRef<SendGate>({ phase: "idle" });
+  const waitingFor = !arrived ? "arrival" : sent && !failure ? "delivery" : null;
+  // A timeout belongs to the wait it ran out on; a read that lands after it moves on.
+  const timedOut = waitingFor !== null && stalled === waitingFor;
+
+  useEffect(() => {
+    if (!waitingFor) return;
+    const timer = setTimeout(() => setStalled(waitingFor), waits[waitingFor]);
+    return () => clearTimeout(timer);
+  }, [waitingFor, waits]);
 
   usePoll(async () => {
-    const res = await listConversations({ data: { wabaId, limit: 10 } });
-    if (!res.ok) return;
-    const last = arrivedMessage(res.data.items, since, message);
-    if (last) return setArrived(last);
-    // An away message or a second text can follow the code: read the recent threads.
-    for (const c of res.data.items.filter((c) => c.lastMessage.at >= since - CLOCK_SLACK_MS).slice(0, 3)) {
-      const thread = await getConversation({ data: { wabaId, waId: c.waId, limit: 10 } });
-      const hit = thread.ok ? codedMessage(thread.data.items, since, message) : null;
-      if (hit) return setArrived(hit);
-    }
-  }, arrived === null);
+    const res = await listInbound({ data: { wabaId, type: "reply", limit: 50 } });
+    if (res.ok) setArrived(codedArrival(res.data, phone.phoneNumberId, since, message));
+  }, waitingFor === "arrival" && !timedOut);
 
   usePoll(async () => {
     if (!sent) return;
@@ -157,7 +174,15 @@ function TestRun({
     const result = checkResult(replyOutcome(res.data, sent));
     if (result.state === "failed") setFailure(`Meta did not deliver the reply${result.reason ? `: ${result.reason}` : ""}.`);
     else if (result.state !== "waiting") onResult(result);
-  }, sent !== null && failure === null);
+  }, waitingFor === "delivery" && !timedOut);
+
+  /** Back to Send reply, under a new key: the earlier send stays as it is. */
+  function replyAgain() {
+    gate.current = { phase: "idle" };
+    setSent(null);
+    setFailure(null);
+    setStalled(null);
+  }
 
   async function reply() {
     if (!arrived || busy) return;
@@ -199,7 +224,11 @@ function TestRun({
             ) : (
               <div className="flex flex-col gap-3">
                 <SelfTestQr phone={phone.displayPhoneNumber} text={message} />
-                <Waiting>Waiting for your message.</Waiting>
+                {timedOut ? (
+                  <Stalled line={STALLED_LINE.arrival} onTryAgain={onRestart} />
+                ) : (
+                  <Waiting>Waiting for your message.</Waiting>
+                )}
               </div>
             ),
           },
@@ -220,26 +249,19 @@ function TestRun({
             text: "Meta delivers it",
             note: "We wait for delivered, not just sent.",
             state: sent ? "now" : "next",
-            extra: sent && !failure ? <Waiting>Waiting for Meta's delivered receipt.</Waiting> : undefined,
+            extra:
+              timedOut && waitingFor === "delivery" ? (
+                <Stalled line={STALLED_LINE.delivery} onTryAgain={replyAgain} />
+              ) : sent && !failure ? (
+                <Waiting>Waiting for Meta's delivered receipt.</Waiting>
+              ) : undefined,
           },
         ]}
       />
       {failure ? (
         <Callout tone="error">
           {failure}
-          {sent ? (
-            <button
-              type="button"
-              className="ml-2 text-foreground underline underline-offset-4"
-              onClick={() => {
-                gate.current = { phase: "idle" };
-                setSent(null);
-                setFailure(null);
-              }}
-            >
-              Send it again
-            </button>
-          ) : null}
+          {sent ? <TryAgain onClick={replyAgain} /> : null}
         </Callout>
       ) : null}
       <div className="flex flex-col gap-1 border-t border-(--line) pt-4">
@@ -247,5 +269,23 @@ function TestRun({
         <p className="m-0 text-sm text-muted-foreground">Skip this. The first message Meta delivers verifies sending on its own.</p>
       </div>
     </div>
+  );
+}
+
+function TryAgain({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="ml-2 text-foreground underline underline-offset-4" onClick={onClick}>
+      Try again
+    </button>
+  );
+}
+
+/** A wait that ran out: nothing is verified or blocked, and the operator decides. */
+function Stalled({ line, onTryAgain }: { line: string; onTryAgain: () => void }) {
+  return (
+    <Callout tone="warning">
+      {line}
+      <TryAgain onClick={onTryAgain} />
+    </Callout>
   );
 }

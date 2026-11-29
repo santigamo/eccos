@@ -136,10 +136,12 @@ export function scheduleFailureCopy(
     detail: string | null;
     existing?: ScheduledSend;
     templateStatus?: string;
+    /** The sender, so a refusal for the number opens its Test sending sheet. */
+    phoneNumberId?: string;
   },
   template: string,
   timeZone?: string,
-): { title: string; detail: string; secondary?: string } {
+): { title: string; detail: string; secondary?: string; testPhone?: string } {
   const title = NOT_SCHEDULED;
   const secondary = failure.detail ? { secondary: failure.detail } : {};
   switch (failure.code) {
@@ -169,6 +171,6 @@ export function scheduleFailureCopy(
       return { title, detail: "Eccos could not check the template with Meta. Nothing was scheduled. Try again." };
     case "send_not_verified":
     case "send_blocked":
-      return { title, detail: BULK_REFUSAL_LINE[failure.code] };
+      return { title, detail: BULK_REFUSAL_LINE[failure.code], testPhone: failure.phoneNumberId };
   }
 }

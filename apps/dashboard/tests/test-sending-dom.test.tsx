@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "b
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 import { readinessOf } from "./helpers/capabilities";
 
-/** The Test sending sheet's body in a DOM, with the three reads and the send stubbed. */
+/** The Test sending sheet's body in a DOM, with the two reads and the send stubbed. */
 
 GlobalRegistrator.register();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -14,16 +14,14 @@ const gateway = await import("../src/server/gateway");
 type Stub = (input?: unknown) => Promise<unknown>;
 // The module mock outlives this file in the shared test run, so it falls back to the real functions.
 const real = {
-  listConversations: gateway.listConversations as Stub,
-  getConversation: gateway.getConversation as Stub,
+  listInbound: gateway.listInbound as Stub,
   sendText: gateway.sendText as Stub,
   listOutbound: gateway.listOutbound as Stub,
 };
 let stubs: Record<keyof typeof real, Stub> = { ...real };
 mock.module("../src/server/gateway", () => ({
   ...gateway,
-  listConversations: (input: unknown) => stubs.listConversations(input),
-  getConversation: (input: unknown) => stubs.getConversation(input),
+  listInbound: (input: unknown) => stubs.listInbound(input),
   sendText: (input: unknown) => stubs.sendText(input),
   listOutbound: (input: unknown) => stubs.listOutbound(input),
 }));
@@ -39,17 +37,22 @@ const { SendCheck } = await import("../src/components/numbers/test-sending-sheet
 
 const realRandom = Math.random;
 const CODE = "Eccos test PPPP";
-const sent: unknown[] = [];
+const sent: { data: { phoneNumberId: string; to: string; idempotencyKey: string } }[] = [];
 let outboundRows: unknown[] = [];
 let unmount: (() => void) | null = null;
 
-const conversation = (text: string, direction = "in") => ({
-  waId: "34699000210",
-  name: null,
-  messageCount: 1,
-  unreadCount: 1,
-  markedUnread: false,
-  lastMessage: { type: "text", text, direction, at: Date.now() },
+const inbound = (text: string, phone = "200", from = "34699000210") => ({
+  id: 1,
+  type: "message",
+  transport_message_id: null,
+  message_id: "wamid.in",
+  phone_number_id: phone,
+  payload: JSON.stringify({ from, text }),
+  received_at: Date.now(),
+  delivery_status: "pending",
+  delivery_attempts: 0,
+  delivery_last_error: null,
+  delivery_finished_at: null,
 });
 const row = (trail: unknown[], over: Record<string, unknown> = {}) => ({
   id: 1,
@@ -70,10 +73,9 @@ beforeEach(() => {
   sent.length = 0;
   outboundRows = [row([event("sent")])];
   stubs = {
-    listConversations: async () => ({ ok: true, data: { items: [conversation(CODE)], nextCursor: null } }),
-    getConversation: async () => ({ ok: true, data: { items: [], nextCursor: null } }),
+    listInbound: async () => ({ ok: true, data: [inbound(CODE)] }),
     sendText: async (input) => {
-      sent.push(input);
+      sent.push(input as (typeof sent)[number]);
       return { ok: true, data: { ok: true, messageId: "wamid.T", sendState: "unverified" } };
     },
     listOutbound: async () => ({ ok: true, data: outboundRows }),
@@ -93,9 +95,12 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))));
+const settle = (ms = 5) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
 
-async function mount(send: Parameters<typeof readinessOf>[1] = { status: "unverified" }) {
+async function mount({
+  send = { status: "unverified" },
+  waits = { arrival: 60_000, delivery: 60_000 },
+}: { send?: Parameters<typeof readinessOf>[1]; waits?: { arrival: number; delivery: number } } = {}) {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -107,6 +112,7 @@ async function mount(send: Parameters<typeof readinessOf>[1] = { status: "unveri
         phone={{ phoneNumberId: "200", displayPhoneNumber: "+34 622 940 513" }}
         onDone={() => {}}
         onSettled={onSettled}
+        waits={waits}
       />,
     ),
   );
@@ -123,31 +129,33 @@ const press = async (host: HTMLElement, text: string) => {
 };
 
 describe("Test sending in a DOM", () => {
-  test("the coded message arrives, one click replies to its sender, and sent keeps waiting", async () => {
+  test("the coded message arrives, one click replies from the tested phone to its sender, and sent keeps waiting", async () => {
     const { host, onSettled } = await mount();
     expect(host.textContent).toContain("Received from +34699000210");
     await press(host, "Send reply");
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ data: { wabaId: "100", phoneNumberId: "200", to: "34699000210" } });
+    expect(sent[0]?.data).toMatchObject({ wabaId: "100", phoneNumberId: "200", to: "34699000210" });
     expect(host.textContent).toContain("Waiting for Meta's delivered receipt.");
     expect(onSettled).not.toHaveBeenCalled();
   });
 
   test("a message without the code is never answered", async () => {
-    stubs.listConversations = async () => ({ ok: true, data: { items: [conversation("Hola, ¿abrís mañana?")], nextCursor: null } });
+    stubs.listInbound = async () => ({ ok: true, data: [inbound("Hola, ¿abrís mañana?")] });
     const { host } = await mount();
     expect(host.textContent).toContain("Waiting for your message.");
     expect(host.textContent).not.toContain("Send reply");
   });
 
-  test("the code is found in the thread when an away message came after it", async () => {
-    stubs.listConversations = async () => ({ ok: true, data: { items: [conversation("We are closed", "echo")], nextCursor: null } });
-    stubs.getConversation = async () => ({
-      ok: true,
-      data: { items: [{ id: "m1", waId: "34699000210", direction: "in", text: CODE, at: Date.now() }], nextCursor: null },
-    });
+  test("on a WABA with several phones, the code written to a sibling phone is not this test's", async () => {
+    stubs.listInbound = async () => ({ ok: true, data: [inbound(CODE, "201", "34611000000"), inbound(CODE, "200", "34699000210")] });
     const { host } = await mount();
-    expect(host.textContent).toContain("Received from +34699000210");
+    await press(host, "Send reply");
+    expect(sent[0]?.data).toMatchObject({ phoneNumberId: "200", to: "34699000210" });
+
+    act(() => unmount?.());
+    stubs.listInbound = async () => ({ ok: true, data: [inbound(CODE, "201", "34611000000")] });
+    const sibling = await mount();
+    expect(sibling.host.textContent).not.toContain("Send reply");
   });
 
   test("delivered verifies and re-reads the number", async () => {
@@ -169,19 +177,62 @@ describe("Test sending in a DOM", () => {
     expect(host.textContent).toContain("Received from +34699000210");
   });
 
-  test("a delivery that fails for another reason offers to send it again under a new key", async () => {
+  test("a delivery that fails for another reason offers to try again under a new key", async () => {
     outboundRows = [row([event("failed", "131047")])];
-    const keys: unknown[] = [];
-    stubs.sendText = async (input) => {
-      keys.push((input as { data: { idempotencyKey: string } }).data.idempotencyKey);
-      return { ok: true, data: { ok: true, messageId: "wamid.T" } };
-    };
     const { host } = await mount();
     await press(host, "Send reply");
     expect(host.textContent).toContain("Meta did not deliver the reply: Outside the 24-hour window.");
-    await press(host, "Send it again");
+    await press(host, "Try again");
     await press(host, "Send reply");
-    expect(keys).toHaveLength(2);
-    expect(keys[0]).not.toBe(keys[1]);
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.data.idempotencyKey).not.toBe(sent[1]?.data.idempotencyKey);
+  });
+});
+
+describe("Test sending stops waiting", () => {
+  test("no coded message in time: it says so, and Try again starts over with a new code", async () => {
+    stubs.listInbound = async () => ({ ok: true, data: [] });
+    const { host } = await mount({ waits: { arrival: 30, delivery: 60_000 } });
+    await settle(60);
+    expect(host.textContent).toContain("No message with the code has arrived yet.");
+    expect(host.textContent).not.toContain("Waiting for your message.");
+    Math.random = () => 0.9;
+    await press(host, "Try again");
+    expect(host.textContent).toContain("Waiting for your message.");
+    expect(host.textContent).toContain("Eccos test 6666");
+  });
+
+  test("arrivals are read from typed replies only, so a burst of receipts cannot push the code out", async () => {
+    const reads: unknown[] = [];
+    stubs.listInbound = async (input) => {
+      reads.push(input);
+      return { ok: true, data: [] };
+    };
+    await mount();
+    expect(reads[0]).toEqual({ data: { wabaId: "100", type: "reply", limit: 50 } });
+  });
+
+  test("a code that lands as the arrival wait runs out still leads to a delivery that verifies", async () => {
+    stubs.listInbound = () => new Promise((resolve) => setTimeout(() => resolve({ ok: true, data: [inbound(CODE)] }), 60));
+    outboundRows = [row([event("delivered")])];
+    const { host } = await mount({ waits: { arrival: 20, delivery: 60_000 } });
+    await settle(100);
+    expect(host.textContent).toContain("Received from +34699000210");
+    expect(host.textContent).not.toContain("No message with the code");
+    await press(host, "Send reply");
+    expect(host.textContent).toContain("Sending verified");
+  });
+
+  test("no receipt in time: it says Meta has not confirmed, marks nothing, and Try again sends again", async () => {
+    const { host, onSettled } = await mount({ waits: { arrival: 60_000, delivery: 30 } });
+    await press(host, "Send reply");
+    await settle(60);
+    expect(host.textContent).toContain("Meta hasn't confirmed delivery yet.");
+    expect(host.textContent).not.toContain("Sending verified");
+    expect(host.textContent).not.toContain("Send blocked");
+    expect(onSettled).not.toHaveBeenCalled();
+    await press(host, "Try again");
+    await press(host, "Send reply");
+    expect(sent).toHaveLength(2);
   });
 });
