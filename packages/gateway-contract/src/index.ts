@@ -699,7 +699,7 @@ export interface CoexistenceResource {
   contactsStartedAt: number | null;
   /**
    * Meta's request id for the sync, or a placeholder: `accepted` when Meta
-   * confirmed without one, `unavailable:<reason>` when it refused the sync.
+   * confirmed without one, `unavailable:<reason>` (then `|<Meta's code and message>`) when it refused the sync.
    */
   contactsRequestId: string | null;
   historyStartedAt: number | null;

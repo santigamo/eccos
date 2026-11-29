@@ -972,7 +972,7 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
     mockGraph((call) =>
       call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts
         ? new Response(
-            JSON.stringify({ error: { message: "not yet", code: 131000, error_subcode: 42 } }),
+            JSON.stringify({ error: { message: "not yet", code: 200, error_subcode: 42 } }),
             { status: 400 },
           )
         : accepted("REQ_OK"),
@@ -986,16 +986,16 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
       wabaId,
       syncKind: "contacts",
       status: 400,
-      code: 131000,
+      code: 200,
       subcode: 42,
       message: "not yet",
     });
     await cp(async (instance) => {
       const waba = await instance.getWabaRecord(accountId, wabaId);
       expect(waba?.status).toBe("active");
-      expect(syncUnavailableReason(waba!.coexistence.contactsRequestId)).toBe("refused");
+      expect(syncUnavailableReason(waba!.coexistence.contactsRequestId)).toBe("not_permitted");
       expect(waba?.coexistence.error).toContain(
-        "contacts sync unavailable: Meta refused it (Meta #131000/42: not yet)",
+        "contacts sync unavailable: Meta refused it with a permission error (Meta #200/42: not yet)",
       );
       // Settled, so neither operator recovery applies.
       expect(await instance.resetUnconfirmedCoexistenceSync(accountId, wabaId, "contacts")).toBe(false);
@@ -1201,7 +1201,9 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
       const record = row(instance, wabaId);
       expect(record.status).toBe("active");
       expect(record.coexistence_sync_status).toBe("unavailable");
-      expect(syncUnavailableReason(record.contacts_sync_request_id as string)).toBe("refused");
+      expect(syncUnavailableReason(record.contacts_sync_request_id as string)).toBe(
+        "history_sharing_off",
+      );
       expect(syncUnavailableReason(record.history_sync_request_id as string)).toBe(
         "history_sharing_off",
       );
@@ -1237,17 +1239,30 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
         expect(waba?.status).toBe("active");
         expect(waba?.provisioningError).toBeNull();
         expect(waba?.coexistence.status).toBe("unavailable");
-        expect(syncUnavailableReason(waba!.coexistence.contactsRequestId)).toBe("refused");
+        expect(syncUnavailableReason(waba!.coexistence.contactsRequestId)).toBe("not_permitted");
         expect(waba?.coexistence.historyRequestId).toBe("REQ_HIST");
         expect(waba?.coexistence.error).toBe(
-          `contacts sync unavailable: Meta refused it (Meta #10: ${PERMISSION}). The number works as a Cloud API number without that data`,
+          `contacts sync unavailable: Meta refused it with a permission error (Meta #10: ${PERMISSION}). The number is connected without that data`,
         );
       });
 
-      // Settled: a re-check issues nothing.
-      await cp((instance) => instance.retryWabaProvisioning(accountId, wabaId));
-      await provisionWaba(env, accountId, wabaId);
+      // Settled: the request id is what stops a re-check from issuing it again,
+      // and the later run keeps it, and Meta's answer in it, as they were.
+      const before = await cp((instance) => row(instance, wabaId));
+      expect(before.contacts_sync_request_id).toBe(syncUnavailableMarker("not_permitted", `Meta #10: ${PERMISSION}`));
+      // Force a full re-run of the saga on the active row.
+      await cp((instance) => {
+        instance.sql.exec("UPDATE wabas SET status = 'pending' WHERE waba_id = ?", wabaId);
+        forceDue(instance, wabaId);
+      });
+      expect((await provisionWaba(env, accountId, wabaId)).attempted).toBe(true);
       expect(syncCalls).toHaveLength(2);
+      await cp((instance) => {
+        const after = row(instance, wabaId);
+        expect(after.contacts_sync_request_id).toBe(before.contacts_sync_request_id);
+        expect(after.contacts_sync_started_at).toBe(before.contacts_sync_started_at);
+        expect(after.coexistence_sync_error).toBe(before.coexistence_sync_error);
+      });
     });
 
     it("on history: contacts is kept and the WABA goes active", async () => {
@@ -1266,8 +1281,10 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
         const waba = await instance.getWabaRecord(accountId, wabaId);
         expect(waba?.status).toBe("active");
         expect(waba?.coexistence.contactsRequestId).toBe("REQ_CONT");
-        expect(syncUnavailableReason(waba!.coexistence.historyRequestId)).toBe("refused");
-        expect(waba?.coexistence.error).toContain("message-history sync unavailable: Meta refused it (Meta #10");
+        expect(syncUnavailableReason(waba!.coexistence.historyRequestId)).toBe("not_permitted");
+        expect(waba?.coexistence.error).toContain(
+          "message-history sync unavailable: Meta refused it with a permission error (Meta #10",
+        );
       });
     });
 
@@ -1286,8 +1303,8 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
         const waba = await instance.getWabaRecord(accountId, wabaId);
         expect(waba?.status).toBe("active");
         expect(waba?.coexistence.status).toBe("unavailable");
-        expect(syncUnavailableReason(waba!.coexistence.contactsRequestId)).toBe("refused");
-        expect(syncUnavailableReason(waba!.coexistence.historyRequestId)).toBe("refused");
+        expect(syncUnavailableReason(waba!.coexistence.contactsRequestId)).toBe("not_permitted");
+        expect(syncUnavailableReason(waba!.coexistence.historyRequestId)).toBe("not_permitted");
       });
     });
   });
@@ -1320,6 +1337,120 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
     await cp((instance) => instance.retryWabaProvisioning(accountId, wabaId));
     await provisionWaba(env, accountId, wabaId);
     expect(syncCalls).toHaveLength(2);
+  });
+
+  // Not a refusal: Meta may well run the sync later, and a settled sync is never
+  // issued again. Left unconfirmed, with the other sync still issued.
+  for (const [label, status, code] of [
+    ["HTTP 429 #130429", 429, 130429],
+    ["#4 app throttle", 400, 4],
+    ["#80007 rate limit", 400, 80007],
+    ["#131048 spam rate limit", 400, 131048],
+    ["#131056 pair rate limit", 400, 131056],
+    ["#133016 register throttle", 400, 133016],
+    ["HTTP 408", 408, null],
+    ["HTTP 425", 425, null],
+    ["#1 unknown", 400, 1],
+    ["#2 service", 400, 2],
+    ["#131000 something went wrong", 400, 131000],
+    ["#131016 service unavailable", 400, 131016],
+    ["#190 token", 401, 190],
+    ["401 without a code", 401, null],
+    ["2593108 window closed", 400, 2593108],
+  ] as const) {
+    it(`${label} on contacts stays in doubt and history is still issued`, async () => {
+      const accountId = `acc-coex-doubt-${status}-${code}`;
+      const wabaId = `WABA_COEX_DOUBT_${status}_${code}`;
+      await createAccount(accountId);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      const { syncCalls } = mockGraph((call) =>
+        call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts
+          ? new Response(JSON.stringify({ error: { message: "later", ...(code === null ? {} : { code }) } }), { status })
+          : accepted("REQ_HIST"),
+      );
+
+      await begin(accountId, wabaId, "coexistence");
+      await provisionWaba(env, accountId, wabaId);
+
+      expect(syncCalls).toHaveLength(2);
+      await cp((instance) => {
+        const record = row(instance, wabaId);
+        expect(record.status).toBe("failed");
+        expect(record.coexistence_sync_status).toBe("unconfirmed");
+        expect(record.contacts_sync_request_id).toBeNull();
+        expect(record.history_sync_request_id).toBe("REQ_HIST");
+      });
+    });
+  }
+
+  it("a request Meta rejects as malformed (#100) stays in doubt and is logged as ours to fix", async () => {
+    const accountId = "acc-coex-100";
+    const wabaId = "WABA_COEX_100";
+    await createAccount(accountId);
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mockGraph((call) =>
+      call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts
+        ? new Response(JSON.stringify({ error: { message: "Invalid parameter", code: 100 } }), { status: 400 })
+        : accepted("REQ_HIST"),
+    );
+
+    await begin(accountId, wabaId, "coexistence");
+    await provisionWaba(env, accountId, wabaId);
+
+    const lines = logged.mock.calls.map((call) => JSON.parse(String(call[0])));
+    expect(lines).toContainEqual(
+      expect.objectContaining({ level: "error", suspect: "eccos_request", syncKind: "contacts", code: 100 }),
+    );
+    await cp((instance) => {
+      expect(row(instance, wabaId).coexistence_sync_status).toBe("unconfirmed");
+      expect(row(instance, wabaId).contacts_sync_request_id).toBeNull();
+    });
+  });
+
+  it("issues a sync never started even when the other one was left in doubt by an earlier run", async () => {
+    const accountId = "acc-coex-never-started";
+    const wabaId = "WABA_COEX_NEVER_STARTED";
+    await createAccount(accountId);
+    const { syncCalls } = mockGraph(() => accepted("REQ_HIST"));
+    await begin(accountId, wabaId, "coexistence");
+    // A row left by the saga before history was issued independently.
+    await cp((instance) =>
+      instance.sql.exec("UPDATE wabas SET contacts_sync_started_at = ? WHERE waba_id = ?", Date.now(), wabaId),
+    );
+
+    await provisionWaba(env, accountId, wabaId);
+
+    expect(syncCalls.map((call) => call.syncType)).toEqual([SMB_APP_DATA_SYNC_TYPE.history]);
+    await cp((instance) => {
+      const record = row(instance, wabaId);
+      expect(record.history_sync_request_id).toBe("REQ_HIST");
+      expect(record.contacts_sync_request_id).toBeNull();
+      expect(record.status).toBe("failed");
+      expect(record.provisioning_error).toBe(SYNC_UNCONFIRMED_ERROR);
+    });
+  });
+
+  it("keeps a refusal's code and message in the text when the other sync then fails the WABA", async () => {
+    const accountId = "acc-coex-refused-then-doubt";
+    const wabaId = "WABA_COEX_REFUSED_THEN_DOUBT";
+    await createAccount(accountId);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mockGraph((call) =>
+      call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts
+        ? new Response(JSON.stringify({ error: { message: "no", code: 10 } }), { status: 400 })
+        : new Response("", { status: 503 }),
+    );
+
+    await begin(accountId, wabaId, "coexistence");
+    await provisionWaba(env, accountId, wabaId);
+    await cp((instance) => instance.retryWabaProvisioning(accountId, wabaId));
+    await provisionWaba(env, accountId, wabaId);
+
+    await cp((instance) => {
+      const error = String(row(instance, wabaId).coexistence_sync_error);
+      expect(error).toContain(SYNC_UNCONFIRMED_ERROR);
+      expect(error).toContain("contacts sync unavailable: Meta refused it with a permission error (Meta #10: no)");
+    });
   });
 
   describe("on a WABA with several numbers", () => {
@@ -1385,7 +1516,7 @@ describe("history sharing off learned after the saga", () => {
       expect(record.history_sync_request_id).toBe(syncUnavailableMarker("history_sharing_off"));
       expect(record.contacts_sync_request_id).toBeNull();
       expect(record.coexistence_sync_error).toBe(
-        "message-history sync unavailable: the business has history sharing turned off. The number works as a Cloud API number without that data",
+        "message-history sync unavailable: the business has history sharing turned off. The number is connected without that data",
       );
     });
   });
