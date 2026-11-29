@@ -66,22 +66,22 @@ describe("path A: reply from Eccos", () => {
   });
 
   test("the reply succeeds on Meta's delivered or read receipt, by its message id", () => {
-    expect(replyOutcome([outbound()], "wamid.1")).toEqual({ state: "waiting" });
-    expect(replyOutcome([outbound({ trail: [delivered(START + 5)] })], "wamid.other")).toEqual({ state: "waiting" });
-    expect(replyOutcome([outbound({ trail: [delivered(START + 5)] })], "wamid.1")).toEqual({ state: "delivered", at: START + 5 });
-    expect(replyOutcome([outbound({ trail: [{ ...delivered(START + 6), type: "read" }] })], "wamid.1").state).toBe("delivered");
-    expect(replyOutcome([outbound({ status: "failed", error: "boom" })], "wamid.1")).toEqual({ state: "failed", reason: null, code: null });
+    expect(replyOutcome(outbound())).toEqual({ state: "waiting" });
+    expect(replyOutcome(null)).toEqual({ state: "waiting" });
+    expect(replyOutcome(outbound({ trail: [delivered(START + 5)] }))).toEqual({ state: "delivered", at: START + 5 });
+    expect(replyOutcome(outbound({ trail: [{ ...delivered(START + 6), type: "read" }] })).state).toBe("delivered");
+    expect(replyOutcome(outbound({ status: "failed", error: "boom" }))).toEqual({ state: "failed", reason: null, code: null });
   });
 
   test("a failed reply reads Meta's code in the console's words, never Meta's raw text", () => {
     const envelope = JSON.stringify({ error: { code: 131047, message: "Re-engagement message (raw)" } });
-    expect(replyOutcome([outbound({ status: "failed", error: envelope })], "wamid.1")).toEqual({
+    expect(replyOutcome(outbound({ status: "failed", error: envelope }))).toEqual({
       state: "failed",
       reason: "Outside the 24-hour window",
       code: "131047",
     });
     const raw = JSON.stringify({ error: { code: 999999, message: "internal error; reference = abc" } });
-    expect(replyOutcome([outbound({ status: "failed", error: raw })], "wamid.1")).toEqual({ state: "failed", reason: null, code: "999999" });
+    expect(replyOutcome(outbound({ status: "failed", error: raw }))).toEqual({ state: "failed", reason: null, code: "999999" });
   });
 });
 

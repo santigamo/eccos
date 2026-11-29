@@ -1309,6 +1309,18 @@ export class EccosGateway extends DurableObject<Env> {
     return this.withTrails(rows);
   }
 
+  /** One outbound row by the id Meta returned for it, through `idx_outbound_transport`. */
+  getOutbound(transportMessageId: string): OutboundRow | null {
+    const rows = this.sql
+      .exec(
+        `SELECT id, transport_message_id, recipient, phone_number_id, request, status, error, created_at
+         FROM outbound_messages WHERE transport_message_id = ? ORDER BY id DESC LIMIT 1`,
+        transportMessageId,
+      )
+      .toArray() as unknown as OutboundRow[];
+    return this.withTrails(rows)[0] ?? null;
+  }
+
   /**
    * One row per customer number: its latest message, its size and its contact
    * name. Newest conversation first. The page cursor is the latest message's

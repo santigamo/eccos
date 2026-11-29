@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Test sending reads its reply by message id (deploy the gateway first)
+
+- `GatewayRPC` gains `readOutboundMessage(org, { messageId })`: one outbound row and its trail by
+  the id Meta returned for it, or null. It refuses a WABA the account does not own.
+- Test sending and the setup wizard's inbox test wait on that row instead of the WABA's newest
+  50 sends, so a sibling phone's broadcast no longer ends the wait with "Meta hasn't confirmed
+  delivery yet."
+
 ### Status health from live signals (deploy the gateway first)
 
 - `health` no longer reads lifetime totals: one failed send, one old dead letter or held events

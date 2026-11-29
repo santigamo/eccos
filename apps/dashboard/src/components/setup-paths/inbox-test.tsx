@@ -13,7 +13,7 @@ import {
   shortTime,
   TEST_REPLY,
 } from "../../lib/setup-test";
-import { listConversations, listOutbound, sendText } from "../../server/gateway";
+import { getOutboundMessage, listConversations, sendText } from "../../server/gateway";
 import { Callout } from "../ui/callout";
 import { BackAction, TEXT_LINK, WizardCard, WizardFooter, WizardHeading } from "../connect-wizard/wizard-frame";
 import { Stepper } from "../connect-wizard/stepper";
@@ -50,9 +50,9 @@ export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now
 
   usePoll(async () => {
     if (!sent) return;
-    const res = await listOutbound({ data: { wabaId } });
+    const res = await getOutboundMessage({ data: { wabaId, messageId: sent.messageId } });
     if (!res.ok) return;
-    const next = replyOutcome(res.data, sent.messageId);
+    const next = replyOutcome(res.data);
     setOutcome(next);
     if (next.state === "delivered" && arrived) {
       onSuccess({

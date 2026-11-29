@@ -81,15 +81,15 @@ describe("the status tag reads readiness", () => {
 
 describe("the test verifies on delivered, never on sent", () => {
   test("sent waits; delivered or read verifies; a blocking failure blocks; any other failure fails", () => {
-    expect(checkResult(replyOutcome([outbound()], "wamid.1"))).toEqual({ state: "waiting" });
-    expect(checkResult(replyOutcome([outbound({ trail: [event("sent")] })], "wamid.1"))).toEqual({ state: "waiting" });
-    expect(checkResult(replyOutcome([outbound({ trail: [event("delivered")] })], "wamid.1"))).toEqual({ state: "verified" });
-    expect(checkResult(replyOutcome([outbound({ trail: [event("read")] })], "wamid.1"))).toEqual({ state: "verified" });
-    expect(checkResult(replyOutcome([outbound({ trail: [event("failed", "131042")] })], "wamid.1"))).toEqual({
+    expect(checkResult(replyOutcome(outbound()))).toEqual({ state: "waiting" });
+    expect(checkResult(replyOutcome(outbound({ trail: [event("sent")] })))).toEqual({ state: "waiting" });
+    expect(checkResult(replyOutcome(outbound({ trail: [event("delivered")] })))).toEqual({ state: "verified" });
+    expect(checkResult(replyOutcome(outbound({ trail: [event("read")] })))).toEqual({ state: "verified" });
+    expect(checkResult(replyOutcome(outbound({ trail: [event("failed", "131042")] })))).toEqual({
       state: "blocked",
       code: "131042",
     });
-    expect(checkResult(replyOutcome([outbound({ trail: [event("failed", "131047")] })], "wamid.1"))).toEqual({
+    expect(checkResult(replyOutcome(outbound({ trail: [event("failed", "131047")] })))).toEqual({
       state: "failed",
       reason: "Outside the 24-hour window",
     });

@@ -389,6 +389,12 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return { scope, data: await stub.listOutbound(opts) };
   }
 
+  /** Always `rejectUnknown`: a message id names one WABA's row, so there is no WABA to fall back to. */
+  async readOutboundMessage(org: ScopedOrg, opts: { messageId: string }): Promise<ScopedRead<OutboundRow | null>> {
+    const { scope, stub } = await this.selected({ ...org, rejectUnknown: true });
+    return { scope, data: await stub.getOutbound(opts.messageId) };
+  }
+
   async readDeliveries(
     org: ScopedOrg,
     opts: Omit<DeliveryListOpts, "wabaId">,

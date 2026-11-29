@@ -1552,6 +1552,8 @@ export interface GatewayApi {
   readStatus(org: ScopedOrg): Promise<ScopedRead<GatewayStatus>>;
   readInbound(org: ScopedOrg, opts: Omit<InboundListOpts, "wabaId">): Promise<ScopedRead<InboundRow[]>>;
   readOutbound(org: ScopedOrg, opts: Omit<OutboundListOpts, "wabaId">): Promise<ScopedRead<OutboundRow[]>>;
+  /** One outbound row by the id Meta returned for it (wamid); null when the WABA has none. Refuses a WABA the account does not own. */
+  readOutboundMessage(org: ScopedOrg, opts: { messageId: string }): Promise<ScopedRead<OutboundRow | null>>;
   readDeliveries(org: ScopedOrg, opts: Omit<DeliveryListOpts, "wabaId">): Promise<ScopedRead<DeliveryRecord[]>>;
   /** Broadcasts of the selected WABA, newest first. */
   readBroadcasts(org: ScopedOrg, opts: BroadcastListOpts): Promise<ScopedRead<CursorPage<BroadcastSummary>>>;
