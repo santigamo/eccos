@@ -1,4 +1,7 @@
 import type { BillingStatus } from "@eccos/gateway-contract";
+import type { Locale } from "../i18n/locales";
+import { type BillingCopy, en } from "../messages/billing/en";
+import { formatEuros } from "./money";
 
 /** Monthly price in euros for a count of connected numbers. An account pays for at least one. */
 export function monthlyPriceEuros(numbers: number): number {
@@ -9,8 +12,6 @@ export function monthlyPriceEuros(numbers: number): number {
   return 49 + (n - 50);
 }
 
-const ORDINALS = ["first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth"];
-
 /** What one number costs inside the per-number tier (up to five); null once a flat tier prices them together. */
 export function numberPriceEuros(index: number, numbers: number): number | null {
   if (numbers > 5) return null;
@@ -18,20 +19,20 @@ export function numberPriceEuros(index: number, numbers: number): number | null 
 }
 
 /** "Adding a third number would add 3 €, so 11 € per month." */
-export function nextNumberNote(numbers: number): string {
-  if (numbers === 0) return `Your first number costs ${monthlyPriceEuros(1)} € per month.`;
+export function nextNumberNote(numbers: number, locale: Locale = "en", m: BillingCopy["plan"] = en.plan): string {
+  if (numbers === 0) return m.firstCosts(formatEuros(locale, monthlyPriceEuros(1)));
   const next = monthlyPriceEuros(numbers + 1);
   const added = next - monthlyPriceEuros(numbers);
-  const which = ORDINALS[numbers] ? `a ${ORDINALS[numbers]} number` : "another number";
-  if (added === 0) return `Adding ${which} keeps the price at ${next} € per month.`;
-  return `Adding ${which} would add ${added} €, so ${next} € per month.`;
+  if (added === 0) return m.keeps(numbers, formatEuros(locale, next));
+  return m.adds(numbers, formatEuros(locale, added), formatEuros(locale, next));
 }
 
 /** Where the price stops growing next; null past the last flat tier. */
-export function tierNote(numbers: number): string | null {
-  if (numbers <= 5) return "From six numbers the price stops growing: 19 € per month for up to fifteen.";
-  if (numbers < 15) return "Up to fifteen numbers stay at 19 € per month; from sixteen it is 49 € for up to fifty.";
-  if (numbers < 50) return "Up to fifty numbers stay at 49 € per month; past fifty each one adds 1 €.";
+export function tierNote(numbers: number, locale: Locale = "en", m: BillingCopy["plan"] = en.plan): string | null {
+  const euros = (n: number) => formatEuros(locale, n);
+  if (numbers <= 5) return m.tierFive(euros(19));
+  if (numbers < 15) return m.tierFifteen(euros(19), euros(49));
+  if (numbers < 50) return m.tierFifty(euros(49), euros(1));
   return null;
 }
 

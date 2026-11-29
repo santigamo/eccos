@@ -3,7 +3,11 @@ import { MoreHorizontalIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import type { MembersMutation, MemberView } from "../../members";
+import { useMessages } from "../../i18n/context";
 import { isOwnerRole, roleLabel } from "../../lib/member-roles";
+import { membersError } from "../../lib/members-error";
+import { errors } from "../../messages/errors";
+import { members as membersMessages } from "../../messages/members";
 import { StatusTag, fmtTsShort } from "../../ui";
 import { ChangeRoleDialog } from "./change-role-dialog";
 import { RemoveMemberDialog } from "./remove-member-dialog";
@@ -25,6 +29,9 @@ export function MembersTable({
   callerRole: string;
   onChanged: () => void;
 }) {
+  const all = useMessages(membersMessages);
+  const e = useMessages(errors);
+  const m = all.members;
   const [open, setOpen] = useState<Open | null>(null);
   const [error, setError] = useState<string | null>(null);
   const callerIsOwner = isOwnerRole(callerRole);
@@ -32,7 +39,7 @@ export function MembersTable({
   // A refusal stays in its dialog; a member that is gone closes it and is said here.
   function onResult(result: MembersMutation) {
     if (result.ok) setError(null);
-    else if (result.gone) setError(result.error);
+    else if (result.gone) setError(membersError(result, all.errors, e.failure));
     if (result.ok || result.gone) onChanged();
   }
 
@@ -42,10 +49,10 @@ export function MembersTable({
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="border-y border-(--line)">
-              <Th width="45%">Member</Th>
-              <Th width="20%">Role</Th>
-              <Th width="25%">Joined</Th>
-              <Th srOnly>Actions</Th>
+              <Th width="45%">{m.member}</Th>
+              <Th width="20%">{m.role}</Th>
+              <Th width="25%">{m.joined}</Th>
+              <Th srOnly>{m.actions}</Th>
             </tr>
           </thead>
           <tbody>
@@ -58,11 +65,11 @@ export function MembersTable({
                 <tr key={member.memberId} className={ROW}>
                   <td className={`${TALL_CELL}`}>
                     <span className={IDENTITY_TIER}>{member.name || member.email}</span>
-                    {member.isSelf ? <span className={`ml-2 ${MACHINE_CLASS}`}>You</span> : null}
+                    {member.isSelf ? <span className={`ml-2 ${MACHINE_CLASS}`}>{all.you}</span> : null}
                     {member.name ? <span className={`block ${SECONDARY_TIER}`}>{member.email}</span> : null}
                   </td>
                   <td className={`${TALL_CELL}`}>
-                    <StatusTag status={roleLabel(member.role)} />
+                    <StatusTag status={roleLabel(member.role, all.roles)} tone="neutral" />
                   </td>
                   <td className={`${TALL_CELL} whitespace-nowrap ${SUPPORT_TIER}`}>{fmtTsShort(member.joinedAt)}</td>
                   <td className={`${TALL_CELL} text-right`}>
@@ -75,7 +82,7 @@ export function MembersTable({
                               variant="ghost"
                               size="icon-sm"
                               className="rounded-none"
-                              aria-label={`Actions for ${who}`}
+                              aria-label={m.actionsFor(who)}
                             />
                           }
                         >
@@ -83,17 +90,17 @@ export function MembersTable({
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="min-w-40">
                           {canChangeRole ? (
-                            <DropdownMenuItem onClick={() => setOpen({ act: "role", member })}>Change role</DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => setOpen({ act: "role", member })}>{m.changeRole}</DropdownMenuItem>
                           ) : null}
                           {canRemove ? (
                             <DropdownMenuItem variant="destructive" onClick={() => setOpen({ act: "remove", member })}>
-                              Remove
+                              {m.remove}
                             </DropdownMenuItem>
                           ) : null}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     ) : (
-                      <span className="text-muted-foreground">—</span>
+                      <span className="text-muted-foreground">{all.noValue}</span>
                     )}
                   </td>
                 </tr>

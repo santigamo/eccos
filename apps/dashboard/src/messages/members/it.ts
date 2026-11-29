@@ -1,0 +1,104 @@
+import { plural } from "../../i18n/format";
+import type { MembersCopy } from "./en";
+
+export const it: MembersCopy = {
+  page: {
+    title: "Membri",
+    kicker: "Spazio di lavoro",
+    invite: "Invita un membro",
+    pending: "Inviti in sospeso",
+  },
+
+  roles: { owner: "Proprietario", admin: "Admin", operator: "Operatore", viewer: "Lettore" },
+  roleLines: {
+    admin: "Gestisce numeri, chiavi API, fatturazione e membri.",
+    operator: "Legge e risponde alle conversazioni.",
+    viewer: "Può solo leggere.",
+  },
+  roleSentence: (who: string, role: string) => `${who} è ${role}.`,
+  current: "Attuale",
+  you: "Tu",
+  noValue: "—",
+
+  members: {
+    member: "Membro",
+    role: "Ruolo",
+    joined: "Iscritto dal",
+    actions: "Azioni",
+    actionsFor: (who: string) => `Azioni per ${who}`,
+    changeRole: "Cambia ruolo",
+    remove: "Rimuovi",
+  },
+
+  invitations: {
+    empty: "Nessun invito in sospeso",
+    emptyBody: (days: number) =>
+      `Un invito invia via email un link per entrare in questo spazio di lavoro con il ruolo che scegli. Vale ${plural("it", days, { one: `${days} giorno`, other: `${days} giorni` })}, per chi accede con quell'indirizzo.`,
+    email: "Email",
+    role: "Ruolo",
+    invitedBy: "Invitato da",
+    expires: "Scade",
+    actions: "Azioni",
+    actionsFor: (email: string) => `Azioni per l'invito a ${email}`,
+    resend: "Reinvia",
+    cancel: "Annulla invito",
+  },
+
+  expiry: {
+    expired: "Scaduto",
+    inDays: (days: number) => `tra ${plural("it", days, { one: `${days} giorno`, other: `${days} giorni` })}`,
+    inHours: (hours: number) => `tra ${hours} h`,
+    inMinutes: (minutes: number) => `tra ${minutes} min`,
+  },
+
+  invite: {
+    title: "Invita un membro",
+    description: (days: number) =>
+      `Riceverà un'email con un link per entrare in questo spazio di lavoro. Vale ${plural("it", days, { one: `${days} giorno`, other: `${days} giorni` })}.`,
+    email: "Email",
+    emailPlaceholder: "nome@azienda.com",
+    emailProblem: "Inserisci un indirizzo email completo, come nome@azienda.com.",
+    role: "Ruolo",
+    send: "Invia invito",
+    sending: "Invio in corso…",
+  },
+
+  changeRole: {
+    title: "Cambia ruolo",
+    newRole: "Nuovo ruolo",
+    save: "Cambia ruolo",
+    saving: "Salvataggio…",
+    cancel: "Annulla",
+    fromAdmin: "Smette di gestire numeri, chiavi API, fatturazione e membri, e il link di connessione che ha creato smette di funzionare.",
+    toAdmin: "Gestirà numeri, chiavi API, fatturazione e membri.",
+  },
+
+  remove: {
+    title: (who: string) => `Rimuovere ${who}?`,
+    lines: {
+      access: "Il suo accesso termina alla richiesta successiva.",
+      keys: "Le chiavi API che ha creato continuano a funzionare. Revocale in Chiavi API se devono smettere.",
+      invitations: "Gli inviti che ha mandato e che sono ancora in sospeso vengono annullati.",
+      link: "Il link di connessione che ha creato smette di funzionare.",
+    },
+    confirm: "Rimuovi membro",
+    removing: "Rimozione…",
+    cancel: "Annulla",
+  },
+
+  errors: {
+    retry: "Al momento non è stato possibile aggiornare i membri dello spazio di lavoro. Riprova.",
+    signedOut: "La tua sessione è scaduta. Accedi di nuovo per gestire i membri.",
+    askToManage: "Chiedi a un proprietario o admin di questo spazio di lavoro di gestire i membri.",
+    memberGone: "Questa persona non è più membro di questo spazio di lavoro. Ricarica per vedere l'elenco aggiornato.",
+    invitationGone: "Questo invito non è più in sospeso. Ricarica per vedere l'elenco aggiornato.",
+    ownerProtected: "Solo un proprietario può modificare o rimuovere un altro proprietario.",
+    lastOwner: "Uno spazio di lavoro mantiene il suo proprietario, che non può essere rimosso né declassato. Per trasferire la proprietà, contatta l'assistenza.",
+    roleNotOffered: "Il ruolo di questo invito non può più essere assegnato. Annullalo e invita di nuovo.",
+    rateLimited: "Hai inviato molti inviti nell'ultima ora. Riprova più tardi.",
+    alreadyMember: "Questa persona è già membro di questo spazio di lavoro.",
+    alreadyInvited: "Questo indirizzo ha già un invito in sospeso. Reinvialo dall'elenco qui sotto.",
+    invitationLimit: "Questo spazio di lavoro ha troppi inviti in sospeso. Annullane qualcuno prima.",
+    membershipLimit: "Questo spazio di lavoro non può accogliere altri membri.",
+  },
+};

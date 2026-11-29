@@ -6,7 +6,8 @@ import { FailureView } from "../components/dashboard/failure";
 import { SectionsSkeleton } from "../components/dashboard/settings-section";
 import { ApiKeysPanel } from "../components/dashboard/api-keys";
 import { RoleNote } from "../components/dashboard/role-note";
-import { adminOnlyCopy } from "../lib/failure";
+import { useMessages } from "../i18n/context";
+import { apiKeys } from "../messages/api-keys";
 import { rootRole } from "../lib/root-role";
 import { CONFIG_STALE_MS } from "../lib/route-stale";
 
@@ -17,12 +18,17 @@ export const Route = createFileRoute("/api-keys")({
   // page refuses gets a cheap refusal here, and the view does not render it.
   loader: () => Promise.all([listApiKeys(), getGatewayOrigin()]),
   component: ApiKeysPage,
-  pendingComponent: () => (
-    <Page title="API keys" kicker="Integration">
+  pendingComponent: ApiKeysPending,
+});
+
+function ApiKeysPending() {
+  const m = useMessages(apiKeys).page;
+  return (
+    <Page title={m.title} kicker={m.kicker}>
       <SectionsSkeleton heights={["h-64", "h-40"]} />
     </Page>
-  ),
-});
+  );
+}
 
 function ApiKeysPage() {
   const root = useLoaderData({ from: "__root__" });
@@ -64,8 +70,9 @@ export function ApiKeysView({
   gatewayOrigin?: string | null;
   onChanged?: () => void;
 }) {
+  const m = useMessages(apiKeys);
   return (
-    <Page title="API keys" kicker="Integration">
+    <Page title={m.page.title} kicker={m.page.kicker}>
       {rootFailure ? (
         <FailureView failure={rootFailure} />
       ) : canAdminister ? (
@@ -73,7 +80,7 @@ export function ApiKeysView({
           <ApiKeysPanel keys={keys} wabaId={wabaId} gatewayOrigin={gatewayOrigin} onChanged={onChanged} />
         </div>
       ) : (
-        <RoleNote copy={adminOnlyCopy("api-keys")} />
+        <RoleNote copy={m.adminOnly} />
       )}
     </Page>
   );

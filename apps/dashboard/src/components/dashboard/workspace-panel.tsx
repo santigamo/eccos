@@ -1,6 +1,11 @@
 import { useState, type FormEvent } from "react";
 import { renameWorkspace } from "../../organizations";
 import { failureCopy, type FailureCopy } from "../../lib/failure";
+import { useMessages } from "../../i18n/context";
+import { rolesLabel } from "../../lib/member-roles";
+import { errors } from "../../messages/errors";
+import { members } from "../../messages/members";
+import { settings } from "../../messages/settings";
 import { followSignIn } from "../../lib/follow-sign-in";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,16 +22,6 @@ export interface WorkspaceView {
   role: string;
 }
 
-/** `"owner,admin"` reads as "Owner, Admin". */
-export function roleLabel(role: string): string {
-  return role
-    .split(",")
-    .map((name) => name.trim())
-    .filter(Boolean)
-    .map((name) => name.charAt(0).toUpperCase() + name.slice(1))
-    .join(", ");
-}
-
 export function WorkspacePanel({
   accountId,
   workspace,
@@ -41,23 +36,21 @@ export function WorkspacePanel({
   /** Test seam. */
   rename?: typeof renameWorkspace;
 }) {
+  const m = useMessages(settings).workspace;
+  const roles = useMessages(members).roles;
   return (
-    <SettingsSection
-      id="workspace"
-      title="Workspace"
-      description="Your numbers, keys and logs belong to this workspace. Support asks for its account ID."
-    >
+    <SettingsSection id="workspace" title={m.title} description={m.description}>
       <SectionFrame flush>
         <Rows>
           {workspace ? (
             <NameRow key={workspace.id} workspace={workspace} canRename={canRename} onRenamed={onRenamed} rename={rename} />
           ) : null}
-          <Row label="Account ID" action={<CopyButton value={accountId} variant="outline" size="sm" />}>
+          <Row label={m.accountId} action={<CopyButton value={accountId} labels={m.copy} variant="outline" size="sm" />}>
             <span className="font-mono text-xs font-normal break-all">{accountId}</span>
           </Row>
           {workspace?.role ? (
-            <Row label="Your role">
-              <StatusTag status={roleLabel(workspace.role)} />
+            <Row label={m.yourRole}>
+              <StatusTag status={rolesLabel(workspace.role, roles)} tone="neutral" />
             </Row>
           ) : null}
         </Rows>
@@ -77,6 +70,8 @@ function NameRow({
   onRenamed?: () => void;
   rename: typeof renameWorkspace;
 }) {
+  const m = useMessages(settings).workspace;
+  const e = useMessages(errors);
   // The saved name shows at once and gives way the moment the server's name changes.
   const [saved, setSaved] = useState<string | null>(null);
   const [serverName, setServerName] = useState(workspace.name);
@@ -100,8 +95,8 @@ function NameRow({
     try {
       const res = await rename({ data: { organizationId: workspace.id, name: draft } });
       if (!res.ok) {
-        if (res.kind === "forbidden") setRefusal(failureCopy(res));
-        else setError(failureCopy(res).detail);
+        if (res.kind === "forbidden") setRefusal(failureCopy(res, e.failure));
+        else setError(res.kind === "unreachable" ? m.renameRetry : failureCopy(res, e.failure).detail);
         return;
       }
       setSaved(res.data.name);
@@ -109,7 +104,7 @@ function NameRow({
       onRenamed?.();
     } catch (err) {
       if (followSignIn(err)) return;
-      setError("Could not rename the workspace right now. Please try again.");
+      setError(m.renameRetry);
     } finally {
       setSaving(false);
     }
@@ -120,7 +115,7 @@ function NameRow({
       <div className="px-5 py-3">
         <dt>
           <label htmlFor="workspace-name" className={`mb-1.5 block ${MACHINE_CLASS}`}>
-            Name
+            {m.name}
           </label>
         </dt>
         <dd className="m-0">
@@ -139,7 +134,7 @@ function NameRow({
               onChange={(event) => setDraft(event.target.value)}
             />
             <Button type="submit" variant="outline" size="sm" disabled={saving || !draft.trim() || draft.trim() === name}>
-              {saving ? "Saving…" : "Save"}
+              {saving ? m.saving : m.save}
             </Button>
             <Button
               type="button"
@@ -152,7 +147,7 @@ function NameRow({
                 setRefusal(null);
               }}
             >
-              Cancel
+              {m.cancel}
             </Button>
           </form>
           <div aria-live="polite">
@@ -170,7 +165,7 @@ function NameRow({
 
   return (
     <Row
-      label="Name"
+      label={m.name}
       action={
         canRename ? (
           <Button
@@ -182,7 +177,7 @@ function NameRow({
               setEditing(true);
             }}
           >
-            Rename
+            {m.rename}
           </Button>
         ) : null
       }

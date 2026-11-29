@@ -1,10 +1,15 @@
 import { isRedirect } from "@tanstack/react-router";
 import { useState } from "react";
+import { useMessages } from "../../i18n/context";
+import { billing } from "../../messages/billing";
+import { errors } from "../../messages/errors";
 import type { Result } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
 
 /** Leaves for Creem (a checkout or the portal), or says why it could not. */
 export function useBillingRedirect() {
+  const m = useMessages(billing);
+  const e = useMessages(errors);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -17,10 +22,10 @@ export function useBillingRedirect() {
         window.location.assign(res.data.url);
         return;
       }
-      setError(res.kind === "unreachable" ? "Billing could not be opened. Try again." : failureCopy(res).detail);
+      setError(res.kind === "unreachable" ? m.redirectFailed : failureCopy(res, e.failure).detail);
     } catch (thrown) {
       if (isRedirect(thrown)) throw thrown;
-      setError("Billing could not be opened. Try again.");
+      setError(m.redirectFailed);
     }
     setBusy(false);
   }
