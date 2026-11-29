@@ -154,7 +154,7 @@ function TestRun({
 }) {
   const m = useMessages(testSending);
   const { stalled: stalledLine } = useMessages(capabilities);
-  const { send: sendCopy } = useMessages(errors);
+  const { send: sendCopy, meta: metaCopy } = useMessages(errors);
   const [since] = useState(now);
   const [message] = useState(() => testMessage());
   const [arrived, setArrived] = useState<Arrived | null>(null);
@@ -182,7 +182,7 @@ function TestRun({
     if (!sent) return;
     const res = await listOutbound({ data: { wabaId } });
     if (!res.ok) return;
-    const result = checkResult(replyOutcome(res.data, sent));
+    const result = checkResult(replyOutcome(res.data, sent, metaCopy));
     if (result.state === "failed") setFailure(m.delivered.refused(result.reason));
     else if (result.state !== "waiting") onResult(result);
   }, waitingFor === "delivery" && !timedOut);

@@ -1,4 +1,6 @@
 import type { AccountSummary, PauseReason } from "@eccos/gateway-contract";
+import { daysUntil } from "../billing/dates";
+import { weekdayTime as formatWeekdayTime } from "../i18n/format";
 import { type SetupCopy, en } from "../messages/setup/en";
 
 /** The words for the setup window; `m` is the active locale's, English where a caller has not migrated yet. */
@@ -49,7 +51,7 @@ export function countdown(left: number, units: { day: string; hour: string; minu
 }
 
 /** Whole days, rounded up: a deadline 5 days out reads "5 days", never below one. */
-const wholeDays = (left: number, m: WindowCopy) => m.days(Math.max(1, Math.ceil(left / DAY)));
+const wholeDays = (left: number, m: WindowCopy) => m.days(daysUntil(left));
 
 /** "9 days left" for the never-activated deadline, read in whole days. */
 export function daysLeft(left: number, m: WindowCopy = en.window): string {
@@ -71,25 +73,7 @@ export function earlyAccessMessage(pausesAt: number, now: number, m: WindowCopy 
   return m.earlyAccess(wholeDays(pausesAt - now, m));
 }
 
-/**
- * Dates read in UTC on the server and in the first client render, so hydration
- * matches; `local` is the viewer's own zone, for after hydration (`useHydrated`).
- */
-const part = (at: number, options: Intl.DateTimeFormatOptions, local: boolean, m: WindowCopy) =>
-  new Date(at).toLocaleString(m.dateLocale, local ? options : { ...options, timeZone: "UTC" });
-
-/** "25 Dec 2026" */
-export function longDate(at: number, m: WindowCopy = en.window): string {
-  return part(at, { day: "numeric", month: "short", year: "numeric" }, false, m);
-}
-
-/** "Fri 4 Dec" */
-export function weekdayDate(at: number, local = false, m: WindowCopy = en.window): string {
-  return part(at, { weekday: "short", day: "numeric", month: "short" }, local, m).replace(",", "");
-}
-
 /** "Sat 28 Nov at 10:42" in the viewer's zone once `local`; just "Sat 28 Nov" before, with no time to mismatch. */
 export function weekdayTime(at: number, local = false, m: WindowCopy = en.window): string {
-  if (!local) return weekdayDate(at, false, m);
-  return m.at(weekdayDate(at, true, m), part(at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, true, m));
+  return formatWeekdayTime(m.locale, at, local, m.at);
 }

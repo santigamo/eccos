@@ -4,9 +4,8 @@ import { estimateMinutes, fmtMinutes } from "../../lib/broadcast-draft";
 import { type ListCheck, skippedCount } from "../../lib/recipient-list";
 import { categoryLabel } from "../../lib/template-view";
 import { useMessages } from "../../i18n/context";
-import { formatNumber } from "../../i18n/format";
+import { dateLocale, formatNumber } from "../../i18n/format";
 import { broadcasts } from "../../messages/broadcasts";
-import { dateLocale } from "../../lib/send-at";
 import { FactCell, FactsStrip, StatusTag } from "../../ui";
 import {
   IDENTITY_TIER,

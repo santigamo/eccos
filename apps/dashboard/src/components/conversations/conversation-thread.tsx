@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
 import { useMessages } from "../../i18n/context";
 import { conversations as conversationsMessages } from "../../messages/conversations";
+import { errors } from "../../messages/errors";
 import { canActOn, CONVERSATION_THREAD_ID, dividerBefore, senderLabelOf, type ThreadEntry } from "../../lib/conversations";
 import { metaErrorCopy, WINDOW_CLOSED_CODE } from "../../lib/failure";
 import { INLINE_LINK, fmtTs, fmtTsShort } from "../../ui";
@@ -266,7 +267,7 @@ function failedCode(error: string | null): string | null {
 function FailureNote({ error, wabaId }: { error: string | null; wabaId?: string }) {
   const m = useMessages(conversationsMessages);
   const code = failedCode(error);
-  const copy = metaErrorCopy(code, code ? null : error);
+  const copy = metaErrorCopy(code, code ? null : error, useMessages(errors).meta);
   return (
     <span className="w-full">
       <span className="text-foreground">{copy.title}.</span> {copy.detail}

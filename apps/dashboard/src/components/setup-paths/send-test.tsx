@@ -61,7 +61,7 @@ export function SendTest({
   usePoll(async () => {
     const res = await listOutbound({ data: { wabaId } });
     if (!res.ok) return;
-    const next = sendToOutcome(res.data, digits, since);
+    const next = sendToOutcome(res.data, digits, since, e.meta);
     setOutcome(next);
     if (next.state === "delivered") {
       onSuccess({

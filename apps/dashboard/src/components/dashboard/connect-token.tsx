@@ -132,7 +132,7 @@ export function TokenConnectPanel() {
             // `owned` / `failed`: the field stays as it was.
             break;
         }
-        setError(tokenConnectFailureCopy(outcome.code, outcome.detail).detail);
+        setError(tokenConnectFailureCopy(outcome.code, outcome.detail, e.tokenConnect).detail);
         return;
       }
       // The credential leaves memory the instant it is no longer needed, and

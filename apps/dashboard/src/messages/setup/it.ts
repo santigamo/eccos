@@ -10,7 +10,7 @@ export const it: SetupCopy = {
   sample: { message: "Ciao, questo è un test", reply: "Ciao! Abbiamo ricevuto il tuo messaggio." },
 
   window: {
-    dateLocale: "it-IT",
+    locale: "it",
     units: { day: "g", hour: "h", minute: "min" },
     left: (count: string) => `mancano ${count}`,
     days: (n: number) => plural("it", n, { one: `${n} giorno`, other: `${n} giorni` }),

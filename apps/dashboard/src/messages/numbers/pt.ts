@@ -60,7 +60,7 @@ export const pt: NumbersCopy = {
       ".",
     ],
     conversations: "Conversas",
-    setTarget: "defina um destino de encaminhamento",
+    setTarget: "defina um destino de reenvio",
     createKey: "crie uma chave de API",
     pending: "Aguardando a Meta",
     pendingBody: (count: number) =>

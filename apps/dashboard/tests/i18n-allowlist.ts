@@ -2,91 +2,12 @@
  * What tests/i18n-hardcoded-text.test.ts scans, and what it lets through.
  *
  * MIGRATED: the paths (files or directories, relative to apps/dashboard) whose
- * user-facing text lives in src/messages. Translating a new area adds its paths here.
+ * user-facing text lives in src/messages. The whole console is listed: a new
+ * component or route is scanned the day it is added.
  *
  * ALLOWED: text that stays as written in every language, with the reason.
  */
-export const MIGRATED: string[] = [
-  "src/components/blocks/app-shell-7",
-  "src/components/connect-wizard",
-  "src/components/numbers",
-  "src/components/language-menu.tsx",
-  "src/components/theme-menu.tsx",
-  "src/components/grid",
-  "src/components/logs",
-  "src/components/dashboard/connect-link-dialog.tsx",
-  "src/components/dashboard/connect-outcome.tsx",
-  "src/components/dashboard/held-replay.tsx",
-  "src/components/dashboard/failure.tsx",
-  "src/components/dashboard/numbers-table.tsx",
-  "src/components/dashboard/open-workspace.tsx",
-  "src/components/dashboard/remove-number-dialog.tsx",
-  "src/components/dashboard/subscription-notice.tsx",
-  "src/components/dashboard/support-text.tsx",
-  "src/routes/deliveries.tsx",
-  "src/routes/events.tsx",
-  "src/routes/index.tsx",
-  "src/routes/messages.tsx",
-  "src/routes/numbers.tsx",
-  // Workspace administration: billing, members, settings, webhooks, API keys, attach-by-token.
-  "src/routes/billing.tsx",
-  "src/routes/members.tsx",
-  "src/routes/invitations.tsx",
-  "src/routes/settings.tsx",
-  "src/routes/webhooks.tsx",
-  "src/routes/api-keys.tsx",
-  "src/routes/numbers_.attach-token.tsx",
-  "src/components/dashboard/api-keys.tsx",
-  "src/components/dashboard/backup-codes-sheet.tsx",
-  "src/components/dashboard/billing-panel.tsx",
-  "src/components/dashboard/billing-redirect.tsx",
-  "src/components/dashboard/billing-view.tsx",
-  "src/components/dashboard/change-role-dialog.tsx",
-  "src/components/dashboard/connect-token.tsx",
-  "src/components/dashboard/conversation-retention.tsx",
-  "src/components/dashboard/forwarding-target.tsx",
-  "src/components/dashboard/invitations-table.tsx",
-  "src/components/dashboard/invite-member-sheet.tsx",
-  "src/components/dashboard/members-table.tsx",
-  "src/components/dashboard/plain-table.tsx",
-  "src/components/dashboard/remove-member-dialog.tsx",
-  "src/components/dashboard/resubscribe-action.tsx",
-  "src/components/dashboard/role-choices.tsx",
-  "src/components/dashboard/role-note.tsx",
-  "src/components/dashboard/settings-section.tsx",
-  "src/components/dashboard/step-up-sheet.tsx",
-  "src/components/dashboard/two-factor.tsx",
-  "src/components/dashboard/workspace-panel.tsx",
-  "src/components/auth",
-  "src/components/blocks/auth-13",
-  "src/components/setup-paths",
-  "src/components/dashboard/backup-codes-sheet.tsx",
-  "src/components/dashboard/setup-window-strip.tsx",
-  "src/components/dashboard/step-up-sheet.tsx",
-  "src/components/dashboard/two-factor.tsx",
-  "src/routes/forgot-password.tsx",
-  "src/routes/invitations.tsx",
-  "src/routes/onboarding.tsx",
-  "src/routes/reset-password.tsx",
-  "src/routes/setup.tsx",
-  "src/routes/signin.tsx",
-  "src/routes/signup.tsx",
-  "src/routes/workspaces.new.tsx",
-  "src/components/conversations",
-  "src/components/templates",
-  "src/routes/conversations.tsx",
-  "src/routes/templates.tsx",
-  "src/routes/templates_.new.tsx",
-  "src/routes/templates_.$name.tsx",
-  "src/components/broadcasts",
-  "src/components/scheduled",
-  "src/components/sending",
-  "src/routes/broadcasts.tsx",
-  "src/routes/broadcasts_.new.tsx",
-  "src/routes/broadcasts_.$broadcastId.tsx",
-  "src/routes/scheduled.tsx",
-  "src/ui.tsx",
-];
+export const MIGRATED: string[] = ["src/components", "src/routes", "src/ui.tsx"];
 
 export const ALLOWED: { file: string; text: string; why: string }[] = [
   { file: "src/components/blocks/app-shell-7/components/app-header.tsx", text: "Eccos", why: "the brand" },
@@ -121,3 +42,19 @@ export const ALLOWED: { file: string; text: string; why: string }[] = [
   { file: "src/routes/messages.tsx", text: "messages", why: "the key a count row is worded by, not rendered text" },
   { file: "src/ui.tsx", text: "GATEWAY", why: "the name of the service binding, shown as code" },
 ];
+
+/** The vendored data grid's parts and options the console never renders (no pinning, selection, sorting menus or drag and drop). */
+const UNUSED_GRID: Record<string, string[]> = {
+  "data-grid-table-dnd-rows.tsx": ["Drag to reorder row"],
+  "data-grid-column-visibility.tsx": ["Toggle Columns"],
+  "data-grid-table-dnd.tsx": ["Drag to reorder"],
+  "data-grid-table.tsx": ["Unpin row", "Pin row", "Select row", "Select all", "Collapse row", "Expand row"],
+  "data-grid-column-header.tsx": ["Asc", "Desc", "Pin to left", "Pin to right", "Move to Left", "Move to Right", "Columns", "Unpin", "column"],
+  "data-grid-column-filter.tsx": ["selected", "No results found.", "Clear filters"],
+};
+
+for (const [name, texts] of Object.entries(UNUSED_GRID)) {
+  for (const text of texts) {
+    ALLOWED.push({ file: `src/components/reui/data-grid/${name}`, text, why: "a vendored data-grid feature the console does not render" });
+  }
+}

@@ -68,12 +68,6 @@ export function friendlyFailure(failure: Failure, fallback: string, m: ErrorCopy
   return detail === failure.error ? fallback : detail;
 }
 
-/** A page, or part of one, that only an owner or admin may use. Billing is named only while it is on. */
-export function adminOnlyCopy(page: "api-keys" | "settings", billing = false, m: ErrorCopy["adminOnly"] = en.adminOnly): FailureCopy {
-  if (page === "api-keys") return m["api-keys"];
-  return { title: m.settings.title, detail: m.settings.detail(billing) };
-}
-
 /**
  * What the console says about a refused template test send.
  *

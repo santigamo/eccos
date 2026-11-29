@@ -28,12 +28,12 @@ export const pt: ErrorCopy = {
         detail: "A sua função neste espaço de trabalho não permite isso. Peça a um proprietário ou admin que a amplie.",
       },
       "totp-required": {
-        title: "Configure a autenticação de dois fatores",
-        detail: "Esta ação é protegida. Configure a autenticação de dois fatores em Configurações e tente de novo.",
+        title: "Configure a verificação em duas etapas",
+        detail: "Esta ação é protegida. Configure a verificação em duas etapas em Configurações e tente de novo.",
       },
       "reauth-required": {
         title: "Confirme que é você",
-        detail: "Esta ação pede o seu código de dois fatores de novo. Tente mais uma vez e confirme quando for pedido.",
+        detail: "Esta ação pede o seu código de verificação de novo. Tente mais uma vez e confirme quando for pedido.",
       },
       "workspace-changed": { title: "Espaço de trabalho alterado", detail: "Você trocou de espaço de trabalho em outra aba. Recarregue esta página." },
       other: { title: "Não permitido" },
@@ -123,22 +123,10 @@ export const pt: ErrorCopy = {
     graph: { title: "A Meta recusou o envio", detail: "A Meta recusou a mensagem sem dizer por quê." },
   },
 
-  adminOnly: {
-    "api-keys": {
-      title: "Somente proprietários e admins",
-      detail: "Um proprietário ou admin deste espaço de trabalho cria e revoga as chaves de API dele. Peça uma a algum deles.",
-    },
-    settings: {
-      title: "Gerenciado por um proprietário ou admin",
-      detail: (billing: boolean) =>
-        `Um proprietário ou admin deste espaço de trabalho gerencia ${billing ? "a cobrança e o histórico de conversas" : "o histórico de conversas"}.`,
-    },
-  },
-
   createTemplate: {
     name_taken: {
       title: "Nome já em uso",
-      detail: "Já existe um modelo com este nome neste idioma. Escolha outro nome ou gerencie o existente no WhatsApp Manager.",
+      detail: "Já existe um modelo com este nome neste idioma. Escolha outro nome ou gerencie o existente no Gerenciador do WhatsApp.",
     },
     invalid: { title: "A Meta recusou o modelo", detail: "Algo no nome, no idioma ou no corpo não atende às regras de formato da Meta." },
     rate_limited: {
@@ -188,7 +176,7 @@ export const pt: ErrorCopy = {
     no_phone: {
       title: "Nenhum número nessa conta",
       detail:
-        "A Meta deixou este token ler a conta do WhatsApp Business que você informou, mas ela não tem nenhum número de telefone. Adicione um no WhatsApp Manager e vincule de novo.",
+        "A Meta deixou este token ler a conta do WhatsApp Business que você informou, mas ela não tem nenhum número de telefone. Adicione um no Gerenciador do WhatsApp e vincule de novo.",
     },
     multiple: {
       title: "Mais de uma conta",
@@ -244,15 +232,15 @@ export const pt: ErrorCopy = {
       "2593184": CREDIT_LINE,
       "131042": {
         title: "Problema de pagamento",
-        detail: "A Meta encontrou um problema na forma de pagamento desta conta do WhatsApp Business. Confira a cobrança no WhatsApp Manager.",
+        detail: "A Meta encontrou um problema na forma de pagamento desta conta do WhatsApp Business. Confira a cobrança no Gerenciador do WhatsApp.",
       },
       "131031": {
         title: "Conta bloqueada",
-        detail: "A Meta bloqueou esta conta do WhatsApp Business, geralmente por violação de política. Confira o status dela no WhatsApp Manager.",
+        detail: "A Meta bloqueou esta conta do WhatsApp Business, geralmente por violação de política. Confira o status dela no Gerenciador do WhatsApp.",
       },
       "368": {
         title: "Bloqueada por violação de política",
-        detail: "A Meta restringiu esta conta do WhatsApp Business por violar uma política da plataforma. Revise a violação no WhatsApp Manager.",
+        detail: "A Meta restringiu esta conta do WhatsApp Business por violar uma política da plataforma. Revise a violação no Gerenciador do WhatsApp.",
       },
       "132000": {
         title: "Os parâmetros não correspondem",

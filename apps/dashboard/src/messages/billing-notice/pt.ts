@@ -8,7 +8,7 @@ export const pt: BillingNoticeCopy = {
     `Para adicionar um número novo é preciso uma assinatura ativa: ${euros} € por mês + IVA por ${plural("pt", numbers, { one: `${numbers} número`, other: `${numbers} números` })}. O preço acompanha os números que você conectar.`,
   reconnect: (billing: boolean, canSend: boolean) =>
     `${billing ? "Sem ela, " : ""}o fluxo da Meta termina deixando o número novo de fora. Os números já conectados ${canSend ? "continuam funcionando e podem ser reconectados." : "podem ser reconectados; continuam recebendo, mas não podem enviar."}`,
-  paused: "O envio e o encaminhamento estão pausados.",
+  paused: "O envio e o reenvio estão pausados.",
   storedUnknown: "As mensagens recebidas ficam guardadas com segurança.",
   stored: (messages: number) =>
     plural("pt", messages, {

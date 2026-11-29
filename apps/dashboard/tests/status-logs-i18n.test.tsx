@@ -29,7 +29,7 @@ const { LogPager } = await import("../src/components/logs/log-pager");
 const { RetryFailedFields, NoticeBody } = await import("../src/components/logs/retry-failed-sheet");
 const { StatusTag, StatusCounts, statusWord } = await import("../src/ui");
 const { healthReading } = await import("../src/lib/health");
-const { failureCopy, metaErrorCopy, outboundErrorReading, tokenConnectFailureCopy, adminOnlyCopy } = await import("../src/lib/failure");
+const { failureCopy, metaErrorCopy, outboundErrorReading, tokenConnectFailureCopy } = await import("../src/lib/failure");
 const { batchEventSummary } = await import("../src/lib/forwarding");
 const { eventCountEntries } = await import("../src/lib/logs");
 const { errors } = await import("../src/messages/errors");
@@ -206,7 +206,6 @@ describe("health lines and failure copy in Spanish", () => {
     expect(outboundErrorReading(null, "131047", errors.es.meta)?.title).toBe("Fuera de la ventana de 24 horas");
     expect(tokenConnectFailureCopy("no_access", "Unsupported get request.", errors.es.tokenConnect).detail).toContain("Meta dijo: Unsupported");
     expect(tokenConnectFailureCopy("owned", null, errors.es.tokenConnect).title).toBe("Ya está conectada en otro sitio");
-    expect(adminOnlyCopy("settings", true, errors.es.adminOnly).detail).toContain("la facturación y el historial de conversaciones");
     expect(failureCopy({ ok: false, kind: "unauthenticated", error: "x" }, errors.es.failure).title).toBe("Sesión cerrada");
   });
 

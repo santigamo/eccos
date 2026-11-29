@@ -107,13 +107,20 @@ it is a function that picks its form with `plural(locale, n, { one, other })`. W
 each language, not a literal translation; a label inside Meta or the WhatsApp Business app is the
 one Meta shows in that language. Spanish is Spain's with tú, Italian uses tu, Portuguese is Brazil's.
 
-**Translating an area.** Create `src/messages/<area>/`, move the area's literals there (English
+**Translating a new screen.** Create `src/messages/<area>/`, put the screen's literals there (English
 unchanged), and give lib functions that build copy the area's messages as their last parameter,
-English by default, so callers not migrated yet keep working. Then add the area's paths to
-`MIGRATED` in `tests/i18n-allowlist.ts`: `tests/i18n-hardcoded-text.test.ts` fails on any JSX text or
-`title`/`placeholder`/`aria-label`/`label` literal left there, and `tests/i18n-catalogs.test.ts`
+English by default. The whole of `src/components`, `src/routes` and `src/ui.tsx` is in `MIGRATED`
+(`tests/i18n-allowlist.ts`): `tests/i18n-hardcoded-text.test.ts` fails on any JSX text or
+`title`/`placeholder`/`aria-label`/`label` literal in a new component, and `tests/i18n-catalogs.test.ts`
 checks every catalog for the same keys in all four locales. A literal that is the same in every
-language (a brand, a sample code) goes in `ALLOWED` with its reason.
+language (a brand, a sample code) goes in `ALLOWED` with its reason. Dates go through
+`src/i18n/format.ts` (`longDate`, `weekdayTime`, `formatDate`), never a bare `toLocaleString`.
+
+**Terms.** One word per concept per language, across every catalog (the glossary is in PR #164):
+Spanish "espacio de trabajo", "difusión", "plantilla", "reenvío", "verificación en dos pasos";
+Italian "spazio di lavoro", "broadcast", "modello", "inoltro", "verifica in due passaggi"; Portuguese
+"espaço de trabalho", "transmissão", "modelo", "reenvio", "verificação em duas etapas". Grep the
+other catalogs before coining a second term.
 
 ## Deploying
 

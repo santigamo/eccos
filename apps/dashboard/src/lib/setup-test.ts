@@ -1,5 +1,6 @@
 import type { ConversationSummary, InboundRow, OutboundRow } from "@eccos/gateway-contract";
 import type { Locale } from "../i18n/locales";
+import { type ErrorCopy, en } from "../messages/errors/en";
 import { knownMetaError } from "./failure";
 import { errorReading } from "./logs";
 
@@ -57,28 +58,28 @@ export type SendOutcome =
   | { state: "failed"; reason: string | null; code: string | null };
 
 /** Meta's own receipt: delivered (or read, which implies it) reached the phone. */
-function outcomeOf(row: OutboundRow): SendOutcome {
+function outcomeOf(row: OutboundRow, meta: ErrorCopy["meta"]): SendOutcome {
   const reached = row.trail?.find((event) => event.type === "delivered" || event.type === "read");
   if (reached) return { state: "delivered", at: reached.at };
   const failed = row.trail?.find((event) => event.type === "failed");
   if (row.status === "failed" || failed) {
     const code = (row.error ? errorReading(row.error).code : null) ?? failed?.errorCode ?? null;
-    return { state: "failed", reason: knownMetaError(code)?.title ?? null, code };
+    return { state: "failed", reason: knownMetaError(code, meta)?.title ?? null, code };
   }
   return { state: "waiting" };
 }
 
 /** Path A: the reply sent from the wizard, by its Meta message id. */
-export function replyOutcome(rows: OutboundRow[], messageId: string): SendOutcome {
+export function replyOutcome(rows: OutboundRow[], messageId: string, meta: ErrorCopy["meta"] = en.meta): SendOutcome {
   const row = rows.find((r) => r.transport_message_id === messageId);
-  return row ? outcomeOf(row) : { state: "waiting" };
+  return row ? outcomeOf(row, meta) : { state: "waiting" };
 }
 
 /** Path C: a send to the operator's own phone since the test started, from their software or from here. */
-export function sendToOutcome(rows: OutboundRow[], to: string, since: number): SendOutcome {
+export function sendToOutcome(rows: OutboundRow[], to: string, since: number, meta: ErrorCopy["meta"] = en.meta): SendOutcome {
   const digits = digitsOf(to);
   const mine = rows.filter((r) => digitsOf(r.recipient) === digits && r.created_at >= since - CLOCK_SLACK_MS);
-  const outcomes = mine.map(outcomeOf);
+  const outcomes = mine.map((row) => outcomeOf(row, meta));
   return (
     outcomes.find((o) => o.state === "delivered") ??
     outcomes.find((o) => o.state === "failed") ??

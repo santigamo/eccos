@@ -1,3 +1,4 @@
+import { dateLocale } from "../i18n/format";
 import type { Locale } from "../i18n/locales";
 import { type ScheduledCopy, en } from "../messages/scheduled/en";
 
@@ -9,13 +10,6 @@ import { type ScheduledCopy, en } from "../messages/scheduled/en";
  */
 
 export type LocalTime = { day: string; clock: string; zone: string };
-
-/** The region each language's dates follow: English stays day-first, as the console always read. */
-const DATE_LOCALE: Record<Locale, string> = { en: "en-GB", es: "es-ES", it: "it-IT", pt: "pt-BR" };
-
-export function dateLocale(locale: Locale): string {
-  return DATE_LOCALE[locale];
-}
 
 /** `short` reads `Sat 28 Nov`; `long` reads `Saturday 28 November`. */
 export function localTime(at: number, timeZone?: string, width: "short" | "long" = "short", locale: Locale = "en"): LocalTime {

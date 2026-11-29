@@ -10,7 +10,7 @@ export const pt: SetupCopy = {
   sample: { message: "Olá, isto é um teste", reply: "Olá! Recebemos sua mensagem." },
 
   window: {
-    dateLocale: "pt-BR",
+    locale: "pt",
     units: { day: "d", hour: "h", minute: "min" },
     left: (count: string) => `faltam ${count}`,
     days: (n: number) => plural("pt", n, { one: `${n} dia`, other: `${n} dias` }),
@@ -19,14 +19,14 @@ export const pt: SetupCopy = {
     stripEarly: "Acesso antecipado",
     stripWindow: "Período de configuração",
     subscribeNow: "Assine agora para evitar uma pausa.",
-    pausesOn: (when: string) => `Envio e encaminhamento pausam em ${when}.`,
-    pausesUnless: (when: string) => `Envio e encaminhamento pausam em ${when} se você não assinar.`,
+    pausesOn: (when: string) => `Envio e reenvio pausam em ${when}.`,
+    pausesUnless: (when: string) => `Envio e reenvio pausam em ${when} se você não assinar.`,
     startSubscription: "Iniciar assinatura",
   },
 
   paused: {
     title: "Assine para retomar e depois teste",
-    body: "O envio e o encaminhamento estão pausados, então um teste ao vivo ainda não pode passar. Quando a assinatura estiver ativa, volte aqui e teste sua configuração.",
+    body: "O envio e o reenvio estão pausados, então um teste ao vivo ainda não pode passar. Quando a assinatura estiver ativa, volte aqui e teste sua configuração.",
   },
 
   goal: {
@@ -220,6 +220,6 @@ export const pt: SetupCopy = {
     start: (euros: number) => `Iniciar assinatura · ${euros} €/mês`,
     askAdmin: "Peça a um proprietário ou admin deste espaço de trabalho para iniciar a assinatura.",
     notReady: (count: string) =>
-      `Ainda não está pronto? Seu período de configuração termina em ${count}. Depois, o envio para e as mensagens não são encaminhadas até você assinar. Nada é apagado.`,
+      `Ainda não está pronto? Seu período de configuração termina em ${count}. Depois, o envio para e as mensagens não são reenviadas até você assinar. Nada é apagado.`,
   },
 };

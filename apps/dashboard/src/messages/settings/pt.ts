@@ -27,7 +27,7 @@ export const pt: SettingsCopy = {
   retention: {
     title: "Histórico de conversas",
     description:
-      "Por quanto tempo o Eccos guarda conversas e contatos. O buffer curto usado no encaminhamento é separado e não é afetado.",
+      "Por quanto tempo o Eccos guarda conversas e contatos. O buffer curto usado no reenvio é separado e não é afetado.",
     label: "Guardar conversas",
     forever: "Guardar para sempre",
     afterDays: (days: number) => `Apagar após ${plural("pt", days, { one: `${days} dia`, other: `${days} dias` })}`,

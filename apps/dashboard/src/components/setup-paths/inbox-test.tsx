@@ -44,6 +44,7 @@ export type InboxTestProps = {
 export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now = Date.now }: InboxTestProps) {
   const m = useMessages(setup);
   const { locale } = useLocale();
+  const { meta } = useMessages(errors);
   const [since] = useState(now);
   const [arrived, setArrived] = useState<Arrived | null>(null);
   const [sent, setSent] = useState<{ messageId: string; text: string; at: number } | null>(null);
@@ -58,7 +59,7 @@ export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now
     if (!sent) return;
     const res = await listOutbound({ data: { wabaId } });
     if (!res.ok) return;
-    const next = replyOutcome(res.data, sent.messageId);
+    const next = replyOutcome(res.data, sent.messageId, meta);
     setOutcome(next);
     if (next.state === "delivered" && arrived) {
       onSuccess({

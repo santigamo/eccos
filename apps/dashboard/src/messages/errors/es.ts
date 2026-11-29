@@ -123,22 +123,10 @@ export const es: ErrorCopy = {
     graph: { title: "Meta rechazó el envío", detail: "Meta rechazó el mensaje sin decir por qué." },
   },
 
-  adminOnly: {
-    "api-keys": {
-      title: "Solo propietarios y admins",
-      detail: "Un propietario o admin de este espacio de trabajo crea y revoca sus claves de API. Pídele una a alguno de ellos.",
-    },
-    settings: {
-      title: "Lo gestiona un propietario o admin",
-      detail: (billing: boolean) =>
-        `Un propietario o admin de este espacio de trabajo gestiona ${billing ? "la facturación y el historial de conversaciones" : "el historial de conversaciones"}.`,
-    },
-  },
-
   createTemplate: {
     name_taken: {
       title: "Nombre ya en uso",
-      detail: "Ya existe una plantilla con este nombre en este idioma. Elige otro nombre, o gestiona la existente en WhatsApp Manager.",
+      detail: "Ya existe una plantilla con este nombre en este idioma. Elige otro nombre, o gestiona la existente en el Administrador de WhatsApp.",
     },
     invalid: { title: "Meta rechazó la plantilla", detail: "Algo en el nombre, el idioma o el cuerpo no cumple las reglas de formato de Meta." },
     rate_limited: {
@@ -188,7 +176,7 @@ export const es: ErrorCopy = {
     no_phone: {
       title: "Esa cuenta no tiene ningún número",
       detail:
-        "Meta dejó que este token leyera la cuenta de WhatsApp Business que indicaste, pero no tiene ningún número de teléfono. Añade uno en WhatsApp Manager y vuelve a vincular.",
+        "Meta dejó que este token leyera la cuenta de WhatsApp Business que indicaste, pero no tiene ningún número de teléfono. Añade uno en el Administrador de WhatsApp y vuelve a vincular.",
     },
     multiple: {
       title: "Hay más de una cuenta",
@@ -244,15 +232,15 @@ export const es: ErrorCopy = {
       "2593184": CREDIT_LINE,
       "131042": {
         title: "Problema de pago",
-        detail: "Meta encontró un problema con el método de pago de esta cuenta de WhatsApp Business. Revisa la facturación en WhatsApp Manager.",
+        detail: "Meta encontró un problema con el método de pago de esta cuenta de WhatsApp Business. Revisa la facturación en el Administrador de WhatsApp.",
       },
       "131031": {
         title: "Cuenta bloqueada",
-        detail: "Meta bloqueó esta cuenta de WhatsApp Business, normalmente por incumplir una política. Mira su estado en WhatsApp Manager.",
+        detail: "Meta bloqueó esta cuenta de WhatsApp Business, normalmente por incumplir una política. Mira su estado en el Administrador de WhatsApp.",
       },
       "368": {
         title: "Bloqueada por incumplir una política",
-        detail: "Meta restringió esta cuenta de WhatsApp Business por incumplir una política de la plataforma. Revisa la infracción en WhatsApp Manager.",
+        detail: "Meta restringió esta cuenta de WhatsApp Business por incumplir una política de la plataforma. Revisa la infracción en el Administrador de WhatsApp.",
       },
       "132000": {
         title: "Los parámetros no coinciden",

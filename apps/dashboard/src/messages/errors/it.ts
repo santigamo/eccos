@@ -123,18 +123,6 @@ export const it: ErrorCopy = {
     graph: { title: "Meta ha rifiutato l'invio", detail: "Meta ha rifiutato il messaggio senza dire perché." },
   },
 
-  adminOnly: {
-    "api-keys": {
-      title: "Solo proprietari e admin",
-      detail: "Un proprietario o admin di questo spazio di lavoro crea e revoca le sue chiavi API. Chiedine una a uno di loro.",
-    },
-    settings: {
-      title: "Gestito da un proprietario o admin",
-      detail: (billing: boolean) =>
-        `Un proprietario o admin di questo spazio di lavoro gestisce ${billing ? "la fatturazione e la cronologia delle conversazioni" : "la cronologia delle conversazioni"}.`,
-    },
-  },
-
   createTemplate: {
     name_taken: {
       title: "Nome già in uso",

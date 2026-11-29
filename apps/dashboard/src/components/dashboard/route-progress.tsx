@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from "react"
 import { useRouterState, type RouterState } from "@tanstack/react-router"
+import { useMessages } from "../../i18n/context"
+import { chrome } from "../../messages/chrome"
 
 /**
  * The rail at the top edge that says a navigation is in flight.
@@ -23,6 +25,7 @@ import { useRouterState, type RouterState } from "@tanstack/react-router"
  */
 export function RouteProgress() {
   const isLoading = useRouterState({ select: isNavigating })
+  const m = useMessages(chrome)
   const [visible, setVisible] = useState(false)
   const shownAt = useRef(0)
 
@@ -54,7 +57,7 @@ export function RouteProgress() {
           `<output>` rather than a div with role="status": same implicit role,
           and it is the element the platform already has for it. */}
       <output aria-live="polite" className="sr-only">
-        {isLoading ? "Loading page" : ""}
+        {isLoading ? m.loadingPage : ""}
       </output>
     </>
   )

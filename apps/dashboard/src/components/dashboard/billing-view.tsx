@@ -7,7 +7,8 @@ import { formatEuros, formatPayment } from "../../billing/money";
 import { nextNumberNote, numberPriceEuros, tierNote } from "../../billing/plan";
 import { useHydrated } from "../../hooks/use-hydrated";
 import { useLocale, useMessages } from "../../i18n/context";
-import { daysUntil, longDate, weekdayDate, weekdayTime } from "../../billing/dates";
+import { longDate, weekdayDate, weekdayTime } from "../../i18n/format";
+import { daysUntil } from "../../billing/dates";
 import { countdown, earlyAccessEnding, windowOpen } from "../../lib/setup-window";
 import { billing as billingMessages } from "../../messages/billing";
 import { type BillingCopy, type Strong, en } from "../../messages/billing/en";
@@ -176,9 +177,9 @@ function StatusBlock({ page, stage, now }: { page: BillingPage; stage: BillingSt
   const m = all.stages;
   const local = useHydrated();
   const euros = billing.monthlyEuros;
-  const ends = charge?.periodEndsAt ? longDate(charge.periodEndsAt, locale) : null;
-  const longTime = (at: number) => weekdayTime(at, local, locale, all.at);
-  const dayOf = (at: number) => weekdayDate(at, local, locale);
+  const ends = charge?.periodEndsAt ? longDate(locale, charge.periodEndsAt) : null;
+  const longTime = (at: number) => weekdayTime(locale, at, local, (date, time) => `${date} ${all.at} ${time}`);
+  const dayOf = (at: number) => weekdayDate(locale, at, local);
   let tone: keyof typeof TONES = "neutral";
   let icon: ReactNode = null;
   let label: string;
@@ -239,7 +240,7 @@ function StatusBlock({ page, stage, now }: { page: BillingPage; stage: BillingSt
       icon = <CheckIcon />;
       label = m.active.label;
       title = canManage ? m.active.titleManager : m.active.titleMember;
-      body = m.active.body(billing.numbers, formatEuros(locale, euros), charge?.nextChargeAt ? longDate(charge.nextChargeAt, locale) : null);
+      body = m.active.body(billing.numbers, formatEuros(locale, euros), charge?.nextChargeAt ? longDate(locale, charge.nextChargeAt) : null);
       break;
     }
     case "past_due":
@@ -457,7 +458,7 @@ function NextChargeSection({ page, stage }: { page: BillingPage; stage: BillingS
       <Section id="next-charge" title={m.title} description={m.cancelledDescription}>
         <dl className="m-0 flex flex-col">
           <LabelRow label={m.date} first>
-            <span className={STRONG}>{ends ? m.noneEnds(longDate(ends, locale)) : m.none}</span>
+            <span className={STRONG}>{ends ? m.noneEnds(longDate(locale, ends)) : m.none}</span>
           </LabelRow>
           <LabelRow label={m.amount}>{m.nothingMore}</LabelRow>
         </dl>
@@ -472,7 +473,7 @@ function NextChargeSection({ page, stage }: { page: BillingPage; stage: BillingS
           {retrying ? (
             <span className={STRONG}>{m.retryDate}</span>
           ) : next ? (
-            <span className={MONO}>{longDate(next, locale)}</span>
+            <span className={MONO}>{longDate(locale, next)}</span>
           ) : (
             m.onSecurePage
           )}
@@ -522,7 +523,7 @@ function InvoicesSection({ payments }: { payments: Payment[] | null }) {
               const status = paymentStatusWord(payment.status, all.payment);
               return (
                 <tr key={payment.id} className="border-b border-(--line)">
-                  <td className={cn(MONO, "py-3.5")}>{longDate(payment.at, locale)}</td>
+                  <td className={cn(MONO, "py-3.5")}>{longDate(locale, payment.at)}</td>
                   <td className={cn("py-3.5 text-sm", status.warn ? "font-medium text-warning-foreground" : "text-foreground")}>
                     {status.word}
                   </td>
@@ -557,7 +558,7 @@ function ChangeSection({ page, stage }: { page: BillingPage; stage: BillingStage
       </Section>
     );
   }
-  const until = page.charge?.nextChargeAt ? m.untilDate(longDate(page.charge.nextChargeAt, locale)) : m.untilEnd;
+  const until = page.charge?.nextChargeAt ? m.untilDate(longDate(locale, page.charge.nextChargeAt)) : m.untilEnd;
   return (
     <Section id="change" title={m.title} description={m.description}>
       {follows}

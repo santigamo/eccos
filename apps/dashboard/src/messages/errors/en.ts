@@ -139,19 +139,6 @@ export const en = {
     graph: { title: "Meta refused the send", detail: "Meta refused the message without saying why." },
   } satisfies Record<SendTestFailureCode | SendTextFailureCode, { title: string; detail: string }>,
 
-  /** The pages only an owner or admin may use. */
-  adminOnly: {
-    "api-keys": {
-      title: "Owner or admin only",
-      detail: "An owner or admin of this workspace creates and revokes its API keys. Ask one of them for a key.",
-    },
-    settings: {
-      title: "Managed by an owner or admin",
-      detail: (billing: boolean) =>
-        `An owner or admin of this workspace manages ${billing ? "billing and conversation history" : "conversation history"}.`,
-    },
-  },
-
   /** A refused template creation, keyed on the gateway's code; Meta's sentence only for `graph`. */
   createTemplate: {
     // Deliberately not worded around the 30-day post-deletion name lock: Meta answers with the same

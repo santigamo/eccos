@@ -5,7 +5,8 @@ import type { Locale } from "../i18n/locales";
 import { type ScheduledCopy, en } from "../messages/scheduled/en";
 import { BULK_REFUSAL_LINE } from "./capabilities";
 import { normalizeCustomerId } from "./customer-id";
-import { dateLocale, dateOf, localTime } from "./send-at";
+import { dateLocale } from "../i18n/format";
+import { dateOf, localTime } from "./send-at";
 
 /**
  * The "Schedule a send" sheet's rules, pure so they run under plain `bun test`. Times are

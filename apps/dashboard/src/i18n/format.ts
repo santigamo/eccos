@@ -12,6 +12,13 @@ export function formatNumber(locale: Locale, value: number, options?: Intl.Numbe
   return new Intl.NumberFormat(locale, options).format(value);
 }
 
+/** The region each language's dates follow: English stays day-first, as the console always read. */
+const DATE_LOCALE: Record<Locale, string> = { en: "en-GB", es: "es-ES", it: "it-IT", pt: "pt-BR" };
+
+export function dateLocale(locale: Locale): string {
+  return DATE_LOCALE[locale];
+}
+
 export function formatDate(locale: Locale, at: number | Date, options?: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat(locale, options).format(at);
 }
@@ -28,4 +35,25 @@ export function formatRelative(locale: Locale, ms: number): string {
     if (Math.abs(ms) >= size) return format.format(Math.round(ms / size), unit);
   }
   return format.format(Math.round(ms / 1000), "second");
+}
+
+/**
+ * Dates read in UTC on the server and in the first client render, so hydration matches;
+ * `local` is the viewer's own zone, for after hydration (`useHydrated`).
+ */
+const part = (locale: Locale, at: number, options: Intl.DateTimeFormatOptions, local: boolean) =>
+  new Date(at).toLocaleString(dateLocale(locale), local ? options : { ...options, timeZone: "UTC" });
+
+/** "25 Dec 2026" */
+export const longDate = (locale: Locale, at: number): string =>
+  part(locale, at, { day: "numeric", month: "short", year: "numeric" }, false);
+
+/** "Fri 4 Dec" */
+export const weekdayDate = (locale: Locale, at: number, local = false): string =>
+  part(locale, at, { weekday: "short", day: "numeric", month: "short" }, local).replace(",", "");
+
+/** "Sat 28 Nov at 10:42" in the viewer's zone once `local`; just "Sat 28 Nov" before, with no time to mismatch. `join` words the two. */
+export function weekdayTime(locale: Locale, at: number, local: boolean, join: (date: string, time: string) => string): string {
+  if (!local) return weekdayDate(locale, at, false);
+  return join(weekdayDate(locale, at, true), part(locale, at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, true));
 }

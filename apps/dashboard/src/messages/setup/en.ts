@@ -1,4 +1,5 @@
 import { plural } from "../../i18n/format";
+import type { Locale } from "../../i18n/locales";
 
 /** The /setup wizard, its paywall, and the setup-window strip. `**bold**` and `code` in a sentence are marked up by `lib/rich-text`. */
 
@@ -29,8 +30,8 @@ export const en = {
   sample: { message: "Hello, this is a test", reply: "Hi! We got your message." },
 
   window: {
-    /** The locale `Intl` formats the setup window's dates in. */
-    dateLocale: "en-GB",
+    /** The language its dates are formatted in. */
+    locale: "en" as Locale,
     units: { day: "d", hour: "h", minute: "min" },
     /** `count` is "2 d 23 h" or "5 days". */
     left: (count: string) => `${count} left`,

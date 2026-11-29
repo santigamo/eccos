@@ -6,21 +6,21 @@ import type { WebhooksCopy } from "./en";
 export const pt: WebhooksCopy = {
   page: { title: "Webhooks", kicker: "Integração" },
 
-  tag: { forwarding: "encaminhando", paused: "pausado", noTarget: "sem destino" },
+  tag: { forwarding: "reenviando", paused: "pausado", noTarget: "sem destino" },
 
-  oneTarget: "Um destino por conta do WhatsApp Business · Todos os números dela encaminham para cá",
+  oneTarget: "Um destino por conta do WhatsApp Business · Todos os números dela reenviam para cá",
 
   facts: {
-    label: "Encaminhamento em resumo",
-    lastForward: "Último encaminhamento",
+    label: "Reenvio em resumo",
+    lastForward: "Último reenvio",
     newest: "linha de entrega mais recente",
-    nothing: "nada encaminhado ainda",
+    nothing: "nada reenviado ainda",
     moment: { queued: "na fila", finished: "concluído" },
     attemptWord: (n: number) => plural("pt", n, { one: "tentativa", other: "tentativas" }),
     took: " · levou ",
     attemptsKicker: "Tentativas",
-    attemptsCaption: "tentativas de encaminhamento",
-    attemptsAria: (n: number) => `${n} tentativas de encaminhamento de entregas`,
+    attemptsCaption: "tentativas de reenvio",
+    attemptsAria: (n: number) => `${n} tentativas de reenvio de entregas`,
     deliveries: "entregas",
     noDeliveries: "Não há entregas até o número estar ativo.",
     responseTime: "Tempo de resposta",
@@ -42,12 +42,12 @@ export const pt: WebhooksCopy = {
     retentionDays: (days: number) => `${days} dias depois de chegar`,
     retentionEnds: "quando a janela de retenção dele termina",
     paused: (until: ReactNode, failed: string, waiting: string): ReactNode[] => [
-      "Encaminhamento pausado até ",
+      "Reenvio pausado até ",
       until,
-      ` após ${failed}. Depois, uma entrega testa o seu servidor e o encaminhamento volta se ele responder. ${waiting}`,
+      ` após ${failed}. Depois, uma entrega testa o seu servidor e o reenvio volta se ele responder. ${waiting}`,
     ],
     testing: (failed: string, waiting: string) =>
-      `Encaminhamento pausado após ${failed}. A pausa terminou: a próxima entrega testa o seu servidor e o encaminhamento volta se ele responder. ${waiting}`,
+      `Reenvio pausado após ${failed}. A pausa terminou: a próxima entrega testa o seu servidor e o reenvio volta se ele responder. ${waiting}`,
     slow: (duration: string) =>
       `O seu servidor leva ${duration} para responder às entregas mais lentas (p95), acima dos 2 s que ele deveria respeitar. Responda 2xx assim que o lote for salvo e processe-o depois.`,
     guide: "Ler o guia de webhooks",
@@ -61,7 +61,7 @@ export const pt: WebhooksCopy = {
   },
 
   reference: {
-    title: "Referência do encaminhamento",
+    title: "Referência do reenvio",
     description: "O que o Eccos envia ao seu servidor e o que faz quando o servidor não responde.",
     request: "Requisição",
     body: "Corpo",
@@ -83,18 +83,18 @@ export const pt: WebhooksCopy = {
     pauses: "Pausas",
     pausesValue: "após 5 falhas seguidas · de 30 s até 10 min",
     pausesNote:
-      "Contam timeouts, erros de conexão, 5xx e 429. Os eventos esperam na fila; o encaminhamento volta quando uma entrega de teste recebe resposta.",
+      "Contam timeouts, erros de conexão, 5xx e 429. Os eventos esperam na fila; o reenvio volta quando uma entrega de teste recebe resposta.",
     redirects: "Redirecionamentos",
     redirectsValue: "recusados",
     redirectsNote: "Um 3xx faz a tentativa falhar; aponte o destino para a URL final.",
   },
 
   target: {
-    title: "Destino do encaminhamento",
-    noTarget: "Sem destino de encaminhamento",
+    title: "Destino do reenvio",
+    noTarget: "Sem destino de reenvio",
     noTargetBody: (retention: string) =>
       `A URL no seu servidor para a qual o Eccos envia cada mensagem e status assim que chega. Você só precisa de uma se o seu próprio sistema deve recebê-los; Conversas funciona sem ela. Enquanto você não definir uma, os eventos ficam retidos: ao salvar um destino, tudo o que está retido é enviado, e cada evento é apagado ${retention}.`,
-    url: "URL de encaminhamento",
+    url: "URL de reenvio",
     secret: "Segredo de assinatura",
     keepSecret: "deixe em branco para manter o segredo salvo",
     noSecretSet: "nenhum segredo definido",
@@ -107,10 +107,10 @@ export const pt: WebhooksCopy = {
     remove: "Remover destino",
     removing: "Removendo…",
     cancel: "Cancelar",
-    saved: "Salvo. Destino de encaminhamento atualizado.",
+    saved: "Salvo. Destino de reenvio atualizado.",
     removed: "Removido. Os eventos esperam por um destino.",
     confirmRemove:
-      "Remover o destino de encaminhamento? Depois disso nada é encaminhado, e os eventos esperam na fila em vez de falhar contra um destino que não existe mais. O segredo de assinatura é mantido.",
+      "Remover o destino de reenvio? Depois disso nada é reenviado, e os eventos esperam na fila em vez de falhar contra um destino que não existe mais. O segredo de assinatura é mantido.",
   },
 
   resubscribe: {

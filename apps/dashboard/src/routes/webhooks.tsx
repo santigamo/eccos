@@ -1,6 +1,7 @@
 import { createFileRoute, Link, useLoaderData, useRouter } from "@tanstack/react-router";
 import { invalidateRoutes, rootRouteId } from "../lib/invalidate";
 import { useMessages } from "../i18n/context";
+import { status as statusMessages } from "../messages/status";
 import { webhooks } from "../messages/webhooks";
 import type { ReactNode } from "react";
 import type { SubscriberLatency } from "@eccos/gateway-contract";
@@ -17,6 +18,7 @@ import {
   countTotal,
   fmtTs,
   fmtTsShort,
+  statusWord,
 } from "../ui";
 import { cn } from "@/lib/utils";
 import { Callout } from "@/components/ui/callout";
@@ -194,6 +196,7 @@ function ForwardingFacts({
   selectedWabaId?: string;
 }) {
   const m = useMessages(webhooks).facts;
+  const words = useMessages(statusMessages).words;
   const last = readLastForward(config.lastForward);
   const search = selectedWabaId ? { wabaId: selectedWabaId } : undefined;
   const deliveries = counts ? countTotal(counts.deliveries) : 0;
@@ -212,7 +215,7 @@ function ForwardingFacts({
               search={{ status: last.status, ...search }}
               className={COUNT_LINK}
             >
-              {last.status}
+              {statusWord(words, last.status)}
             </Link>
           ) : (
             "—"

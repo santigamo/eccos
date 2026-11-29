@@ -61,8 +61,8 @@ Bun workspace (`packages/*` + `apps/*`); the Bun self-host target lives at `src/
   browser's languages, else English. The server sends codes, never sentences; the console words
   them (`messages/errors`). The public connection-link page (`/connect`) speaks English and Spanish
   only, from `Accept-Language`. A path inside Meta or the WhatsApp Business app uses the label the
-  user sees in that language. Areas not migrated yet still hold English literals; how to migrate
-  one is in `apps/dashboard/README.md`.
+  user sees in that language. Every screen is migrated; a new one follows `apps/dashboard/README.md`
+  ("Languages"). Outgoing emails and the operator-only founder context stay English.
 - **Workers account scope in v1.** `apps/gateway` always uses the account → WABA → phone
   control-plane registry; do not add global tenant credentials or compatibility modes. The Bun
   target in `src/` remains single-tenant until an explicit roadmap decision. The Workers'
@@ -98,7 +98,7 @@ cannot happen.
 | Gateway Workers tests never reach the network | `outboundService` in `apps/gateway/vitest.config.ts` answers 503 |
 | Every field Meta documents on the messages webhook reaches the event, or is ignored on purpose with a reason and severity | `packages/core/tests/meta-coverage.test.ts` over `packages/core/tests/fixtures/meta/` (one fixture per Meta reference page) |
 | Every message catalog carries English's keys in every locale, every string filled in | `apps/dashboard/tests/i18n-catalogs.test.ts` |
-| A migrated console area has no hard-coded user-facing text (JSX text, `title`/`placeholder`/`aria-label`…) | `apps/dashboard/tests/i18n-hardcoded-text.test.ts` over the paths in `apps/dashboard/tests/i18n-allowlist.ts` |
+| The console has no hard-coded user-facing text (JSX text, `title`/`placeholder`/`aria-label`…) in the console's components, routes and `ui.tsx` | `apps/dashboard/tests/i18n-hardcoded-text.test.ts` over the paths in `apps/dashboard/tests/i18n-allowlist.ts` |
 | The connect flow's copy stays within its word budget (headline ≤7 words, one line ≤12, labels ≤5, buttons ≤4, ≤4 path chips, detail ≤40) | `apps/dashboard/tests/connect-copy-locales.test.ts` |
 | `packages/core` stays free of HTTP and DB code | Prose only (see Rules) |
 | No secrets in the repository | Prose only (see Rules) |

@@ -273,7 +273,7 @@ export const it: BroadcastsCopy = {
     cleaned: (count: number) =>
       `${n(count)} ${plural("it", count, { one: "cella contiene", other: "celle contengono" })} a capo, tabulazioni o lunghe serie di spazi, che Meta rifiuta: vengono inviati come un solo spazio.`,
     limit: "Meta limita a quante persone un'azienda può scrivere in 24 ore. Oltre il limite rifiuta il resto, e qui compare come fallito.",
-    limitLink: "Controlla il tuo limite in Gestione WhatsApp",
+    limitLink: "Controlla il tuo limite in WhatsApp Manager",
     cost: "Eccos non addebita nulla per messaggio. Meta fattura ogni messaggio consegnato al tuo account WhatsApp Business.",
     costLink: "Prezzi di Meta",
     consent: {

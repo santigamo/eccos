@@ -12,21 +12,23 @@ import {
 } from "@/components/ui/select";
 import type { TemplateHeaderMediaFormat } from "@eccos/gateway-contract";
 import { broadcastTemplates, templateId } from "../../lib/broadcast-draft";
-import { languageLabel } from "../../lib/template-languages";
+import { languageNameIn } from "../../lib/template-languages";
+import type { Locale } from "../../i18n/locales";
 import {
   categoryLabel,
   qualityReading,
   type TemplateRecord,
 } from "../../lib/template-view";
-import { useMessages } from "../../i18n/context";
+import { useLocale, useMessages } from "../../i18n/context";
 import { broadcasts } from "../../messages/broadcasts";
+import { templates } from "../../messages/templates";
 import { COUNT_LINK, StatusTag } from "../../ui";
 import { SECONDARY_TIER } from "../dashboard/plain-table";
 import { Row, Rows } from "../dashboard/settings-section";
 import type { SendTestPhone } from "../templates/send-test-sheet";
 
-const optionLabel = (row: TemplateRecord) =>
-  `${row.name} · ${languageLabel(row.language ?? "")} ${row.language ?? ""}`;
+const optionLabel = (row: TemplateRecord, locale: Locale) =>
+  `${row.name} · ${languageNameIn(locale, row.language ?? "")} ${row.language ?? ""}`;
 
 /** The message half of compose: the template, the sending number, the team's name for it, and a header link when the template has one. */
 export function ComposeMessage({
@@ -57,7 +59,9 @@ export function ComposeMessage({
   onHeaderLink: (link: string) => void;
 }) {
   const m = useMessages(broadcasts).compose;
-  const { ready, unavailable, others } = broadcastTemplates(rows);
+  const rules = useMessages(templates).rules;
+  const { locale } = useLocale();
+  const { ready, unavailable, others } = broadcastTemplates(rows, rules);
   const quality = template ? qualityReading(template) : null;
 
   if (ready.length === 0 && unavailable.length === 0) {
@@ -92,7 +96,7 @@ export function ComposeMessage({
               >
                 <SelectValue>
                   {() =>
-                    template ? optionLabel(template) : m.chooseTemplate
+                    template ? optionLabel(template, locale) : m.chooseTemplate
                   }
                 </SelectValue>
               </SelectTrigger>
@@ -103,7 +107,7 @@ export function ComposeMessage({
                     value={templateId(row)}
                     className="font-mono"
                   >
-                    {optionLabel(row)}
+                    {optionLabel(row, locale)}
                   </SelectItem>
                 ))}
                 {unavailable.length > 0 ? (
@@ -116,7 +120,7 @@ export function ComposeMessage({
                         disabled
                       >
                         <span className="flex flex-col">
-                          <span className="font-mono">{optionLabel(row)}</span>
+                          <span className="font-mono">{optionLabel(row, locale)}</span>
                           <span className={SECONDARY_TIER}>{reason}</span>
                         </span>
                       </SelectItem>

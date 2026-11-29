@@ -8,6 +8,8 @@ import type {
   TemplateHeaderMediaFormat,
 } from "@eccos/gateway-contract";
 import { type BroadcastsCopy, en } from "../messages/broadcasts/en";
+import { en as templates } from "../messages/templates/en";
+import { unsupportedReason } from "./template-rule-copy";
 import {
   cleanValue,
   type ListCheck,
@@ -105,10 +107,12 @@ export function reviewOpen(
 
 /**
  * The templates a broadcast can use: APPROVED and buildable by the console. Approved
- * ones it cannot build are listed apart with the reason; the rest are only counted.
+ * ones it cannot build are listed apart with the reason, worded in `rules`' language;
+ * the rest are only counted.
  */
 export function broadcastTemplates<T extends TemplateRow & { status?: string }>(
   rows: T[],
+  rules: typeof templates.rules = templates.rules,
 ) {
   const ready: T[] = [];
   const unavailable: { row: T; reason: string }[] = [];
@@ -116,7 +120,7 @@ export function broadcastTemplates<T extends TemplateRow & { status?: string }>(
     if (!canSendTemplate(row.status)) continue;
     const sendability = analyzeTemplate(row);
     if (sendability.kind === "ready") ready.push(row);
-    else unavailable.push({ row, reason: sendability.reason });
+    else unavailable.push({ row, reason: unsupportedReason(sendability, rules) });
   }
   return {
     ready,
