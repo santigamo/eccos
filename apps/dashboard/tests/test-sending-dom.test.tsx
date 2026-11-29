@@ -17,6 +17,7 @@ const real = {
   listInbound: gateway.listInbound as Stub,
   sendText: gateway.sendText as Stub,
   listOutbound: gateway.listOutbound as Stub,
+  getOutboundMessage: gateway.getOutboundMessage as Stub,
 };
 let stubs: Record<keyof typeof real, Stub> = { ...real };
 mock.module("../src/server/gateway", () => ({
@@ -24,6 +25,7 @@ mock.module("../src/server/gateway", () => ({
   listInbound: (input: unknown) => stubs.listInbound(input),
   sendText: (input: unknown) => stubs.sendText(input),
   listOutbound: (input: unknown) => stubs.listOutbound(input),
+  getOutboundMessage: (input: unknown) => stubs.getOutboundMessage(input),
 }));
 const routerModule = await import("@tanstack/react-router");
 mock.module("@tanstack/react-router", () => ({
@@ -79,6 +81,10 @@ beforeEach(() => {
       return { ok: true, data: { ok: true, messageId: "wamid.T", sendState: "unverified" } };
     },
     listOutbound: async () => ({ ok: true, data: outboundRows }),
+    getOutboundMessage: async (input) => {
+      const { messageId } = (input as { data: { messageId: string } }).data;
+      return { ok: true, data: (outboundRows as { transport_message_id: string | null }[]).find((r) => r.transport_message_id === messageId) ?? null };
+    },
   };
 });
 
@@ -166,11 +172,32 @@ describe("Test sending in a DOM", () => {
     expect(onSettled).toHaveBeenCalledTimes(1);
   });
 
+  test("the reply is read by its message id, so a sibling phone's broadcast cannot push it out of a page", async () => {
+    const reads: unknown[] = [];
+    outboundRows = [row([event("delivered")])];
+    stubs.listOutbound = async () => ({ ok: true, data: [] });
+    const byId = stubs.getOutboundMessage;
+    stubs.getOutboundMessage = (input) => {
+      reads.push(input);
+      return byId(input);
+    };
+    const { host } = await mount();
+    await press(host, "Send reply");
+    expect(reads[0]).toEqual({ data: { wabaId: "100", messageId: "wamid.T" } });
+    expect(host.textContent).toContain("Sending verified");
+  });
+
   test("a send Meta refuses at once with #10 opens the fix, and test again starts a new run", async () => {
     stubs.sendText = async () => ({ ok: true, data: { ok: false, code: "graph", detail: "permission" } });
     outboundRows = [row([], { transport_message_id: null, status: "failed", error: JSON.stringify({ error: { code: 10, message: "x" } }) })];
+    const reads: unknown[] = [];
+    stubs.listOutbound = async (input) => {
+      reads.push(input);
+      return { ok: true, data: outboundRows };
+    };
     const { host } = await mount();
     await press(host, "Send reply");
+    expect(reads[0]).toEqual({ data: { wabaId: "100", status: "failed" } });
     expect(host.textContent).toContain("Send blocked");
     expect(host.textContent).toContain("Meta error 10");
     await press(host, "I fixed it, test again");

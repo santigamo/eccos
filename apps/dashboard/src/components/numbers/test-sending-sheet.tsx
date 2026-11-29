@@ -16,7 +16,7 @@ import {
 import { friendlyFailure, sendTextFailureCopy } from "../../lib/failure";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
 import { type Arrived, codedArrival, plusNumber, refusedSendCode, replyOutcome, TEST_REPLY, waLink } from "../../lib/setup-test";
-import { listInbound, listOutbound, sendText } from "../../server/gateway";
+import { getOutboundMessage, listInbound, listOutbound, sendText } from "../../server/gateway";
 import { Stepper } from "../connect-wizard/stepper";
 import { refusesClose } from "../logs/retry-failed-sheet";
 import { QrCode } from "../dashboard/qr-code";
@@ -173,9 +173,9 @@ function TestRun({
 
   usePoll(async () => {
     if (!sent) return;
-    const res = await listOutbound({ data: { wabaId } });
+    const res = await getOutboundMessage({ data: { wabaId, messageId: sent } });
     if (!res.ok) return;
-    const result = checkResult(replyOutcome(res.data, sent));
+    const result = checkResult(replyOutcome(res.data));
     if (result.state === "failed") setFailure(`Meta did not deliver the reply${result.reason ? `: ${result.reason}` : ""}.`);
     else if (result.state !== "waiting") onResult(result);
   }, waitingFor === "delivery" && !timedOut);
@@ -200,7 +200,7 @@ function TestRun({
       if (!res.ok) return setFailure(friendlyFailure(res, "We couldn't send the reply. Try again in a moment."));
       if (res.data.ok) return setSent(res.data.messageId);
       if (res.data.code === "graph") {
-        const rows = await listOutbound({ data: { wabaId } });
+        const rows = await listOutbound({ data: { wabaId, status: "failed" } });
         const code = rows.ok ? refusedSendCode(rows.data, arrived.waId, clicked) : null;
         if (code && BLOCK_CODES.has(code)) return onResult({ state: "blocked", code });
       }

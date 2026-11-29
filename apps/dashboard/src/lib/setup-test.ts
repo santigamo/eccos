@@ -67,9 +67,8 @@ function outcomeOf(row: OutboundRow): SendOutcome {
   return { state: "waiting" };
 }
 
-/** Path A: the reply sent from the wizard, by its Meta message id. */
-export function replyOutcome(rows: OutboundRow[], messageId: string): SendOutcome {
-  const row = rows.find((r) => r.transport_message_id === messageId);
+/** Path A: the reply sent from the wizard, read by its Meta message id; null until the row is there. */
+export function replyOutcome(row: OutboundRow | null): SendOutcome {
   return row ? outcomeOf(row) : { state: "waiting" };
 }
 
