@@ -24,12 +24,12 @@ export function WriteStep({ context, onBack }: { context: string[]; onBack: () =
           <h2 tabIndex={-1} className="m-0 text-lg leading-6 font-semibold tracking-[-0.01em] text-foreground outline-none">
             {t.title}
           </h2>
-          <p className="m-0 text-sm text-muted-foreground">{t.lead}</p>
+          <p className="m-0 text-sm text-muted-foreground">{t.line}</p>
         </div>
       </div>
       <div className="flex flex-col gap-2">
         <label htmlFor={field} className="text-[11px] leading-3.5 font-medium tracking-wider text-muted-foreground uppercase">
-          {t.label}
+          {t.field.label}
         </label>
         <Textarea
           id={field}
@@ -40,20 +40,18 @@ export function WriteStep({ context, onBack }: { context: string[]; onBack: () =
       </div>
       <Rail tone="neutral" className="gap-2.5">
         <p className="m-0 text-sm text-foreground">
-          <strong className="font-semibold">{t.technicalLead}</strong>{" "}
-          <span className="text-muted-foreground">{t.technicalRest}</span>
+          {t.technical.label}
         </p>
         <p className="m-0 font-mono text-xs leading-4.5 whitespace-pre-wrap text-muted-foreground">{context.join("\n")}</p>
       </Rail>
       <WizardFooter>
         <BackAction onClick={onBack} />
         <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:gap-4">
-          <p className="m-0 text-center text-[13px] leading-4.5 text-muted-foreground sm:text-left">{t.opens}</p>
           <a
             href={helpMailto(message, context)}
             className={cn(buttonVariants(), "h-12 w-full px-5 text-[15px] leading-5 font-semibold sm:h-11 sm:w-auto")}
           >
-            {t.send}
+            {t.send.action}
           </a>
         </div>
       </WizardFooter>

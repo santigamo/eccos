@@ -1,87 +1,101 @@
-import { useState } from "react";
-import { CheckIcon } from "lucide-react";
-import { type ConnectLive, clockTime, liveRows } from "../../lib/connect-live";
+import type { LucideIcon } from "lucide-react";
+import {
+  ArrowRightIcon,
+  BanIcon,
+  BriefcaseIcon,
+  CheckIcon,
+  HashIcon,
+  MessageCircleIcon,
+  PhoneIcon,
+  QrCodeIcon,
+  UserRoundIcon,
+} from "lucide-react";
+import type { ConnectLive } from "../../lib/connect-live";
 import type { ConnectPath } from "../../lib/embedded-signup";
 import { Button } from "@/components/ui/button";
+import { Chip } from "./chips";
 import { useConnectCopy } from "./copy";
-import { Stepper } from "./stepper";
-import { PopupFix } from "./popup-fix";
-import { StuckAid } from "./stuck-aid";
-import { PrimaryAction, Rail, TEXT_LINK, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
+import { PrimaryAction, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
 
 const KICKER = "m-0 flex items-center gap-2 text-[11px] leading-3.5 font-semibold tracking-wider text-foreground uppercase";
 
-/** The four observed facts as a stepper, and the latest one announced. */
-function LiveList({ live, path }: { live: ConnectLive; path: ConnectPath }) {
-  const rows = liveRows(live, path, useConnectCopy().live);
-  const latest = rows.filter((row) => row.state === "done").at(-1);
+type Screen = "login" | "business" | "qr" | "chats" | "number" | "code";
+const SCREENS: Record<ConnectPath, [Screen, LucideIcon][]> = {
+  "business-app": [
+    ["login", UserRoundIcon],
+    ["business", BriefcaseIcon],
+    ["qr", QrCodeIcon],
+    ["chats", MessageCircleIcon],
+  ],
+  "new-number": [
+    ["login", UserRoundIcon],
+    ["business", BriefcaseIcon],
+    ["number", PhoneIcon],
+    ["code", HashIcon],
+  ],
+};
+
+/** A way out Meta shows small, with the label to look for. */
+function Tip({ icon, label, chip }: { icon: LucideIcon; label: string; chip: string }) {
+  const Icon = icon;
   return (
-    <div className="border-t border-border pt-6">
-      <Stepper
-        steps={rows.map((row) => ({
-          key: row.id,
-          text: row.label,
-          note: row.note,
-          state: row.state,
-          aside: row.at === undefined ? undefined : clockTime(row.at),
-        }))}
-      />
-      <output className="sr-only">{latest ? `${latest.label}.` : ""}</output>
-    </div>
+    <li className="flex flex-wrap items-center gap-2 text-sm text-foreground">
+      <Icon aria-hidden="true" className="size-4 text-warning-foreground" />
+      {label}
+      <ArrowRightIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+      <Chip strong>{chip}</Chip>
+    </li>
   );
 }
 
-/** 1.4: Meta's window is out. Moves only on what this page observes; Meta's screens wait for the customer. */
+/**
+ * 2: Meta's window is open. We cannot see which of its screens the customer is
+ * on, so the strip is a map, not a progress bar.
+ */
 export function LiveStep({
-  live,
   path,
   slow,
+  answered,
   onCancel,
   onReopen,
 }: {
-  live: ConnectLive;
   path: ConnectPath;
   /** Nothing took focus after the window should have opened. */
   slow: boolean;
+  /** Meta answered: the exchange is in flight and may not be abandoned. */
+  answered: boolean;
   onCancel: () => void;
   onReopen: () => void;
 }) {
   const { live: t } = useConnectCopy();
-  const [fix, setFix] = useState(false);
-  // Once Meta answered, the exchange is in flight and may not be abandoned.
-  const answered = live.finishedAt !== undefined;
   return (
     <WizardCard>
       <div className="flex flex-col gap-2">
         <p className={KICKER}>
-          <span aria-hidden="true" className="flex gap-0.75">
-            <span className="size-1.25 bg-foreground" />
-            <span className="size-1.25 bg-foreground opacity-55" />
-            <span className="size-1.25 bg-foreground opacity-25" />
-          </span>
-          {t.kicker}
+          <span aria-hidden="true" className="size-1.5 bg-ink" />
+          {t.kicker.label}
         </p>
-        <WizardHeading title={live.openedAt ? t.open : t.opening}>{t.lead}</WizardHeading>
+        <WizardHeading title={t.title}>{t.line}</WizardHeading>
       </div>
-      <LiveList live={live} path={path} />
-      {slow && !answered ? (
-        <Rail tone="neutral">
-          <p className="m-0 text-[15px] leading-5 font-semibold text-foreground">{t.slowTitle}</p>
-          <p className="m-0 text-sm text-muted-foreground">{t.slowBody}</p>
-          {fix ? (
-            <PopupFix className="pt-2" last={t.fixLast} />
-          ) : (
-            <button type="button" onClick={() => setFix(true)} className={`${TEXT_LINK} self-start`}>
-              {t.showFix}
-            </button>
-          )}
-        </Rail>
-      ) : null}
-      {answered ? null : <StuckAid path={path} />}
+      <ol className="m-0 grid list-none grid-cols-2 gap-2 p-0 sm:grid-cols-4">
+        {SCREENS[path].map(([screen, Icon]) => (
+          <li key={screen} className="flex flex-col items-center gap-2 border border-border px-2 py-4 text-center">
+            <Icon aria-hidden="true" className="size-5 text-foreground" />
+            <span className="text-[13px] leading-4.5 text-muted-foreground">{t.screens[screen].label}</span>
+          </li>
+        ))}
+      </ol>
+      {slow && !answered ? <p className="m-0 text-sm text-warning-foreground">{t.slow.line}</p> : null}
+      {answered ? null : (
+        <ul className="m-0 flex list-none flex-col gap-3 p-0">
+          {path === "business-app" ? <Tip icon={QrCodeIcon} label={t.tips.qr.label} chip={t.tips.qr.path[0] ?? ""} /> : null}
+          <Tip icon={BanIcon} label={t.tips.greyed.label} chip={t.tips.greyed.path[0] ?? ""} />
+        </ul>
+      )}
       {answered ? null : (
         <WizardFooter>
           <button type="button" onClick={onCancel} className="self-start text-sm font-medium text-muted-foreground hover:text-foreground">
-            {t.cancel}
+            {t.cancel.action}
           </button>
           <Button
             type="button"
@@ -89,7 +103,7 @@ export function LiveStep({
             onClick={onReopen}
             className="h-12 w-full px-5 text-[15px] leading-5 font-medium sm:h-11 sm:w-auto"
           >
-            {t.reopen}
+            {t.reopen.action}
           </Button>
         </WizardFooter>
       )}
@@ -97,35 +111,22 @@ export function LiveStep({
   );
 }
 
-/** 1.4b: the number is registered. `onContinue` goes on to setting it up (/setup). */
-export function ConnectedStep({
-  live,
-  path,
-  onContinue,
-}: {
-  live: ConnectLive;
-  path: ConnectPath;
-  onContinue: () => void;
-}) {
+/** The number is registered. `onContinue` goes on to setting it up (/setup). */
+export function ConnectedStep({ live, onContinue }: { live: ConnectLive; onContinue: () => void }) {
   const { connected: t } = useConnectCopy();
-  const phone = live.connected?.phone;
   return (
     <WizardCard>
       <div className="flex flex-col gap-2">
         <p className={KICKER}>
-          <CheckIcon aria-hidden="true" strokeWidth={2.5} className="size-3.5" />
-          {t.kicker}
+          <CheckIcon aria-hidden="true" strokeWidth={2.5} className="size-3.5 text-ink" />
         </p>
         <WizardHeading title={t.title}>
-          {phone ? <span className="font-mono text-[13px] text-foreground">{phone}</span> : t.yourNumber}
-          {t.isNow}
-          {path === "business-app" ? t.nothingChanged : null}
+          <span className="font-mono text-[13px] text-foreground">{live.connected?.phone || t.yourNumber.label}</span>
         </WizardHeading>
       </div>
-      <LiveList live={live} path={path} />
       <WizardFooter>
-        <p className="m-0 text-center text-[13px] leading-4.5 text-muted-foreground sm:text-left">{t.stays}</p>
-        <PrimaryAction onClick={onContinue}>{t.continue}</PrimaryAction>
+        <span />
+        <PrimaryAction onClick={onContinue}>{t.continue.action}</PrimaryAction>
       </WizardFooter>
     </WizardCard>
   );

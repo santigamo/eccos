@@ -4,9 +4,8 @@ import type { ReactNode } from "react";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
 /**
- * The first-run connect wizard in a real DOM: the step flow, the clarifying
- * "which icon" branch, the live status (moved only by Meta's session events,
- * the FB.login callback and the exchange), and every troubleshooting screen.
+ * The connect wizard in a real DOM: start, the live map, connected, and every
+ * route to a fix card (Meta's code, a close at the QR step, a quiet close).
  * Meta's SDK and the server functions are stubbed as in connect-dialog-dom.
  */
 
@@ -144,289 +143,266 @@ const post = (event: string, data: Record<string, unknown> = {}) =>
     );
   });
 
-/** Walk to "What Meta shows" for a path, and open Meta. */
+/** Pick a path on the start screen and open Meta. */
 async function openMeta(host: HTMLElement, path: "business-app" | "new-number" = "business-app") {
-  await press(host, "I have them, continue");
-  await press(host, path === "business-app" ? "In the WhatsApp Business app" : "It is a new number");
+  if (path === "new-number") await press(host, "It's a new number");
   await press(host, "Open Meta");
   await settle();
 }
 
-describe("the step flow", () => {
-  test("get ready, your number, what Meta shows: progress, focus and Back", async () => {
+/** Meta's window reports `code`, then closes. */
+async function reported(code: string, host?: HTMLElement) {
+  const mounted = host ?? (await wizard());
+  await openMeta(mounted);
+  await post("ERROR", { error_code: code, session_id: "f34b51d" });
+  await act(async () => loginCallback?.({ authResponse: null }));
+  await settle();
+  return mounted;
+}
+
+async function closedQuietly(step?: string) {
+  const host = await wizard();
+  await openMeta(host);
+  if (step) await post("CANCEL", { current_step: step });
+  await act(async () => loginCallback?.({ authResponse: null }));
+  await settle();
+  return host;
+}
+
+describe("start", () => {
+  test("one screen: what to have, where the number is, Open Meta", async () => {
     const host = await wizard();
-    expect(progress(host)).toBe("Step 1 of 6 · Get ready");
-    expect(heading(host)).toBe("Let's connect your WhatsApp number");
-    expect(host.textContent).toContain("You do not need a card");
-
-    await press(host, "I have them, continue");
-    expect(progress(host)).toBe("Step 2 of 6 · Your number");
-    expect(document.activeElement?.textContent).toBe("Where do you use this number today?");
-
-    await press(host, "In the WhatsApp Business app");
-    expect(progress(host)).toBe("Step 3 of 6 · What Meta shows");
-    expect(host.textContent).toContain("Scan a square code with your phone");
-    expect(host.textContent).not.toContain("Is this number on WhatsApp today?");
-
-    await press(host, "Back");
-    await press(host, "It is a new number");
-    expect(host.textContent).toContain("Enter the code Meta sends you");
-    // The new-number path warns before Meta opens: it takes a live number off the app.
-    expect(host.textContent).toContain("Is this number on WhatsApp today?");
+    expect(progress(host)).toBe("Step 1 of 4 · Start");
+    expect(heading(host)).toBe("Connect your WhatsApp");
+    expect(host.textContent).toContain("Your Facebook");
+    expect(control(host, "In WhatsApp Business").getAttribute("aria-pressed")).toBe("true");
+    expect(host.textContent).not.toContain("the app stops working");
+    await press(host, "It's a new number");
+    expect(host.textContent).toContain("If it's on WhatsApp, the app stops working.");
     expect(loginCalls).toBe(0);
   });
 
-  test("on a phone, the first step recommends a computer (hidden from sm up)", async () => {
+  test("on a phone it suggests a computer (hidden from sm up)", async () => {
     const host = await wizard();
-    const rail = [...host.querySelectorAll("div")].find((d) => d.textContent?.startsWith("This goes better on a computer"));
-    expect(rail?.className).toContain("sm:hidden");
-    expect(host.textContent).toContain("Copy the link to open there");
+    const row = [...host.querySelectorAll("div")].find((d) => d.textContent?.startsWith("Better on a computer"));
+    expect(row?.className).toContain("sm:hidden");
+    expect(host.textContent).toContain("Copy link");
   });
 
-  test("a closed workspace reads every step but cannot open Meta", async () => {
-    const host = await wizard({ closed: true });
-    await press(host, "I have them, continue");
-    await press(host, "It is a new number");
-    expect((control(host, "Open Meta") as HTMLButtonElement).disabled).toBe(true);
+  test("regular WhatsApp opens its guide before Meta, and the fix opens Meta on the Business app path", async () => {
+    const host = await wizard();
+    await press(host, "It's a new number");
+    await press(host, "I have regular WhatsApp");
+    expect(heading(host)).toBe("Move to WhatsApp Business first");
+    let options: unknown;
+    (window as unknown as { FB: { login: unknown } }).FB.login = (cb: LoginCallback, opts: unknown) => {
+      loginCallback = cb;
+      options = opts;
+    };
+    await press(host, "Done, open Meta");
+    expect(JSON.stringify(options)).toContain("whatsapp_business_app_onboarding");
   });
 
-  test("a role that may not connect is told so on the step that opens Meta", async () => {
-    const host = await wizard({ blocked: "missing-permission" });
-    await press(host, "I have them, continue");
-    await press(host, "In the WhatsApp Business app");
-    expect(host.textContent).toContain("Your role in this workspace does not allow this");
-    expect((control(host, "Open Meta") as HTMLButtonElement).disabled).toBe(true);
+  test("a closed workspace cannot open Meta, and a role that may not connect is told so", async () => {
+    const shut = await wizard({ closed: true });
+    expect((control(shut, "Open Meta") as HTMLButtonElement).disabled).toBe(true);
+    act(() => unmount?.());
+    const member = await wizard({ blocked: "missing-permission" });
+    expect(member.textContent).toContain("Your role in this workspace does not allow this");
+    expect((control(member, "Open Meta") as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
-describe("the clarifying question", () => {
-  test("the regular WhatsApp icon explains the move, then continues on the Business app path", async () => {
+describe("while Meta's window is open", () => {
+  test("a map of Meta's screens with no current step, and the two ways out Meta shows small", async () => {
     const host = await wizard();
-    await press(host, "I have them, continue");
-    await press(host, "Help me check");
-    expect(heading(host)).toBe("Which WhatsApp icon is on your phone?");
-    expect(host.querySelectorAll('input[type="radio"]').length).toBe(2);
-    expect(host.textContent).not.toContain("Continue");
-
-    await press(host, "A phone inside a bubble");
-    expect(host.textContent).toContain("Then move the number to WhatsApp Business first");
-    expect(host.querySelectorAll("ol li").length).toBe(3);
-
-    await press(host, "I moved it, continue");
-    expect(progress(host)).toBe("Step 3 of 6 · What Meta shows");
-    expect(host.textContent).toContain("Scan a square code");
+    await openMeta(host);
+    expect(progress(host)).toBe("Step 2 of 4 · Meta");
+    expect(heading(host)).toBe("Keep going in Meta's window");
+    expect(host.textContent).toContain("Scan the QR");
+    expect(host.querySelector('[aria-current="step"]')).toBeNull();
+    expect(host.textContent).toContain("Use an access code instead");
+    expect(host.textContent).toContain("Add a new phone number");
   });
 
-  test("the Business icon continues straight on; a different number goes back to the choice", async () => {
+  test("the new-number path shows its own screens and no QR tip", async () => {
     const host = await wizard();
-    await press(host, "I have them, continue");
-    await press(host, "Help me check");
-    await press(host, "A letter B inside a bubble");
-    expect(host.textContent).not.toContain("Then move the number");
-    await press(host, "Continue");
-    expect(host.textContent).toContain("Scan a square code");
+    await openMeta(host, "new-number");
+    expect(host.textContent).toContain("Enter the code");
+    expect(host.textContent).not.toContain("Scan the QR");
+    expect(host.textContent).not.toContain("Use an access code instead");
+  });
 
-    await press(host, "Back");
-    await press(host, "Help me check");
-    await press(host, "A phone inside a bubble");
-    await press(host, "Use a different number");
-    expect(heading(host)).toBe("Where do you use this number today?");
+  test("a window behind this one says so; Cancel goes back to start", async () => {
+    const host = await wizard({ popupWatchdogMs: 10 });
+    document.hasFocus = () => true;
+    await openMeta(host);
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 40))));
+    expect(host.textContent).toContain("Don't see the window? Look behind this one.");
+    await press(host, "Cancel");
+    expect(heading(host)).toBe("Connect your WhatsApp");
   });
 });
 
-describe("the live connection status", () => {
-  test("moves only on the window, Meta's answer and the exchange, then stops at connected", async () => {
-    let finishExchange: (v: unknown) => void = () => {};
-    stubs.exchangeConnectCode = () => new Promise((resolve) => {
-      finishExchange = resolve;
-    });
+describe("connected", () => {
+  test("Meta's code is exchanged, the number shown, and Continue goes on", async () => {
     const onContinue = mock(() => {});
     const host = await wizard({ onContinue });
     await openMeta(host);
-    expect(loginCalls).toBe(1);
-    expect(progress(host)).toBe("Step 4 of 6 · Connect");
-    expect(heading(host)).toBe("Meta's window is open");
-    const current = () => host.querySelector('[aria-current="step"]')?.textContent ?? "";
-    expect(current()).toContain("You finish Meta's four screens");
-    expect(host.textContent).toContain("We cannot see inside Meta's window");
-
-    // A session event from Meta's window changes nothing it does not say.
-    await post("CANCEL", { current_step: "BUSINESS_PORTFOLIO" });
-    expect(current()).toContain("You finish Meta's four screens");
-
     await act(async () => loginCallback?.({ authResponse: { code: "code-1" } }));
-    await settle();
-    expect(current()).toContain("Meta hands your number to Eccos");
-    expect(host.textContent).not.toContain("Cancel and go back");
-
-    await act(async () => finishExchange(exchanged()));
     await settle();
     expect(heading(host)).toBe("Your number is connected");
     expect(host.textContent).toContain("+34 612 345 678");
-    expect(host.textContent).toContain("Nothing changed on your phone");
-    expect(current()).toContain("Your first message goes through");
-    expect(host.querySelector("output.sr-only")?.textContent).toBe("Meta handed your number to Eccos.");
     expect(navigated).toEqual([]);
-
     await press(host, "Continue");
     expect(onContinue).toHaveBeenCalledTimes(1);
   });
 
-  test("Meta's FINISH event marks the screens done before the callback", async () => {
-    const host = await wizard();
-    await openMeta(host);
-    await post("FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING");
-    expect(host.querySelector('[aria-current="step"]')?.textContent).toContain("Meta hands your number to Eccos");
-  });
-
-  test("with no onContinue, connected continues to the goal chooser on /setup", async () => {
+  test("with no onContinue it loads /setup; anything short of a clean connect lands on /numbers", async () => {
     const host = await wizard();
     await openMeta(host);
     await act(async () => loginCallback?.({ authResponse: { code: "code-1" } }));
     await settle();
     await press(host, "Continue");
     expect(navigated).toEqual(["/setup"]);
-  });
-
-  test("anything short of a clean connect still lands on /numbers, where it is explained", async () => {
+    act(() => unmount?.());
+    resetConnectGuards();
+    navigated = [];
     stubs.exchangeConnectCode = async () => exchanged({ status: "failed" });
-    const host = await wizard();
-    await openMeta(host);
-    await act(async () => loginCallback?.({ authResponse: { code: "code-1" } }));
+    const failed = await wizard();
+    await openMeta(failed);
+    await act(async () => loginCallback?.({ authResponse: { code: "code-2" } }));
     await settle();
     expect(navigated).toEqual(["/numbers"]);
   });
-
-  test("an unobservable window says it is opening until Meta speaks", async () => {
-    popup = null;
-    window.open = (() => undefined) as unknown as typeof window.open;
-    const host = await wizard();
-    await openMeta(host);
-    expect(heading(host)).toBe("Opening Meta's window");
-    await post("CANCEL");
-    expect(heading(host)).toBe("Meta's window is open");
-  });
-
-  test("a window behind this one offers the fix; cancel goes back to the brief", async () => {
-    const host = await wizard({ popupWatchdogMs: 10 });
-    document.hasFocus = () => true;
-    await openMeta(host);
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 40))));
-    expect(host.textContent).toContain("Don't see Meta's window?");
-    await press(host, "Show me the fix");
-    expect(host.textContent).toContain("Click the small icon of a window with a cross.");
-    await press(host, "Cancel and go back");
-    expect(heading(host)).toBe("This is what Meta will ask you");
-  });
 });
 
-describe("troubleshooting", () => {
-  async function reported(code: string) {
-    const host = await wizard();
-    await openMeta(host);
-    await post("ERROR", { error_code: code, session_id: "f34b51d" });
-    await act(async () => loginCallback?.({ authResponse: null }));
-    await settle();
-    return host;
-  }
+describe("a code Meta reported opens its fix card", () => {
+  test.each([
+    ["3441060", "Disconnect Meta's AI", "Disconnect AI"],
+    ["2655123", "Unlink the Facebook Page", "Remove WhatsApp"],
+    ["2655082", "Unlink the Facebook Page", "Remove WhatsApp"],
+    ["3441067", "Another provider has your number", "Copy a message"],
+    ["2655122", "Unlink the unverified copy", "Linked WhatsApp accounts"],
+    ["4563004", "Use a code instead of the QR", "Use an access code instead"],
+    ["3441075", "Meta asks for the six-digit PIN", "Two-step verification"],
+    ["3441069", "Move to WhatsApp Business first", "See step by step"],
+  ])("%s", async (code, title, shown) => {
+    const host = await reported(code);
+    expect(heading(host)).toBe(title);
+    expect(document.activeElement?.textContent).toBe(title);
+    expect(host.textContent).toContain(shown);
+    expect(host.textContent).toContain(`Meta error ${code} · session f34b51d`);
+  });
 
-  test("another provider holds the number: a message to send them, and Meta's references", async () => {
+  test("the fix opens Meta again inside the click", async () => {
+    const host = await reported("3441060");
+    act(() => control(host, "Done, open Meta").click());
+    expect(loginCalls).toBe(2);
+  });
+
+  test("the AI card: Android by default, iPhone's labels on the toggle, the detail behind one disclosure", async () => {
+    const host = await reported("3441060");
+    expect(host.textContent).toContain("Response settings");
+    expect(host.textContent).not.toContain("Delete your AI agent");
+    await press(host, "iPhone");
+    expect(host.textContent).toContain("Delete your AI agent");
+    const details = host.querySelectorAll("details");
+    expect(details).toHaveLength(1);
+    expect(details[0]?.open).toBe(false);
+    expect(details[0]?.querySelector("summary")?.textContent).toBe("See step by step");
+  });
+
+  test("a blocker card links the other ties, and Back returns", async () => {
+    const host = await reported("3441060");
+    await press(host, "Facebook Page");
+    expect(heading(host)).toBe("Unlink the Facebook Page");
+    await press(host, "Back");
+    expect(heading(host)).toBe("Disconnect Meta's AI");
+  });
+
+  test("the provider card copies a message to send them", async () => {
     const copied: string[] = [];
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText: async (text: string) => void copied.push(text) },
     });
     const host = await reported("3441067");
-    expect(heading(host)).toBe("Another provider is still holding this number");
-    expect(document.activeElement?.textContent).toBe("Another provider is still holding this number");
-    expect(host.textContent).toContain("Meta error 3441067 · session f34b51d");
-    await press(host, "Copy a message you can send them");
+    await press(host, "Copy a message");
     await settle();
     expect(copied[0]).toContain("Please release it");
-    expect(host.textContent).toContain("Still stuck? Write to me.");
-
-    expect(host.textContent).toContain("Meta shows one blocker at a time. Clear these now too, if they apply: Meta's AI agent, a linked Facebook Page, and an unverified copy in another WhatsApp account.");
-    await press(host, "I fixed it, open Meta again");
-    expect(loginCalls).toBe(2);
     delete (navigator as { clipboard?: unknown }).clipboard;
   });
 
-  test("regular WhatsApp: the move, then a retry on the Business app path", async () => {
-    const host = await wizard();
-    await openMeta(host, "new-number");
-    await post("ERROR", { error_code: "3441069" });
-    await act(async () => loginCallback?.({ authResponse: null }));
-    await settle();
-    expect(heading(host)).toBe("This number is on regular WhatsApp, not WhatsApp Business");
-    let options: unknown;
-    (window as unknown as { FB: { login: unknown } }).FB.login = (cb: LoginCallback, opts: unknown) => {
-      loginCallback = cb;
-      options = opts;
-    };
-    await press(host, "I moved it, try again");
-    expect(JSON.stringify(options)).toContain("whatsapp_business_app_onboarding");
-  });
-
-  test("the six-digit PIN is told apart from Meta's SMS code", async () => {
-    const host = await reported("3441075");
-    expect(heading(host)).toBe("Meta asked for a six-digit PIN");
-    expect(host.textContent).toContain("It is not the code Meta sends by SMS.");
-    expect(host.textContent).toContain("I forgot it, and the number is on my phone");
-  });
-
-  test("an error with no screen of its own is Meta's report, with a way out", async () => {
+  test("a code with no card is Meta's report, with a way out", async () => {
     const host = await reported("2655145");
-    expect(host.textContent).toContain("Meta has restricted your Facebook account");
-    await press(host, "Use a different number");
-    expect(heading(host)).toBe("Where do you use this number today?");
+    expect(heading(host)).toBe("Meta has restricted your Facebook account");
+    await press(host, "Use another number");
+    expect(heading(host)).toBe("Connect your WhatsApp");
+  });
+});
+
+describe("Meta's window closed without a code", () => {
+  test("at the QR step: the access-code card", async () => {
+    const host = await closedQuietly("WHATSAPP_BUSINESS_APP_ONBOARDING_QR_CODE");
+    expect(heading(host)).toBe("Use a code instead of the QR");
+    expect(host.textContent).toContain("Keep WhatsApp Business open on your phone.");
+    expect(host.textContent).toContain("Open Meta again");
   });
 
-  test("the browser blocked the window: where the icon is, and Open Meta again", async () => {
+  test("anywhere else: where did you get stuck, three tiles and the green button", async () => {
+    const host = await closedQuietly("ASSET_SELECTION");
+    expect(heading(host)).toBe("Where did you get stuck?");
+    for (const tile of ["Logging in to Facebook", "The QR code", "Meta refused my number"]) expect(host.textContent).toContain(tile);
+    act(() => control(host, "Open Meta again").click());
+    expect(loginCalls).toBe(2);
+    expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "reopen" }]);
+  });
+
+  test("Meta refused my number asks what Meta said, and each answer opens its card", async () => {
+    const host = await closedQuietly();
+    await press(host, "Meta refused my number");
+    expect(heading(host)).toBe("What did Meta say?");
+    expect(host.textContent).toContain("#3441060");
+    await press(host, "Number greyed out / Not eligible");
+    expect(heading(host)).toBe("Unlink the unverified copy");
+    expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "refused" }]);
+    expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "unverified" }]);
+    await press(host, "Back");
+    await press(host, "Back");
+    expect(heading(host)).toBe("Where did you get stuck?");
+  });
+
+  test("the login and QR tiles open their cards", async () => {
+    const host = await closedQuietly();
+    await press(host, "Logging in to Facebook");
+    expect(heading(host)).toBe("Log in to Facebook first");
+    expect(host.querySelector('a[href="https://www.facebook.com/"]')).not.toBeNull();
+    await press(host, "Back");
+    await press(host, "The QR code");
+    expect(heading(host)).toBe("Use a code instead of the QR");
+  });
+
+  test("something else goes to the founder, saying where", async () => {
+    const host = await closedQuietly();
+    await press(host, "Something else");
+    expect(heading(host)).toBe("Write to me, we'll fix it");
+    expect(host.textContent).toContain("Last screen: stuck");
+    expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "other" }]);
+    const send = control(host, "Send to Santi") as HTMLAnchorElement;
+    expect(send.getAttribute("href")).toStartWith("mailto:santi@eccos.chat?");
+  });
+});
+
+describe("other outcomes", () => {
+  test("the browser blocked the window: the popup card, and Open Meta again", async () => {
     window.open = (() => null) as unknown as typeof window.open;
     const host = await wizard();
     await openMeta(host);
-    expect(heading(host)).toBe("Your browser stopped Meta's window");
-    expect(host.textContent).toContain(`Always allow pop-ups from ${window.location.host}`);
-    await press(host, "I don't see that icon");
-    expect(host.textContent).toContain("Site settings");
+    expect(heading(host)).toBe("Your browser blocked Meta");
     window.open = (() => popup) as unknown as typeof window.open;
     await press(host, "Open Meta again");
-    expect(heading(host)).toBe("Meta's window is open");
-  });
-
-  test("a window closed at the QR step leads with the access code, and offers the picker", async () => {
-    const host = await wizard();
-    await openMeta(host);
-    await post("CANCEL", { current_step: "WHATSAPP_BUSINESS_APP_ONBOARDING_QR_CODE" });
-    await act(async () => loginCallback?.({ authResponse: null }));
-    await settle();
-    expect(heading(host)).toBe("Meta's window closed at the QR code step");
-    const steps = [...host.querySelectorAll("ol li")].map((li) => li.textContent ?? "");
-    expect(steps[1]).toContain("Use an access code instead");
-    expect(host.textContent).not.toContain("email");
-    await press(host, "Something else happened?");
-    expect(heading(host)).toBe("Which message did Meta show?");
-  });
-
-  test.each([
-    ["3441060", "Meta's AI agent is on in your WhatsApp Business app", "Disconnect AI"],
-    ["2655122", "Your number sits, unverified, in another WhatsApp account", "Add a new phone number"],
-    ["2655123", "Your number is linked to a Facebook Page", "wa.me"],
-    ["4563004", "Meta could not reach the WhatsApp Business app on your phone", "Use an access code instead"],
-  ])("Meta's %s opens its guide, and the fix reopens Meta from the click", async (code, title, path) => {
-    const host = await reported(code);
-    expect(heading(host)).toBe(title);
-    expect(host.textContent).toContain(path);
-    expect(host.textContent).toContain("Meta shows one blocker at a time.");
-    expect(host.textContent).toContain(`Meta error ${code} · session f34b51d`);
-    act(() => control(host, "I fixed it, open Meta again").click());
-    expect(loginCalls).toBe(2);
-  });
-
-  test("the AI agent guide points at Tools, and Meta's own page", async () => {
-    const host = await reported("3441060");
-    expect(host.textContent).toContain("It is under Tools, not under Settings.");
-    expect(host.querySelector('a[href="https://faq.whatsapp.com/1326310392254030"]')).not.toBeNull();
+    expect(heading(host)).toBe("Keep going in Meta's window");
   });
 
   test("a failed exchange is shown in the console's words", async () => {
@@ -437,7 +413,6 @@ describe("troubleshooting", () => {
     await settle();
     expect(heading(host)).toBe("The connection did not finish");
     expect(host.textContent).toContain("already connected to another Eccos workspace");
-    expect(host.textContent).toContain("ask an admin of that workspace to invite you");
     expect(host.textContent).not.toContain("raw");
   });
 
@@ -450,154 +425,40 @@ describe("troubleshooting", () => {
     await openMeta(host);
     await act(async () => loginCallback?.({ authResponse: { code: "code-1" } }));
     await settle();
-    expect(heading(host)).toBe("This number is already in your other workspace");
-    expect(host.textContent).toContain('already connected to your workspace "Raggio di Sole". Nothing was added here.');
-    const open = [...host.querySelectorAll("button")].find((b) => b.textContent === "Open Raggio di Sole");
-    expect(open).toBeDefined();
-    expect(host.textContent).not.toContain("Try again");
+    expect(heading(host)).toBe("This number is in your other workspace");
+    expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Open Raggio di Sole")).toBe(true);
   });
 
-  test("write to Santi: their words and the technical part, sent through a mailto", async () => {
+  test("the founder line is on every screen", async () => {
     const host = await reported("3441067");
-    await press(host, "Write to Santi");
-    expect(heading(host)).toBe("Write to me and we will fix it together");
-    expect(progress(host)).toBe("Step 4 of 6 · Connect");
-    expect(host.textContent).toContain("Path: WhatsApp Business app");
-    expect(host.textContent).toContain("Meta error 3441067 · session f34b51d");
-    const field = host.querySelector("textarea") as HTMLTextAreaElement;
-    expect(host.querySelector(`label[for="${field.id}"]`)?.textContent).toBe("What happened?");
-    const send = control(host, "Send to Santi") as HTMLAnchorElement;
-    expect(send.getAttribute("href")).toStartWith("mailto:santi@eccos.chat?");
-    expect(decodeURIComponent(send.getAttribute("href") ?? "")).toContain("Meta error 3441067");
-    await press(host, "Back");
-    expect(heading(host)).toBe("Another provider is still holding this number");
-  });
-});
-
-describe("closed with no word from Meta", () => {
-  async function closedQuietly() {
-    const host = await wizard();
-    await openMeta(host);
-    await act(async () => loginCallback?.({ authResponse: null }));
-    await settle();
-    return host;
-  }
-  const options = (host: HTMLElement) =>
-    [...host.querySelectorAll("section ul li button")].map((b) => b.textContent ?? "");
-
-  test("asks which message Meta showed, with four answers", async () => {
-    const host = await closedQuietly();
-    expect(heading(host)).toBe("Which message did Meta show?");
-    expect(options(host)).toEqual([
-      "I closed it, or couldn't log in to Facebook",
-      "Meta said my number can't be used",
-      "The QR code or pairing with my phone failed",
-      "Something else",
-    ]);
-  });
-
-  test("a refused number lists every tie with Meta's words, and the fix reopens Meta", async () => {
-    const host = await closedQuietly();
-    await press(host, "Meta said my number can't be used");
-    expect(heading(host)).toBe("Meta won't use a number that is still tied to something else");
-    expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "refused" }]);
-    for (const code of ["#3441060", "#2655123", "#2655122", "#3441067"]) expect(host.textContent).toContain(code);
-    expect(host.textContent).toContain("Disconnect AI");
-    act(() => control(host, "I fixed it, open Meta again").click());
-    expect(loginCalls).toBe(2);
-  });
-
-  test("a close or a login problem retries, with the Facebook help on the same screen; Back returns to the list", async () => {
-    const host = await closedQuietly();
-    await press(host, "I closed it, or couldn't log in to Facebook");
-    expect(heading(host)).toBe("No problem, nothing changed");
-    expect(host.textContent).toContain("log in at facebook.com first");
-    await press(host, "Back");
-    expect(heading(host)).toBe("Which message did Meta show?");
-    await press(host, "The QR code or pairing with my phone failed");
-    expect(host.textContent).toContain("Use an access code instead");
-    await press(host, "Back");
-    await press(host, "I closed it, or couldn't log in to Facebook");
-    await press(host, "Open Meta again");
-    expect(loginCalls).toBe(2);
-  });
-
-  test("something else goes to the founder, saying so", async () => {
-    const host = await closedQuietly();
-    await press(host, "Something else");
-    expect(heading(host)).toBe("Write to me and we will fix it together");
-    expect(host.textContent).toContain("Said Meta showed: other");
-    expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "other" }]);
-  });
-});
-
-describe("before and while Meta's window is open", () => {
-  test("the Business app path asks one optional question; no costs nothing, yes lists every tie", async () => {
-    const host = await wizard();
-    await press(host, "I have them, continue");
-    await press(host, "In the WhatsApp Business app");
-    expect(host.textContent).toContain("If the code does not scan, choose “Use an access code instead”");
-    expect(host.textContent).toContain("Have you used this number with another WhatsApp tool or Meta feature?");
-    expect(host.textContent).not.toContain("Clear the ones that apply now");
-    await press(host, "Yes, or not sure");
-    expect(host.textContent).toContain("Clear the ones that apply now");
-    expect(host.textContent).toContain("Meta's AI agent in the WhatsApp Business app");
-    expect(host.textContent).toContain("Another WhatsApp provider");
-    await press(host, "Open Meta");
-    expect(tracked).toContainEqual(["preflight_blocker_flag", { flagged: true }]);
-  });
-
-  test("by default the question is answered no, and the new-number path does not ask it", async () => {
-    const host = await wizard();
-    await openMeta(host);
-    expect(tracked).toContainEqual(["preflight_blocker_flag", { flagged: false }]);
-    const other = await wizard();
-    await press(other, "I have them, continue");
-    await press(other, "It is a new number");
-    expect(other.textContent).not.toContain("Have you used this number");
-  });
-
-  test("the live step keeps the ways out Meta shows small", async () => {
-    const host = await wizard();
-    await openMeta(host);
-    const aid = host.querySelector("details");
-    expect(aid?.querySelector("summary")?.textContent).toBe("Stuck inside Meta?");
-    expect(aid?.textContent).toContain("Use an access code instead");
-    expect(aid?.textContent).toContain("Add a new phone number");
+    expect(host.textContent).toContain("Stuck? Write to Santi");
   });
 });
 
 describe("languages", () => {
   test("starts in the language given, and the switcher changes every screen", async () => {
     const host = await wizard({ language: "es" });
-    expect(heading(host)).toBe(CONNECT_COPY.es.ready.title);
+    expect(heading(host)).toBe(CONNECT_COPY.es.start.title);
     expect(host.querySelector("[lang]")?.getAttribute("lang")).toBe("es");
     await act(async () => (host.querySelector('button[lang="it"]') as HTMLElement).click());
-    expect(heading(host)).toBe(CONNECT_COPY.it.ready.title);
+    expect(heading(host)).toBe(CONNECT_COPY.it.start.title);
     expect(host.querySelector('button[lang="it"]')?.getAttribute("aria-pressed")).toBe("true");
   });
 });
 
 describe("in the add-number dialog", () => {
-  test("starts at the path with no progress or way back, and a clean connect reloads /numbers", async () => {
+  test("no progress, and a clean connect reloads /numbers", async () => {
     const host = await wizard({ inDialog: true });
-    expect(heading(host)).toBe("Where do you use this number today?");
-    expect(host.textContent).not.toContain("Step 2 of 6");
-    expect(host.textContent).not.toContain("Back");
-    await press(host, "In the WhatsApp Business app");
-    await press(host, "Open Meta");
+    expect(heading(host)).toBe("Connect your WhatsApp");
+    expect(host.textContent).not.toContain("Step 1 of 4");
+    await openMeta(host);
     await act(async () => loginCallback?.({ authResponse: { code: "code-1" } }));
     await settle();
     expect(navigated).toEqual(["/numbers"]);
   });
 
-  test("a refusal opens the same guide as on first run", async () => {
-    const host = await wizard({ inDialog: true });
-    await press(host, "In the WhatsApp Business app");
-    await press(host, "Open Meta");
-    await post("ERROR", { error_code: "3441060" });
-    await act(async () => loginCallback?.({ authResponse: null }));
-    await settle();
-    expect(heading(host)).toBe("Meta's AI agent is on in your WhatsApp Business app");
+  test("a refusal opens the same card as on first run", async () => {
+    const host = await reported("3441060", await wizard({ inDialog: true }));
+    expect(heading(host)).toBe("Disconnect Meta's AI");
   });
 });

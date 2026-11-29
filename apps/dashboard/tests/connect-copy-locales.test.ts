@@ -34,8 +34,41 @@ describe("every locale module carries the same keys as English", () => {
 
   test("a translated module is translated, not a copy of English", () => {
     for (const language of CONNECT_LANGUAGES.filter((l) => l !== "en")) {
-      expect(CONNECT_COPY[language].ready.title).not.toBe(CONNECT_COPY.en.ready.title);
-      expect(CONNECT_COPY[language].trouble.picker.title).not.toBe(CONNECT_COPY.en.trouble.picker.title);
+      expect(CONNECT_COPY[language].start.title).not.toBe(CONNECT_COPY.en.start.title);
+      expect(CONNECT_COPY[language].stuck.title).not.toBe(CONNECT_COPY.en.stuck.title);
+    }
+  });
+});
+
+/** Words, not marks: "Number greyed out / Not eligible" is five. */
+const words = (text: string) => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+
+/** The budget each key class may spend, from en.ts's header. */
+const LIMITS: Record<string, number> = { title: 7, line: 12, warn: 12, label: 5, action: 4, detail: 40 };
+
+function overBudget(value: unknown, path: string, out: string[]): string[] {
+  if (Array.isArray(value)) value.forEach((item, i) => overBudget(item, `${path}[${i}]`, out));
+  else if (value && typeof value === "object") {
+    for (const [key, item] of Object.entries(value)) {
+      const limit = LIMITS[key];
+      if (typeof item === "string" && limit !== undefined && words(item) > limit) out.push(`${path}.${key} (${words(item)} > ${limit})`);
+      if ((key === "path" || key === "iphone") && Array.isArray(item)) {
+        if (item.length > 4) out.push(`${path}.${key} has ${item.length} chips`);
+        for (const chip of item) if (words(chip) > 5) out.push(`${path}.${key}: "${chip}"`);
+      }
+      overBudget(item, `${path}.${key}`, out);
+    }
+  }
+  return out;
+}
+
+describe("the connect flow stays within its word budget", () => {
+  test.each(CONNECT_LANGUAGES)("%s", (language) => {
+    const copy = CONNECT_COPY[language];
+    const { signupErrors, ...rest } = copy;
+    expect(overBudget(rest, language, [])).toEqual([]);
+    for (const [code, error] of Object.entries(signupErrors)) {
+      expect({ code, sentences: error.body.split(/[.!?](?:\s|$)/).filter((part) => part.trim()).length }).toEqual({ code, sentences: 1 });
     }
   });
 });

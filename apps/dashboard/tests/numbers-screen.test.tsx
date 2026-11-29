@@ -27,19 +27,16 @@ describe("the add-number fork", () => {
     // `featureType` rides in FB.login's extras, so which onboarding runs is
     // fixed before the popup opens and has to be the customer's choice.
     const html = render();
-    expect(html).toContain("In the WhatsApp Business app on my phone");
-    expect(html).toContain("It is a new number, or it is not on WhatsApp");
+    expect(html).toContain("In WhatsApp Business");
+    expect(html).toContain("s a new number");
     expect(html).not.toContain("access token");
     expect(html).not.toContain('type="password"');
   });
 
-  test("each path states its own consequence before the operator commits", () => {
-    // THE POINT OF THE FORK: the new-number path takes a number live on the
-    // WhatsApp Business app off the app, and nothing Meta shows says so.
+  test("the path that keeps the app is the default; the other warns when picked (connect-wizard.test)", () => {
     const html = render();
-    expect(html).toContain("A number on WhatsApp today stops working in the app.");
-    expect(html).toContain("text-warning-foreground");
-    expect(html).toContain("You keep using the app exactly as today.");
+    expect(html).toContain("The app keeps working.");
+    expect(html).toMatch(/aria-pressed="true"[^>]*>[\s\S]*?In WhatsApp Business/);
   });
 
   test("panels and buttons stay square", () => {
@@ -57,7 +54,7 @@ describe("the add-number fork", () => {
   test("no frame of its own and no progress: the dialog is the frame", () => {
     const html = render();
     expect(html).not.toContain("sm:border-border sm:bg-card");
-    expect(html).not.toContain("Step 2 of 6");
+    expect(html).not.toContain("Step 1 of 4");
   });
 
   test("the cards wear interactive anatomy, not structural hairlines", () => {

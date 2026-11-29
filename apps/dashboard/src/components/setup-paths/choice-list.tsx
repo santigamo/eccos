@@ -1,5 +1,5 @@
 import { ArrowRightIcon, type LucideIcon } from "lucide-react";
-import { CHOICE_CARD } from "../connect-wizard/path-step";
+import { CHOICE_CARD } from "../connect-wizard/wizard-frame";
 
 export type Choice<T extends string> = { id: T; icon: LucideIcon; title: string; detail: string };
 

@@ -2,27 +2,32 @@ import type { Feedback } from "../components/dashboard/use-embedded-signup";
 import { QR_CODE_STEP } from "./connect-result";
 import type { ConnectPath } from "./embedded-signup";
 
-/** Ties Meta refuses while any exists, and reports one at a time: cleared together, they cost one retry. */
-export const EXCLUSIVE_BLOCKERS = ["meta-ai", "page", "unverified", "provider"] as const;
+/** Ties Meta refuses while any exists, and reports one at a time. */
+export const EXCLUSIVE_BLOCKERS = ["meta-ai", "page", "provider", "unverified"] as const;
 export type ExclusiveBlocker = (typeof EXCLUSIVE_BLOCKERS)[number];
 
-/** What a customer can say Meta showed, when Meta's window closed without telling us; `refused` is any exclusivity blocker. */
-export const PICKER_OPTIONS = ["retry", "refused", "pairing", "other"] as const;
-export type PickerOption = (typeof PICKER_OPTIONS)[number];
-export type Blocker = Exclude<PickerOption, "other">;
+/** A fix card: one template, one card per blocker. */
+export type Fix = ExclusiveBlocker | "qr" | "login" | "pin" | "regular-app" | "popup";
 
-/** Which troubleshooting screen an attempt's feedback opens. `closed` asks which message Meta showed. */
-export type Trouble = ExclusiveBlocker | Blocker | "regular-app" | "pin" | "meta" | "popup" | "closed" | "closed-qr" | "error";
+/**
+ * What the wizard shows after Meta's window: a fix card, "where did you get
+ * stuck" (`stuck`), "what did Meta say" (`said`), Meta's report of a code with
+ * no card (`meta`), or a console failure (`error`).
+ */
+export type Trouble = Fix | "stuck" | "said" | "meta" | "error";
 
-const BY_CODE: Record<string, Trouble> = {
-  "3441067": "provider",
-  "3441069": "regular-app",
-  "3441075": "pin",
+/** What a customer answers on the stuck and said screens, counted as `es_blocker_picked`. */
+export type PickedBlocker = "reopen" | "login" | "qr" | "refused" | ExclusiveBlocker | "other";
+
+const BY_CODE: Record<string, Fix> = {
   "3441060": "meta-ai",
-  "2655122": "unverified",
   "2655123": "page",
   "2655082": "page",
-  "4563004": "pairing",
+  "3441067": "provider",
+  "2655122": "unverified",
+  "4563004": "qr",
+  "3441075": "pin",
+  "3441069": "regular-app",
 };
 
 /** Null while nothing went wrong, or while the window may just be behind this one. */
@@ -30,14 +35,14 @@ export function troubleFor(feedback: Feedback | null): Trouble | null {
   if (!feedback) return null;
   if (feedback.tone === "meta") return BY_CODE[feedback.code] ?? "meta";
   if (feedback.tone === "blocked") return "popup";
-  if (feedback.tone === "notice") return feedback.step === QR_CODE_STEP ? "closed-qr" : "closed";
+  if (feedback.tone === "notice") return feedback.step === QR_CODE_STEP ? "qr" : "stuck";
   if (feedback.tone === "error") return "error";
   return null;
 }
 
-/** The exclusivity blockers a card names besides its own, so the next retry meets none of them. */
-export function otherBlockers(trouble: Trouble): ExclusiveBlocker[] {
-  return EXCLUSIVE_BLOCKERS.filter((blocker) => blocker !== trouble);
+/** The other ties a blocker's card links to, so the next retry meets none of them. */
+export function otherBlockers(fix: Fix): ExclusiveBlocker[] {
+  return (EXCLUSIVE_BLOCKERS as readonly Fix[]).includes(fix) ? EXCLUSIVE_BLOCKERS.filter((b) => b !== fix) : [];
 }
 
 /** Where Meta's window was closed, when the console knows the screen. */
@@ -62,12 +67,12 @@ export function helpContext({
   path: ConnectPath | null;
   stage: string;
   feedback: Feedback | null;
-  picked?: PickerOption;
+  picked?: string;
 }): string[] {
   const lines = [`Path: ${path ? PATH_NAMES[path] : "not chosen yet"}`, `Stopped at: ${stage}`];
   const closed = closedAt(feedback);
   if (closed) lines.push(closed);
-  if (picked) lines.push(`Said Meta showed: ${picked}`);
+  if (picked) lines.push(`Last screen: ${picked}`);
   if (feedback?.tone === "meta") lines.push(feedback.error.refs);
   else if (feedback?.tone === "error" || feedback?.tone === "blocked") lines.push(feedback.text);
   return lines;

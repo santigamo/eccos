@@ -15,14 +15,14 @@ import { ToolTest } from "./tool-test";
 type View = "goal" | "inbox" | "tool-pick" | "tool-address" | "tool-test" | "key" | "send" | "paywall";
 
 const PROGRESS: Record<View, [step: number, label?: string]> = {
-  goal: [5],
-  "tool-pick": [5],
-  "tool-address": [5],
-  key: [5],
-  inbox: [6],
-  "tool-test": [6],
-  send: [6],
-  paywall: [6, "Done"],
+  goal: [3],
+  "tool-pick": [3],
+  "tool-address": [3],
+  key: [3],
+  inbox: [4],
+  "tool-test": [4],
+  send: [4],
+  paywall: [4, "Done"],
 };
 
 export type SetupWizardProps = {

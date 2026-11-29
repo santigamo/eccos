@@ -29,9 +29,8 @@ the ones that apply:
 - **Another WhatsApp provider** (a chatbot, a CRM or an agency) that still has the number: see
   [#3441067](#another-portfolio-or-provider-holds-the-number-3441067).
 
-The console asks this question before it opens Meta's window, and lists the same four ties if you
-answer yes. If Meta's window closes without an error, the console asks which message Meta showed
-and opens the matching fix.
+If Meta's window closes without an error, the console asks where you got stuck and, if Meta
+refused the number, which of these it named, then opens the matching fix.
 
 ## Quick answers
 
