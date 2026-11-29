@@ -1,6 +1,8 @@
 import { isRedirect } from "@tanstack/react-router";
 import type { RetryFailedResult, RetryFailedWindow } from "@eccos/gateway-contract";
 import type { Result } from "../server/gateway";
+import { type ErrorCopy, en as errorsEn } from "../messages/errors/en";
+import { type LogsCopy, en } from "../messages/logs/en";
 import { failureCopy } from "./failure";
 
 /**
@@ -76,13 +78,13 @@ export type WindowReading = { ok: true; window: RetryFailedWindow } | { ok: fals
  * 10:30:20, inside the minute the operator named, would fall just outside it.
  * It also means the default `to` (now) includes everything up to now.
  */
-export function readWindow(fromInput: string, toInput: string): WindowReading {
+export function readWindow(fromInput: string, toInput: string, m: LogsCopy["retryFailed"] = en.retryFailed): WindowReading {
   const from = parseLocalInput(fromInput);
-  if (from === null) return { ok: false, reason: "Choose the date and time the window starts." };
+  if (from === null) return { ok: false, reason: m.chooseStart };
   const toStart = parseLocalInput(toInput);
-  if (toStart === null) return { ok: false, reason: "Choose the date and time the window ends." };
+  if (toStart === null) return { ok: false, reason: m.chooseEnd };
   const to = toStart + MINUTE_MS - 1;
-  if (from > to) return { ok: false, reason: "The window has to end after it starts." };
+  if (from > to) return { ok: false, reason: m.endAfterStart };
   return { ok: true, window: { from, to } };
 }
 
@@ -105,15 +107,17 @@ export type RetryFailedSender = (arg: {
 export async function submitRetryFailed(
   input: { wabaId: string; fromInput: string; toInput: string },
   send: RetryFailedSender,
+  m: LogsCopy["retryFailed"] = en.retryFailed,
+  failure: ErrorCopy["failure"] = errorsEn.failure,
 ): Promise<RetryFailedNotice> {
-  const reading = readWindow(input.fromInput, input.toInput);
-  if (!reading.ok) return { ok: false, title: "Check the window", detail: reading.reason };
+  const reading = readWindow(input.fromInput, input.toInput, m);
+  if (!reading.ok) return { ok: false, title: m.checkWindow, detail: reading.reason };
   try {
     const result = await send({ data: { wabaId: input.wabaId, ...reading.window } });
     if (!result.ok) {
       // Keyed on the failure's class, never its message, like every other
       // inline notice: a role without `operate` reads as that, not as an outage.
-      const copy = failureCopy(result);
+      const copy = failureCopy(result, failure);
       return { ok: false, ...copy };
     }
     return { ok: true, ...result.data };
@@ -123,7 +127,7 @@ export async function submitRetryFailed(
     // what raise here, and the message is the only thing known about either.
     return {
       ok: false,
-      title: "The request did not go through",
+      title: m.requestFailed,
       detail: error instanceof Error ? error.message : String(error),
     };
   }
@@ -131,26 +135,18 @@ export async function submitRetryFailed(
 
 /** The lines the result is read in: what was queued, and, only when there is
  * something to say, what could not be. */
-export function retryResultLines(result: { requeued: number; skippedRedacted: number }): {
+export function retryResultLines(
+  result: { requeued: number; skippedRedacted: number },
+  m: LogsCopy["retryFailed"] = en.retryFailed,
+): {
   headline: string;
   notes: string[];
 } {
   const { requeued, skippedRedacted } = result;
   const notes: string[] = [];
-  if (skippedRedacted > 0) {
-    notes.push(
-      skippedRedacted === 1
-        ? "1 could not be replayed: its content is past the retention window."
-        : `${skippedRedacted} could not be replayed: their content is past the retention window.`,
-    );
-  }
+  if (skippedRedacted > 0) notes.push(m.skipped(skippedRedacted));
   // An empty window usually means the wrong dates, so say that the search found
   // nothing rather than leave a bare zero to be read as a fault.
-  if (requeued === 0 && skippedRedacted === 0) {
-    notes.push("No failed deliveries were enqueued in this window.");
-  }
-  return {
-    headline: `${requeued} ${requeued === 1 ? "delivery" : "deliveries"} queued again`,
-    notes,
-  };
+  if (requeued === 0 && skippedRedacted === 0) notes.push(m.nothingInWindow);
+  return { headline: m.queuedAgain(requeued), notes };
 }

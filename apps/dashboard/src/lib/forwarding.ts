@@ -1,4 +1,5 @@
 import type { LastForward, SubscriberConfig } from "@eccos/gateway-contract";
+import { en, type LogsCopy } from "../messages/logs/en";
 import { eventKindNoun } from "./logs";
 
 /**
@@ -198,8 +199,8 @@ export function deliveryMoment(
  * than rendering as empty: the metadata row survives on purpose as delivery
  * evidence, and an empty cell would read as a bug.
  */
-export function batchEventSummary(payload: string): string {
-  if (payload === "") return "content expired";
+export function batchEventSummary(payload: string, m: Pick<LogsCopy, "kinds" | "deliveries"> = en): string {
+  if (payload === "") return m.deliveries.contentExpired;
   let parsed: { events?: unknown };
   try {
     parsed = JSON.parse(payload) as { events?: unknown };
@@ -216,7 +217,7 @@ export function batchEventSummary(payload: string): string {
     counts.set(type, (counts.get(type) ?? 0) + 1);
   }
   return [...counts.entries()]
-    .map(([type, n]) => `${n} ${eventKindNoun(type, n)}`)
+    .map(([type, n]) => `${n} ${eventKindNoun(type, n, m.kinds)}`)
     .join(" · ");
 }
 

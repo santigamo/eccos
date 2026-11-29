@@ -3,7 +3,11 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { estimateMinutes, fmtMinutes } from "../../lib/broadcast-draft";
 import { type ListCheck, skippedCount } from "../../lib/recipient-list";
 import { categoryLabel } from "../../lib/template-view";
-import { FactCell, FactsStrip, fmtCount, StatusTag } from "../../ui";
+import { useMessages } from "../../i18n/context";
+import { formatNumber } from "../../i18n/format";
+import { broadcasts } from "../../messages/broadcasts";
+import { dateLocale } from "../../lib/send-at";
+import { FactCell, FactsStrip, StatusTag } from "../../ui";
 import {
   IDENTITY_TIER,
   SectionHeading,
@@ -16,9 +20,6 @@ const META_LIMITS =
 const META_PRICING = "https://developers.facebook.com/docs/whatsapp/pricing";
 /** Past this many recipients Meta's 24-hour messaging limit can bite a new account. */
 const LIMIT_NOTE_FROM = 250;
-
-const plural = (n: number, one: string, many: string) =>
-  `${fmtCount(n)} ${n === 1 ? one : many}`;
 
 function ExternalLink({
   href,
@@ -46,41 +47,34 @@ export function ReviewFacts({
   pacePerMinute: number;
   onDownload: () => void;
 }) {
+  const messages = useMessages(broadcasts);
+  const m = messages.review;
+  const count = (value: number) => formatNumber(messages.locale, value);
   const recipients = check.counts.send;
   const skipped = skippedCount(check);
   const minutes = estimateMinutes(recipients, pacePerMinute);
   const doneAt = new Date(Date.now() + minutes * 60_000).toLocaleTimeString(
-    [],
+    dateLocale(messages.locale),
     { hour: "2-digit", minute: "2-digit" },
   );
   const reasons = [
-    check.counts.duplicate
-      ? plural(check.counts.duplicate, "duplicate", "duplicates")
-      : null,
-    check.counts.invalid
-      ? plural(check.counts.invalid, "invalid number", "invalid numbers")
-      : null,
-    check.counts.missing
-      ? plural(check.counts.missing, "missing value", "missing values")
-      : null,
-    check.counts.too_long
-      ? plural(check.counts.too_long, "value too long", "values too long")
-      : null,
+    check.counts.duplicate ? m.reasons.duplicate(check.counts.duplicate) : null,
+    check.counts.invalid ? m.reasons.invalid(check.counts.invalid) : null,
+    check.counts.missing ? m.reasons.missing(check.counts.missing) : null,
+    check.counts.too_long ? m.reasons.too_long(check.counts.too_long) : null,
   ].filter(Boolean);
 
   return (
-    <FactsStrip label="Broadcast summary">
+    <FactsStrip label={m.summary}>
       <FactCell
-        kicker="Recipients"
-        value={fmtCount(recipients)}
-        caption={`of the ${fmtCount(check.rows.length)} rows in your list`}
+        kicker={m.recipients}
+        value={count(recipients)}
+        caption={m.ofRows(check.rows.length)}
       />
       <FactCell
-        kicker="Skipped"
-        value={fmtCount(skipped)}
-        caption={
-          skipped === 0 ? "every row will be sent" : `${reasons.join(" · ")}`
-        }
+        kicker={m.skipped}
+        value={count(skipped)}
+        caption={skipped === 0 ? m.everyRow : `${reasons.join(" · ")}`}
       >
         {skipped > 0 ? (
           <button
@@ -88,14 +82,14 @@ export function ReviewFacts({
             onClick={onDownload}
             className="text-sm text-foreground underline underline-offset-4"
           >
-            Download CSV
+            {m.downloadCsv}
           </button>
         ) : null}
       </FactCell>
       <FactCell
-        kicker="Estimated time"
-        value={fmtMinutes(minutes)}
-        caption={`at ${fmtCount(pacePerMinute)} a minute · done around ${doneAt}, later if Meta slows it down`}
+        kicker={m.estimated}
+        value={fmtMinutes(minutes, messages)}
+        caption={m.pace(pacePerMinute, doneAt)}
       />
     </FactsStrip>
   );
@@ -129,6 +123,7 @@ export function BroadcastReview({
   consent: boolean | null;
   onConsent: (consent: boolean) => void;
 }) {
+  const m = useMessages(broadcasts).review;
   const recipients = check.counts.send;
   return (
     <div className="flex flex-col gap-8">
@@ -136,11 +131,11 @@ export function BroadcastReview({
         aria-labelledby="review-message-title"
         className="flex flex-col gap-3"
       >
-        <SectionHeading id="review-message-title" title="What will be sent" />
+        <SectionHeading id="review-message-title" title={m.whatWillBeSent} />
         <SectionFrame flush>
           <Rows>
-            {label.trim() ? <Row label="Name">{label.trim()}</Row> : null}
-            <Row label="Template">
+            {label.trim() ? <Row label={m.rows.name}>{label.trim()}</Row> : null}
+            <Row label={m.rows.template}>
               <span className="inline-flex items-center gap-3">
                 <span className="font-mono">
                   {templateName} · {language}
@@ -150,51 +145,41 @@ export function BroadcastReview({
                 ) : null}
               </span>
             </Row>
-            <Row label="From">
+            <Row label={m.rows.from}>
               <span className="font-mono">{sender}</span>
             </Row>
-            <Row label="Starts">
+            <Row label={m.rows.starts}>
               <span className="flex flex-col gap-0.5 py-1">
-                <span>As soon as you confirm</span>
+                <span>{m.asSoon}</span>
                 <span className={`font-normal ${SUPPORT_TIER}`}>
-                  Sent messages cannot be recalled. You can cancel the rest
-                  while it runs.
+                  {m.cannotRecall}
                 </span>
                 {running.now >= running.max ? (
                   <span className="text-sm font-normal text-warning-foreground">
-                    {fmtCount(running.now)} broadcasts are already running on
-                    this WhatsApp Business Account, the most at once: this one
-                    is refused until one of them ends.
+                    {m.tooManyRunning(running.now)}
                   </span>
                 ) : null}
               </span>
             </Row>
             {check.cleaned > 0 ? (
-              <Row label="Values">
+              <Row label={m.rows.values}>
                 <span className={`block py-1 font-normal ${SUPPORT_TIER}`}>
-                  {plural(check.cleaned, "cell has", "cells have")} line breaks,
-                  tabs or long runs of spaces, which Meta refuses: they are sent
-                  as one space.
+                  {m.cleaned(check.cleaned)}
                 </span>
               </Row>
             ) : null}
             {recipients > LIMIT_NOTE_FROM ? (
-              <Row label="Meta's limit">
+              <Row label={m.rows.limit}>
                 <span className={`block py-1 font-normal ${SUPPORT_TIER}`}>
-                  Meta caps how many people a business can message in 24 hours.
-                  Past your limit it refuses the rest, and they show here as
-                  failed.{" "}
-                  <ExternalLink href={META_LIMITS}>
-                    Check your limit in WhatsApp Manager
-                  </ExternalLink>
+                  {m.limit}{" "}
+                  <ExternalLink href={META_LIMITS}>{m.limitLink}</ExternalLink>
                 </span>
               </Row>
             ) : null}
-            <Row label="Cost">
+            <Row label={m.rows.cost}>
               <span className={`block py-1 font-normal ${SUPPORT_TIER}`}>
-                Eccos charges nothing per message. Meta bills each delivered
-                message to your WhatsApp Business Account.{" "}
-                <ExternalLink href={META_PRICING}>Meta's pricing</ExternalLink>
+                {m.cost}{" "}
+                <ExternalLink href={META_PRICING}>{m.costLink}</ExternalLink>
               </span>
             </Row>
           </Rows>
@@ -207,21 +192,18 @@ export function BroadcastReview({
           className="flex flex-col gap-3"
         >
           <div className="flex flex-col gap-1">
-            <SectionHeading id="review-consent-title" title="Consent" />
+            <SectionHeading id="review-consent-title" title={m.consent.title} />
             <p className={`m-0 ${SUPPORT_TIER}`}>
-              Asked because this is a marketing template.
+              {m.consent.note}
             </p>
           </div>
           <SectionFrame flush>
             <div className="flex flex-col gap-2 border-b border-(--line) px-5 py-4 text-sm text-foreground">
               <p className="m-0">
-                Meta allows marketing messages only to people who agreed to
-                receive them. Blocks and reports lower this number's quality
-                rating and can pause the template.
+                {m.consent.policy}
               </p>
               <p className="m-0">
-                Eccos keeps no opt-out list: remove anyone who asked you to stop
-                before you send.
+                {m.consent.optOut}
               </p>
             </div>
             <div className="flex items-center gap-3 px-5 py-4">
@@ -234,8 +216,7 @@ export function BroadcastReview({
                 htmlFor="broadcast-consent"
                 className={`cursor-pointer ${IDENTITY_TIER}`}
               >
-                Everyone on this list agreed to receive WhatsApp messages from
-                us.
+                {m.consent.label}
               </label>
             </div>
           </SectionFrame>

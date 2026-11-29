@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { en } from "../../messages/logs/en";
 import { retryFailedDeliveries } from "../../server/gateway";
 import {
   defaultWindowInputs,
@@ -10,6 +11,9 @@ import {
   submitRetryFailed,
   type RetryFailedNotice,
 } from "../../lib/retry-window";
+import { useMessages } from "../../i18n/context";
+import { errors } from "../../messages/errors";
+import { type LogsCopy, logs } from "../../messages/logs";
 import { fmtTsShort } from "../../ui";
 
 const LABEL = "mb-1 block text-[11px] font-medium tracking-wider text-muted-foreground uppercase";
@@ -35,8 +39,8 @@ const DATE_TIME_INPUT = "dark:[color-scheme:dark]";
 /** The window as the console writes every other instant: UTC, to the second.
  * The Enqueued column reads in UTC, so this is what lets an operator check a
  * window typed in local time against the rows it is meant to cover. */
-export function describeWindow(window: { from: number; to: number }): string {
-  return `${fmtTsShort(window.from)} to ${fmtTsShort(window.to)}`;
+export function describeWindow(window: { from: number; to: number }, m: LogsCopy["retryFailed"] = en.retryFailed): string {
+  return m.range(fmtTsShort(window.from), fmtTsShort(window.to));
 }
 
 export interface RetryFailedFieldsProps {
@@ -62,19 +66,19 @@ export function RetryFailedFields({
   notice,
   onSubmit,
 }: RetryFailedFieldsProps) {
-  const reading = readWindow(from, to);
+  const m = useMessages(logs).retryFailed;
+  const reading = readWindow(from, to, m);
 
   return (
     <form onSubmit={onSubmit} aria-busy={submitting} className="flex flex-col gap-4 px-4 pb-4">
       <p className="m-0 max-w-prose text-sm text-pretty text-foreground/80">
-        Sends every failed delivery enqueued in this window again. Each keeps its{" "}
-        <code className="font-mono text-xs">x-idempotency-key</code>, so your server can drop
-        repeats. Older events arrive late.
+        {m.introBefore} <code className="font-mono text-xs">x-idempotency-key</code>
+        {m.introAfter}
       </p>
 
       <div>
         <label htmlFor="retry-failed-from" className={LABEL}>
-          From
+          {m.from}
         </label>
         <Input
           id="retry-failed-from"
@@ -89,7 +93,7 @@ export function RetryFailedFields({
 
       <div>
         <label htmlFor="retry-failed-to" className={LABEL}>
-          To
+          {m.to}
         </label>
         <Input
           id="retry-failed-to"
@@ -104,9 +108,9 @@ export function RetryFailedFields({
 
       {reading.ok ? (
         <p id="retry-failed-window" className={`${HELP} mt-0`}>
-          Both are your local time, and the minute you pick is included. The Enqueued column shows
-          UTC, so this window covers{" "}
-          <span className="font-mono break-words">{describeWindow(reading.window)}</span>.
+          {m.windowBefore}{" "}
+          <span className="font-mono break-words">{describeWindow(reading.window, m)}</span>
+          {m.windowAfter}
         </p>
       ) : (
         // The blocker sentence IS the reason the button is off, and it is on
@@ -123,7 +127,7 @@ export function RetryFailedFields({
         aria-busy={submitting}
         disabled={submitting || !reading.ok}
       >
-        {submitting ? "Retrying…" : "Retry failed deliveries"}
+        {submitting ? m.submitting : m.submit}
       </Button>
 
       {/* Mounted even when empty: a live region that appears with its message is
@@ -141,8 +145,9 @@ export function RetryFailedFields({
 
 /** Exported so the result's wording is asserted directly. */
 export function NoticeBody({ notice }: { notice: RetryFailedNotice }) {
+  const m = useMessages(logs).retryFailed;
   if (notice.ok) {
-    const { headline, notes } = retryResultLines(notice);
+    const { headline, notes } = retryResultLines(notice, m);
     return (
       <span className="block">
         <span className="block text-sm text-foreground">{headline}</span>
@@ -185,6 +190,8 @@ export function RetryFailedForm({
   const [to, setTo] = useState(initial.to);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<RetryFailedNotice | null>(null);
+  const m = useMessages(logs).retryFailed;
+  const failure = useMessages(errors).failure;
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -195,6 +202,8 @@ export function RetryFailedForm({
       const next = await submitRetryFailed(
         { wabaId, fromInput: from, toInput: to },
         retryFailedDeliveries,
+        m,
+        failure,
       );
       setNotice(next);
       if (next.ok) await onRetried?.();
@@ -241,6 +250,7 @@ export function RetryFailedSheet({
   onRetried?: () => Promise<unknown>;
 }) {
   const [busy, setBusy] = useState(false);
+  const m = useMessages(logs).retryFailed;
 
   return (
     <Sheet
@@ -256,7 +266,7 @@ export function RetryFailedSheet({
     >
       <SheetContent side="right" className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-md">
         <SheetHeader className="gap-2">
-          <SheetTitle className="text-sm">Retry failed deliveries</SheetTitle>
+          <SheetTitle className="text-sm">{m.title}</SheetTitle>
         </SheetHeader>
         <RetryFailedForm wabaId={wabaId} onRetried={onRetried} onBusyChange={setBusy} />
       </SheetContent>

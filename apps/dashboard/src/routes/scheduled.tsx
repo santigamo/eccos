@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { createFileRoute, useLoaderData, useRouter } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
+import type { BulkSendRefusal } from "@eccos/gateway-contract";
 
 import { Button } from "@/components/ui/button";
 import { MetaErrorCell } from "../components/broadcasts/meta-error-cell";
@@ -21,6 +22,7 @@ import { SendAtCell } from "../components/scheduled/send-at-cell";
 import { FirstRun } from "../components/sending/first-run";
 import { Callout } from "../components/ui/callout";
 import { useLiveRefresh } from "../hooks/use-live-refresh";
+import { useMessages } from "../i18n/context";
 import { scheduledCurl, tomorrowAtNine } from "../lib/curl";
 import { loaderFailure } from "../lib/failure";
 import { invalidatePage } from "../lib/invalidate";
@@ -28,21 +30,23 @@ import { EMPTY_CELL, wamidTail } from "../lib/logs";
 import { rootRole } from "../lib/root-role";
 import { LIVE_STALE_MS } from "../lib/route-stale";
 import {
-  SCHEDULED_EMPTY,
   normalizeScheduledStatus,
   normalizeScheduleKey,
   readsSoonestFirst,
+  scheduledEmpty,
   scheduledFirstRun,
   scheduledOutcome,
 } from "../lib/scheduled";
 import { shortWhen } from "../lib/schedule-draft";
 import { normalizeSearchWabaId } from "../lib/search";
 import { rootSendsPaused, scopedWaba } from "../lib/sends-paused";
-import { BULK_REFUSAL_LINE, HELD_LINE, bulkRefusal } from "../lib/capabilities";
+import { bulkRefusal } from "../lib/capabilities";
 import { BulkGateBanner } from "../components/numbers/bulk-gate-banner";
+import { capabilities } from "../messages/capabilities";
+import { type ScheduledCopy, scheduled as scheduledMessages } from "../messages/scheduled";
 import { gatewayOriginOrNull, listScheduled } from "../server/gateway";
 import type { ScheduledSend, ScheduledStatus } from "../server/gateway";
-import { Page, StatusTag, fmtCount, fmtTs } from "../ui";
+import { Page, StatusTag, fmtTs } from "../ui";
 
 /**
  * ── SCHEDULED ───────────────────────────────────────────────────────────────
@@ -53,8 +57,7 @@ import { Page, StatusTag, fmtCount, fmtTs } from "../ui";
 
 type ScheduledSearch = { wabaId?: string; status?: ScheduledStatus; cursor?: string; trail?: PageTrail };
 
-const TITLE = "Scheduled sends";
-const GUIDE = { href: "https://docs.eccos.chat/scheduled-sends", label: "Scheduled sends guide" };
+const GUIDE_HREF = "https://docs.eccos.chat/scheduled-sends";
 
 export const Route = createFileRoute("/scheduled")({
   staleTime: LIVE_STALE_MS,
@@ -73,26 +76,36 @@ export const Route = createFileRoute("/scheduled")({
     return { list, origin };
   },
   component: ScheduledPage,
-  pendingComponent: () => <GridPending title={TITLE} kicker="Sending" columns={scheduledColumns()} />,
+  pendingComponent: ScheduledPending,
 });
 
 const columnHelper = createColumnHelper<DataGridFeatures, ScheduledSend>();
 
-function scheduledColumns(opts: { showPhone?: boolean; onCancel?: (row: ScheduledSend) => void } = {}) {
+function ScheduledPending() {
+  const m = useMessages(scheduledMessages);
+  const held = useMessages(capabilities).held;
+  return <GridPending title={m.title} kicker={m.kicker} columns={scheduledColumns(m, held)} />;
+}
+
+function scheduledColumns(
+  m: ScheduledCopy,
+  held: Record<BulkSendRefusal, string>,
+  opts: { showPhone?: boolean; onCancel?: (row: ScheduledSend) => void } = {},
+) {
   return [
     columnHelper.accessor("sendAt", {
       id: "send_at",
-      header: "Send at",
+      header: m.columns.sendAt,
       cell: (info) => <SendAtCell row={info.row.original} />,
       meta: { cellClassName: "whitespace-nowrap" },
     }),
     columnHelper.accessor("key", {
       id: "key",
-      header: "Key",
+      header: m.columns.key,
       cell: (info) => (
         <span
           className="font-mono text-xs break-all"
-          title={`created ${fmtTs(info.row.original.createdAt)} · updated ${fmtTs(info.row.original.updatedAt)}`}
+          title={m.keyTitle(fmtTs(info.row.original.createdAt), fmtTs(info.row.original.updatedAt))}
         >
           {info.getValue()}
         </span>
@@ -100,13 +113,13 @@ function scheduledColumns(opts: { showPhone?: boolean; onCancel?: (row: Schedule
     }),
     columnHelper.accessor("to", {
       id: "to",
-      header: "To",
+      header: m.columns.to,
       cell: (info) => <span className="font-mono text-xs">{info.getValue()}</span>,
       meta: { cellClassName: "whitespace-nowrap" },
     }),
     columnHelper.accessor("template", {
       id: "template",
-      header: "Template",
+      header: m.columns.template,
       cell: (info) => (
         <>
           {info.getValue().name}
@@ -117,7 +130,7 @@ function scheduledColumns(opts: { showPhone?: boolean; onCancel?: (row: Schedule
     }),
     columnHelper.accessor("attempts", {
       id: "attempts",
-      header: "Attempts",
+      header: m.columns.attempts,
       cell: (info) =>
         info.getValue() === 0 ? (
           <span className="text-muted-foreground">{EMPTY_CELL}</span>
@@ -128,7 +141,7 @@ function scheduledColumns(opts: { showPhone?: boolean; onCancel?: (row: Schedule
     }),
     columnHelper.display({
       id: "outcome",
-      header: "Outcome",
+      header: m.columns.outcome,
       cell: (info) => {
         const outcome = scheduledOutcome(info.row.original);
         if (!outcome) return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
@@ -140,16 +153,16 @@ function scheduledColumns(opts: { showPhone?: boolean; onCancel?: (row: Schedule
               </span>
             );
           case "expired":
-            return <span className="text-muted-foreground">expired</span>;
+            return <span className="text-muted-foreground">{m.expired}</span>;
           case "error":
             return <MetaErrorCell raw={outcome.raw} />;
           case "unknown":
-            return "unknown outcome";
+            return m.unknownOutcome;
           case "held":
             return (
               <span className="inline-flex items-center gap-2">
-                <StatusTag status="held" />
-                <span className="text-xs text-muted-foreground">{HELD_LINE[outcome.reason]}</span>
+                <StatusTag status={m.states.held} tone="warning" />
+                <span className="text-xs text-muted-foreground">{held[outcome.reason]}</span>
               </span>
             );
         }
@@ -160,7 +173,7 @@ function scheduledColumns(opts: { showPhone?: boolean; onCancel?: (row: Schedule
       ? [
           columnHelper.accessor("phoneNumberId", {
             id: "phone_number_id",
-            header: "Phone",
+            header: m.columns.phone,
             cell: (info) => <span className="font-mono text-xs">{info.getValue()}</span>,
             meta: { cellClassName: "text-foreground/80 break-all" },
           }),
@@ -170,7 +183,7 @@ function scheduledColumns(opts: { showPhone?: boolean; onCancel?: (row: Schedule
       ? [
           columnHelper.display({
             id: "actions",
-            header: () => <span className="sr-only">Actions</span>,
+            header: () => <span className="sr-only">{m.columns.actions}</span>,
             cell: (info) => (
               <Button
                 type="button"
@@ -181,7 +194,7 @@ function scheduledColumns(opts: { showPhone?: boolean; onCancel?: (row: Schedule
                   opts.onCancel?.(info.row.original);
                 }}
               >
-                Cancel
+                {m.cancel}
               </Button>
             ),
             meta: { headerClassName: "text-right", cellClassName: "text-right whitespace-nowrap" },
@@ -197,6 +210,8 @@ function ScheduledPage() {
   const root = useLoaderData({ from: "__root__" });
   const router = useRouter();
   const navigate = Route.useNavigate();
+  const m = useMessages(scheduledMessages);
+  const caps = useMessages(capabilities);
   const liveRefresh = useLiveRefresh("scheduled");
   const refreshControls = <RefreshControls {...liveRefresh} />;
   const [cancelling, setCancelling] = useState<ScheduledSend | null>(null);
@@ -205,7 +220,7 @@ function ScheduledPage() {
 
   if (!result.ok) {
     return (
-      <Page title={TITLE} kicker="Sending" actions={refreshControls}>
+      <Page title={m.title} kicker={m.kicker} actions={refreshControls}>
         <FailureView failure={result} />
       </Page>
     );
@@ -220,16 +235,17 @@ function ScheduledPage() {
   const waba = scopedWaba(root, wabaId);
   const refusal = bulkRefusal(waba);
   const gate = canSchedule ? <BulkGateBanner waba={waba} what="scheduled" /> : null;
+  const guide = { href: GUIDE_HREF, label: m.guide };
   const scheduleButton = (variant: "default" | "outline") => (
     <Button
       type="button"
       variant={variant}
       size={variant === "outline" ? "sm" : "default"}
       disabled={refusal !== null}
-      title={refusal ? BULK_REFUSAL_LINE[refusal] : undefined}
+      title={refusal ? caps.bulkRefusal[refusal] : undefined}
       onClick={() => setScheduling(true)}
     >
-      Schedule a send
+      {m.schedule}
     </Button>
   );
   const scheduleSheet =
@@ -238,9 +254,9 @@ function ScheduledPage() {
         wabaId={selectedWabaId}
         phones={phones}
         onOpenChange={setScheduling}
-        onScheduled={(scheduled) => {
+        onScheduled={(created) => {
           setScheduling(false);
-          toast(`Scheduled for ${shortWhen(scheduled.sendAt)}`);
+          toast(m.scheduledFor(shortWhen(created.sendAt, undefined, m.locale)));
           // The new row is pending: show that tab from its first page, or re-read the one on screen.
           if (status !== "pending" || cursor !== undefined) navigate({ search: () => (wabaId ? { wabaId } : {}) });
           else void invalidatePage(router);
@@ -252,48 +268,48 @@ function ScheduledPage() {
   if (scheduledFirstRun(counts)) {
     const path = "…/scheduled/appt-8812";
     return (
-      <Page title={TITLE} kicker="Sending" actions={refreshControls}>
+      <Page title={m.title} kicker={m.kicker} actions={refreshControls}>
         {gate}
         <FirstRun
-          label="No scheduled sends yet"
-          title="Send a template at a time you choose"
-          lede="One approved template to one person at a set time: an appointment reminder, a renewal notice, a follow-up. Your booking system schedules it, moves it and cancels it; Eccos sends it on time."
+          label={m.firstRun.label}
+          title={m.firstRun.title}
+          lede={m.firstRun.lede}
           action={
             canSchedule ? (
               <>
                 {scheduleButton(refusal ? "outline" : "default")}
                 <span className="text-sm text-muted-foreground">
-                  {refusal ? BULK_REFUSAL_LINE[refusal] : "No booking system? Schedule one by hand: one template, one person, one time."}
+                  {refusal ? caps.bulkRefusal[refusal] : m.firstRun.hint}
                 </span>
               </>
             ) : undefined
           }
           door={{
-            sentence: "One request per reminder, under your own id.",
+            sentence: m.firstRun.doorSentence,
             requests: [
-              { method: "PUT", path, note: "schedule" },
-              { method: "PUT", path, note: "move" },
-              { method: "DELETE", path, note: "cancel" },
+              { method: "PUT", path, note: m.firstRun.schedule },
+              { method: "PUT", path, note: m.firstRun.move },
+              { method: "DELETE", path, note: m.firstRun.cancel },
             ],
             curl: scheduledCurl(selectedWabaId, origin, tomorrowAtNine(new Date())),
-            guide: GUIDE,
+            guide,
             canCreateKey: rootRole(root)?.canAdminister ?? false,
           }}
-          fullRequestLabel="The full request · schedule one send"
+          fullRequestLabel={m.firstRun.fullRequest}
           example={<ScheduledExample />}
-          footnote="Every send is scheduled one by one, up to 90 days ahead. Nothing repeats on its own."
+          footnote={m.firstRun.footnote}
         />
         {scheduleSheet}
       </Page>
     );
   }
 
-  const empty = SCHEDULED_EMPTY[status];
+  const empty = scheduledEmpty(m)[status];
   const emptyState =
     cursor !== undefined ? (
       <GridEmptyState
-        label="NO MATCHES"
-        description="No scheduled sends are left on this page."
+        label={m.empty.noMatches.label}
+        description={m.empty.noMatches.description}
         action={
           <Button
             type="button"
@@ -302,7 +318,7 @@ function ScheduledPage() {
             className="h-auto p-0 text-sm"
             onClick={() => navigate({ search: (prev) => ({ ...prev, cursor: undefined }) })}
           >
-            ← back to the first page
+            {m.empty.noMatches.back}
           </Button>
         }
       />
@@ -319,7 +335,7 @@ function ScheduledPage() {
               className="h-auto p-0 text-sm"
               onClick={() => navigate({ search: () => (wabaId ? { wabaId } : {}) })}
             >
-              Show pending
+              {m.showPending}
             </Button>
           )
         }
@@ -328,8 +344,8 @@ function ScheduledPage() {
 
   return (
     <Page
-      title={TITLE}
-      kicker="Sending"
+      title={m.title}
+      kicker={m.kicker}
       actions={
         <>
           {refreshControls}
@@ -338,26 +354,23 @@ function ScheduledPage() {
       }
       intro={
         <>
-          One template to one person at a set time, under a key from your system. A pending send goes out at its
-          time, or expires.{" "}
-          <a href={GUIDE.href} target="_blank" rel="noreferrer" className="underline underline-offset-4 hover:text-foreground">
-            {GUIDE.label} ↗
+          {m.intro}{" "}
+          <a href={guide.href} target="_blank" rel="noreferrer" className="underline underline-offset-4 hover:text-foreground">
+            {guide.label} ↗
           </a>
         </>
       }
     >
       {rootSendsPaused(root) && counts.pending > 0 ? (
         <Callout tone="warning" className="mb-4">
-          Sending is paused for this workspace. The {fmtCount(counts.pending)} pending{" "}
-          {counts.pending === 1 ? "send waits" : "sends wait"}, and each one that has not gone out by its expiry is not
-          sent.
+          {m.pausedNote(counts.pending)}
         </Callout>
       ) : null}
       {gate}
       <ScheduledStatusTabs counts={counts} status={status} wabaId={wabaId} />
       <LogGrid
         key={cursor ?? "first"}
-        columns={scheduledColumns({
+        columns={scheduledColumns(m, caps.held, {
           showPhone: phones.length > 1,
           onCancel: status === "pending" ? setCancelling : undefined,
         })}
@@ -370,7 +383,7 @@ function ScheduledPage() {
         cursor={cursor}
         trail={trail}
         nextCursor={nextCursor}
-        firstLabel={readsSoonestFirst(status) ? "Soonest" : undefined}
+        firstLabel={readsSoonestFirst(status) ? m.soonest : undefined}
       />
       {cancelling && selectedWabaId ? (
         <CancelScheduledDialog
