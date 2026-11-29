@@ -100,6 +100,18 @@ describe("a number's capabilities", () => {
     });
   });
 
+  it("evidence noted before a reconnect is not reported for the new connection", async () => {
+    await setSendState("unverified");
+    await sent("wamid.OLD");
+    await gw((i) => {
+      i.saveConfig({ CONNECTED_AT: "1" });
+      i.ingest([status("delivered", "wamid.OLD"), { type: "reply", from: GUEST, messageId: "wamid.IN", text: "hola", at: 1000 }]);
+      i.saveConfig({ CONNECTED_AT: "2" });
+    });
+    await runAlarm();
+    expect((await waba()).capabilities).toMatchObject({ receive: { status: "unverified" }, send: { status: "unverified" } });
+  });
+
   it("a reply proves receiving, once", async () => {
     await setSendState("unverified");
     await ingest({ type: "reply", from: GUEST, messageId: "wamid.IN1", text: "hola", at: 1000 });
@@ -282,6 +294,37 @@ describe("bulk sending needs a verified number", () => {
     expect(metaSends(meta)).toBe(1);
     const after = (await (await api("GET", "/scheduled/appt-1")).json()) as { scheduled: Record<string, unknown> };
     expect(after.scheduled).toMatchObject({ status: "sent", heldReason: null });
+  });
+
+  it("a held send moved to later loses its hold and is not sent early when the number is verified", async () => {
+    const meta = mockMeta();
+    await api("PUT", "/scheduled/appt-1", { to: GUEST, template, sendAt: Date.now() + HOUR });
+    await gw((i) => i.sql.exec("UPDATE scheduled_sends SET held_reason = 'send_not_verified'"));
+    const later = Date.now() + 2 * HOUR;
+    await api("PUT", "/scheduled/appt-1", { to: GUEST, template, sendAt: later });
+    expect(await gw((i) => i.sql.exec("SELECT held_reason FROM scheduled_sends").one().held_reason)).toBeNull();
+
+    await gw((i) => i.sql.exec("UPDATE scheduled_sends SET held_reason = 'send_not_verified'"));
+    await setSendState("unverified");
+    await sent("wamid.EARLIER");
+    await ingest(status("delivered", "wamid.EARLIER"));
+    expect(await send()).toMatchObject({ status: "verified" });
+    expect(await gw((i) => i.sql.exec("SELECT next_attempt_at FROM scheduled_sends").one().next_attempt_at)).toBe(later);
+    expect(metaSends(meta)).toBe(0);
+  });
+
+  it("a broadcast retried with its key gets the broadcast back, even once the number is blocked", async () => {
+    mockMeta();
+    const body = { template, recipients: [{ to: GUEST }] };
+    const create = () =>
+      exports.default.fetch(`http://example.com/v1/wabas/${TEST_WABA_ID}/broadcasts`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${API_KEY}`, "content-type": "application/json", "idempotency-key": "bc-1" },
+        body: JSON.stringify(body),
+      });
+    expect((await create()).status).toBe(202);
+    await setSendState("blocked", "10");
+    expect((await create()).status).toBe(202);
   });
 
   it("halts a running broadcast once sending is blocked, with the code", async () => {

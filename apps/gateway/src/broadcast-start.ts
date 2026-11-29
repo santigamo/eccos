@@ -1,6 +1,6 @@
 import { findTemplate } from "@eccos/core/templates";
 import type { MetaAppConfig } from "@eccos/core/config-schema";
-import type { CreateBroadcastResult } from "@eccos/gateway-contract";
+import type { BulkSendRefusal, CreateBroadcastResult } from "@eccos/gateway-contract";
 import type { BroadcastRequest } from "./broadcasts";
 import type { EccosGateway } from "./gateway";
 
@@ -14,7 +14,7 @@ const STATUS_FIELDS = ["name", "language", "status"];
 /**
  * The one path from a parsed broadcast to a queued one, shared by
  * `POST /v1/wabas/:wabaId/broadcasts` and the console's `createBroadcast`:
- * replay by idempotency key, the template check (APPROVED in exactly that
+ * replay by idempotency key, the bulk-send gate, the template check (APPROVED in exactly that
  * language), the caller's build against that template, then the queue.
  *
  * A replay is answered before the template is read, so a retry gets the
@@ -30,6 +30,8 @@ export async function startBroadcast(opts: {
   language: string;
   key?: string;
   bodyHash: string;
+  /** Why the number may not broadcast yet: answered after a replay, so a retry still gets its broadcast. */
+  notVerified: BulkSendRefusal | null;
   /** Extra template fields `build` reads, beyond name, language and status. */
   templateFields?: readonly string[];
   build: (template: Record<string, unknown>) => { ok: true; request: BroadcastRequest; duplicates: number } | Refusal;
@@ -40,6 +42,7 @@ export async function startBroadcast(opts: {
     if (replay.state === "existing" && replay.broadcast) return { ok: true, broadcast: replay.broadcast, replayed: true };
     if (replay.state === "reused") return { ok: false, code: "key_reused", detail: null };
   }
+  if (opts.notVerified) return { ok: false, code: opts.notVerified, detail: null };
 
   // Checked once here rather than failing every recipient at Meta.
   const found = await findTemplate(opts.cfg, opts.templateName, opts.language, [

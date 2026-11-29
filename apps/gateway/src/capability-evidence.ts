@@ -16,7 +16,7 @@ const STATE_KEY = "capabilities";
 const RECEIVE_TYPES = new Set(["reply", "message", "echo", "message_echo"]);
 
 interface Stored {
-  /** CONNECTED_AT of the connection `known` belongs to: a reconnect resets the control plane's. */
+  /** CONNECTED_AT of the connection `known` and `pending` belong to: a reconnect resets the control plane's. */
   connectedAt: string | null;
   known: KnownCapabilities | null;
   pending: CapabilityEvidence | null;
@@ -49,7 +49,8 @@ function isNews(send: SendEvidence, known: KnownCapabilities | null): boolean {
 export function noteCapabilities(sql: SqlStorage, connectedAt: string | null, found: CapabilityEvidence): boolean {
   const stored = read(sql);
   const known = knownFor(stored, connectedAt);
-  const pending = stored.pending ?? { receivedAt: null, send: null };
+  const current = stored.connectedAt === connectedAt;
+  const pending = (current && stored.pending) || { receivedAt: null, send: null };
   let changed = false;
   if (found.receivedAt !== null && !known?.receive && pending.receivedAt === null) {
     pending.receivedAt = found.receivedAt;
@@ -59,7 +60,7 @@ export function noteCapabilities(sql: SqlStorage, connectedAt: string | null, fo
     pending.send = found.send;
     changed = true;
   }
-  if (changed) write(sql, { ...stored, pending });
+  if (changed) write(sql, { connectedAt, known, pending });
   return changed;
 }
 
@@ -100,8 +101,10 @@ function ownsSend(sql: SqlStorage, wamid: string): boolean {
     .toArray().length > 0;
 }
 
-export function pendingCapabilities(sql: SqlStorage): CapabilityEvidence | null {
-  return read(sql).pending;
+/** What waits to be reported; evidence noted before a reconnect is dropped. */
+export function pendingCapabilities(sql: SqlStorage, connectedAt: string | null): CapabilityEvidence | null {
+  const stored = read(sql);
+  return stored.connectedAt === connectedAt ? stored.pending : null;
 }
 
 /** Stores the control plane's answer to `reported`; evidence noted meanwhile stays pending. */
@@ -143,8 +146,11 @@ export function capabilityFacts(sql: SqlStorage, activation: CapabilityFacts["ac
          AND error IN (${SEND_BLOCK_CODE_LIST.map((code) => `'${code}'`).join(", ")}) ORDER BY at DESC LIMIT 1`,
     ),
     one(
-      `SELECT json_extract(error, '$.error.code') AS code, created_at AS at FROM outbound_messages
-       WHERE status = 'failed' AND json_valid(error) AND json_extract(error, '$.error.code') IN (${codes})
+      `SELECT CASE WHEN json_extract(error, '$.error.code') IN (${codes}) THEN json_extract(error, '$.error.code')
+                   ELSE json_extract(error, '$.error.error_subcode') END AS code, created_at AS at
+       FROM outbound_messages
+       WHERE status = 'failed' AND json_valid(error)
+         AND (json_extract(error, '$.error.code') IN (${codes}) OR json_extract(error, '$.error.error_subcode') IN (${codes}))
        ORDER BY id DESC LIMIT 1`,
     ),
   ]

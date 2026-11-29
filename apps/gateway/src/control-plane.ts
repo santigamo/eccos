@@ -2462,7 +2462,7 @@ export class EccosControlPlane extends DurableObject<Env> {
         );
       }
       if (input.success) {
-        this.sql.exec(
+        const activated = this.sql.exec(
           `UPDATE wabas
            SET status = 'active', provisioning_error = NULL, provisioning_next_attempt_at = 0,
                provisioning_lease_until = NULL, provisioned_at = ?
@@ -2473,7 +2473,8 @@ export class EccosControlPlane extends DurableObject<Env> {
           id,
           input.revision,
           input.attempt,
-        );
+        ).rowsWritten;
+        if (activated === 0) return;
         const synced = this.sql
           .exec("SELECT contacts_sync_request_id, history_sync_request_id FROM wabas WHERE account_id = ? AND waba_id = ?", account, id)
           .toArray()[0];

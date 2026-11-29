@@ -1432,9 +1432,13 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return Promise.all(
       rows.map(async (row) => ({
         ...row,
-        facts: await getGatewayStubForWaba(this.env, row.wabaId)
-          .capabilityFacts()
-          .catch(() => null),
+        // Only an active WABA takes evidence; reading another would create its object for nothing.
+        facts:
+          row.status === "active"
+            ? await getGatewayStubForWaba(this.env, row.wabaId)
+                .capabilityFacts()
+                .catch(() => null)
+            : null,
       })),
     );
   }

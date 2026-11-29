@@ -226,7 +226,7 @@ export function upsertScheduled(
   if (existing?.status === "pending") {
     sql.exec(
       `UPDATE scheduled_sends SET phone_number_id = ?, recipient = ?, template_name = ?, language = ?, components = ?,
-         send_at = ?, expires_at = ?, next_attempt_at = ?, attempts = 0, error = NULL, updated_at = ? WHERE account_id = ? AND key = ?`,
+         send_at = ?, expires_at = ?, next_attempt_at = ?, attempts = 0, error = NULL, held_reason = NULL, updated_at = ? WHERE account_id = ? AND key = ?`,
       phoneNumberId, request.to, request.templateName, request.language, storedComponents(request),
       request.sendAt, request.expiresAt, request.sendAt, now, accountId, key,
     );
@@ -325,7 +325,7 @@ export function claimDue(sql: SqlStorage, now: number, limit: number): Row[] {
 /** The number may send in bulk now: rows held for it are due at once. */
 export function resumeHeldScheduled(sql: SqlStorage, now: number): void {
   sql.exec(
-    `UPDATE scheduled_sends SET next_attempt_at = MIN(?, expires_at), held_reason = NULL, updated_at = ?
+    `UPDATE scheduled_sends SET next_attempt_at = MIN(MAX(?, send_at), expires_at), held_reason = NULL, updated_at = ?
      WHERE status = 'pending' AND held_reason IS NOT NULL`,
     now,
     now,

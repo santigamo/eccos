@@ -75,7 +75,7 @@ export function readinessOf(status: ProvisioningStatus, send: SendState): WabaRe
   return send === "verified" ? "ready" : "send_unverified";
 }
 
-/** True when a coexistence sync was refused with a permission error (PR #155's marker). */
+/** True when a coexistence sync was refused with a permission error (`unavailable:not_permitted`). */
 export function coexistenceSuspect(coexistence: Pick<CoexistenceState, "contactsRequestId" | "historyRequestId">): boolean {
   return [coexistence.contactsRequestId, coexistence.historyRequestId].some(
     (id) => syncUnavailableReason(id) === "not_permitted",

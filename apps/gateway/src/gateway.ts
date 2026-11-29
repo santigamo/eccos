@@ -2601,7 +2601,7 @@ export class EccosGateway extends DurableObject<Env> {
    * it verifies sending. False when the report failed and is retried by a later alarm.
    */
   private async reportCapabilities(): Promise<boolean> {
-    const pending = pendingCapabilities(this.sql);
+    const pending = pendingCapabilities(this.sql, this.getConfigValue("CONNECTED_AT"));
     if (!pending) return true;
     let answer: Awaited<ReturnType<EccosControlPlane["recordWabaCapabilities"]>>;
     try {

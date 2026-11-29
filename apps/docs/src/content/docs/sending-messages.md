@@ -28,8 +28,8 @@ Success:
 
 Keep the `id`: it is the `transportMessageId` of the status events you will receive.
 
-`sendState` says whether Meta lets this number send, as Eccos last saw it. Every send response,
-refusals included, also carries it in the `X-Eccos-Send-State` header:
+`sendState` says whether Meta lets this number send, as Eccos last saw it. Every send that reaches Meta
+also answers it in the `X-Eccos-Send-State` header, refusals included:
 
 - `unverified`: no message from this number has been delivered yet. Single sends go out as usual;
   [broadcasts](/bulk-sending) and [scheduled sends](/scheduled-sends) wait for this to change.

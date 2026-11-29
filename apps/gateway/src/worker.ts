@@ -19,7 +19,7 @@ import { watchGraph } from "./token-health";
 import { withTimeout } from "./with-timeout";
 import { getControlPlaneStub as getControlPlane } from "./control-plane-stub";
 import { WABA_ID_PATTERN, type AccountWaba } from "./control-plane";
-import { bulkRefusal, storedErrorBlockCode } from "./capabilities";
+import { bulkRefusal, sendBlockCode } from "./capabilities";
 import { eventCounts, messageDrops, webhookShape, webhookWabaIds, type MessageDrops } from "./webhook-diagnostics";
 import { isIdempotencyKey, sendBodyHash, validateSubscriberUrl } from "./gateway";
 import type { EraseByPhoneResult } from "@eccos/gateway-contract";
@@ -896,7 +896,8 @@ async function sendMessageRoute(c: AppContext) {
       target.phoneNumberId,
     );
     // This refusal is already the evidence; the control plane learns it on the next alarm.
-    if (storedErrorBlockCode(JSON.stringify(result.error))) c.header(SEND_STATE_HEADER, "blocked");
+    const { errorCode, errorSubcode } = metaErrorCodes(result.error);
+    if (sendBlockCode(errorCode, errorSubcode)) c.header(SEND_STATE_HEADER, "blocked");
     // Meta may have accepted it: the key stays pending so a retry cannot send it twice.
     if (sendOutcomeUnknown(result)) return c.json({ ok: false, outcome: "unknown", error: result.error }, 502);
     return respond(502, { ok: false, error: result.error });
@@ -1028,11 +1029,6 @@ async function createBroadcastRoute(c: AppContext) {
   const waba = await getControlPlane(c.env).getWabaForSend(account.accountId, requestedWabaId(c));
   if (waba === SUBSCRIPTION_REQUIRED) return c.json(SEND_REFUSED, 402);
   if (!waba) return c.json({ ok: false, error: "WABA is not configured" }, 404);
-  const notVerified = bulkRefused(c, waba);
-  if (notVerified) {
-    logEvent("broadcast_create", cid, 409, { wabaId: waba.wabaId, reason: waba.sendState });
-    return notVerified;
-  }
   if (Number(c.req.header("content-length") ?? 0) > MAX_BROADCAST_BODY_BYTES) {
     return c.json({ ok: false, error: "request body is too large" }, 413);
   }
@@ -1060,10 +1056,11 @@ async function createBroadcastRoute(c: AppContext) {
     language: request.language,
     ...(key !== undefined ? { key } : {}),
     bodyHash: await sendBodyHash(phone.phoneNumberId, request),
+    notVerified: bulkRefusal(waba.sendState),
     build: () => parsed,
   });
   if (!started.ok) {
-    const refused = broadcastRefusal(c, started);
+    const refused = broadcastRefusal(c, started, waba);
     logEvent("broadcast_create", cid, refused.status, { wabaId: waba.wabaId, reason: started.code });
     return refused;
   }
@@ -1077,8 +1074,11 @@ async function createBroadcastRoute(c: AppContext) {
 }
 
 /** The HTTP answer for a broadcast the shared path refused. */
-function broadcastRefusal(c: AppContext, started: Extract<BroadcastStart, { ok: false }>): Response {
+function broadcastRefusal(c: AppContext, started: Extract<BroadcastStart, { ok: false }>, waba: AccountWaba): Response {
   switch (started.code) {
+    case "send_not_verified":
+    case "send_blocked":
+      return bulkRefused(c, waba) ?? c.json({ ok: false, error: started.code }, 409);
     case "key_reused":
       return c.json({ ok: false, error: "idempotency_key_reused" }, 422);
     case "too_many_running":
