@@ -636,6 +636,7 @@ describe("button url and header link bounds", () => {
     expect(analyzeDraftButtons([{ text: "Go", url: url(2001), exampleUrl: "" }])).toEqual({
       ok: false,
       reason: "Button 1's URL is over 2000 characters.",
+      rule: { code: "button-url-length", n: 1, max: 2000 },
     });
     expect(validateTemplateDraft({ ...draft, buttons: [{ text: "Go", url: ` ${url(2000)} ` }] }).buttons).toEqual([
       { text: "Go", url: url(2000) },

@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AuthoringScreen } from "../components/templates/authoring-screen";
 import { TemplateEditorPending } from "../components/templates/template-editor";
+import { useMessages } from "../i18n/context";
 import { CONFIG_STALE_MS } from "../lib/route-stale";
+import { templates } from "../messages/templates";
 import { normalizeSearchLanguage, normalizeSearchTemplateName, normalizeSearchWabaId } from "../lib/search";
 import { listTemplates } from "../server/gateway";
 
@@ -17,18 +19,23 @@ export const Route = createFileRoute("/templates_/new")({
   loaderDeps: ({ search }) => ({ wabaId: search.wabaId }),
   loader: ({ deps }) => listTemplates({ data: { wabaId: deps.wabaId } }),
   component: NewTemplatePage,
-  pendingComponent: () => <TemplateEditorPending title="New template" />,
+  pendingComponent: NewTemplatePending,
 });
+
+function NewTemplatePending() {
+  return <TemplateEditorPending title={useMessages(templates).authoring.newTemplate} />;
+}
 
 function NewTemplatePage() {
   const result = Route.useLoaderData();
   const { wabaId, from, language } = Route.useSearch();
   const navigate = Route.useNavigate();
+  const m = useMessages(templates);
   return (
     <AuthoringScreen
       key={from ?? "new"}
       result={result}
-      title="New template"
+      title={m.authoring.newTemplate}
       mode="create"
       wabaParam={wabaId}
       from={from}

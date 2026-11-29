@@ -2,6 +2,8 @@ import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "re
 import { Link } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button";
+import { useMessages } from "../../i18n/context";
+import { conversations as conversationsMessages } from "../../messages/conversations";
 import { canActOn, CONVERSATION_THREAD_ID, dividerBefore, senderLabelOf, type ThreadEntry } from "../../lib/conversations";
 import { metaErrorCopy, WINDOW_CLOSED_CODE } from "../../lib/failure";
 import { INLINE_LINK, fmtTs, fmtTsShort } from "../../ui";
@@ -51,6 +53,7 @@ export function ConversationThread({
   onReact,
   now,
 }: ConversationThreadProps) {
+  const m = useMessages(conversationsMessages);
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   // A reader at the bottom is followed as the content settles (images arrive
@@ -99,7 +102,7 @@ export function ConversationThread({
     <section
       id={CONVERSATION_THREAD_ID}
       tabIndex={-1}
-      aria-label={`Conversation with ${title}`}
+      aria-label={m.thread.aria(title)}
       className="flex min-h-0 flex-1 flex-col outline-none"
     >
       <header className="flex items-center gap-3 border-b border-(--line) px-4 py-3">
@@ -108,12 +111,12 @@ export function ConversationThread({
           search={{ wabaId, q: query }}
           className="shrink-0 text-sm underline underline-offset-4 md:hidden"
         >
-          ← Conversations
+          {m.thread.back}
         </Link>
         <h2 className="truncate text-base font-medium text-foreground">{title}</h2>
         {onMarkUnread ? (
           <Button type="button" variant="outline" size="sm" className="ml-auto rounded-none" onClick={onMarkUnread}>
-            Mark unread
+            {m.thread.markUnread}
           </Button>
         ) : null}
       </header>
@@ -121,8 +124,8 @@ export function ConversationThread({
         <div ref={contentRef}>
           {entries.length === 0 ? (
             <GridEmptyState
-              label="NO MESSAGES"
-              description="Nothing in this conversation is in the retained history."
+              label={m.thread.noMessagesLabel}
+              description={m.thread.noMessages}
             />
           ) : (
             <>
@@ -137,18 +140,18 @@ export function ConversationThread({
                     aria-busy={loadingOlder}
                     onClick={loadOlderHere}
                   >
-                    ← Load older
+                    {m.thread.loadOlder}
                   </Button>
                 ) : null}
                 {olderFailed ? (
                   <p role="alert" className="ml-3 self-center text-sm text-destructive-foreground">
-                    Messages did not load. Try again.
+                    {m.thread.loadFailed}
                   </p>
                 ) : null}
               </div>
-              <ol aria-label="Messages" className="m-0 flex list-none flex-col gap-3 p-0">
+              <ol aria-label={m.thread.messages} className="m-0 flex list-none flex-col gap-3 p-0">
                 {entries.map((entry, i) => {
-                  const divider = dividerBefore(entries[i - 1], entry, now);
+                  const divider = dividerBefore(entries[i - 1], entry, now, m);
                   return (
                     <Fragment key={entry.message.id}>
                       {divider ? (
@@ -160,7 +163,7 @@ export function ConversationThread({
                           className="flex items-center gap-3 text-[11px] font-medium tracking-wider text-muted-foreground uppercase before:h-px before:flex-1 before:bg-(--line) after:h-px after:flex-1 after:bg-(--line)"
                         >
                           {divider.label}
-                          {divider.newConversation ? " · New conversation" : null}
+                          {divider.newConversation ? ` · ${m.thread.newConversation}` : null}
                         </li>
                       ) : null}
                       <MessageBubble entry={entry} wabaId={wabaId} onReply={onReply} onReact={onReact} />
@@ -194,6 +197,7 @@ function MessageBubble({
   onReply?: (entry: ThreadEntry) => void;
   onReact?: (entry: ThreadEntry, emoji: string) => void;
 }) {
+  const m = useMessages(conversationsMessages);
   const { message, edited, reactions } = entry;
   const outgoing = message.direction !== "in";
   const emojis = [...new Set(reactions)];
@@ -212,7 +216,7 @@ function MessageBubble({
           }
         >
           <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-            {senderLabelOf(message)}
+            {senderLabelOf(message, m)}
           </p>
           <div className="mt-1.5 break-words text-foreground">
             {entry.quoted ? <QuoteBlock quoted={entry.quoted} /> : null}
@@ -228,8 +232,8 @@ function MessageBubble({
                 {message.status === "failed" && failedCode(message.error) ? `: ${message.error}` : ""}
               </span>
             ) : null}
-            {edited ? <span>Edited</span> : null}
-            {message.origin === "history" ? <span>Imported history</span> : null}
+            {edited ? <span>{m.thread.edited}</span> : null}
+            {message.origin === "history" ? <span>{m.thread.imported}</span> : null}
             {outgoing && message.status === "failed" ? <FailureNote error={message.error} wabaId={wabaId} /> : null}
           </footer>
         </article>
@@ -238,7 +242,7 @@ function MessageBubble({
         ) : null}
       </div>
       {emojis.length > 0 ? (
-        <ul aria-label="Reactions" className="m-0 flex list-none gap-1 p-0 text-sm">
+        <ul aria-label={m.thread.reactions} className="m-0 flex list-none gap-1 p-0 text-sm">
           {emojis.map((emoji) => {
             const count = reactions.filter((reaction) => reaction === emoji).length;
             return (
@@ -260,6 +264,7 @@ function failedCode(error: string | null): string | null {
 }
 
 function FailureNote({ error, wabaId }: { error: string | null; wabaId?: string }) {
+  const m = useMessages(conversationsMessages);
   const code = failedCode(error);
   const copy = metaErrorCopy(code, code ? null : error);
   return (
@@ -269,7 +274,7 @@ function FailureNote({ error, wabaId }: { error: string | null; wabaId?: string 
         <>
           {" "}
           <Link to="/templates" search={wabaId ? { wabaId } : {}} className={INLINE_LINK}>
-            Open Templates
+            {m.thread.openTemplates}
           </Link>
         </>
       ) : null}

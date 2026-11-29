@@ -48,10 +48,45 @@ export interface TemplateVariables {
   headerMedia: TemplateHeaderMediaFormat | null;
 }
 
+/**
+ * Why a template or a draft is refused, as data. `reason` stays the English sentence the gateway
+ * and the MCP server speak; a console in another language words the `rule` itself.
+ */
+export type TemplateRule =
+  | { code: "authentication" }
+  | { code: "carousel" }
+  | { code: "limited-time-offer" }
+  /** `kind` is the lowercased header format, or "" when Meta named none. */
+  | { code: "header-kind"; kind: string }
+  | { code: "header-parameter" }
+  /** `kind` is the lowercased button type: copy_code, otp or flow. */
+  | { code: "button-kind"; kind: string }
+  | { code: "variables-unlined" }
+  | { code: "variables-gap" }
+  | { code: "body-empty" }
+  | { code: "body-length"; length: number; max: number }
+  | { code: "body-named" }
+  | { code: "body-zero" }
+  | { code: "body-too-many"; max: number }
+  | { code: "body-gap"; max: number; missing: number }
+  | { code: "footer-length"; max: number }
+  | { code: "footer-variable" }
+  | { code: "footer-multiline" }
+  | { code: "buttons-too-many"; max: number }
+  /** `n` is the 1-based button. */
+  | { code: "button-label-missing"; n: number }
+  | { code: "button-label-length"; n: number; max: number }
+  | { code: "button-label-multiline"; n: number }
+  | { code: "button-url-missing"; n: number }
+  | { code: "button-url-scheme"; n: number }
+  | { code: "button-url-length"; n: number; max: number }
+  | { code: "button-url-unclosed"; n: number }
+  | { code: "button-example-missing"; n: number };
+
 export type TemplateSendability =
   | ({ kind: "ready"; bodyText: string | null } & TemplateVariables)
-  /** `reason` is operator-facing copy: it is rendered verbatim in the sheet. */
-  | { kind: "unsupported"; reason: string };
+  /** `reason` is operator-facing copy: it is rendered verbatim in the sheet. `rule` says the same as data. */
+  | { kind: "unsupported"; reason: string; rule: TemplateRule };
 
 /** The subset of a Meta template row this analysis reads. */
 export interface TemplateRow {
@@ -135,7 +170,7 @@ function bodyExamples(body: Component | undefined): Map<string, string> {
   return examples;
 }
 
-const unsupported = (reason: string) => ({ unsupported: `${reason} ${SEND_THROUGH_API}` });
+const unsupported = (reason: string, rule: TemplateRule) => ({ unsupported: `${reason} ${SEND_THROUGH_API}`, rule });
 
 /**
  * What a send of this template must fill, or why the console cannot build it.
@@ -144,9 +179,9 @@ const unsupported = (reason: string) => ({ unsupported: `${reason} ${SEND_THROUG
  * hear: what the template *is* first, then its header, then its buttons, then
  * its body variables.
  */
-export function templateVariables(row: TemplateRow): TemplateVariables | { unsupported: string } {
+export function templateVariables(row: TemplateRow): TemplateVariables | { unsupported: string; rule: TemplateRule } {
   if (upper(row.category) === "AUTHENTICATION") {
-    return unsupported("Authentication templates carry a one-time code the console cannot mint.");
+    return unsupported("Authentication templates carry a one-time code the console cannot mint.", { code: "authentication" });
   }
   const declaredNamed = upper(row.parameter_format) === "NAMED";
 
@@ -168,6 +203,7 @@ export function templateVariables(row: TemplateRow): TemplateVariables | { unsup
     if (type === "CAROUSEL" || type === "LIMITED_TIME_OFFER") {
       return unsupported(
         `This template has a ${type === "CAROUSEL" ? "carousel" : "limited-time offer"}, which the console cannot build.`,
+        { code: type === "CAROUSEL" ? "carousel" : "limited-time-offer" },
       );
     }
     if (type === "HEADER") {
@@ -176,13 +212,18 @@ export function templateVariables(row: TemplateRow): TemplateVariables | { unsup
         const media = MEDIA_HEADER_FORMATS[format];
         // LOCATION, and anything Meta adds later: not an asset one link can fill.
         if (!media) {
-          return unsupported(`This template's header is a ${format.toLowerCase() || "kind"} the console cannot build.`);
+          return unsupported(`This template's header is a ${format.toLowerCase() || "kind"} the console cannot build.`, {
+            code: "header-kind",
+            kind: format.toLowerCase(),
+          });
         }
         headerMedia = media;
         continue;
       }
       if (text(part).includes("{{")) {
-        return unsupported("This template's header takes a parameter, which the console cannot fill in yet.");
+        return unsupported("This template's header takes a parameter, which the console cannot fill in yet.", {
+          code: "header-parameter",
+        });
       }
     }
     if (type === "BUTTONS") {
@@ -191,7 +232,10 @@ export function templateVariables(row: TemplateRow): TemplateVariables | { unsup
         const button = buttons[index] ?? {};
         const buttonType = upper(button.type);
         if (buttonType === "COPY_CODE" || buttonType === "OTP" || buttonType === "FLOW") {
-          return unsupported(`This template has a ${buttonType.toLowerCase()} button, which the console cannot build.`);
+          return unsupported(`This template has a ${buttonType.toLowerCase()} button, which the console cannot build.`, {
+            code: "button-kind",
+            kind: buttonType.toLowerCase(),
+          });
         }
         const url = (button as { url?: unknown }).url;
         if (typeof url === "string" && url.includes("{{")) {
@@ -225,7 +269,7 @@ export function templateVariables(row: TemplateRow): TemplateVariables | { unsup
       namedSlots.length === buttonSlots.length &&
       [...named, ...namedSlots.map((slot) => slot.parameterName ?? "")].every(isNamedKey);
     if (!lined) {
-      return unsupported("This template's variables cannot be lined up with inputs.");
+      return unsupported("This template's variables cannot be lined up with inputs.", { code: "variables-unlined" });
     }
     return variables("named", named);
   }
@@ -237,7 +281,9 @@ export function templateVariables(row: TemplateRow): TemplateVariables | { unsup
   // refused rather than guessed at.
   for (let i = 1; i <= max; i++) {
     if (!indices.has(i)) {
-      return unsupported("This template numbers its parameters with a gap, so the console cannot line them up.");
+      return unsupported("This template numbers its parameters with a gap, so the console cannot line them up.", {
+        code: "variables-gap",
+      });
     }
   }
   return variables("positional", Array.from({ length: max }, (_, i) => String(i + 1)));
@@ -246,7 +292,7 @@ export function templateVariables(row: TemplateRow): TemplateVariables | { unsup
 /** `templateVariables` for the send sheet: ready with the body text for its preview, or unsupported. */
 export function analyzeTemplate(row: TemplateRow): TemplateSendability {
   const variables = templateVariables(row);
-  if ("unsupported" in variables) return { kind: "unsupported", reason: variables.unsupported };
+  if ("unsupported" in variables) return { kind: "unsupported", reason: variables.unsupported, rule: variables.rule };
   const body = components(row)?.find((part) => upper(part.type) === "BODY");
   return { kind: "ready", bodyText: body ? text(body) : null, ...variables };
 }
@@ -322,8 +368,8 @@ export const MAX_BODY_PARAMS = 30;
 export type DraftAnalysis =
   | { ok: true; paramCount: number }
   /** `reason` is operator-facing copy: it is rendered verbatim under the field,
-   * the same contract as `TemplateSendability`'s `unsupported.reason`. */
-  | { ok: false; reason: string };
+   * the same contract as `TemplateSendability`'s `unsupported.reason`. `rule` says the same as data. */
+  | { ok: false; reason: string; rule: TemplateRule };
 
 /**
  * Can the console author this body, and with how many example values?
@@ -334,12 +380,13 @@ export type DraftAnalysis =
  */
 export function analyzeDraftBody(text: string): DraftAnalysis {
   if (text.trim().length === 0) {
-    return { ok: false, reason: "The body cannot be empty." };
+    return { ok: false, reason: "The body cannot be empty.", rule: { code: "body-empty" } };
   }
   if (text.length > MAX_BODY_LENGTH) {
     return {
       ok: false,
       reason: `The body is ${text.length} characters; Meta allows ${MAX_BODY_LENGTH}.`,
+      rule: { code: "body-length", length: text.length, max: MAX_BODY_LENGTH },
     };
   }
   for (const match of text.matchAll(ANY_PLACEHOLDER)) {
@@ -348,6 +395,7 @@ export function analyzeDraftBody(text: string): DraftAnalysis {
       return {
         ok: false,
         reason: "Named parameters cannot be created here — use {{1}}, {{2}}… instead.",
+        rule: { code: "body-named" },
       };
     }
   }
@@ -362,12 +410,16 @@ export function analyzeDraftBody(text: string): DraftAnalysis {
     // Meta numbers from 1. `analyzeTemplate` reads `{{0}}` as "no parameters"
     // and would happily send the literal text, so the form refuses to author it
     // rather than shipping a body with a placeholder nothing ever fills.
-    return { ok: false, reason: "Variables are numbered from {{1}} — {{0}} is not one." };
+    return { ok: false, reason: "Variables are numbered from {{1}} — {{0}} is not one.", rule: { code: "body-zero" } };
   }
 
   const max = Math.max(...indices);
   if (max > MAX_BODY_PARAMS) {
-    return { ok: false, reason: `A template body takes at most ${MAX_BODY_PARAMS} variables.` };
+    return {
+      ok: false,
+      reason: `A template body takes at most ${MAX_BODY_PARAMS} variables.`,
+      rule: { code: "body-too-many", max: MAX_BODY_PARAMS },
+    };
   }
   // Meta numbers positional parameters 1..n with no gaps, and `analyzeTemplate`
   // refuses a row that breaks that rather than guessing — so the create form
@@ -377,6 +429,7 @@ export function analyzeDraftBody(text: string): DraftAnalysis {
       return {
         ok: false,
         reason: `Variables must run {{1}} to {{${max}}} with no gaps — {{${i}}} is missing.`,
+        rule: { code: "body-gap", max, missing: i },
       };
     }
   }
@@ -424,13 +477,17 @@ export function analyzeDraftFooter(text: string): DraftAnalysis {
   const trimmed = text.trim();
   if (trimmed.length === 0) return { ok: true, paramCount: 0 };
   if (trimmed.length > MAX_FOOTER_LENGTH) {
-    return { ok: false, reason: `A footer is at most ${MAX_FOOTER_LENGTH} characters.` };
+    return {
+      ok: false,
+      reason: `A footer is at most ${MAX_FOOTER_LENGTH} characters.`,
+      rule: { code: "footer-length", max: MAX_FOOTER_LENGTH },
+    };
   }
   if (/\{\{/.test(trimmed)) {
-    return { ok: false, reason: "A footer cannot contain variables like {{1}}." };
+    return { ok: false, reason: "A footer cannot contain variables like {{1}}.", rule: { code: "footer-variable" } };
   }
   if (/[\n\t]/.test(trimmed)) {
-    return { ok: false, reason: "A footer must be a single line of text." };
+    return { ok: false, reason: "A footer must be a single line of text.", rule: { code: "footer-multiline" } };
   }
   return { ok: true, paramCount: 0 };
 }
@@ -444,40 +501,62 @@ export function analyzeDraftFooter(text: string): DraftAnalysis {
  */
 export function analyzeDraftButtons(buttons: DraftButton[]): DraftAnalysis {
   if (buttons.length > MAX_CREATE_BUTTONS) {
-    return { ok: false, reason: `A template carries at most ${MAX_CREATE_BUTTONS} buttons.` };
+    return {
+      ok: false,
+      reason: `A template carries at most ${MAX_CREATE_BUTTONS} buttons.`,
+      rule: { code: "buttons-too-many", max: MAX_CREATE_BUTTONS },
+    };
   }
   for (const [index, button] of buttons.entries()) {
     const label = button.text.trim();
     if (!label) {
-      return { ok: false, reason: `Button ${index + 1} needs a label.` };
+      return { ok: false, reason: `Button ${index + 1} needs a label.`, rule: { code: "button-label-missing", n: index + 1 } };
     }
     if (label.length > MAX_BUTTON_TEXT_LENGTH) {
       return {
         ok: false,
         reason: `Button ${index + 1}'s label is over ${MAX_BUTTON_TEXT_LENGTH} characters.`,
+        rule: { code: "button-label-length", n: index + 1, max: MAX_BUTTON_TEXT_LENGTH },
       };
     }
     if (/[\n\t]/.test(label)) {
-      return { ok: false, reason: `Button ${index + 1}'s label must be one line.` };
+      return {
+        ok: false,
+        reason: `Button ${index + 1}'s label must be one line.`,
+        rule: { code: "button-label-multiline", n: index + 1 },
+      };
     }
     const url = button.url.trim();
     if (!url) {
-      return { ok: false, reason: `Button ${index + 1} needs a URL.` };
+      return { ok: false, reason: `Button ${index + 1} needs a URL.`, rule: { code: "button-url-missing", n: index + 1 } };
     }
     if (!/^https?:\/\//.test(url)) {
-      return { ok: false, reason: `Button ${index + 1}'s URL must start with https://.` };
+      return {
+        ok: false,
+        reason: `Button ${index + 1}'s URL must start with https://.`,
+        rule: { code: "button-url-scheme", n: index + 1 },
+      };
     }
     if (url.length > MAX_BUTTON_URL_LENGTH) {
-      return { ok: false, reason: `Button ${index + 1}'s URL is over ${MAX_BUTTON_URL_LENGTH} characters.` };
+      return {
+        ok: false,
+        reason: `Button ${index + 1}'s URL is over ${MAX_BUTTON_URL_LENGTH} characters.`,
+        rule: { code: "button-url-length", n: index + 1, max: MAX_BUTTON_URL_LENGTH },
+      };
     }
     if (unclosedVariable(url)) {
-      return { ok: false, reason: `Button ${index + 1}'s URL has a {{ that is not closed.` };
+      return {
+        ok: false,
+        reason: `Button ${index + 1}'s URL has a {{ that is not closed.`,
+        rule: { code: "button-url-unclosed", n: index + 1 },
+      };
     }
     const dynamic = isDynamicUrl(url);
     if (dynamic && !button.exampleUrl.trim()) {
       return {
         ok: false,
         reason: `Button ${index + 1} has a dynamic URL and needs an example URL.`,
+        rule: { code: "button-example-missing", n: index + 1 },
       };
     }
   }
@@ -493,7 +572,21 @@ export function analyzeDraftButtons(buttons: DraftButton[]): DraftAnalysis {
  * cannot source. Rendered amber, and the submit button stays live.
  */
 export function draftWarnings(text: string): string[] {
-  const warnings: string[] = [];
+  return draftWarningCodes(text).map((code) => DRAFT_WARNING_TEXT[code]);
+}
+
+/** A review risk, as data: the console words it in the viewer's language. */
+export type DraftWarningCode = "edge-variable" | "mostly-variables";
+
+const DRAFT_WARNING_TEXT: Record<DraftWarningCode, string> = {
+  "edge-variable":
+    "Templates that start or end with a variable are a common rejection reason. Consider surrounding it with text.",
+  "mostly-variables": "This body is mostly variables. Reviewers reject templates whose meaning is not clear without them.",
+};
+
+/** {@link draftWarnings}, as codes. */
+export function draftWarningCodes(text: string): DraftWarningCode[] {
+  const warnings: DraftWarningCode[] = [];
   const body = text.trim();
   if (body.length === 0) return warnings;
 
@@ -501,9 +594,7 @@ export function draftWarnings(text: string): string[] {
   if (!analysis.ok || analysis.paramCount === 0) return warnings;
 
   if (/^\{\{\s*\d+\s*\}\}/.test(body) || /\{\{\s*\d+\s*\}\}$/.test(body)) {
-    warnings.push(
-      "Templates that start or end with a variable are a common rejection reason. Consider surrounding it with text.",
-    );
+    warnings.push("edge-variable");
   }
   // "Too many variables relative to message length" is the other heuristic
   // reviewers cite. Three plain words per variable is the line drawn here — a
@@ -511,9 +602,7 @@ export function draftWarnings(text: string): string[] {
   // and a false silence costs a rejection.
   const words = body.replace(ANY_PLACEHOLDER, " ").trim().split(/\s+/).filter(Boolean).length;
   if (words < analysis.paramCount * 3) {
-    warnings.push(
-      "This body is mostly variables. Reviewers reject templates whose meaning is not clear without them.",
-    );
+    warnings.push("mostly-variables");
   }
   return warnings;
 }

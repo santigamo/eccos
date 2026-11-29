@@ -7,7 +7,9 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { useMessages } from "../../i18n/context";
 import type { ThreadEntry } from "../../lib/conversations";
+import { conversations } from "../../messages/conversations";
 
 const QUICK_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🙏"];
 
@@ -24,6 +26,7 @@ export function MessageActions({
   onReply?: (entry: ThreadEntry) => void;
   onReact?: (entry: ThreadEntry, emoji: string) => void;
 }) {
+  const m = useMessages(conversations).actions;
   const [reacting, setReacting] = useState(false);
   return (
     <div className="flex shrink-0 gap-1 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100">
@@ -32,7 +35,7 @@ export function MessageActions({
           type="button"
           variant="ghost"
           size="icon"
-          aria-label="Reply"
+          aria-label={m.reply}
           onClick={() => onReply(entry)}
         >
           <ReplyIcon />
@@ -46,7 +49,7 @@ export function MessageActions({
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label="React"
+                aria-label={m.react}
               />
             }
           >
@@ -62,7 +65,7 @@ export function MessageActions({
                   type="button"
                   variant="ghost"
                   size="icon"
-                  aria-label={`React with ${emoji}`}
+                  aria-label={m.reactWith(emoji)}
                   aria-pressed={mine}
                   className="aria-pressed:border-(--ghost-edge-hover) aria-pressed:bg-(--ghost-fill-hover)"
                   onClick={() => {

@@ -8,17 +8,15 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { useMessages } from "../../i18n/context";
+import { type TemplatesCopy, en } from "../../messages/templates/en";
+import { templates } from "../../messages/templates";
 
 /** What leaving costs, in the operator's terms; it costs something else mid-submit. */
-export function discardDraftCopy(submitting: boolean, editing = false): string {
-  if (submitting) {
-    return editing
-      ? "This edit is still being submitted. Leaving now abandons Meta's answer to an edit that may already have been applied."
-      : "This template is still being submitted. Leaving now abandons Meta's answer to a creation that may already have succeeded.";
-  }
-  return editing
-    ? "Nothing has been changed at Meta yet. The edits typed here are lost."
-    : "Nothing has been created yet. The name, body, examples, footer and buttons typed here are lost.";
+export function discardDraftCopy(submitting: boolean, editing = false, m: TemplatesCopy = en): string {
+  const d = m.discard;
+  if (submitting) return editing ? d.submittingEdit : d.submittingCreate;
+  return editing ? d.editBody : d.createBody;
 }
 
 /**
@@ -39,6 +37,7 @@ export function DiscardDraftDialog({
   /** Another draft's own words (a broadcast's list, not a template's fields). */
   copy?: { title: string; description: string };
 }) {
+  const m = useMessages(templates);
   return (
     <AlertDialog
       open
@@ -48,13 +47,13 @@ export function DiscardDraftDialog({
     >
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{copy?.title ?? (editing ? "Discard these changes?" : "Discard this draft?")}</AlertDialogTitle>
-          <AlertDialogDescription>{copy?.description ?? discardDraftCopy(submitting, editing)}</AlertDialogDescription>
+          <AlertDialogTitle>{copy?.title ?? (editing ? m.discard.editTitle : m.discard.createTitle)}</AlertDialogTitle>
+          <AlertDialogDescription>{copy?.description ?? discardDraftCopy(submitting, editing, m)}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Keep editing</AlertDialogCancel>
+          <AlertDialogCancel>{m.discard.keep}</AlertDialogCancel>
           <AlertDialogAction type="button" onClick={onDiscard}>
-            Discard draft
+            {m.discard.discard}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

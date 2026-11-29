@@ -17,7 +17,10 @@ import { useMarkOpenRead } from "../hooks/use-mark-open-read";
 import { useAlwaysLive } from "../hooks/use-live-refresh";
 import { useOlderPages } from "../hooks/use-older-pages";
 import { prefetchThread, useThread } from "../hooks/use-thread";
+import { useMessages } from "../i18n/context";
 import { invalidatePage } from "../lib/invalidate";
+import { conversations as conversationsMessages } from "../messages/conversations";
+import { errors } from "../messages/errors";
 import { failureCopy, loaderFailure, sendTextFailureCopy } from "../lib/failure";
 import { sendKeyed } from "../lib/send-gate";
 import {
@@ -105,13 +108,14 @@ function ConversationsPage() {
     useThread(selectedWabaId, waId, conversations.ok ? conversations.data : null, loaded),
     `${selectedWabaId ?? ""}:${waId ?? ""}`,
   );
+  const m = useMessages(conversationsMessages).page;
   const patchRow = useRef<RowPatch | null>(null);
   const now = Date.now();
   const phones = ready?.scope.resources.wabas.find((waba) => waba.wabaId === selectedWabaId)?.phones ?? [];
 
   if (!conversations.ok) {
     return (
-      <Page title="Conversations" kicker="Inbox">
+      <Page title={m.title} kicker={m.kicker}>
         <FailureView failure={conversations} />
       </Page>
     );
@@ -137,7 +141,7 @@ function ConversationsPage() {
   } else if (!search) {
     list = <ListSkeleton />;
   } else if (!search.result.ok) {
-    list = <p role="alert" className="p-4 text-sm text-destructive-foreground">Search did not load. Try again.</p>;
+    list = <p role="alert" className="p-4 text-sm text-destructive-foreground">{m.searchFailed}</p>;
   } else {
     list = (
       <ConversationListPane
@@ -156,8 +160,8 @@ function ConversationsPage() {
 
   return (
     <Page
-      title="Conversations"
-      kicker="Inbox"
+      title={m.title}
+      kicker={m.kicker}
       fill
       actions={
         loaded.canSend && selectedWabaId ? (
@@ -185,8 +189,8 @@ function ConversationsPage() {
           {!waId ? (
             <div className="flex flex-1 items-center justify-center p-6">
               <GridEmptyState
-                label="NO CONVERSATION OPEN"
-                description="Choose a conversation to read its messages."
+                label={m.noneOpenLabel}
+                description={m.noneOpen}
               />
             </div>
           ) : !thread ? (
@@ -224,16 +228,18 @@ function ConversationsPage() {
 
 /** A refresh that failed while the page keeps showing what loaded before. */
 function RefreshNotice({ failure }: { failure: Failure }) {
-  const { title } = failureCopy(failure);
+  const m = useMessages(conversationsMessages).page;
+  const { title } = failureCopy(failure, useMessages(errors).failure);
   return (
     <p role="alert" className="border-b border-(--line) px-4 py-2 text-sm text-destructive-foreground">
-      Could not refresh ({title.toLowerCase()}). Showing what loaded before.
+      {m.refreshFailed(title.toLowerCase())}
     </p>
   );
 }
 
 /** The search box above the list. It sits outside the keyed list pane, so typing keeps its focus. */
 function ConversationSearch({ q }: { q?: string }) {
+  const m = useMessages(conversationsMessages).page;
   const navigate = Route.useNavigate();
   const [value, setValue] = useState(q ?? "");
   const submitted = useRef(q);
@@ -256,8 +262,8 @@ function ConversationSearch({ q }: { q?: string }) {
   return (
     <Input
       type="search"
-      aria-label="Search conversations"
-      placeholder="Search name or number"
+      aria-label={m.searchLabel}
+      placeholder={m.searchPlaceholder}
       className="rounded-none"
       value={value}
       onChange={(event) => setValue(event.target.value)}
@@ -408,20 +414,22 @@ function ConversationThreadPane({
 }) {
   const navigate = Route.useNavigate();
   const router = useRouter();
+  const copy = useMessages(conversationsMessages);
+  const e = useMessages(errors);
   const [replyTo, setReplyTo] = useState<ReplyTarget | null>(null);
   const older = useOlderPages(page, {
     key: (message) => message.id,
     oldestFirst: true,
     fetchOlder: (cursor) => getConversation({ data: { wabaId, waId, limit: PAGE_SIZE, cursor } }),
   });
-  const entries = useMemo(() => threadEntries(older.items), [older.items]);
+  const entries = useMemo(() => threadEntries(older.items, copy), [older.items, copy]);
 
   // Leaves the thread first: while it is open, a poll would mark it read again.
   async function markUnread() {
     navigate({ search: (prev) => ({ ...prev, waId: undefined }) });
     const result = await markConversation({ data: { wabaId, waId, read: false } }).catch(() => null);
     if (!result?.ok) {
-      toast.error("Could not mark the conversation unread.");
+      toast.error(copy.page.markUnreadFailed);
       return;
     }
     patchRow.current?.(waId, { markedUnread: true });
@@ -436,11 +444,11 @@ function ConversationThreadPane({
         { wabaId, phoneNumberId, to: waId, messageId: entry.message.id, emoji },
         (data) => sendReaction({ data }),
       );
-      if (!outcome.ok) toast.error(failureCopy(outcome).title);
+      if (!outcome.ok) toast.error(failureCopy(outcome, e.failure).title);
       else if (outcome.data.ok) invalidatePage(router);
-      else toast.error(sendTextFailureCopy(outcome.data.code, outcome.data.detail).title);
+      else toast.error(sendTextFailureCopy(outcome.data.code, outcome.data.detail, e.send).title);
     } catch (err) {
-      toast.error(failureCopy(loaderFailure(err)).title);
+      toast.error(failureCopy(loaderFailure(err), e.failure).title);
     }
   }
 
@@ -456,7 +464,7 @@ function ConversationThreadPane({
       composer={composer({ replyTo, onClearReply: () => setReplyTo(null) })}
       query={query}
       onMarkUnread={canSend ? markUnread : undefined}
-      onReply={canReply ? (entry) => setReplyTo({ id: entry.message.id, ...describeEntry(entry) }) : undefined}
+      onReply={canReply ? (entry) => setReplyTo({ id: entry.message.id, ...describeEntry(entry, copy) }) : undefined}
       onReact={canReact ? react : undefined}
       now={now}
     />
@@ -489,8 +497,9 @@ function ListSkeleton({ className = "" }: { className?: string }) {
 
 /** Answers the wait with the page's own shape: its title, its kicker and the two panes, over skeleton rows. */
 function ConversationsPending() {
+  const m = useMessages(conversationsMessages).page;
   return (
-    <Page title="Conversations" kicker="Inbox" fill>
+    <Page title={m.title} kicker={m.kicker} fill>
       <div aria-busy="true" className={PANES}>
         <ListSkeleton className="md:border-r md:border-(--line)" />
       </div>

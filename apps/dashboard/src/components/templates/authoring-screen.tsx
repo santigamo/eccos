@@ -6,7 +6,9 @@ import { FailureView } from "../dashboard/failure";
 import { GridEmptyState } from "../grid/empty-state";
 import { INLINE_LINK, Page } from "../../ui";
 import type { Result, TemplatesResult } from "../../server/gateway";
+import { useMessages } from "../../i18n/context";
 import { peekHandoff } from "../../lib/template-handoff";
+import { templates } from "../../messages/templates";
 import type { TemplateRecord } from "../../lib/template-view";
 import { TemplateEditor, type TemplateEditorProps } from "./template-editor";
 
@@ -21,30 +23,29 @@ export function AuthoringScreen({
   ...editor
 }: Omit<TemplateEditorProps, "wabaId" | "businessName" | "rows" | "phones"> & { result: Result<TemplatesResult>; title: string }) {
   const root = useLoaderData({ from: "__root__" });
+  const m = useMessages(templates);
   // Latched: the editor drops the handoff on mount, and the list may not hold the new name yet.
   const [handedOff] = useState(() => Boolean(editor.name && peekHandoff(editor.name)));
   const ready = root.ok && root.data.stage === "ready" ? root.data.scope : null;
   const wabaId = editor.wabaParam ?? ready?.selectedWabaId;
   const phones = ready?.resources.wabas.find((waba) => waba.wabaId === wabaId)?.phones ?? [];
-  const businessName = phones[0]?.displayPhoneNumber || "Your business";
+  const businessName = phones[0]?.displayPhoneNumber || m.authoring.yourBusiness;
 
   if (!result.ok) {
     return (
-      <Page title={title} kicker="Cloud API">
+      <Page title={title} kicker={m.kicker}>
         <FailureView failure={result} />
       </Page>
     );
   }
   if (!result.data.ok || !wabaId) {
     return (
-      <Page title={title} kicker="Cloud API">
+      <Page title={title} kicker={m.kicker}>
         <Frame variant="default" spacing="sm">
           <FramePanel fit>
             <FrameHeader>
-              <FrameTitle>Failed to load templates</FrameTitle>
-              <FrameDescription>
-                The gateway could not read this account's templates, so the template cannot be authored here yet.
-              </FrameDescription>
+              <FrameTitle>{m.authoring.loadFailedTitle}</FrameTitle>
+              <FrameDescription>{m.authoring.loadFailed}</FrameDescription>
             </FrameHeader>
           </FramePanel>
         </Frame>
@@ -56,13 +57,13 @@ export function AuthoringScreen({
   const name = editor.name;
   if (editor.mode === "edit" && name && !rows.some((row) => row.name === name) && !handedOff) {
     return (
-      <Page title={title} kicker="Cloud API">
+      <Page title={title} kicker={m.kicker}>
         <GridEmptyState
-          label="NOT FOUND"
-          description="No template with this name is among the templates loaded for this WhatsApp Business Account. It may have been deleted."
+          label={m.authoring.notFoundLabel}
+          description={m.authoring.notFound}
           action={
             <Link to="/templates" search={{ wabaId: editor.wabaParam }} className={`text-sm ${INLINE_LINK}`}>
-              Back to templates
+              {m.authoring.backToTemplates}
             </Link>
           }
         />
