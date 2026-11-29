@@ -18,6 +18,7 @@ const gateway = await import("../src/server/gateway");
 const NAMES = [
   "listConversations",
   "listOutbound",
+  "getOutboundMessage",
   "listInbound",
   "sendText",
   "setSubscriberConfig",
@@ -178,12 +179,13 @@ describe("path A: reply from Eccos", () => {
     expect(host.textContent).toContain("Hello, this is a test");
 
     stubs.sendText = ok({ ok: true, messageId: "wamid.reply" });
-    stubs.listOutbound = ok([
+    stubs.getOutboundMessage = ok(
       { id: 1, transport_message_id: "wamid.reply", recipient: "34600111222", phone_number_id: "200", request: "{}", status: "sent", error: null, created_at: START, trail: deliveredTrail(START + 60_000) },
-    ]);
+    );
     await press(host, "Send reply");
     const sent = calls.sendText?.[0] as { data: Record<string, unknown> };
     expect(sent.data).toMatchObject({ wabaId: "100", phoneNumberId: "200", to: "34600111222", text: "Hi! We got your message." });
+    expect(calls.getOutboundMessage?.[0]).toEqual({ data: { wabaId: "100", messageId: "wamid.reply" } });
 
     expectPaywall(host);
     expect(host.textContent).toContain("Hi! We got your message.");

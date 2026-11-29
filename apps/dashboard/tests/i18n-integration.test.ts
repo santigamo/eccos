@@ -41,9 +41,9 @@ test("a failed test send names Meta's refusal in the active language", () => {
     status: "failed",
     error: null,
     trail: [{ type: "failed", at: 1, errorCode: "131047" }],
-  } as unknown as Parameters<typeof replyOutcome>[0][number];
-  const english = replyOutcome([row], "wamid.1");
-  const spanish = replyOutcome([row], "wamid.1", errors.es.meta);
+  } as unknown as NonNullable<Parameters<typeof replyOutcome>[0]>;
+  const english = replyOutcome(row);
+  const spanish = replyOutcome(row, errors.es.meta);
   expect(english).toMatchObject({ state: "failed", reason: "Outside the 24-hour window" });
   expect(spanish).toMatchObject({ state: "failed", reason: "Fuera de la ventana de 24 horas" });
 });

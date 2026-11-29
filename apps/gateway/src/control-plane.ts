@@ -2635,8 +2635,8 @@ export class EccosControlPlane extends DurableObject<Env> {
       .exec(
         `SELECT DISTINCT o.organization_id FROM wabas w
          JOIN organization_accounts o ON o.account_id = w.account_id AND o.status = 'active'
-         WHERE w.waba_id IN (${ids.map(() => "?").join(", ")})`,
-        ...ids,
+         WHERE w.waba_id IN (SELECT value FROM json_each(?))`,
+        JSON.stringify(ids),
       )
       .toArray()
       .map((row) => row.organization_id as string);

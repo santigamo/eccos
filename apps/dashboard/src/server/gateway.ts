@@ -465,6 +465,15 @@ function validateOutboundInput(input: unknown): (DashboardOutboundOpts & Dashboa
   };
 }
 
+export function validateOutboundMessageInput(input: unknown): { wabaId: string; messageId: string } {
+  const record = inputRecord(input);
+  const wabaId = optionalWabaId(record.wabaId);
+  if (!wabaId) throw new Error("wabaId is required");
+  const id = messageId(record.messageId);
+  if (!id) throw new Error("messageId is required");
+  return { wabaId, messageId: id };
+}
+
 /** Page sizes: a broadcast summary is two aggregate queries over up to 10 000 recipients. */
 const BROADCAST_PAGE_SIZE = 20;
 const RECIPIENT_PAGE_SIZE = 100;
@@ -1729,6 +1738,15 @@ export const listOutbound = createServerFn({ method: "GET" })
   .handler(({ data }): Promise<Result<OutboundRow[]>> =>
     withScopedData({ action: "view", wabaId: data?.wabaId }, (gateway, org) =>
       gateway.readOutbound(org, withoutWaba(data)),
+    ),
+  );
+
+/** One send by the id Meta returned for it; null data when the WABA has no such row. */
+export const getOutboundMessage = createServerFn({ method: "GET" })
+  .validator(validateOutboundMessageInput)
+  .handler(({ data }): Promise<Result<OutboundRow | null>> =>
+    withScopedData({ action: "view", wabaId: data.wabaId, rejectUnknown: true }, (gateway, org) =>
+      gateway.readOutboundMessage({ ...org, wabaId: data.wabaId }, { messageId: data.messageId }),
     ),
   );
 
