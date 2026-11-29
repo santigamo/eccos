@@ -5,6 +5,7 @@
 
 import { CONNECT_LINK_PATH } from "./connect-link/api";
 import type { ConnectFailureCode } from "@eccos/gateway-contract";
+import type { PickedBlocker } from "./connect-trouble";
 import { isFinishEvent, type ConnectPath, type SessionEvent } from "./embedded-signup";
 
 /** What the document needs to load the tracker. Null config ⇒ analytics off. */
@@ -74,6 +75,8 @@ export interface AnalyticsEventMap {
   es_error: { code?: string };
   /** The popup closed with no code. `events` is how many Meta messages arrived: 0 means Meta posted nothing. */
   es_abandon: { step: string; events: number; after: string };
+  /** Meta's window closed with no error, and the customer said where they got stuck, or reopened it. */
+  es_blocker_picked: { blocker: PickedBlocker };
   connect_outcome: {
     result: "ok" | "skipped" | "cancelled" | "popup_blocked" | "popup_slow" | "unknown" | "no_number" | "provisioning_failed" | ConnectFailureCode;
   };

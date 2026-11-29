@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { closedAt, helpContext, helpMailto, troubleFor } from "../src/lib/connect-trouble";
+import { closedAt, helpContext, helpMailto, otherBlockers, troubleFor } from "../src/lib/connect-trouble";
 
 const meta = (code: string) => ({
   tone: "meta" as const,
@@ -12,18 +12,35 @@ describe("troubleFor", () => {
     expect(troubleFor(meta("3441067"))).toBe("provider");
     expect(troubleFor(meta("3441069"))).toBe("regular-app");
     expect(troubleFor(meta("3441075"))).toBe("pin");
+    expect(troubleFor(meta("3441060"))).toBe("meta-ai");
+    expect(troubleFor(meta("2655122"))).toBe("unverified");
+    expect(troubleFor(meta("2655123"))).toBe("page");
+    expect(troubleFor(meta("2655082"))).toBe("page");
+    expect(troubleFor(meta("4563004"))).toBe("qr");
     expect(troubleFor(meta("2655145"))).toBe("meta");
+  });
+
+  test("a close at the QR step opens the access-code card; any other close asks where they got stuck", () => {
+    expect(troubleFor({ tone: "notice", text: "x", step: "WHATSAPP_BUSINESS_APP_ONBOARDING_QR_CODE" })).toBe("qr");
+    expect(troubleFor({ tone: "notice", text: "x", step: "ASSET_SELECTION" })).toBe("stuck");
   });
 
   test("the browser's refusal, a closed window and a failure each have a screen", () => {
     expect(troubleFor({ tone: "blocked", text: "x" })).toBe("popup");
-    expect(troubleFor({ tone: "notice", text: "x" })).toBe("closed");
+    expect(troubleFor({ tone: "notice", text: "x" })).toBe("stuck");
     expect(troubleFor({ tone: "error", text: "x" })).toBe("error");
   });
 
   test("a window that may be behind this one is not a problem yet", () => {
     expect(troubleFor({ tone: "slow", text: "x" })).toBeNull();
     expect(troubleFor(null)).toBeNull();
+  });
+});
+
+describe("blockers Meta shows one at a time", () => {
+  test("a blocker's card links the other ties, never its own; other cards link none", () => {
+    expect(otherBlockers("meta-ai")).toEqual(["page", "provider", "unverified"]);
+    expect(otherBlockers("qr")).toEqual([]);
   });
 });
 
@@ -41,6 +58,9 @@ describe("help to the founder", () => {
       "Stopped at: Connect",
       "Meta error 3441067 · session s1",
     ]);
+    expect(helpContext({ path: "business-app", stage: "Connect", feedback: { tone: "notice", text: "x" }, picked: "page" })).toContain(
+      "Last screen: page",
+    );
     expect(helpContext({ path: null, stage: "Get ready", feedback: null })).toEqual([
       "Path: not chosen yet",
       "Stopped at: Get ready",

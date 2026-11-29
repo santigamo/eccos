@@ -1,0 +1,186 @@
+import type { SignupErrorCode, SignupErrorCopy } from "../connect-result";
+import type { ConnectCopy } from "./en";
+
+const signupErrors: Record<SignupErrorCode, SignupErrorCopy> = {
+  "3441067": { title: "Outro portfólio empresarial tem este número", body: "Peça ao seu provedor de WhatsApp anterior que o libere e comece de novo." },
+  "3441069": { title: "Este número está no app comum do WhatsApp", body: "Passe-o para o app WhatsApp Business ou use outro número." },
+  "3441070": { title: "Este número já está em uso no WhatsApp", body: "Comece de novo com a opção do app Business ou use outro número." },
+  "3441072": { title: "Este número está no app WhatsApp Business", body: "Comece de novo com a opção do app Business ou use outro número." },
+  "3441090": { title: "Outra conta do seu portfólio tem este número", body: "Remova-o dessa conta no Gerenciador do WhatsApp e comece de novo." },
+  "3441071": { title: "Sua conta do Facebook precisa da autenticação de dois fatores", body: "Ative-a nas configurações de segurança do Facebook e comece de novo." },
+  "3441075": { title: "A verificação em duas etapas está ativada neste número", body: "Desative o PIN do WhatsApp do número e comece de novo." },
+  "2655145": { title: "A Meta restringiu sua conta do Facebook", body: "Veja isso na Central de Suporte para Empresas da Meta ou peça a um colega para conectar o número." },
+  "2655123": { title: "Uma Página do Facebook está vinculada a este número", body: "Desvincule a Página do número ou use outro número." },
+  "2655082": { title: "Uma Página do Facebook está vinculada a este número", body: "Desvincule a Página do número ou use outro número." },
+  "3441093": { title: "Este número ainda está sendo desconectado", body: "Tente de novo mais tarde, porque isso pode levar mais de um dia." },
+  "2494064": { title: "Este número está registrado em outro lugar no WhatsApp", body: "Remova-o do outro app ou provedor, ou use outro número." },
+};
+
+/** The connect flow, in Brazilian Portuguese. */
+export const pt: ConnectCopy = {
+  lang: "pt",
+  languageLabel: "Idioma",
+  steps: ["Começar", "Meta", "Configurar", "Testar"],
+  progress: (step: number, total: number) => `Etapa ${step} de ${total}`,
+  back: "Voltar",
+  copyLabels: { copy: "Copiar", copied: "Copiado", failed: "Não foi possível copiar" },
+  founder: { stuck: "Travou?", write: "Escreva para o Santi" },
+
+  start: {
+    title: "Conecte seu WhatsApp",
+    line: "Cinco minutos, e seu número continua sendo seu.",
+    needs: [{ label: "Seu Facebook" }, { label: "Seu celular em mãos" }],
+    where: { label: "Onde está seu número?" },
+    businessApp: { label: "No WhatsApp Business", line: "O app continua funcionando." },
+    newNumber: {
+      label: "É um número novo",
+      line: "A Meta envia um código por SMS.",
+      warn: "Se ele estiver no WhatsApp, o app para de funcionar.",
+    },
+    regular: { action: "Tenho o WhatsApp comum" },
+    open: { action: "Abrir a Meta" },
+    ready: { line: "Pronto. Clique de novo para abrir a Meta." },
+    computer: { label: "Melhor em um computador", action: "Copiar link" },
+  },
+
+  live: {
+    kicker: { label: "Ao vivo" },
+    title: "Continue na janela da Meta",
+    line: "Esta página se atualiza sozinha.",
+    screens: {
+      login: { label: "Entre com o Facebook" },
+      business: { label: "Escolha sua empresa" },
+      qr: { label: "Escaneie o QR" },
+      chats: { label: "Escolha suas conversas" },
+      number: { label: "Digite seu número" },
+      code: { label: "Digite o código" },
+    },
+    tips: {
+      qr: { label: "Não escaneia?", path: ["Usar um código de acesso"] },
+      greyed: { label: "Número em cinza?", path: ["Adicionar um novo número"] },
+    },
+    slow: { line: "Não vê a janela? Olhe atrás desta." },
+    cancel: { action: "Cancelar" },
+    reopen: { action: "Reabrir a Meta" },
+  },
+
+  connected: {
+    title: "Seu número está conectado",
+    yourNumber: { label: "Seu número" },
+    continue: { action: "Continuar" },
+  },
+
+  stuck: {
+    title: "Onde você travou?",
+    line: "Nada mudou no seu número.",
+    tiles: {
+      login: { label: "Entrar no Facebook" },
+      qr: { label: "O código QR" },
+      refused: { label: "A Meta recusou meu número" },
+    },
+    reopen: { action: "Reabrir a Meta" },
+    otherNumber: { action: "Usar outro número" },
+    other: { action: "Outra coisa" },
+  },
+
+  said: {
+    title: "O que a Meta disse?",
+    line: "Toque no que você viu.",
+    tiles: {
+      "meta-ai": { label: "Meta Business Agent" },
+      page: { label: "Página do Facebook" },
+      provider: { label: "Outro portfólio empresarial" },
+      unverified: { label: "Número em cinza / Não qualificado" },
+    },
+  },
+
+  fix: {
+    done: { action: "Pronto, abrir a Meta" },
+    reopen: { action: "Reabrir a Meta" },
+    otherNumber: { action: "Usar outro número" },
+    seeAlso: { label: "Veja também:" },
+    stepByStep: { label: "Ver passo a passo" },
+    platforms: { android: "Android", iphone: "iPhone" },
+    places: {
+      app: { label: "No app WhatsApp Business" },
+      computer: { label: "No computador" },
+      meta: { label: "Na janela da Meta" },
+    },
+    openSettings: { action: "Abrir Configurações do negócio" },
+    openFacebook: { action: "Abrir facebook.com" },
+    copyRelease: { action: "Copiar uma mensagem" },
+    release:
+      "Olá. Estamos levando nosso número de WhatsApp para outro provedor. Vocês podem liberá-lo da sua conta do WhatsApp Business para que possamos conectá-lo lá? A Meta informa que ele ainda está no seu portfólio empresarial (erro 3441067). Muito obrigado.",
+    failTitle: "A conexão não terminou",
+    workspaceTitle: "Este número está no seu outro espaço",
+  },
+
+  cards: {
+    "meta-ai": {
+      title: "Desconecte a IA da Meta",
+      line: "Suas conversas e o app continuam.",
+      where: "app",
+      path: ["Ferramentas", "Meta Business Agent", "Configurações de resposta", "Desconectar IA"],
+      iphone: ["Ferramentas", "Meta Business Agent", "Configurações de resposta", "Apagar seu agente de IA"],
+      detail: "Fica em Ferramentas, não em Configurações. Confirme com “Desconectar e apagar a IA”. Guia da Meta: faq.whatsapp.com/1326310392254030.",
+    },
+    page: {
+      title: "Desvincule a Página do Facebook",
+      line: "O botão do WhatsApp da Página vai parar de funcionar.",
+      where: "app",
+      path: ["Configurações", "Ferramentas comerciais", "Facebook e Instagram", "Remover a conta do WhatsApp"],
+      detail: "Se o erro da Meta mostrar um link para desvincular, use-o. Quer o WhatsApp na Página mesmo assim? Vincule outro número ou adicione um link wa.me.",
+    },
+    provider: {
+      title: "Outro provedor tem seu número",
+      line: "Peça que o liberem; leva um ou dois dias.",
+    },
+    unverified: {
+      title: "Desvincule a cópia não verificada",
+      line: "Depois digite seu número à mão na Meta.",
+      where: "computer",
+      path: ["Contas do WhatsApp", "Sua conta de teste", "Contas do WhatsApp vinculadas", "Desvincular"],
+      detail: "Há uma cópia inacabada em outra conta do WhatsApp da sua empresa, muitas vezes um app de teste. Depois, quando a Meta listar os números, escolha “Adicionar um novo número”.",
+    },
+    qr: {
+      title: "Use um código em vez do QR",
+      line: "Deixe o WhatsApp Business aberto no celular.",
+      where: "meta",
+      path: ["Usar um código de acesso"],
+      detail: "O número está no celular em que você lê isto? Use um computador. A Meta disse que falta atividade no número? Use o app por cerca de uma semana antes.",
+    },
+    login: {
+      title: "Entre no Facebook primeiro",
+      line: "Depois volte e abra a Meta de novo.",
+    },
+    pin: {
+      title: "Meta pede o PIN de seis dígitos",
+      line: "É a verificação em duas etapas, não o código SMS.",
+      where: "app",
+      path: ["Configurações", "Conta", "Verificação em duas etapas", "Desativar"],
+      detail: "Outro serviço ativou? Peça que desative ou que passe o PIN para você.",
+    },
+    "regular-app": {
+      title: "Passe primeiro para o WhatsApp Business",
+      line: "Suas conversas vêm junto.",
+      detail: "Instale o WhatsApp Business, entre com o mesmo número e traga suas conversas. A Meta costuma pedir cerca de uma semana de uso normal antes de conectar.",
+    },
+    popup: {
+      title: "Seu navegador bloqueou a Meta",
+      line: "Permita pop-ups deste site, uma vez.",
+      path: ["Ícone de pop-up bloqueado", "Sempre permitir", "Concluído"],
+      detail: "Nenhum ícone à direita da barra de endereço? Abra o cadeado à esquerda, depois Configurações do site, e defina Pop-ups e redirecionamentos como Permitir.",
+    },
+  },
+
+  signupErrors,
+  unknownSignupError: { title: "A Meta não conectou o número", line: "Abra a Meta de novo ou escreva para nós." },
+
+  write: {
+    title: "Escreva para mim, a gente resolve",
+    line: "Sou o Santi e leio cada mensagem pessoalmente.",
+    field: { label: "O que aconteceu?" },
+    technical: { label: "O Santi também vê:" },
+    send: { action: "Enviar para o Santi" },
+  },
+};

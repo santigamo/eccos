@@ -167,7 +167,7 @@ export const COEXISTENCE_FEATURE_TYPE = "whatsapp_business_app_onboarding" as co
  * Embedded Signup with session logging", which exists only in the SDK. So
  * **coexistence is SDK-only by construction**, and the server-side redirect
  * fallback must refuse it rather than quietly serve the other flow — see
- * `connect-number.tsx`.
+ * `use-embedded-signup.ts`.
  *
  * Two things below are load-bearing for reasons unrelated to any of the above:
  * `response_type: "code"` with `override_default_response_type: true` is what

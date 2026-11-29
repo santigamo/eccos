@@ -158,7 +158,7 @@ describe("goal chooser", () => {
     expect(heading(host)).toBe("Your number is connected. What do you want to do first?");
     expect(host.textContent).toContain("+34 612 345 678");
     for (const goal of ["Just answer from Eccos", "Connect it to my tool", "Send from my software"]) control(host, goal);
-    expect(host.textContent).toContain("Step 5 of 6");
+    expect(host.textContent).toContain("Step 3 of 4");
   });
 });
 
@@ -354,7 +354,7 @@ describe("activation paywall", () => {
     const host = await wizard({ activation });
     expectPaywall(host);
     expect(host.textContent).toContain("Your setup window has 10 h left");
-    expect(host.textContent).toContain("Step 6 of 6");
+    expect(host.textContent).toContain("Step 4 of 4");
   });
 
   test("Start subscription calls the existing checkout; the 72h route is a quiet link onward", async () => {

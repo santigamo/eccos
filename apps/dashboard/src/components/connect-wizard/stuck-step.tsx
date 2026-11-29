@@ -1,0 +1,93 @@
+import type { LucideIcon } from "lucide-react";
+import { BanIcon, BotIcon, Building2Icon, FlagIcon, LogInIcon, QrCodeIcon } from "lucide-react";
+import type { ExclusiveBlocker, PickedBlocker } from "../../lib/connect-trouble";
+import { useConnectCopy } from "./copy";
+import { BackAction, PrimaryAction, TEXT_LINK, Tile, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
+
+const STUCK: ["login" | "qr" | "refused", LucideIcon][] = [
+  ["login", LogInIcon],
+  ["qr", QrCodeIcon],
+  ["refused", BanIcon],
+];
+
+/** 3: Meta's window closed with no word from Meta. One click names where; the green button is the answer to a slip. */
+export function StuckStep({
+  onPick,
+  onReopen,
+  onOtherNumber,
+}: {
+  onPick: (picked: PickedBlocker) => void;
+  onReopen: () => void;
+  onOtherNumber: () => void;
+}) {
+  const { stuck: t } = useConnectCopy();
+  return (
+    <WizardCard>
+      <WizardHeading title={t.title}>{t.line}</WizardHeading>
+      <div className="grid gap-2 sm:grid-cols-3">
+        {STUCK.map(([key, Icon]) => (
+          <Tile
+            key={key}
+            className="items-center text-center"
+            icon={<Icon className="size-6" strokeWidth={1.75} />}
+            label={t.tiles[key].label}
+            onClick={() => onPick(key)}
+          />
+        ))}
+      </div>
+      <WizardFooter>
+        <p className="m-0 text-sm text-muted-foreground">
+          <button type="button" onClick={onOtherNumber} className={TEXT_LINK}>
+            {t.otherNumber.action}
+          </button>
+          {" · "}
+          <button type="button" onClick={() => onPick("other")} className={TEXT_LINK}>
+            {t.other.action}
+          </button>
+        </p>
+        <PrimaryAction
+          onClick={() => {
+            onPick("reopen");
+            onReopen();
+          }}
+          icon={null}
+        >
+          {t.reopen.action}
+        </PrimaryAction>
+      </WizardFooter>
+    </WizardCard>
+  );
+}
+
+const SAID: [ExclusiveBlocker, LucideIcon, string][] = [
+  ["meta-ai", BotIcon, "#3441060"],
+  ["page", FlagIcon, "#2655123"],
+  ["provider", Building2Icon, "#3441067"],
+  ["unverified", BanIcon, "#2655122"],
+];
+
+/** 4: after "Meta refused my number", Meta's own words and code, each opening its fix. */
+export function SaidStep({ onPick, onBack }: { onPick: (blocker: ExclusiveBlocker) => void; onBack: () => void }) {
+  const { said: t } = useConnectCopy();
+  return (
+    <WizardCard>
+      <WizardHeading title={t.title}>{t.line}</WizardHeading>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {SAID.map(([key, Icon, code]) => (
+          <Tile
+            key={key}
+            className="flex-row items-center"
+            icon={<Icon className="size-5" strokeWidth={1.75} />}
+            label={t.tiles[key].label}
+            sub={<span className="font-mono text-xs">{code}</span>}
+            onClick={() => onPick(key)}
+          />
+        ))}
+      </div>
+      <WizardFooter>
+        <BackAction onClick={onBack} />
+        <span />
+      </WizardFooter>
+    </WizardCard>
+  );
+}

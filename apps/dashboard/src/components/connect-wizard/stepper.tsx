@@ -1,7 +1,11 @@
 import type { ReactNode } from "react";
 import { CheckIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-import type { LiveState } from "@/lib/connect-live";
+/** A step's state in a stepper: done, the current one, or still to come. */
+export type LiveState = "done" | "now" | "next";
+
+/** The marker is drawn, so a reader hears the state instead. */
+const STATE_WORDS: Record<LiveState, string> = { done: "Done: ", now: "Now: ", next: "Next: " };
 
 export type StepperStep = {
   key: string;
@@ -16,9 +20,6 @@ export type StepperStep = {
   /** Under the note, such as a copy button. */
   extra?: ReactNode;
 };
-
-/** The marker is drawn, so a reader hears the state instead. */
-const STATE_WORDS: Record<LiveState, string> = { done: "Done: ", now: "Now: ", next: "Next: " };
 
 function Marker({ index, state }: { index: number; state?: LiveState }) {
   if (state === "done") {

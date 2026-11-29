@@ -1,9 +1,9 @@
 ---
 title: "Connecting a number: troubleshooting"
-description: "Fix the errors Meta shows when you connect a WhatsApp Business app number to Eccos (coexistence): #2655122, #3441060, #2655123, the QR code step, an expired attempt and a number that is greyed out."
+description: "Fix the errors Meta shows when you connect a WhatsApp Business app number to Eccos (coexistence): #2655122, #3441060, #2655123, #4563004, the QR code step and its access code, an expired attempt and a number that is greyed out."
 ---
 
-This page is for numbers you connect with **"I use this number in the WhatsApp Business app"**
+This page is for numbers you connect with **"In WhatsApp Business"** and **Open Meta**
 on the console's **Numbers** page. Each section is named after the message or error code Meta
 shows in its window, so you can match it to your screen.
 
@@ -15,6 +15,22 @@ tied to any other Meta product: another WhatsApp Business account (such as a dev
 the Meta AI agent in the app, or a Facebook Page. Meta reports **one blocker at a time**. When you
 fix one and try again, the next one can appear. That is expected: each fix removes one tie, and
 the connection goes through once none are left.
+
+## Before you start: clear every tie in one go
+
+Because Meta shows one blocker per attempt, it is faster to check all of them before you open
+Meta's window. If you have ever used the number with another WhatsApp tool or Meta feature, clear
+the ones that apply:
+
+- **Meta's AI agent** in the WhatsApp Business app: see [#3441060](#connected-to-meta-business-agent-3441060).
+- **A Facebook Page** linked to the number: see [#2655123](#already-connected-to-a-facebook-page-2655123).
+- **An unverified copy** of the number in another WhatsApp Business account, such as a developer
+  test app: see [#2655122](#not-eligible-cant-be-shared-with-the-app-2655122).
+- **Another WhatsApp provider** (a chatbot, a CRM or an agency) that still has the number: see
+  [#3441067](#another-portfolio-or-provider-holds-the-number-3441067).
+
+If Meta's window closes without an error, the console asks where you got stuck and, if Meta
+refused the number, which of these it named, then opens the matching fix.
 
 ## Quick answers
 
@@ -31,6 +47,9 @@ the connection goes through once none are left.
 - **Will my WhatsApp Business app keep working?** Yes. Coexistence keeps the app working on your
   phone. Do not delete anything on the phone.
 - **The QR code does not scan.** Choose **"Use an access code instead"** on the same screen.
+- **Meta says #4563004, or the pairing with the phone fails.** Update the WhatsApp Business app,
+  keep it open with the screen on, and try again; use the access code if the QR code still fails.
+- **Meta says #3441067.** Another provider still holds the number. Ask them to release it.
 - **The console says "That connection attempt expired before Meta answered".** Start again from
   the Numbers page and go through Meta's window in one go.
 - **Messages stopped reaching Eccos after I linked the number to a Facebook Page.** Remove Eccos as
@@ -61,8 +80,7 @@ your phone.
    **Unlink**.
 5. Check that the tab no longer lists your number.
 
-**Retry.** In the Eccos console, open **Numbers** (press **+ Add number** if you already have a number connected) and choose **"I use this
-number in the WhatsApp Business app"**. When Meta asks for the number, choose **"Add a new phone
+**Retry.** In the Eccos console, open **Numbers** (press **+ Add number** if you already have a number connected) and choose **"In WhatsApp Business"**. When Meta asks for the number, choose **"Add a new phone
 number"** and type it by hand instead of picking it from the list.
 
 ## "Connected to Meta Business Agent" (#3441060)
@@ -82,7 +100,7 @@ to choose one of them.
 
 Meta's own guide: [turn off the AI agent in WhatsApp Business](https://faq.whatsapp.com/1326310392254030).
 
-**Retry.** Start again from **Numbers** with **"I use this number in the WhatsApp Business app"**.
+**Retry.** Start again from **Numbers** with **"In WhatsApp Business"**.
 
 ## "Already connected to a Facebook Page" (#2655123)
 
@@ -96,7 +114,7 @@ with this number. Your WhatsApp chats and contacts stay.
 
 1. Use the link in Meta's error message to unlink your account, if it shows one.
 2. Otherwise, unlink it in the WhatsApp Business app: **Settings**, then **Business tools**, then
-   **Facebook & Instagram**, then **Unlink**. You can also remove the Page in Meta Business Suite
+   **Facebook & Instagram**, then **Remove WhatsApp**. You can also remove the Page in Meta Business Suite
    under **Settings**, **Accounts**, **Pages**.
 
 **Alternatives** if you want to keep a WhatsApp button on the Page:
@@ -105,7 +123,18 @@ with this number. Your WhatsApp chats and contacts stay.
 - put a `https://wa.me/<your number>` link on the Page instead (the number in international
   format, digits only).
 
-**Retry.** Start again from **Numbers** with **"I use this number in the WhatsApp Business app"**.
+**Retry.** Start again from **Numbers** with **"In WhatsApp Business"**.
+
+## Another portfolio or provider holds the number (#3441067)
+
+**What it means.** The number is still connected to another WhatsApp service, usually a chatbot,
+a CRM or an agency you used before. Only they can release it.
+
+**Fix it:**
+
+1. Ask that provider to release the number from their WhatsApp Business account.
+2. Wait for their confirmation. It can take a day or two.
+3. Start again from **Numbers** with **"In WhatsApp Business"**.
 
 ## Messages stopped after linking the number to a Facebook Page
 
@@ -126,8 +155,7 @@ different number for the Page, or a `wa.me` link.
 3. Go to **Users**, then **Partners**.
 4. Select **Eccos** and remove it as a partner.
 5. Wait about 5 minutes.
-6. In the Eccos console, open **Numbers** (press **+ Add number** if you already have a number connected) and choose **"I use this number
-   in the WhatsApp Business app"**. Go through Meta's window to the end.
+6. In the Eccos console, open **Numbers** (press **+ Add number** if you already have a number connected) and choose **"In WhatsApp Business"**. Go through Meta's window to the end.
 
 Reconnect from the Eccos console, not by adding Eccos as a partner again by hand. Until you
 reconnect, sending from Eccos stops too. Then send a test message to the number and check that it
@@ -143,8 +171,23 @@ connection. Scanning the QR code sometimes fails.
 1. On the same screen, choose **"Use an access code instead"**.
 2. Enter the code in the WhatsApp Business app as Meta describes, and continue.
 
+If the number is on the phone you are using to read Meta's window, open the console on a computer
+instead: a phone cannot scan its own screen.
+
 If Meta says at this step that the number does not have enough activity, see
 [the number is new to the WhatsApp Business app](#the-number-is-new-to-the-whatsapp-business-app).
+
+## The pairing with your phone fails (#4563004)
+
+**What it means.** At the QR code step Meta pairs the WhatsApp Business app on your phone with the
+connection, and it could not reach the app. That happens when the app is closed, the phone is
+asleep, or the app is out of date.
+
+**Fix it:**
+
+1. Update WhatsApp Business from your phone's app store.
+2. Open the app and keep it open, with the screen on, until Meta's window finishes.
+3. Start again. If the QR code does not scan, choose **"Use an access code instead"**.
 
 ## "That connection attempt expired before Meta answered. Start it again."
 
@@ -179,8 +222,7 @@ Business app before it allows coexistence. This is what we see in practice, not 
 documents, and the exact time can vary.
 
 **Fix it.** Keep using the number in the WhatsApp Business app for about a week (sending and
-receiving real messages), then start again with **"I use this number in the WhatsApp Business
-app"**.
+receiving real messages), then start again with **"In WhatsApp Business"**.
 
 ## "Your WhatsApp Business app contacts were not imported"
 

@@ -99,7 +99,7 @@ export type Feedback =
   /** Meta reported an error before its window closed: a problem to fix, not a change of mind. */
   | { tone: "meta"; error: ReportedSignupError; code: string };
 
-function cancelledFeedback(step?: string, error?: { code?: string; sessionId?: string }): Feedback {
+function cancelledFeedback({ step, error }: Session): Feedback {
   const reported = reportedSignupError(step, error);
   return reported && error?.code
     ? { tone: "meta", error: reported, code: error.code }
@@ -211,7 +211,7 @@ export function useEmbeddedSignup({
         // Meta's CANCEL can land just after the window closed: the notice catches up.
         if (mine.cancelled && mine.attempt === attempt.current) {
           setFeedback((now) =>
-            now?.tone === "notice" || now?.tone === "meta" ? cancelledFeedback(mine.step, mine.error) : now,
+            now?.tone === "notice" || now?.tone === "meta" ? cancelledFeedback(mine) : now,
           );
         }
       }
@@ -375,7 +375,7 @@ export function useEmbeddedSignup({
       if (!isCurrent()) return;
       track("connect_outcome", { result: "cancelled" });
       mySession.cancelled = true;
-      setFeedback(cancelledFeedback(mySession.step, mySession.error));
+      setFeedback(cancelledFeedback(mySession));
       setStarting(null);
     };
     let popup: Window | null | undefined;

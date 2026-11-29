@@ -83,7 +83,7 @@ describe("billing off", () => {
     const html = renderToStaticMarkup(<FirstRunConnect closed billing={false} />);
     expect(html).toContain("This workspace cannot add new numbers.");
     expect(html).not.toContain("subscription");
-    expect(html).toContain("Let&#x27;s connect your WhatsApp number");
+    expect(html).toContain("Connect your WhatsApp");
   });
 
   test("Numbers has no banner and the add button works", () => {
@@ -162,12 +162,12 @@ describe("billing on", () => {
     const html = renderToStaticMarkup(<FirstRunConnect closed billing />);
     expect(html).toContain("needs an active subscription: 5 € per month + VAT for 1 number.");
     expect(html).toContain("Start subscription");
-    expect(html).not.toContain("connect your WhatsApp number");
+    expect(html).not.toContain("Connect your WhatsApp");
     const pastDue = renderToStaticMarkup(<FirstRunConnect closed billing subscribed />);
     expect(pastDue).toContain("Manage billing");
     expect(pastDue).not.toContain("Start subscription");
     const open = renderToStaticMarkup(<FirstRunConnect closed={false} billing />);
-    expect(open).toContain("connect your WhatsApp number");
+    expect(open).toContain("Connect your WhatsApp");
     expect(open).not.toContain("subscription");
     expect(open).not.toMatch(/<button[^>]*\sdisabled=/);
   });

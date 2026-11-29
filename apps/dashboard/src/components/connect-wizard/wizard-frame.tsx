@@ -1,22 +1,22 @@
-import type { ReactNode } from "react";
+import { type ReactNode, createContext, useContext } from "react";
 import { ArrowLeftIcon, ArrowRightIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useConnectCopy } from "./copy";
 
-export const WIZARD_STEPS = ["Get ready", "Your number", "What Meta shows", "Connect", "Set up", "Test"] as const;
+/** The steps' names in English, for the technical part support reads. */
+export const WIZARD_STEPS = ["Start", "Meta", "Set up", "Test"] as const;
 
-/** "Step n of 6 · name", over six segments. The segments repeat the label, so they are hidden from readers. */
-export function WizardProgress({ step, label = WIZARD_STEPS[step - 1] }: { step: number; label?: string }) {
+/** "Step n of 4 · name", over four segments. The segments repeat the label, so they are hidden from readers. */
+export function WizardProgress({ step, label }: { step: number; label?: string }) {
+  const t = useConnectCopy();
   return (
     <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
       <p className="m-0 text-[11px] leading-3.5 font-medium tracking-wider text-muted-foreground uppercase">
-        <span className="text-foreground">
-          Step {step} of {WIZARD_STEPS.length}
-        </span>{" "}
-        · {label}
+        <span className="text-foreground">{t.progress(step, t.steps.length)}</span> · {label ?? t.steps[step - 1]}
       </p>
       <div aria-hidden="true" className="flex items-center gap-1">
-        {WIZARD_STEPS.map((name, i) => (
+        {t.steps.map((name, i) => (
           <span key={name} className={cn("h-0.5 flex-1 sm:w-8 sm:flex-none", i < step ? "bg-foreground" : "bg-(--line)")} />
         ))}
       </div>
@@ -24,10 +24,19 @@ export function WizardProgress({ step, label = WIZARD_STEPS[step - 1] }: { step:
   );
 }
 
-/** The bordered card one step lives in. On a phone the page is the card. */
+/** False inside a surface that is already framed, such as a dialog. */
+export const WizardFramed = createContext(true);
+
+/** The bordered card one step lives in. On a phone, or in a dialog, the surface is the card. */
 export function WizardCard({ children }: { children: ReactNode }) {
+  const framed = useContext(WizardFramed);
   return (
-    <section tabIndex={-1} className="flex flex-col gap-6 outline-none sm:border sm:border-border sm:bg-card sm:p-7">{children}</section>
+    <section
+      tabIndex={-1}
+      className={cn("flex flex-col gap-6 outline-none", framed && "sm:border sm:border-border sm:bg-card sm:p-7")}
+    >
+      {children}
+    </section>
   );
 }
 
@@ -87,7 +96,8 @@ export function PrimaryAction({
   );
 }
 
-export function BackAction({ onClick, children = "Back" }: { onClick: () => void; children?: ReactNode }) {
+export function BackAction({ onClick, children }: { onClick: () => void; children?: ReactNode }) {
+  const t = useConnectCopy();
   return (
     <button
       type="button"
@@ -95,7 +105,7 @@ export function BackAction({ onClick, children = "Back" }: { onClick: () => void
       className="flex items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground"
     >
       <ArrowLeftIcon aria-hidden="true" className="size-3.5" />
-      {children}
+      {children ?? t.back}
     </button>
   );
 }
@@ -125,38 +135,53 @@ export function Rail({ tone, className, children }: { tone: "warning" | "neutral
   );
 }
 
-const MONOGRAM = "flex shrink-0 items-center justify-center border border-(--line-strong) font-semibold text-foreground";
-
-/** The founder's way in, on every screen. `large` is the "still stuck" variant under a problem. */
-export function FounderNote({ onWrite, large = false }: { onWrite: () => void; large?: boolean }) {
-  const link = (
-    <button type="button" onClick={onWrite} className="font-medium text-foreground underline decoration-1 underline-offset-3">
-      Write to Santi
-    </button>
-  );
-  if (!large) {
-    return (
-      <div className="flex items-center gap-2.5 pt-1">
-        <span aria-hidden="true" className={cn(MONOGRAM, "size-6 text-xs")}>
-          S
-        </span>
-        <p className="m-0 text-[13px] leading-4.5 text-muted-foreground">
-          Stuck at any point? {link}, who built Eccos. He answers himself.
-        </p>
-      </div>
-    );
-  }
+/** The founder's way in, on every screen. */
+export function FounderNote({ onWrite }: { onWrite: () => void }) {
+  const { founder } = useConnectCopy();
   return (
-    <div className="flex items-start gap-3 pt-4">
-      <span aria-hidden="true" className={cn(MONOGRAM, "size-8 text-[13px]")}>
-        S
+    <p className="m-0 pt-1 text-[13px] leading-4.5 text-muted-foreground">
+      {founder.stuck}{" "}
+      <button type="button" onClick={onWrite} className="font-medium text-foreground underline decoration-1 underline-offset-3">
+        {founder.write}
+      </button>
+    </p>
+  );
+}
+
+/** Interactive anatomy: `--ghost-fill` under a `--line-strong` edge that turns on hover. */
+export const CHOICE_CARD =
+  "group flex w-full items-start gap-4 border border-(--line-strong) bg-(--ghost-fill) p-5 text-left transition-colors hover:border-(--ghost-edge-hover) hover:bg-(--ghost-fill-hover) focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring/50 focus-visible:outline-none";
+
+/** One choice as an icon over its few words; `selected` marks a radio-like tile. */
+export function Tile({
+  icon,
+  label,
+  sub,
+  onClick,
+  selected,
+  className,
+}: {
+  icon: ReactNode;
+  label: ReactNode;
+  sub?: ReactNode;
+  onClick: () => void;
+  selected?: boolean;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={selected}
+      className={cn(CHOICE_CARD, "flex-col gap-3 p-4", selected && "border-ink bg-(--ghost-fill-hover)", className)}
+    >
+      <span aria-hidden="true" className="text-foreground">
+        {icon}
       </span>
-      <div className="flex flex-col gap-0.5">
-        <p className="m-0 text-sm font-semibold text-foreground">Still stuck? Write to me.</p>
-        <p className="m-0 text-[13px] leading-4.5 text-muted-foreground">
-          I'm Santi and I built Eccos. Tell me what happened and I will sort it out with you. {link}
-        </p>
-      </div>
-    </div>
+      <span className="flex flex-col gap-1">
+        <span className="text-sm leading-5 font-semibold text-foreground">{label}</span>
+        {sub ? <span className="text-[13px] leading-4.5 text-muted-foreground">{sub}</span> : null}
+      </span>
+    </button>
   );
 }

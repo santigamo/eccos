@@ -52,10 +52,15 @@ Bun workspace (`packages/*` + `apps/*`); the Bun self-host target lives at `src/
 
 ## Rules
 
-- Code, identifiers, comments, and user-facing strings are in **English**. One exception: the
-  public connection-link page (`/connect` in the console) is read by Spanish small businesses, so
-  it serves Spanish when `Accept-Language` prefers it. Its strings live in one module per language
-  (`apps/dashboard/src/lib/connect-link/{en,es}.ts`); everything else stays English.
+- Code, identifiers, comments, and user-facing strings are in **English**. Two exceptions, both
+  read by small businesses who connect a number: the public connection-link page (`/connect` in
+  the console) serves Spanish when `Accept-Language` prefers it, and the connect flow (the
+  wizard on /numbers, its fix cards, and the same wizard inside the add-number dialog) serves English, Spanish,
+  Italian or Portuguese from the browser's languages, with a switcher. Their strings live in one
+  module per language (`apps/dashboard/src/lib/connect-link/{en,es}.ts`,
+  `apps/dashboard/src/lib/connect-flow/{en,es,it,pt}.ts`), and a path inside Meta or the WhatsApp
+  Business app uses the label the user sees in that language. No i18n library; everything else
+  stays English.
 - **Workers account scope in v1.** `apps/gateway` always uses the account → WABA → phone
   control-plane registry; do not add global tenant credentials or compatibility modes. The Bun
   target in `src/` remains single-tenant until an explicit roadmap decision. The Workers'
@@ -90,6 +95,8 @@ cannot happen.
 | A hung gateway Workers test fails within a minute, naming its file | `apps/gateway/tests/stall-watchdog.ts`, a reporter in `apps/gateway/vitest.config.ts` |
 | Gateway Workers tests never reach the network | `outboundService` in `apps/gateway/vitest.config.ts` answers 503 |
 | Every field Meta documents on the messages webhook reaches the event, or is ignored on purpose with a reason and severity | `packages/core/tests/meta-coverage.test.ts` over `packages/core/tests/fixtures/meta/` (one fixture per Meta reference page) |
+| Every locale module carries the same keys as English, every string filled in | `apps/dashboard/tests/connect-copy-locales.test.ts` |
+| The connect flow's copy stays within its word budget (headline ≤7 words, one line ≤12, labels ≤5, buttons ≤4, ≤4 path chips, detail ≤40) | `apps/dashboard/tests/connect-copy-locales.test.ts` |
 | `packages/core` stays free of HTTP and DB code | Prose only (see Rules) |
 | No secrets in the repository | Prose only (see Rules) |
 
