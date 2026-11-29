@@ -28,6 +28,8 @@ import { exportCooldownMs } from "./export-usage";
 import { isSubscriptionRequired, SEND_REFUSED_ERROR, SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { reconcilePendingWabas, reconcileWaba } from "./provisioning";
 import { syncFieldsByWaba } from "./sync-capture";
+import { parseAccountUpdates } from "@eccos/core/account-update";
+import { checkActiveWabas } from "./meta-check";
 import { EccosGateway as Gateway } from "./gateway";
 import { EccosControlPlane as ControlPlane } from "./control-plane";
 import { sentryOptions } from "./sentry";
@@ -275,6 +277,32 @@ function ignoreBatch(cid: string, batch: MetaWebhookBatch, reason: string): void
   });
 }
 
+/**
+ * Logs every `account_update` change, acted on or not, and marks the WABA when Meta says it is
+ * gone or Eccos lost access (`waba-disconnect.ts`). Throws when the mark could not be stored.
+ */
+async function applyAccountUpdates(cp: ReturnType<typeof getControlPlane>, cid: string, payload: unknown): Promise<number> {
+  const updates = parseAccountUpdates(payload);
+  for (const update of updates) {
+    const wabaId = update.wabaId !== null && WABA_ID_PATTERN.test(update.wabaId) ? update.wabaId : null;
+    const meta = { wabaId, metaEvent: update.event, details: update.details, at: update.at, action: update.action?.kind ?? null };
+    let accountId: string | null = null;
+    try {
+      if (wabaId && update.action?.kind === "disconnect") {
+        accountId = await cp.markWabaDisconnected(wabaId, update.action.reason, update.at);
+        if (accountId) console.log(JSON.stringify({ event: "waba_disconnected", accountId, wabaId, reason: update.action.reason, source: "webhook" }));
+      } else if (wabaId && update.action?.kind === "reinstate") {
+        accountId = await cp.reinstateDisabledWaba(wabaId);
+      }
+    } catch (error) {
+      logEvent("webhook_account_update", cid, 503, { ...meta, changed: false, errorType: error instanceof Error ? error.name : "unknown" });
+      throw error;
+    }
+    logEvent("webhook_account_update", cid, 200, { ...meta, changed: accountId !== null });
+  }
+  return updates.length;
+}
+
 app.post("/webhooks/meta", async (c) => {
   // Note: logging happens right before each early return so the handler keeps
   // returning quickly — no extra I/O or awaits are added on this path.
@@ -325,11 +353,18 @@ app.post("/webhooks/meta", async (c) => {
     });
     return c.json({ ok: false, error: "sync capture failed" }, 503);
   }
+  let accountUpdates = 0;
+  try {
+    accountUpdates = await applyAccountUpdates(cp, cid, payload);
+  } catch {
+    return c.json({ ok: false, error: "account update failed" }, 503);
+  }
   const batches = mergeBatches([...parseMetaWebhookBatches(payload), ...parseMetaEchoesBatches(payload)]);
   const drops = messageDrops(payload);
   for (const drop of drops) logEvent("webhook_dropped", cid, 200, { ...drop });
   alertDrops(c, drops);
   if (batches.length === 0) {
+    if (accountUpdates > 0 && !syncCaptured) return c.json({ ok: true, received: 0 });
     logEvent("webhook_ignored", cid, 200, {
       reason: syncCaptured ? "sync_only" : "no_events",
       wabaIds: webhookWabaIds(payload),
@@ -1273,6 +1308,9 @@ const worker = {
   fetch: app.fetch,
   scheduled: async (_controller: ScheduledController, env: Bindings): Promise<void> => {
     await reconcilePendingWabas(env);
+    await checkActiveWabas(env).catch(() =>
+      console.warn(JSON.stringify({ level: "warn", area: "meta_check", event: "meta-check-error" })),
+    );
     await getControlPlane(env)
       .runFunnelTimers()
       .catch(() => console.warn(JSON.stringify({ level: "warn", area: "funnel", event: "timers-error" })));

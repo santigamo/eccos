@@ -401,6 +401,16 @@ export async function subscribeApp(
   if (!res.ok) throw graphError("subscribed_apps", res, json);
 }
 
+/** GET /<waba_id>?fields=id: the cheapest read that proves the WABA exists and the token may see it. */
+export async function readWaba(cfg: MetaGraphConfig, wabaId: string, token: string): Promise<void> {
+  const res = await fetch(`${graphBaseUrl(cfg)}/${wabaId}?fields=id`, {
+    headers: { authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw graphError("waba", res, json);
+}
+
 /** DELETE /<waba_id>/subscribed_apps: removes this app's subscription so the next POST re-creates it. */
 export async function unsubscribeApp(cfg: MetaSubscriptionConfig, wabaId: string, token: string): Promise<void> {
   const res = await fetch(`${graphBaseUrl(cfg)}/${wabaId}/subscribed_apps`, {

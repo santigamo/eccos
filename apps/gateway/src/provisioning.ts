@@ -504,7 +504,7 @@ export async function reconcileWaba(
   const controlPlane = getControlPlaneStub(env);
   let waba = await controlPlane.getWabaRecord(accountId, wabaId);
   if (!waba) return { waba: null, attempted: false, error: null };
-  if (waba.status === "failed") {
+  if (waba.status === "failed" || waba.status === "disconnected") {
     waba = await controlPlane.retryWabaProvisioning(accountId, wabaId);
   }
   if (!waba) return { waba: null, attempted: false, error: null };

@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signPayload } from "@eccos/core/signature";
 import type { EccosGateway } from "../../src/gateway";
 import { GatewayRPC } from "../../src/rpc";
+import type { EccosControlPlane } from "../../src/control-plane";
+import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 let log: ReturnType<typeof vi.spyOn>;
@@ -29,7 +31,7 @@ function lines(event: string): Record<string, unknown>[] {
     .filter((line) => line?.event === event);
 }
 
-async function post(entries: Array<{ id: string; changes: unknown[] }>) {
+async function post(entries: Array<{ id: string; time?: number; changes: unknown[] }>) {
   const body = JSON.stringify({ object: "whatsapp_business_account", entry: entries });
   const response = await exports.default.fetch("http://example.com/webhooks/meta", {
     method: "POST",
@@ -91,10 +93,80 @@ describe("webhook log lines", () => {
   });
 
   it("logs a webhook that parses to no event as no_events, with its WABA ids", async () => {
-    await post([{ id: TEST_WABA_ID, changes: [{ field: "account_update", value: { event: "VERIFIED_ACCOUNT" } }] }]);
+    await post([{ id: TEST_WABA_ID, changes: [{ field: "phone_number_quality_update", value: { event: "FLAGGED" } }] }]);
     expect(lines("webhook_ignored")).toEqual([
-      expect.objectContaining({ reason: "no_events", wabaIds: TEST_WABA_ID, shape: "account_update:event" }),
+      expect.objectContaining({ reason: "no_events", wabaIds: TEST_WABA_ID, shape: "phone_number_quality_update:event" }),
     ]);
+  });
+
+  it("logs every account_update with its event and log-safe details, acting on none of the informational ones", async () => {
+    await post([
+      {
+        id: TEST_WABA_ID,
+        changes: [
+          {
+            field: "account_update",
+            value: {
+              event: "PARTNER_ADDED",
+              event_time: 1700000000,
+              actor: { id: "123", name: "ANA LOPEZ" },
+              details: { status: "FAILED", note: "phone 34600000000" },
+            },
+          },
+        ],
+      },
+    ]);
+    expect(lines("webhook_account_update")).toEqual([
+      expect.objectContaining({
+        wabaId: TEST_WABA_ID,
+        metaEvent: "PARTNER_ADDED",
+        details: "actor.id,actor.name,details.note,details.status=FAILED,event_time",
+        at: 1700000000000,
+        action: null,
+        changed: false,
+      }),
+    ]);
+    expect(lines("webhook_ignored")).toEqual([]);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/ANA LOPEZ|34600000000/);
+    const [waba] = (await new GatewayRPC(createExecutionContext(), env).listAccountResources(TEST_ACCOUNT_ID)).wabas;
+    expect(waba?.status).toBe("active");
+  });
+
+  it("marks the WABA named in waba_info disconnected, and keeps its webhooks held", async () => {
+    await post([
+      {
+        id: "2949482758682047",
+        changes: [{ field: "account_update", value: { event: "PARTNER_REMOVED", waba_info: { waba_id: TEST_WABA_ID, owner_business_id: "1" } } }],
+      },
+    ]);
+    expect(lines("webhook_account_update")).toEqual([
+      expect.objectContaining({ wabaId: TEST_WABA_ID, metaEvent: "PARTNER_REMOVED", action: "disconnect", changed: true }),
+    ]);
+    expect(lines("waba_disconnected")).toEqual([
+      { event: "waba_disconnected", accountId: TEST_ACCOUNT_ID, wabaId: TEST_WABA_ID, reason: "partner_removed", source: "webhook" },
+    ]);
+    const [waba] = (await new GatewayRPC(createExecutionContext(), env).listAccountResources(TEST_ACCOUNT_ID)).wabas;
+    expect(waba).toMatchObject({ status: "disconnected", disconnection: { reason: "partner_removed", at: expect.any(Number) } });
+
+    await post([{ id: TEST_WABA_ID, changes: messages("PNID1", { messages: [TEXT] }) }]);
+    expect(lines("webhook_held")).toHaveLength(1);
+  });
+
+  it("ignores an event older than the WABA's last provisioning, and reinstates only a ban", async () => {
+    await runInDurableObject(getControlPlaneStub(env), (i: EccosControlPlane) => {
+      i.sql.exec("UPDATE wabas SET provisioned_at = ? WHERE waba_id = ?", 1_800_000_000_000, TEST_WABA_ID);
+    });
+    const update = (value: Record<string, unknown>, time: number) =>
+      post([{ id: TEST_WABA_ID, changes: [{ field: "account_update", value }] }].map((entry) => ({ ...entry, time })));
+    await update({ event: "ACCOUNT_DELETED" }, 1_700_000_000);
+    expect(lines("webhook_account_update").at(-1)).toMatchObject({ action: "disconnect", changed: false });
+
+    await update({ event: "DISABLED_UPDATE", ban_info: { waba_ban_state: "DISABLE" } }, 1_900_000_000);
+    const status = async () => (await new GatewayRPC(createExecutionContext(), env).listAccountResources(TEST_ACCOUNT_ID)).wabas[0];
+    expect(await status()).toMatchObject({ status: "disconnected", disconnection: { reason: "account_disabled", at: 1_900_000_000_000 } });
+
+    await update({ event: "DISABLED_UPDATE", ban_info: { waba_ban_state: "REINSTATE" } }, 1_900_000_100);
+    expect(await status()).toMatchObject({ status: "active", disconnection: null });
   });
 
   it("logs a coexistence sync webhook it stored as sync_only, not no_events", async () => {

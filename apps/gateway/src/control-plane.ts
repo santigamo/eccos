@@ -81,6 +81,16 @@ import {
 import { opsAlertsEnabled, sendOpsAlert } from "./ops-alert";
 import { type TokenHealth, tokenFingerprint } from "./token-health";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
+import {
+  DISCONNECT_COLUMNS,
+  type MetaCheckVerdict,
+  claimMetaChecks,
+  disconnectionOf,
+  markDisconnected,
+  recordMetaCheck,
+  reinstateDisabled,
+} from "./waba-disconnect";
+import type { WabaDisconnectReason, WabaDisconnection } from "@eccos/gateway-contract";
 
 /**
  * Control plane of the account-scoped gateway.
@@ -179,6 +189,7 @@ export interface WabaAccess {
   tokenDataAccessExpiresAt: number | null;
   phones: PhoneRecord[];
   coexistence: CoexistenceState;
+  disconnection: WabaDisconnection | null;
 }
 
 export interface CreateAccountResult {
@@ -769,7 +780,11 @@ export class EccosControlPlane extends DurableObject<Env> {
         token_expires_at INTEGER,
         token_data_access_expires_at INTEGER,
         token_rejected_at INTEGER,
-        token_alert_lost INTEGER
+        token_alert_lost INTEGER,
+        disconnected_at INTEGER,
+        disconnect_reason TEXT,
+        meta_check_next_at INTEGER NOT NULL DEFAULT 0,
+        meta_check_failures INTEGER NOT NULL DEFAULT 0
       );`);
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_wabas_account
         ON wabas (account_id);`);
@@ -895,6 +910,11 @@ export class EccosControlPlane extends DurableObject<Env> {
       }
       if (!wabaColumns.some((row) => row.name === "history_sync_request_id")) {
         this.sql.exec("ALTER TABLE wabas ADD COLUMN history_sync_request_id TEXT");
+      }
+      for (const [column, type] of Object.entries(DISCONNECT_COLUMNS)) {
+        if (!wabaColumns.some((row) => row.name === column)) {
+          this.sql.exec(`ALTER TABLE wabas ADD COLUMN ${column} ${type}`);
+        }
       }
       const stateColumns = this.sql.exec("PRAGMA table_info(connect_states)").toArray();
       if (!stateColumns.some((row) => row.name === "redirect_uri")) {
@@ -1600,7 +1620,11 @@ export class EccosControlPlane extends DurableObject<Env> {
              contacts_sync_started_at = NULL,
              contacts_sync_request_id = NULL,
              history_sync_started_at = NULL,
-             history_sync_request_id = NULL`,
+             history_sync_request_id = NULL,
+             disconnected_at = NULL,
+             disconnect_reason = NULL,
+             meta_check_next_at = 0,
+             meta_check_failures = 0`,
           item.accountId,
           item.wabaId,
           item.sealedToken,
@@ -1677,7 +1701,8 @@ export class EccosControlPlane extends DurableObject<Env> {
           .toArray()[0];
         if (
           existing?.provisioning_fingerprint === fingerprint &&
-          existing.status !== "failed"
+          existing.status !== "failed" &&
+          existing.status !== "disconnected"
         ) continue;
         const revision = Number(existing?.provisioning_revision ?? 0) + 1;
         this.sql.exec(
@@ -1716,7 +1741,11 @@ export class EccosControlPlane extends DurableObject<Env> {
              contacts_sync_started_at = NULL,
              contacts_sync_request_id = NULL,
              history_sync_started_at = NULL,
-             history_sync_request_id = NULL`,
+             history_sync_request_id = NULL,
+             disconnected_at = NULL,
+             disconnect_reason = NULL,
+             meta_check_next_at = 0,
+             meta_check_failures = 0`,
           item.accountId,
           item.wabaId,
           item.sealedToken,
@@ -1830,7 +1859,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const wabaIdN = validateWabaId(wabaId, "wabaId");
     const row = this.sql
       .exec(
-        `SELECT account_id, waba_id, callback_url, created_at, provisioned_at, status, provisioning_error, token_expires_at, token_data_access_expires_at, ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ?`,
+        `SELECT account_id, waba_id, callback_url, created_at, provisioned_at, status, provisioning_error, token_expires_at, token_data_access_expires_at, disconnected_at, disconnect_reason, ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ?`,
         wabaIdN,
       )
       .toArray()[0];
@@ -1847,6 +1876,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       tokenDataAccessExpiresAt: (row.token_data_access_expires_at as number | null) ?? null,
       phones: phonesOf(wabaIdN, this.sql),
       coexistence: coexistenceOf(row),
+      disconnection: disconnectionOf(row),
     };
   }
 
@@ -1864,8 +1894,9 @@ export class EccosControlPlane extends DurableObject<Env> {
        SET status = 'pending', provisioning_error = NULL, provisioning_attempts = 0,
            provisioning_next_attempt_at = ?, provisioning_lease_until = NULL,
            provisioning_revision = provisioning_revision + 1, provisioned_at = NULL,
-           coexistence_sync_error = NULL
-       WHERE account_id = ? AND waba_id = ? AND status IN ('pending', 'failed')
+           coexistence_sync_error = NULL, disconnected_at = NULL, disconnect_reason = NULL,
+           meta_check_failures = 0, meta_check_next_at = 0
+       WHERE account_id = ? AND waba_id = ? AND status IN ('pending', 'failed', 'disconnected')
          AND substr(meta_access_token, 1, ?) = ?`,
       now,
       account,
@@ -2100,13 +2131,14 @@ export class EccosControlPlane extends DurableObject<Env> {
    * history stays. An `active` WABA with phones is refused unless `confirmActiveWabaId`
    * repeats its id, and a WABA mid-provisioning is refused: a re-registration would restart
    * its revision at 1, which the in-flight claim would match.
-   * Returns the removed phones, or null when the account does not own the WABA.
+   * Returns the removed phones, null when the account does not own the WABA, or
+   * `provisioning` while an attempt holds its lease.
    */
   async removeWaba(
     accountId: string,
     wabaId: string,
     options: { confirmActiveWabaId?: string } = {},
-  ): Promise<PhoneRecord[] | null> {
+  ): Promise<PhoneRecord[] | null | "provisioning"> {
     const account = this.requireAccount(accountId);
     const id = validateWabaId(wabaId, "wabaId");
     return this.ctx.storage.transactionSync(() => {
@@ -2114,9 +2146,7 @@ export class EccosControlPlane extends DurableObject<Env> {
         .exec("SELECT status, provisioning_lease_until FROM wabas WHERE account_id = ? AND waba_id = ?", account, id)
         .toArray()[0];
       if (!row) return null;
-      if (row.status === "pending" && Number(row.provisioning_lease_until ?? 0) > Date.now()) {
-        throw new Error(`WABA "${id}" is being provisioned; retry once the attempt finishes (at most a minute)`);
-      }
+      if (row.status === "pending" && Number(row.provisioning_lease_until ?? 0) > Date.now()) return "provisioning";
       const phones = phonesOf(id, this.sql);
       if (row.status === "active" && phones.length > 0 && options?.confirmActiveWabaId !== id) {
         throw new Error(`WABA "${id}" is active with ${phones.length} phone(s); pass confirmActiveWabaId to remove it`);
@@ -2126,6 +2156,24 @@ export class EccosControlPlane extends DurableObject<Env> {
       cancelSubscriberSecretClaims(this.sql, account, id);
       return phones;
     });
+  }
+
+  /** Meta said the WABA is gone or Eccos lost access (`waba-disconnect.ts`). Returns the owning account. */
+  markWabaDisconnected(wabaId: string, reason: WabaDisconnectReason, at: number | null): string | null {
+    return markDisconnected(this.sql, validateWabaId(wabaId, "wabaId"), reason, at);
+  }
+
+  reinstateDisabledWaba(wabaId: string): string | null {
+    return reinstateDisabled(this.sql, validateWabaId(wabaId, "wabaId"));
+  }
+
+  claimWabaMetaChecks(limit: number): { accountId: string; wabaId: string }[] {
+    if (!Number.isInteger(limit) || limit <= 0 || limit > 100) throw new Error("limit must be an integer between 1 and 100");
+    return claimMetaChecks(this.sql, limit);
+  }
+
+  recordWabaMetaCheck(accountId: string, wabaId: string, verdict: MetaCheckVerdict): number | "disconnected" | null {
+    return recordMetaCheck(this.sql, this.requireAccount(accountId), validateWabaId(wabaId, "wabaId"), verdict);
   }
 
   /**
@@ -2349,7 +2397,8 @@ export class EccosControlPlane extends DurableObject<Env> {
     const wabaRows = this.sql
       .exec(
         `SELECT w.waba_id, w.callback_url, w.created_at, w.provisioned_at, w.status, w.provisioning_error,
-                w.token_expires_at, w.token_data_access_expires_at, ${coexistenceColumnsFor("w")},
+                w.token_expires_at, w.token_data_access_expires_at, w.disconnected_at, w.disconnect_reason,
+                ${coexistenceColumnsFor("w")},
                 COALESCE(json_group_array(
                   json_object('phoneNumberId', p.phone_number_id,
                               'displayPhoneNumber', p.display_phone_number)), '[]') AS phones
@@ -2357,7 +2406,8 @@ export class EccosControlPlane extends DurableObject<Env> {
          LEFT JOIN phones p ON p.waba_id = w.waba_id
          WHERE w.account_id = ?
          GROUP BY w.waba_id, w.callback_url, w.created_at, w.provisioned_at, w.status, w.provisioning_error,
-                  w.token_expires_at, w.token_data_access_expires_at, ${coexistenceColumnsFor("w")}
+                  w.token_expires_at, w.token_data_access_expires_at, w.disconnected_at, w.disconnect_reason,
+                  ${coexistenceColumnsFor("w")}
          ORDER BY w.waba_id`,
         id,
       )
@@ -2374,6 +2424,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       tokenDataAccessExpiresAt: (row.token_data_access_expires_at as number | null) ?? null,
       phones: parsePhonesJson((row.phones as string | null) ?? "[]"),
       coexistence: coexistenceOf(row),
+      disconnection: disconnectionOf(row),
     }));
     return {
       account: {
