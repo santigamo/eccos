@@ -55,8 +55,8 @@ export const es: WebhooksCopy = {
 
   fromMeta: {
     title: "Desde Meta",
-    description: "Dónde entrega Meta los eventos de esta cuenta. Eccos verifica cada callback con el secreto de la app antes de ponerlo en cola.",
-    callbackUrl: "URL de callback",
+    description: "Dónde entrega Meta los eventos de esta cuenta. Eccos verifica cada evento con el secreto de la app antes de ponerlo en cola.",
+    callbackUrl: "URL de recepción",
     connectedAt: "Conectada el",
   },
 
@@ -72,18 +72,18 @@ export const es: WebhooksCopy = {
     idempotencyValue: "SHA-256 en hex del cuerpo sin procesar",
     accepted: "Aceptado",
     acceptedValue: "cualquier 2xx",
-    acceptedNote: "Cualquier otra respuesta se reintenta, y un timeout también.",
+    acceptedNote: "Cualquier otra respuesta se reintenta, y también si se agota el tiempo de espera.",
     answerTime: "Tiempo de respuesta",
     answerValue: "menos de 2 s",
     answerNote: "Responde 2xx en cuanto guardes el lote y procésalo después. Una respuesta lenta retiene los lotes que vienen detrás.",
     retries: "Reintentos",
-    retriesValue: "6 intentos · de 5 s a 1 h, ×5 cada vez, ±10 % de jitter",
-    timeout: "Timeout",
+    retriesValue: "6 intentos · de 5 s a 1 h, ×5 cada vez, ±10 % de variación",
+    timeout: "Tiempo de espera",
     timeoutValue: "5 s por intento",
     pauses: "Pausas",
     pausesValue: "tras 5 fallos seguidos · de 30 s hasta 10 min",
     pausesNote:
-      "Cuentan los timeouts, los errores de conexión, los 5xx y los 429. Los eventos esperan en la cola; el reenvío se reanuda cuando una entrega de prueba obtiene respuesta.",
+      "Cuentan los tiempos de espera agotados, los errores de conexión, los 5xx y los 429. Los eventos esperan en la cola; el reenvío se reanuda cuando una entrega de prueba obtiene respuesta.",
     redirects: "Redirecciones",
     redirectsValue: "rechazadas",
     redirectsNote: "Un 3xx hace fallar el intento; apunta el destino a la URL final.",
@@ -114,7 +114,7 @@ export const es: WebhooksCopy = {
   },
 
   resubscribe: {
-    description: "Vuelve a ejecutar el handshake de suscripción al webhook de Meta para esta app. Úsalo tras cambiar la URL de callback, o si Meta desactivó la suscripción.",
+    description: "Vuelve a hacer la comprobación de suscripción al webhook de Meta para esta app. Úsalo tras cambiar la URL de recepción, o si Meta desactivó la suscripción.",
     action: "Volver a suscribir",
     running: "Suscribiendo de nuevo…",
     done: "Suscrito de nuevo. Meta aceptó la suscripción al webhook.",

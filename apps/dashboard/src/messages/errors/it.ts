@@ -59,7 +59,7 @@ export const it: ErrorCopy = {
     openBilling: "Apri fatturazione",
     skipped: (count: number) =>
       plural("it", count, {
-        one: "1 account WhatsApp Business è stato saltato: è già collegato a un altro spazio di lavoro Eccos.",
+        one: `${count} account WhatsApp Business è stato saltato: è già collegato a un altro spazio di lavoro Eccos.`,
         other: `${count} account WhatsApp Business sono stati saltati: sono già collegati a un altro spazio di lavoro Eccos.`,
       }),
     ownedByYourWorkspace: (name: string) =>

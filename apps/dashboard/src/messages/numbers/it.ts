@@ -127,7 +127,7 @@ export const it: NumbersCopy = {
     title: (label: string) => `Rimuovere ${label} da questo spazio di lavoro?`,
     wholeAccount: (count: number) => `Così rimuovi l'intero account WhatsApp Business, con i suoi ${count} numeri.`,
     consequences: [
-      "Eccos smette di ricevere e inviare messaggi per questo account, inclusi invii programmati e broadcast.",
+      "Eccos smette di ricevere e inviare messaggi per questo account, inclusi invii programmati e invii di massa.",
       "Conversazioni e file restano per 30 giorni, poi vengono eliminati. Tornano solo se questo spazio di lavoro ricollega lo stesso account entro quei 30 giorni.",
       "Il numero non viene eliminato in Meta: resta nel tuo account WhatsApp Business.",
       "Per usarlo di nuovo con Eccos, collegalo con Aggiungi numero.",

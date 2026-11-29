@@ -41,9 +41,7 @@ export const en = {
   counts: {
     /** What a count row names when it has nothing to count, by the row's own label. */
     empty: { messages: "No messages recorded yet.", deliveries: "No deliveries recorded yet." } as Record<string, string>,
-    emptyOther: (label: string) => `No ${label} recorded yet.`,
     by: { messages: "messages by status", deliveries: "deliveries by status" } as Record<string, string>,
-    byOther: (label: string) => `${label} by status`,
   },
 
   page: {
@@ -55,7 +53,7 @@ export const en = {
       kicker: "Events",
       caption: "callbacks received",
       aria: (count: number) => `${count} events received`,
-      fromPeople: (count: number) => plural("en", count, { one: "1 from a person", other: `${count} from a person` }),
+      fromPeople: (count: number) => plural("en", count, { zero: "none from a person", one: `${count} from a person`, other: `${count} from a person` }),
     },
     messages: { kicker: "Messages", caption: "messages sent", aria: (count: number) => `${count} messages sent` },
     forwards: { kicker: "Forwards", caption: "batches to your server", aria: (count: number) => `${count} forwarding batches` },
@@ -96,13 +94,13 @@ export const en = {
     forwardingDelayed: "Forwarding to your server is delayed and retrying.",
     sendsFailing: (count: number) =>
       plural("en", count, {
-        one: "1 message failed to reach Meta in the last hour.",
+        one: `${count} message failed to reach Meta in the last hour.`,
         other: `${count} messages failed to reach Meta in the last hour.`,
       }),
     openFailedMessages: "Open failed messages",
     retryable: (count: number) =>
       plural("en", count, {
-        one: "Forwarding is healthy; 1 earlier batch can still be retried.",
+        one: `Forwarding is healthy; ${count} earlier batch can still be retried.`,
         other: `Forwarding is healthy; ${count} earlier batches can still be retried.`,
       }),
     setTarget: "Set a forwarding target",
@@ -113,13 +111,13 @@ export const en = {
   held: {
     count: (pending: number) =>
       plural("en", pending, {
-        one: "1 event is waiting for a forwarding target.",
+        one: `${pending} event is waiting for a forwarding target.`,
         other: `${pending} events are waiting for a forwarding target.`,
       }),
     sentence: (pending: number, retentionDays: number | null | undefined) => {
       const deadline = retentionDays ? `${retentionDays} days after it arrived` : "when its retention window ends";
       return plural("en", pending, {
-        one: `1 event is waiting for a forwarding target. Save one and it is sent right away. It is deleted ${deadline}.`,
+        one: `${pending} event is waiting for a forwarding target. Save one and it is sent right away. It is deleted ${deadline}.`,
         other: `${pending} events are waiting for a forwarding target. Save one and they are sent right away. Each is deleted ${deadline}.`,
       });
     },

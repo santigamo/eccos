@@ -33,7 +33,7 @@ export const pt: MembersCopy = {
   invitations: {
     empty: "Nenhum convite pendente",
     emptyBody: (days: number) =>
-      `Um convite envia por e-mail um link para entrar neste espaço de trabalho com a função que você escolher. Vale por ${plural("pt", days, { one: `${days} dia`, other: `${days} dias` })}, para quem entrar com esse endereço.`,
+      `Um convite envia por e-mail um link para entrar neste espaço de trabalho com a função que você escolher. ${plural("pt", days, { one: `Expira em ${days} dia`, other: `Expira em ${days} dias` })} e vale para quem entrar com esse endereço.`,
     email: "E-mail",
     role: "Função",
     invitedBy: "Convidado por",
@@ -54,7 +54,7 @@ export const pt: MembersCopy = {
   invite: {
     title: "Convidar membro",
     description: (days: number) =>
-      `Ele recebe um e-mail com um link para entrar neste espaço de trabalho. Vale por ${plural("pt", days, { one: `${days} dia`, other: `${days} dias` })}.`,
+      `Ele recebe um e-mail com um link para entrar neste espaço de trabalho. ${plural("pt", days, { one: `Expira em ${days} dia`, other: `Expira em ${days} dias` })}.`,
     email: "E-mail",
     emailPlaceholder: "nome@empresa.com",
     emailProblem: "Digite um endereço de e-mail completo, como nome@empresa.com.",

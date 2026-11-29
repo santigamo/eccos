@@ -22,8 +22,8 @@ export const es: TestSendingCopy = {
     failed: "No hemos podido enviar la respuesta. Vuelve a intentarlo en un momento.",
   },
   delivered: {
-    text: "Meta la entrega",
-    note: "Esperamos a entregado, no solo a enviado.",
+    text: "Meta lo entrega",
+    note: "Esperamos a que se entregue, no solo a que se envíe.",
     waiting: "Esperando la confirmación de entrega de Meta.",
     refused: (reason: string | null) => `Meta no entregó la respuesta${reason ? `: ${reason}` : ""}.`,
   },

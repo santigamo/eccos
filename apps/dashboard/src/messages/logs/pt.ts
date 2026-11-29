@@ -52,7 +52,7 @@ export const pt: LogsCopy = {
 
   events: {
     title: "Eventos",
-    columns: { received: "Recebido", kind: "Tipo", party: "Envolvido", detail: "Detalhe", forward: "Reenvio", phone: "Telefone", actions: "Ações" },
+    columns: { received: "Recebido", kind: "Tipo", party: "Contato", detail: "Detalhe", forward: "Reenvio", phone: "Telefone", actions: "Ações" },
     inspect: (id: number) => `Inspecionar o evento ${id}`,
     from: "de",
     to: "para",
@@ -62,7 +62,7 @@ export const pt: LogsCopy = {
     total: (n: number) => plural("pt", n, { one: "evento", other: "eventos" }),
     noMatches: "Nenhum evento corresponde a esta vista.",
     emptyLabel: "AINDA SEM EVENTOS",
-    empty: "Aqui aparecerão as respostas dos seus clientes e os callbacks de status da Meta sobre os seus envios.",
+    empty: "Aqui aparecerão as respostas dos seus clientes e as atualizações de status da Meta sobre os seus envios.",
   },
 
   deliveries: {
@@ -164,7 +164,7 @@ export const pt: LogsCopy = {
     openTemplate: (name: string) => `Abrir ${name} em Modelos`,
     templateNote: "— o modelo como está agora, não o que esta mensagem levava.",
     trail: "Histórico",
-    trailRefused: "A Meta recusou este envio, então ele não tem id de mensagem e nenhum callback de status pode se referir a ele.",
+    trailRefused: "A Meta recusou este envio, então ele não tem id de mensagem e nenhuma atualização de status pode se referir a ele.",
     trailEmpty: "A Meta ainda não devolveu nada sobre esta mensagem.",
     openTemplates: "Abrir Modelos",
   },
@@ -185,10 +185,10 @@ export const pt: LogsCopy = {
     endAfterStart: "A janela precisa terminar depois de começar.",
     checkWindow: "Confira a janela",
     requestFailed: "A requisição não foi concluída",
-    queuedAgain: (n: number) => plural("pt", n, { one: "1 reenvio colocado na fila de novo", other: `${n} reenvios colocados na fila de novo` }),
+    queuedAgain: (n: number) => plural("pt", n, { one: `${n} reenvio colocado na fila de novo`, other: `${n} reenvios colocados na fila de novo` }),
     skipped: (n: number) =>
       plural("pt", n, {
-        one: "1 não pôde ser reenviado: o conteúdo passou do prazo de retenção.",
+        one: `${n} não pôde ser reenviado: o conteúdo passou do prazo de retenção.`,
         other: `${n} não puderam ser reenviados: o conteúdo passou do prazo de retenção.`,
       }),
     nothingInWindow: "Não havia reenvios com falha na fila nesta janela.",

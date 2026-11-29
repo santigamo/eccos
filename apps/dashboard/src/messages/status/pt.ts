@@ -35,9 +35,7 @@ export const pt: StatusCopy = {
 
   counts: {
     empty: { messages: "Nenhuma mensagem registrada ainda.", deliveries: "Nenhum reenvio registrado ainda." },
-    emptyOther: (label: string) => `Nada registrado ainda (${label}).`,
     by: { messages: "mensagens por status", deliveries: "reenvios por status" },
-    byOther: (label: string) => `${label} por status`,
   },
 
   page: {
@@ -47,9 +45,9 @@ export const pt: StatusCopy = {
     traffic: "O tráfego em resumo",
     events: {
       kicker: "Eventos",
-      caption: "callbacks recebidos",
+      caption: "eventos recebidos",
       aria: (count: number) => `${count} eventos recebidos`,
-      fromPeople: (count: number) => plural("pt", count, { one: "1 de uma pessoa", other: `${count} de pessoas` }),
+      fromPeople: (count: number) => plural("pt", count, { zero: "nenhum de pessoas", one: `${count} de uma pessoa`, other: `${count} de pessoas` }),
     },
     messages: { kicker: "Mensagens", caption: "mensagens enviadas", aria: (count: number) => `${count} mensagens enviadas` },
     forwards: { kicker: "Reenvios", caption: "lotes para o seu servidor", aria: (count: number) => `${count} lotes de reenvio` },
@@ -89,13 +87,13 @@ export const pt: StatusCopy = {
     forwardingDelayed: "O reenvio para o seu servidor está atrasado e tentando de novo.",
     sendsFailing: (count: number) =>
       plural("pt", count, {
-        one: "1 mensagem não chegou à Meta na última hora.",
+        one: `${count} mensagem não chegou à Meta na última hora.`,
         other: `${count} mensagens não chegaram à Meta na última hora.`,
       }),
     openFailedMessages: "Abrir as mensagens com falha",
     retryable: (count: number) =>
       plural("pt", count, {
-        one: "O reenvio está funcionando; ainda dá para tentar de novo 1 lote anterior.",
+        one: `O reenvio está funcionando; ainda dá para tentar de novo ${count} lote anterior.`,
         other: `O reenvio está funcionando; ainda dá para tentar de novo ${count} lotes anteriores.`,
       }),
     setTarget: "Definir um destino de reenvio",
@@ -105,13 +103,13 @@ export const pt: StatusCopy = {
   held: {
     count: (pending: number) =>
       plural("pt", pending, {
-        one: "1 evento aguarda um destino de reenvio.",
+        one: `${pending} evento aguarda um destino de reenvio.`,
         other: `${pending} eventos aguardam um destino de reenvio.`,
       }),
     sentence: (pending: number, retentionDays: number | null | undefined) => {
       const deadline = retentionDays ? `${retentionDays} dias depois de chegar` : "quando terminar o prazo de retenção";
       return plural("pt", pending, {
-        one: `1 evento aguarda um destino de reenvio. Salve um e ele é enviado na hora. Ele é apagado ${deadline}.`,
+        one: `${pending} evento aguarda um destino de reenvio. Salve um e ele é enviado na hora. Ele é apagado ${deadline}.`,
         other: `${pending} eventos aguardam um destino de reenvio. Salve um e eles são enviados na hora. Cada um é apagado ${deadline}.`,
       });
     },

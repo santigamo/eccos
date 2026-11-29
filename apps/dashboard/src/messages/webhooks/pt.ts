@@ -55,8 +55,8 @@ export const pt: WebhooksCopy = {
 
   fromMeta: {
     title: "Da Meta",
-    description: "Onde a Meta entrega os eventos desta conta. O Eccos verifica cada callback com o segredo do app antes de colocá-lo na fila.",
-    callbackUrl: "URL de callback",
+    description: "Onde a Meta entrega os eventos desta conta. O Eccos verifica cada evento com o segredo do app antes de colocá-lo na fila.",
+    callbackUrl: "URL de recebimento",
     connectedAt: "Conectada em",
   },
 
@@ -72,18 +72,18 @@ export const pt: WebhooksCopy = {
     idempotencyValue: "SHA-256 em hex do corpo bruto",
     accepted: "Aceito",
     acceptedValue: "qualquer 2xx",
-    acceptedNote: "Qualquer outra resposta é tentada de novo, e um timeout também.",
+    acceptedNote: "Qualquer outra resposta é tentada de novo, e também quando o tempo de espera se esgota.",
     answerTime: "Tempo de resposta",
     answerValue: "menos de 2 s",
     answerNote: "Responda 2xx assim que o lote for salvo e processe-o depois. Uma resposta lenta segura os lotes que vêm atrás.",
     retries: "Novas tentativas",
-    retriesValue: "6 tentativas · de 5 s a 1 h, ×5 a cada vez, ±10% de jitter",
-    timeout: "Timeout",
+    retriesValue: "6 tentativas · de 5 s a 1 h, ×5 a cada vez, ±10% de variação",
+    timeout: "Tempo limite",
     timeoutValue: "5 s por tentativa",
     pauses: "Pausas",
     pausesValue: "após 5 falhas seguidas · de 30 s até 10 min",
     pausesNote:
-      "Contam timeouts, erros de conexão, 5xx e 429. Os eventos esperam na fila; o reenvio volta quando uma entrega de teste recebe resposta.",
+      "Contam os tempos limite esgotados, erros de conexão, 5xx e 429. Os eventos esperam na fila; o reenvio volta quando uma entrega de teste recebe resposta.",
     redirects: "Redirecionamentos",
     redirectsValue: "recusados",
     redirectsNote: "Um 3xx faz a tentativa falhar; aponte o destino para a URL final.",
@@ -114,7 +114,7 @@ export const pt: WebhooksCopy = {
   },
 
   resubscribe: {
-    description: "Executa de novo o handshake de inscrição no webhook da Meta para este app. Use depois de mudar a URL de callback ou se a Meta desativou a inscrição.",
+    description: "Refaz a verificação de inscrição no webhook da Meta para este app. Use depois de mudar a URL de recebimento ou se a Meta desativou a inscrição.",
     action: "Inscrever de novo",
     running: "Inscrevendo de novo…",
     done: "Inscrito de novo. A Meta aceitou a inscrição no webhook.",

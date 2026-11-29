@@ -130,7 +130,7 @@ describe("/members in Spanish", () => {
   test("an empty invitations list explains itself in Spanish", () => {
     const empty = text(inLocale("es", <InvitationsTable invitations={[]} onChanged={() => {}} />));
     expect(empty).toContain("No hay invitaciones pendientes");
-    expect(empty).toContain("Funciona durante 7 días");
+    expect(empty).toContain("Caduca a los 7 días");
   });
 
   test("a refusal is worded from its key, in the active language", () => {
@@ -218,7 +218,7 @@ describe("/webhooks in Spanish", () => {
   test("the From Meta panel and the forwarding reference", () => {
     const meta = text(inLocale("es", <FromMetaPanel callbackUrl="https://gw.example/webhook" connectedAt="2026-11-01T10:00:00Z" wabaId="W1" />));
     expect(meta).toContain("Desde Meta");
-    expect(meta).toContain("URL de callback");
+    expect(meta).toContain("URL de recepción");
     expect(meta).toContain("Volver a suscribir");
     const reference = text(inLocale("es", <ReceiverReference />));
     expect(reference).toContain("Referencia del reenvío");

@@ -198,7 +198,7 @@ export function StatusCounts({
   quiet = false,
 }: {
   counts: Record<string, number>
-  label: string
+  label: "messages" | "deliveries"
   /** Log view these counts are evidence for. */
   target: "deliveries" | "messages"
   wabaId?: string
@@ -209,13 +209,13 @@ export function StatusCounts({
   const entries = Object.entries(counts)
   if (entries.length === 0) {
     return (
-      <p className="mt-3 text-muted-foreground text-sm">{m.counts.empty[label] ?? m.counts.emptyOther(label)}</p>
+      <p className="mt-3 text-muted-foreground text-sm">{m.counts.empty[label]}</p>
     )
   }
   const search = wabaId ? { wabaId } : undefined
   return (
     <ul
-      aria-label={m.counts.by[label] ?? m.counts.byOther(label)}
+      aria-label={m.counts.by[label]}
       className="mt-3 flex list-none flex-wrap items-center gap-x-2 gap-y-1 p-0 text-[11px] font-medium tracking-wider uppercase"
     >
       {entries.map(([status, n], i) => {

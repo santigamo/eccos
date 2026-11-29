@@ -33,7 +33,7 @@ export const es: MembersCopy = {
   invitations: {
     empty: "No hay invitaciones pendientes",
     emptyBody: (days: number) =>
-      `Una invitación envía por correo un enlace para unirse a este espacio de trabajo con el rol que elijas. Funciona durante ${plural("es", days, { one: `${days} día`, other: `${days} días` })}, para quien inicie sesión con esa dirección.`,
+      `Una invitación envía por correo un enlace para unirse a este espacio de trabajo con el rol que elijas. ${plural("es", days, { one: `Caduca al cabo de ${days} día`, other: `Caduca a los ${days} días` })} y sirve para quien inicie sesión con esa dirección.`,
     email: "Correo",
     role: "Rol",
     invitedBy: "Invitado por",
@@ -54,7 +54,7 @@ export const es: MembersCopy = {
   invite: {
     title: "Invitar miembro",
     description: (days: number) =>
-      `Recibirá un correo con un enlace para unirse a este espacio de trabajo. Funciona durante ${plural("es", days, { one: `${days} día`, other: `${days} días` })}.`,
+      `Recibirá un correo con un enlace para unirse a este espacio de trabajo. ${plural("es", days, { one: `Caduca al cabo de ${days} día`, other: `Caduca a los ${days} días` })}.`,
     email: "Correo",
     emailPlaceholder: "nombre@empresa.com",
     emailProblem: "Escribe una dirección de correo completa, como nombre@empresa.com.",

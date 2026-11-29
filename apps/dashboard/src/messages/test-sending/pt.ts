@@ -23,7 +23,7 @@ export const pt: TestSendingCopy = {
   },
   delivered: {
     text: "A Meta entrega",
-    note: "Esperamos o entregue, não só o enviado.",
+    note: "Esperamos que seja entregue, não só enviado.",
     waiting: "Aguardando a confirmação de entrega da Meta.",
     refused: (reason: string | null) => `A Meta não entregou a resposta${reason ? `: ${reason}` : ""}.`,
   },

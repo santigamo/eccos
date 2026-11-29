@@ -272,7 +272,7 @@ function ForwardingFacts({
       >
         {counts ? (
           <StatusCounts
-            label={m.deliveries}
+            label="deliveries"
             counts={counts.deliveries}
             target="deliveries"
             wabaId={selectedWabaId}

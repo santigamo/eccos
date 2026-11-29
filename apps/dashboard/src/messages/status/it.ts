@@ -35,9 +35,7 @@ export const it: StatusCopy = {
 
   counts: {
     empty: { messages: "Nessun messaggio registrato finora.", deliveries: "Nessun inoltro registrato finora." },
-    emptyOther: (label: string) => `Nessun elemento registrato finora (${label}).`,
     by: { messages: "messaggi per stato", deliveries: "inoltri per stato" },
-    byOther: (label: string) => `${label} per stato`,
   },
 
   page: {
@@ -47,12 +45,12 @@ export const it: StatusCopy = {
     traffic: "Il traffico in breve",
     events: {
       kicker: "Eventi",
-      caption: "callback ricevuti",
+      caption: "eventi ricevuti",
       aria: (count: number) => `${count} eventi ricevuti`,
-      fromPeople: (count: number) => plural("it", count, { one: "1 da una persona", other: `${count} da persone` }),
+      fromPeople: (count: number) => plural("it", count, { zero: "nessuno da persone", one: `${count} da una persona`, other: `${count} da persone` }),
     },
     messages: { kicker: "Messaggi", caption: "messaggi inviati", aria: (count: number) => `${count} messaggi inviati` },
-    forwards: { kicker: "Inoltri", caption: "batch al tuo server", aria: (count: number) => `${count} batch di inoltro` },
+    forwards: { kicker: "Inoltri", caption: "lotti al tuo server", aria: (count: number) => `${count} lotti di inoltro` },
     connection: {
       title: "Connessione",
       wabaId: "WABA ID",
@@ -84,19 +82,19 @@ export const it: StatusCopy = {
     },
     circuitOpen: "L'inoltro al tuo server non sta funzionando; nuovo tentativo automatico.",
     checkWebhooks: "Controlla i webhook",
-    batchFailed: (time: string) => `Il batch di inoltro delle ${time} UTC è fallito dopo tutti i tentativi. Controlla il tuo server, poi riprovalo.`,
+    batchFailed: (time: string) => `Il lotto di inoltro delle ${time} UTC è fallito dopo tutti i tentativi. Controlla il tuo server, poi riprovalo.`,
     openQueue: "Apri la coda di inoltro",
     forwardingDelayed: "L'inoltro al tuo server è in ritardo e sta riprovando.",
     sendsFailing: (count: number) =>
       plural("it", count, {
-        one: "1 messaggio non è arrivato a Meta nell'ultima ora.",
+        one: `${count} messaggio non è arrivato a Meta nell'ultima ora.`,
         other: `${count} messaggi non sono arrivati a Meta nell'ultima ora.`,
       }),
     openFailedMessages: "Apri i messaggi falliti",
     retryable: (count: number) =>
       plural("it", count, {
-        one: "L'inoltro funziona; 1 batch precedente si può ancora riprovare.",
-        other: `L'inoltro funziona; ${count} batch precedenti si possono ancora riprovare.`,
+        one: `L'inoltro funziona; ${count} lotto precedente si può ancora riprovare.`,
+        other: `L'inoltro funziona; ${count} lotti precedenti si possono ancora riprovare.`,
       }),
     setTarget: "Imposta una destinazione di inoltro",
     openNumbers: "Apri i numeri",
@@ -105,13 +103,13 @@ export const it: StatusCopy = {
   held: {
     count: (pending: number) =>
       plural("it", pending, {
-        one: "1 evento attende una destinazione di inoltro.",
+        one: `${pending} evento attende una destinazione di inoltro.`,
         other: `${pending} eventi attendono una destinazione di inoltro.`,
       }),
     sentence: (pending: number, retentionDays: number | null | undefined) => {
       const deadline = retentionDays ? `${retentionDays} giorni dopo l'arrivo` : "alla fine del periodo di conservazione";
       return plural("it", pending, {
-        one: `1 evento attende una destinazione di inoltro. Salvane una e viene inviato subito. Viene eliminato ${deadline}.`,
+        one: `${pending} evento attende una destinazione di inoltro. Salvane una e viene inviato subito. Viene eliminato ${deadline}.`,
         other: `${pending} eventi attendono una destinazione di inoltro. Salvane una e vengono inviati subito. Ognuno viene eliminato ${deadline}.`,
       });
     },

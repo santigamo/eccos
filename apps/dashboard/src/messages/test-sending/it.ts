@@ -33,7 +33,7 @@ export const it: TestSendingCopy = {
     kicker: "Invio verificato",
     title: "Il tuo numero può inviare e ricevere",
     line: "Meta ha consegnato la risposta, quindi questo numero può inviare in massa.",
-    broadcast: "Crea un broadcast",
+    broadcast: "Crea un invio di massa",
     done: "Fatto",
   },
   blocked: {

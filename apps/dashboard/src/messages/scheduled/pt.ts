@@ -58,7 +58,7 @@ export const pt: ScheduledCopy = {
   firstRun: {
     label: "Ainda não há envios agendados",
     title: "Envie um modelo no horário que você escolher",
-    lede: "Um modelo aprovado para uma pessoa em um horário definido: um lembrete de consulta, um aviso de renovação, um acompanhamento. O seu sistema de agendamento agenda, move e cancela; a Eccos envia no horário.",
+    lede: "Um modelo aprovado para uma pessoa em um horário definido: um lembrete de consulta, um aviso de renovação, um acompanhamento. O seu sistema de agendamento agenda, move e cancela; o Eccos envia no horário.",
     hint: "Sem sistema de agendamento? Agende um à mão: um modelo, uma pessoa, um horário.",
     doorSentence: "Uma requisição por lembrete, sob o seu próprio id.",
     schedule: "agendar",
@@ -122,7 +122,7 @@ export const pt: ScheduledCopy = {
     notSentAfter: (label: string) => `Não enviar após ${label}`,
     delays: ["15 minutos", "1 hora", "3 horas", "1 dia", "7 dias"],
     change: "Alterar",
-    delayNote: "Se a Eccos não conseguir enviar até lá, ele não é enviado.",
+    delayNote: "Se o Eccos não conseguir enviar até lá, ele não é enviado.",
     key: "Chave",
     keyTitle: "De 1 a 128 letras, dígitos e . _ : -",
     keyNote:
@@ -145,13 +145,13 @@ export const pt: ScheduledCopy = {
     keyExists: (existing: { status: string; when: string } | null) =>
       `Já existe um envio com esta chave${existing ? ` (${existing.status} para ${existing.when})` : ""}. Escolha outra chave.`,
     invalidTime: "Esse horário não pode ser agendado.",
-    invalidRequest: "A Eccos recusou esta requisição.",
+    invalidRequest: "O Eccos recusou esta requisição.",
     subscriptionRequired: "Os envios estão em pausa neste espaço de trabalho, então nada pode ser agendado.",
     noPhone: "Este número não está mais conectado à conta.",
     tooManyPending: "Esta conta já tem 50.000 envios pendentes, que é o limite.",
     templateNotApproved: (template: string, status: string | null) =>
       `${template} não está mais aprovado: a Meta agora o mostra como ${status ?? "não aprovado"}. Nada foi agendado.`,
     templateNotFound: (template: string) => `A Meta não lista mais ${template}. Nada foi agendado.`,
-    templatesUnreachable: "A Eccos não conseguiu verificar o modelo na Meta. Nada foi agendado. Tente de novo.",
+    templatesUnreachable: "O Eccos não conseguiu verificar o modelo na Meta. Nada foi agendado. Tente de novo.",
   },
 };

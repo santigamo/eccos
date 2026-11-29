@@ -5,6 +5,7 @@ export type PluralForms = Partial<Record<Intl.LDMLPluralRule, string>> & { other
 
 /** The form `count` takes in `locale`, by Intl's plural rules. */
 export function plural(locale: Locale, count: number, forms: PluralForms): string {
+  if (count === 0 && forms.zero !== undefined) return forms.zero;
   return forms[new Intl.PluralRules(locale).select(count)] ?? forms.other;
 }
 

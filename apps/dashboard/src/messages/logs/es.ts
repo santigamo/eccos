@@ -52,7 +52,7 @@ export const es: LogsCopy = {
 
   events: {
     title: "Eventos",
-    columns: { received: "Recibido", kind: "Tipo", party: "Implicado", detail: "Detalle", forward: "Reenvío", phone: "Teléfono", actions: "Acciones" },
+    columns: { received: "Recibido", kind: "Tipo", party: "Contacto", detail: "Detalle", forward: "Reenvío", phone: "Teléfono", actions: "Acciones" },
     inspect: (id: number) => `Inspeccionar el evento ${id}`,
     from: "de",
     to: "para",
@@ -62,7 +62,7 @@ export const es: LogsCopy = {
     total: (n: number) => plural("es", n, { one: "evento", other: "eventos" }),
     noMatches: "Ningún evento coincide con esta vista.",
     emptyLabel: "AÚN NO HAY EVENTOS",
-    empty: "Aquí aparecerán las respuestas de tus clientes y los callbacks de estado de Meta sobre tus envíos.",
+    empty: "Aquí aparecerán las respuestas de tus clientes y los avisos de estado de Meta sobre tus envíos.",
   },
 
   deliveries: {
@@ -164,7 +164,7 @@ export const es: LogsCopy = {
     openTemplate: (name: string) => `Abrir ${name} en Plantillas`,
     templateNote: "— la plantilla tal como está ahora, no lo que llevaba este mensaje.",
     trail: "Seguimiento",
-    trailRefused: "Meta rechazó este envío, así que no tiene id de mensaje y ningún callback de estado puede referirse a él.",
+    trailRefused: "Meta rechazó este envío, así que no tiene id de mensaje y ningún aviso de estado puede referirse a él.",
     trailEmpty: "Meta aún no ha devuelto nada sobre este mensaje.",
     openTemplates: "Abrir Plantillas",
   },
@@ -185,10 +185,10 @@ export const es: LogsCopy = {
     endAfterStart: "La ventana tiene que terminar después de empezar.",
     checkWindow: "Revisa la ventana",
     requestFailed: "La solicitud no se completó",
-    queuedAgain: (n: number) => plural("es", n, { one: "1 reenvío puesto en cola de nuevo", other: `${n} reenvíos puestos en cola de nuevo` }),
+    queuedAgain: (n: number) => plural("es", n, { one: `${n} reenvío puesto en cola de nuevo`, other: `${n} reenvíos puestos en cola de nuevo` }),
     skipped: (n: number) =>
       plural("es", n, {
-        one: "1 no se pudo reenviar: su contenido superó el plazo de retención.",
+        one: `${n} no se pudo reenviar: su contenido superó el plazo de retención.`,
         other: `${n} no se pudieron reenviar: su contenido superó el plazo de retención.`,
       }),
     nothingInWindow: "No había reenvíos fallidos en cola en esta ventana.",

@@ -39,6 +39,7 @@ export const ALLOWED: { file: string; text: string; why: string }[] = [
   { file: "src/routes/index.tsx", text: "· v", why: "a version stamp" },
   { file: "src/routes/index.tsx", text: "messages", why: "the key a count row is worded by, not rendered text" },
   { file: "src/routes/index.tsx", text: "deliveries", why: "the key a count row is worded by, not rendered text" },
+  { file: "src/routes/webhooks.tsx", text: "deliveries", why: "the key a count row is worded by, not rendered text" },
   { file: "src/routes/messages.tsx", text: "messages", why: "the key a count row is worded by, not rendered text" },
   { file: "src/ui.tsx", text: "GATEWAY", why: "the name of the service binding, shown as code" },
 ];

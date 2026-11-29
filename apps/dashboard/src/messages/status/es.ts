@@ -35,9 +35,7 @@ export const es: StatusCopy = {
 
   counts: {
     empty: { messages: "Aún no hay mensajes registrados.", deliveries: "Aún no hay reenvíos registrados." },
-    emptyOther: (label: string) => `Aún no hay ${label} registrados.`,
     by: { messages: "mensajes por estado", deliveries: "reenvíos por estado" },
-    byOther: (label: string) => `${label} por estado`,
   },
 
   page: {
@@ -47,9 +45,9 @@ export const es: StatusCopy = {
     traffic: "El tráfico de un vistazo",
     events: {
       kicker: "Eventos",
-      caption: "callbacks recibidos",
+      caption: "eventos recibidos",
       aria: (count: number) => `${count} eventos recibidos`,
-      fromPeople: (count: number) => plural("es", count, { one: "1 de una persona", other: `${count} de personas` }),
+      fromPeople: (count: number) => plural("es", count, { zero: "ninguno procede de personas", one: `${count} de una persona`, other: `${count} de personas` }),
     },
     messages: { kicker: "Mensajes", caption: "mensajes enviados", aria: (count: number) => `${count} mensajes enviados` },
     forwards: { kicker: "Reenvíos", caption: "lotes a tu servidor", aria: (count: number) => `${count} lotes de reenvío` },
@@ -89,13 +87,13 @@ export const es: StatusCopy = {
     forwardingDelayed: "El reenvío a tu servidor se retrasa y se está reintentando.",
     sendsFailing: (count: number) =>
       plural("es", count, {
-        one: "1 mensaje no llegó a Meta en la última hora.",
+        one: `${count} mensaje no llegó a Meta en la última hora.`,
         other: `${count} mensajes no llegaron a Meta en la última hora.`,
       }),
     openFailedMessages: "Abrir los mensajes fallidos",
     retryable: (count: number) =>
       plural("es", count, {
-        one: "El reenvío funciona bien; aún se puede reintentar 1 lote anterior.",
+        one: `El reenvío funciona bien; aún se puede reintentar ${count} lote anterior.`,
         other: `El reenvío funciona bien; aún se pueden reintentar ${count} lotes anteriores.`,
       }),
     setTarget: "Configurar un destino de reenvío",
@@ -105,13 +103,13 @@ export const es: StatusCopy = {
   held: {
     count: (pending: number) =>
       plural("es", pending, {
-        one: "1 evento espera un destino de reenvío.",
+        one: `${pending} evento espera un destino de reenvío.`,
         other: `${pending} eventos esperan un destino de reenvío.`,
       }),
     sentence: (pending: number, retentionDays: number | null | undefined) => {
       const deadline = retentionDays ? `${retentionDays} días después de llegar` : "cuando termine su plazo de retención";
       return plural("es", pending, {
-        one: `1 evento espera un destino de reenvío. Guarda uno y se envía enseguida. Se borra ${deadline}.`,
+        one: `${pending} evento espera un destino de reenvío. Guarda uno y se envía enseguida. Se borra ${deadline}.`,
         other: `${pending} eventos esperan un destino de reenvío. Guarda uno y se envían enseguida. Cada uno se borra ${deadline}.`,
       });
     },

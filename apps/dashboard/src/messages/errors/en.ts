@@ -73,7 +73,7 @@ export const en = {
     /** Accounts another workspace holds, left out of an otherwise finished connect. */
     skipped: (count: number) =>
       plural("en", count, {
-        one: "1 WhatsApp Business Account was skipped: it is already connected to another Eccos workspace.",
+        one: `${count} WhatsApp Business Account was skipped: it is already connected to another Eccos workspace.`,
         other: `${count} WhatsApp Business Accounts were skipped: they are already connected to another Eccos workspace.`,
       }),
     ownedByYourWorkspace: (name: string) =>

@@ -192,10 +192,10 @@ export const en = {
     endAfterStart: "The window has to end after it starts.",
     checkWindow: "Check the window",
     requestFailed: "The request did not go through",
-    queuedAgain: (n: number) => plural("en", n, { one: "1 delivery queued again", other: `${n} deliveries queued again` }),
+    queuedAgain: (n: number) => plural("en", n, { one: `${n} delivery queued again`, other: `${n} deliveries queued again` }),
     skipped: (n: number) =>
       plural("en", n, {
-        one: "1 could not be replayed: its content is past the retention window.",
+        one: `${n} could not be replayed: its content is past the retention window.`,
         other: `${n} could not be replayed: their content is past the retention window.`,
       }),
     nothingInWindow: "No failed deliveries were enqueued in this window.",

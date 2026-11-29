@@ -8,7 +8,7 @@ export const pt: BroadcastsCopy = {
   title: "Transmissões",
   detailTitle: "Transmissão",
   kicker: "Envios",
-  guide: "Guia de envios em massa",
+  guide: "Guia de transmissões",
   newBroadcast: "Nova transmissão",
   back: "← Transmissões",
 
@@ -43,17 +43,17 @@ export const pt: BroadcastsCopy = {
       phone: "Telefone",
     },
     unknownCount: (count: number) => `${n(count)} desconhecidos`,
-    intro: "Um modelo aprovado para até 10.000 pessoas. A Eccos controla o ritmo dos envios e mostra aqui cada destinatário.",
+    intro: "Um modelo aprovado para até 10.000 pessoas. O Eccos controla o ritmo dos envios e mostra aqui cada destinatário.",
     noMore: { label: "NÃO HÁ MAIS TRANSMISSÕES", description: "Não há transmissões mais antigas.", back: "Voltar às mais recentes" },
     firstRun: {
       label: "Ainda não há transmissões",
       title: "Envie um modelo para toda a sua lista",
-      lede: "Traga uma lista de até 10.000 pessoas e a Eccos envia a cada uma a sua própria mensagem: uma oferta, um pedido pronto, uma mudança de horário.",
+      lede: "Traga uma lista de até 10.000 pessoas e o Eccos envia a cada uma a sua própria mensagem: uma oferta, um pedido pronto, uma mudança de horário.",
       doorSentence: "O seu sistema envia o modelo e a lista em uma única requisição.",
       hint: "Cole uma lista ou envie um CSV. Você precisa de um modelo aprovado pela Meta.",
       fullRequest: "A requisição completa · um destinatário mostrado",
       footnote:
-        "Uma transmissão começa assim que a Eccos aceita a requisição. Você pode cancelá-la aqui enquanto ela roda; as mensagens já enviadas não podem ser recolhidas.",
+        "Uma transmissão começa assim que o Eccos aceita a requisição. Você pode cancelá-la aqui enquanto ela roda; as mensagens já enviadas não podem ser recolhidas.",
     },
     example: {
       listTitle: "Sua lista",
@@ -141,10 +141,10 @@ export const pt: BroadcastsCopy = {
     nothingSent: "Nada é enviado até você confirmar na próxima etapa.",
     cancel: "Cancelar",
     review: "Revisar transmissão",
-    templatesUnreadable: "A Eccos não conseguiu ler os seus modelos na Meta. Recarregue a página para tentar de novo.",
+    templatesUnreadable: "O Eccos não conseguiu ler os seus modelos na Meta. Recarregue a página para tentar de novo.",
     discard: {
       title: "Descartar esta transmissão?",
-      submitting: "Esta transmissão ainda está sendo iniciada. Sair agora perde a resposta da Eccos; ela pode já estar em andamento.",
+      submitting: "Esta transmissão ainda está sendo iniciada. Sair agora perde a resposta do Eccos; ela pode já estar em andamento.",
       idle: "Nada foi enviado. A lista não é salva em lugar nenhum.",
     },
     started: (count: number) => `Transmissão iniciada · ${n(count)} ${plural("pt", count, { one: "destinatário", other: "destinatários" })}`,
@@ -220,7 +220,7 @@ export const pt: BroadcastsCopy = {
   failure: {
     nothingSent: "Nada foi enviado.",
     invalidRecipients: (refused: number, capped: boolean) =>
-      `A Eccos recusou ${capped ? "pelo menos 100" : n(refused)} linhas desta lista. Nada foi enviado.`,
+      `O Eccos recusou ${capped ? "pelo menos 100" : n(refused)} linhas desta lista. Nada foi enviado.`,
     invalidRequest: "Não foi possível montar a transmissão. Nada foi enviado.",
     subscriptionRequired: "Os envios estão em pausa neste espaço de trabalho. Nada foi enviado.",
     setupWindow: "As transmissões começam pelo console quando este espaço de trabalho tem uma assinatura. Nada foi enviado.",
@@ -235,9 +235,9 @@ export const pt: BroadcastsCopy = {
     parameterMismatch: "As variáveis deste modelo mudaram desde que você abriu a página. Nada foi enviado.",
     keyReused:
       "Esta revisão já foi usada em outra transmissão. Confira em Transmissões e depois edite a lista para começar uma nova.",
-    templatesUnreachable: "A Eccos não conseguiu verificar o modelo na Meta. Nada foi enviado.",
+    templatesUnreachable: "O Eccos não conseguiu verificar o modelo na Meta. Nada foi enviado.",
     earlierAttempt: "Uma tentativa anterior pode ter começado. Confira em Transmissões antes de enviar de novo.",
-    noAnswer: "A Eccos não respondeu. Tentar de novo é seguro: não vai iniciar uma segunda transmissão.",
+    noAnswer: "O Eccos não respondeu. Tentar de novo é seguro: não vai iniciar uma segunda transmissão.",
     actions: {
       edit: "Voltar a editar",
       retry: "Tentar de novo",
@@ -274,14 +274,14 @@ export const pt: BroadcastsCopy = {
       `${n(count)} ${plural("pt", count, { one: "célula tem", other: "células têm" })} quebras de linha, tabulações ou longas sequências de espaços, que a Meta recusa: eles são enviados como um único espaço.`,
     limit: "A Meta limita para quantas pessoas uma empresa pode escrever em 24 horas. O que passar do limite ela recusa, e aqui aparece como falha.",
     limitLink: "Confira o seu limite no Gerenciador do WhatsApp",
-    cost: "A Eccos não cobra nada por mensagem. A Meta cobra cada mensagem entregue na sua conta do WhatsApp Business.",
+    cost: "O Eccos não cobra nada por mensagem. A Meta cobra cada mensagem entregue na sua conta do WhatsApp Business.",
     costLink: "Preços da Meta",
     consent: {
       title: "Consentimento",
       note: "Pedido porque este é um modelo de marketing.",
       policy:
         "A Meta só permite mensagens de marketing a pessoas que aceitaram recebê-las. Bloqueios e denúncias reduzem a classificação de qualidade deste número e podem pausar o modelo.",
-      optOut: "A Eccos não guarda lista de quem pediu para sair: antes de enviar, retire quem pediu para você parar.",
+      optOut: "O Eccos não guarda lista de quem pediu para sair: antes de enviar, retire quem pediu para você parar.",
       label: "Todas as pessoas desta lista aceitaram receber mensagens nossas pelo WhatsApp.",
     },
   },

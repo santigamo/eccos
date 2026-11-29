@@ -41,7 +41,7 @@ export const it: LogsCopy = {
 
   messages: {
     title: "Messaggi",
-    columns: { created: "Creato", to: "A", message: "Messaggio", meta: "Meta", trail: "Cronologia", error: "Errore", phone: "Telefono" },
+    columns: { created: "Creato", to: "A", message: "Messaggio", meta: "Meta", trail: "Traccia", error: "Errore", phone: "Telefono" },
     inspect: (id: number) => `Ispeziona il messaggio ${id}`,
     filterLabel: "Filtra i messaggi per risposta di Meta",
     all: "tutti i messaggi",
@@ -52,7 +52,7 @@ export const it: LogsCopy = {
 
   events: {
     title: "Eventi",
-    columns: { received: "Ricevuto", kind: "Tipo", party: "Coinvolto", detail: "Dettaglio", forward: "Inoltro", phone: "Telefono", actions: "Azioni" },
+    columns: { received: "Ricevuto", kind: "Tipo", party: "Contatto", detail: "Dettaglio", forward: "Inoltro", phone: "Telefono", actions: "Azioni" },
     inspect: (id: number) => `Ispeziona l'evento ${id}`,
     from: "da",
     to: "a",
@@ -62,13 +62,13 @@ export const it: LogsCopy = {
     total: (n: number) => plural("it", n, { one: "evento", other: "eventi" }),
     noMatches: "Nessun evento corrisponde a questa vista.",
     emptyLabel: "ANCORA NESSUN EVENTO",
-    empty: "Qui compariranno le risposte dei clienti e i callback di stato di Meta sui tuoi invii.",
+    empty: "Qui compariranno le risposte dei clienti e gli aggiornamenti di stato di Meta sui tuoi invii.",
   },
 
   deliveries: {
     title: "Coda di inoltro",
     columns: {
-      batch: "Batch",
+      batch: "Lotto",
       enqueued: "In coda dal",
       events: "Eventi",
       state: "Stato",
@@ -80,15 +80,15 @@ export const it: LogsCopy = {
     },
     moment: { finished: "terminato", next: "prossimo", held: "trattenuto" },
     contentExpired: "contenuto scaduto",
-    filterLabel: "Filtra i batch per stato di inoltro",
+    filterLabel: "Filtra i lotti per stato di inoltro",
     allStates: "tutti gli stati",
     retryFailed: "Riprova i falliti…",
-    noMatches: "Nessun batch corrisponde a questa vista.",
-    emptyLabel: "ANCORA NESSUN BATCH",
-    empty: "Qui compariranno i batch inoltrati al tuo server.",
+    noMatches: "Nessun lotto corrisponde a questa vista.",
+    emptyLabel: "ANCORA NESSUN LOTTO",
+    empty: "Qui compariranno i lotti inoltrati al tuo server.",
   },
 
-  retry: { action: "Riprova", batch: (id: number | string) => `Riprova il batch ${id}` },
+  retry: { action: "Riprova", batch: (id: number | string) => `Riprova il lotto ${id}` },
 
   slots: {
     header: (placeholder: string | number) => `Intestazione {{${placeholder}}}`,
@@ -125,10 +125,10 @@ export const it: LogsCopy = {
             one: 'Inviato dentro {"events":[…]} con 1 altro evento.',
             other: `Inviato dentro {"events":[…]} con altri ${others} eventi.`,
           })
-        : 'Inviato dentro {"events":[…]} come unico evento del suo batch.',
+        : 'Inviato dentro {"events":[…]} come unico evento del suo lotto.',
     forwarding: "Inoltro",
-    noBatch: "Per questo evento non risulta nessun batch di inoltro.",
-    batch: "Batch",
+    noBatch: "Per questo evento non risulta nessun lotto di inoltro.",
+    batch: "Lotto",
     state: "Stato",
     attempts: "Tentativi",
     attemptsOf: (spent: number, max: number) => `${spent} di ${max}`,
@@ -163,8 +163,8 @@ export const it: LogsCopy = {
     noReading: (kind: string) => `La console non sa leggere un invio di tipo ${kind}. Qui sotto c'è ciò che è andato a Meta.`,
     openTemplate: (name: string) => `Apri ${name} in Modelli`,
     templateNote: "— il modello com'è adesso, non ciò che conteneva questo messaggio.",
-    trail: "Cronologia",
-    trailRefused: "Meta ha rifiutato questo invio, quindi non ha un id di messaggio e nessun callback di stato può riferirsi a lui.",
+    trail: "Traccia",
+    trailRefused: "Meta ha rifiutato questo invio, quindi non ha un id di messaggio e nessun aggiornamento di stato può riferirsi a lui.",
     trailEmpty: "Meta non ha ancora restituito nulla su questo messaggio.",
     openTemplates: "Apri Modelli",
   },
@@ -185,10 +185,10 @@ export const it: LogsCopy = {
     endAfterStart: "La finestra deve finire dopo il suo inizio.",
     checkWindow: "Controlla la finestra",
     requestFailed: "La richiesta non è andata a buon fine",
-    queuedAgain: (n: number) => plural("it", n, { one: "1 inoltro rimesso in coda", other: `${n} inoltri rimessi in coda` }),
+    queuedAgain: (n: number) => plural("it", n, { one: `${n} inoltro rimesso in coda`, other: `${n} inoltri rimessi in coda` }),
     skipped: (n: number) =>
       plural("it", n, {
-        one: "1 non si è potuto reinviare: il suo contenuto ha superato il periodo di conservazione.",
+        one: `${n} non si è potuto reinviare: il suo contenuto ha superato il periodo di conservazione.`,
         other: `${n} non si sono potuti reinviare: il loro contenuto ha superato il periodo di conservazione.`,
       }),
     nothingInWindow: "In questa finestra non c'erano inoltri falliti in coda.",

@@ -53,9 +53,9 @@ describe("one term per concept per language", () => {
   /** connect-flow and connect-link quote Meta's and Facebook's own labels, which keep their wording. */
   const own = readdirSync(root).filter((area) => area !== "connect-flow" && area !== "connect-link");
   const retired: Record<string, RegExp> = {
-    pt: /encaminh|autenticação de dois fatores|WhatsApp Manager/,
-    es: /WhatsApp Manager|autenticación de dos factores|autenticación en dos pasos/,
-    it: /Gestione WhatsApp|autenticazione a due fattori/,
+    pt: /encaminh|autenticação de dois fatores|WhatsApp Manager|\b[Aa] Eccos|\b(da|na|pela) Eccos|envios? em massa|\b[Cc]allbacks?\b|handshake|jitter/,
+    es: /WhatsApp Manager|autenticación de dos factores|autenticación en dos pasos|\b[Cc]allbacks?\b|handshake|jitter/,
+    it: /Gestione WhatsApp|autenticazione a due fattori|\b[Bb]roadcasts?\b(?!\s*:)|\b[Bb]atch\b(?!\s*:)|trail: "Cronologia"|\b[Cc]allbacks?\b|handshake|jitter/,
   };
 
   for (const [locale, pattern] of Object.entries(retired)) {

@@ -15,9 +15,9 @@ describe("Status page count maps", () => {
   // renderable standalone.
   test("StatusCounts renders an explicit empty state instead of a link row", () => {
     const html = renderToStaticMarkup(
-      <StatusCounts label="outbound" counts={{}} target="outbound" />,
+      <StatusCounts label="messages" counts={{}} target="messages" />,
     );
-    expect(html).toContain("No outbound recorded yet.");
+    expect(html).toContain("No messages recorded yet.");
     expect(html).not.toContain("<a");
   });
 

@@ -58,7 +58,7 @@ export const it: CapabilityCopy = {
   bulkBanner: {
     blockedTitle: "Meta rifiuta gli invii da questo numero",
     howToFix: "Come risolvere",
-    broadcastTitle: "Prova l'invio prima del primo broadcast",
+    broadcastTitle: "Prova l'invio prima dell'invio di massa",
     scheduledTitle: "Prova l'invio prima di programmare",
     line: "Le singole risposte dalla posta in arrivo e dall'API continuano a funzionare.",
     testSending: "Prova invio",
