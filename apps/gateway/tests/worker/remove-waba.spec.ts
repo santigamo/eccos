@@ -125,6 +125,7 @@ describe("GatewayRPC.removeWaba", () => {
         changed: true,
         phoneNumberIds: [PHONE.phoneNumberId],
         unsubscribed: true,
+        stopped: { scheduled: 0, broadcasts: 0 },
       },
     ]);
     expect(meta).toHaveBeenCalledTimes(1);

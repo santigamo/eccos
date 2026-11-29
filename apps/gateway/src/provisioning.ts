@@ -401,6 +401,19 @@ async function runCoexistenceSync(
   }
 }
 
+/**
+ * Before the data plane is configured for an account: when another account owned it last,
+ * everything it stored is deleted (`EccosGateway.claimOwner`), then the removal's tombstone goes.
+ * Webhooks held since this registration go too.
+ */
+async function claimDataOwnership(env: Env, accountId: string, wabaId: string): Promise<void> {
+  const controlPlane = getControlPlaneStub(env);
+  const removedOwner = await controlPlane.removedOwnerOfWaba(wabaId);
+  const { wiped } = await getGatewayStubForWaba(env, wabaId).claimOwner(accountId, removedOwner);
+  if (removedOwner !== null) await controlPlane.clearWabaRemoval(wabaId);
+  if (wiped) console.log(JSON.stringify({ event: "waba_data_reset", accountId, wabaId }));
+}
+
 export async function runClaim(
   env: Env,
   claim: WabaProvisioningClaim,
@@ -419,6 +432,8 @@ export async function runClaim(
   try {
     const appConfig = getAppConfig(env);
     if (!claim.callbackUrl) throw new Error("incomplete provisioning record");
+    stage = "gateway";
+    await claimDataOwnership(env, claim.accountId, claim.wabaId);
     // Subscribing is a WABA-level call and needs no phone number, so it happens
     // before the number is known to exist. That ordering is what makes a
     // number-less v4 onboarding recoverable rather than inert: the webhooks are

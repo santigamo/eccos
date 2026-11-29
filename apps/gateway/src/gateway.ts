@@ -52,7 +52,7 @@ import {
   MediaPermanentError,
   MediaTokenError,
 } from "./media-download";
-import { deleteMediaObjects } from "./media-store";
+import { deleteMediaForWaba, deleteMediaObjects } from "./media-store";
 import {
   BROADCAST_SCHEMA,
   type BroadcastRecipientRow,
@@ -406,7 +406,12 @@ export class EccosGateway extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    ctx.blockConcurrencyWhile(async () => {
+    ctx.blockConcurrencyWhile(async () => this.initSchema());
+  }
+
+  /** Creates or migrates every table. Also run after {@link wipe} empties the storage. */
+  private initSchema(): void {
+    {
       this.sql.exec(`CREATE TABLE IF NOT EXISTS config (
         key   TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -658,6 +663,55 @@ export class EccosGateway extends DurableObject<Env> {
           );
         }
       });
+    }
+  }
+
+  /**
+   * Who owns this WABA's data. When another account provisions it (the previous owner
+   * removed it), everything stored here goes first: history, contacts, media, held
+   * webhooks, scheduled sends, and the forwarding target and secret. `removedOwner` is the
+   * control plane's record of the last removal, for objects stamped before this existed.
+   */
+  async claimOwner(accountId: string, removedOwner: string | null): Promise<{ wiped: boolean }> {
+    const stamped = this.sql.exec(`SELECT value FROM ops_state WHERE key = 'owner_account'`).toArray()[0]?.value;
+    const previous = typeof stamped === "string" ? stamped : removedOwner;
+    const wiped = previous !== null && previous !== accountId;
+    if (wiped) await this.wipe();
+    this.sql.exec(
+      "INSERT INTO ops_state (key, value) VALUES ('owner_account', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      accountId,
+    );
+    return { wiped };
+  }
+
+  /** Deletes everything this WABA stored, media included: the end of a removal's grace period. */
+  async purge(): Promise<void> {
+    await this.wipe();
+  }
+
+  private async wipe(): Promise<void> {
+    await deleteMediaForWaba(this.env.MEDIA, this.wabaIdForOps());
+    await this.ctx.storage.deleteAlarm();
+    await this.ctx.storage.deleteAll();
+    this.syncCache = null;
+    this.circuitGeneration++;
+    this.templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
+    this.initSchema();
+  }
+
+  /** On removal: pending scheduled sends are cancelled and running broadcasts stopped. */
+  async stopOutbound(): Promise<{ scheduled: number; broadcasts: number }> {
+    const now = Date.now();
+    return this.ctx.storage.transactionSync(() => {
+      const scheduled = this.sql
+        .exec(
+          `UPDATE scheduled_sends SET status = 'cancelled', components = NULL, updated_at = ? WHERE status = 'pending' RETURNING key`,
+          now,
+        )
+        .toArray().length;
+      const running = this.sql.exec(`SELECT id FROM broadcasts WHERE status = 'running'`).toArray();
+      for (const { id } of running) this.endBroadcast(String(id), "cancelled", null, now);
+      return { scheduled, broadcasts: running.length };
     });
   }
 

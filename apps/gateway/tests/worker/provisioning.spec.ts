@@ -259,6 +259,7 @@ describe("WABA provisioning saga", () => {
       ECCOS: {
         idFromName: (name: string) => name,
         get: () => ({
+          claimOwner: async () => ({ wiped: false }),
           saveConfig: async (entries: Record<string, string>) => {
             savedConfigCalls.push(entries);
             throw new Error("config write rejected");

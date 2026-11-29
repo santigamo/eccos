@@ -574,7 +574,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const orgId = requireAccountId(org?.organizationId, "organizationId is required");
     const { accountId, resources } = await getControlPlaneStub(this.env).resolveOrganizationContext(orgId);
     // No active WABA is "nothing to read yet", not a failure (see the console's root loader).
-    if (resources.wabas.every((waba) => waba.status !== "active")) {
+    // A disconnected one still has its history to read.
+    if (resources.wabas.every((waba) => waba.status !== "active" && waba.status !== "disconnected")) {
       return { accountId, resources, status: null };
     }
     const waba = selectWaba(accountId, resources.wabas, org.wabaId);
@@ -957,9 +958,10 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   }
 
   /**
-   * Removes the WABA from the control plane, then asks Meta to drop this app's webhook
-   * subscription with the token it held. The unsubscribe is best effort: Meta may already
-   * have removed the access, and the removal stands either way.
+   * Removes the WABA from the control plane, asks Meta to drop this app's webhook
+   * subscription with the token it held, and stops its scheduled sends and broadcasts.
+   * Both are best effort: Meta may already have removed the access, and the removal stands.
+   * The data plane is kept for the grace period of `waba-removals.ts`, then purged.
    */
   private async removeFromRegistry(
     wabaId: string,
@@ -994,8 +996,12 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
             () => false,
           )
         : false;
+      // Without this they would wait for a token that never comes, and expire.
+      const stopped = await this.stubFor(id)
+        .stopOutbound()
+        .catch(() => null);
       const phoneNumberIds = removed.map((phone) => phone.phoneNumberId);
-      log("waba_removed", { changed: true, phoneNumberIds, unsubscribed });
+      log("waba_removed", { changed: true, phoneNumberIds, unsubscribed, stopped });
       return { ok: true, phoneNumberIds, unsubscribed };
     } catch (err) {
       log("waba_remove_refused", { changed: false, error: err instanceof Error ? err.message : String(err) });
