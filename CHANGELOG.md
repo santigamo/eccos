@@ -34,6 +34,9 @@
   Meta's receipt, and offers Try again; neither marks the number. It only answers a message
   written to the phone under test, so on a WABA with several phones the reply goes out from the
   right one. A broadcast or scheduled send refused for the number links straight to its sheet.
+- Test sending leads with text: send the shown code to the number from another phone, with Copy
+  buttons; the QR is an optional shortcut. A number that already has customers writing is pointed
+  at Conversations, where one delivered reply verifies it.
 
 ### What a number has proven it can do (deploy the gateway first)
 
