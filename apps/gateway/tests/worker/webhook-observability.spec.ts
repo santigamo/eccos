@@ -132,24 +132,40 @@ describe("webhook log lines", () => {
     expect(waba?.status).toBe("active");
   });
 
-  it("marks the WABA named in waba_info disconnected, and keeps its webhooks held", async () => {
-    await post([
+  const uninstalled = (partnerAppId: string) => ({
+    id: "2949482758682047",
+    changes: [
       {
-        id: "2949482758682047",
-        changes: [{ field: "account_update", value: { event: "PARTNER_REMOVED", waba_info: { waba_id: TEST_WABA_ID, owner_business_id: "1" } } }],
+        field: "account_update",
+        value: { event: "PARTNER_APP_UNINSTALLED", waba_info: { waba_id: TEST_WABA_ID, owner_business_id: "1", partner_app_id: partnerAppId } },
       },
-    ]);
+    ],
+  });
+
+  it("marks the WABA named in waba_info disconnected when the event names this app, and keeps ingesting", async () => {
+    await post([uninstalled(env.META_APP_ID)]);
     expect(lines("webhook_account_update")).toEqual([
-      expect.objectContaining({ wabaId: TEST_WABA_ID, metaEvent: "PARTNER_REMOVED", action: "disconnect", changed: true }),
+      expect.objectContaining({ wabaId: TEST_WABA_ID, metaEvent: "PARTNER_APP_UNINSTALLED", action: "disconnect", changed: true }),
     ]);
     expect(lines("waba_disconnected")).toEqual([
-      { event: "waba_disconnected", accountId: TEST_ACCOUNT_ID, wabaId: TEST_WABA_ID, reason: "partner_removed", source: "webhook" },
+      { event: "waba_disconnected", accountId: TEST_ACCOUNT_ID, wabaId: TEST_WABA_ID, reason: "app_uninstalled", source: "webhook" },
     ]);
     const [waba] = (await new GatewayRPC(createExecutionContext(), env).listAccountResources(TEST_ACCOUNT_ID)).wabas;
-    expect(waba).toMatchObject({ status: "disconnected", disconnection: { reason: "partner_removed", at: expect.any(Number) } });
+    expect(waba).toMatchObject({ status: "disconnected", disconnection: { reason: "app_uninstalled", at: expect.any(Number) } });
 
+    // Meta may still deliver: a disconnected WABA ingests and forwards like an active one.
     await post([{ id: TEST_WABA_ID, changes: messages("PNID1", { messages: [TEXT] }) }]);
-    expect(lines("webhook_held")).toHaveLength(1);
+    expect(lines("webhook_held")).toEqual([]);
+    expect(lines("webhook_ingested")).toHaveLength(1);
+  });
+
+  it("reads Graph instead of marking for a partner event about another app", async () => {
+    const graph = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ id: TEST_WABA_ID }), { status: 200 }));
+    await post([uninstalled("someone-else")]);
+    expect(lines("webhook_account_update")).toEqual([expect.objectContaining({ action: "check", changed: false })]);
+    await vi.waitFor(() => expect(String(graph.mock.calls[0]?.[0])).toContain(`/${TEST_WABA_ID}?fields=id`));
+    const [waba] = (await new GatewayRPC(createExecutionContext(), env).listAccountResources(TEST_ACCOUNT_ID)).wabas;
+    expect(waba?.status).toBe("active");
   });
 
   it("ignores an event older than the WABA's last provisioning, and reinstates only a ban", async () => {
@@ -167,6 +183,10 @@ describe("webhook log lines", () => {
 
     await update({ event: "DISABLED_UPDATE", ban_info: { waba_ban_state: "REINSTATE" } }, 1_900_000_100);
     expect(await status()).toMatchObject({ status: "active", disconnection: null });
+
+    // A DISABLE older than that lift, delivered late, does not undo it.
+    await update({ event: "DISABLED_UPDATE", ban_info: { waba_ban_state: "DISABLE" } }, 1_900_000_050);
+    expect(await status()).toMatchObject({ status: "active" });
   });
 
   it("logs a coexistence sync webhook it stored as sync_only, not no_events", async () => {

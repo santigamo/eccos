@@ -13,6 +13,7 @@ describe("parseAccountUpdates", () => {
     expect(parseAccountUpdates(webhook("102290129340398", 1743451903, { event: "ACCOUNT_DELETED" }))).toEqual([
       {
         wabaId: "102290129340398",
+        partnerAppId: null,
         event: "ACCOUNT_DELETED",
         details: "",
         at: 1743451903000,
@@ -40,7 +41,7 @@ describe("parseAccountUpdates", () => {
         waba_info: { waba_id: "184943124712545", owner_business_id: "1", partner_app_id: "2" },
       }),
     );
-    expect(uninstalled?.action).toEqual({ kind: "disconnect", reason: "app_uninstalled" });
+    expect(uninstalled).toMatchObject({ partnerAppId: "2", action: { kind: "disconnect", reason: "app_uninstalled" } });
   });
 
   it("disconnects on a ban, reinstates on REINSTATE, and ignores a scheduled one", () => {

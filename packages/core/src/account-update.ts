@@ -7,6 +7,8 @@ export type AccountUpdateDisconnect = "account_deleted" | "partner_removed" | "a
 export interface AccountUpdate {
   /** `value.waba_info.waba_id` when the event carries one (partner events), else `entry[].id`. */
   wabaId: string | null;
+  /** `value.waba_info.partner_app_id`: the app a partner event is about, when Meta names it. */
+  partnerAppId: string | null;
   /** Meta's event name, upper snake case; `?` when absent. */
   event: string;
   /** Log-safe summary of the rest of `value`: key names, and only enum-like values. */
@@ -69,6 +71,10 @@ function details(value: Json): string {
   return out.join(",").slice(0, 300);
 }
 
+function idOf(value: unknown): string | null {
+  return typeof value === "string" || typeof value === "number" ? String(value) : null;
+}
+
 function millis(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value) && value > 0) return value > 1e12 ? value : value * 1000;
   if (typeof value === "string") {
@@ -90,7 +96,8 @@ export function parseAccountUpdates(payload: unknown): AccountUpdate[] {
       const event = typeof value.event === "string" && ENUM.test(value.event) ? value.event : "?";
       const named = record(value.waba_info)?.waba_id ?? entryRecord?.id;
       updates.push({
-        wabaId: typeof named === "string" || typeof named === "number" ? String(named) : null,
+        wabaId: idOf(named),
+        partnerAppId: idOf(record(value.waba_info)?.partner_app_id),
         event,
         details: details(value),
         at: millis(value.event_time) ?? millis(entryRecord?.time),

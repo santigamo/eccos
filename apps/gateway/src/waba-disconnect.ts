@@ -15,7 +15,20 @@ export const DISCONNECT_COLUMNS = {
   disconnect_reason: "TEXT",
   meta_check_next_at: "INTEGER NOT NULL DEFAULT 0",
   meta_check_failures: "INTEGER NOT NULL DEFAULT 0",
+  /** Meta's time of the last ban lifted, so an older DISABLE delivered late changes nothing. */
+  reinstated_at: "INTEGER",
 } as const;
+
+/** One row: when the daily check last alerted the operator about a mass failure. */
+export const META_CHECK_STATE_SCHEMA = `CREATE TABLE IF NOT EXISTS meta_check_state (
+  id         INTEGER PRIMARY KEY CHECK (id = 1),
+  alerted_at INTEGER NOT NULL
+);`;
+
+/** A day plus up to six hours, so WABAs connected together are not all read at the same moment. */
+function nextDailyCheck(now: number): number {
+  return now + CHECK_EVERY_MS + Math.floor(Math.random() * 6 * 3600_000);
+}
 
 /** What a definitive Graph refusal, or a 2xx, says about the WABA. */
 export type MetaCheckVerdict = "ok" | "transient" | Extract<WabaDisconnectReason, "not_found" | "token_invalid" | "no_permission">;
@@ -26,8 +39,8 @@ export function disconnectionOf(row: Record<string, unknown>): WabaDisconnection
 }
 
 /**
- * Marks an active WABA disconnected. An event older than the WABA's last provisioning
- * is about a previous onboarding and changes nothing. Returns the owning account.
+ * Marks an active WABA disconnected. An event older than the WABA's last provisioning,
+ * or than a ban Meta lifted since, changes nothing. Returns the owning account.
  */
 export function markDisconnected(
   sql: SqlStorage,
@@ -39,11 +52,13 @@ export function markDisconnected(
   const row = sql
     .exec(
       `UPDATE wabas SET status = 'disconnected', disconnected_at = ?, disconnect_reason = ?
-       WHERE waba_id = ? AND status = 'active' AND (? IS NULL OR provisioned_at IS NULL OR provisioned_at <= ?)
+       WHERE waba_id = ? AND status = 'active'
+         AND (? IS NULL OR ((provisioned_at IS NULL OR provisioned_at <= ?) AND (reinstated_at IS NULL OR reinstated_at < ?)))
        RETURNING account_id`,
       at ?? now,
       reason,
       wabaId,
+      at,
       at,
       at,
     )
@@ -51,17 +66,43 @@ export function markDisconnected(
   return (row?.account_id as string | undefined) ?? null;
 }
 
-/** Meta lifted a ban: a WABA disconnected only for that ban is active again. */
-export function reinstateDisabled(sql: SqlStorage, wabaId: string): string | null {
+/**
+ * Meta lifted a ban: a WABA disconnected for a ban no later than the lift is active again,
+ * and the lift's time is kept so a stale DISABLE cannot undo it.
+ */
+export function reinstateDisabled(sql: SqlStorage, wabaId: string, at: number | null, now = Date.now()): string | null {
+  const when = at ?? now;
+  sql.exec(
+    "UPDATE wabas SET reinstated_at = ? WHERE waba_id = ? AND (reinstated_at IS NULL OR reinstated_at < ?)",
+    when,
+    wabaId,
+    when,
+  );
   const row = sql
     .exec(
       `UPDATE wabas SET status = 'active', disconnected_at = NULL, disconnect_reason = NULL, meta_check_failures = 0
-       WHERE waba_id = ? AND status = 'disconnected' AND disconnect_reason = 'account_disabled'
+       WHERE waba_id = ? AND status = 'disconnected' AND disconnect_reason = 'account_disabled' AND disconnected_at <= ?
        RETURNING account_id`,
       wabaId,
+      when,
     )
     .toArray()[0];
   return (row?.account_id as string | undefined) ?? null;
+}
+
+/** True when the last mass-failure alert is more than a day old, and records this one. */
+export function claimMassAlert(sql: SqlStorage, now = Date.now()): boolean {
+  return (
+    sql
+      .exec(
+        `INSERT INTO meta_check_state (id, alerted_at) VALUES (1, ?)
+         ON CONFLICT(id) DO UPDATE SET alerted_at = excluded.alerted_at WHERE meta_check_state.alerted_at <= ?
+         RETURNING id`,
+        now,
+        now - CHECK_EVERY_MS,
+      )
+      .toArray().length > 0
+  );
 }
 
 /**
@@ -103,7 +144,7 @@ export function recordMetaCheck(
         `UPDATE wabas SET meta_check_next_at = ?,
            meta_check_failures = CASE WHEN ? THEN 0 ELSE meta_check_failures END
          WHERE account_id = ? AND waba_id = ? AND status = 'active' RETURNING meta_check_failures`,
-        now + (verdict === "ok" ? CHECK_EVERY_MS : RECHECK_AFTER_FAILURE_MS),
+        verdict === "ok" ? nextDailyCheck(now) : now + RECHECK_AFTER_FAILURE_MS,
         verdict === "ok" ? 1 : 0,
         accountId,
         wabaId,

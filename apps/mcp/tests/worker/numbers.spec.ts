@@ -67,7 +67,7 @@ describe("numbers_list", () => {
       status: "disconnected",
       nextTool: "connect_link_create",
       detail: expect.stringMatching(
-        /^Disconnected: the business removed Eccos as a partner of the WhatsApp Business account\. It no longer sends or receives through Eccos\./,
+        /^Disconnected: the business removed Eccos as a partner of the WhatsApp Business account\. Eccos can no longer send from it; messages Meta still delivers keep arriving\./,
       ),
     });
   });

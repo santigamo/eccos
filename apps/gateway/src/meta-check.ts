@@ -1,36 +1,74 @@
 import { getControlPlaneStub } from "./control-plane-stub";
 import { MetaGraphError, readWaba } from "./meta/connect-api";
+import { sendOpsAlert } from "./ops-alert";
 import { getAppConfig } from "./tenant-config";
 import type { MetaCheckVerdict } from "./waba-disconnect";
 
-/** Only a Graph 4xx naming one of these codes is definitive; 5xx, timeouts and rate limits are not. */
+/** This many definitive refusals in one run is a platform problem, not customers leaving. */
+const MASS_FAILURES = 2;
+
+/** Only a Graph 4xx naming one of these is definitive; 5xx, timeouts, rate limits and other codes are not. */
 export function metaCheckVerdict(error: unknown): MetaCheckVerdict {
   if (!(error instanceof MetaGraphError) || error.status < 400 || error.status >= 500) return "transient";
-  if (error.code === 100) return "not_found";
+  if (error.code === 100 && error.subcode === 33) return "not_found";
   if (error.code === 190) return "token_invalid";
   if (error.code === 10 || (error.code !== null && error.code >= 200 && error.code < 300)) return "no_permission";
   return "transient";
 }
 
-/** The cron's daily read of each active WABA against Graph, a batch per run. */
+const definitive = (verdict: MetaCheckVerdict) => verdict !== "ok" && verdict !== "transient";
+
+async function readVerdict(env: Env, accountId: string, wabaId: string): Promise<MetaCheckVerdict | null> {
+  try {
+    const waba = await getControlPlaneStub(env).getWabaRecord(accountId, wabaId);
+    if (!waba) return null;
+    await readWaba(getAppConfig(env), wabaId, waba.metaAccessToken);
+    return "ok";
+  } catch (error) {
+    return metaCheckVerdict(error);
+  }
+}
+
+async function record(env: Env, accountId: string, wabaId: string, verdict: MetaCheckVerdict): Promise<void> {
+  const outcome = await getControlPlaneStub(env)
+    .recordWabaMetaCheck(accountId, wabaId, verdict)
+    .catch(() => null);
+  if (verdict === "ok") return;
+  console.log(JSON.stringify({ event: "waba_meta_check", accountId, wabaId, verdict, failures: outcome }));
+  if (outcome === "disconnected") {
+    console.log(JSON.stringify({ event: "waba_disconnected", accountId, wabaId, reason: verdict, source: "meta_check" }));
+  }
+}
+
+/** One WABA now, outside the batch: a partner event that did not name this app. */
+export async function checkWaba(env: Env, accountId: string, wabaId: string): Promise<void> {
+  const verdict = await readVerdict(env, accountId, wabaId);
+  if (verdict) await record(env, accountId, wabaId, verdict);
+}
+
+/**
+ * The cron's daily read of each active WABA against Graph, a batch per run. When several
+ * refuse definitively in one run, none is counted: one alert to the operator instead.
+ */
 export async function checkActiveWabas(env: Env, limit = 20): Promise<void> {
   const controlPlane = getControlPlaneStub(env);
-  const cfg = getAppConfig(env);
+  const checked: { accountId: string; wabaId: string; verdict: MetaCheckVerdict }[] = [];
   for (const { accountId, wabaId } of await controlPlane.claimWabaMetaChecks(limit)) {
-    let verdict: MetaCheckVerdict;
-    try {
-      const waba = await controlPlane.getWabaRecord(accountId, wabaId);
-      if (!waba) continue;
-      await readWaba(cfg, wabaId, waba.metaAccessToken);
-      verdict = "ok";
-    } catch (error) {
-      verdict = metaCheckVerdict(error);
-    }
-    const outcome = await controlPlane.recordWabaMetaCheck(accountId, wabaId, verdict).catch(() => null);
-    if (verdict === "ok") continue;
-    console.log(JSON.stringify({ event: "waba_meta_check", accountId, wabaId, verdict, failures: outcome }));
-    if (outcome === "disconnected") {
-      console.log(JSON.stringify({ event: "waba_disconnected", accountId, wabaId, reason: verdict, source: "meta_check" }));
-    }
+    const verdict = await readVerdict(env, accountId, wabaId);
+    if (verdict) checked.push({ accountId, wabaId, verdict });
+  }
+  const refused = checked.filter(({ verdict }) => definitive(verdict));
+  const mass = refused.length >= MASS_FAILURES;
+  for (const { accountId, wabaId, verdict } of checked) {
+    await record(env, accountId, wabaId, mass && definitive(verdict) ? "transient" : verdict);
+  }
+  if (!mass) return;
+  const verdicts = [...new Set(refused.map(({ verdict }) => verdict))].sort().join(",");
+  console.warn(JSON.stringify({ level: "warn", event: "waba_meta_check_suspended", refused: refused.length, checked: checked.length, verdicts }));
+  if (await controlPlane.claimMetaCheckAlert()) {
+    await sendOpsAlert(
+      env,
+      `Eccos: the daily Meta check got ${refused.length} definitive refusals out of ${checked.length} WABAs in one run (${verdicts}). Nothing was marked disconnected. Check the Meta app and its tokens. Logs: waba_meta_check_suspended.`,
+    );
   }
 }

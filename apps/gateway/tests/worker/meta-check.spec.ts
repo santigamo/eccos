@@ -35,14 +35,15 @@ afterEach(async () => {
 });
 
 describe("metaCheckVerdict", () => {
-  const err = (status: number, code: number | null) => new MetaGraphError("waba", status, null, code);
+  const err = (status: number, code: number | null, subcode: number | null = null) => new MetaGraphError("waba", status, null, code, subcode);
   it("is definitive only for a 4xx in the 100, 190, 10 and 200 families", () => {
-    expect(metaCheckVerdict(err(400, 100))).toBe("not_found");
+    expect(metaCheckVerdict(err(400, 100, 33))).toBe("not_found");
+    expect(metaCheckVerdict(err(400, 100))).toBe("transient");
     expect(metaCheckVerdict(err(401, 190))).toBe("token_invalid");
     expect(metaCheckVerdict(err(403, 200))).toBe("no_permission");
     expect(metaCheckVerdict(err(403, 10))).toBe("no_permission");
     expect(metaCheckVerdict(err(400, 4))).toBe("transient");
-    expect(metaCheckVerdict(err(500, 100))).toBe("transient");
+    expect(metaCheckVerdict(err(500, 100, 33))).toBe("transient");
     expect(metaCheckVerdict(new DOMException("timed out", "TimeoutError"))).toBe("transient");
   });
 });
@@ -103,6 +104,30 @@ describe("checkActiveWabas", () => {
     await due();
     await checkActiveWabas(env);
     expect(await row()).toMatchObject({ status: "active", meta_check_failures: 1 });
+  });
+
+  it("counts nothing and alerts the operator once when several WABAs are refused in one run", async () => {
+    await bootstrapAccount(TEST_ACCOUNT_ID, "WABA_TEST_2", [{ phoneNumberId: "PNID2" }]);
+    const alerting = { ...env, OPS_TELEGRAM_BOT_TOKEN: "bot", OPS_TELEGRAM_CHAT_ID: "chat", OPS_TELEGRAM_THREAD_ID: "7" };
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input).includes("api.telegram.org")
+        ? new Response(JSON.stringify({ ok: true, result: { message_thread_id: 7 } }), { status: 200 })
+        : new Response(JSON.stringify({ error: { code: 190 } }), { status: 401 }),
+    );
+    const telegram = () => fetchMock.mock.calls.filter(([input]) => String(input).includes("api.telegram.org"));
+
+    await due();
+    await checkActiveWabas(alerting);
+    await due();
+    await checkActiveWabas(alerting);
+
+    const rows = await cp((i) => i.sql.exec("SELECT status, meta_check_failures FROM wabas ORDER BY waba_id").toArray());
+    expect(rows).toEqual([
+      { status: "active", meta_check_failures: 0 },
+      { status: "active", meta_check_failures: 0 },
+    ]);
+    expect(telegram()).toHaveLength(1);
+    expect(String(JSON.parse(String(telegram()[0]?.[1]?.body)).text)).toContain("2 definitive refusals out of 2");
   });
 
   it("is undone by a reconnect: the re-registration clears the state", async () => {

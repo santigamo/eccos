@@ -81,13 +81,16 @@ import {
 import { opsAlertsEnabled, sendOpsAlert } from "./ops-alert";
 import { type TokenHealth, tokenFingerprint } from "./token-health";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
+import { WABA_REMOVALS_SCHEMA, cancelOwnRemoval, clearRemoval, duePurges, recordRemoval, removedOwnerOf } from "./waba-removals";
 import {
   DISCONNECT_COLUMNS,
+  META_CHECK_STATE_SCHEMA,
   type MetaCheckVerdict,
   claimMetaChecks,
   disconnectionOf,
   markDisconnected,
   recordMetaCheck,
+  claimMassAlert,
   reinstateDisabled,
 } from "./waba-disconnect";
 import type { WabaDisconnectReason, WabaDisconnection } from "@eccos/gateway-contract";
@@ -784,7 +787,8 @@ export class EccosControlPlane extends DurableObject<Env> {
         disconnected_at INTEGER,
         disconnect_reason TEXT,
         meta_check_next_at INTEGER NOT NULL DEFAULT 0,
-        meta_check_failures INTEGER NOT NULL DEFAULT 0
+        meta_check_failures INTEGER NOT NULL DEFAULT 0,
+        reinstated_at INTEGER
       );`);
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_wabas_account
         ON wabas (account_id);`);
@@ -805,6 +809,8 @@ export class EccosControlPlane extends DurableObject<Env> {
       this.sql.exec(CONNECT_LINKS_SCHEMA);
       this.sql.exec(FUNNEL_MAIL_SCHEMA);
       this.sql.exec(SECRET_CLAIMS_SCHEMA);
+      this.sql.exec(WABA_REMOVALS_SCHEMA);
+      this.sql.exec(META_CHECK_STATE_SCHEMA);
       const secretClaimColumns = this.sql.exec("PRAGMA table_info(secret_claims)").toArray();
       for (const column of SECRET_CLAIMS_ADDED_COLUMNS) {
         if (!secretClaimColumns.some((row) => row.name === column)) {
@@ -1053,7 +1059,9 @@ export class EccosControlPlane extends DurableObject<Env> {
   /** As {@link getMetaAccessTokenForWaba}, for a send: a status that blocks sends gets `subscription_required`. */
   async getSendTokenForWaba(wabaId: string): Promise<string | typeof SUBSCRIPTION_REQUIRED | null> {
     const id = validateWabaId(wabaId, "wabaId");
-    const row = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", id).toArray()[0];
+    const row = this.sql.exec("SELECT account_id, status FROM wabas WHERE waba_id = ?", id).toArray()[0];
+    // Scheduled sends wait (and expire); a broadcast halts as "no longer connected".
+    if (row?.status === "disconnected") return null;
     if (row && blocksSends(this.billingStatusOf(row.account_id as string))) return SUBSCRIPTION_REQUIRED;
     return this.getMetaAccessTokenForWaba(id);
   }
@@ -1425,7 +1433,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       .exec(
         `SELECT a.account_id, a.billing_subscription_id,
                 (SELECT COUNT(*) FROM phones p JOIN wabas w ON w.waba_id = p.waba_id
-                  WHERE w.account_id = a.account_id AND w.status = 'active') AS numbers
+                  WHERE w.account_id = a.account_id AND w.status IN ('active', 'disconnected')) AS numbers
          FROM accounts a WHERE a.billing_subscription_id IS NOT NULL ORDER BY a.account_id`,
       )
       .toArray()
@@ -1645,6 +1653,7 @@ export class EccosControlPlane extends DurableObject<Env> {
             phone.displayPhoneNumber,
           );
         }
+        cancelOwnRemoval(this.sql, item.accountId, item.wabaId);
         if (item.phones.length > 0) this.markConnected(item.accountId, registeredAt);
       }
       return outcome;
@@ -1781,6 +1790,7 @@ export class EccosControlPlane extends DurableObject<Env> {
             phone.displayPhoneNumber,
           );
         }
+        cancelOwnRemoval(this.sql, item.accountId, item.wabaId);
         if (item.phones.length > 0) this.markConnected(item.accountId, now);
       }
       return outcome;
@@ -1798,14 +1808,17 @@ export class EccosControlPlane extends DurableObject<Env> {
    * a quarantined row reads as "not configured" instead of throwing here. */
   async getWaba(accountId: string, wabaId: string): Promise<AccountWaba | null> {
     const row = this.readWabaRow(accountId, wabaId);
-    if (!row || ((row.status as ProvisioningStatus) ?? "active") !== "active") return null;
+    const status = (row?.status as ProvisioningStatus | undefined) ?? "active";
+    if (!row || (status !== "active" && status !== "disconnected")) return null;
     return this.hydrateWaba(row);
   }
 
-  /** As {@link getWaba}, for a send: a status that blocks sends gets `subscription_required`. */
+  /** As {@link getWaba}, for a send: a disconnected WABA is refused, and a status that blocks
+   * sends gets `subscription_required`. A disconnected one still reads and receives. */
   async getWabaForSend(accountId: string, wabaId: string): Promise<AccountWaba | typeof SUBSCRIPTION_REQUIRED | null> {
     const waba = await this.getWaba(accountId, wabaId);
-    if (waba && blocksSends(this.billingStatusOf(waba.accountId))) return SUBSCRIPTION_REQUIRED;
+    if (!waba || waba.status === "disconnected") return null;
+    if (blocksSends(this.billingStatusOf(waba.accountId))) return SUBSCRIPTION_REQUIRED;
     return waba;
   }
 
@@ -2154,6 +2167,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       this.sql.exec("DELETE FROM phones WHERE waba_id = ?", id);
       this.sql.exec("DELETE FROM wabas WHERE account_id = ? AND waba_id = ?", account, id);
       cancelSubscriberSecretClaims(this.sql, account, id);
+      recordRemoval(this.sql, account, id);
       return phones;
     });
   }
@@ -2163,8 +2177,26 @@ export class EccosControlPlane extends DurableObject<Env> {
     return markDisconnected(this.sql, validateWabaId(wabaId, "wabaId"), reason, at);
   }
 
-  reinstateDisabledWaba(wabaId: string): string | null {
-    return reinstateDisabled(this.sql, validateWabaId(wabaId, "wabaId"));
+  reinstateDisabledWaba(wabaId: string, at: number | null): string | null {
+    return reinstateDisabled(this.sql, validateWabaId(wabaId, "wabaId"), at);
+  }
+
+  /** The account that last removed the WABA, while its data waits for the purge (`waba-removals.ts`). */
+  removedOwnerOfWaba(wabaId: string): string | null {
+    return removedOwnerOf(this.sql, validateWabaId(wabaId, "wabaId"));
+  }
+
+  clearWabaRemoval(wabaId: string): void {
+    clearRemoval(this.sql, validateWabaId(wabaId, "wabaId"));
+  }
+
+  dueWabaPurges(limit: number): string[] {
+    return duePurges(this.sql, limit);
+  }
+
+  /** True at most once a day: the daily check's mass-failure alert (`meta-check.ts`). */
+  claimMetaCheckAlert(): boolean {
+    return claimMassAlert(this.sql);
   }
 
   claimWabaMetaChecks(limit: number): { accountId: string; wabaId: string }[] {

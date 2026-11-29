@@ -47,7 +47,7 @@ function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps
   const { coexistence } = waba;
   if (waba.status === "disconnected") {
     const why = waba.disconnection ? DISCONNECT_REASON[waba.disconnection.reason] : "Meta stopped letting Eccos use it.";
-    return offer(deps, actor, `Disconnected: ${why} It no longer sends or receives through Eccos.`, {
+    return offer(deps, actor, `Disconnected: ${why} Eccos can no longer send from it; messages Meta still delivers keep arriving.`, {
       tool: "connect_link_create",
       call: "If the account still exists, the person connects it again through a new connection link (connect_link_create with replace: true). Otherwise a workspace owner or admin removes it on the console's Numbers page.",
     });
@@ -130,7 +130,7 @@ export const numbersList = defineTool({
   description: [
     "Lists the WhatsApp Business accounts (WABAs) connected to this workspace and the phone numbers on each, with provisioning status",
     "(pending, active, failed, or disconnected when Meta removed Eccos's access), coexistence state for numbers that also run the WhatsApp Business app, and when the stored Meta token expires.",
-    "Each WABA carries detail (what its state means) and nextTool (number_recheck for one that is pending, failed or still has no number; null when nothing is needed).",
+    "Each WABA carries detail (what its state means) and nextTool (number_recheck for one that is pending, failed or still has no number; connect_link_create for one that is disconnected; null when nothing is needed).",
     "Use it after a person has used a connection link, to follow provisioning, and to find the wabaId other tools take. It changes nothing.",
   ].join(" "),
   inputSchema: z.object({}),
