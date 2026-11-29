@@ -5,6 +5,8 @@ import { blocksSends } from "@eccos/gateway-contract/billing-status";
 import { SetupPaused } from "../components/setup-paths/setup-paused";
 import { SetupWizard } from "../components/setup-paths/setup-wizard";
 import { pendingActivation } from "../lib/activation";
+import { useMessages } from "../i18n/context";
+import { setup } from "../messages/setup";
 import { getGatewayOrigin } from "../server/gateway";
 import { Page } from "../ui";
 
@@ -19,12 +21,13 @@ export const Route = createFileRoute("/setup")({
 });
 
 function SetupPage() {
+  const { page } = useMessages(setup);
   const root = useLoaderData({ from: "__root__" });
   const origin = Route.useLoaderData();
   const navigate = Route.useNavigate();
   if (!root.ok || root.data.stage !== "ready") {
     return (
-      <Page title="Set up WhatsApp" kicker="First run">
+      <Page title={page.title} kicker={page.kicker}>
         {root.ok ? null : <FailureView failure={root} />}
       </Page>
     );
@@ -33,7 +36,7 @@ function SetupPage() {
   const waba = scope.resources.wabas.find((w) => w.wabaId === scope.selectedWabaId);
   const phone = waba?.phones[0];
   return (
-    <Page title="Set up WhatsApp" kicker="First run">
+    <Page title={page.title} kicker={page.kicker}>
       <div className="flex flex-1 items-center justify-center pb-[10vh]">
         {scope.resources.account && blocksSends(scope.resources.account.billingStatus) ? (
           <SetupPaused />

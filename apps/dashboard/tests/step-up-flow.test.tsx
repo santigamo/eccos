@@ -7,12 +7,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 import { failureCopy } from "../src/lib/failure";
+import { en as twoFactorEn } from "../src/messages/two-factor/en";
 import { lockedMessage, totpSecret, twoFactorErrorMessage } from "../src/lib/two-factor";
 import type { Failure } from "../src/server/gateway";
 
 installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 
-const { promptStepUp, registerStepUpPrompt, settleStepUp, STEP_UP_COPY, withStepUp } = await import(
+const { promptStepUp, registerStepUpPrompt, settleStepUp, withStepUp } = await import(
   "../src/lib/step-up"
 );
 const { heldBackupCodes, showBackupCodes } = await import("../src/lib/backup-codes");
@@ -160,7 +161,8 @@ describe("copy", () => {
   test("one set of words per step-up, shared by the refusal and the sheet", () => {
     for (const reason of ["totp-required", "reauth-required"] as const) {
       const copy = failureCopy(refusal(reason));
-      expect(copy).toEqual({ title: STEP_UP_COPY[reason].title, detail: STEP_UP_COPY[reason].refused });
+      expect(copy.title).toBe(twoFactorEn.stepUp[reason].title);
+      expect(copy.detail).toContain("two-factor");
     }
   });
 

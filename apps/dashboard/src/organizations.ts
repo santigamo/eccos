@@ -27,11 +27,11 @@ import {
 import { activeWorkspace } from "./lib/workspaces";
 import { isReseller } from "./billing/reseller";
 import {
-  INVITATION_COPY,
-  INVITATION_RETRY,
-  INVITATION_SIGNED_OUT,
-  INVITATION_UNAVAILABLE,
-} from "./lib/invitation-copy";
+  CREATE_WORKSPACE_CODES,
+  INVITATION_CODES,
+  type CreateWorkspaceCode,
+  type InvitationCode,
+} from "./lib/auth-codes";
 
 export interface OrganizationView {
   id: string;
@@ -133,8 +133,8 @@ export const createOrgInput = z
   })
   .strict();
 
-/**
- * ─── Workspace-creation failure copy ─────────────────────────────────────────
+/*
+ * ─── Workspace-creation failure codes ─────────────────────────────────────────
  *
  * ALLOWLIST, never `err.message`. The provider's text is written for a
  * developer reading a stack trace, and passing it through is how an
@@ -144,27 +144,13 @@ export const createOrgInput = z
  * the state of OTHER tenants is an oracle no matter which endpoint emits it.
  *
  * So the mapping is closed: three recognised, actionable conditions get their
- * own sentence, and EVERYTHING else — a slug collision included, which after
- * this change means a UUID collision and therefore a bug or a retry, never
- * another customer — collapses into the generic retry line. The unmapped cause
+ * own code (the console words it, `messages/auth`), and EVERYTHING else — a
+ * slug collision included, which after this change means a UUID collision and
+ * therefore a bug or a retry, never another customer — collapses into the
+ * generic retry code. The unmapped cause
  * is written to the Worker log instead, where an operator can read it and a
  * customer cannot.
  */
-const CREATE_WORKSPACE_RETRY =
-  "Could not create the workspace right now. Please try again.";
-const CREATE_WORKSPACE_SIGNED_OUT =
-  "Your session has expired. Sign in again to create a workspace.";
-const CREATE_WORKSPACE_NOT_ALLOWED = "This account cannot create a workspace.";
-const CREATE_WORKSPACE_LIMIT =
-  "This account has reached its workspace limit.";
-
-/** The allowlisted Better Auth conditions and the copy each one earns. */
-const CREATE_WORKSPACE_COPY: Record<string, string> = {
-  UNAUTHORIZED: CREATE_WORKSPACE_SIGNED_OUT,
-  YOU_ARE_NOT_ALLOWED_TO_CREATE_A_NEW_ORGANIZATION: CREATE_WORKSPACE_NOT_ALLOWED,
-  YOU_HAVE_REACHED_THE_MAXIMUM_NUMBER_OF_ORGANIZATIONS: CREATE_WORKSPACE_LIMIT,
-};
-
 /**
  * The machine-readable class of a thrown auth error, if it has one.
  *
@@ -198,13 +184,13 @@ export function warnUnmapped(event: string, code: string, err: unknown): void {
   );
 }
 
-/** Map a creation failure to customer-facing copy, logging the unmapped ones. */
-export function createWorkspaceErrorCopy(err: unknown): string {
+/** Map a creation failure to the code the console words, logging the unmapped ones. */
+export function createWorkspaceFailureCode(err: unknown): CreateWorkspaceCode {
   const code = authErrorCode(err);
-  const mapped = CREATE_WORKSPACE_COPY[code];
+  const mapped = CREATE_WORKSPACE_CODES[code];
   if (mapped) return mapped;
   warnUnmapped("create-workspace-failed", code, err);
-  return CREATE_WORKSPACE_RETRY;
+  return "retry";
 }
 
 /**
@@ -224,7 +210,7 @@ export const createOrganization = createServerFn({ method: "POST" })
       data,
     }): Promise<
       | { ok: true; data: { organizationId: string; accountId: string } }
-      | { ok: false; error: string }
+      | { ok: false; code: CreateWorkspaceCode }
     > => {
       try {
         const auth = authInstance();
@@ -244,7 +230,7 @@ export const createOrganization = createServerFn({ method: "POST" })
         await openForReseller(session.userId, link.accountId);
         return { ok: true, data: { organizationId: org.id, accountId: link.accountId } };
       } catch (err) {
-        return { ok: false, error: createWorkspaceErrorCopy(err) };
+        return { ok: false, code: createWorkspaceFailureCode(err) };
       }
     },
   );
@@ -357,19 +343,19 @@ export interface InvitationFailure {
   ok: false;
   /** `signed-out` goes to sign-in, `retry` is transient, `unavailable` will not change by asking again. */
   kind: "signed-out" | "retry" | "unavailable";
-  error: string;
+  code: InvitationCode;
 }
 
-/** Classify an invitation failure and give it allowlisted copy (`lib/invitation-copy.ts`). */
+/** Classify an invitation failure into an allowlisted code (`lib/auth-codes.ts`); the console words it. */
 export function invitationFailure(err: unknown): InvitationFailure {
   const code = authErrorCode(err);
   if (code === "UNAUTHORIZED" || err instanceof UnauthorizedError) {
-    return { ok: false, kind: "signed-out", error: INVITATION_SIGNED_OUT };
+    return { ok: false, kind: "signed-out", code: "signed-out" };
   }
-  const mapped = INVITATION_COPY[code];
-  if (mapped) return { ok: false, kind: "unavailable", error: mapped };
+  const mapped = INVITATION_CODES[code];
+  if (mapped) return { ok: false, kind: "unavailable", code: mapped };
   warnUnmapped("invitation-failed", code, err);
-  return { ok: false, kind: "retry", error: INVITATION_RETRY };
+  return { ok: false, kind: "retry", code: "retry" };
 }
 
 export const acceptInviteInput = z
@@ -451,7 +437,7 @@ export const getInvitation = createServerFn({ method: "GET" })
       // get-invitation raises "not found" from a bare status, with no code of
       // its own; it must read like the accept's, or the pair is an id oracle.
       if (authErrorCode(err) === "BAD_REQUEST") {
-        return { ok: false, kind: "unavailable", error: INVITATION_UNAVAILABLE };
+        return { ok: false, kind: "unavailable", code: "unavailable" };
       }
       return invitationFailure(err);
     }

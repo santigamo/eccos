@@ -2,6 +2,10 @@ import { type FormEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePoll } from "../../hooks/use-poll";
+import { useLocale, useMessages } from "../../i18n/context";
+import { rich } from "../../lib/rich-text";
+import { errors } from "../../messages/errors";
+import { setup } from "../../messages/setup";
 import { friendlyFailure, sendTextFailureCopy } from "../../lib/failure";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
 import {
@@ -11,7 +15,6 @@ import {
   replyOutcome,
   type SendOutcome,
   shortTime,
-  TEST_REPLY,
 } from "../../lib/setup-test";
 import { listConversations, listOutbound, sendText } from "../../server/gateway";
 import { Callout } from "../ui/callout";
@@ -19,7 +22,8 @@ import { BackAction, TEXT_LINK, WizardCard, WizardFooter, WizardHeading } from "
 import { Stepper } from "../connect-wizard/stepper";
 import type { Proof } from "./activation-paywall";
 import { ChatPreview } from "./chat-preview";
-import { OTHER_PHONE, SelfTestQr } from "./self-test-qr";
+import { SelfTestQr } from "./self-test-qr";
+import { CLOCK } from "./use-latest-exchange";
 import { Waiting } from "./waiting";
 
 export type InboxTestProps = {
@@ -38,6 +42,8 @@ export type InboxTestProps = {
  * delivered receipt for that reply.
  */
 export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now = Date.now }: InboxTestProps) {
+  const m = useMessages(setup);
+  const { locale } = useLocale();
   const [since] = useState(now);
   const [arrived, setArrived] = useState<Arrived | null>(null);
   const [sent, setSent] = useState<{ messageId: string; text: string; at: number } | null>(null);
@@ -61,11 +67,7 @@ export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now
           { key: "in", direction: "in", text: arrived.text, at: arrived.at },
           { key: "out", direction: "out", text: sent.text, at: next.at, delivered: true },
         ],
-        note: (
-          <>
-            Delivered to {plusNumber(arrived.waId)} at <span className="font-mono text-xs text-foreground">{shortTime(next.at)}</span>.
-          </>
-        ),
+        note: rich(m.proof.delivered(plusNumber(arrived.waId), shortTime(next.at, locale)), CLOCK),
       });
     }
   }, sent !== null && outcome.state === "waiting");
@@ -73,23 +75,21 @@ export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now
   if (!arrived) {
     return (
       <WizardCard>
-        <WizardHeading title="Send a WhatsApp to your own number">
-          Scan the code with another phone, yours or a colleague's. Your message shows up here in a few seconds.
-        </WizardHeading>
+        <WizardHeading title={m.inbox.title}>{m.inbox.intro}</WizardHeading>
         <div className="flex flex-col gap-7 sm:flex-row sm:items-start">
           <SelfTestQr phone={phone} />
           <div className="flex min-w-0 flex-1 flex-col gap-3">
-            <ChatPreview title="Your message" to={phone} messages={[]} placeholder="Your message will appear here" className="h-60" />
+            <ChatPreview title={m.inbox.chatTitle} to={phone} messages={[]} placeholder={m.inbox.chatPlaceholder} className="h-60" />
             <Waiting>
-              <span className="font-semibold text-foreground">Waiting for your message.</span> This page updates on its own.
+              <span className="font-semibold text-foreground">{m.inbox.waitingBold}</span> {m.inbox.waitingRest}
             </Waiting>
-            <p className="m-0 text-[13px] leading-4.5 text-muted-foreground">{OTHER_PHONE}</p>
+            <p className="m-0 text-[13px] leading-4.5 text-muted-foreground">{m.selfTest.otherPhone}</p>
           </div>
         </div>
         <WizardFooter>
           <BackAction onClick={onBack} />
           <a href="/conversations" className={TEXT_LINK}>
-            Skip the test and open the inbox
+            {m.inbox.skip}
           </a>
         </WizardFooter>
       </WizardCard>
@@ -99,20 +99,20 @@ export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now
   const from = plusNumber(arrived.waId);
   return (
     <WizardCard>
-      <WizardHeading title="It arrived. Now answer it.">When your reply reaches the phone, your setup is complete.</WizardHeading>
+      <WizardHeading title={m.inbox.arrivedTitle}>{m.inbox.arrivedIntro}</WizardHeading>
       <div className="flex flex-col gap-7 sm:flex-row sm:items-start">
         <Stepper
           className="w-full shrink-0 sm:w-57"
           steps={[
-            { key: "arrived", text: "Message arrived", state: "done", aside: shortTime(arrived.at) },
+            { key: "arrived", text: m.inbox.stepArrived, state: "done", aside: shortTime(arrived.at, locale) },
             {
               key: "answer",
-              text: "You answer it",
-              note: sent ? undefined : "The reply is ready on the right. Send it as it is, or write your own.",
+              text: m.inbox.stepAnswer,
+              note: sent ? undefined : m.inbox.stepAnswerNote,
               state: sent ? "done" : "now",
-              aside: sent ? shortTime(sent.at) : undefined,
+              aside: sent ? shortTime(sent.at, locale) : undefined,
             },
-            { key: "reached", text: "Your reply reaches the phone", state: sent ? "now" : "next" },
+            { key: "reached", text: m.inbox.stepReached, state: sent ? "now" : "next" },
           ]}
         />
         <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -127,11 +127,9 @@ export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now
           />
           {sent ? (
             outcome.state === "failed" ? (
-              <Callout tone="error">
-                Meta did not deliver the reply{outcome.reason ? `: ${outcome.reason}` : ""}. Try once more from the inbox.
-              </Callout>
+              <Callout tone="error">{m.inbox.notDelivered(outcome.reason)}</Callout>
             ) : (
-              <Waiting>Waiting for the phone to confirm it got your reply.</Waiting>
+              <Waiting>{m.inbox.waitingConfirm}</Waiting>
             )
           ) : (
             <ReplyForm
@@ -146,7 +144,7 @@ export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now
       <WizardFooter>
         <BackAction onClick={onBack} />
         <a href={`/conversations?waId=${encodeURIComponent(arrived.waId)}`} className={TEXT_LINK}>
-          Answer from the inbox instead
+          {m.inbox.fromInbox}
         </a>
       </WizardFooter>
     </WizardCard>
@@ -165,7 +163,9 @@ function ReplyForm({
   to: string;
   onSent: (messageId: string, text: string) => void;
 }) {
-  const [text, setText] = useState(TEST_REPLY);
+  const m = useMessages(setup);
+  const e = useMessages(errors);
+  const [text, setText] = useState(m.sample.reply);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const gate = useRef<SendGate>({ phase: "idle" });
@@ -178,8 +178,8 @@ function ReplyForm({
     setError(null);
     try {
       const res = await sendKeyed(gate.current, { wabaId, phoneNumberId, to, text: body }, (data) => sendText({ data }));
-      if (!res.ok) setError(friendlyFailure(res, "We couldn't send the reply. Try again in a moment."));
-      else if (!res.data.ok) setError(sendTextFailureCopy(res.data.code, null).detail);
+      if (!res.ok) setError(friendlyFailure(res, m.inbox.replyFailed, e.failure));
+      else if (!res.data.ok) setError(sendTextFailureCopy(res.data.code, null, e.send).detail);
       else onSent(res.data.messageId, body);
     } finally {
       setBusy(false);
@@ -190,17 +190,17 @@ function ReplyForm({
     <form onSubmit={(e) => void send(e)} className="flex flex-col gap-2">
       <div className="flex gap-2">
         <Input
-          aria-label="Your reply"
+          aria-label={m.inbox.replyLabel}
           value={text}
           onChange={(e) => setText(e.target.value)}
           className="h-11 flex-1 bg-(--ghost-fill) px-3 text-sm md:text-sm"
         />
         <Button type="submit" disabled={busy || !text.trim()} className="h-11 px-4 text-[15px] leading-5 font-semibold">
-          Send reply
+          {m.inbox.sendReply}
         </Button>
       </div>
       {error ? <Callout tone="error">{error}</Callout> : null}
-      <p className="m-0 pt-1 text-[13px] leading-4.5 text-muted-foreground">You can change the text. It is a real message.</p>
+      <p className="m-0 pt-1 text-[13px] leading-4.5 text-muted-foreground">{m.inbox.replyHint}</p>
     </form>
   );
 }

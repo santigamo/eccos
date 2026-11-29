@@ -7,8 +7,9 @@ import {
   FrameHeader,
   FrameTitle,
 } from "../components/reui/frame";
-import { AuthCard, authErrorMessage, AUTH_ERROR_BANNER_CLASS } from "../components/auth/auth-page";
-import { AUTH_LINK_EXPIRY_LABEL } from "../auth/mail";
+import { AuthCard, authErrorMessage, authSearchError, AUTH_ERROR_BANNER_CLASS } from "../components/auth/auth-page";
+import { useMessages } from "../i18n/context";
+import { auth } from "../messages/auth";
 import { PasswordField } from "../components/auth/password-field";
 
 type ResetSearch = { token?: string; error?: string };
@@ -29,18 +30,20 @@ export const Route = createFileRoute("/reset-password")({
 const TOKEN_ERROR_CODES = new Set(["INVALID_TOKEN", "TOKEN_EXPIRED"]);
 
 function ResetPasswordPage() {
+  const m = useMessages(auth);
+  const r = m.reset;
   const { token, error: searchError } = useSearch({ from: "/reset-password" });
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState<string | null>(searchError ?? null);
+  const [error, setError] = useState<string | null>(authSearchError(searchError, m.errors));
   const [done, setDone] = useState(false);
   const [pending, setPending] = useState(false);
   const [staleToken, setStaleToken] = useState(false);
   const doneHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    document.title = done ? "Password updated · Eccos" : "Set a new password · Eccos";
-  }, [done]);
+    document.title = done ? r.tabDone : r.tabAsk;
+  }, [done, r]);
 
   // Announce the success swap for assistive tech (eccos-qde).
   useEffect(() => {
@@ -50,7 +53,7 @@ function ResetPasswordPage() {
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (password !== confirm) {
-      setError("Passwords do not match");
+      setError(r.mismatch);
       return;
     }
     setPending(true);
@@ -69,29 +72,27 @@ function ResetPasswordPage() {
         setStaleToken(true);
         return;
       }
-      setError(authErrorMessage(result.error, "Could not reset the password"));
+      setError(authErrorMessage(result.error, r.failed, m.errors));
       return;
     }
     setDone(true);
   }
 
   return (
-    <AuthCard title="Set a new password">
+    <AuthCard title={r.title}>
       {done ? (
         <>
           <FrameHeader>
             <FrameTitle ref={doneHeadingRef} tabIndex={-1}>
-              Password updated
+              {r.doneTitle}
             </FrameTitle>
-            <FrameDescription>
-              Your password has been changed. Sign in with the new one.
-            </FrameDescription>
+            <FrameDescription>{r.doneBody}</FrameDescription>
           </FrameHeader>
           {/* <output> is the console's live-region element; `block` keeps the
               div box it replaces (output is inline by default). */}
           <output aria-live="polite" aria-atomic="true" className="block">
             <a href="/signin" className="text-ink text-sm underline-offset-4 hover:underline">
-              Go to sign in
+              {r.goToSignIn}
             </a>
           </output>
         </>
@@ -99,30 +100,26 @@ function ResetPasswordPage() {
         <>
           <FrameHeader>
             <FrameTitle>
-              {staleToken ? "Reset link expired" : "Missing reset token"}
+              {staleToken ? r.expiredTitle : r.missingTitle}
             </FrameTitle>
             <FrameDescription>
-              {staleToken
-                ? `That reset link is invalid or has expired. Request a new one — a link is valid for ${AUTH_LINK_EXPIRY_LABEL}.`
-                : "This page needs the link from your reset email. Request a new one from the forgot-password page."}
+              {staleToken ? r.expiredBody : r.missingBody}
             </FrameDescription>
           </FrameHeader>
           <a href="/forgot-password" className="text-ink text-sm underline-offset-4 hover:underline">
-            Request a new link
+            {r.requestNew}
           </a>
         </>
       ) : (
         <>
           <FrameHeader>
-            <FrameTitle>Set a new password</FrameTitle>
-            <FrameDescription>
-              Choose a strong password for your account.
-            </FrameDescription>
+            <FrameTitle>{r.title}</FrameTitle>
+            <FrameDescription>{r.intro}</FrameDescription>
           </FrameHeader>
           <form className="flex flex-col gap-4" onSubmit={onSubmit}>
             <PasswordField
               id="reset-password"
-              label="New password"
+              label={r.newPassword}
               value={password}
               onChange={setPassword}
               autoComplete="new-password"
@@ -133,7 +130,7 @@ function ResetPasswordPage() {
             />
             <PasswordField
               id="reset-confirm"
-              label="Confirm password"
+              label={r.confirmPassword}
               value={confirm}
               onChange={setConfirm}
               autoComplete="new-password"
@@ -148,7 +145,7 @@ function ResetPasswordPage() {
               </p>
             ) : null}
             <Button type="submit" disabled={pending}>
-              {pending ? "Updating…" : "Update password"}
+              {pending ? r.pending : r.submit}
             </Button>
           </form>
         </>

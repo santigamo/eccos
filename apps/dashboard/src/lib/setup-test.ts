@@ -1,4 +1,5 @@
 import type { ConversationSummary, InboundRow, OutboundRow } from "@eccos/gateway-contract";
+import type { Locale } from "../i18n/locales";
 import { knownMetaError } from "./failure";
 import { errorReading } from "./logs";
 
@@ -152,9 +153,9 @@ export function forwardOutcome(rows: InboundRow[], since: number): ForwardOutcom
   return first ? { state: "arrived", message: writtenOf(first) } : { state: "waiting" };
 }
 
-/** A clock time, as the phone shows it. */
-export function shortTime(at: number): string {
-  return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+/** A clock time, as the phone shows it, in the console's language (the browser's own when none is given). */
+export function shortTime(at: number, locale?: Locale): string {
+  return new Date(at).toLocaleTimeString(locale ?? [], { hour: "2-digit", minute: "2-digit" });
 }
 
 /** A number as people read it: the display form when there is one, else `+digits`. */

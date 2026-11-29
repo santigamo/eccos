@@ -4,7 +4,9 @@ import { acceptInvitation, acceptInviteInput, getInvitation, type InvitationFail
 import { authClient } from "../auth/auth-client";
 import { signInHref } from "../auth/redirect-target";
 import { followSignIn } from "../lib/follow-sign-in";
-import { INVITATION_BAD_LINK, INVITATION_RETRY, SIGN_OUT_RETRY } from "../lib/invitation-copy";
+import type { InvitationCode } from "../lib/auth-codes";
+import { useMessages } from "../i18n/context";
+import { auth } from "../messages/auth";
 import { Button } from "../components/ui/button";
 import { FrameDescription, FrameHeader, FrameTitle } from "../components/reui/frame";
 import { AuthCard, AUTH_ERROR_BANNER_CLASS } from "../components/auth/auth-page";
@@ -14,7 +16,7 @@ type InvitationsSearch = { id?: string };
 /** `null` when the link carries no invitation id. */
 type InvitationRead = Awaited<ReturnType<typeof getInvitation>> | null;
 
-const RETRY: InvitationFailure = { ok: false, kind: "retry", error: INVITATION_RETRY };
+const RETRY: InvitationFailure = { ok: false, kind: "retry", code: "retry" };
 
 /** Sign-in, returning to this invitation as whoever signs in. */
 export function invitationSignInHref(id: string | undefined): string {
@@ -30,7 +32,7 @@ export function invitationSignInHref(id: string | undefined): string {
 export async function loadInvitation(id: string | undefined, read = getInvitation): Promise<InvitationRead> {
   if (id === undefined) return null;
   const input = acceptInviteInput.safeParse({ invitationId: id });
-  if (!input.success) return { ok: false, kind: "unavailable", error: INVITATION_BAD_LINK };
+  if (!input.success) return { ok: false, kind: "unavailable", code: "bad-link" };
   const invitation = await read({ data: input.data }).catch((err: unknown): InvitationFailure => {
     if (isRedirect(err) || isNotFound(err)) throw err;
     return RETRY;
@@ -59,17 +61,18 @@ const root = getRouteApi("__root__");
  */
 function InvitationsPage() {
   const router = useRouter();
+  const { invitation: m } = useMessages(auth);
   const invitationId = Route.useSearch().id;
   const loaded = Route.useLoaderData();
   const user = root.useLoaderData({ select: (data) => data.user });
   const [refused, setRefused] = useState<InvitationFailure | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<InvitationCode | "sign-out-failed" | null>(null);
   const [pending, setPending] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
   useEffect(() => {
-    document.title = "Accept invitation · Eccos";
-  }, []);
+    document.title = m.tab;
+  }, [m]);
 
   // A refusal belongs to the invitation it was about.
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset on a new link, not on every render.
@@ -102,7 +105,7 @@ function InvitationsPage() {
     // Asking again cannot change "unavailable", so it replaces the invitation
     // and takes the Accept button with it.
     if (result.kind === "unavailable") setRefused(result);
-    else setError(result.error);
+    else setError(result.code);
     setPending(false);
   }
 
@@ -114,7 +117,7 @@ function InvitationsPage() {
       if (result.error) throw result.error;
     } catch {
       // Still signed in: leaving for /signin would bounce straight back here.
-      setError(SIGN_OUT_RETRY);
+      setError("sign-out-failed");
       setSigningOut(false);
       return;
     }
@@ -148,7 +151,7 @@ export function InvitationsView({
   onSignOut,
 }: {
   invitation: InvitationRead;
-  error: string | null;
+  error: InvitationCode | "sign-out-failed" | null;
   pending: boolean;
   onAccept: () => void;
   onRetry: () => void;
@@ -158,33 +161,29 @@ export function InvitationsView({
   signingOut: boolean;
   onSignOut: () => void;
 }) {
+  const { invitation: m } = useMessages(auth);
   const failure = invitation && !invitation.ok ? invitation : null;
-  const shown = error ?? failure?.error ?? null;
-  const name = invitation?.ok ? invitation.data.organizationName || "the workspace" : "";
+  const code = error ?? failure?.code ?? null;
+  const shown = code ? m.errors[code] : null;
+  const name = invitation?.ok ? invitation.data.organizationName || m.fallbackName : "";
   const joined = invitation?.ok === true && invitation.data.joined;
   return (
-    <AuthCard title="Accept invitation" kicker="Invitations">
+    <AuthCard title={m.title} kicker={m.kicker}>
       <FrameHeader>
         {invitation?.ok ? (
           <>
-            <FrameTitle>{joined ? `You already joined ${name}` : `Join ${name}`}</FrameTitle>
-            <FrameDescription>
-              {joined
-                ? "Your invitation was accepted. Open the workspace to continue."
-                : "Accepting adds you to this existing workspace and its resources. No new workspace is created."}
-            </FrameDescription>
+            <FrameTitle>{joined ? m.joinedTitle(name) : m.joinTitle(name)}</FrameTitle>
+            <FrameDescription>{joined ? m.joinedBody : m.joinBody}</FrameDescription>
           </>
         ) : failure?.kind === "retry" ? (
           <>
-            <FrameTitle>This invitation could not be loaded</FrameTitle>
-            <FrameDescription>The invitation was not checked. Try again in a moment.</FrameDescription>
+            <FrameTitle>{m.retryTitle}</FrameTitle>
+            <FrameDescription>{m.retryBody}</FrameDescription>
           </>
         ) : (
           <>
-            <FrameTitle>{failure ? "This invitation cannot be opened" : "No invitation in this link"}</FrameTitle>
-            <FrameDescription>
-              Open the link from your invitation email, signed in with the address it was sent to.
-            </FrameDescription>
+            <FrameTitle>{failure ? m.closedTitle : m.noneTitle}</FrameTitle>
+            <FrameDescription>{m.closedBody}</FrameDescription>
           </>
         )}
       </FrameHeader>
@@ -195,25 +194,25 @@ export function InvitationsView({
       ) : null}
       {invitation?.ok ? (
         <Button type="button" disabled={pending} onClick={onAccept}>
-          {joined ? (pending ? "Opening…" : "Open workspace") : pending ? "Accepting…" : "Accept invitation"}
+          {joined ? (pending ? m.opening : m.open) : pending ? m.accepting : m.accept}
         </Button>
       ) : failure?.kind === "retry" ? (
         <Button type="button" onClick={onRetry}>
-          Try again
+          {m.tryAgain}
         </Button>
       ) : null}
       {signedInAs ? (
         <div className="mt-5 flex flex-col items-start gap-2 border-t border-(--line) pt-4 text-sm text-muted-foreground">
           <p className="m-0">
-            Signed in as <span className="text-foreground">{signedInAs}</span>
+            {m.signedInAs} <span className="text-foreground">{signedInAs}</span>
           </p>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button type="button" variant="outline" size="sm" disabled={signingOut} onClick={onSignOut}>
-              {signingOut ? "Signing out…" : "Sign out"}
+              {signingOut ? m.signingOut : m.signOut}
             </Button>
             {hasWorkspace ? null : (
               <a href="/onboarding" className="text-foreground underline-offset-4 hover:underline">
-                Create a workspace instead
+                {m.createInstead}
               </a>
             )}
           </div>
