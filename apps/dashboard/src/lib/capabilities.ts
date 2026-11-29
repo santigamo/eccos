@@ -147,6 +147,16 @@ export const HELD_LINE: Record<BulkSendRefusal, string> = {
   send_blocked: "Goes out once Meta lets this number send, or expires.",
 };
 
+/** How long Test sending waits for the coded message, then for Meta's receipt, before offering to try again. */
+export const TEST_WAITS = { arrival: 10 * 60_000, delivery: 2 * 60_000 };
+export type TestWaits = typeof TEST_WAITS;
+
+/** What a wait that ran out says. Neither verifies nor blocks the number. */
+export const STALLED_LINE = {
+  arrival: "No message with the code has arrived yet.",
+  delivery: "Meta hasn't confirmed delivery yet.",
+};
+
 /** The test's own message, so its reply never goes to a customer who happened to write. */
 export function testMessage(random: () => number = Math.random): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

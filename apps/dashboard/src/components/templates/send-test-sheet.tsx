@@ -60,7 +60,13 @@ interface SendTestFormProps {
 }
 
 export type SendTestPayload = ReturnType<typeof assembleSendTestPayload>;
-export type FailureNotice = { title: string; detail: string; secondary?: string };
+export type FailureNotice = {
+  title: string;
+  detail: string;
+  secondary?: string;
+  /** The number that may not send in bulk yet: the notice opens its Test sending sheet. */
+  testPhone?: string;
+};
 
 export interface ScheduleSlot {
   /** The "When" group, under the message and inside the form's disabled fieldset. */
@@ -523,7 +529,7 @@ function noticeFor(result: SendTemplateTestResult): Notice {
   };
 }
 
-function NoticeBody({ notice, wabaId }: { notice: Notice; wabaId: string }) {
+export function NoticeBody({ notice, wabaId }: { notice: Notice; wabaId: string }) {
   if (notice.ok) {
     return (
       <span className="block text-sm text-foreground">
@@ -545,6 +551,11 @@ function NoticeBody({ notice, wabaId }: { notice: Notice; wabaId: string }) {
         <span className="mt-1 block font-mono text-xs break-words text-muted-foreground">
           {notice.secondary}
         </span>
+      ) : null}
+      {notice.testPhone ? (
+        <Link to="/numbers" search={{ wabaId, test: notice.testPhone }} className="mt-1 block text-sm underline underline-offset-4">
+          Open Numbers
+        </Link>
       ) : null}
     </span>
   );

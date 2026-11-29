@@ -14,6 +14,10 @@
   `#10` goes there straight from the connect flow.
 - Broadcasts and Scheduled say when the number cannot send in bulk yet, with the way to fix it, and
   disable New broadcast and Schedule a send. Held scheduled sends read `Held` and why.
+- Test sending stops waiting after 10 minutes without the coded message, or 2 minutes without
+  Meta's receipt, and offers Try again; neither marks the number. It only answers a message
+  written to the phone under test, so on a WABA with several phones the reply goes out from the
+  right one. A broadcast or scheduled send refused for the number links straight to its sheet.
 
 ### What a number has proven it can do (deploy the gateway first)
 

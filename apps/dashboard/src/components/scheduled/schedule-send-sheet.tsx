@@ -95,7 +95,7 @@ export function ScheduleSendSheet({
         if (isSameSend(existing, data)) return { scheduled: existing };
         onStale();
       }
-      return { failure: scheduleFailureCopy(result.data, template) };
+      return { failure: scheduleFailureCopy({ ...result.data, phoneNumberId: data.phoneNumberId }, template) };
     } catch {
       return {
         failure: { title: NOT_SCHEDULED, detail: "The console could not complete the request. Check the list before trying again." },

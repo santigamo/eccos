@@ -427,6 +427,7 @@ export function NewBroadcast({
                     failure={failure}
                     template={frozen.template}
                     wabaParam={wabaParam}
+                    phoneNumberId={frozen.payload.phoneNumberId}
                     onEdit={() => onStep(false)}
                     onRetry={send}
                     onReload={() => {
@@ -767,10 +768,11 @@ function ActionBar({
   );
 }
 
-function FailureNote({
+export function FailureNote({
   failure,
   template,
   wabaParam,
+  phoneNumberId,
   onEdit,
   onRetry,
   onReload,
@@ -778,6 +780,8 @@ function FailureNote({
   failure: Failure;
   template: TemplateRecord;
   wabaParam?: string;
+  /** The sender: Open Numbers opens its Test sending sheet. */
+  phoneNumberId: string;
   onEdit: () => void;
   onRetry: () => void;
   onReload: () => void;
@@ -838,7 +842,12 @@ function FailureNote({
                 );
               case "numbers":
                 return (
-                  <Link key={kind} to="/numbers" search={wabaParam ? { wabaId: wabaParam } : {}} className={action}>
+                  <Link
+                    key={kind}
+                    to="/numbers"
+                    search={{ ...(wabaParam ? { wabaId: wabaParam } : {}), test: phoneNumberId }}
+                    className={action}
+                  >
                     Open Numbers
                   </Link>
                 );
