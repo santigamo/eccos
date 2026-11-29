@@ -1,6 +1,6 @@
 import { plural } from "../../i18n/format";
 
-/** Members and invitations: the /members page, its dialogs, and the invitation screen. */
+/** Members and invitations: the /members page and its dialogs. */
 export const en = {
   page: {
     title: "Members",
@@ -103,43 +103,6 @@ export const en = {
     alreadyInvited: "This address already has a pending invitation. Resend it from the list below.",
     invitationLimit: "This workspace has too many pending invitations. Cancel some first.",
     membershipLimit: "This workspace cannot take more members.",
-  },
-
-  /** The screen a person lands on from an invitation email. */
-  accept: {
-    documentTitle: "Accept invitation · Eccos",
-    title: "Accept invitation",
-    kicker: "Invitations",
-    fallbackName: "the workspace",
-    joinedTitle: (name: string) => `You already joined ${name}`,
-    joinTitle: (name: string) => `Join ${name}`,
-    joinedBody: "Your invitation was accepted. Open the workspace to continue.",
-    joinBody: "Accepting adds you to this existing workspace and its resources. No new workspace is created.",
-    retryTitle: "This invitation could not be loaded",
-    retryBody: "The invitation was not checked. Try again in a moment.",
-    unavailableTitle: "This invitation cannot be opened",
-    missingTitle: "No invitation in this link",
-    openLink: "Open the link from your invitation email, signed in with the address it was sent to.",
-    open: "Open workspace",
-    opening: "Opening…",
-    accept: "Accept invitation",
-    accepting: "Accepting…",
-    tryAgain: "Try again",
-    signedInAs: "Signed in as",
-    signOut: "Sign out",
-    signingOut: "Signing out…",
-    createInstead: "Create a workspace instead",
-    errors: {
-      retry: "Something went wrong with this invitation. Please try again.",
-      badLink: "This link is incomplete. Open it again from your invitation email.",
-      unavailable:
-        "This invitation is not available to the account you are signed in with. It may have expired or been sent to a different email address.",
-      noLongerValid: "This invitation is no longer valid. Ask for a new one.",
-      unverified: "Verify your email address, then open the invitation link again.",
-      membershipLimit: "This workspace cannot take more members right now. Tell whoever invited you.",
-      signedOut: "Your session has expired. Sign in again to accept the invitation.",
-      signOutRetry: "Could not sign out right now. Please try again.",
-    },
   },
 };
 

@@ -146,7 +146,7 @@ describe("/invitations in Italian", () => {
       inLocale(
         "it",
         <InvitationsView
-          invitation={{ ok: false, kind: "unavailable", error: "unavailable" }}
+          invitation={{ ok: false, kind: "unavailable", code: "unavailable" }}
           error={null}
           pending={false}
           onAccept={() => {}}
@@ -158,7 +158,7 @@ describe("/invitations in Italian", () => {
         />,
       ),
     );
-    expect(html).toContain("Questo invito non può essere aperto");
+    expect(html).toContain("Impossibile aprire questo invito");
     expect(html).toContain("Questo invito non è disponibile per l'account");
     expect(html).toContain("Accesso eseguito come");
   });
@@ -178,7 +178,7 @@ describe("/settings in Portuguese", () => {
         />,
       ),
     );
-    for (const word of ["Configurações", "Espaço de trabalho", "Proprietário, Admin", "Histórico de conversas", "Apagar após 90 dias", "Autenticação de dois fatores"]) {
+    for (const word of ["Configurações", "Espaço de trabalho", "Proprietário, Admin", "Histórico de conversas", "Apagar após 90 dias", "Verificação em duas etapas"]) {
       expect(html).toContain(word);
     }
     expect(html).not.toContain("Conversation history");
