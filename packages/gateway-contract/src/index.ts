@@ -728,7 +728,7 @@ export interface CoexistenceResource {
   contactsStartedAt: number | null;
   /**
    * Meta's request id for the sync, or a placeholder: `accepted` when Meta
-   * confirmed without one, `unavailable:<reason>` when it refused the sync.
+   * confirmed without one, `unavailable:<reason>` (then `|<Meta's code and message>`) when it refused the sync.
    */
   contactsRequestId: string | null;
   historyStartedAt: number | null;
@@ -862,6 +862,12 @@ export type ConnectExchangeResult =
       code: ConnectFailureCode;
       /** The failure came after registrations were written: something may be connected, so a retry is not safe. */
       partial?: true;
+      /**
+       * With `owned`: the organizations that hold the WABA. Other customers'
+       * ids, so the console server keeps only the ones the user belongs to and
+       * never sends these to the browser.
+       */
+      ownerOrganizationIds?: string[];
     };
 
 /**

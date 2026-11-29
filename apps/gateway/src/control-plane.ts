@@ -2525,6 +2525,21 @@ export class EccosControlPlane extends DurableObject<Env> {
     return result;
   }
 
+  /** The organizations whose accounts hold these WABAs, for the console's `owned` answer. */
+  organizationsHoldingWabas(wabaIds: string[]): string[] {
+    const ids = wabaIds.map((id) => validateWabaId(id, "wabaId"));
+    if (ids.length === 0) return [];
+    return this.sql
+      .exec(
+        `SELECT DISTINCT o.organization_id FROM wabas w
+         JOIN organization_accounts o ON o.account_id = w.account_id AND o.status = 'active'
+         WHERE w.waba_id IN (${ids.map(() => "?").join(", ")})`,
+        ...ids,
+      )
+      .toArray()
+      .map((row) => row.organization_id as string);
+  }
+
   /** Read the one-to-one organization link. `pending`/`disabled` links are
    * returned as-is so callers fail closed; unknown organizations return null. */
   getOrganizationAccountLink(

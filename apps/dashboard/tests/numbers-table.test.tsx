@@ -231,25 +231,25 @@ describe("NumbersTable", () => {
     expect(affected).toContain("2 numbers were connected");
   });
 
-  test("a refused sync says which data was not imported and what to do, without operator wording", () => {
+  test("a sync Meta refused says what was not imported and what the customer keeps, without operator wording", () => {
     const state = resources({ wabaId: "waba-a", status: "active", phones: 1, coexistence: "unavailable" });
     const coexistence = state.wabas[0]!.coexistence;
-    coexistence.contactsRequestId = "unavailable:not_permitted";
+    coexistence.contactsRequestId =
+      "unavailable:not_permitted|Meta #10: (#10) Application does not have permission for this action";
     coexistence.historyRequestId = "unavailable:history_sharing_off";
     coexistence.error =
-      "contacts sync unavailable: Meta refused it with a permission error. The number works as a Cloud API number without that data";
-    const html = renderToStaticMarkup(<NumbersTable resources={state} supportEmail="help@example.com" />);
-    const body = text(html);
+      "contacts sync unavailable: Meta refused it with a permission error (Meta #10: (#10) Application does not have permission for this action). The number is connected without that data";
+    const body = text(renderToStaticMarkup(<NumbersTable resources={state} supportEmail="help@example.com" />));
     expect(body).toContain("Some WhatsApp Business app data was not imported");
-    expect(body).toContain("contacts were not imported: Meta did not allow it for this number. Contact Eccos support");
-    // No recovery is promised for history: the code has none to offer.
     expect(body).toContain(
-      "chat history was not imported: history sharing was off in the app when the number was connected. Conversations shows messages from now on.",
+      "Your WhatsApp Business app contacts were not imported: Meta refused the import for this number. They are still in the app on your phone.",
     );
-    // The address is the deployment's; a self-host that sets none gets the sentence unlinked.
-    expect(html).toContain('href="mailto:help@example.com"');
-    expect(render(state)).not.toContain("mailto:");
-    expect(text(render(state))).toContain("Contact Eccos support.");
+    expect(body).toContain(
+      "chat history was not imported: history sharing was off in the app when the number was connected. Your past chats stay in the app on your phone, and Conversations shows messages from now on.",
+    );
+    // Meta said no and the number works: there is nothing for support to do.
+    expect(body).not.toContain("Eccos support");
+    expect(body).not.toContain("#10");
     expect(body).not.toContain("Cloud API number");
     expect(body).not.toContain("offboard");
     expect(text(render(resources({ wabaId: "waba-a", status: "active", phones: 1, coexistence: "initiated" })))).not.toContain(
@@ -263,6 +263,17 @@ describe("NumbersTable", () => {
     const body = text(render(state));
     expect(body).toContain("chat history was not imported: Meta allows that import once per number");
     expect(body).toContain("contact Eccos support");
+    // The address is the deployment's; a self-host that sets none gets the sentence unlinked.
+    expect(renderToStaticMarkup(<NumbersTable resources={state} supportEmail="help@example.com" />)).toContain(
+      'href="mailto:help@example.com"',
+    );
+    expect(render(state)).not.toContain("mailto:");
+  });
+
+  test("a permission refusal an operator settled reads like Meta's refusal", () => {
+    const state = resources({ wabaId: "waba-a", status: "active", phones: 1, coexistence: "unavailable" });
+    state.wabas[0]!.coexistence.contactsRequestId = "unavailable:not_permitted";
+    expect(text(render(state))).toContain("contacts were not imported: Meta refused the import for this number.");
   });
 
   test("a failed WABA never claims the number works, and equal reasons show once", () => {
@@ -284,8 +295,12 @@ describe("NumbersTable", () => {
     const body = text(render(state));
     expect(body).toContain("Connection failed");
     expect(body).toContain("+34 600 000 000");
-    expect(body).toContain("This number is not connected: Eccos could not confirm");
-    expect(body).toContain("Contact Eccos support");
+    expect(body).toContain(
+      "This number is not connected yet: Eccos asked Meta to import your WhatsApp Business app contacts and chat history and could not confirm that Meta started it.",
+    );
+    expect(body).toContain("Your app keeps working on your phone.");
+    expect(body).toContain("Contact Eccos support to finish the connection");
+    expect(body).toContain("do not connect the number again, here or in another workspace");
     expect(body).not.toContain("offboard");
     expect(body).not.toContain("works normally");
   });
@@ -326,7 +341,7 @@ describe("NumbersTable", () => {
     });
     const body = text(render(state));
     expect(body).toContain("This account is not connected");
-    expect(body).toContain("chat history import finished");
+    expect(body).toContain("import your WhatsApp Business app chat history and could not confirm that Meta started it");
     expect(body).not.toContain("contacts and chat history");
   });
 

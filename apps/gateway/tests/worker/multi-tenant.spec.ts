@@ -915,6 +915,7 @@ describe("account-scoped control plane", () => {
       error: "waba \"WABA_OAUTH_FOREIGN\" is already registered to another account",
       code: "owned",
     });
+    // `toEqual` above also proves the RPC-only `ownedWabaIds` stays off public HTTP.
     expect(graph.mock.calls.some(([input]) => String(input).includes("/oauth/access_token"))).toBe(true);
   });
 });

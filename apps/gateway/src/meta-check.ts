@@ -1,5 +1,6 @@
 import { getControlPlaneStub } from "./control-plane-stub";
 import { MetaGraphError, readWaba } from "./meta/connect-api";
+import { classifyGraphError } from "./meta/graph-error";
 import { sendOpsAlert } from "./ops-alert";
 import { getAppConfig } from "./tenant-config";
 import type { MetaCheckVerdict } from "./waba-disconnect";
@@ -7,12 +8,15 @@ import type { MetaCheckVerdict } from "./waba-disconnect";
 /** This many definitive refusals in one run is a platform problem, not customers leaving. */
 const MASS_FAILURES = 2;
 
-/** Only a Graph 4xx naming one of these is definitive; 5xx, timeouts, rate limits and other codes are not. */
+/**
+ * The shared Graph classifier decides definitive from in-doubt. On a WABA read, `#100` counts
+ * only with subcode 33 ("does not exist or missing permissions"); any other request error is ours.
+ */
 export function metaCheckVerdict(error: unknown): MetaCheckVerdict {
-  if (!(error instanceof MetaGraphError) || error.status < 400 || error.status >= 500) return "transient";
-  if (error.code === 100 && error.subcode === 33) return "not_found";
-  if (error.code === 190) return "token_invalid";
-  if (error.code === 10 || (error.code !== null && error.code >= 200 && error.code < 300)) return "no_permission";
+  const kind = classifyGraphError(error);
+  if (kind === "token") return "token_invalid";
+  if (kind === "permission") return "no_permission";
+  if (kind === "request" && error instanceof MetaGraphError && error.code === 100 && error.subcode === 33) return "not_found";
   return "transient";
 }
 

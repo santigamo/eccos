@@ -8,7 +8,9 @@ import {
   UNKNOWN_SIGNUP_ERROR_TITLE,
   connectCancelledMessage,
   connectAudit,
+  forBrowser,
   judgeExchange,
+  ownedByYourWorkspace,
   popupBlockedMessage,
   popupHintMessage,
   reportedSignupError,
@@ -82,6 +84,43 @@ describe("judgeExchange", () => {
     const failed = judgeExchange({ ok: false, error: "x", code: "failed" });
     if (failed.navigate) throw new Error("unreachable");
     expect(failed.message).toBe("The connection could not be completed. Try again.");
+  });
+});
+
+describe("an owned WABA held by a workspace of the same user", () => {
+  const owned: ConnectExchangeResult = {
+    ok: false,
+    error: "no available WABA could be registered",
+    code: "owned",
+    ownerOrganizationIds: ["org-first", "org-stranger"],
+  };
+  const mine = [
+    { id: "org-new", name: "New one" },
+    { id: "org-first", name: "Raggio di Sole" },
+  ];
+
+  test("names the user's workspace and never forwards the holder ids", () => {
+    const result = forBrowser(owned, mine, "org-new");
+    expect(result).toEqual({
+      ok: false,
+      error: "no available WABA could be registered",
+      code: "owned",
+      ownerWorkspace: { id: "org-first", name: "Raggio di Sole" },
+    });
+    expect(judgeExchange(result)).toEqual({
+      navigate: false,
+      outcome: "owned",
+      message: ownedByYourWorkspace("Raggio di Sole"),
+      workspace: { id: "org-first", name: "Raggio di Sole" },
+    });
+  });
+
+  test("another customer's workspace stays unnamed", () => {
+    const result = forBrowser(owned, [{ id: "org-new", name: "New one" }], "org-new");
+    expect(result).toEqual({ ok: false, error: "no available WABA could be registered", code: "owned" });
+    const verdict = judgeExchange(result);
+    expect(verdict).toMatchObject({ outcome: "owned" });
+    expect(JSON.stringify(verdict)).not.toContain("org-");
   });
 });
 

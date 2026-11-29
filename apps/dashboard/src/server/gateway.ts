@@ -15,7 +15,7 @@ import { blocksSends } from "@eccos/gateway-contract/billing-status";
 import { linkPeople } from "./connect-link-people";
 import { timedProxy } from "./timing";
 import { classifyFailure } from "./classify-failure";
-import { connectAudit } from "../lib/connect-result";
+import { type BrowserExchangeResult, connectAudit, forBrowser } from "../lib/connect-result";
 import { CONNECT_LINK_PATH } from "../lib/connect-link/api";
 import { linkIsLive } from "../lib/connect-link/status";
 import {
@@ -1259,15 +1259,20 @@ function validateConnectExchangeInput(input: unknown): {
 export const exchangeConnectCode = createServerFn({ method: "POST" })
   .validator(validateConnectExchangeInput)
   .handler(
-    ({ data }): Promise<Result<ConnectExchangeResult>> =>
+    ({ data }): Promise<Result<BrowserExchangeResult>> =>
       withGateway(async (gateway) => {
         const { actor, accountId } = await adminActorAccount(gateway);
-        const result = await gateway.exchangeConnectCodeForAccountId(
+        const answer = await gateway.exchangeConnectCodeForAccountId(
           accountId,
           data.code,
           data.state,
           data.wabaId,
         );
+        const owners = !answer.ok && answer.ownerOrganizationIds?.length;
+        const memberships = owners
+          ? await resolveMemberships(requestAuth(), getRequest().headers).catch(() => [])
+          : [];
+        const result = forBrowser(answer, memberships, actor.organizationId);
         auditEvent({
           action: "connect_exchange",
           actorUserId: actor.session.userId,

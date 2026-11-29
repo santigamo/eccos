@@ -61,6 +61,8 @@ export function WizardFooter({ children }: { children: ReactNode }) {
   );
 }
 
+export const PRIMARY_ACTION_CLASS = "h-12 w-full gap-2 px-5 text-[15px] leading-5 font-semibold sm:h-11 sm:w-auto";
+
 export function PrimaryAction({
   children,
   onClick,
@@ -77,7 +79,7 @@ export function PrimaryAction({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="h-12 w-full gap-2 px-5 text-[15px] leading-5 font-semibold sm:h-11 sm:w-auto"
+      className={PRIMARY_ACTION_CLASS}
     >
       {children}
       {icon}

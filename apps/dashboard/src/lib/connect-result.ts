@@ -8,7 +8,8 @@ import type { ConnectExchangeResult, ConnectFailureCode } from "@eccos/gateway-c
 export const CONNECT_FAILURES: Record<ConnectFailureCode, string> = {
   state: "That connection attempt expired before Meta answered. Start it again.",
   denied: "Meta ended the connection before a number was attached. Nothing changed here.",
-  owned: "That WhatsApp Business Account is already connected to another Eccos workspace.",
+  owned:
+    "That WhatsApp Business Account is already connected to another Eccos workspace. Nothing was added here. If it is your business, ask an admin of that workspace to invite you.",
   no_waba: "That Meta login has no WhatsApp Business Account yet. Create one, then connect again.",
   subscription_required: "This workspace cannot add new numbers, so the new ones were left out.",
   // Also covers our own storage errors, so it does not blame Meta.
@@ -157,7 +158,7 @@ export type ConnectVerdict =
   /**
    * Land on /numbers, where the real state shows. Never a retry: a second
    * Embedded Signup re-onboards the number and re-asks Meta for once-only
-   * syncs, and a refused coexistence sync (the usual cause of failed
+   * syncs, and an unanswered coexistence sync (the usual cause of failed
    * provisioning) is recovered by an operator from the row, not by the customer.
    */
   | {
@@ -166,16 +167,53 @@ export type ConnectVerdict =
       /** Accounts owned by another workspace that were left out. */
       skipped: number;
     }
-  | { navigate: false; outcome: ConnectFailureCode; message: string };
+  | {
+      navigate: false;
+      outcome: ConnectFailureCode;
+      message: string;
+      /** With `owned`: the user's other workspace that holds the number, to switch to. */
+      workspace?: OwnerWorkspace;
+    };
+
+/** A workspace of this user that already holds the WhatsApp Business Account. */
+export type OwnerWorkspace = { id: string; name: string };
+
+/** An exchange answer as the browser gets it: `owned` names the holding workspace only when the user is in it. */
+export type BrowserExchangeResult =
+  | Extract<ConnectExchangeResult, { ok: true }>
+  | (Omit<Extract<ConnectExchangeResult, { ok: false }>, "ownerOrganizationIds"> & { ownerWorkspace?: OwnerWorkspace });
+
+/**
+ * Drops the gateway's holder ids, which may be another customer's, and keeps
+ * the one workspace (other than this one) the user is a member of, if any.
+ */
+export function forBrowser(
+  result: ConnectExchangeResult,
+  memberships: readonly OwnerWorkspace[],
+  currentOrganizationId: string,
+): BrowserExchangeResult {
+  if (result.ok) return result;
+  const { ownerOrganizationIds = [], ...failure } = result;
+  const owner = memberships.find((m) => m.id !== currentOrganizationId && ownerOrganizationIds.includes(m.id));
+  return owner ? { ...failure, ownerWorkspace: { id: owner.id, name: owner.name } } : failure;
+}
+
+/** `owned`, when the user belongs to the workspace that holds it: say which, and nothing else changed. */
+export function ownedByYourWorkspace(name: string): string {
+  return `That WhatsApp Business Account is already connected to your workspace "${name}". Nothing was added here. Open that workspace to use the number.`;
+}
 
 /**
  * Failed provisioning is checked before an empty `connected` list so both
  * orderings of a bad result land the same way. A WABA with no phone number is
  * registered anyway; /numbers explains it, as the redirect path does.
  */
-export function judgeExchange(result: ConnectExchangeResult): ConnectVerdict {
+export function judgeExchange(result: ConnectExchangeResult & { ownerWorkspace?: OwnerWorkspace }): ConnectVerdict {
   if (!result.ok) {
-    return { navigate: false, outcome: result.code, message: CONNECT_FAILURES[result.code] };
+    const workspace = result.code === "owned" ? result.ownerWorkspace : undefined;
+    return workspace
+      ? { navigate: false, outcome: result.code, message: ownedByYourWorkspace(workspace.name), workspace }
+      : { navigate: false, outcome: result.code, message: CONNECT_FAILURES[result.code] };
   }
   const outcome =
     result.status === "failed"

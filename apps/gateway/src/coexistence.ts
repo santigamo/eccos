@@ -26,11 +26,11 @@
  * below distinguish "issued" from "confirmed", and an issued-but-unanswered sync
  * is terminal.
  *
- * A sync Meta *refuses* with a documented reason is different: already spent
- * (`2593107`, e.g. a number that coexisted with another provider first) or
- * history sharing turned off (`2593109`). That is an answer, not a lost one, and
- * the number works without the data, so it is recorded as unavailable and the
- * onboarding completes (eccos-7lg).
+ * A sync Meta *refuses* is different: already spent (`2593107`, e.g. a number
+ * that coexisted with another provider first), history sharing turned off
+ * (`2593109`), or no permission (`#10`, `#200`-`#299`). That is an answer, not a lost one, and the number works
+ * without the data, so it is recorded as unavailable, the other sync still runs,
+ * and the onboarding completes (eccos-7lg, eccos-ce3q).
  *
  * Eccos initiates both syncs because it keeps what they deliver: the history and
  * contacts Meta sends back arrive as webhooks and are stored with the rest of
@@ -139,8 +139,8 @@ export const NOT_COEXISTENCE_ERROR =
  * - `initiated` — both contacts and message history have been initiated.
  * - `unconfirmed` — a sync was issued and Meta never confirmed it. Terminal:
  *   each sync is allowed once, so it cannot be safely retried.
- * - `unavailable` — every sync is settled and Meta refused at least one with a
- *   documented reason (see `SyncUnavailableReason`). Terminal, and not a
+ * - `unavailable` — every sync is settled and Meta refused at least one
+ *   (see `SyncUnavailableReason`). Terminal, and not a
  *   failure: the number works, the refused data is just not coming.
  * - `not_coexistence` — Eccos recorded a coexistence onboarding and Meta says
  *   the number is not one, so nothing was issued and nothing is owed. Terminal,
@@ -380,28 +380,44 @@ export function coexistenceSyncSpentUnconfirmed(state: {
 /**
  * Why Meta refused a sync in a way that settles it: `already_synced` is
  * `2593107` (the number's one sync was spent before, possibly by another
- * provider), `history_sharing_off` is `2593109`, `not_permitted` is recorded
- * only by an operator, after reading Meta's `#10` in the logs.
+ * provider), `history_sharing_off` is `2593109`, `not_permitted` is a
+ * permission refusal (`#10`, `#200`-`#299`), recorded by the saga or by an
+ * operator.
  */
 export type SyncUnavailableReason = "already_synced" | "history_sharing_off" | "not_permitted";
+
+const SYNC_UNAVAILABLE_REASONS: readonly SyncUnavailableReason[] = [
+  "already_synced",
+  "history_sharing_off",
+  "not_permitted",
+];
 
 /**
  * A refusal is stored in the sync's request-id column under this prefix, so a
  * settled-by-refusal sync reads as answered — never as issued-and-unanswered —
- * with no extra column. Same precedent as the `accepted` placeholder.
+ * with no extra column. Same precedent as the `accepted` placeholder. Meta's
+ * own answer follows a `|`, and is as sticky as the request id it sits in.
  */
 const SYNC_UNAVAILABLE_PREFIX = "unavailable:";
+const META_ANSWER_MAX = 300;
 
-export function syncUnavailableMarker(reason: SyncUnavailableReason): string {
-  return `${SYNC_UNAVAILABLE_PREFIX}${reason}`;
+export function syncUnavailableMarker(reason: SyncUnavailableReason, metaAnswer?: string): string {
+  const answer = metaAnswer ? `|${metaAnswer.slice(0, META_ANSWER_MAX)}` : "";
+  return `${SYNC_UNAVAILABLE_PREFIX}${reason}${answer}`;
+}
+
+function parseMarker(requestId: string | null): { reason: SyncUnavailableReason; answer: string | null } | null {
+  if (!requestId?.startsWith(SYNC_UNAVAILABLE_PREFIX)) return null;
+  const rest = requestId.slice(SYNC_UNAVAILABLE_PREFIX.length);
+  const bar = rest.indexOf("|");
+  const reason = (bar === -1 ? rest : rest.slice(0, bar)) as SyncUnavailableReason;
+  if (!SYNC_UNAVAILABLE_REASONS.includes(reason)) return null;
+  return { reason, answer: bar === -1 ? null : rest.slice(bar + 1) };
 }
 
 /** The refusal recorded in a request-id column, or null for a real acceptance. */
 export function syncUnavailableReason(requestId: string | null): SyncUnavailableReason | null {
-  if (requestId === syncUnavailableMarker("already_synced")) return "already_synced";
-  if (requestId === syncUnavailableMarker("history_sharing_off")) return "history_sharing_off";
-  if (requestId === syncUnavailableMarker("not_permitted")) return "not_permitted";
-  return null;
+  return parseMarker(requestId)?.reason ?? null;
 }
 
 const SYNC_LABEL = { contacts: "contacts", history: "message-history" } as const;
@@ -414,20 +430,20 @@ const UNAVAILABLE_BECAUSE: Record<SyncUnavailableReason, string> = {
 
 /**
  * Operator-facing wording for the syncs Meta refused, or null when it refused
- * none. Names each unavailable sync and why; the console builds its own
- * customer wording from the request ids instead.
+ * none. Names each unavailable sync, why, and Meta's own answer when it was
+ * recorded; the console builds its own customer wording from the request ids.
  */
 export function syncUnavailableError(requestIds: {
   contactsRequestId: string | null;
   historyRequestId: string | null;
 }): string | null {
   const parts = (["contacts", "history"] as const).flatMap((kind) => {
-    const reason = syncUnavailableReason(requestIds[`${kind}RequestId`]);
-    return reason ? [`${SYNC_LABEL[kind]} sync unavailable: ${UNAVAILABLE_BECAUSE[reason]}`] : [];
+    const refusal = parseMarker(requestIds[`${kind}RequestId`]);
+    if (!refusal) return [];
+    const answer = refusal.answer ? ` (${refusal.answer})` : "";
+    return [`${SYNC_LABEL[kind]} sync unavailable: ${UNAVAILABLE_BECAUSE[refusal.reason]}${answer}`];
   });
-  return parts.length === 0
-    ? null
-    : `${parts.join("; ")}. The number works as a Cloud API number without that data`;
+  return parts.length === 0 ? null : `${parts.join("; ")}. The number is connected without that data`;
 }
 
 /**

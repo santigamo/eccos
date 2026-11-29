@@ -43,6 +43,8 @@ describe("metaCheckVerdict", () => {
     expect(metaCheckVerdict(err(403, 200))).toBe("no_permission");
     expect(metaCheckVerdict(err(403, 10))).toBe("no_permission");
     expect(metaCheckVerdict(err(400, 4))).toBe("transient");
+    expect(metaCheckVerdict(err(401, null))).toBe("token_invalid");
+    expect(metaCheckVerdict(err(429, 200))).toBe("transient");
     expect(metaCheckVerdict(err(500, 100, 33))).toBe("transient");
     expect(metaCheckVerdict(new DOMException("timed out", "TimeoutError"))).toBe("transient");
   });

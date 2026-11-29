@@ -21,6 +21,21 @@
   `meta_check_state`), added on the Durable Object's next start. The console calls the new
   `GatewayRPC.removeAccountWaba`, so deploy the gateway before the console.
 
+### Coexistence onboarding
+
+- A permission refusal from Meta on a coexistence sync (`#10`, `#200`-`#299`), like `2593107` and
+  `2593109`, now settles that sync instead of failing the number: it is recorded as
+  `unavailable:not_permitted` with Meta's code and message, and the number goes `active` with its
+  held webhooks released. Throttling, token errors, Meta's own errors and `2593108` still leave the
+  sync unconfirmed (`apps/gateway/src/meta/graph-error.ts`).
+- The contacts and history syncs are now independent: history, the one with Meta's 24-hour
+  window, is issued even when contacts was refused or left in doubt, including on a re-check of a
+  WABA that failed before this change.
+- The console says what happened to each import and what the customer keeps, and an Embedded
+  Signup refused as `owned` names the user's own workspace that holds the number, with a button to
+  open it. **Deploy the gateway first**; an older gateway only gives the generic `owned` text. No
+  migration.
+
 ### Operator alerts
 
 - The daily Telegram census is gone, and with it the daily token check and expiry warnings.
