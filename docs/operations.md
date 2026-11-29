@@ -56,20 +56,22 @@ else is `healthy`.
 | Health | When |
 |---|---|
 | `unhealthy` | A forwarding target is set and the circuit is open now, or the latest finished delivery (within 24 h) is `failed`, so nothing has delivered since. |
-| `degraded` | A target is set and the circuit has 3+ failures in a row or the oldest `pending` delivery is older than 5 minutes; or, in the last hour, 3+ sends failed for a transient reason and they are at least 25% of that hour's sends. |
-| `healthy` | Everything else: held events with no target, a retried forward that then succeeded, recipient failures, and dead letters once a later batch delivered. |
+| `degraded` | A target is set and the circuit has 3+ failures in a row or a `pending` delivery has failed an attempt and is older than 5 minutes; or, in the last hour, 3+ sends failed for a transient reason and they are at least 25% of that hour's sends. |
+| `healthy` | Everything else: held events with no target, rows just queued again by a retry or a release, a retried forward that then succeeded, recipient failures, and dead letters once a later batch delivered. |
 
 A transient send failure has no Meta code (a timeout, a network error, a 5xx without a Graph body)
 or code `1`, `2`, `4`, `80007`, `130429`, `131000` or `131016` (`isTransientSendError` in
 `apps/gateway/src/meta/graph-error.ts`). Recipient, window and template errors never count, and
-account blocks show on the number's readiness instead (see "Number capabilities").
+account blocks show on the number's readiness instead (see "Number capabilities"). The stored error
+keeps no HTTP status, so any failure without a Graph code counts, a misconfigured number included.
 
 `getStatus()` also returns `signals`: the `reason` behind a non-healthy word, the failed batch's
 `failedBatchAt`, `transientFailedLastHour`, and `retryableFailed` (dead letters whose payload is
 still kept). The console turns them into one banner each, a neutral line for retryable dead letters
 while healthy, and a link to `/numbers` when the number is `send_blocked` or `disconnected`. The
-reads walk indexes (`idx_deliveries_finished`, `idx_deliveries_pending`, `idx_outbound_created`), so
-their cost does not grow with stored history.
+reads touch only live rows through indexes (`idx_deliveries_finished`, `idx_deliveries_retryable`,
+`idx_deliveries_pending`, `idx_outbound_failed`), and count the hour's sends only once 3 have
+failed.
 
 ## Health vs. readiness
 

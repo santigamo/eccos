@@ -23,11 +23,19 @@ function sql(run: (sql: SqlStorage, now: number) => void) {
   return runInDurableObject(gatewayStub(), (i: EccosGateway) => run(i.sql, Date.now()));
 }
 
-function delivery(sql: SqlStorage, status: string, createdAt: number, finishedAt: number | null, payload = "{}") {
+function delivery(
+  sql: SqlStorage,
+  status: string,
+  createdAt: number,
+  finishedAt: number | null,
+  payload = "{}",
+  attempts = 0,
+) {
   sql.exec(
-    `INSERT INTO deliveries (payload, status, attempts, next_attempt_at, created_at, finished_at) VALUES (?, ?, 0, ?, ?, ?)`,
+    `INSERT INTO deliveries (payload, status, attempts, next_attempt_at, created_at, finished_at) VALUES (?, ?, ?, ?, ?, ?)`,
     payload,
     status,
+    attempts,
     createdAt,
     createdAt,
     finishedAt,
@@ -47,10 +55,23 @@ const health = () => gatewayStub().getHealth();
 const withTarget = () => gatewayStub().saveConfig({ SUBSCRIBER_WEBHOOK_URL: SUBSCRIBER_URL });
 
 describe("getHealth", () => {
-  it("creates the partial index on finished deliveries", async () => {
+  it("reads through its partial indexes", async () => {
+    const plan = (s: SqlStorage, query: string) =>
+      s
+        .exec(`EXPLAIN QUERY PLAN ${query}`)
+        .toArray()
+        .map((row) => String(row.detail))
+        .join(" | ");
     await sql((s) => {
-      const row = s.exec(`SELECT sql FROM sqlite_master WHERE name = 'idx_deliveries_finished'`).toArray()[0];
-      expect(String(row?.sql)).toContain("WHERE finished_at IS NOT NULL");
+      expect(plan(s, `SELECT status, finished_at FROM deliveries WHERE finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1`)).toContain(
+        "idx_deliveries_finished",
+      );
+      expect(plan(s, `SELECT COUNT(*) AS c FROM deliveries WHERE status = 'failed' AND payload != ''`)).toContain(
+        "idx_deliveries_retryable",
+      );
+      expect(plan(s, `SELECT error FROM outbound_messages WHERE status = 'failed' AND created_at >= 0`)).toContain(
+        "idx_outbound_failed",
+      );
     });
   });
 
@@ -68,10 +89,29 @@ describe("getHealth", () => {
     expect((await health()).health).toBe("healthy");
   });
 
-  it("a pending row older than five minutes with a target is degraded", async () => {
+  it("a pending row still failing after five minutes with a target is degraded", async () => {
     await withTarget();
-    await sql((s, now) => delivery(s, "pending", now - 6 * MINUTE, null));
+    await sql((s, now) => delivery(s, "pending", now - 4 * MINUTE, null, "{}", 2));
+    expect((await health()).signals.reason).toBeNull();
+    await sql((s, now) => delivery(s, "pending", now - 6 * MINUTE, null, "{}", 3));
     expect((await health()).signals.reason).toBe("forwarding_delayed");
+  });
+
+  it("an old dead letter queued again is not late before it is tried", async () => {
+    await withTarget();
+    await sql((s, now) => delivery(s, "failed", now - 120 * MINUTE, now - 30 * MINUTE, "{}", 6));
+    expect((await health()).signals.reason).toBe("batch_failed");
+    const [row] = await gatewayStub().listDeliveries();
+    expect((await gatewayStub().retryDelivery(row!.id)).ok).toBe(true);
+    expect((await health()).health).toBe("healthy");
+  });
+
+  it("held rows released by saving a target are not late", async () => {
+    await sql((s, now) => {
+      for (let n = 0; n < 5; n++) delivery(s, "pending", now - 60 * MINUTE, null);
+    });
+    await withTarget();
+    expect((await health()).health).toBe("healthy");
   });
 
   it("the latest finished batch failed within 24 h is unhealthy and names its time", async () => {

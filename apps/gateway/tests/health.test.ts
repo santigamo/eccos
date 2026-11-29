@@ -8,7 +8,7 @@ function evidence(overrides: Partial<HealthEvidence> = {}): HealthEvidence {
   return {
     hasTarget: true,
     circuit: { failures: 0, openUntil: 0 },
-    oldestPendingAt: null,
+    pendingLateSince: null,
     latestFinished: null,
     retryableFailed: 0,
     sendsLastHour: 0,
@@ -59,7 +59,7 @@ describe("deriveHealth", () => {
   });
 
   test("a single retried forward that then succeeds is healthy", () => {
-    expect(health({ circuit: { failures: 1, openUntil: 0 }, oldestPendingAt: NOW - 30_000 })).toBe("healthy");
+    expect(health({ circuit: { failures: 1, openUntil: 0 }, pendingLateSince: NOW - 30_000 })).toBe("healthy");
     expect(health({ latestFinished: { status: "delivered", finishedAt: NOW } })).toBe("healthy");
   });
 
@@ -68,14 +68,14 @@ describe("deriveHealth", () => {
     expect(reason({ circuit: { failures: 3, openUntil: 0 } })).toBe("forwarding_delayed");
   });
 
-  test("a pending row older than five minutes is degraded", () => {
-    expect(reason({ oldestPendingAt: NOW - 5 * MINUTE })).toBeNull();
-    expect(reason({ oldestPendingAt: NOW - 5 * MINUTE - 1 })).toBe("forwarding_delayed");
+  test("a pending row late for more than five minutes is degraded", () => {
+    expect(reason({ pendingLateSince: NOW - 5 * MINUTE })).toBeNull();
+    expect(reason({ pendingLateSince: NOW - 5 * MINUTE - 1 })).toBe("forwarding_delayed");
   });
 
   test("held rows with no target are healthy", () => {
     expect(
-      health({ hasTarget: false, oldestPendingAt: NOW - 60 * MINUTE, circuit: { failures: 4, openUntil: 0 } }),
+      health({ hasTarget: false, pendingLateSince: NOW - 60 * MINUTE, circuit: { failures: 4, openUntil: 0 } }),
     ).toBe("healthy");
   });
 
@@ -83,7 +83,7 @@ describe("deriveHealth", () => {
     expect(
       reason({
         latestFinished: { status: "failed", finishedAt: NOW - MINUTE },
-        oldestPendingAt: NOW - 10 * MINUTE,
+        pendingLateSince: NOW - 10 * MINUTE,
         sendsLastHour: 3,
         transientFailedLastHour: 3,
       }),

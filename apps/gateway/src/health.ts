@@ -13,12 +13,17 @@ const SENDS_FAILING_SHARE = 0.25;
 export interface HealthEvidence {
   hasTarget: boolean;
   circuit: { failures: number; openUntil: number };
-  /** `created_at` of the oldest `pending` delivery; null when none or no target. */
-  oldestPendingAt: number | null;
+  /**
+   * `created_at` of the oldest `pending` delivery that has failed an attempt. A row queued
+   * again by a retry or a held release starts at zero attempts, so it is not late until it
+   * fails again. Null when none or no target.
+   */
+  pendingLateSince: number | null;
   latestFinished: { status: string; finishedAt: number } | null;
   retryableFailed: number;
-  sendsLastHour: number;
   transientFailedLastHour: number;
+  /** Counted only once `transientFailedLastHour` reaches the floor; 0 below it. */
+  sendsLastHour: number;
 }
 
 /** Health from live signals, first match wins and healthy by default. Held rows never count. */
@@ -35,7 +40,7 @@ export function deriveHealth(e: HealthEvidence, now: number): { health: Health; 
   else if (
     e.hasTarget &&
     (e.circuit.failures >= DELAYED_CIRCUIT_FAILURES ||
-      (e.oldestPendingAt !== null && e.oldestPendingAt < now - DELAYED_PENDING_MS))
+      (e.pendingLateSince !== null && e.pendingLateSince < now - DELAYED_PENDING_MS))
   ) {
     reason = "forwarding_delayed";
   } else if (sendsFailing) reason = "sends_failing";
@@ -53,38 +58,44 @@ export function deriveHealth(e: HealthEvidence, now: number): { health: Health; 
   };
 }
 
-/** The bounded reads behind `deriveHealth`; each walks an index, never a table. */
+/**
+ * The reads behind `deriveHealth`. Each is index-backed and reads live rows only: pending
+ * deliveries, one finished delivery, retryable dead letters and the last hour's failed sends.
+ */
 export function readHealthEvidence(
   sql: SqlStorage,
   hasTarget: boolean,
   circuit: HealthEvidence["circuit"],
-  redactedPayload: string,
   now: number,
 ): HealthEvidence {
-  const oldest = hasTarget
-    ? sql.exec(`SELECT MIN(created_at) AS at FROM deliveries WHERE status = 'pending'`).toArray()[0]?.at
+  const late = hasTarget
+    ? sql.exec(`SELECT MIN(created_at) AS at FROM deliveries WHERE status = 'pending' AND attempts > 0`).toArray()[0]?.at
     : null;
   const latest = sql
     .exec(
       `SELECT status, finished_at FROM deliveries WHERE finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1`,
     )
     .toArray()[0];
+  // The literal '' is REDACTED_PAYLOAD; it must match idx_deliveries_retryable's predicate.
   const retryable = sql
-    .exec(`SELECT COUNT(*) AS c FROM deliveries WHERE status = 'failed' AND payload != ?`, redactedPayload)
+    .exec(`SELECT COUNT(*) AS c FROM deliveries WHERE status = 'failed' AND payload != ''`)
     .toArray()[0];
-  let sendsLastHour = 0;
+  const since = now - HOUR;
   let transientFailedLastHour = 0;
-  for (const row of sql.exec(`SELECT status, error FROM outbound_messages WHERE created_at >= ?`, now - HOUR)) {
-    sendsLastHour++;
-    if (row.status === "failed" && isTransientSendError(row.error as string | null)) transientFailedLastHour++;
+  for (const row of sql.exec(`SELECT error FROM outbound_messages WHERE status = 'failed' AND created_at >= ?`, since)) {
+    if (isTransientSendError(row.error as string | null)) transientFailedLastHour++;
   }
+  const sendsLastHour =
+    transientFailedLastHour >= SENDS_FAILING_MIN
+      ? Number(sql.exec(`SELECT COUNT(*) AS c FROM outbound_messages WHERE created_at >= ?`, since).toArray()[0]?.c ?? 0)
+      : 0;
   return {
     hasTarget,
     circuit,
-    oldestPendingAt: oldest == null ? null : Number(oldest),
+    pendingLateSince: late == null ? null : Number(late),
     latestFinished: latest ? { status: String(latest.status), finishedAt: Number(latest.finished_at) } : null,
     retryableFailed: Number(retryable?.c ?? 0),
-    sendsLastHour,
     transientFailedLastHour,
+    sendsLastHour,
   };
 }

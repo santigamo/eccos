@@ -29,7 +29,7 @@ const HEALTH_LABEL: Record<Health, string> = {
 
 const FAILED_QUEUE = { to: "/deliveries", label: "Open forwarding queue", search: { status: "failed" } };
 
-/** A gateway without `signals` predates them: its word stands alone. */
+/** What a word says when the gateway sends no `signals` (it predates them). */
 const GENERIC_BANNER: Record<Health, HealthBanner | null> = {
   healthy: null,
   degraded: { detail: "The gateway is running with reduced capacity.", rail: "border-l-warning" },
@@ -38,7 +38,7 @@ const GENERIC_BANNER: Record<Health, HealthBanner | null> = {
 
 const READINESS_BANNER: Partial<Record<WabaReadiness, string>> = {
   send_blocked: "Meta is refusing sends from this number.",
-  disconnected: "Meta disconnected this number.",
+  disconnected: "This number is disconnected from Eccos.",
 };
 
 function hhmmUtc(ms: number): string {
@@ -56,8 +56,9 @@ function reasonBanner(status: GatewayStatus): HealthBanner | null {
         action: { to: "/webhooks", label: "Check webhooks" },
       };
     case "batch_failed":
+      if (signals.failedBatchAt === null) return GENERIC_BANNER.unhealthy;
       return {
-        detail: `The forwarding batch at ${hhmmUtc(signals.failedBatchAt ?? 0)} UTC failed after every retry. Check your server, then retry it.`,
+        detail: `The forwarding batch at ${hhmmUtc(signals.failedBatchAt)} UTC failed after every retry. Check your server, then retry it.`,
         rail: "border-l-destructive",
         action: FAILED_QUEUE,
       };

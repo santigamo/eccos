@@ -535,9 +535,14 @@ export class EccosGateway extends DurableObject<Env> {
       // column exists to stop. NULL is also the live meaning — queued, held for
       // want of a forwarding target, or waiting between retries.
       ensureColumn("deliveries", "finished_at", "INTEGER");
-      // Status health reads the latest finished delivery (health.ts).
+      // Status health (health.ts): the latest finished delivery, retryable dead letters
+      // and the last hour's failed sends, each read without touching other rows.
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_deliveries_finished
         ON deliveries (finished_at DESC) WHERE finished_at IS NOT NULL;`);
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_deliveries_retryable
+        ON deliveries (status) WHERE status = 'failed' AND payload != '';`);
+      this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_outbound_failed
+        ON outbound_messages (created_at) WHERE status = 'failed';`);
       // How long the subscriber took to answer the row's last attempt; NULL until one is made.
       ensureColumn("deliveries", "last_duration_ms", "INTEGER");
       // The EVENT→BATCH KEY. Until now the only thing linking an event to the
@@ -1598,7 +1603,7 @@ export class EccosGateway extends DurableObject<Env> {
   getHealth(): { health: Health; signals: HealthSignals } {
     const now = Date.now();
     const hasTarget = Boolean(this.getConfigValue("SUBSCRIBER_WEBHOOK_URL"));
-    return deriveHealth(readHealthEvidence(this.sql, hasTarget, this.forwardCircuit(), REDACTED_PAYLOAD, now), now);
+    return deriveHealth(readHealthEvidence(this.sql, hasTarget, this.forwardCircuit(), now), now);
   }
 
   /** Re-enqueue a delivery — retry a failed one or replay a delivered one.

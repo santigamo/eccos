@@ -151,7 +151,7 @@ describe("healthReading", () => {
         },
       ],
     });
-    expect(healthReading(status(), true, 30, "disconnected").banners[0]?.detail).toBe("Meta disconnected this number.");
+    expect(healthReading(status(), true, 30, "disconnected").banners[0]?.detail).toBe("This number is disconnected from Eccos.");
     expect(healthReading(status(), true, 30, "ready").banners).toEqual([]);
     expect(healthReading(status(), true, 30, "send_unverified").banners).toEqual([]);
   });
@@ -160,5 +160,7 @@ describe("healthReading", () => {
     const reading = healthReading(status({ health: "unhealthy", signals: undefined }), true);
     expect(reading.banners.map((banner) => banner.detail)).toEqual(["Forwarding to your server is failing."]);
     expect(healthReading(status({ signals: undefined }), true).banners).toEqual([]);
+    const untimed = healthReading(status({ health: "unhealthy" }, { reason: "batch_failed" }), true);
+    expect(untimed.banners.map((banner) => banner.detail)).toEqual(["Forwarding to your server is failing."]);
   });
 });
