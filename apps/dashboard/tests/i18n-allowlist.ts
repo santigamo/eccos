@@ -20,6 +20,12 @@ export const MIGRATED: string[] = [
   "src/components/dashboard/subscription-notice.tsx",
   "src/components/dashboard/support-text.tsx",
   "src/routes/numbers.tsx",
+  "src/components/conversations",
+  "src/components/templates",
+  "src/routes/conversations.tsx",
+  "src/routes/templates.tsx",
+  "src/routes/templates_.new.tsx",
+  "src/routes/templates_.$name.tsx",
 ];
 
 export const ALLOWED: { file: string; text: string; why: string }[] = [
@@ -29,4 +35,7 @@ export const ALLOWED: { file: string; text: string; why: string }[] = [
   { file: "src/components/connect-wizard/fix-card.tsx", text: "A7K2-9PQ4", why: "a sample access code in an illustration" },
   { file: "src/components/connect-wizard/start-step.tsx", text: "B", why: "the WhatsApp Business app icon's letter" },
   { file: "src/components/connect-wizard/write-step.tsx", text: "S", why: "Santi's monogram" },
+  { file: "src/components/templates/language-fields.tsx", text: "https://example.com/…", why: "a sample URL in a placeholder" },
+  { file: "src/components/templates/template-editor.tsx", text: "order_update", why: "a sample template name in a placeholder" },
+  { file: "src/components/templates/send-test-sheet.tsx", text: "https://…", why: "the shape of a link in a placeholder" },
 ];

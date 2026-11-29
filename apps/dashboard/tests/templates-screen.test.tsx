@@ -243,3 +243,30 @@ describe("filterTemplates", () => {
     expect(filterTemplates(rows)).toHaveLength(2);
   });
 });
+
+describe("TemplatesPage in Spanish", () => {
+  test("the list, its toolbar and its row menu read in the chosen language", async () => {
+    const { LocaleProvider } = await import("../src/i18n/context");
+    loaderData = loaderFixture([
+      ROW_WITH_COMPONENTS,
+      { ...ROW_WITH_COMPONENTS, id: "124", name: "promo", status: "REJECTED", rejected_reason: "SCAM" },
+    ]);
+    searchParams = { wabaId: "waba-a" };
+    rootData = { ok: true, data: readyState };
+    const html = renderToStaticMarkup(
+      <LocaleProvider initial="es">
+        <Route.component />
+      </LocaleProvider>,
+    );
+    expect(html).toContain(">Plantillas</h1>");
+    expect(html).toContain("Nueva plantilla");
+    expect(html).toContain("Buscar plantillas por nombre o texto");
+    expect(html).toContain('aria-label="Abrir order_update"');
+    expect(html).toContain('aria-label="Acciones de order_update (es_ES)"');
+    expect(html).toContain(">APROBADA<");
+    expect(html).toContain(">RECHAZADA<");
+    expect(html).toContain("Marcada como estafa");
+    expect(html).not.toContain("New template");
+    expect(html).not.toContain("Search templates");
+  });
+});

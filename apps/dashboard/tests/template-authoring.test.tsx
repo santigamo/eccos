@@ -440,3 +440,54 @@ function renderEditor(props: { mode?: "create" | "edit"; rows: unknown[]; langua
     />,
   );
 }
+
+describe("the authoring page in other languages", () => {
+  const render = async (locale: "es" | "it" | "pt", props: Parameters<typeof renderEditor>[0]) => {
+    const { LocaleProvider } = await import("../src/i18n/context");
+    return renderToStaticMarkup(
+      <LocaleProvider initial={locale}>
+        <TemplateEditor
+          mode={props.mode ?? "edit"}
+          wabaId="WABA_A"
+          businessName="Biz"
+          phones={[]}
+          rows={props.rows as never}
+          name={props.mode === "create" ? undefined : "order_update"}
+          language={props.language}
+          onLanguage={() => {}}
+        />
+      </LocaleProvider>,
+    );
+  };
+
+  test("Spanish: sections, tab words, the language names and the preview", async () => {
+    const html = await render("es", { rows: [row("en_US", "APPROVED"), row("it", "PENDING")], language: "en_US" });
+    expect(html).toContain(">Plantilla</h2>");
+    expect(html).toContain("Común a todos los idiomas.");
+    expect(html).toContain('aria-label="Inglés (EE. UU.), en_US"');
+    expect(html).toContain('aria-label="Italiano, it, en revisión"');
+    expect(html).toContain(">EN REVISIÓN<");
+    expect(html).toContain("Bloqueada mientras un idioma esté aprobado");
+    expect(html).toContain("Añadir idioma");
+    expect(html).toContain("Cuerpo");
+    expect(html).toContain("Cuenta de empresa");
+    expect(html).not.toContain("Shared by every language");
+  });
+
+  test("Italian and Portuguese word the same page", async () => {
+    const rows = [row("en_US", "APPROVED")];
+    expect(await render("it", { rows, language: "en_US" })).toContain("Comune a tutte le lingue.");
+    expect(await render("pt", { rows, language: "en_US" })).toContain("Comum a todos os idiomas.");
+  });
+
+  test("a refused draft is explained in the chosen language", async () => {
+    const { templates } = await import("../src/messages/templates");
+    const { languageBlocker } = await import("../src/lib/template-draft");
+    const blank = { language: "en_US", body: "", examples: [], footer: "", buttons: [] };
+    const gap = { ...blank, body: "Hola {{1}} y {{3}}" };
+    expect(languageBlocker(gap, "created", templates.es)).toContain(
+      "Las variables deben ir de {{1}} a {{3}} sin huecos: falta {{2}}.",
+    );
+    expect(languageBlocker(blank, "created", templates.pt)).toContain("precisa de um corpo antes de ser criado");
+  });
+});

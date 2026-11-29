@@ -1,3 +1,5 @@
+import type { Locale } from "../i18n/locales";
+
 /**
  * Languages offered in the picker.
  *
@@ -28,9 +30,32 @@ export function languageLabel(code: string): string {
   return LANGUAGES.find((entry) => entry.code === code)?.label ?? code;
 }
 
+/**
+ * The language named in `locale`: English keeps the curated labels, every other console language
+ * reads the name from the platform's own tables ("Inglés (Estados Unidos)", capitalized). A code
+ * the platform cannot name stays the code.
+ */
+export function languageNameIn(locale: Locale, code: string): string {
+  if (locale === "en") return languageLabel(code);
+  try {
+    const name = new Intl.DisplayNames(locale, { type: "language", languageDisplay: "standard" }).of(code.replace("_", "-"));
+    if (!name || name === code) return code;
+    return name.charAt(0).toLocaleUpperCase(locale) + name.slice(1);
+  } catch {
+    return code;
+  }
+}
+
 /** The curated list without the codes other tabs already use, plus `current` when it is off the list. */
-export function languageOptions(current: string, taken: string[] = []): { code: string; label: string }[] {
-  const free = LANGUAGES.filter((entry) => entry.code === current || !taken.includes(entry.code));
+export function languageOptions(
+  current: string,
+  taken: string[] = [],
+  name: (code: string) => string = languageLabel,
+): { code: string; label: string }[] {
+  const free = LANGUAGES.filter((entry) => entry.code === current || !taken.includes(entry.code)).map((entry) => ({
+    code: entry.code,
+    label: name(entry.code),
+  }));
   return free.some((entry) => entry.code === current) ? free : [{ code: current, label: current }, ...free];
 }
 

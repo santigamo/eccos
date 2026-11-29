@@ -17,6 +17,8 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { useLoadOnScroll } from "../../hooks/use-load-on-scroll";
+import { useMessages } from "../../i18n/context";
+import { conversations as conversationsMessages } from "../../messages/conversations";
 import { CONVERSATION_THREAD_ID, conversationTitle, previewOf, relativeTime } from "../../lib/conversations";
 import { fmtTs, fmtTsShort } from "../../ui";
 import type { ConversationSummary } from "../../server/gateway";
@@ -72,6 +74,7 @@ export function ConversationList({
   olderFailed,
   onLoadOlder,
 }: ConversationListProps) {
+  const m = useMessages(conversationsMessages);
   const { root, sentinel } = useLoadOnScroll<HTMLOListElement, HTMLLIElement>(
     canLoadOlder && !olderFailed,
     onLoadOlder,
@@ -79,7 +82,7 @@ export function ConversationList({
   );
 
   return (
-    <section aria-label="Conversations" className="flex min-h-0 flex-1 flex-col">
+    <section aria-label={m.list.aria} className="flex min-h-0 flex-1 flex-col">
       {selectedWaId ? (
         <a
           href={`#${CONVERSATION_THREAD_ID}`}
@@ -89,18 +92,18 @@ export function ConversationList({
           }}
           className="sr-only focus:not-sr-only focus:p-2 focus:text-sm"
         >
-          Skip to the open conversation
+          {m.list.skip}
         </a>
       ) : null}
-      <output className="sr-only">{loadingOlder ? "Loading older conversations" : ""}</output>
+      <output className="sr-only">{loadingOlder ? m.list.loadingOlder : ""}</output>
       {items.length === 0 ? (
         <div className="flex flex-1 items-center justify-center p-6">
           {query ? (
-            <GridEmptyState label="NO MATCHES" description={`No conversation matches "${query}".`} />
+            <GridEmptyState label={m.list.noMatchesLabel} description={m.list.noMatches(query)} />
           ) : (
             <GridEmptyState
-              label="NO CONVERSATIONS YET"
-              description="Customers who message this number, and the replies sent to them, will appear here."
+              label={m.list.emptyLabel}
+              description={m.list.empty}
             />
           )}
         </div>
@@ -125,18 +128,18 @@ export function ConversationList({
                 aria-hidden="true"
                 className="flex h-10 items-center justify-center text-xs text-muted-foreground"
               >
-                {loadingOlder ? "Loading…" : null}
+                {loadingOlder ? m.list.loading : null}
               </li>
             ) : null}
           </ol>
           {olderFailed ? (
             <div className="flex flex-wrap items-center justify-end gap-3 border-t border-(--line) p-3">
               <p role="alert" className="mr-auto text-sm text-destructive-foreground">
-                Older conversations did not load.
+                {m.list.olderFailed}
               </p>
               {canLoadOlder ? (
                 <Button type="button" variant="outline" size="sm" className="rounded-none" onClick={onLoadOlder}>
-                  Try again
+                  {m.list.tryAgain}
                 </Button>
               ) : null}
             </div>
@@ -162,6 +165,7 @@ function ConversationRow({
   query?: string;
   now: number;
 }) {
+  const m = useMessages(conversationsMessages);
   const { waId, name, unreadCount, markedUnread, messageCount, lastMessage } = conversation;
   const unread = unreadCount > 0 || markedUnread;
   const Icon = TYPE_ICON[lastMessage.type] ?? MessageSquareTextIcon;
@@ -186,27 +190,27 @@ function ConversationRow({
             title={fmtTsShort(lastMessage.at)}
             className="shrink-0 text-xs tabular-nums text-muted-foreground"
           >
-            {relativeTime(lastMessage.at, now)}
+            {relativeTime(lastMessage.at, now, m)}
           </time>
         </span>
         <span className="mt-1 flex items-center justify-between gap-3 text-sm text-muted-foreground">
           <span className="flex min-w-0 items-center gap-1.5">
             <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="truncate">{previewOf(lastMessage)}</span>
+            <span className="truncate">{previewOf(lastMessage, m)}</span>
           </span>
           {unreadCount > 0 ? (
             <span className="shrink-0 border border-(--tag-live-edge) bg-(--tag-live-bg) px-1.5 text-xs tabular-nums text-(color:--tag-live-ink)">
               {unreadCount}
-              <span className="sr-only"> unread messages</span>
+              <span className="sr-only">{m.list.unread(unreadCount)}</span>
             </span>
           ) : markedUnread ? (
             <span className="size-2 shrink-0 bg-(--mark)">
-              <span className="sr-only">Marked unread</span>
+              <span className="sr-only">{m.list.markedUnread}</span>
             </span>
           ) : (
             <span className="shrink-0 text-xs tabular-nums">
               {messageCount}
-              <span className="sr-only"> messages</span>
+              <span className="sr-only">{m.list.messages(messageCount)}</span>
             </span>
           )}
         </span>

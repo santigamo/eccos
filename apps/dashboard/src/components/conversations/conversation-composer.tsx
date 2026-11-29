@@ -1,5 +1,9 @@
 import { useRouter } from "@tanstack/react-router";
+import { useMessages } from "../../i18n/context";
 import { invalidatePage } from "../../lib/invalidate";
+import { conversations } from "../../messages/conversations";
+import { type ErrorCopy, en as errorsEn } from "../../messages/errors/en";
+import { errors } from "../../messages/errors";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { XIcon } from "lucide-react";
@@ -40,16 +44,17 @@ export async function submitReply(
   target: { wabaId: string; phoneNumberId: string; waId: string; replyToMessageId?: string },
   text: string,
   gate: SendGate = { phase: "idle" },
+  e: ErrorCopy = errorsEn,
 ): Promise<ReplyOutcome> {
   const { wabaId, phoneNumberId, waId, replyToMessageId } = target;
   const payload = { wabaId, phoneNumberId, to: waId, text, ...(replyToMessageId ? { replyToMessageId } : {}) };
   const result = await sendKeyed(gate, payload, (data) => send({ data }));
   if (!result.ok) {
-    const copy = failureCopy(result);
+    const copy = failureCopy(result, e.failure);
     return { sent: false, title: copy.title, detail: copy.detail, secondary: null, windowClosed: false };
   }
   if (result.data.ok) return { sent: true };
-  const copy = sendTextFailureCopy(result.data.code, result.data.detail);
+  const copy = sendTextFailureCopy(result.data.code, result.data.detail, e.send);
   const explained = result.data.code === "graph" || result.data.code === "window_closed";
   return {
     sent: false,
@@ -85,9 +90,10 @@ export interface ConversationComposerProps {
  */
 export function ConversationComposer({ lastInboundAt, now, replyTo, onClearReply, ...thread }: ConversationComposerProps) {
   const router = useRouter();
+  const m = useMessages(conversations);
   const [refusedAt, setRefusedAt] = useState<number | null>(null);
   const clock = useWindowClock(lastInboundAt, now);
-  const service = composerWindowOf(lastInboundAt, refusedAt, clock);
+  const service = composerWindowOf(lastInboundAt, refusedAt, clock, m);
   const onSent = () => void invalidatePage(router);
   const onWindowClosed = () => {
     setRefusedAt(lastInboundAt);
@@ -139,6 +145,8 @@ function FreeTextReply({
   onSent: () => void;
   onWindowClosed: () => void;
 }) {
+  const m = useMessages(conversations).composer;
+  const e = useMessages(errors);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState<Extract<ReplyOutcome, { sent: false }> | null>(null);
@@ -160,7 +168,7 @@ function FreeTextReply({
       setNotice(null);
       try {
         const target = { wabaId, phoneNumberId, waId, replyToMessageId: replyTo?.id };
-        const outcome = await submitReply(sendText, target, body, gate.current);
+        const outcome = await submitReply(sendText, target, body, gate.current, e);
         if (outcome.sent) {
           setText("");
           onClearReply?.();
@@ -204,20 +212,20 @@ function FreeTextReply({
             <span className="block font-medium">{replyTo.sender}</span>
             <span className="block truncate text-muted-foreground">{replyTo.preview}</span>
           </div>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label="Cancel reply" onClick={onClearReply}>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={m.cancelReply} onClick={onClearReply}>
             <XIcon />
           </Button>
         </div>
       ) : null}
       <label htmlFor="conversation-reply" className="sr-only">
-        Reply
+        {m.reply}
       </label>
       <Textarea
         id="conversation-reply"
         ref={textarea}
         value={text}
         readOnly={sending}
-        placeholder="Write a reply"
+        placeholder={m.placeholder}
         onChange={(event) => {
           // New text is a new payload: only typing reopens the gate after a send.
           if (gate.current.phase === "sent") gate.current.phase = "idle";
@@ -241,7 +249,7 @@ function FreeTextReply({
           ) : null}
         </output>
         <Button type="submit" disabled={sending || text.trim() === ""}>
-          {sending ? "Sending…" : "Send"}
+          {sending ? m.sending : m.send}
         </Button>
       </div>
     </form>
@@ -259,15 +267,16 @@ function TemplateOnlyReply({
   label: string;
   onSent: () => void;
 }) {
+  const m = useMessages(conversations).composer;
   const [choosing, setChoosing] = useState(false);
   return (
     <div className="flex flex-col gap-3 border-t border-(--line) px-4 py-3">
       <p className={`m-0 ${LABEL}`}>{label}</p>
       <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">
-        Free text needs a message from the customer in the last 24 hours. Send an approved template to reach them.
+        {m.templateOnly}
       </p>
       <Button type="button" className="w-fit self-start rounded-none" onClick={() => setChoosing(true)}>
-        Send a template
+        {m.sendTemplate}
       </Button>
       <SendTemplateSheet
         open={choosing}

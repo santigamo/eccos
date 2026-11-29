@@ -12,8 +12,8 @@ import {
   type LanguageDraft,
   type TemplateCategory,
 } from "./template-draft";
-import { languageLabel } from "./template-languages";
-import { authoringReading, canEditStatus, templateView, type TemplateRecord, type TemplateView } from "./template-view";
+import { type TemplatesCopy, en } from "../messages/templates/en";
+import { authoringReading, canEditStatus, statusWord, templateView, type TemplateRecord, type TemplateView } from "./template-view";
 
 /** A refusal in the console's words, with Meta's own sentence when it explains. */
 export interface Notice {
@@ -65,8 +65,8 @@ export interface GroupInput {
   initialCategory: TemplateCategory;
 }
 
-export function pendingLine(language: string): string {
-  return `Meta is reviewing ${languageLabel(language)}, usually for a few minutes. It can be edited again once Meta answers.`;
+export function pendingLine(language: string, m: TemplatesCopy = en): string {
+  return m.group.pending(m.languageName(language));
 }
 
 /** Meta takes a new category on an editable language that is not approved. */
@@ -76,12 +76,12 @@ export function categoryMovable(row: TemplateRecord): boolean {
 }
 
 /** Why no language's category can change, read from Meta's statuses, or `null` when one can. */
-export function categoryLock(rows: TemplateRecord[]): string | null {
+export function categoryLock(rows: TemplateRecord[], m: TemplatesCopy = en): string | null {
   if (rows.some(categoryMovable)) return null;
   const statuses = rows.map((row) => row.status?.toUpperCase());
-  if (statuses.includes("APPROVED")) return "Locked while a language is approved";
-  if (statuses.includes("PENDING")) return "Locked while Meta reviews a language";
-  return "Locked while no language can be edited";
+  if (statuses.includes("APPROVED")) return m.group.lockedApproved;
+  if (statuses.includes("PENDING")) return m.group.lockedPending;
+  return m.group.lockedNone;
 }
 
 /** The category a template name's languages share: the most common one the console authors. */
@@ -91,7 +91,7 @@ export function groupCategory(rows: TemplateRecord[]): TemplateCategory {
   return marketing > utility ? "MARKETING" : "UTILITY";
 }
 
-export function buildTabs({ rows, languages, category, initialCategory }: GroupInput): LanguageTab[] {
+export function buildTabs({ rows, languages, category, initialCategory }: GroupInput, m: TemplatesCopy = en): LanguageTab[] {
   const tabs: LanguageTab[] = [];
   const seen = new Set<string>();
   const moved = category !== initialCategory;
@@ -101,16 +101,16 @@ export function buildTabs({ rows, languages, category, initialCategory }: GroupI
     seen.add(language);
     const own = languages[language] ?? {};
     const status = own.sent ? "PENDING" : (row.status?.toUpperCase() ?? null);
-    const reading = authoringReading(row);
+    const reading = authoringReading(row, m);
     const initial = reading.ok ? withoutShared(reading.draft) : null;
     const draft = own.draft ?? own.sent ?? initial ?? blankDraft(language);
     const readOnly =
       status === "PENDING"
-        ? pendingLine(language)
+        ? pendingLine(language, m)
         : !reading.ok
           ? reading.reason
           : !canEditStatus(status ?? undefined)
-            ? `Meta does not allow editing a template that is ${(status ?? "unknown").toLowerCase()}.`
+            ? m.group.notEditable(statusWord(status, m))
             : null;
     const recategorize = !readOnly && moved && categoryMovable(row) && row.category?.toUpperCase() !== category;
     tabs.push({
@@ -130,7 +130,7 @@ export function buildTabs({ rows, languages, category, initialCategory }: GroupI
     if (seen.has(language) || !own.added) continue;
     if (own.sent) {
       const sent = own.sent;
-      tabs.push({ language, draft: sent, initial: sent, row: null, status: "PENDING", readOnly: pendingLine(language), error: null, dirty: false, recategorize: false });
+      tabs.push({ language, draft: sent, initial: sent, row: null, status: "PENDING", readOnly: pendingLine(language, m), error: null, dirty: false, recategorize: false });
       continue;
     }
     const draft = own.draft ?? blankDraft(language);
@@ -186,52 +186,52 @@ export function tabState(tab: LanguageTab): TabState | null {
 }
 
 /** "Meta did not create Spanish." or "Meta refused the changes to Spanish." */
-export function refusalLine(tab: LanguageTab): string {
-  const label = languageLabel(tab.language);
-  return tab.row ? `Meta refused the changes to ${label}.` : `Meta did not create ${label}.`;
+export function refusalLine(tab: LanguageTab, m: TemplatesCopy = en): string {
+  const label = m.languageName(tab.language);
+  return tab.row ? m.group.refusedChanges(label) : m.group.notCreated(label);
 }
 
 /** "A", "A and B", "A, B and C". */
-export function listLanguages(languages: string[]): string {
-  const labels = languages.map(languageLabel);
-  return labels.length < 2 ? (labels[0] ?? "") : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`;
+export function listLanguages(languages: string[], m: TemplatesCopy = en): string {
+  return m.list(languages.map(m.languageName));
 }
 
 export type AuthoringMode = "create" | "edit";
 
-export function primaryLabel(mode: AuthoringMode, sending: LanguageTab[], active: string): string {
-  if (mode === "create") return sending.length > 1 ? `Create ${sending.length} languages` : "Create template";
+export function primaryLabel(mode: AuthoringMode, sending: LanguageTab[], active: string, m: TemplatesCopy = en): string {
+  const g = m.group;
+  if (mode === "create") return sending.length > 1 ? g.createMany(sending.length) : g.create;
   const only = sending[0];
-  if (sending.length > 1) return `Submit ${sending.length} languages for review`;
-  if (only?.error) return `Retry ${languageLabel(only.language)}`;
-  return `Submit ${languageLabel(only?.language ?? active)} for review`;
+  if (sending.length > 1) return g.submitMany(sending.length);
+  if (only?.error) return g.retry(m.languageName(only.language));
+  return g.submit(m.languageName(only?.language ?? active));
 }
 
 /** Why the primary is off, or `null` when it is live. */
-export function barBlocker(mode: AuthoringMode, name: string, sending: LanguageTab[]): string | null {
-  if (mode === "create" && !name.trim()) return "Name the template before it can be created.";
-  if (sending.length === 0) return "No unsent changes.";
+export function barBlocker(mode: AuthoringMode, name: string, sending: LanguageTab[], m: TemplatesCopy = en): string | null {
+  if (mode === "create" && !name.trim()) return m.group.nameFirst;
+  if (sending.length === 0) return m.group.noChanges;
   for (const tab of sending) {
-    const reason = languageBlocker(tab.draft, tab.status === null ? "created" : "submitted");
+    const reason = languageBlocker(tab.draft, tab.status === null ? "created" : "submitted", m);
     if (reason) return reason;
   }
   return null;
 }
 
 /** The bar's line when nothing blocks: what happened, or what is waiting to be sent. */
-export function barNote(mode: AuthoringMode, sending: LanguageTab[], created: string[]): string | null {
+export function barNote(mode: AuthoringMode, sending: LanguageTab[], created: string[], m: TemplatesCopy = en): string | null {
   const failed = sending.find((tab) => tab.error);
   if (failed) {
-    if (failed.row || created.length === 0) return refusalLine(failed);
-    return `${listLanguages(created)} ${created.length > 1 ? "were" : "was"} created. ${languageLabel(failed.language)} was not.`;
+    if (failed.row || created.length === 0) return refusalLine(failed, m);
+    return m.group.createdButNot(listLanguages(created, m), created.length, m.languageName(failed.language));
   }
   if (mode === "create" || sending.length === 0) return null;
-  return `${listLanguages(sending.map((tab) => tab.language))} ${sending.length > 1 ? "have" : "has"} unsent changes.`;
+  return m.group.unsent(listLanguages(sending.map((tab) => tab.language), m), sending.length);
 }
 
 /** What Meta stores for a language the form cannot hold; `null` when the draft says it all. */
-export function storedView(tab: LanguageTab): TemplateView | null {
-  return tab.row && !authoringReading(tab.row).ok ? templateView(tab.row) : null;
+export function storedView(tab: LanguageTab, m: TemplatesCopy = en): TemplateView | null {
+  return tab.row && !authoringReading(tab.row, m).ok ? templateView(tab.row) : null;
 }
 
 export interface ReadOnlyContent {
@@ -243,16 +243,9 @@ export interface ReadOnlyContent {
   buttons: { text: string; target: string; example: string }[];
 }
 
-const BUTTON_KIND_LABEL: Record<string, string> = {
-  quick_reply: "Quick reply",
-  copy_code: "Copy code",
-  otp: "One-time password",
-  flow: "Flow",
-};
-
 /** A language that cannot be edited, laid out as the form would show it. */
-export function readOnlyContent(tab: LanguageTab): ReadOnlyContent {
-  const view = storedView(tab);
+export function readOnlyContent(tab: LanguageTab, m: TemplatesCopy = en): ReadOnlyContent {
+  const view = storedView(tab, m);
   if (!view) {
     return {
       header: null,
@@ -265,7 +258,7 @@ export function readOnlyContent(tab: LanguageTab): ReadOnlyContent {
   const header = view.header
     ? view.header.format === "TEXT"
       ? view.header.text
-      : `${view.header.format.charAt(0)}${view.header.format.slice(1).toLowerCase()} header`
+      : (m.group.headerKinds[view.header.format] ?? view.header.format)
     : null;
   return {
     header,
@@ -274,7 +267,7 @@ export function readOnlyContent(tab: LanguageTab): ReadOnlyContent {
     footer: view.footer,
     buttons: view.buttons.map((button) => ({
       text: button.text,
-      target: button.url ?? button.phone ?? BUTTON_KIND_LABEL[button.kind] ?? "",
+      target: button.url ?? button.phone ?? m.group.buttonKinds[button.kind] ?? "",
       example: button.url ? exampleValueOf(button.url, button.exampleUrl ?? "") : "",
     })),
   };

@@ -11,7 +11,11 @@ import {
   ReplyIcon,
   StoreIcon,
 } from "lucide-react";
+import { useLocale, useMessages } from "../../i18n/context";
+import { formatDate } from "../../i18n/format";
+import type { Locale } from "../../i18n/locales";
 import { parseWhatsApp, type WaNode } from "../../lib/whatsapp-format";
+import { templates } from "../../messages/templates";
 import type { ButtonKind, TemplateHeader } from "../../lib/template-view";
 
 /**
@@ -54,20 +58,18 @@ const BUTTON_ICONS: Record<ButtonKind, typeof ExternalLinkIcon> = {
 };
 
 /** WhatsApp shows three buttons at most; past that, two and "See all options". */
-function visibleButtons(buttons: PreviewButton[]): PreviewButton[] {
-  return buttons.length > 3
-    ? [...buttons.slice(0, 2), { kind: "flow", text: "See all options" }]
-    : buttons;
+function visibleButtons(buttons: PreviewButton[], seeAll: string): PreviewButton[] {
+  return buttons.length > 3 ? [...buttons.slice(0, 2), { kind: "flow", text: seeAll }] : buttons;
 }
 
 /** Reserves room at the end of the last line for the time, as WhatsApp does. */
 const TIME_SPACER = <span aria-hidden="true" className="inline-block w-11" />;
 
-function useClock(): string {
+function useClock(locale: Locale): string {
   const [time, setTime] = useState("");
   useEffect(() => {
-    setTime(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
-  }, []);
+    setTime(formatDate(locale, new Date(), { hour: "2-digit", minute: "2-digit" }));
+  }, [locale]);
   return time;
 }
 
@@ -131,6 +133,7 @@ function WaText({
 }
 
 function MediaHeader({ header, imageUrl }: { header: TemplateHeader; imageUrl?: string | null }) {
+  const m = useMessages(templates).preview;
   const [broken, setBroken] = useState(false);
   if (header.format === "TEXT") return null;
   const src = imageUrl ?? header.exampleUrl;
@@ -151,8 +154,8 @@ function MediaHeader({ header, imageUrl }: { header: TemplateHeader; imageUrl?: 
       <div className="flex items-center gap-3 rounded-[6px] bg-(--wa-media) px-3 py-3 text-(--wa-ink)">
         <FileTextIcon aria-hidden="true" className="size-7 shrink-0 text-(--wa-muted)" />
         <span className="min-w-0">
-          <span className="block truncate text-[13px]">Document</span>
-          <span className="block text-[11px] text-(--wa-muted)">PDF</span>
+          <span className="block truncate text-[13px]">{m.document}</span>
+          <span className="block text-[11px] text-(--wa-muted)">{m.pdf}</span>
         </span>
       </div>
     );
@@ -178,12 +181,14 @@ export function WhatsAppPreview({
   markValues = false,
   headerImageUrl,
 }: WhatsAppPreviewProps) {
-  const time = useClock();
-  const shown = visibleButtons(buttons);
+  const m = useMessages(templates).preview;
+  const { locale } = useLocale();
+  const time = useClock(locale);
+  const shown = visibleButtons(buttons, m.seeAll);
 
   return (
     <figure
-      aria-label="Preview as the customer sees it in WhatsApp"
+      aria-label={m.aria}
       className="m-0 flex flex-col overflow-hidden border border-(--line) bg-(--wa-wall)"
     >
       <figcaption className="flex items-center gap-2.5 bg-(--wa-bar) px-3 py-2">
@@ -192,13 +197,13 @@ export function WhatsAppPreview({
         </span>
         <span className="min-w-0">
           <span className="block truncate text-[14px] text-(--wa-ink)">{businessName}</span>
-          <span className="block text-[11px] text-(--wa-muted)">Business account</span>
+          <span className="block text-[11px] text-(--wa-muted)">{m.businessAccount}</span>
         </span>
       </figcaption>
 
       <div className="flex flex-col items-start gap-2 px-3 pt-3 pb-5">
         <span className="self-center rounded-[6px] bg-(--wa-chip) px-2 py-1 text-[11px] text-(--wa-muted) uppercase">
-          Today
+          {m.today}
         </span>
         <div className="relative w-full max-w-[19rem] rounded-[7.5px] rounded-tl-none bg-(--wa-bubble) text-(--wa-ink) shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
           <svg
@@ -229,7 +234,7 @@ export function WhatsAppPreview({
                 {footer ? null : TIME_SPACER}
               </p>
             ) : (
-              <p className="m-0 text-(--wa-muted) italic">The body appears here.</p>
+              <p className="m-0 text-(--wa-muted) italic">{m.bodyEmpty}</p>
             )}
             {footer ? (
               <p className="m-0 mt-1 text-[13px] text-(--wa-muted)">
@@ -248,7 +253,7 @@ export function WhatsAppPreview({
                 className="flex items-center justify-center gap-1.5 border-t border-(--wa-rule) px-2 py-2.5 text-[14px] text-(--wa-link)"
               >
                 <Icon aria-hidden="true" className="size-4 shrink-0" />
-                <span className="truncate">{button.text || "Button"}</span>
+                <span className="truncate">{button.text || m.button}</span>
               </div>
             );
           })}
