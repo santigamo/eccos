@@ -184,24 +184,43 @@ app"**.
 
 ## "Your WhatsApp Business app contacts were not imported"
 
-**What it means.** The number is connected: it sends and receives messages through Eccos. After
-connecting, Eccos asks Meta to import your app contacts and your chat history, and Meta refused
-one of them, often with error `#10` ("Application does not have permission for this action").
-Your contacts and past chats stay in the app on your phone; Conversations shows messages from now
-on.
+**What it means.** The number is connected and receives messages through Eccos. After connecting,
+Eccos asks Meta to import your app contacts and your chat history, and Meta refused one of them,
+usually with error `#10` ("Application does not have permission for this action"). Your contacts
+and past chats stay in the app on your phone; Conversations shows messages from now on.
 
-**Fix it.** Nothing to do for the number to work. Meta allows each import only once per
-connection, so Eccos does not ask again by itself. If you need the import, email Eccos support.
+**Fix it.** Nothing to do for the import: Meta allows it once per connection and Eccos does not ask
+again. The same `#10` often comes with a billing problem on the account, so send a test message.
+If sending fails with error `#10` or `2593184`, see
+[sending fails with #10 or 2593184](#sending-fails-with-10-or-2593184).
 
-## "Eccos asked Meta to import … and Meta did not answer"
+Support can repeat an import only by disconnecting the number and connecting it again through
+Meta's window, and Meta may refuse it again. Email support if you want to try.
 
-**What it means.** The number is not connected yet. Meta never answered one of the import
-requests, and because Meta allows each import only once, Eccos cannot safely ask again on its own.
-Your WhatsApp Business app keeps working on your phone.
+## Sending fails with #10 or 2593184
+
+**What it means.** Meta does not accept your payment method for this WhatsApp account. The usual
+cause is a credit line from a previous WhatsApp provider still attached to it, even after you
+added your own card.
+
+**Fix it:**
+
+1. In Meta Business Settings, open **Billing and payments**, then **Credit lines**. If a line
+   "Allocated from" your previous provider is listed, ask that provider to revoke it.
+2. If it already shows as revoked, go to **Accounts**, pick your WhatsApp account, open
+   **Payment methods** and choose **Set as default** on your own card. You need admin and finance
+   editor roles.
+3. Send a test message again.
+
+## "Eccos asked Meta to import … and could not confirm that Meta started it"
+
+**What it means.** The number is not connected yet. Eccos could not confirm one of the import
+requests (Meta did not answer, answered too late, or failed), and because Meta allows each import
+only once, Eccos does not ask again on its own. Your WhatsApp Business app keeps working on your
+phone.
 
 **Fix it.** Email Eccos support, who can finish the connection. Do not connect the number again,
-and do not create a second workspace to connect it there: Meta's window will finish, but Eccos
-refuses a number another workspace already holds.
+here or in a second workspace.
 
 ## "Already connected to your workspace …" or "to another Eccos workspace"
 

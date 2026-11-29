@@ -367,14 +367,18 @@ second, and history is issued whatever contacts got back. Meta's answer to each 
 | --- | --- | --- |
 | 2xx | Meta's `request_id` (or `accepted`) | `active`, coexistence `initiated` once both are answered |
 | `2593107` (already synced) | `unavailable:already_synced` | `active`, coexistence `unavailable` |
-| `2593109` on history (sharing off) | `unavailable:history_sharing_off` | `active`, coexistence `unavailable` |
-| Any other 4xx with a Graph error code, e.g. `#10` "Application does not have permission for this action" | `unavailable:refused`; `coexistence.error` keeps Meta's code and message (`… Meta refused it (Meta #10: …)`) | `active`, coexistence `unavailable` |
-| `2593108` (window closed), a timeout, a 5xx, a dropped connection, a 4xx without a code | nothing: issued and unconfirmed | `failed`, `coexistence_unconfirmed` (below) |
+| `2593109` (sharing off), on either sync | `unavailable:history_sharing_off` | `active`, coexistence `unavailable` |
+| A permission refusal: `#10` ("Application does not have permission for this action") or `#200`-`#299` | `unavailable:not_permitted\|Meta #10: <message>`; `coexistence.error` repeats Meta's code and message | `active`, coexistence `unavailable` |
+| Anything else: throttling (`#4`, `#80007`, `#130429`, `#131048`, `#131056`, `#133016`, HTTP 408/425/429), Meta's own errors (`#1`, `#2`, `#131000`, `#131016`), token errors (`#190`, 401), `2593108` (window closed), a 5xx, a timeout, a dropped connection | nothing: issued and unconfirmed | `failed`, `coexistence_unconfirmed` (below) |
+| `#100`, `#131008`, `#131009` (Meta rejected the request's shape) | same as above, and logged with `level: "error"`, `suspect: "eccos_request"`: most likely an Eccos bug | `failed`, `coexistence_unconfirmed` |
 
-A refused sync is settled, not failed: Meta said no, so the data is not coming and the number
-works without it. The WABA goes `active`, its held webhooks are released, and a re-check sends
-nothing (the request id is set, so the sync is never re-issued). The console tells the customer
-which import did not happen and that their app keeps the data.
+The list of settling answers is an allowlist (`classifyGraphError` in
+`apps/gateway/src/meta/graph-error.ts`), because a settled sync is never issued again and no RPC
+undoes it. A refused sync is settled, not failed: Meta said no, so the data is not coming. The WABA
+goes `active`, its held webhooks are released, and a re-check sends nothing (the request id is set,
+so the sync is never re-issued; Meta's answer stays in it). The number receives messages, but a
+`#10` on the syncs often comes with sends failing with `#10` / `2593184` until a previous provider's
+credit line is removed: see the troubleshooting page ("Sending fails with #10 or 2593184").
 
 Two failures are terminal by design and need a human:
 
@@ -390,7 +394,10 @@ what the customer keeps, and sends the customer to Eccos support (and not to a s
 only when an operator has to act.
 
 Pressing "re-check" on such a WABA is safe — it re-runs the saga, which refuses to re-issue a spent
-sync and lands back on the same message. Outside the narrow recovery below, only a genuinely new Embedded Signup handoff clears it.
+sync and lands back on the same message. It does issue a sync that was never started, if the window
+allows: a WABA that failed on a contacts `#10` before this behaviour shipped gets its history sync
+from a plain re-check inside the 24-hour window. Outside the narrow recovery below, only a genuinely
+new Embedded Signup handoff clears it.
 
 Each non-2xx answer is logged as `coexistence_sync_failed` with Meta's status, code, subcode and
 message. In narrow cases an operator can recover without offboarding, with these RPCs over a remote
@@ -409,8 +416,12 @@ a sync Meta did not answer, or a WABA that failed on a `#10` before this behavio
   moves on to the other sync, or activates the WABA when the other one is already answered. It
   cannot be undone: afterwards neither settle nor reset applies, and the sync can only be re-issued
   through a new Embedded Signup. On a WABA that failed on `#10` before history was issued, run it
-  for `contacts` and `reconcileWaba` **inside the 24-hour window**, so history still goes out. On a
+  for `contacts` and `reconcileWaba` **inside the 24-hour window**, so history still goes out (a
+  re-check alone already issues history; the settle is what lets the WABA become `active`). On a
   multi-phone WABA it marks the whole sync unavailable even if another phone accepted.
+- **Outside the 24-hour window, a row whose history sync never started can only be recovered by a
+  new Embedded Signup.** `settleCoexistenceSyncNotPermitted(…, "history")` returns `false` there,
+  because nothing was issued to settle, and the WABA reads `expired`.
 - `GatewayRPC.diagnoseWaba(wabaId, accountId)` returns Meta's read-only view of the token, WABA and number.
 - `GatewayRPC.resetWabaSubscription(wabaId, accountId)` deletes and re-creates the app's `subscribed_apps`
   entry. Use it when `diagnoseWaba` lists the subscription but the app's `health_status` says it is "not

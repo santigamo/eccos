@@ -151,7 +151,10 @@ knowing this surface exists and is unauthenticated, but it does not leak secrets
   `code`/`state`/`waba_id`/`redirect_uri` body — requires an account API key and an account-bound
   OAuth state, and registers all available WABAs and phones discovered from the exchanged token
   under that account. Unselected foreign WABAs are skipped with warnings; an explicit foreign
-  WABA selector is rejected before registry mutation.
+  WABA selector is rejected before registry mutation. An `owned` refusal never says who holds the
+  WABA on public HTTP: the holder appears only on the `GatewayRPC` answer, as organization ids the
+  console server filters to the signed-in user's own memberships before anything reaches the
+  browser (`forBrowser` in `apps/dashboard/src/lib/connect-result.ts`).
 - Exchanging a `code` still additionally requires the operator's own `META_APP_SECRET`
   server-side (`exchangeCodeForToken`) — defense in depth beyond the two checks above.
 - The business token from the exchange is stored only in the control-plane WABA
