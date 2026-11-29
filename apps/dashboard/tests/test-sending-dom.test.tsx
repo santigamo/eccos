@@ -202,6 +202,27 @@ describe("Test sending stops waiting", () => {
     expect(host.textContent).toContain("Eccos test 6666");
   });
 
+  test("arrivals are read from typed replies only, so a burst of receipts cannot push the code out", async () => {
+    const reads: unknown[] = [];
+    stubs.listInbound = async (input) => {
+      reads.push(input);
+      return { ok: true, data: [] };
+    };
+    await mount();
+    expect(reads[0]).toEqual({ data: { wabaId: "100", type: "reply", limit: 50 } });
+  });
+
+  test("a code that lands as the arrival wait runs out still leads to a delivery that verifies", async () => {
+    stubs.listInbound = () => new Promise((resolve) => setTimeout(() => resolve({ ok: true, data: [inbound(CODE)] }), 60));
+    outboundRows = [row([event("delivered")])];
+    const { host } = await mount({ waits: { arrival: 20, delivery: 60_000 } });
+    await settle(100);
+    expect(host.textContent).toContain("Received from +34699000210");
+    expect(host.textContent).not.toContain("No message with the code");
+    await press(host, "Send reply");
+    expect(host.textContent).toContain("Sending verified");
+  });
+
   test("no receipt in time: it says Meta has not confirmed, marks nothing, and Try again sends again", async () => {
     const { host, onSettled } = await mount({ waits: { arrival: 60_000, delivery: 30 } });
     await press(host, "Send reply");

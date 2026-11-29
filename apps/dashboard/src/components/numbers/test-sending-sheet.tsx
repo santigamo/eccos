@@ -153,6 +153,8 @@ function TestRun({
   const [stalled, setStalled] = useState<keyof TestWaits | null>(null);
   const gate = useRef<SendGate>({ phase: "idle" });
   const waitingFor = !arrived ? "arrival" : sent && !failure ? "delivery" : null;
+  // A timeout belongs to the wait it ran out on; a read that lands after it moves on.
+  const timedOut = waitingFor !== null && stalled === waitingFor;
 
   useEffect(() => {
     if (!waitingFor) return;
@@ -161,9 +163,9 @@ function TestRun({
   }, [waitingFor, waits]);
 
   usePoll(async () => {
-    const res = await listInbound({ data: { wabaId, limit: 50 } });
+    const res = await listInbound({ data: { wabaId, type: "reply", limit: 50 } });
     if (res.ok) setArrived(codedArrival(res.data, phone.phoneNumberId, since, message));
-  }, waitingFor === "arrival" && stalled === null);
+  }, waitingFor === "arrival" && !timedOut);
 
   usePoll(async () => {
     if (!sent) return;
@@ -172,7 +174,7 @@ function TestRun({
     const result = checkResult(replyOutcome(res.data, sent));
     if (result.state === "failed") setFailure(`Meta did not deliver the reply${result.reason ? `: ${result.reason}` : ""}.`);
     else if (result.state !== "waiting") onResult(result);
-  }, waitingFor === "delivery" && stalled === null);
+  }, waitingFor === "delivery" && !timedOut);
 
   /** Back to Send reply, under a new key: the earlier send stays as it is. */
   function replyAgain() {
@@ -222,7 +224,7 @@ function TestRun({
             ) : (
               <div className="flex flex-col gap-3">
                 <SelfTestQr phone={phone.displayPhoneNumber} text={message} />
-                {stalled === "arrival" ? (
+                {timedOut ? (
                   <Stalled line={STALLED_LINE.arrival} onTryAgain={onRestart} />
                 ) : (
                   <Waiting>Waiting for your message.</Waiting>
@@ -248,7 +250,7 @@ function TestRun({
             note: "We wait for delivered, not just sent.",
             state: sent ? "now" : "next",
             extra:
-              stalled === "delivery" ? (
+              timedOut && waitingFor === "delivery" ? (
                 <Stalled line={STALLED_LINE.delivery} onTryAgain={replyAgain} />
               ) : sent && !failure ? (
                 <Waiting>Waiting for Meta's delivered receipt.</Waiting>
