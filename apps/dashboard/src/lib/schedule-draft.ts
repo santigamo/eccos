@@ -1,5 +1,6 @@
 import { isBsuid } from "@eccos/core/bsuid";
 import type { ScheduledSend, ScheduleSendFailureCode } from "@eccos/gateway-contract";
+import { BULK_REFUSAL_LINE } from "./capabilities";
 import { normalizeCustomerId } from "./customer-id";
 import { localTime } from "./send-at";
 
@@ -167,8 +168,7 @@ export function scheduleFailureCopy(
     case "templates_unreachable":
       return { title, detail: "Eccos could not check the template with Meta. Nothing was scheduled. Try again." };
     case "send_not_verified":
-      return { title, detail: "This number has not delivered a message yet. Send one message from it first, then schedule." };
     case "send_blocked":
-      return { title, detail: "Meta is refusing messages from this number. Check its payment method and status in WhatsApp Manager." };
+      return { title, detail: BULK_REFUSAL_LINE[failure.code] };
   }
 }

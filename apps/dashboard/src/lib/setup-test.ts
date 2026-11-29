@@ -1,4 +1,4 @@
-import type { ConversationSummary, InboundRow, OutboundRow } from "@eccos/gateway-contract";
+import type { ConversationSummary, InboundRow, MessageRecord, OutboundRow } from "@eccos/gateway-contract";
 import { knownMetaError } from "./failure";
 import { errorReading } from "./logs";
 
@@ -27,14 +27,31 @@ export function waLink(phone: string, text = TEST_MESSAGE): string {
 
 export type Arrived = { waId: string; text: string; at: number };
 
-/** Path A: someone wrote to the number since the test started. */
-export function arrivedMessage(conversations: ConversationSummary[], since: number): Arrived | null {
-  const hit = conversations.find((c) => c.lastMessage.direction === "in" && c.lastMessage.at >= since - CLOCK_SLACK_MS);
+/** Path A: someone wrote to the number since the test started; with `text`, only that message. */
+export function arrivedMessage(conversations: ConversationSummary[], since: number, text?: string): Arrived | null {
+  const hit = conversations.find(
+    (c) =>
+      c.lastMessage.direction === "in" &&
+      c.lastMessage.at >= since - CLOCK_SLACK_MS &&
+      (!text || (c.lastMessage.text ?? "").toUpperCase().includes(text.toUpperCase())),
+  );
   return hit ? { waId: hit.waId, text: hit.lastMessage.text ?? "", at: hit.lastMessage.at } : null;
 }
 
+/** The coded message in one thread since `since`, whatever was written after it. */
+export function codedMessage(records: MessageRecord[], since: number, text: string): Arrived | null {
+  const code = text.toUpperCase();
+  const hit = records.find(
+    (m) => m.direction === "in" && m.at >= since - CLOCK_SLACK_MS && (m.text ?? "").toUpperCase().includes(code),
+  );
+  return hit ? { waId: hit.waId, text: hit.text ?? "", at: hit.at } : null;
+}
+
 /** `reason` is the console's words for Meta's error code, null when it has none. */
-export type SendOutcome = { state: "waiting" } | { state: "delivered"; at: number } | { state: "failed"; reason: string | null };
+export type SendOutcome =
+  | { state: "waiting" }
+  | { state: "delivered"; at: number }
+  | { state: "failed"; reason: string | null; code: string | null };
 
 /** Meta's own receipt: delivered (or read, which implies it) reached the phone. */
 function outcomeOf(row: OutboundRow): SendOutcome {
@@ -43,7 +60,7 @@ function outcomeOf(row: OutboundRow): SendOutcome {
   const failed = row.trail?.find((event) => event.type === "failed");
   if (row.status === "failed" || failed) {
     const code = (row.error ? errorReading(row.error).code : null) ?? failed?.errorCode ?? null;
-    return { state: "failed", reason: knownMetaError(code)?.title ?? null };
+    return { state: "failed", reason: knownMetaError(code)?.title ?? null, code };
   }
   return { state: "waiting" };
 }
@@ -64,6 +81,19 @@ export function sendToOutcome(rows: OutboundRow[], to: string, since: number): S
     outcomes.find((o) => o.state === "failed") ??
     { state: "waiting" }
   );
+}
+
+/** Meta's code on a send to `to` that Meta refused at once since `since`: such a send has no message id. */
+export function refusedSendCode(rows: OutboundRow[], to: string, since: number): string | null {
+  const digits = digitsOf(to);
+  const row = rows.find(
+    (r) =>
+      r.transport_message_id === null &&
+      r.status === "failed" &&
+      digitsOf(r.recipient) === digits &&
+      r.created_at >= since - CLOCK_SLACK_MS,
+  );
+  return row?.error ? errorReading(row.error).code : null;
 }
 
 /** Who wrote and what, from the stored event (`WhatsAppCallbackEvent`); blank when it cannot be read. */

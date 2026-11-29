@@ -12,6 +12,8 @@ import { browserConnectLanguage, type ConnectLanguage } from "../lib/connect-flo
 import { getConnectLanguage } from "../server/connect-language";
 import { ConnectLinkButton } from "../components/dashboard/connect-link-dialog";
 import { NumbersTable } from "../components/dashboard/numbers-table";
+import { TestSendingSheet } from "../components/numbers/test-sending-sheet";
+import { rootRole } from "../lib/root-role";
 import { SubscriptionGate, SubscriptionNotice } from "../components/dashboard/subscription-notice";
 import { billableCount } from "../billing/account";
 import { blocksSends } from "@eccos/gateway-contract/billing-status";
@@ -35,11 +37,12 @@ import { targetMissing } from "../lib/forwarding";
 import { normalizeSearchWabaId } from "../lib/search";
 
 /** Scope selector plus the Embedded Signup outcome the gateway redirects with. */
-type NumbersSearch = ConnectOutcomeSearch & { wabaId?: string };
+type NumbersSearch = ConnectOutcomeSearch & { wabaId?: string; test?: string };
 
 export const Route = createFileRoute("/numbers")({
   validateSearch: (search: Record<string, unknown>): NumbersSearch => ({
     wabaId: normalizeSearchWabaId(search.wabaId),
+    test: normalizeSearchWabaId(Number.isSafeInteger(search.test) ? String(search.test) : search.test),
     connectError: normalizeConnectError(search.connectError),
     connectSkipped: normalizeConnectSkipped(search.connectSkipped),
   }),
@@ -65,7 +68,8 @@ export const Route = createFileRoute("/numbers")({
 function NumbersPage() {
   const root = useLoaderData({ from: "__root__" });
   const router = useRouter();
-  const { wabaId, connectError, connectSkipped } = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const { wabaId, test, connectError, connectSkipped } = Route.useSearch();
   const { blocked, held, language } = Route.useLoaderData();
   if (!root.ok) {
     return (
@@ -157,6 +161,9 @@ function NumbersPage() {
       connectSkipped={connectSkipped}
       blocked={blocked}
       held={held}
+      canOperate={rootRole(root)?.canOperate ?? false}
+      test={test}
+      onTest={(next) => navigate({ search: (prev) => ({ ...prev, test: next }) })}
       onRefresh={async () => void (await invalidateRoutes(router, rootRouteId))}
       onReplayed={async () => void (await invalidatePage(router))}
     />
@@ -197,9 +204,17 @@ export function NumbersView({
   blocked,
   language,
   held,
+  canOperate = false,
+  test,
+  onTest,
   onRefresh,
   onReplayed,
 }: {
+  /** The member may send, so Test sending is offered. */
+  canOperate?: boolean;
+  /** The number whose Test sending sheet is open. */
+  test?: string;
+  onTest?: (phoneNumberId: string | undefined) => void;
   /** What stops the signed-in user connecting right now, for the add-number fork. */
   blocked?: ConnectBlock | null;
   /** The connect flow's language, from the browser's. */
@@ -258,6 +273,7 @@ export function NumbersView({
       canManageBilling={canManageBilling}
     />
   );
+  const testing = test ? findPhone(resources, test) : null;
   return (
     <Page
       title="Numbers"
@@ -281,8 +297,23 @@ export function NumbersView({
           onRefresh={onRefresh}
           canRemove={canConnect}
           onReconnect={canConnect ? () => setAdding(true) : undefined}
+          onTest={canOperate ? onTest : undefined}
         />
       </div>
+      {testing && canOperate ? (
+        <TestSendingSheet
+          key={testing.phone.phoneNumberId}
+          waba={testing.waba}
+          phone={testing.phone}
+          onOpenChange={(open) => (open ? undefined : onTest?.(undefined))}
+          onSettled={() => void onRefresh?.()}
+        />
+      ) : null}
+      {test && canOperate && !testing ? (
+        <output className="mt-4 block text-sm text-muted-foreground">
+          Number {test} is not connected here, so it cannot be tested.
+        </output>
+      ) : null}
       {/* Mounted only while open, so a previous attempt's inline error never
           greets the next one — the same remount-per-opening idiom /templates
           uses for its sheets. */}
@@ -455,6 +486,14 @@ export function AddNumberButton({
       + Add number
     </Button>
   );
+}
+
+function findPhone(resources: AccountResources, phoneNumberId: string) {
+  for (const waba of resources.wabas) {
+    const phone = waba.phones.find((p) => p.phoneNumberId === phoneNumberId);
+    if (phone && waba.status === "active") return { waba, phone };
+  }
+  return null;
 }
 
 /** Both post-organization stages carry the account registry, in two shapes. */

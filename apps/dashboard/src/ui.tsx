@@ -52,7 +52,7 @@ export const SPLIT_MAIN = "min-w-0 xl:col-span-2"
  * Landing tag anatomy: square, 1px edge, machine voice. Four families only —
  * anything unmapped falls back to the neutral "soon" tone.
  */
-type StatusTone = "success" | "warning" | "destructive" | "neutral"
+export type StatusTone = "success" | "warning" | "destructive" | "neutral"
 
 const STATUS_TONES: Record<string, StatusTone> = {
   healthy: "success",
@@ -118,9 +118,9 @@ const TONE_CLASSES: Record<StatusTone, string> = {
  * from the first word, so a counted label cannot silently fall back to neutral
  * and lose the amber it was written for.
  */
-export function StatusTag({ status }: { status: string }) {
+export function StatusTag({ status, tone: given }: { status: string; tone?: StatusTone }) {
   const lower = status.toLowerCase()
-  const tone = STATUS_TONES[lower] ?? STATUS_TONES[lower.split(" ")[0] ?? ""] ?? "neutral"
+  const tone = given ?? STATUS_TONES[lower] ?? STATUS_TONES[lower.split(" ")[0] ?? ""] ?? "neutral"
   return (
     <span
       className={cn(

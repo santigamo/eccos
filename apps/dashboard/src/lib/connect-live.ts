@@ -11,5 +11,5 @@ export type ConnectLive = {
   launchedAt?: number;
   openedAt?: number;
   finishedAt?: number;
-  connected?: { at: number; phone: string };
+  connected?: { at: number; phone: string; phoneNumberId: string };
 };

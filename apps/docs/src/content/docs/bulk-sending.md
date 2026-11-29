@@ -60,8 +60,8 @@ sent once; `duplicatesSkipped` counts the extra entries.
 [`sendState`](/sending-messages) is `verified`: Meta has delivered at least one message sent from
 it through Eccos. Until then the request answers `409` with `send_not_verified`, and while Meta
 refuses the number's sends with an account or billing error (`10`, `2593184`, `131042`, `131031`,
-`368`) with `send_blocked`. Send one message to a phone you can check; once Meta delivers it,
-broadcasts can start.
+`368`) with `send_blocked`. Send one message to a phone you can check, or use **Test sending** on
+the console's Numbers page; once Meta delivers it, broadcasts can start.
 
 ## How it is sent
 

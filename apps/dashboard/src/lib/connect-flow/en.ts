@@ -86,6 +86,8 @@ export const en = {
     title: "Your number is connected",
     yourNumber: { label: "Your number" },
     continue: { action: "Continue" },
+    suspect: { line: "Meta refused the history import. Test sending before relying on it." },
+    test: { action: "Test sending" },
   },
 
   stuck: {
