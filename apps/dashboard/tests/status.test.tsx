@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { GatewayStatus } from "@eccos/gateway-contract";
-import { StatusCounts, countTotal } from "../src/ui";
+import type { GatewayStatus, HealthSignals } from "@eccos/gateway-contract";
+import { StatusCounts, countInk, countTotal } from "../src/ui";
 import { healthReading } from "../src/lib/health";
 
 describe("Status page count maps", () => {
@@ -20,149 +20,145 @@ describe("Status page count maps", () => {
     expect(html).toContain("No outbound recorded yet.");
     expect(html).not.toContain("<a");
   });
+
+  test("failed counts are red only while the gateway is not healthy", () => {
+    expect(countInk("failed")).toBe("text-destructive-foreground");
+    expect(countInk("failed", true)).toBe("text-muted-foreground hover:text-foreground");
+    expect(countInk("pending", true)).toBe("text-warning-foreground");
+  });
 });
 
-/**
- * What the Status page SAYS (`lib/health.ts`). Same reason the Webhooks suite
- * tests `lib/forwarding.ts` rather than the page: the banner's action is a
- * router `Link`, which needs a RouterProvider, while the sentence it carries is
- * a rule that has to hold.
- */
-function status(overrides: Partial<GatewayStatus> = {}): GatewayStatus {
+const QUIET: HealthSignals = { reason: null, failedBatchAt: null, transientFailedLastHour: 0, retryableFailed: 0 };
+
+function status(overrides: Partial<GatewayStatus> = {}, signals: Partial<HealthSignals> = {}): GatewayStatus {
   return {
     name: "eccos",
     version: "1.0.0",
     health: "healthy",
     connection: { wabaId: "WABA1", phoneNumberId: "PN1", displayPhone: "+34600000000", connectedAt: null },
     counts: { inbound: 0, outbound: {}, deliveries: {} },
+    signals: { ...QUIET, ...signals },
     ...overrides,
   };
 }
 
 describe("healthReading", () => {
-  test("healthy raises no banner: the tag beside the heading already says it", () => {
+  test("healthy with nothing held or retryable raises no banner", () => {
     const reading = healthReading(status(), true);
-    expect(reading.label).toBe("Healthy");
-    expect(reading.banners).toEqual([]);
+    expect(reading).toEqual({ label: "Healthy", banners: [] });
   });
 
-  test("degraded with a target keeps the generic capacity sentence", () => {
-    const reading = healthReading(
-      status({ health: "degraded", counts: { inbound: 0, outbound: {}, deliveries: { pending: 12 } } }),
-      true,
-    );
-    expect(reading.banners[0]?.detail).toBe("The gateway is running with reduced capacity.");
-    expect(reading.banners[0]?.action).toBeUndefined();
+  test("281 sent and one recipient failure: healthy, no banner", () => {
+    const reading = healthReading(status({ counts: { inbound: 0, outbound: { sent: 281, failed: 1 }, deliveries: {} } }), true);
+    expect(reading).toEqual({ label: "Healthy", banners: [] });
   });
 
-  test("degraded with held rows and no target names the real state and the way out", () => {
-    // THE POINT OF THIS MODULE. "Reduced capacity" describes a fault; a held
-    // backlog is the gateway doing what it was told while an operator has not
-    // named a receiver yet. The page must say which one it is.
-    const reading = healthReading(
-      status({ health: "degraded", counts: { inbound: 0, outbound: {}, deliveries: { pending: 12 } } }),
-      false,
-    );
-    expect(reading.banners[0]?.detail).toContain("12 events are waiting for a forwarding target");
-    expect(reading.banners[0]?.detail).not.toContain("reduced capacity");
-    expect(reading.banners[0]?.action).toEqual({ to: "/webhooks", label: "Set a forwarding target" });
-  });
-
-  test("held events raise the banner under a Healthy tag, with the deadline", () => {
-    // Nine held events is below the gateway's `degraded` threshold. A first
-    // customer sat under a green tag with exactly that many.
-    const nine = status({ counts: { inbound: 0, outbound: {}, deliveries: { pending: 9 } } });
-    const reading = healthReading(nine, false, 30);
-    expect(reading.label).toBe("Healthy");
-    // The deadline runs per event from its arrival, and saving a target is
-    // what sends them: without that half an operator reads "lost".
-    expect(reading.banners[0]?.detail).toBe(
-      "9 events are waiting for a forwarding target. Save one and they are sent right away. Each is deleted 30 days after it arrived.",
-    );
-    expect(reading.banners[0]?.action).toEqual({ to: "/webhooks", label: "Set a forwarding target" });
-    expect(healthReading(nine, true, 30).banners).toEqual([]);
-  });
-
-  test("a target read that failed is unknown, and unknown raises nothing", () => {
-    // `null` is a failed read. The banner fires at one pending row, so reading
-    // it as "no target" would tell an account WITH a target to go set one.
-    const queued = status({ counts: { inbound: 0, outbound: {}, deliveries: { pending: 3 } } });
-    expect(healthReading(queued, null, 30).banners).toEqual([]);
-  });
-
-  test("one held event reads as one event, not '1 events'", () => {
-    const reading = healthReading(
-      status({ health: "degraded", counts: { inbound: 0, outbound: {}, deliveries: { pending: 1 } } }),
-      false,
-    );
-    expect(reading.banners[0]?.detail).toContain("1 event is waiting");
-  });
-
-  test("failed outbound sends keep their own line and their own door", () => {
-    // With a target there is nothing held: the only fact is the sends Meta
-    // refused, and its door is the failed messages, not the Webhooks page.
-    const reading = healthReading(
-      status({ health: "degraded", counts: { inbound: 0, outbound: { failed: 3 }, deliveries: {} } }),
-      true,
-      30,
-    );
+  test("an open circuit is red and points at webhooks", () => {
+    const reading = healthReading(status({ health: "unhealthy" }, { reason: "circuit_open" }), true);
+    expect(reading.label).toBe("Unhealthy");
     expect(reading.banners).toEqual([
       {
-        detail: "3 messages failed to send.",
-        rail: "border-l-warning",
-        action: { to: "/messages", label: "Open the failed messages", search: { status: "failed" } },
+        detail: "Forwarding to your server is failing; retrying automatically.",
+        rail: "border-l-destructive",
+        action: { to: "/webhooks", label: "Check webhooks" },
       },
     ]);
   });
 
-  test("failed outbound sends and a held backlog are two lines, each with its action", () => {
+  test("a failed latest batch names its time in UTC", () => {
+    const failedBatchAt = Date.UTC(2026, 10, 29, 14, 2, 30);
     const reading = healthReading(
-      status({
-        health: "degraded",
-        counts: { inbound: 0, outbound: { failed: 1 }, deliveries: { pending: 12 } },
-      }),
-      false,
-      30,
+      status({ health: "unhealthy" }, { reason: "batch_failed", failedBatchAt, retryableFailed: 1 }),
+      true,
     );
-    expect(reading.banners.map((banner) => banner.action?.to)).toEqual(["/messages", "/webhooks"]);
-    expect(reading.banners[0]?.detail).toBe("1 message failed to send.");
-    expect(reading.banners[1]?.detail).toContain("12 events are waiting for a forwarding target");
-    expect(reading.banners[1]?.detail).not.toContain("failed");
+    expect(reading.banners).toEqual([
+      {
+        detail: "The forwarding batch at 14:02 UTC failed after every retry. Check your server, then retry it.",
+        rail: "border-l-destructive",
+        action: { to: "/deliveries", label: "Open forwarding queue", search: { status: "failed" } },
+      },
+    ]);
   });
 
-  test("an unhealthy gateway still says what is held, with the deadline", () => {
-    // Failed forwards do not make held events any less deletable. A target
-    // removed after failures leaves both facts standing, each with its door.
-    const reading = healthReading(
-      status({
-        health: "unhealthy",
-        counts: { inbound: 0, outbound: {}, deliveries: { failed: 2, pending: 20 } },
-      }),
-      false,
-      30,
-    );
-    expect(reading.banners.map((banner) => banner.rail)).toEqual(["border-l-destructive", "border-l-warning"]);
-    expect(reading.banners[0]?.action).toEqual({ to: "/deliveries", label: "Open the forwarding queue" });
-    expect(reading.banners[1]?.detail).toBe(
-      "20 events are waiting for a forwarding target. Save one and they are sent right away. Each is deleted 30 days after it arrived.",
-    );
-    expect(reading.banners[1]?.action).toEqual({ to: "/webhooks", label: "Set a forwarding target" });
+  test("delayed forwarding is amber and opens the pending queue", () => {
+    const reading = healthReading(status({ health: "degraded" }, { reason: "forwarding_delayed" }), true);
+    expect(reading.label).toBe("Degraded");
+    expect(reading.banners).toEqual([
+      {
+        detail: "Forwarding to your server is delayed and retrying.",
+        rail: "border-l-warning",
+        action: { to: "/deliveries", label: "Open forwarding queue", search: { status: "pending" } },
+      },
+    ]);
   });
 
-  test("unhealthy is never softened into a waiting message", () => {
-    // A failed delivery is a real fault: a configured target that refuses keeps
-    // failing, and no amount of missing configuration explains it away.
+  test("failing sends count the last hour and open the failed messages", () => {
     const reading = healthReading(
-      status({
-        health: "unhealthy",
-        counts: { inbound: 0, outbound: {}, deliveries: { failed: 2, pending: 20 } },
-      }),
-      false,
+      status({ health: "degraded" }, { reason: "sends_failing", transientFailedLastHour: 4 }),
+      true,
     );
-    expect(reading.label).toBe("Unhealthy");
-    expect(reading.banners[0]?.detail).toBe(
-      "2 forwarded batches failed after every retry. Check your server, then retry them from the forwarding queue.",
+    expect(reading.banners).toEqual([
+      {
+        detail: "4 messages failed to reach Meta in the last hour.",
+        rail: "border-l-warning",
+        action: { to: "/messages", label: "Open failed messages", search: { status: "failed" } },
+      },
+    ]);
+  });
+
+  test("old retryable dead letters get one neutral line while healthy, and none otherwise", () => {
+    const reading = healthReading(status({}, { retryableFailed: 2 }), true);
+    expect(reading.label).toBe("Healthy");
+    expect(reading.banners).toEqual([
+      {
+        detail: "Forwarding is healthy; 2 earlier batches can still be retried.",
+        rail: "border-l-(--line-strong)",
+        action: { to: "/deliveries", label: "Open forwarding queue", search: { status: "failed" } },
+      },
+    ]);
+    expect(healthReading(status({}, { retryableFailed: 1 }), true).banners[0]?.detail).toBe(
+      "Forwarding is healthy; 1 earlier batch can still be retried.",
     );
-    expect(reading.banners[0]?.action).toEqual({ to: "/deliveries", label: "Open the forwarding queue" });
+    const delayed = healthReading(status({ health: "degraded" }, { reason: "forwarding_delayed", retryableFailed: 2 }), true);
+    expect(delayed.banners).toHaveLength(1);
+  });
+
+  test("held events with no target raise the amber line under a Healthy tag, with the deadline", () => {
+    const held = status({ counts: { inbound: 0, outbound: {}, deliveries: { pending: 9 } } });
+    const reading = healthReading(held, false, 30);
+    expect(reading.label).toBe("Healthy");
+    expect(reading.banners).toEqual([
+      {
+        detail:
+          "9 events are waiting for a forwarding target. Save one and they are sent right away. Each is deleted 30 days after it arrived.",
+        rail: "border-l-warning",
+        action: { to: "/webhooks", label: "Set a forwarding target" },
+      },
+    ]);
+    expect(healthReading(held, true, 30).banners).toEqual([]);
+    expect(healthReading(held, null, 30).banners).toEqual([]);
+  });
+
+  test("a blocked or disconnected number links to /numbers without changing the health word", () => {
+    const blocked = healthReading(status(), true, 30, "send_blocked");
+    expect(blocked).toEqual({
+      label: "Healthy",
+      banners: [
+        {
+          detail: "Meta is refusing sends from this number.",
+          rail: "border-l-warning",
+          action: { to: "/numbers", label: "Open numbers" },
+        },
+      ],
+    });
+    expect(healthReading(status(), true, 30, "disconnected").banners[0]?.detail).toBe("Meta disconnected this number.");
+    expect(healthReading(status(), true, 30, "ready").banners).toEqual([]);
+    expect(healthReading(status(), true, 30, "send_unverified").banners).toEqual([]);
+  });
+
+  test("a gateway without signals keeps its word's generic line", () => {
+    const reading = healthReading(status({ health: "unhealthy", signals: undefined }), true);
+    expect(reading.banners.map((banner) => banner.detail)).toEqual(["Forwarding to your server is failing."]);
+    expect(healthReading(status({ signals: undefined }), true).banners).toEqual([]);
   });
 });

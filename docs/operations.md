@@ -47,6 +47,30 @@ Two limits keep one slow or dead subscriber from tying up its WABA's alarm (`FOR
   `getSubscriberConfig` (`circuitOpenUntil`, `consecutiveFailures`), with the subscriber's p50/p95
   answer time over the newest 50 deliveries (`latency`, from `deliveries.last_duration_ms`).
 
+## Status health
+
+`GatewayRPC.getStatus()` returns one `health` word per WABA, derived from live signals in
+`apps/gateway/src/health.ts`, never from lifetime totals. The first rule that matches wins; anything
+else is `healthy`.
+
+| Health | When |
+|---|---|
+| `unhealthy` | A forwarding target is set and the circuit is open now, or the latest finished delivery (within 24 h) is `failed`, so nothing has delivered since. |
+| `degraded` | A target is set and the circuit has 3+ failures in a row or the oldest `pending` delivery is older than 5 minutes; or, in the last hour, 3+ sends failed for a transient reason and they are at least 25% of that hour's sends. |
+| `healthy` | Everything else: held events with no target, a retried forward that then succeeded, recipient failures, and dead letters once a later batch delivered. |
+
+A transient send failure has no Meta code (a timeout, a network error, a 5xx without a Graph body)
+or code `1`, `2`, `4`, `80007`, `130429`, `131000` or `131016` (`isTransientSendError` in
+`apps/gateway/src/meta/graph-error.ts`). Recipient, window and template errors never count, and
+account blocks show on the number's readiness instead (see "Number capabilities").
+
+`getStatus()` also returns `signals`: the `reason` behind a non-healthy word, the failed batch's
+`failedBatchAt`, `transientFailedLastHour`, and `retryableFailed` (dead letters whose payload is
+still kept). The console turns them into one banner each, a neutral line for retryable dead letters
+while healthy, and a link to `/numbers` when the number is `send_blocked` or `disconnected`. The
+reads walk indexes (`idx_deliveries_finished`, `idx_deliveries_pending`, `idx_outbound_created`), so
+their cost does not grow with stored history.
+
 ## Health vs. readiness
 
 Two endpoints, deliberately different in cost and meaning:
@@ -198,7 +222,7 @@ for the current early volume; revisit if traffic grows enough to make log volume
 1. **Detect.** `/health` failing means the Worker itself is down (rare — Cloudflare's platform,
    not your code, usually). `/ready` returning 503, a run of `level:"error"`/`"warn"` lines in
    `wrangler tail`, or the dashboard home page showing `health: "degraded"`/`"unhealthy"`
-   (from `GatewayRPC.getStatus()`, based on failed/pending delivery counts) are the realistic
+   (from `GatewayRPC.getStatus()`, see [Status health](#status-health)) are the realistic
    signals.
 2. **Triage.**
    - `curl <worker>/ready` — tells you immediately whether it's a **config** problem (a
@@ -217,8 +241,8 @@ for the current early volume; revisit if traffic grows enough to make log volume
      advances one probe per pause. Fix: rotate it from the dashboard's Webhooks page
      (`setSubscriberConfig`), which updates the WABA's DO config without a deploy and closes the
      circuit, so the backlog drains at once.
-   - **No** subscriber URL configured at all → deliveries piling up in `pending` only, and health
-     reading `degraded` past ten rows. This is not a fault: the alarm HOLDS the drain while no
+   - **No** subscriber URL configured at all → deliveries piling up in `pending` only, with the
+     console's held banner and health still `healthy`. This is not a fault: the alarm HOLDS the drain while no
      forwarding target exists rather than spending each row's attempts on a destination that does
      not exist, so nothing turns `failed`. The hold is bounded by the content window, though —
      a held row past `CONTENT_RETENTION_DAYS` (default 30) is deleted like any other expired

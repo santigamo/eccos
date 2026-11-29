@@ -231,7 +231,7 @@ describe("EccosGateway alarm", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("keeps a held backlog `pending`, so health reads degraded rather than unhealthy", async () => {
+  it("keeps a held backlog `pending`, and held rows never degrade health", async () => {
     vi.spyOn(globalThis, "fetch");
     await seedPendingDeliveries(
       Array.from({ length: 12 }, (_, i) => ({
@@ -247,10 +247,8 @@ describe("EccosGateway alarm", () => {
 
     const counts = await gatewayStub().getCounts();
     expect(counts.deliveries).toEqual({ pending: 12 });
-    // 12 > the 10-row threshold in rpc.ts, and nothing failed: the gateway reads
-    // "waiting for a target", not "broken".
     const status = await new GatewayRPC(createExecutionContext(), env).getStatus(TEST_WABA_ID, TEST_ACCOUNT_ID);
-    expect(status.health).toBe("degraded");
+    expect(status.health).toBe("healthy");
   });
 
   it("re-arms a slow retention tick while rows are held", async () => {

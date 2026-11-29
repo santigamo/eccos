@@ -27,8 +27,7 @@ export const Route = createFileRoute("/")({
   component: StatusPage,
 });
 
-/* What each health state says — including the case where the word alone gets it
-   wrong (held events, no forwarding target) — lives in `lib/health.ts`, pure. */
+/* What each health state says lives in `lib/health.ts`, pure. */
 
 function StatusPage() {
   const result = useLoaderData({ from: "__root__" });
@@ -48,10 +47,12 @@ function StatusPage() {
 
   if (result.data.stage !== "ready") return null;
 
+  const { scope } = result.data;
   const reading = healthReading(
     result.data.status,
     result.hasForwardingTarget,
     result.deployment.contentRetentionDays,
+    scope.resources.wabas.find((waba) => waba.wabaId === scope.selectedWabaId)?.readiness,
   );
 
   return (
@@ -103,7 +104,7 @@ function StatusView({ status, scope }: { status: GatewayStatus; scope: Dashboard
   const { connection, counts } = status;
   return (
     <>
-      <FactsStripSection counts={counts} selectedWabaId={scope.selectedWabaId} />
+      <FactsStripSection counts={counts} selectedWabaId={scope.selectedWabaId} quiet={status.health === "healthy"} />
 
       {/* `fit`: the connection panel sizes to its four fields. Without it the
           panel grows to fill its frame and opens a hole under the list. */}
@@ -168,7 +169,16 @@ function ScopePanel({ scope }: { scope: DashboardScope }) {
  * the shared house idiom (`FactCell` in `src/ui.tsx`); every figure is a door
  * into the log that proves it.
  */
-function FactsStripSection({ counts, selectedWabaId }: { counts: GatewayStatus["counts"]; selectedWabaId: string }) {
+function FactsStripSection({
+  counts,
+  selectedWabaId,
+  quiet,
+}: {
+  counts: GatewayStatus["counts"];
+  selectedWabaId: string;
+  /** A healthy gateway's failed counts are history: muted ink, not red. */
+  quiet: boolean;
+}) {
   const outbound = countTotal(counts.outbound);
   const deliveries = countTotal(counts.deliveries);
   const byType = counts.inboundByType ?? {};
@@ -211,7 +221,7 @@ function FactsStripSection({ counts, selectedWabaId }: { counts: GatewayStatus["
           </Link>
         }
       >
-        <StatusCounts label="messages" counts={counts.outbound} target="messages" wabaId={selectedWabaId} />
+        <StatusCounts label="messages" counts={counts.outbound} target="messages" wabaId={selectedWabaId} quiet={quiet} />
       </FactCell>
       <FactCell
         kicker="Forwards"
@@ -232,6 +242,7 @@ function FactsStripSection({ counts, selectedWabaId }: { counts: GatewayStatus["
           counts={counts.deliveries}
           target="deliveries"
           wabaId={selectedWabaId}
+          quiet={quiet}
         />
       </FactCell>
     </FactsStrip>

@@ -1,37 +1,23 @@
+import type { WabaReadiness } from "@eccos/gateway-contract";
 import type { GatewayStatus, Health } from "../server/gateway";
 import { heldSentence, targetMissing } from "./forwarding";
 
 /**
- * What the Status page SAYS about the gateway's health.
- *
- * Pure, and split out of `routes/index.tsx` for the same reason
- * `lib/forwarding.ts` is split out of `routes/webhooks.tsx`: the sentence a
- * page shows an operator is a rule, not decoration, and this one has a branch
- * that is easy to get quietly wrong — so it is asserted without a DOM (the
- * banner's action renders a router `Link`, which needs a RouterProvider).
- *
- * Type-only import from `server/gateway`, like `lib/setup-checklist.ts`, so the
- * derivation stays exercisable under plain `bun test`.
+ * What the Status page SAYS about the gateway's health: pure, so the sentences
+ * are asserted without a DOM. Type-only imports keep it runnable under `bun test`.
  */
 
-/** One line of the banner. A healthy gateway raises none: the tag beside the
- * heading already says it (data rule 1 — when an operator sees a banner it
- * always means something). Held events are the one line it can still raise. */
 export interface HealthBanner {
   detail: string;
-  /**
-   * Left rail of the banner. The semantic colour lives on the rail — a
-   * neutral hairline there reads as decoration and says nothing.
-   */
+  /** Left rail of the banner: the semantic colour lives here. */
   rail: string;
-  /** The page that resolves the state, when one exists. A real route, never a
-   * step inside a flow — the console has no wizard (`lib/setup-checklist.ts`). */
+  /** The page that resolves the state. */
   action?: { to: string; label: string; search?: Record<string, string> };
 }
 
 export interface HealthReading {
   label: string;
-  /** One line per fact, each with its own action. Empty while there is nothing to say. */
+  /** Empty while there is nothing to say. */
   banners: HealthBanner[];
 }
 
@@ -41,53 +27,77 @@ const HEALTH_LABEL: Record<Health, string> = {
   unhealthy: "Unhealthy",
 };
 
-/** What each health word says when nothing more specific is known. */
+const FAILED_QUEUE = { to: "/deliveries", label: "Open forwarding queue", search: { status: "failed" } };
+
+/** A gateway without `signals` predates them: its word stands alone. */
 const GENERIC_BANNER: Record<Health, HealthBanner | null> = {
   healthy: null,
-  degraded: {
-    detail: "The gateway is running with reduced capacity.",
-    rail: "border-l-warning",
-  },
-  unhealthy: {
-    detail: "Forwarding to your server is failing.",
-    rail: "border-l-destructive",
-  },
+  degraded: { detail: "The gateway is running with reduced capacity.", rail: "border-l-warning" },
+  unhealthy: { detail: "Forwarding to your server is failing.", rail: "border-l-destructive" },
 };
 
+const READINESS_BANNER: Partial<Record<WabaReadiness, string>> = {
+  send_blocked: "Meta is refusing sends from this number.",
+  disconnected: "Meta disconnected this number.",
+};
+
+function hhmmUtc(ms: number): string {
+  return new Date(ms).toISOString().slice(11, 16);
+}
+
+function reasonBanner(status: GatewayStatus): HealthBanner | null {
+  const signals = status.signals;
+  if (!signals) return GENERIC_BANNER[status.health];
+  switch (signals.reason) {
+    case "circuit_open":
+      return {
+        detail: "Forwarding to your server is failing; retrying automatically.",
+        rail: "border-l-destructive",
+        action: { to: "/webhooks", label: "Check webhooks" },
+      };
+    case "batch_failed":
+      return {
+        detail: `The forwarding batch at ${hhmmUtc(signals.failedBatchAt ?? 0)} UTC failed after every retry. Check your server, then retry it.`,
+        rail: "border-l-destructive",
+        action: FAILED_QUEUE,
+      };
+    case "forwarding_delayed":
+      return {
+        detail: "Forwarding to your server is delayed and retrying.",
+        rail: "border-l-warning",
+        action: { to: "/deliveries", label: "Open forwarding queue", search: { status: "pending" } },
+      };
+    case "sends_failing":
+      return {
+        detail: `${signals.transientFailedLastHour} messages failed to reach Meta in the last hour.`,
+        rail: "border-l-warning",
+        action: { to: "/messages", label: "Open failed messages", search: { status: "failed" } },
+      };
+    default:
+      return null;
+  }
+}
+
 /**
- * Three facts can stand at once, and each keeps its own line and its own door:
- * forwards that failed every retry, sends Meta refused, and events held for a
- * target nobody has set. Folding two into one sentence hides one of the doors.
- *
- * ── THE HELD LINE ───────────────────────────────────────────────────────────
- * With no forwarding target, `alarm()` HOLDS the drain
- * (`apps/gateway/src/gateway.ts`) and each pending row waits until the content
- * window deletes it. That is a deadline only the operator can act on, so the
- * line shows at any count and under any health word. Only on a CONFIRMED
- * missing target (`targetMissing`): a failed read says nothing.
- *
- * With none of the three, the health word's generic sentence stands.
+ * One line per fact, each with its own door. A healthy gateway with nothing held
+ * or retryable raises none: the tag beside the heading already says it. Held
+ * events show on a CONFIRMED missing target only (`targetMissing`).
  */
 export function healthReading(
   status: GatewayStatus,
   hasForwardingTarget: boolean | null,
   retentionDays?: number | null,
+  readiness?: WabaReadiness,
 ): HealthReading {
   const banners: HealthBanner[] = [];
-  const failed = status.counts.deliveries.failed ?? 0;
-  if (failed > 0) {
+  const reason = reasonBanner(status);
+  if (reason) banners.push(reason);
+  const retryable = status.signals?.retryableFailed ?? 0;
+  if (status.health === "healthy" && retryable > 0) {
     banners.push({
-      detail: `${failed} forwarded ${failed === 1 ? "batch" : "batches"} failed after every retry. Check your server, then retry ${failed === 1 ? "it" : "them"} from the forwarding queue.`,
-      rail: "border-l-destructive",
-      action: { to: "/deliveries", label: "Open the forwarding queue" },
-    });
-  }
-  const unsent = status.counts.outbound.failed ?? 0;
-  if (unsent > 0) {
-    banners.push({
-      detail: `${unsent} ${unsent === 1 ? "message" : "messages"} failed to send.`,
-      rail: "border-l-warning",
-      action: { to: "/messages", label: "Open the failed messages", search: { status: "failed" } },
+      detail: `Forwarding is healthy; ${retryable} earlier ${retryable === 1 ? "batch" : "batches"} can still be retried.`,
+      rail: "border-l-(--line-strong)",
+      action: FAILED_QUEUE,
     });
   }
   const held = status.counts.deliveries.pending ?? 0;
@@ -98,6 +108,7 @@ export function healthReading(
       action: { to: "/webhooks", label: "Set a forwarding target" },
     });
   }
-  const generic = GENERIC_BANNER[status.health];
-  return { label: HEALTH_LABEL[status.health], banners: banners.length > 0 || !generic ? banners : [generic] };
+  const numbers = readiness ? READINESS_BANNER[readiness] : undefined;
+  if (numbers) banners.push({ detail: numbers, rail: "border-l-warning", action: { to: "/numbers", label: "Open numbers" } });
+  return { label: HEALTH_LABEL[status.health], banners };
 }

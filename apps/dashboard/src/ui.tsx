@@ -159,6 +159,11 @@ export function countTotal(counts: Record<string, number>): number {
   return total
 }
 
+export function countInk(status: string, quiet = false): string {
+  const key = status.toLowerCase()
+  return (quiet && key === "failed" ? undefined : COUNT_INK[key]) ?? "text-muted-foreground hover:text-foreground"
+}
+
 /**
  * One machine-voice row of per-status counts, each linking into the log view
  * that holds the rows behind the number.
@@ -168,12 +173,15 @@ export function StatusCounts({
   label,
   target,
   wabaId,
+  quiet = false,
 }: {
   counts: Record<string, number>
   label: string
   /** Log view these counts are evidence for. */
   target: "deliveries" | "messages"
   wabaId?: string
+  /** `failed` in muted ink: past failures on a healthy gateway are not an incident. */
+  quiet?: boolean
 }) {
   const entries = Object.entries(counts)
   if (entries.length === 0) {
@@ -188,11 +196,7 @@ export function StatusCounts({
       className="mt-3 flex list-none flex-wrap items-center gap-x-2 gap-y-1 p-0 text-[11px] font-medium tracking-wider uppercase"
     >
       {entries.map(([status, n], i) => {
-        const className = cn(
-          COUNT_LINK,
-          COUNT_INK[status.toLowerCase()] ??
-            "text-muted-foreground hover:text-foreground",
-        )
+        const className = cn(COUNT_LINK, countInk(status, quiet))
         const body = (
           <>
             {status} <span className="tabular-nums">{n}</span>
