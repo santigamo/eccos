@@ -1,6 +1,8 @@
 import type { Failure, Membership } from "../../server/gateway";
 import { useWorkspaceSwitch } from "../../hooks/use-workspace-switch";
+import { useMessages } from "../../i18n/context";
 import { failureCopy } from "../../lib/failure";
+import { errors } from "../../messages/errors";
 import {
   duplicateWorkspaceLabels,
   workspaceLabel,
@@ -37,7 +39,7 @@ export function FailureView({ failure }: { failure: Failure }) {
   if (failure.kind === "unreachable") {
     return <Unreachable error={failure.error} />;
   }
-  const { title, detail } = failureCopy(failure);
+  const { title, detail } = failureCopy(failure, useMessages(errors).failure);
   return (
     <Frame variant="default" spacing="lg">
       <FramePanel fit>
@@ -59,11 +61,12 @@ export function FailureView({ failure }: { failure: Failure }) {
  * decided by the root loader on a document load.
  */
 function FailureAction({ failure }: { failure: Failure }) {
+  const { actions } = useMessages(errors);
   if (failure.kind === "unauthenticated") {
     return (
       <div className="pt-5">
         <a href="/signin" className={cn(buttonVariants({ variant: "outline" }))}>
-          Sign in
+          {actions.signIn}
         </a>
       </div>
     );
@@ -73,7 +76,7 @@ function FailureAction({ failure }: { failure: Failure }) {
     return (
       <div className="pt-5">
         <a href="/onboarding" className={cn(buttonVariants())}>
-          Create a workspace
+          {actions.createWorkspace}
         </a>
       </div>
     );
@@ -103,6 +106,7 @@ function FailureAction({ failure }: { failure: Failure }) {
  */
 function WorkspacePicker({ organizations }: { organizations: Membership[] }) {
   const { pendingId: pending, error, choose } = useWorkspaceSwitch();
+  const m = useMessages(errors);
   // Same rule as the masthead switcher: a workspace is named, and nothing else,
   // unless two rows in this user's own list share that name (see
   // `duplicateWorkspaceLabels`) — then both get a short id to tell them apart.
@@ -111,7 +115,7 @@ function WorkspacePicker({ organizations }: { organizations: Membership[] }) {
   return (
     <div className="pt-5">
       <ul
-        aria-label="Your workspaces"
+        aria-label={m.actions.yourWorkspaces}
         className="m-0 -mx-(--frame-panel-px) list-none divide-y divide-(--line) border-y border-(--line) p-0"
       >
         {organizations.map((org) => (
@@ -149,7 +153,7 @@ function WorkspacePicker({ organizations }: { organizations: Membership[] }) {
             : undefined
         }
       >
-        {error}
+        {error?.(m)}
       </output>
     </div>
   );

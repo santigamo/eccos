@@ -30,6 +30,7 @@ import { forwardReading, targetMissing } from "../lib/forwarding";
 import {
   EMPTY_CELL,
   eventCountEntries,
+  eventKindNoun,
   eventReading,
   messageRefText,
   messageSummary,
@@ -39,6 +40,8 @@ import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } fr
 import { COUNT_LINK, Page, StatusTag, fmtTs } from "../ui";
 import { cn } from "@/lib/utils";
 import { LIVE_STALE_MS } from "../lib/route-stale";
+import { useMessages } from "../i18n/context";
+import { type LogsCopy, logs } from "../messages/logs";
 
 /**
  * ── EVENTS ──────────────────────────────────────────────────────────────────
@@ -119,8 +122,13 @@ export const Route = createFileRoute("/events")({
       },
     }).catch(loaderFailure),
   component: EventsPage,
-  pendingComponent: () => <GridPending title="Events" kicker="Logs" columns={eventColumns()} />,
+  pendingComponent: EventsPending,
 });
+
+function EventsPending() {
+  const m = useMessages(logs);
+  return <GridPending title={m.events.title} kicker={m.kicker} columns={eventColumns(m)} />;
+}
 
 const columnHelper = createColumnHelper<DataGridFeatures, InboundRow>();
 
@@ -139,15 +147,16 @@ const FAMILY_INK: Record<string, string> = {
  * the sheet would be reachable only by a pointer that guessed. The row click
  * stays as the wide target over it.
  */
-function kindColumn(onOpen?: (row: InboundRow) => void) {
+function kindColumn(m: LogsCopy, onOpen?: (row: InboundRow) => void) {
   return columnHelper.accessor("type", {
     id: "type",
-    header: "Kind",
+    header: m.events.columns.kind,
     cell: (info) => {
       const row = info.row.original;
       const family = eventReading(row.type, row.payload).family;
       const ink = FAMILY_INK[family] ?? "text-muted-foreground";
-      if (!onOpen) return <span className={ink}>{row.type}</span>;
+      const kind = eventKindNoun(row.type, 1, m.kinds);
+      if (!onOpen) return <span className={ink}>{kind}</span>;
       return (
         <button
           type="button"
@@ -155,10 +164,10 @@ function kindColumn(onOpen?: (row: InboundRow) => void) {
             event.stopPropagation();
             onOpen(row);
           }}
-          aria-label={`Inspect event ${row.id}`}
+          aria-label={m.events.inspect(row.id)}
           className={cn(ink, COUNT_LINK, "hover:text-ink")}
         >
-          {row.type}
+          {kind}
         </button>
       );
     },
@@ -180,17 +189,17 @@ function kindColumn(onOpen?: (row: InboundRow) => void) {
  * The column this replaces was `Phone ID`: the workspace's own number, the same
  * value on every row of every page.
  */
-function partyColumn(wabaId?: string) {
+function partyColumn(m: LogsCopy, wabaId?: string) {
   return columnHelper.display({
     id: "party",
-    header: "Party",
+    header: m.events.columns.party,
     cell: (info) => {
       const row = info.row.original;
       const reading = eventReading(row.type, row.payload);
       if (reading.party) {
         return (
           <span className="whitespace-nowrap">
-            <span className="text-muted-foreground">{reading.party.direction} </span>
+            <span className="text-muted-foreground">{reading.party.direction === "from" ? m.events.from : m.events.to} </span>
             <span className="font-mono text-xs">{formatCustomerId(reading.party.id)}</span>
           </span>
         );
@@ -237,9 +246,9 @@ function partyColumn(wabaId?: string) {
  * Clamped to two lines: a long reply is a paragraph, and one row of a log is
  * not where it gets read. The sheet holds the whole of it.
  */
-const detailColumn = columnHelper.accessor("payload", {
+const detailColumn = (m: LogsCopy) => columnHelper.accessor("payload", {
   id: "detail",
-  header: "Detail",
+  header: m.events.columns.detail,
   cell: (info) => {
     const row = info.row.original;
     const reading = eventReading(row.type, row.payload);
@@ -259,10 +268,10 @@ const detailColumn = columnHelper.accessor("payload", {
   meta: { cellClassName: "max-w-md break-words" },
 });
 
-function forwardColumn(hasForwardingTarget: boolean) {
+function forwardColumn(m: LogsCopy, hasForwardingTarget: boolean) {
   return columnHelper.accessor("delivery_status", {
     id: "forward",
-    header: "Forward",
+    header: m.events.columns.forward,
     cell: (info) => {
       const row = info.row.original;
       const reading = forwardReading({
@@ -277,16 +286,16 @@ function forwardColumn(hasForwardingTarget: boolean) {
   });
 }
 
-const phoneColumn = columnHelper.accessor("phone_number_id", {
+const phoneColumn = (m: LogsCopy) => columnHelper.accessor("phone_number_id", {
   id: "phone_number_id",
-  header: "Phone",
+  header: m.events.columns.phone,
   cell: (info) => <span className="font-mono text-xs">{info.getValue() ?? EMPTY_CELL}</span>,
   meta: { cellClassName: "text-foreground/80 break-all" },
 });
 
 /** Module-level for the pending view; PHONE appears only on a WABA with more
  * than one number (see the same note on /messages). */
-function eventColumns(options?: {
+function eventColumns(m: LogsCopy, options?: {
   onOpen?: (row: InboundRow) => void;
   hasForwardingTarget?: boolean;
   wabaId?: string;
@@ -295,20 +304,21 @@ function eventColumns(options?: {
   return [
     columnHelper.accessor("received_at", {
       id: "received_at",
-      header: "Received",
+      header: m.events.columns.received,
       cell: (info) => <span className="font-mono text-xs">{fmtTs(info.getValue())}</span>,
       meta: { cellClassName: "align-top whitespace-nowrap" },
     }),
-    kindColumn(options?.onOpen),
-    partyColumn(options?.wabaId),
-    detailColumn,
-    forwardColumn(options?.hasForwardingTarget ?? false),
-    ...(options?.showPhone ?? true ? [phoneColumn] : []),
+    kindColumn(m, options?.onOpen),
+    partyColumn(m, options?.wabaId),
+    detailColumn(m),
+    forwardColumn(m, options?.hasForwardingTarget ?? false),
+    ...(options?.showPhone ?? true ? [phoneColumn(m)] : []),
   ];
 }
 
 function EventsPage() {
   const result = Route.useLoaderData();
+  const m = useMessages(logs);
   const { kind, forward, before, trail, event, wabaId } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
@@ -323,7 +333,7 @@ function EventsPage() {
 
   if (!result.ok) {
     return (
-      <Page title="Events" kicker="Logs" actions={refreshControls}>
+      <Page title={m.events.title} kicker={m.kicker} actions={refreshControls}>
         <FailureView failure={result} />
       </Page>
     );
@@ -370,7 +380,7 @@ function EventsPage() {
   // forwarded one would DUPLICATE into the customer's system.
   const actionColumn = columnHelper.display({
     id: "action",
-    header: () => <span className="sr-only">Actions</span>,
+    header: () => <span className="sr-only">{m.events.columns.actions}</span>,
     cell: (info) => {
       const row = info.row.original;
       if (row.delivery_status !== "failed" || row.delivery_id == null) {
@@ -387,11 +397,11 @@ function EventsPage() {
             variant="outline"
             size="sm"
             className="rounded-none"
-            aria-label={`Retry batch ${deliveryId}`}
+            aria-label={m.retry.batch(deliveryId)}
             disabled={retrying === deliveryId}
             onClick={() => onRetry(deliveryId)}
           >
-            {retrying === deliveryId ? "…" : "Retry"}
+            {retrying === deliveryId ? "…" : m.retry.action}
           </Button>
         </span>
       );
@@ -403,7 +413,7 @@ function EventsPage() {
   });
 
   const columns = [
-    ...eventColumns({
+    ...eventColumns(m, {
       onOpen: openEvent,
       hasForwardingTarget,
       wabaId: selectedWabaId,
@@ -425,7 +435,7 @@ function EventsPage() {
   const filterControl = (
     <>
       <label className="sr-only" htmlFor="event-forward-filter">
-        Filter events by forwarding state
+        {m.events.filterLabel}
       </label>
       <Select
         value={activeForward}
@@ -441,14 +451,14 @@ function EventsPage() {
       >
         <SelectTrigger id="event-forward-filter" size="sm" className="w-36">
           <SelectValue>
-            {(value: string | null) => (value === "all" ? "all forwards" : value)}
+            {(value: string | null) => (value === "all" ? m.events.allForwards : (m.states as Record<string, string>)[value ?? ""] ?? value)}
           </SelectValue>
         </SelectTrigger>
         <SelectContent align="end">
-          <SelectItem value="all">all forwards</SelectItem>
+          <SelectItem value="all">{m.events.allForwards}</SelectItem>
           {Object.keys(FORWARD_FILTERS).map((value) => (
             <SelectItem key={value} value={value}>
-              {value}
+              {m.states[value as keyof typeof m.states]}
             </SelectItem>
           ))}
         </SelectContent>
@@ -459,8 +469,8 @@ function EventsPage() {
 
   const emptyState = isNarrowed ? (
     <GridEmptyState
-      label="NO MATCHES"
-      description="No events match this view."
+      label={m.noMatches}
+      description={m.events.noMatches}
       action={
         <Button
           type="button"
@@ -469,19 +479,19 @@ function EventsPage() {
           className="h-auto p-0 text-sm"
           onClick={() => navigate({ search: () => (wabaId ? { wabaId } : {}) })}
         >
-          Clear filters
+          {m.clearFilters}
         </Button>
       }
     />
   ) : (
     <GridEmptyState
-      label="NO EVENTS YET"
-      description="Replies from customers and Meta's status callbacks about your sends will appear here."
+      label={m.events.emptyLabel}
+      description={m.events.empty}
     />
   );
 
   return (
-    <Page title="Events" kicker="Logs" actions={filterControl}>
+    <Page title={m.events.title} kicker={m.kicker} actions={filterControl}>
       <EventCounts
         byType={counts?.inboundByType ?? {}}
         total={counts?.inbound ?? 0}
@@ -557,11 +567,12 @@ function EventCounts({
   activeKind?: string;
   wabaId?: string;
 }) {
-  const entries = eventCountEntries(byType);
+  const m = useMessages(logs);
+  const entries = eventCountEntries(byType, m.kinds);
   const search = wabaId ? { wabaId } : {};
   return (
     <ul
-      aria-label="events by kind"
+      aria-label={m.events.byKind}
       className="mb-4 flex list-none flex-wrap items-center gap-x-2 gap-y-1 p-0 text-[11px] font-medium tracking-wider uppercase"
     >
       <li>
@@ -573,7 +584,7 @@ function EventCounts({
             activeKind === undefined ? "text-foreground" : "text-muted-foreground hover:text-foreground",
           )}
         >
-          <span className="tabular-nums">{total}</span> {total === 1 ? "event" : "events"}
+          <span className="tabular-nums">{total}</span> {m.events.total(total)}
         </Link>
       </li>
       {entries.map((entry) => (

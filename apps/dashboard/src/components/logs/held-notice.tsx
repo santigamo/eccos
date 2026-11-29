@@ -1,5 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import { heldCount, heldSentence, targetMissing } from "../../lib/forwarding";
+import { useMessages } from "../../i18n/context";
+import { targetMissing } from "../../lib/forwarding";
+import { status } from "../../messages/status";
 import { INLINE_LINK } from "../../ui";
 
 /**
@@ -33,6 +35,7 @@ export function HeldNotice({
   retentionDays?: number | null;
   countOnly?: boolean;
 }) {
+  const { held: m } = useMessages(status);
   const held = targetMissing(hasForwardingTarget) && pending > 0;
   return (
     <output
@@ -45,7 +48,7 @@ export function HeldNotice({
     >
       {held ? (
         <>
-          {countOnly ? heldCount(pending) : heldSentence(pending, retentionDays)}
+          {countOnly ? m.count(pending) : m.sentence(pending, retentionDays)}
           {countOnly ? null : (
             <>
               {" "}
@@ -54,7 +57,7 @@ export function HeldNotice({
                 search={wabaId ? { wabaId } : {}}
                 className={INLINE_LINK}
               >
-                Set a forwarding target
+                {m.setTarget}
               </Link>
             </>
           )}

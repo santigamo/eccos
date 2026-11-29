@@ -11,6 +11,8 @@
  * what WENT OUT (a message), and never mix the two hops in one sentence.
  */
 
+import { en, type LogsCopy } from "../messages/logs/en";
+
 /** The em-dash the grid uses wherever a cell has nothing to say. */
 export const EMPTY_CELL = "—";
 
@@ -81,7 +83,7 @@ const MEDIA_KINDS = ["image", "video", "audio", "document", "sticker"];
  * all — both cases the caller says out loud rather than rendering an empty
  * section.
  */
-export function requestReading(request: string): RequestReading | null {
+export function requestReading(request: string, slots: LogsCopy["slots"] = en.slots): RequestReading | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(request);
@@ -96,16 +98,16 @@ export function requestReading(request: string): RequestReading | null {
     text: null,
     values: [],
   };
-  if (reading.kind === "template") readTemplateSend(body.template, reading);
+  if (reading.kind === "template") readTemplateSend(body.template, reading, slots);
   else if (reading.kind === "text") reading.text = asText(asRecord(body.text)?.body);
-  else if (MEDIA_KINDS.includes(reading.kind)) readMediaSend(asRecord(body[reading.kind]), reading);
+  else if (MEDIA_KINDS.includes(reading.kind)) readMediaSend(asRecord(body[reading.kind]), reading, slots);
   return reading;
 }
 
 /** A template send read from its stored `template` object alone, as a conversation stores it. */
-export function templateReading(template: unknown): RequestReading {
+export function templateReading(template: unknown, slots: LogsCopy["slots"] = en.slots): RequestReading {
   const reading: RequestReading = { kind: "template", template: null, text: null, values: [] };
-  readTemplateSend(template, reading);
+  readTemplateSend(template, reading, slots);
   return reading;
 }
 
@@ -132,7 +134,7 @@ function paramValue(param: Record<string, unknown>): { value: string; mono: bool
   return fallback ? { value: fallback, mono: false } : null;
 }
 
-function readTemplateSend(template: unknown, reading: RequestReading): void {
+function readTemplateSend(template: unknown, reading: RequestReading, slots: LogsCopy["slots"]): void {
   const record = asRecord(template);
   if (!record) return;
   reading.template = {
@@ -165,11 +167,11 @@ function readTemplateSend(template: unknown, reading: RequestReading): void {
         // A media header has exactly one parameter and no placeholder to
         // name, so it is labelled by what it IS; a text header's placeholders
         // are numbered inside the header, not continuing the body's run.
-        slot = asText(param.text) ? `Header {{${named ?? headerPositional}}}` : "Header";
+        slot = asText(param.text) ? slots.header(named ?? headerPositional) : slots.headerMedia;
       } else if (type === "button") {
         const index = Number(component.index ?? 0);
         const position = Number.isFinite(index) ? index + 1 : 1;
-        slot = `Button ${position}${asText(component.sub_type)?.toLowerCase() === "url" ? " URL" : ""}`;
+        slot = slots.button(position, asText(component.sub_type)?.toLowerCase() === "url");
         mono = true;
       } else {
         positional += 1;
@@ -181,16 +183,16 @@ function readTemplateSend(template: unknown, reading: RequestReading): void {
   }
 }
 
-function readMediaSend(media: Record<string, unknown> | null, reading: RequestReading): void {
+function readMediaSend(media: Record<string, unknown> | null, reading: RequestReading, slots: LogsCopy["slots"]): void {
   if (!media) return;
   // The caption IS the message the recipient reads; the asset is a reference
   // the operator copies. Two different registers, so two different fields.
   reading.text = asText(media.caption);
   const link = asText(media.link);
   const ref = link ?? asText(media.id);
-  if (ref) reading.values.push({ slot: link ? "Link" : "Media id", value: ref, mono: true });
+  if (ref) reading.values.push({ slot: link ? slots.link : slots.mediaId, value: ref, mono: true });
   const filename = asText(media.filename);
-  if (filename) reading.values.push({ slot: "Filename", value: filename, mono: false });
+  if (filename) reading.values.push({ slot: slots.filename, value: filename, mono: false });
 }
 
 export interface MessageSummary {
@@ -430,26 +432,22 @@ export function errorReading(raw: string): ErrorReading {
  * The label an event kind takes in a COUNT. `reply` and `echo` are countable
  * things and get their plural; `delivered` / `read` / `failed` describe a
  * message and never take one — "55 reads" is a different noun and "2
- * delivereds" is not a word.
+ * delivereds" is not a word. The words live in messages/logs (`kinds`).
  */
-const EVENT_PLURALS: Record<string, string> = {
-  reply: "replies",
-  echo: "echoes",
-  message: "messages",
-  message_echo: "message echoes",
-};
 
 /** The noun for `n` events of one kind. One table, two callers: the count row
- * above the log and the queue's per-batch summary. */
-export function eventKindNoun(kind: string, n: number): string {
-  return n === 1 ? kind : EVENT_PLURALS[kind] ?? kind;
+ * above the log and the queue's per-batch summary. A kind the table does not
+ * know reads as itself. */
+export function eventKindNoun(kind: string, n: number, kinds: LogsCopy["kinds"] = en.kinds): string {
+  const words = Object.hasOwn(kinds, kind) ? kinds[kind] : undefined;
+  return (n === 1 ? words?.one : words?.other) ?? kind;
 }
 
 /** The count row's label, which is a CATEGORY name and so always plural where
  * the kind has one — `replies 0` names the category, `reply 0` would read as a
  * broken sentence. */
-export function eventCountLabel(kind: string): string {
-  return eventKindNoun(kind, 2);
+export function eventCountLabel(kind: string, kinds: LogsCopy["kinds"] = en.kinds): string {
+  return eventKindNoun(kind, 2, kinds);
 }
 
 export interface EventCountEntry {
@@ -478,13 +476,13 @@ export interface EventCountEntry {
  */
 const EVENT_COUNT_ORDER = ["reply", "echo", "message", "message_echo", "sent", "delivered", "read", "failed"];
 
-export function eventCountEntries(byType: Record<string, number>): EventCountEntry[] {
+export function eventCountEntries(byType: Record<string, number>, kinds: LogsCopy["kinds"] = en.kinds): EventCountEntry[] {
   const seen = new Set<string>();
   const entries: EventCountEntry[] = [];
   const push = (kind: string, n: number) => {
     if (seen.has(kind)) return;
     seen.add(kind);
-    entries.push({ kind, label: eventCountLabel(kind), n, family: EVENT_FAMILIES[kind] ?? "status" });
+    entries.push({ kind, label: eventCountLabel(kind, kinds), n, family: EVENT_FAMILIES[kind] ?? "status" });
   };
   for (const kind of EVENT_COUNT_ORDER) {
     const n = byType[kind] ?? 0;
