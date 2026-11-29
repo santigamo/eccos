@@ -14,7 +14,8 @@ import {
   authErrorMessage,
   AUTH_ERROR_BANNER_CLASS,
 } from "../components/auth/auth-page";
-import { AUTH_LINK_EXPIRY_LABEL } from "../auth/mail";
+import { useMessages } from "../i18n/context";
+import { auth } from "../messages/auth";
 
 type ForgotSearch = { error?: string; sent?: string };
 
@@ -31,6 +32,8 @@ export const Route = createFileRoute("/forgot-password")({
 });
 
 function ForgotPasswordPage() {
+  const m = useMessages(auth);
+  const f = m.forgot;
   const { sent } = useSearch({ from: "/forgot-password" });
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -45,8 +48,8 @@ function ForgotPasswordPage() {
   const showSent = submitted || Boolean(sent);
 
   useEffect(() => {
-    document.title = showSent ? "Check your inbox · Eccos" : "Forgot password · Eccos";
-  }, [showSent]);
+    document.title = showSent ? f.tabSent : f.tabAsk;
+  }, [showSent, f]);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -58,7 +61,7 @@ function ForgotPasswordPage() {
     });
     setPending(false);
     if (result.error) {
-      setError(authErrorMessage(result.error, "Could not start the reset"));
+      setError(authErrorMessage(result.error, f.failed, m.errors));
       return;
     }
     // Generic response either way (anti-enumeration, contract §8).
@@ -67,22 +70,19 @@ function ForgotPasswordPage() {
   }
 
   return (
-    <AuthCard title="Reset your password">
+    <AuthCard title={f.title}>
       {showSent ? (
         <>
           <FrameHeader>
-            <FrameTitle>Check your inbox</FrameTitle>
-            <FrameDescription>
-              If that address exists in our system, a reset link is on its way
-              and is valid for {AUTH_LINK_EXPIRY_LABEL}.
-            </FrameDescription>
+            <FrameTitle>{f.sentTitle}</FrameTitle>
+            <FrameDescription>{f.sentBody}</FrameDescription>
           </FrameHeader>
           {/* "You entered", never "Sent to": this screen must not confirm that
               an account exists (contract §8), and "sent" would. Reading the
               address back is still worth it — a typo is the reader's own most
               likely mistake, and it is the one they can fix. */}
           {sentEmail ? (
-            <AddressReadback label="You entered" email={sentEmail} />
+            <AddressReadback label={f.youEntered} email={sentEmail} />
           ) : null}
           {/* FramePanel is plain block flow, not a flex column with a gap:
               the readback above ends flush, so the link carries its own top
@@ -91,23 +91,21 @@ function ForgotPasswordPage() {
             href="/signin"
             className="text-muted-foreground mt-4 inline-block text-sm hover:text-foreground"
           >
-            Back to sign in
+            {f.backToSignIn}
           </a>
         </>
       ) : (
         <>
           <FrameHeader>
-            <FrameTitle>Forgot your password?</FrameTitle>
-            <FrameDescription>
-              Enter your account email and we will send a reset link.
-            </FrameDescription>
+            <FrameTitle>{f.heading}</FrameTitle>
+            <FrameDescription>{f.intro}</FrameDescription>
           </FrameHeader>
           <form className="flex flex-col gap-4" onSubmit={onSubmit}>
             <label
               htmlFor="forgot-email"
               className="flex flex-col gap-1.5 text-[11px] font-medium tracking-wider text-muted-foreground uppercase"
             >
-              Email
+              {m.fields.email}
               <Input
                 id="forgot-email"
                 type="email"
@@ -125,7 +123,7 @@ function ForgotPasswordPage() {
               </p>
             ) : null}
             <Button type="submit" disabled={pending}>
-              {pending ? "Sending…" : "Send reset link"}
+              {pending ? f.pending : f.submit}
             </Button>
           </form>
         </>

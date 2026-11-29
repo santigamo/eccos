@@ -2,6 +2,10 @@ import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePoll } from "../../hooks/use-poll";
+import { useLocale, useMessages } from "../../i18n/context";
+import { rich } from "../../lib/rich-text";
+import { errors } from "../../messages/errors";
+import { setup } from "../../messages/setup";
 import { friendlyFailure, sendTestFailureCopy } from "../../lib/failure";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
 import { digitsOf, plusNumber, type SendOutcome, sendToOutcome, shortTime } from "../../lib/setup-test";
@@ -12,6 +16,7 @@ import { Stepper } from "../connect-wizard/stepper";
 import { BackAction, WizardCard, WizardFooter, WizardHeading } from "../connect-wizard/wizard-frame";
 import type { Proof } from "./activation-paywall";
 import { CopyLink } from "./self-test-qr";
+import { CLOCK } from "./use-latest-exchange";
 import { Waiting } from "./waiting";
 
 /** Meta's sample template, there on every new WABA: the one send that needs no approval wait. */
@@ -39,6 +44,9 @@ export function SendTest({
   onSuccess: (proof: Proof) => void;
   now?: () => number;
 }) {
+  const m = useMessages(setup);
+  const e = useMessages(errors);
+  const { locale } = useLocale();
   const [since] = useState(now);
   const [to, setTo] = useState("");
   const [outcome, setOutcome] = useState<SendOutcome>({ state: "waiting" });
@@ -59,11 +67,7 @@ export function SendTest({
       onSuccess({
         title: plusNumber(digits),
         messages: [{ key: "out", direction: "out", text: "Hello World", at: next.at, delivered: true }],
-        note: (
-          <>
-            Delivered to {plusNumber(digits)} at <span className="font-mono text-xs text-foreground">{shortTime(next.at)}</span>.
-          </>
-        ),
+        note: rich(m.proof.delivered(plusNumber(digits), shortTime(next.at, locale)), CLOCK),
       });
     }
   }, valid && outcome.state !== "delivered");
@@ -75,8 +79,8 @@ export function SendTest({
     try {
       const payload = { wabaId, phoneNumberId, to: digits, ...HELLO_WORLD };
       const res = await sendKeyed(gate.current, payload, (data) => sendTemplateTest({ data }));
-      if (!res.ok) setError(friendlyFailure(res, "We couldn't send the test. Try again in a moment."));
-      else if (!res.data.ok) setError(sendTestFailureCopy(res.data.code, null).detail);
+      if (!res.ok) setError(friendlyFailure(res, m.send.failed, e.failure));
+      else if (!res.data.ok) setError(sendTestFailureCopy(res.data.code, null, e.send).detail);
     } finally {
       setBusy(false);
     }
@@ -84,15 +88,13 @@ export function SendTest({
 
   return (
     <WizardCard>
-      <WizardHeading title="Send a test to your own phone">
-        Three steps. When the message reaches your phone, your setup is complete.
-      </WizardHeading>
+      <WizardHeading title={m.send.title}>{m.send.intro}</WizardHeading>
       <Stepper
         steps={[
           {
             key: "key",
-            text: "Copy your key now.",
-            note: "We show it only once.",
+            text: m.send.copyKey,
+            note: m.send.onlyOnce,
             extra: (
               <div className="flex h-11 items-center justify-between gap-3 border border-(--line-strong) px-3.5">
                 <span className="min-w-0 truncate font-mono text-[13px] text-foreground">{apiKey}</span>
@@ -102,7 +104,7 @@ export function SendTest({
           },
           {
             key: "phone",
-            text: <label htmlFor={field}>Type your own phone number, with country code.</label>,
+            text: <label htmlFor={field}>{m.send.phone}</label>,
             extra: (
               <Input
                 id={field}
@@ -120,21 +122,21 @@ export function SendTest({
             key: "example",
             text: (
               <span className="flex w-full items-start justify-between gap-3">
-                <span>Paste this example into a terminal, or pass it to your developer.</span>
-                <CopyLink value={sendSnippet(snippet)} label="Copy example" />
+                <span>{m.send.example}</span>
+                <CopyLink value={sendSnippet(snippet)} label={m.send.copyExample} />
               </span>
             ),
-            note: "It sends Meta's sample message, Hello World.",
+            note: m.send.sampleNote,
             extra: <SendSnippet {...snippet} />,
           },
         ]}
       />
       {outcome.state === "failed" ? (
-        <Callout tone="error">Meta did not deliver it{outcome.reason ? `: ${outcome.reason}` : ""}. Check the number and send again.</Callout>
+        <Callout tone="error">{m.send.notDelivered(outcome.reason)}</Callout>
       ) : valid ? (
         <div className="border-t border-border pt-4">
           <Waiting>
-            <span className="text-[15px] leading-5 font-semibold text-foreground">Waiting for the message to reach your phone</span>
+            <span className="text-[15px] leading-5 font-semibold text-foreground">{m.send.waiting}</span>
           </Waiting>
         </div>
       ) : null}
@@ -148,7 +150,7 @@ export function SendTest({
           onClick={() => void sendHere()}
           className="h-12 w-full px-4 text-sm font-medium sm:h-11 sm:w-auto"
         >
-          No terminal? Send it from here
+          {m.send.sendHere}
         </Button>
       </WizardFooter>
     </WizardCard>

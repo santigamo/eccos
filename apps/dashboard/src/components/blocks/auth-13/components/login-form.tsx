@@ -13,6 +13,8 @@ import {
   AUTH_ERROR_BANNER_CLASS,
 } from "@/components/auth/auth-page";
 import { PasswordField } from "@/components/auth/password-field";
+import { useMessages } from "@/i18n/context";
+import { auth } from "@/messages/auth";
 import { ArrowRightIcon } from "lucide-react";
 
 type FormSubmitHandler = NonNullable<ComponentProps<"form">["onSubmit"]>;
@@ -51,6 +53,7 @@ export function LoginForm({
   fieldErrors?: Record<string, string | null>;
   onFieldClear?: (key: string) => void;
 }) {
+  const m = useMessages(auth);
   const clearField = (key: string) => onFieldClear?.(key);
   return (
     <div className="mx-auto flex w-full max-w-[22rem] flex-col gap-8">
@@ -65,10 +68,10 @@ export function LoginForm({
 
         <div className="flex flex-col gap-2">
           <h1 className="text-3xl leading-tight font-semibold text-balance">
-            Sign in
+            {m.signIn.title}
           </h1>
           <p className="text-muted-foreground text-base text-pretty">
-            The self-hosted gateway for the official WhatsApp Cloud API.
+            {m.signIn.tagline}
           </p>
         </div>
       </div>
@@ -81,7 +84,7 @@ export function LoginForm({
               htmlFor="signin-email"
               className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase"
             >
-              Email
+              {m.fields.email}
             </FieldLabel>
             <Input
               id="signin-email"
@@ -107,7 +110,7 @@ export function LoginForm({
           </Field>
           <PasswordField
             id="signin-password"
-            label="Password"
+            label={m.fields.password}
             value={password}
             onChange={(value) => {
               onPasswordChange(value);
@@ -136,14 +139,14 @@ export function LoginForm({
 
         <div className="flex items-center justify-between gap-3">
           <Button type="submit" disabled={pending}>
-            {pending ? "Signing in…" : "Sign in"}
+            {pending ? m.signIn.pending : m.signIn.submit}
             <ArrowRightIcon aria-hidden="true" data-icon="inline-end" />
           </Button>
           <a
             href="/forgot-password"
             className="text-muted-foreground text-xs hover:text-foreground"
           >
-            Forgot password?
+            {m.signIn.forgot}
           </a>
         </div>
       </form>
@@ -151,14 +154,14 @@ export function LoginForm({
       <div className="flex items-center gap-3">
         <Separator className="flex-1" />
         <span className="text-muted-foreground text-xs uppercase tracking-wider">
-          New to Eccos
+          {m.signIn.newToEccos}
         </span>
         <Separator className="flex-1" />
       </div>
 
       <a href={signUpHref} className="block">
         <Button type="button" variant="outline" className="w-full">
-          Create your account
+          {m.signIn.createAccount}
         </Button>
       </a>
     </div>

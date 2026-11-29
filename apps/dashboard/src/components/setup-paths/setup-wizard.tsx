@@ -1,20 +1,23 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useMessages } from "../../i18n/context";
 import { type Activation, markPaywallSeen } from "../../lib/activation";
+import { setup } from "../../messages/setup";
 import { FounderNote, PrimaryAction, WizardCard, WizardFooter, WizardHeading, WizardProgress } from "../connect-wizard/wizard-frame";
 import { WriteStep } from "../connect-wizard/write-step";
-import { ActivationPaywall, PAYWALL_TITLE, type Proof, ProofColumn } from "./activation-paywall";
+import { ActivationPaywall, type Proof, ProofColumn } from "./activation-paywall";
 import { type Goal, GoalStep } from "./goal-step";
 import { InboxTest } from "./inbox-test";
 import { KeyStep } from "./key-step";
 import { SendTest } from "./send-test";
 import { ToolAddressStep } from "./tool-address-step";
-import { GUIDES, type Tool } from "./tool-guides";
+import type { Tool } from "./tool-guides";
 import { ToolPickStep } from "./tool-pick-step";
 import { ToolTest } from "./tool-test";
 
+/** Which screen of the wizard, and which step of four it is on; the paywall says "Done" instead of a name. */
 type View = "goal" | "inbox" | "tool-pick" | "tool-address" | "tool-test" | "key" | "send" | "paywall";
 
-const PROGRESS: Record<View, [step: number, label?: string]> = {
+const PROGRESS: Record<View, [step: number, done?: true]> = {
   goal: [3],
   "tool-pick": [3],
   "tool-address": [3],
@@ -22,7 +25,7 @@ const PROGRESS: Record<View, [step: number, label?: string]> = {
   inbox: [4],
   "tool-test": [4],
   send: [4],
-  paywall: [4, "Done"],
+  paywall: [4, true],
 };
 
 export type SetupWizardProps = {
@@ -58,6 +61,7 @@ export function SetupWizard({
   navigate,
   now = Date.now,
 }: SetupWizardProps) {
+  const m = useMessages(setup);
   const [view, setView] = useState<View>(activation ? "paywall" : "goal");
   const [goal, setGoal] = useState<Goal | null>(null);
   const [tool, setTool] = useState<Tool>("make");
@@ -117,7 +121,7 @@ export function SetupWizard({
     case "tool-address":
       screen = (
         <ToolAddressStep
-          guide={GUIDES[tool]}
+          tool={tool}
           wabaId={wabaId}
           initialUrl={savedUrl}
           onSaved={(url, at) => {
@@ -132,7 +136,7 @@ export function SetupWizard({
     case "tool-test":
       screen = (
         <ToolTest
-          guide={GUIDES[tool]}
+          tool={tool}
           wabaId={wabaId}
           phone={phone}
           savedAt={savedAt}
@@ -179,16 +183,16 @@ export function SetupWizard({
               numbers={numbers}
               canManage={canManage}
               activation={activation}
-              heading={<WizardHeading title={PAYWALL_TITLE} />}
+              heading={<WizardHeading title={m.paywall.title} />}
               onContinue={onContinue}
             />
           ) : (
             <>
-              <WizardHeading title={PAYWALL_TITLE} />
+              <WizardHeading title={m.paywall.title} />
               {proof ? <ProofColumn proof={proof} /> : null}
               <WizardFooter>
                 <span />
-                <PrimaryAction onClick={onContinue}>Continue to the console</PrimaryAction>
+                <PrimaryAction onClick={onContinue}>{m.continueToConsole}</PrimaryAction>
               </WizardFooter>
             </>
           )}
@@ -198,10 +202,10 @@ export function SetupWizard({
     }
   }
 
-  const [step, label] = PROGRESS[view];
+  const [step, done] = PROGRESS[view];
   return (
     <div ref={root} className="flex w-full max-w-160 flex-col gap-4">
-      <WizardProgress step={step} label={label} />
+      <WizardProgress step={step} label={done ? m.done : undefined} />
       {writing ? (
         <WriteStep context={[`Path: ${goal ?? "not chosen yet"}`, `Stopped at: ${view}`]} onBack={() => setWriting(false)} />
       ) : null}

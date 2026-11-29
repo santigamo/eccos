@@ -59,8 +59,8 @@ export function failureCopy(failure: Failure, m: ErrorCopy["failure"] = en.failu
  * one, `fallback` when the only words are the server's (an unreachable gateway,
  * a refusal with no reason code). Raw provider text never reaches a customer.
  */
-export function friendlyFailure(failure: Failure, fallback: string): string {
-  const { detail } = failureCopy(failure);
+export function friendlyFailure(failure: Failure, fallback: string, m: ErrorCopy["failure"] = en.failure): string {
+  const { detail } = failureCopy(failure, m);
   return detail === failure.error ? fallback : detail;
 }
 

@@ -3,6 +3,9 @@ import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { createOrganization } from "../organizations";
+import { useMessages } from "../i18n/context";
+import { auth } from "../messages/auth";
+import type { CreateWorkspaceCode } from "../lib/auth-codes";
 import { Page } from "../ui";
 import {
   Frame,
@@ -41,8 +44,9 @@ export const Route = createFileRoute("/workspaces/new")({
 });
 
 function NewWorkspacePage() {
+  const { workspace } = useMessages(auth);
   const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<CreateWorkspaceCode | null>(null);
   const [pending, setPending] = useState(false);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -57,12 +61,12 @@ function NewWorkspacePage() {
       // Thrown client failure (network, non-JSON 5xx): reset pending and show
       // a generic error instead of a stuck button.
       setPending(false);
-      setError("Could not create the workspace right now. Please try again.");
+      setError("retry");
       return;
     }
     setPending(false);
     if (!result.ok) {
-      setError(result.error);
+      setError(result.code);
       return;
     }
     // Better Auth makes a newly created organization the session's active one,
@@ -74,7 +78,7 @@ function NewWorkspacePage() {
   }
 
   return (
-    <Page title="New workspace" kicker="Workspaces">
+    <Page title={workspace.newTitle} kicker={workspace.newKicker}>
       {/* A single-form page, so the frame is centred and lifted ABOVE the
           optical centre rather than left-aligned at the top of a mostly empty
           column: on a tall viewport a top-anchored form leaves the eye and the
@@ -86,12 +90,10 @@ function NewWorkspacePage() {
             <FramePanel fit>
               <FrameHeader className="gap-1.5 pt-0">
                 <FrameTitle className="text-sm font-semibold">
-                  Create another workspace
+                  {workspace.anotherTitle}
                 </FrameTitle>
                 <FrameDescription className="max-w-prose text-pretty">
-                  A workspace is a separate Eccos account with its own numbers,
-                  keys, and logs — nothing is shared with the one you are in now.
-                  You will be switched into the new workspace once it is created.
+                  {workspace.anotherBody}
                 </FrameDescription>
               </FrameHeader>
               <div className="pt-5">
@@ -99,7 +101,7 @@ function NewWorkspacePage() {
                   idPrefix="new-workspace"
                   name={name}
                   onNameChange={setName}
-                  error={error}
+                  error={error ? workspace.errors[error] : null}
                   pending={pending}
                   onSubmit={onSubmit}
                 />

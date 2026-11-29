@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
 import { Frame, FramePanel } from "@/components/reui/frame";
+import { useMessages } from "@/i18n/context";
+import { auth } from "@/messages/auth";
 import { SilkPanel } from "./silk-panel";
 
 /**
@@ -16,6 +18,7 @@ import { SilkPanel } from "./silk-panel";
  * grid and the brand panel.
  */
 export function AuthSplitShell({ children }: { children: ReactNode }) {
+  const { brand } = useMessages(auth);
   return (
     <main
       id="main-content"
@@ -46,17 +49,15 @@ export function AuthSplitShell({ children }: { children: ReactNode }) {
                 <div className="relative flex min-h-0 flex-1 flex-col justify-between gap-10 p-8 xl:p-10">
                   <div className="flex flex-col gap-4">
                     <p className="text-[11px] font-medium tracking-[0.22em] text-muted-foreground uppercase">
-                      The official WhatsApp Cloud API
+                      {brand.eyebrow}
                     </p>
                     <h2 className="text-[1.75rem] leading-tight font-normal tracking-[-0.012em] text-foreground text-balance">
-                      Your numbers. Your server.{" "}
+                      {brand.headline[0]}{" "}
                       <br />
-                      Your rules.
+                      {brand.headline[1]}
                     </h2>
                     <p className="text-muted-foreground max-w-sm text-sm text-pretty">
-                      Automate WhatsApp on Meta&apos;s official API, on
-                      infrastructure you own. No middleman, no per-message
-                      markup.
+                      {brand.pitch}
                     </p>
                   </div>
                 </div>

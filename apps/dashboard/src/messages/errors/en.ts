@@ -1,7 +1,6 @@
 import type { ConnectFailureCode, SendTestFailureCode, SendTextFailureCode } from "@eccos/gateway-contract";
 import type { ForbiddenReason } from "../../auth/tenant";
 import { plural } from "../../i18n/format";
-import { STEP_UP_COPY } from "../../lib/step-up";
 import type { ConnectReadinessCode } from "../../server/gateway";
 
 /**
@@ -33,8 +32,14 @@ export const en = {
         title: "Not available to your role",
         detail: "Your role in this workspace does not allow this. Ask an owner or an admin to widen it.",
       },
-      "totp-required": { title: STEP_UP_COPY["totp-required"].title, detail: STEP_UP_COPY["totp-required"].refused },
-      "reauth-required": { title: STEP_UP_COPY["reauth-required"].title, detail: STEP_UP_COPY["reauth-required"].refused },
+      "totp-required": {
+        title: "Set up two-factor authentication",
+        detail: "This action is protected. Set up two-factor authentication under Settings, then try again.",
+      },
+      "reauth-required": {
+        title: "Confirm it's you",
+        detail: "This action needs your two-factor code again. Try it once more and confirm when asked.",
+      },
       "workspace-changed": { title: "Workspace changed", detail: "You switched workspace in another tab. Reload this page." },
       /** A refusal with no reason code: the server's own words follow. */
       other: { title: "Not allowed" },
