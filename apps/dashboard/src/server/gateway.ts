@@ -1743,7 +1743,7 @@ export const getOutboundMessage = createServerFn({ method: "GET" })
   .validator(validateOutboundMessageInput)
   .handler(({ data }): Promise<Result<OutboundRow | null>> =>
     withScopedData({ action: "view", wabaId: data.wabaId, rejectUnknown: true }, (gateway, org) =>
-      gateway.readOutboundMessage(org, { messageId: data.messageId }),
+      gateway.readOutboundMessage({ ...org, wabaId: data.wabaId }, { messageId: data.messageId }),
     ),
   );
 

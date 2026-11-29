@@ -60,10 +60,27 @@ describe("readOutboundMessage", () => {
     expect((await rpc().readOutboundMessage(org, { messageId: "wamid.FOREIGN" })).data).toBeNull();
   });
 
+  it("requires the WABA: an omitted or blank one never falls back to the account's default", async () => {
+    await expect(rpc().readOutboundMessage({ organizationId: ORG_ID } as typeof org, { messageId: "wamid.REPLY" })).rejects.toThrow(
+      "wabaId is required",
+    );
+    await expect(rpc().readOutboundMessage({ ...org, wabaId: " " }, { messageId: "wamid.REPLY" })).rejects.toThrow(
+      "wabaId is required",
+    );
+  });
+
+  it("requires a message id", async () => {
+    await expect(rpc().readOutboundMessage(org, { messageId: " " })).rejects.toThrow("messageId is required");
+  });
+
   it("is a point lookup on the transport index", async () => {
     await runInDurableObject(getGatewayStubForWaba(env, TEST_WABA_ID), async (i: EccosGateway) => {
       const plan = i.sql
-        .exec("EXPLAIN QUERY PLAN SELECT id FROM outbound_messages WHERE transport_message_id = ? ORDER BY id DESC LIMIT 1", "x")
+        .exec(
+          `EXPLAIN QUERY PLAN SELECT id, transport_message_id, recipient, phone_number_id, request, status, error, created_at
+           FROM outbound_messages WHERE transport_message_id = ? ORDER BY id DESC LIMIT 1`,
+          "x",
+        )
         .toArray()
         .map((row) => String(row.detail));
       expect(plan.join(" ")).toContain("idx_outbound_transport");

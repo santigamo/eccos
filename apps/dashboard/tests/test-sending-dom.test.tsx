@@ -190,8 +190,14 @@ describe("Test sending in a DOM", () => {
   test("a send Meta refuses at once with #10 opens the fix, and test again starts a new run", async () => {
     stubs.sendText = async () => ({ ok: true, data: { ok: false, code: "graph", detail: "permission" } });
     outboundRows = [row([], { transport_message_id: null, status: "failed", error: JSON.stringify({ error: { code: 10, message: "x" } }) })];
+    const reads: unknown[] = [];
+    stubs.listOutbound = async (input) => {
+      reads.push(input);
+      return { ok: true, data: outboundRows };
+    };
     const { host } = await mount();
     await press(host, "Send reply");
+    expect(reads[0]).toEqual({ data: { wabaId: "100", status: "failed" } });
     expect(host.textContent).toContain("Send blocked");
     expect(host.textContent).toContain("Meta error 10");
     await press(host, "I fixed it, test again");

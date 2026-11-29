@@ -200,7 +200,7 @@ function TestRun({
       if (!res.ok) return setFailure(friendlyFailure(res, "We couldn't send the reply. Try again in a moment."));
       if (res.data.ok) return setSent(res.data.messageId);
       if (res.data.code === "graph") {
-        const rows = await listOutbound({ data: { wabaId } });
+        const rows = await listOutbound({ data: { wabaId, status: "failed" } });
         const code = rows.ok ? refusedSendCode(rows.data, arrived.waId, clicked) : null;
         if (code && BLOCK_CODES.has(code)) return onResult({ state: "blocked", code });
       }
