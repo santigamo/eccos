@@ -6,12 +6,13 @@ import type { ConnectPath } from "./embedded-signup";
 export const EXCLUSIVE_BLOCKERS = ["meta-ai", "page", "unverified", "provider"] as const;
 export type ExclusiveBlocker = (typeof EXCLUSIVE_BLOCKERS)[number];
 
-/** What a customer can say Meta showed, when Meta's window closed without telling us. */
-export type Blocker = ExclusiveBlocker | "pairing" | "login" | "mistake";
-export type PickerOption = Blocker | "other";
+/** What a customer can say Meta showed, when Meta's window closed without telling us; `refused` is any exclusivity blocker. */
+export const PICKER_OPTIONS = ["retry", "refused", "pairing", "other"] as const;
+export type PickerOption = (typeof PICKER_OPTIONS)[number];
+export type Blocker = Exclude<PickerOption, "other">;
 
 /** Which troubleshooting screen an attempt's feedback opens. `closed` asks which message Meta showed. */
-export type Trouble = Blocker | "regular-app" | "pin" | "meta" | "popup" | "closed" | "closed-qr" | "error";
+export type Trouble = ExclusiveBlocker | Blocker | "regular-app" | "pin" | "meta" | "popup" | "closed" | "closed-qr" | "error";
 
 const BY_CODE: Record<string, Trouble> = {
   "3441067": "provider",
@@ -37,16 +38,6 @@ export function troubleFor(feedback: Feedback | null): Trouble | null {
 /** The exclusivity blockers a card names besides its own, so the next retry meets none of them. */
 export function otherBlockers(trouble: Trouble): ExclusiveBlocker[] {
   return EXCLUSIVE_BLOCKERS.filter((blocker) => blocker !== trouble);
-}
-
-const QUICK_CLOSE_MS = 30_000;
-const PICKER_ORDER: PickerOption[] = ["unverified", "meta-ai", "page", "provider", "pairing", "login", "mistake", "other"];
-const QUICK_FIRST: PickerOption[] = ["login", "mistake"];
-
-/** A window closed within seconds rarely reached a blocker: the login or a slip comes first then. */
-export function pickerOrder(openForMs: number | undefined): PickerOption[] {
-  if (openForMs === undefined || openForMs >= QUICK_CLOSE_MS) return PICKER_ORDER;
-  return [...QUICK_FIRST, ...PICKER_ORDER.filter((option) => !QUICK_FIRST.includes(option))];
 }
 
 /** Where Meta's window was closed, when the console knows the screen. */

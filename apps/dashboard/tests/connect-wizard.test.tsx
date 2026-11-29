@@ -475,10 +475,9 @@ describe("troubleshooting", () => {
 });
 
 describe("closed with no word from Meta", () => {
-  async function closedQuietly(after = 0) {
+  async function closedQuietly() {
     const host = await wizard();
     await openMeta(host);
-    if (after) await act(async () => void (await new Promise((resolve) => setTimeout(resolve, after))));
     await act(async () => loginCallback?.({ authResponse: null }));
     await settle();
     return host;
@@ -486,24 +485,39 @@ describe("closed with no word from Meta", () => {
   const options = (host: HTMLElement) =>
     [...host.querySelectorAll("section ul li button")].map((b) => b.textContent ?? "");
 
-  test("asks which message Meta showed, a quick close leading with the login and a slip", async () => {
+  test("asks which message Meta showed, with four answers", async () => {
     const host = await closedQuietly();
     expect(heading(host)).toBe("Which message did Meta show?");
-    const listed = options(host);
-    expect(listed).toHaveLength(8);
-    expect(listed[0]).toBe("I could not log in to Facebook");
-    expect(listed[1]).toBe("I closed it by mistake");
-    expect(listed.at(-1)).toBe("Something else");
+    expect(options(host)).toEqual([
+      "I closed it, or couldn't log in to Facebook",
+      "Meta said my number can't be used",
+      "The QR code or pairing with my phone failed",
+      "Something else",
+    ]);
   });
 
-  test("a choice opens its guide and is counted; Back returns to the list", async () => {
+  test("a refused number lists every tie with Meta's words, and the fix reopens Meta", async () => {
     const host = await closedQuietly();
-    await press(host, "Meta mentioned Meta AI or Meta Business Agent");
-    expect(heading(host)).toBe("Meta's AI agent is on in your WhatsApp Business app");
-    expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "meta-ai" }]);
+    await press(host, "Meta said my number can't be used");
+    expect(heading(host)).toBe("Meta won't use a number that is still tied to something else");
+    expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "refused" }]);
+    for (const code of ["#3441060", "#2655123", "#2655122", "#3441067"]) expect(host.textContent).toContain(code);
+    expect(host.textContent).toContain("Disconnect AI");
+    act(() => control(host, "I fixed it, open Meta again").click());
+    expect(loginCalls).toBe(2);
+  });
+
+  test("a close or a login problem retries, with the Facebook help on the same screen; Back returns to the list", async () => {
+    const host = await closedQuietly();
+    await press(host, "I closed it, or couldn't log in to Facebook");
+    expect(heading(host)).toBe("No problem, nothing changed");
+    expect(host.textContent).toContain("log in at facebook.com first");
     await press(host, "Back");
     expect(heading(host)).toBe("Which message did Meta show?");
-    await press(host, "I closed it by mistake");
+    await press(host, "The QR code or pairing with my phone failed");
+    expect(host.textContent).toContain("Use an access code instead");
+    await press(host, "Back");
+    await press(host, "I closed it, or couldn't log in to Facebook");
     await press(host, "Open Meta again");
     expect(loginCalls).toBe(2);
   });

@@ -1,5 +1,5 @@
 import type { SignupErrorCode, SignupErrorCopy } from "../connect-result";
-import type { ConnectCopy, GuideStep } from "./en";
+import type { ConnectCopy } from "./en";
 
 type Pair = [done: string, todo: string];
 
@@ -210,20 +210,24 @@ export const es: ConnectCopy = {
     items: [
       {
         title: "El agente de IA de Meta en la app WhatsApp Business",
+        shows: "Meta dice que está conectado a Meta Business Agent (#3441060)",
         how: "En la app: Herramientas, luego Meta Business Agent, luego Ajustes de respuesta, luego Desconectar IA.",
       },
       {
         title: "Una página de Facebook vinculada al número",
+        shows: "Meta dice que ya está conectado a una página de Facebook (#2655123)",
         how: "En la app: Ajustes, luego Herramientas para la empresa, luego Facebook e Instagram, luego Quitar WhatsApp. El botón de WhatsApp de la página deja de funcionar. Tus chats se quedan.",
       },
       {
         title:
           "Una copia sin verificar en otra cuenta de WhatsApp, como una app de prueba de un desarrollador",
+        shows: "Meta pone el número en gris: “No apto” (#2655122)",
         how: "En Configuración del negocio: Cuentas, luego Cuentas de WhatsApp, luego esa cuenta, luego Cuentas de WhatsApp vinculadas, luego Desvincular. Después, en la ventana de Meta, elige “Añadir un número nuevo” y escríbelo.",
       },
       {
         title:
           "Otro proveedor de WhatsApp, como un chatbot, un CRM o una agencia",
+        shows: "Meta dice que está en una cuenta de WhatsApp Business de un porfolio que no gestionas (#3441067)",
         how: "Pídele que libere el número de su cuenta de WhatsApp y espera a que te lo confirme.",
       },
     ],
@@ -468,21 +472,17 @@ export const es: ConnectCopy = {
         },
       ],
     },
-    login: {
-      title: "Facebook no te dejó entrar",
-      body: "La ventana de Meta empieza con un inicio de sesión de Facebook. No ha cambiado nada en tu número.",
+    retry: {
+      title: "No pasa nada, no ha cambiado nada",
+      body: "Meta recuerda casi todo lo que escribiste. Ábrelo de nuevo y sigue donde lo dejaste.",
       steps: [
-        {
-          text: "En una pestaña nueva, entra en facebook.com.",
-          note: "Si Facebook te pide confirmar que eres tú, termina eso allí.",
-        },
+        { text: "¿Facebook no te dejó entrar? En una pestaña nueva, entra primero en facebook.com.", note: "Si Facebook te pide confirmar que eres tú, termina eso allí." },
         { text: "Vuelve a esta pestaña y abre Meta de nuevo." },
       ],
     },
-    mistake: {
-      title: "No pasa nada, no ha cambiado nada",
-      body: "Meta recuerda casi todo lo que escribiste. Ábrelo de nuevo y sigue donde lo dejaste.",
-      steps: [] as GuideStep[],
+    refused: {
+      title: "Meta no usa un número que siga ligado a otra cosa",
+      body: "Busca abajo el mensaje que te mostró Meta y quita ese vínculo. Meta solo muestra uno cada vez, así que quita también cualquier otro que te afecte.",
     },
     closedQr: {
       title: "La ventana de Meta se cerró en el paso del código QR",
@@ -508,13 +508,9 @@ export const es: ConnectCopy = {
       body: "La ventana de Meta se cerró antes del final. No ha cambiado nada, tu número funciona como antes. Elige lo que viste y te enseñamos cómo arreglarlo.",
       label: "¿Qué viste?",
       options: {
-        unverified: "Mi número salía en gris, o Meta decía “No apto”",
-        "meta-ai": "Meta mencionaba Meta AI o Meta Business Agent",
-        page: "Meta decía que el número está vinculado a una página de Facebook",
-        provider: "Meta decía que otro negocio o proveedor tiene el número",
+        retry: "La cerré, o no pude entrar en Facebook",
+        refused: "Meta dijo que mi número no se puede usar",
         pairing: "Falló el código QR o el emparejamiento con mi móvil",
-        login: "No pude entrar en Facebook",
-        mistake: "La cerré sin querer",
         other: "Otra cosa",
       },
     },

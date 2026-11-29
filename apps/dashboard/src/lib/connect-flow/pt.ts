@@ -1,5 +1,5 @@
 import type { SignupErrorCode, SignupErrorCopy } from "../connect-result";
-import type { ConnectCopy, GuideStep } from "./en";
+import type { ConnectCopy } from "./en";
 
 type Pair = [done: string, todo: string];
 
@@ -208,20 +208,24 @@ export const pt: ConnectCopy = {
     items: [
       {
         title: "O agente de IA da Meta no app WhatsApp Business",
+        shows: "A Meta diz que está conectado ao Meta Business Agent (#3441060)",
         how: "No app: Ferramentas, depois Meta Business Agent, depois Configurações de resposta, depois Desconectar IA.",
       },
       {
         title: "Uma Página do Facebook vinculada ao número",
+        shows: "A Meta diz que já está conectado a uma Página do Facebook (#2655123)",
         how: "No app: Configurações, depois Ferramentas comerciais, depois Facebook e Instagram, depois Remover a conta do WhatsApp. O botão do WhatsApp da Página para de funcionar. Suas conversas continuam.",
       },
       {
         title:
           "Uma cópia não verificada em outra conta do WhatsApp, como um app de teste de um desenvolvedor",
+        shows: "A Meta mostra o número em cinza: “Não qualificado” (#2655122)",
         how: "Nas Configurações do negócio: Contas, depois Contas do WhatsApp, depois essa conta, depois Contas do WhatsApp vinculadas, depois Desvincular. Depois, na janela da Meta, escolha “Adicionar um novo número” e digite.",
       },
       {
         title:
           "Outro provedor de WhatsApp, como um chatbot, um CRM ou uma agência",
+        shows: "A Meta diz que está em uma conta do WhatsApp Business de um portfólio que você não gerencia (#3441067)",
         how: "Peça que eles liberem o número da conta do WhatsApp deles e espere a confirmação.",
       },
     ],
@@ -465,21 +469,17 @@ export const pt: ConnectCopy = {
         },
       ],
     },
-    login: {
-      title: "O Facebook não deixou você entrar",
-      body: "A janela da Meta começa com um login do Facebook. Nada mudou no seu número.",
+    retry: {
+      title: "Sem problema, nada mudou",
+      body: "A Meta lembra quase tudo o que você digitou. Abra de novo e continue de onde parou.",
       steps: [
-        {
-          text: "Em uma nova aba, entre em facebook.com.",
-          note: "Se o Facebook pedir para confirmar que é você, termine isso lá.",
-        },
+        { text: "O Facebook não deixou você entrar? Em uma nova aba, entre primeiro em facebook.com.", note: "Se o Facebook pedir para confirmar que é você, conclua isso lá." },
         { text: "Volte para esta aba e abra a Meta de novo." },
       ],
     },
-    mistake: {
-      title: "Sem problema, nada mudou",
-      body: "A Meta lembra quase tudo o que você digitou. Abra de novo e continue de onde parou.",
-      steps: [] as GuideStep[],
+    refused: {
+      title: "A Meta não usa um número que ainda esteja ligado a outra coisa",
+      body: "Encontre abaixo a mensagem que a Meta mostrou e remova essa ligação. A Meta mostra só uma de cada vez, então remova também qualquer outra que se aplique.",
     },
     closedQr: {
       title: "A janela da Meta fechou na etapa do código QR",
@@ -503,15 +503,9 @@ export const pt: ConnectCopy = {
       body: "A janela da Meta fechou antes do fim. Nada mudou, seu número funciona como antes. Escolha o que você viu e mostramos como resolver.",
       label: "O que você viu?",
       options: {
-        unverified:
-          "Meu número estava cinza, ou a Meta disse “Não qualificado”",
-        "meta-ai": "A Meta falou de Meta AI ou Meta Business Agent",
-        page: "A Meta disse que o número está vinculado a uma Página do Facebook",
-        provider:
-          "A Meta disse que outra empresa ou provedor está com o número",
+        retry: "Fechei, ou não consegui entrar no Facebook",
+        refused: "A Meta disse que meu número não pode ser usado",
         pairing: "O código QR ou o pareamento com meu celular falhou",
-        login: "Não consegui entrar no Facebook",
-        mistake: "Fechei sem querer",
         other: "Outra coisa",
       },
     },

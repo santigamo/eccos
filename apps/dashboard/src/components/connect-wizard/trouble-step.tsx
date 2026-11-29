@@ -8,14 +8,15 @@ import { OpenWorkspace } from "../dashboard/open-workspace";
 import { BlockerPicker } from "./blocker-picker";
 import { useConnectCopy } from "./copy";
 import { PopupFix } from "./popup-fix";
+import { BlockerChecklist } from "./preflight";
 import { Cases, OneAtATime, Refs, ReleaseCopy, Status, Steps, type Tone } from "./trouble-parts";
 import { BackAction, PRIMARY_ACTION_CLASS, PrimaryAction, TextAction, WizardCard, WizardFooter } from "./wizard-frame";
 
 /** The troubles whose card is a guide: what happened, the exact path to fix it, and a retry. */
-const GUIDED = ["provider", "meta-ai", "unverified", "page", "pairing", "login", "mistake"] as const;
+const GUIDED = ["provider", "meta-ai", "unverified", "page", "pairing", "retry"] as const;
 type Guided = (typeof GUIDED)[number];
 /** Not a blocker Meta reports: these cards need no "one at a time" line, and the retry is plain. */
-const QUICK: Trouble[] = ["login", "mistake"];
+const QUICK: Trouble[] = ["retry"];
 
 /**
  * 1.5: why an attempt did not connect, in the customer's words, with the way
@@ -129,10 +130,23 @@ export function TroubleStep({
     case "closed":
       return (
         <WizardCard>
-          <BlockerPicker openFor={feedback.tone === "notice" ? feedback.openFor : undefined} onPick={onPick} />
+          <BlockerPicker onPick={onPick} />
           <WizardFooter>
             {aside}
             {retry(tr.startAgain)}
+          </WizardFooter>
+        </WizardCard>
+      );
+    case "refused":
+      return (
+        <WizardCard>
+          <Status tone="warning" label={tr.notYet} title={tr.refused.title}>
+            {tr.refused.body}
+          </Status>
+          <BlockerChecklist />
+          <WizardFooter>
+            {aside}
+            {retry(tr.fixedRetry)}
           </WizardFooter>
         </WizardCard>
       );

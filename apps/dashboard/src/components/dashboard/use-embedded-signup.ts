@@ -74,8 +74,6 @@ type Session = {
   openedAt: number;
   /** The window closed with no code, so the cancel notice is showing. */
   cancelled?: boolean;
-  /** How long the window stayed open, once it closed. */
-  openFor?: number;
 };
 type Prepared = { config: EsConfig; sdk: FacebookSdk | null };
 /** What a click needs to open Meta with no awaiting. */
@@ -95,19 +93,17 @@ export type Feedback =
       tone: "error" | "notice" | "blocked" | "slow";
       text: string;
       step?: string;
-      /** For a cancel: how long Meta's window stayed open, in ms. */
-      openFor?: number;
       /** The user's other workspace that already holds the number: the way out is to open it. */
       workspace?: OwnerWorkspace;
     }
   /** Meta reported an error before its window closed: a problem to fix, not a change of mind. */
   | { tone: "meta"; error: ReportedSignupError; code: string };
 
-function cancelledFeedback({ step, error, openFor }: Session): Feedback {
+function cancelledFeedback({ step, error }: Session): Feedback {
   const reported = reportedSignupError(step, error);
   return reported && error?.code
     ? { tone: "meta", error: reported, code: error.code }
-    : { tone: "notice", text: connectCancelledMessage(step), step, openFor };
+    : { tone: "notice", text: connectCancelledMessage(step), step };
 }
 
 /**
@@ -379,7 +375,6 @@ export function useEmbeddedSignup({
       if (!isCurrent()) return;
       track("connect_outcome", { result: "cancelled" });
       mySession.cancelled = true;
-      mySession.openFor = Date.now() - mySession.openedAt;
       setFeedback(cancelledFeedback(mySession));
       setStarting(null);
     };

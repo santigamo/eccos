@@ -3,6 +3,25 @@ import { cn } from "@/lib/utils";
 import { useConnectCopy } from "./copy";
 import { Rail } from "./wizard-frame";
 
+/** Every tie Meta refuses, each with the words Meta shows for it and how to clear it. */
+export function BlockerChecklist() {
+  const { preflight: t } = useConnectCopy();
+  return (
+    <ul className="m-0 flex list-none flex-col gap-3 p-0">
+      {t.items.map((item) => (
+        <li key={item.title} className="flex gap-3">
+          <span aria-hidden="true" className="mt-1 size-3 shrink-0 border border-(--line-strong)" />
+          <span className="flex flex-col gap-0.5">
+            <span className="text-sm font-semibold text-foreground">{item.title}</span>
+            <span className="text-[13px] leading-4.5 text-foreground/80 italic">{item.shows}</span>
+            <span className="text-[13px] leading-4.5 text-muted-foreground">{item.how}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /**
  * The one optional question before Meta opens on the Business app path. "No"
  * is the default, so it costs nothing; "yes" lists every tie Meta would refuse,
@@ -46,17 +65,7 @@ export function Preflight({ flagged, onChange }: { flagged: boolean; onChange: (
       {flagged ? (
         <Rail tone="warning" className="gap-3">
           <p className="m-0 text-sm text-foreground">{t.lead}</p>
-          <ul className="m-0 flex list-none flex-col gap-3 p-0">
-            {t.items.map((item) => (
-              <li key={item.title} className="flex gap-3">
-                <span aria-hidden="true" className="mt-1 size-3 shrink-0 border border-(--line-strong)" />
-                <span className="flex flex-col gap-0.5">
-                  <span className="text-sm font-semibold text-foreground">{item.title}</span>
-                  <span className="text-[13px] leading-4.5 text-muted-foreground">{item.how}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
+          <BlockerChecklist />
         </Rail>
       ) : null}
     </div>

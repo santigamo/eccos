@@ -128,18 +128,22 @@ export const en = {
     items: [
       {
         title: "Meta's AI agent in the WhatsApp Business app",
+        shows: "Meta says: connected to Meta Business Agent (#3441060)",
         how: "In the app: Tools, then Meta Business Agent, then Response settings, then Disconnect AI.",
       },
       {
         title: "A Facebook Page linked to the number",
+        shows: "Meta says: already connected to a Facebook Page (#2655123)",
         how: "In the app: Settings, then Business tools, then Facebook & Instagram, then Remove WhatsApp (or Unlink). The Page's WhatsApp button stops working. Your chats stay.",
       },
       {
         title: "An unverified copy in another WhatsApp account, such as a developer test app",
+        shows: "Meta greys the number out: “Not eligible” (#2655122)",
         how: "In Business Settings: Accounts, then WhatsApp accounts, then that account, then Linked WhatsApp accounts, then Unlink. Then, in Meta's window, choose “Add a new phone number” and type it.",
       },
       {
         title: "Another WhatsApp provider, such as a chatbot, a CRM or an agency",
+        shows: "Meta says: in a WhatsApp Business account of a portfolio you don't manage (#3441067)",
         how: "Ask them to release the number from their WhatsApp account, and wait for their confirmation.",
       },
     ],
@@ -319,18 +323,17 @@ export const en = {
         },
       ],
     },
-    login: {
-      title: "Facebook did not let you in",
-      body: "Meta's window starts with a Facebook login. Nothing changed on your number.",
+    retry: {
+      title: "No problem, nothing changed",
+      body: "Meta remembers most of what you typed. Open it again and go on where you left off.",
       steps: [
-        { text: "In a new tab, log in at facebook.com.", note: "If Facebook asks to confirm it is you, finish that there." },
+        { text: "Facebook did not let you in? In a new tab, log in at facebook.com first.", note: "If Facebook asks to confirm it is you, finish that there." },
         { text: "Come back to this tab and open Meta again." },
       ],
     },
-    mistake: {
-      title: "No problem, nothing changed",
-      body: "Meta remembers most of what you typed. Open it again and go on where you left off.",
-      steps: [] as GuideStep[],
+    refused: {
+      title: "Meta won't use a number that is still tied to something else",
+      body: "Find the message Meta showed below and clear that tie. Meta shows only one at a time, so clear any other that applies too.",
     },
     closedQr: {
       title: "Meta's window closed at the QR code step",
@@ -350,13 +353,9 @@ export const en = {
       body: "Meta's window closed before the end. Nothing changed, your number works as before. Pick what you saw and we show you the fix.",
       label: "What did you see?",
       options: {
-        unverified: "My number was greyed out, or Meta said “Not eligible”",
-        "meta-ai": "Meta mentioned Meta AI or Meta Business Agent",
-        page: "Meta said the number is linked to a Facebook Page",
-        provider: "Meta said another business or provider has the number",
-        pairing: "The QR code or the pairing with my phone failed",
-        login: "I could not log in to Facebook",
-        mistake: "I closed it by mistake",
+        retry: "I closed it, or couldn't log in to Facebook",
+        refused: "Meta said my number can't be used",
+        pairing: "The QR code or pairing with my phone failed",
         other: "Something else",
       },
     },

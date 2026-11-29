@@ -1,5 +1,5 @@
 import type { SignupErrorCode, SignupErrorCopy } from "../connect-result";
-import type { ConnectCopy, GuideStep } from "./en";
+import type { ConnectCopy } from "./en";
 
 type Pair = [done: string, todo: string];
 
@@ -208,20 +208,24 @@ export const it: ConnectCopy = {
     items: [
       {
         title: "L'agente IA di Meta nell'app WhatsApp Business",
+        shows: "Meta dice che è collegato a Meta Business Agent (#3441060)",
         how: "Nell'app: Strumenti, poi Meta Business Agent, poi Impostazioni delle risposte, poi Disconnetti l'IA.",
       },
       {
         title: "Una Pagina Facebook collegata al numero",
+        shows: "Meta dice che è già collegato a una Pagina Facebook (#2655123)",
         how: "Nell'app: Impostazioni, poi Strumenti per l'azienda, poi Facebook e Instagram, poi Rimuovi WhatsApp (o Scollega). Il pulsante WhatsApp della Pagina smette di funzionare. Le tue chat restano.",
       },
       {
         title:
           "Una copia non verificata in un altro account WhatsApp, come un'app di prova di uno sviluppatore",
+        shows: "Meta mostra il numero in grigio: “Non idoneo” (#2655122)",
         how: "Nelle impostazioni aziendali: Account, poi Account WhatsApp, poi quell'account, poi Linked WhatsApp accounts, poi Scollega. Poi, nella finestra di Meta, scegli “Inserisci un nuovo numero” e scrivilo.",
       },
       {
         title:
           "Un altro fornitore WhatsApp, come un chatbot, un CRM o un'agenzia",
+        shows: "Meta dice che è in un account WhatsApp Business di un portfolio che non gestisci (#3441067)",
         how: "Chiedigli di liberare il numero dal suo account WhatsApp e aspetta la sua conferma.",
       },
     ],
@@ -469,21 +473,17 @@ export const it: ConnectCopy = {
         },
       ],
     },
-    login: {
-      title: "Facebook non ti ha fatto entrare",
-      body: "La finestra di Meta inizia con un accesso a Facebook. Sul tuo numero non è cambiato niente.",
+    retry: {
+      title: "Nessun problema, non è cambiato niente",
+      body: "Meta ricorda quasi tutto quello che hai scritto. Riaprila e continua da dove eri rimasto.",
       steps: [
-        {
-          text: "In una nuova scheda, accedi su facebook.com.",
-          note: "Se Facebook ti chiede di confermare che sei tu, completa lì.",
-        },
-        { text: "Torna in questa scheda e apri di nuovo Meta." },
+        { text: "Facebook non ti ha fatto entrare? In una nuova scheda, accedi prima a facebook.com.", note: "Se Facebook ti chiede di confermare che sei tu, completa lì." },
+        { text: "Torna a questa scheda e apri di nuovo Meta." },
       ],
     },
-    mistake: {
-      title: "Nessun problema, non è cambiato niente",
-      body: "Meta ricorda quasi tutto quello che hai scritto. Riaprilo e continua da dove eri rimasto.",
-      steps: [] as GuideStep[],
+    refused: {
+      title: "Meta non usa un numero ancora legato a qualcos'altro",
+      body: "Trova qui sotto il messaggio che ti ha mostrato Meta e rimuovi quel collegamento. Meta ne mostra solo uno alla volta, quindi rimuovi anche gli altri che ti riguardano.",
     },
     closedQr: {
       title: "La finestra di Meta si è chiusa al passaggio del codice QR",
@@ -509,16 +509,9 @@ export const it: ConnectCopy = {
       body: "La finestra di Meta si è chiusa prima della fine. Non è cambiato niente, il tuo numero funziona come prima. Scegli cosa hai visto e ti mostriamo come risolvere.",
       label: "Cosa hai visto?",
       options: {
-        unverified:
-          "Il mio numero era in grigio, oppure Meta diceva “Non idoneo”",
-        "meta-ai": "Meta parlava di Meta AI o Meta Business Agent",
-        page: "Meta diceva che il numero è collegato a una Pagina Facebook",
-        provider:
-          "Meta diceva che un'altra azienda o un altro fornitore ha il numero",
-        pairing:
-          "Il codice QR o l'abbinamento con il telefono non ha funzionato",
-        login: "Non sono riuscito ad accedere a Facebook",
-        mistake: "L'ho chiusa per sbaglio",
+        retry: "L'ho chiusa, o non sono riuscito ad accedere a Facebook",
+        refused: "Meta ha detto che il mio numero non si può usare",
+        pairing: "Il codice QR o l'abbinamento con il telefono non ha funzionato",
         other: "Altro",
       },
     },

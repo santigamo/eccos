@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { closedAt, helpContext, helpMailto, otherBlockers, pickerOrder, troubleFor } from "../src/lib/connect-trouble";
+import { closedAt, helpContext, helpMailto, otherBlockers, troubleFor } from "../src/lib/connect-trouble";
 
 const meta = (code: string) => ({
   tone: "meta" as const,
@@ -41,18 +41,6 @@ describe("blockers Meta shows one at a time", () => {
   test("a card names the other ties to clear now, never its own", () => {
     expect(otherBlockers("meta-ai")).toEqual(["page", "unverified", "provider"]);
     expect(otherBlockers("pairing")).toEqual(["meta-ai", "page", "unverified", "provider"]);
-  });
-
-  test("the picker lists every option once, something else last; a quick close leads with the login and a slip", () => {
-    const slow = pickerOrder(120_000);
-    expect(slow).toEqual(pickerOrder(undefined));
-    expect(slow[0]).toBe("unverified");
-    expect(new Set(slow).size).toBe(8);
-    const quick = pickerOrder(12_000);
-    expect(quick.slice(0, 2)).toEqual(["login", "mistake"]);
-    expect([...quick].sort()).toEqual([...slow].sort());
-    expect(quick.at(-1)).toBe("other");
-    expect(pickerOrder(30_000)).toEqual(slow);
   });
 });
 
