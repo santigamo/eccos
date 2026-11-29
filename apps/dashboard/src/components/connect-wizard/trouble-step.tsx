@@ -7,7 +7,8 @@ import { type Trouble, RELEASE_REQUEST, closedAt } from "../../lib/connect-troub
 import { cn } from "@/lib/utils";
 import { NO_ICON_NOTE, PopupFix } from "./popup-fix";
 import { Stepper, type StepperStep } from "./stepper";
-import { PrimaryAction, SectionLabel, TextAction, WizardCard, WizardFooter } from "./wizard-frame";
+import { OpenWorkspace } from "../dashboard/open-workspace";
+import { PRIMARY_ACTION_CLASS, PrimaryAction, SectionLabel, TextAction, WizardCard, WizardFooter } from "./wizard-frame";
 
 type Tone = "error" | "warning" | "neutral";
 
@@ -259,17 +260,27 @@ export function TroubleStep({
           </WizardFooter>
         </WizardCard>
       );
-    case "error":
+    case "error": {
+      const workspace = feedback.tone === "error" ? feedback.workspace : undefined;
       return (
         <WizardCard>
-          <Status tone="error" label="Not connected" title="The connection did not finish">
+          <Status
+            tone={workspace ? "neutral" : "error"}
+            label={workspace ? "Not connected here" : "Not connected"}
+            title={workspace ? "This number is already in your other workspace" : "The connection did not finish"}
+          >
             {text}
           </Status>
           <WizardFooter>
             {other}
-            {retry("Try again")}
+            {workspace ? (
+              <OpenWorkspace workspace={workspace} className={PRIMARY_ACTION_CLASS} />
+            ) : (
+              retry("Try again")
+            )}
           </WizardFooter>
         </WizardCard>
       );
+    }
   }
 }

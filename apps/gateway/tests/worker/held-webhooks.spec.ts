@@ -124,6 +124,49 @@ describe("held webhooks", () => {
     expect(JSON.stringify(log.mock.calls)).not.toContain("secret text");
   });
 
+  it("a coexistence onboarding whose contacts sync Meta refuses (#10) activates and forwards its held events once", async () => {
+    await gatewayStub().saveConfig({ SUBSCRIBER_WEBHOOK_URL: SUBSCRIBER_URL });
+    await cp((instance) =>
+      instance.beginWabaProvisioning({
+        accountId: TEST_ACCOUNT_ID,
+        wabaId: TEST_WABA_ID,
+        metaAccessToken: "token-coex",
+        callbackUrl: "https://gateway.example/webhooks/meta",
+        phones: [{ phoneNumberId: "PNID1", displayPhoneNumber: "+34600000000" }],
+        onboardingType: "coexistence",
+      }),
+    );
+    await post(TEST_WABA_ID, "wamid.COEX_HELD");
+    expect(await heldRows()).toBe(1);
+
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const forwarded: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === SUBSCRIBER_URL) forwarded.push(String(init?.body));
+      if (url.includes("is_on_biz_app")) {
+        return new Response(JSON.stringify({ is_on_biz_app: true, platform_type: "CLOUD_API" }), { status: 200 });
+      }
+      if (url.includes("smb_app_data")) {
+        return String(init?.body).includes("smb_app_state_sync")
+          ? new Response(JSON.stringify({ error: { code: 10, message: "(#10) Application does not have permission for this action" } }), { status: 400 })
+          : new Response(JSON.stringify({ request_id: "REQ_HIST" }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    });
+    const run = await provisionWaba(env, TEST_ACCOUNT_ID, TEST_WABA_ID);
+    expect(run.waba?.status).toBe("active");
+    expect(run.waba?.coexistence.status).toBe("unavailable");
+
+    expect(await heldRows()).toBe(0);
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => alarmOf(instance));
+    // A later re-check has nothing left to release or to sync.
+    await reconcileWaba(env, TEST_ACCOUNT_ID, TEST_WABA_ID);
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => alarmOf(instance));
+    expect(forwarded.filter((body) => body.includes("wamid.COEX_HELD"))).toHaveLength(1);
+    expect(await inboundCount()).toBe(1);
+  });
+
   it("releases on the next webhook when activation raced the hold", async () => {
     await reprovision();
     await post(TEST_WABA_ID, "wamid.RACE_HELD");

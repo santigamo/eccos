@@ -6,36 +6,40 @@ import type { AccountWabaResource, CoexistenceResource } from "@eccos/gateway-co
  * gateway's `provisioningError` / `coexistence.error`: those sentences are
  * written for operators and stay in the logs and docs/operations.md.
  *
- * Only an operator can act on these, so they point to Eccos support rather than
- * promising a notification nobody sends. `SupportText` links the phrase
- * "contact Eccos support" when the deployment sets `SUPPORT_EMAIL`.
+ * Each says what happened, what the customer keeps, and the next step. Eccos
+ * support is the step only where an operator has to act; `SupportText` links
+ * the phrase "contact Eccos support" when the deployment sets `SUPPORT_EMAIL`.
  */
 
-const UNAVAILABLE_REASON = /^unavailable:(already_synced|history_sharing_off|not_permitted)$/;
+const UNAVAILABLE_REASON = /^unavailable:(already_synced|history_sharing_off|not_permitted)(?:\||$)/;
 
 const SYNC_NOUN = {
   contacts: "Your WhatsApp Business app contacts were",
   history: "Your WhatsApp Business app chat history was",
 } as const;
 
+/** Meta said no: the import is not coming, and asking again would not change that. */
+const REFUSED = "not imported: Meta refused the import for this number.";
+
 const REASON_COPY = {
   already_synced:
     "not imported: Meta allows that import once per number, and it was already used. To repeat the import, contact Eccos support.",
-  // No recovery is promised: the saga records this refusal as settled.
-  history_sharing_off:
-    "not imported: history sharing was off in the app when the number was connected.",
-  not_permitted: "not imported: Meta did not allow it for this number. Contact Eccos support.",
+  history_sharing_off: "not imported: history sharing was off in the app when the number was connected.",
+  not_permitted: REFUSED,
 } as const;
 
-/** One sentence per sync Meta refused. */
+/** What the customer keeps after an import that did not happen. */
+const KEPT = {
+  contacts: " They are still in the app on your phone.",
+  history: " Your past chats stay in the app on your phone, and Conversations shows messages from now on.",
+} as const;
+
+/** One sentence per sync Meta refused, on a number that is connected. */
 export function syncUnavailableCopy(coexistence: CoexistenceResource): string[] {
   const lines = (["contacts", "history"] as const).flatMap((kind) => {
     const requestId = kind === "contacts" ? coexistence.contactsRequestId : coexistence.historyRequestId;
     const reason = requestId?.match(UNAVAILABLE_REASON)?.[1] as keyof typeof REASON_COPY | undefined;
-    if (!reason) return [];
-    const consequence =
-      kind === "history" && reason === "history_sharing_off" ? " Conversations shows messages from now on." : "";
-    return [`${SYNC_NOUN[kind]} ${REASON_COPY[reason]}${consequence}`];
+    return reason ? [`${SYNC_NOUN[kind]} ${REASON_COPY[reason]}${KEPT[kind]}`] : [];
   });
   return lines.length > 0 ? lines : ["Some WhatsApp Business app data was not imported. Contact Eccos support."];
 }
@@ -63,20 +67,21 @@ function unconfirmedSyncs({ coexistence }: Pick<AccountWabaResource, "coexistenc
  * sends nor forwards, so none of this says the number works.
  *
  * Once a once-only sync was requested, connecting again would re-issue it and
- * destroy the evidence, so those states point to support only. That includes a
- * failed WABA whose coexistence status still reads `pending` or `unavailable`.
+ * destroy the evidence, so those states point to support only, and say that
+ * connecting again (here or in another workspace) does not help. That includes
+ * a failed WABA whose coexistence status still reads `pending` or `unavailable`.
  */
 export function failedWabaCopy(waba: Pick<AccountWabaResource, "coexistence" | "phones">): string {
   const subject = waba.phones.length > 0 ? "This number is" : "This account is";
   const { coexistence } = waba;
   if (coexistence.status === "expired") {
-    return `${subject} not connected: the 24-hour window to import your WhatsApp Business app chat history ran out. Contact Eccos support.`;
+    return `${subject} not connected: the 24-hour window to import your WhatsApp Business app chat history ran out. Your app keeps working on your phone. Contact Eccos support.`;
   }
   if (coexistence.status === "unconfirmed") {
-    return `${subject} not connected: Eccos could not confirm that your WhatsApp Business app ${unconfirmedSyncs(waba)} import finished. Contact Eccos support.`;
+    return `${subject} not connected yet: Eccos asked Meta to import your WhatsApp Business app ${unconfirmedSyncs(waba)} and could not confirm that Meta started it. Meta allows that import only once, so Eccos will not ask again by itself. Your app keeps working on your phone. Contact Eccos support to finish the connection, and do not connect the number again, here or in another workspace.`;
   }
   if (coexistence.contactsStartedAt !== null || coexistence.historyStartedAt !== null) {
-    return `${subject} not connected: Eccos started importing your WhatsApp Business app data and could not finish. Contact Eccos support.`;
+    return `${subject} not connected: Eccos started importing your WhatsApp Business app data and could not finish. Your app keeps working on your phone. Contact Eccos support.`;
   }
   return `${subject} not connected yet: Eccos could not finish the setup. Connect it again; if it still fails, contact Eccos support.`;
 }

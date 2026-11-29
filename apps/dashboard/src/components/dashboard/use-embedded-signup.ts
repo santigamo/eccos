@@ -16,6 +16,7 @@ import type { ConnectBlock } from "../../server/connect-block";
 import {
   CONNECT_CLOSE_AND_RETRY,
   CONNECT_NOT_PREPARED,
+  type OwnerWorkspace,
   type ReportedSignupError,
   connectCancelledMessage,
   judgeExchange,
@@ -88,7 +89,13 @@ const SDK_REQUIRED_MESSAGE =
 
 export type Feedback =
   /** `step` is the screen Meta's window was closed on, for a cancel. */
-  | { tone: "error" | "notice" | "blocked" | "slow"; text: string; step?: string }
+  | {
+      tone: "error" | "notice" | "blocked" | "slow";
+      text: string;
+      step?: string;
+      /** The user's other workspace that already holds the number: the way out is to open it. */
+      workspace?: OwnerWorkspace;
+    }
   /** Meta reported an error before its window closed: a problem to fix, not a change of mind. */
   | { tone: "meta"; error: ReportedSignupError; code: string };
 
@@ -289,7 +296,8 @@ export function useEmbeddedSignup({
         const verdict = judgeExchange(result.data);
         track("connect_outcome", { result: verdict.outcome });
         if (!verdict.navigate) {
-          setError(verdict.message);
+          const { message: text, workspace } = verdict;
+          setFeedback(workspace ? { tone: "error", text, workspace } : { tone: "error", text });
           return;
         }
         const refused = result.data.ok && result.data.subscriptionRequired === true;

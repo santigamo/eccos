@@ -114,7 +114,14 @@ export type MultiExchangeResult =
       warnings?: string[];
       subscriptionRequired?: true;
     }
-  | { ok: false; error: string; code: ConnectFailureCode; partial?: true };
+  | {
+      ok: false;
+      error: string;
+      code: ConnectFailureCode;
+      partial?: true;
+      /** With `owned`: the WABAs another Eccos account holds. RPC only, never public HTTP. */
+      ownedWabaIds?: string[];
+    };
 
 function escapeHtml(value: string): string {
   return value
@@ -148,9 +155,16 @@ ${body}
 </body></html>`;
 }
 
+/** The result as public HTTP shows it: `ownedWabaIds` is for the console's RPC only. */
+function publicResult(result: MultiExchangeResult): MultiExchangeResult {
+  if (result.ok) return result;
+  const { ownedWabaIds: _owned, ...rest } = result;
+  return rest;
+}
+
 function resultPage(result: MultiExchangeResult): string {
   const title = result.ok ? "Provisioning started" : "Connect failed";
-  return htmlDocument(title, `<pre>${escapeHtml(JSON.stringify(result, null, 2))}</pre>`);
+  return htmlDocument(title, `<pre>${escapeHtml(JSON.stringify(publicResult(result), null, 2))}</pre>`);
 }
 
 /**
@@ -503,6 +517,7 @@ export async function registerWabasForToken(
             ok: false,
             error: `waba "${match.wabaId}" is already registered to another account`,
             code: "owned",
+            ownedWabaIds: [match.wabaId],
           };
         }
         foreignWabaIds.add(match.wabaId);
@@ -512,7 +527,12 @@ export async function registerWabasForToken(
 
     const availableMatches = matches.filter((match) => !foreignWabaIds.has(match.wabaId));
     if (availableMatches.length === 0) {
-      return { ok: false, error: "no available WABA could be registered", code: "owned" };
+      return {
+        ok: false,
+        error: "no available WABA could be registered",
+        code: "owned",
+        ownedWabaIds: [...foreignWabaIds],
+      };
     }
 
     wrote = true;
@@ -804,7 +824,7 @@ export function connectRoutes() {
       exchangeRedirectUri,
       waba_id,
     );
-    return c.json(result, result.ok ? 202 : 502);
+    return c.json(publicResult(result), result.ok ? 202 : 502);
   });
 
   return app;

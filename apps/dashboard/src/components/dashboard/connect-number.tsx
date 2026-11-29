@@ -5,6 +5,7 @@ import { failureCopy } from "../../lib/failure";
 import type { ConnectBlock } from "../../server/connect-block";
 import { Callout, ErrorReport } from "../ui/callout";
 import { cn } from "@/lib/utils";
+import { OpenWorkspace } from "./open-workspace";
 import { useEmbeddedSignup } from "./use-embedded-signup";
 
 export { resetConnectGuards } from "./use-embedded-signup";
@@ -138,7 +139,13 @@ export function ConnectNumberChoices({
             Start again
           </button>
         ) : null}
-        {feedback?.tone === "error" || feedback?.tone === "blocked" ? (
+        {/* Already in the user's other workspace: neutral, as in the wizard, with the way there. */}
+        {feedback?.tone === "error" && feedback.workspace ? (
+          <div className="flex flex-col items-start gap-3 border-l-2 border-(--line-strong) py-0.5 pl-4 text-sm text-pretty text-muted-foreground">
+            {feedback.text}
+            <OpenWorkspace workspace={feedback.workspace} />
+          </div>
+        ) : feedback?.tone === "error" || feedback?.tone === "blocked" ? (
           <Callout tone="error">{feedback.text}</Callout>
         ) : null}
         {reported ? <ErrorReport status="Not connected" labels={REPORT_LABELS} {...reported} /> : null}
