@@ -383,12 +383,29 @@ export interface OperatorCounts {
   deliveries: Record<string, number>;
 }
 
+/** Why `health` is not `healthy`, first match wins: see `apps/gateway/src/health.ts`. */
+export type HealthReason = "circuit_open" | "batch_failed" | "forwarding_delayed" | "sends_failing";
+
+/** The live signals behind `health`, for the console's banners. */
+export interface HealthSignals {
+  /** Null while healthy. */
+  reason: HealthReason | null;
+  /** Unix ms the failed batch behind `batch_failed` finished; null otherwise. */
+  failedBatchAt: number | null;
+  /** Sends that failed in the last hour for a transport or Meta-side reason. */
+  transientFailedLastHour: number;
+  /** Failed forwards whose payload is kept, so they can still be retried. */
+  retryableFailed: number;
+}
+
 export interface GatewayStatus {
   name: string;
   version: string;
   health: Health;
   connection: { wabaId: string | null; phoneNumberId: string | null; displayPhone: string | null; connectedAt: string | null };
   counts: OperatorCounts;
+  /** Optional so an older gateway still type-checks. */
+  signals?: HealthSignals;
 }
 
 export type TemplatesResult = { ok: true; data: unknown } | { ok: false; error: unknown };

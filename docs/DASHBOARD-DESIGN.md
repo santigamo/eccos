@@ -411,6 +411,11 @@ Eccos system — the practices, not the brand):
    target sends them and when each is deleted. It stays off /conversations: an
    inbox-only customer needs no server, and a standing warning there would mean
    nothing. A target read that failed is unknown, and unknown says nothing.
+   Health comes from live signals (`docs/operations.md`, "Status health"), so past
+   failures do not hold a banner up: under `Healthy`, failed counts on Status are
+   muted ink, and dead letters that can still be retried get one line on a neutral
+   `--line-strong` rail. A number Meta blocks or disconnected gets one link to
+   /numbers; it never changes the health word.
 2. **Every metric links to its evidence.** Status is the index; the logs are the
    body. Counts navigate to the filtered log view that explains them
    (`failed 1` → `/deliveries?status=failed`). A number an operator cannot chase

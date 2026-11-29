@@ -144,7 +144,7 @@ describe("GatewayRPC", () => {
     await seed();
     const status = await makeRpc().getStatus(TEST_WABA_ID, TEST_ACCOUNT_ID);
     expect(status.name).toBe("eccos");
-    expect(status.health).toBe("degraded"); // 1 failed outbound, 0 failed deliveries
+    expect(status.health).toBe("healthy"); // 1 failed send of 2 is below the 3-failure floor
     expect(status.connection).toMatchObject({
       wabaId: TEST_WABA_ID,
       phoneNumberId: "PNID1",

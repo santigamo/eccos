@@ -75,7 +75,6 @@ import type {
   GatewayExport,
   GatewayApi,
   GatewayStatus,
-  Health,
   InboundListOpts,
   IssuedApiKey,
   InboundRow,
@@ -83,7 +82,6 @@ import type {
   MediaObject,
   MediaRequest,
   MessageRecord,
-  OperatorCounts,
   OutboundListOpts,
   OutboundRow,
   ReconcileWabaResult,
@@ -111,24 +109,6 @@ import type {
   ScopedRead,
   AccountWabaResource,
 } from "@eccos/gateway-contract";
-
-/**
- * Delivery counts read as one word.
- *
- * `pending` is not a fault and never turns the gateway red: a backlog can simply
- * be waiting for a forwarding target the operator has not configured yet, which
- * the Durable Object's alarm holds rather than burns attempts against
- * (`gateway.ts`). Past ten such rows `degraded` is the honest report — events
- * are queued for a destination that does not exist yet, nothing is lost, and
- * the gateway is neither broken nor fine. A `failed` row, by contrast, means a
- * configured destination refused six times: that is `unhealthy`, and no held
- * state is allowed to reach this branch.
- */
-function healthFromCounts(counts: OperatorCounts): Health {
-  if ((counts.deliveries.failed ?? 0) > 0) return "unhealthy";
-  if ((counts.deliveries.pending ?? 0) > 10 || (counts.outbound.failed ?? 0) > 0) return "degraded";
-  return "healthy";
-}
 
 function publicConfig(config: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(config).filter(([key]) => isPublicConfigKey(key)));
@@ -352,11 +332,12 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     displayPhone: string | null,
     provisionedAt: number | null,
   ): Promise<GatewayStatus> {
-    const counts = await stub.getCounts();
+    const [counts, { health, signals }] = await Promise.all([stub.getCounts(), stub.getHealth()]);
     return {
       name: "eccos",
       version: "0.1.0",
-      health: healthFromCounts(counts),
+      health,
+      signals,
       connection: {
         wabaId,
         phoneNumberId,
