@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Status health from live signals (deploy the gateway first)
+
+- `health` no longer reads lifetime totals: one failed send, one old dead letter or held events
+  with no forwarding target no longer leave Status `Degraded` or `Unhealthy` for weeks. It is
+  `unhealthy` while the forwarding circuit is open or the latest finished delivery (within 24 h)
+  failed, and `degraded` after 3 forwarding failures in a row, a pending delivery still failing
+  after 5 minutes, or at least 3 transient send failures making up 25% of the last hour's sends.
+  Recipient, window and template errors never count. See `docs/operations.md`, "Status health".
+- `GatewayStatus` gains optional `signals` (`reason`, `failedBatchAt`, `transientFailedLastHour`,
+  `retryableFailed`); existing fields are unchanged.
+- The Status page shows one banner per reason, a neutral line for dead letters that can still be
+  retried, failed counts in muted ink while healthy, and a link to `/numbers` when the number is
+  `send_blocked` or `disconnected`.
+- Durable Object migration: three partial indexes (`idx_deliveries_finished`,
+  `idx_deliveries_retryable`, `idx_outbound_failed`), created on each object's next start.
+
 ### The console shows what each number can do
 
 - Numbers tags each number by readiness: `Active` only once Meta has delivered one of its sends,

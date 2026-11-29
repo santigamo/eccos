@@ -1,3 +1,4 @@
+import { metaErrorCodes } from "@eccos/core/send";
 import { MetaGraphError } from "./connect-api";
 
 /**
@@ -25,4 +26,21 @@ export function classifyGraphError(error: unknown): GraphErrorClass {
   if (code === 10 || (code !== null && code >= 200 && code < 300)) return "permission";
   if (code !== null && REQUEST_CODES.has(code)) return "request";
   return "transient";
+}
+
+/** The transient codes of a failed send: Meta faltered or throttled the number, never the recipient or template. */
+const TRANSIENT_SEND_CODES = new Set([1, 2, 4, 80007, 130429, 131000, 131016]);
+
+/**
+ * Whether a stored send error (`outbound_messages.error`) counts against gateway health:
+ * no Meta code (a timeout, a network error, a 5xx without a Graph body) or a code above.
+ * Recipient, window, template and account refusals never do.
+ */
+export function isTransientSendError(errorJson: string | null): boolean {
+  let body: unknown = null;
+  try {
+    body = errorJson ? JSON.parse(errorJson) : null;
+  } catch {}
+  const { errorCode } = metaErrorCodes(body);
+  return errorCode === null || TRANSIENT_SEND_CODES.has(errorCode);
 }
