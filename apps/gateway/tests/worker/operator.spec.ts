@@ -107,6 +107,37 @@ describe("EccosGateway operator reads", () => {
     });
   });
 
+  // Durable Object SQL binds at most 100 variables per statement (Sentry ECCOS-GATEWAY-6).
+  it("lists a full 200-row page whose rows name more than 100 ids", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      for (let n = 0; n < 210; n++) {
+        i.logOutbound(`wamid.PAGE_${n}`, "34600000000", "{}", "sent", null);
+        i.ingest([{ type: "delivered", transportMessageId: `wamid.PAGE_${n}`, at: 1_700_000_000_000 + n }]);
+      }
+      const outbound = i.listOutbound({ limit: 200 });
+      expect(outbound).toHaveLength(200);
+      expect(outbound[0]?.trail.map((event) => event.type)).toEqual(["delivered"]);
+      const inbound = i.listInbound({ limit: 200 });
+      expect(inbound).toHaveLength(200);
+      expect(inbound.every((row) => row.delivery_event_count === 1)).toBe(true);
+    });
+  });
+
+  it("stamps one batch of more than 100 events with its delivery", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.ingest(
+        Array.from({ length: 150 }, (_, n): WhatsAppCallbackEvent => ({
+          type: "delivered",
+          transportMessageId: `wamid.BATCH_${n}`,
+          at: 1_700_000_000_000 + n,
+        })),
+      );
+      const rows = i.listInbound({ limit: 200 });
+      expect(rows).toHaveLength(150);
+      expect(rows.every((row) => row.delivery_event_count === 150)).toBe(true);
+    });
+  });
+
   it("exportData includes rows beyond the operator page limit", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       i.saveConfig({

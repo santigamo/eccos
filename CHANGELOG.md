@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Operator lists past 100 rows
+
+- `listOutbound` and `listInbound` no longer fail with `too many SQL variables` when a page holds
+  more than 100 rows (the operator maximum is 200). Every statement that took one variable per id
+  now binds the ids as a single JSON array, so the Durable Object limit of 100 variables no longer
+  applies.
+
 ### Status health from live signals (deploy the gateway first)
 
 - `health` no longer reads lifetime totals: one failed send, one old dead letter or held events
