@@ -258,6 +258,8 @@ describe("ConnectNumberChoices in a real DOM", () => {
     await runFlow(host, FINISHED);
     expect(live(host)).toContain('already connected to your workspace "First"');
     expect([...host.querySelectorAll("button")].some((b) => b.textContent === "Open First")).toBe(true);
+    // Neutral, as in the wizard: nothing broke, the number is just elsewhere.
+    expect(host.querySelector("output")?.innerHTML).not.toContain("border-l-destructive");
   });
 
   test("closing Meta's window is a neutral note, not a navigation", async () => {

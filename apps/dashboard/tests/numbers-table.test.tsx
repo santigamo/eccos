@@ -233,10 +233,11 @@ describe("NumbersTable", () => {
   test("a sync Meta refused says what was not imported and what the customer keeps, without operator wording", () => {
     const state = resources({ wabaId: "waba-a", status: "active", phones: 1, coexistence: "unavailable" });
     const coexistence = state.wabas[0]!.coexistence;
-    coexistence.contactsRequestId = "unavailable:refused";
+    coexistence.contactsRequestId =
+      "unavailable:not_permitted|Meta #10: (#10) Application does not have permission for this action";
     coexistence.historyRequestId = "unavailable:history_sharing_off";
     coexistence.error =
-      "contacts sync unavailable: Meta refused it (Meta #10: (#10) Application does not have permission for this action). The number works as a Cloud API number without that data";
+      "contacts sync unavailable: Meta refused it with a permission error (Meta #10: (#10) Application does not have permission for this action). The number is connected without that data";
     const body = text(renderToStaticMarkup(<NumbersTable resources={state} supportEmail="help@example.com" />));
     expect(body).toContain("Some WhatsApp Business app data was not imported");
     expect(body).toContain(
@@ -294,11 +295,11 @@ describe("NumbersTable", () => {
     expect(body).toContain("Connection failed");
     expect(body).toContain("+34 600 000 000");
     expect(body).toContain(
-      "This number is not connected yet: Eccos asked Meta to import your WhatsApp Business app contacts and chat history and Meta did not answer.",
+      "This number is not connected yet: Eccos asked Meta to import your WhatsApp Business app contacts and chat history and could not confirm that Meta started it.",
     );
     expect(body).toContain("Your app keeps working on your phone.");
     expect(body).toContain("Contact Eccos support to finish the connection");
-    expect(body).toContain("connecting again, here or in another workspace, does not fix it");
+    expect(body).toContain("do not connect the number again, here or in another workspace");
     expect(body).not.toContain("offboard");
     expect(body).not.toContain("works normally");
   });
@@ -339,7 +340,7 @@ describe("NumbersTable", () => {
     });
     const body = text(render(state));
     expect(body).toContain("This account is not connected");
-    expect(body).toContain("import your WhatsApp Business app chat history and Meta did not answer");
+    expect(body).toContain("import your WhatsApp Business app chat history and could not confirm that Meta started it");
     expect(body).not.toContain("contacts and chat history");
   });
 

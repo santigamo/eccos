@@ -119,7 +119,7 @@ export type MultiExchangeResult =
       error: string;
       code: ConnectFailureCode;
       partial?: true;
-      /** With `owned`: the WABAs another Eccos account holds. The caller's own Meta login sees them. */
+      /** With `owned`: the WABAs another Eccos account holds. RPC only, never public HTTP. */
       ownedWabaIds?: string[];
     };
 
@@ -155,9 +155,16 @@ ${body}
 </body></html>`;
 }
 
+/** The result as public HTTP shows it: `ownedWabaIds` is for the console's RPC only. */
+function publicResult(result: MultiExchangeResult): MultiExchangeResult {
+  if (result.ok) return result;
+  const { ownedWabaIds: _owned, ...rest } = result;
+  return rest;
+}
+
 function resultPage(result: MultiExchangeResult): string {
   const title = result.ok ? "Provisioning started" : "Connect failed";
-  return htmlDocument(title, `<pre>${escapeHtml(JSON.stringify(result, null, 2))}</pre>`);
+  return htmlDocument(title, `<pre>${escapeHtml(JSON.stringify(publicResult(result), null, 2))}</pre>`);
 }
 
 /**
@@ -817,7 +824,7 @@ export function connectRoutes() {
       exchangeRedirectUri,
       waba_id,
     );
-    return c.json(result, result.ok ? 202 : 502);
+    return c.json(publicResult(result), result.ok ? 202 : 502);
   });
 
   return app;

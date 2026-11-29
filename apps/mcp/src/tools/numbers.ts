@@ -4,9 +4,9 @@ import { offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
 import { isoTime, ownedWaba, wabaIdInput } from "./scope";
 
-const UNAVAILABLE_REASON = /^unavailable:(already_synced|history_sharing_off|refused|not_permitted)$/;
+const UNAVAILABLE_REASON = /^unavailable:(already_synced|history_sharing_off|not_permitted)(?:\||$)/;
 
-const REFUSED = "not imported: Meta refused the import for this number. Nothing to do: the number works without it.";
+const REFUSED = "not imported: Meta refused the import for this number. The number receives messages; if sending fails with Meta error 10 or 2593184, the person should check Meta billing for a credit line left by a previous provider.";
 
 const SYNC_NOUN = {
   contacts: "Its WhatsApp Business app contacts were",
@@ -17,7 +17,6 @@ const REASON_COPY = {
   already_synced:
     "not imported: Meta allows that import once per number, and it was already used. To repeat it, the person should contact Eccos support.",
   history_sharing_off: "not imported: history sharing was off in the app when the number was connected.",
-  refused: REFUSED,
   not_permitted: REFUSED,
 } as const;
 
@@ -48,7 +47,7 @@ function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps
     }
     if (coexistence.status === "unconfirmed" || coexistence.contactsStartedAt !== null || coexistence.historyStartedAt !== null) {
       return {
-        detail: `${subject} not connected: Eccos started importing its WhatsApp Business app data and could not confirm it finished (Meta did not answer, and allows the import only once). Its WhatsApp Business app keeps working. Do not reconnect it, here or in another workspace; the person should contact Eccos support.`,
+        detail: `${subject} not connected: Eccos started importing its WhatsApp Business app data and could not confirm that Meta started it (Meta allows the import only once). Its WhatsApp Business app keeps working. Do not reconnect it, here or in another workspace; the person should contact Eccos support.`,
         nextTool: null,
       };
     }

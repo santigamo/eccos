@@ -11,21 +11,20 @@ import type { AccountWabaResource, CoexistenceResource } from "@eccos/gateway-co
  * the phrase "contact Eccos support" when the deployment sets `SUPPORT_EMAIL`.
  */
 
-const UNAVAILABLE_REASON = /^unavailable:(already_synced|history_sharing_off|refused|not_permitted)$/;
+const UNAVAILABLE_REASON = /^unavailable:(already_synced|history_sharing_off|not_permitted)(?:\||$)/;
 
 const SYNC_NOUN = {
   contacts: "Your WhatsApp Business app contacts were",
   history: "Your WhatsApp Business app chat history was",
 } as const;
 
-/** Meta said no, so there is nothing for the customer to do: the number works without it. */
+/** Meta said no: the import is not coming, and asking again would not change that. */
 const REFUSED = "not imported: Meta refused the import for this number.";
 
 const REASON_COPY = {
   already_synced:
     "not imported: Meta allows that import once per number, and it was already used. To repeat the import, contact Eccos support.",
   history_sharing_off: "not imported: history sharing was off in the app when the number was connected.",
-  refused: REFUSED,
   not_permitted: REFUSED,
 } as const;
 
@@ -79,7 +78,7 @@ export function failedWabaCopy(waba: Pick<AccountWabaResource, "coexistence" | "
     return `${subject} not connected: the 24-hour window to import your WhatsApp Business app chat history ran out. Your app keeps working on your phone. Contact Eccos support.`;
   }
   if (coexistence.status === "unconfirmed") {
-    return `${subject} not connected yet: Eccos asked Meta to import your WhatsApp Business app ${unconfirmedSyncs(waba)} and Meta did not answer. Meta allows that import only once, so Eccos will not ask again by itself. Your app keeps working on your phone. Contact Eccos support to finish the connection; connecting again, here or in another workspace, does not fix it.`;
+    return `${subject} not connected yet: Eccos asked Meta to import your WhatsApp Business app ${unconfirmedSyncs(waba)} and could not confirm that Meta started it. Meta allows that import only once, so Eccos will not ask again by itself. Your app keeps working on your phone. Contact Eccos support to finish the connection, and do not connect the number again, here or in another workspace.`;
   }
   if (coexistence.contactsStartedAt !== null || coexistence.historyStartedAt !== null) {
     return `${subject} not connected: Eccos started importing your WhatsApp Business app data and could not finish. Your app keeps working on your phone. Contact Eccos support.`;
