@@ -1,5 +1,4 @@
 import type { AccountSummary, PauseReason } from "@eccos/gateway-contract";
-import type { Locale } from "../i18n/locales";
 
 /**
  * The account's activation timers, from `AccountSummary.funnel`.
@@ -51,9 +50,6 @@ const wholeDays = (left: number) => {
   return `${days} ${days === 1 ? "day" : "days"}`;
 };
 
-/** The whole days a deadline is away, rounded up, never below one. */
-export const daysUntil = (left: number) => Math.max(1, Math.ceil(left / DAY));
-
 /** "9 days left" for the never-activated deadline, read in whole days. */
 export function daysLeft(left: number): string {
   return `${wholeDays(left)} left`;
@@ -77,23 +73,22 @@ export function earlyAccessMessage(pausesAt: number, now: number): string {
 /**
  * Dates read in UTC on the server and in the first client render, so hydration
  * matches; `local` is the viewer's own zone, for after hydration (`useHydrated`).
- * English keeps its British day-month order.
  */
-const part = (at: number, options: Intl.DateTimeFormatOptions, local = false, locale: Locale = "en") =>
-  new Date(at).toLocaleString(locale === "en" ? "en-GB" : locale, local ? options : { ...options, timeZone: "UTC" });
+const part = (at: number, options: Intl.DateTimeFormatOptions, local = false) =>
+  new Date(at).toLocaleString("en-GB", local ? options : { ...options, timeZone: "UTC" });
 
 /** "25 Dec 2026" */
-export function longDate(at: number, locale: Locale = "en"): string {
-  return part(at, { day: "numeric", month: "short", year: "numeric" }, false, locale);
+export function longDate(at: number): string {
+  return part(at, { day: "numeric", month: "short", year: "numeric" });
 }
 
 /** "Fri 4 Dec" */
-export function weekdayDate(at: number, local = false, locale: Locale = "en"): string {
-  return part(at, { weekday: "short", day: "numeric", month: "short" }, local, locale).replace(",", "");
+export function weekdayDate(at: number, local = false): string {
+  return part(at, { weekday: "short", day: "numeric", month: "short" }, local).replace(",", "");
 }
 
-/** "Sat 28 Nov at 10:42" in the viewer's zone once `local`; just "Sat 28 Nov" before, with no time to mismatch. `joiner` is the word between. */
-export function weekdayTime(at: number, local = false, locale: Locale = "en", joiner = "at"): string {
-  if (!local) return weekdayDate(at, false, locale);
-  return `${weekdayDate(at, true, locale)} ${joiner} ${part(at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, true, locale)}`;
+/** "Sat 28 Nov at 10:42" in the viewer's zone once `local`; just "Sat 28 Nov" before, with no time to mismatch. */
+export function weekdayTime(at: number, local = false): string {
+  if (!local) return weekdayDate(at);
+  return `${weekdayDate(at, true)} at ${part(at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, true)}`;
 }
