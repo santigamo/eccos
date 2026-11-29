@@ -429,9 +429,9 @@ describe("NumbersTable", () => {
     expect(body).toContain("Since 2026-11-20 09:30:00 UTC.");
     expect(body).toContain("Reconnect");
     expect(html).toContain('aria-label="Remove +34 600 000 000"');
-    // Not a phone-less account waiting on a number, and not a re-check.
+    // Not a phone-less account waiting on a number; a member without the menu still gets Re-check.
     expect(body).not.toContain("Waiting on a phone number");
-    expect(body).not.toContain("Re-check");
+    expect(render(state)).toContain('aria-label="Re-check +34 600 000 000"');
   });
 
   test("a member who may not remove sees the reason without the actions", () => {

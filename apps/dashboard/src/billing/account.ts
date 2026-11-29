@@ -23,9 +23,15 @@ export function billingReturnUrl(consoleOrigin: string | undefined, requestUrl: 
   return new URL(BILLING_RETURN_PATH, consoleOrigin?.trim() || new URL(requestUrl).origin).href;
 }
 
-/** Numbers on active WABAs: what the subscription is priced for. */
+/**
+ * Numbers on active and disconnected WABAs: what the subscription is priced for. A disconnected
+ * one stays priced until it is removed, so a disconnect and reconnect in one period is not
+ * prorated down and then charged again.
+ */
 export function billableCount(wabas: AccountResources["wabas"]): number {
-  return wabas.filter((waba) => waba.status === "active").reduce((sum, waba) => sum + waba.phones.length, 0);
+  return wabas
+    .filter((waba) => waba.status === "active" || waba.status === "disconnected")
+    .reduce((sum, waba) => sum + waba.phones.length, 0);
 }
 
 async function billableNumbers(gateway: GatewayApi, accountId: string): Promise<number> {
@@ -91,7 +97,7 @@ export async function billingPage(
   return {
     billing: stateOf(stored, resources),
     phones: resources.wabas
-      .filter((waba) => waba.status === "active")
+      .filter((waba) => waba.status === "active" || waba.status === "disconnected")
       .flatMap((waba) => waba.phones.map((phone) => phone.displayPhoneNumber)),
     canManage,
     window: setupWindowOf(resources.account),

@@ -94,7 +94,7 @@ const DISCONNECT_COPY: Record<WabaDisconnectReason, string> = {
 /** Why a `disconnected` WABA stopped, and the two ways out. */
 export function disconnectedCopy(waba: Pick<AccountWabaResource, "disconnection">): string {
   const why = waba.disconnection ? DISCONNECT_COPY[waba.disconnection.reason] : "Meta stopped letting Eccos use this account.";
-  return `${why} It no longer sends or receives through Eccos. Reconnect it if the account still exists in Meta, or remove it from this workspace.`;
+  return `${why} Eccos can no longer send from it; messages Meta still delivers keep arriving. Re-check if you think this is wrong, reconnect it if the account still exists in Meta, or remove it from this workspace.`;
 }
 
 /** What removing a WABA from the workspace does, for its confirmation. */
@@ -104,7 +104,7 @@ export function removeNumberCopy(waba: Pick<AccountWabaResource, "phones">): str
       ? [`This removes the whole WhatsApp Business account, with its ${waba.phones.length} numbers.`]
       : []),
     "Eccos stops receiving and sending messages for it, including scheduled sends and broadcasts.",
-    "Conversations and media are kept. They show again if you connect this same account later.",
+    "Conversations and media are kept for 30 days, then deleted. They come back only if this workspace connects this same account again within those 30 days.",
     "The number is not deleted in Meta: it stays in your WhatsApp Business account.",
     "To use it with Eccos again, connect it with Add number.",
   ];

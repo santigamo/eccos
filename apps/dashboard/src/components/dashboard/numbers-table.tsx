@@ -17,6 +17,9 @@ type Notice = { ok: boolean; text: string };
 
 type Waba = AccountResources["wabas"][number];
 
+/** Where Re-check can change something; on `disconnected` it is the way back from a false positive. */
+const RECHECKABLE: ReadonlySet<string> = new Set(["pending", "failed", "disconnected"]);
+
 type NumberRow = {
   key: string;
   displayPhoneNumber: string;
@@ -253,7 +256,7 @@ function RowMenu({
         <MoreHorizontalIcon aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40">
-        {row.status === "pending" || row.status === "failed" ? (
+        {RECHECKABLE.has(row.status) ? (
           <DropdownMenuItem onClick={() => onRecheck(row.wabaId)}>Re-check</DropdownMenuItem>
         ) : null}
         <DropdownMenuItem variant="destructive" onClick={onRemove}>
@@ -325,7 +328,7 @@ function DisconnectedNote({
 
 /**
  * Re-check only exists where it can change something: a number Meta has not
- * confirmed yet, or one whose provisioning gave up. An active row holds the
+ * confirmed yet, one whose provisioning gave up, or one marked disconnected. An active row holds the
  * column's rhythm with a muted em-dash instead of a dead button.
  */
 function RowAction({
@@ -339,7 +342,7 @@ function RowAction({
   disabled: boolean;
   onRecheck: (wabaId: string) => void;
 }) {
-  if (row.status !== "pending" && row.status !== "failed") {
+  if (!RECHECKABLE.has(row.status)) {
     return <span className="text-muted-foreground">—</span>;
   }
   return (

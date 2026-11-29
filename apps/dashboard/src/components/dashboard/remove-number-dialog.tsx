@@ -13,7 +13,9 @@ import { removeNumber, type AccountResources } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
 import { followSignIn } from "../../lib/follow-sign-in";
 import { removeNumberCopy } from "../../lib/provisioning-copy";
+import { withStepUp } from "../../lib/step-up";
 import { wabaLabel } from "../../lib/wabas";
+import { StepUpSheet } from "./step-up-sheet";
 
 const PROVISIONING = "Eccos is setting this number up right now. Try again in a minute.";
 const RETRY = "The number could not be removed. Try again.";
@@ -36,7 +38,7 @@ export function RemoveNumberDialog({
     setRemoving(true);
     setError(null);
     try {
-      const result = await removeNumber({ data: { wabaId: waba.wabaId } });
+      const result = await withStepUp(() => removeNumber({ data: { wabaId: waba.wabaId } }));
       if (!result.ok) setError(failureCopy(result).detail);
       else if (result.data.ok || result.data.code === "not_found") {
         onOpenChange(false);
@@ -71,6 +73,8 @@ export function RemoveNumberDialog({
             {removing ? "Removing…" : "Remove number"}
           </AlertDialogAction>
         </AlertDialogFooter>
+        {/* Nested: step-up for this write opens inside this surface. */}
+        <StepUpSheet />
       </AlertDialogContent>
     </AlertDialog>
   );

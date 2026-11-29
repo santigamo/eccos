@@ -8,7 +8,7 @@ describe("removeNumberCopy", () => {
     const lines = removeNumberCopy({ phones: [phone("1")] });
     expect(lines).toEqual([
       "Eccos stops receiving and sending messages for it, including scheduled sends and broadcasts.",
-      "Conversations and media are kept. They show again if you connect this same account later.",
+      "Conversations and media are kept for 30 days, then deleted. They come back only if this workspace connects this same account again within those 30 days.",
       "The number is not deleted in Meta: it stays in your WhatsApp Business account.",
       "To use it with Eccos again, connect it with Add number.",
     ]);
@@ -24,7 +24,7 @@ describe("removeNumberCopy", () => {
 describe("disconnectedCopy", () => {
   test("names the reason Meta gave, then the two ways out", () => {
     expect(disconnectedCopy({ disconnection: { reason: "account_deleted", at: 1 } })).toBe(
-      "Meta reports that this WhatsApp Business account was deleted. It no longer sends or receives through Eccos. Reconnect it if the account still exists in Meta, or remove it from this workspace.",
+      "Meta reports that this WhatsApp Business account was deleted. Eccos can no longer send from it; messages Meta still delivers keep arriving. Re-check if you think this is wrong, reconnect it if the account still exists in Meta, or remove it from this workspace.",
     );
     expect(disconnectedCopy({ disconnection: null })).toStartWith("Meta stopped letting Eccos use this account.");
   });

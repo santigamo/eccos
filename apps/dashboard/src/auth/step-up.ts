@@ -25,6 +25,7 @@ export const STEP_UP_ROWS = {
   "connect-link": "administer",
   "conversation-retention": "administer",
   resubscribe: "configure",
+  "remove-number": "administer",
 } as const satisfies Record<string, GatewayAction>;
 
 export type StepUpRow = keyof typeof STEP_UP_ROWS;
