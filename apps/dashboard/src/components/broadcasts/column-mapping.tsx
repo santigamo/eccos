@@ -22,7 +22,8 @@ import {
   type Slot,
   type Source,
 } from "../../lib/recipient-list";
-import { fmtCount } from "../../ui";
+import { useMessages } from "../../i18n/context";
+import { broadcasts, type BroadcastsCopy } from "../../messages/broadcasts";
 import {
   IDENTITY_TIER,
   MACHINE_CLASS,
@@ -35,8 +36,6 @@ const UNSET = "unset";
 const letter = (column: number) =>
   String.fromCharCode(65 + (column % 26)) +
   (column >= 26 ? String(Math.floor(column / 26)) : "");
-const plural = (n: number, one: string, many: string) =>
-  `${fmtCount(n)} ${n === 1 ? one : many}`;
 
 /**
  * The list once it is read: where it came from, which column fills what the
@@ -59,13 +58,15 @@ export function ColumnMapping({
   onMapping: (mapping: Mapping) => void;
   onReplace: () => void;
 }) {
+  const m = useMessages(broadcasts).mapping;
+  const messages = useMessages(broadcasts);
   const first = table.rows[0] ?? [];
   const firstData = dataRows(table, mapping.header)[0] ?? [];
   const columns = Array.from({ length: table.columns }, (_, i) => ({
     value: String(i),
-    label: `${letter(i)} · ${(mapping.header ? first[i] : firstData[i]) || "(empty)"}`,
+    label: `${letter(i)} · ${(mapping.header ? first[i] : firstData[i]) || m.empty}`,
   }));
-  const countries = useMemo(countryOptions, []);
+  const countries = useMemo(() => countryOptions(messages.locale), [messages.locale]);
   const total = check.rows.length;
   const row1 = check.rows[0];
 
@@ -84,11 +85,10 @@ export function ColumnMapping({
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-(--line) p-5">
         <div className="flex min-w-0 flex-col gap-1">
           <span className="font-mono text-sm break-all text-foreground">
-            {table.name ?? "Pasted list"}
+            {table.name ?? m.pastedList}
           </span>
           <span className={SECONDARY_TIER}>
-            {plural(total, "row", "rows")} ·{" "}
-            {plural(table.columns, "column", "columns")}
+            {m.rowsColumns(total, table.columns)}
           </span>
           <span className="mt-1 flex items-center gap-2">
             <Checkbox
@@ -102,12 +102,12 @@ export function ColumnMapping({
               htmlFor="list-header"
               className={`cursor-pointer ${SECONDARY_TIER}`}
             >
-              First row is a header
+              {m.header}
             </label>
           </span>
         </div>
         <Button type="button" variant="outline" onClick={onReplace}>
-          Replace
+          {m.replace}
         </Button>
       </div>
 
@@ -115,7 +115,7 @@ export function ColumnMapping({
         <table className="w-full border-collapse text-left">
           <thead>
             <tr>
-              {["The template needs", "Column in your list", "Row 1 reads"].map(
+              {m.headings.map(
                 (heading) => (
                   <th
                     key={heading}
@@ -129,11 +129,12 @@ export function ColumnMapping({
           </thead>
           <tbody>
             <MappingRow
-              label={<span className={IDENTITY_TIER}>Phone number</span>}
+              label={<span className={IDENTITY_TIER}>{m.phoneNumber}</span>}
               reads={row1?.to}
             >
               <ColumnSelect
-                label="Phone number"
+                label={m.phoneNumber}
+                m={messages}
                 value={mapping.phone === null ? UNSET : String(mapping.phone)}
                 options={columns}
                 onChange={(value) =>
@@ -161,7 +162,7 @@ export function ColumnMapping({
                       </span>
                       {slot.example ? (
                         <span className={SECONDARY_TIER}>
-                          e.g. {slot.example}
+                          {m.example(slot.example)}
                         </span>
                       ) : null}
                     </span>
@@ -171,10 +172,11 @@ export function ColumnMapping({
                   <div className="flex flex-col gap-2">
                     <ColumnSelect
                       label={slot.label}
+                      m={messages}
                       value={value}
                       options={[
                         ...columns,
-                        { value: FIXED, label: "Same text for everyone" },
+                        { value: FIXED, label: m.sameText },
                       ]}
                       onChange={(next) =>
                         setSource(
@@ -189,7 +191,7 @@ export function ColumnMapping({
                     />
                     {source && "fixed" in source ? (
                       <Input
-                        aria-label={`Text for ${slot.label}`}
+                        aria-label={m.textFor(slot.label)}
                         value={source.fixed}
                         placeholder={slot.example ?? undefined}
                         onChange={(event) =>
@@ -207,14 +209,14 @@ export function ColumnMapping({
 
       {check.noCode > 0 ? (
         <Decision
-          title={`${plural(check.noCode, "number has", "numbers have")} no country code`}
+          title={m.noCode(check.noCode)}
           note={
             mapping.country
-              ? `${plural(check.national, "takes", "take")} the code of ${countryName(mapping.country)}; the rest are not valid ${countryName(mapping.country)} numbers and are skipped. A wrong code messages a stranger abroad.`
-              : "Choose their country, or they are skipped. A wrong code messages a stranger abroad."
+              ? m.takes(check.national, countryName(mapping.country, messages.locale))
+              : m.chooseCountry
           }
         >
-          <span className={SECONDARY_TIER}>Add</span>
+          <span className={SECONDARY_TIER}>{m.add}</span>
           <Select
             value={mapping.country ?? ""}
             onValueChange={(code) =>
@@ -222,13 +224,13 @@ export function ColumnMapping({
             }
           >
             <SelectTrigger
-              aria-label="Country code"
+              aria-label={m.countryCode}
               className="w-48 rounded-none"
             >
               <SelectValue>
                 {(code: string) =>
                   countries.find((option) => option.code === code)?.label ??
-                  "Choose"
+                  m.choose
                 }
               </SelectValue>
             </SelectTrigger>
@@ -247,9 +249,7 @@ export function ColumnMapping({
         <p
           className={`m-0 border-t border-(--line) px-5 py-3 ${SECONDARY_TIER}`}
         >
-          {plural(check.decimals, "number ends", "numbers end")} in .00, which a
-          spreadsheet adds to a number column: read without it. Format the
-          column as text next time.
+          {m.decimals(check.decimals)}
         </p>
       ) : null}
 
@@ -267,18 +267,18 @@ export function ColumnMapping({
             key={slot.id}
             title={
               <>
-                {plural(check.empty[slot.id] ?? 0, "row has", "rows have")} no{" "}
+                {m.emptyRows(check.empty[slot.id] ?? 0)}{" "}
                 <span className="font-mono">{slot.label}</span>
               </>
             }
-            note="Meta refuses a message with an empty value."
+            note={m.emptyNote}
           >
             {fallback !== undefined ? (
               <Input
-                aria-label={`Text for an empty ${slot.label}`}
+                aria-label={m.textForEmpty(slot.label)}
                 className="w-40"
                 value={fallback}
-                placeholder={slot.example ?? "Text"}
+                placeholder={slot.example ?? m.textPlaceholder}
                 onChange={(event) => setFallback(event.target.value)}
               />
             ) : null}
@@ -289,18 +289,18 @@ export function ColumnMapping({
               }
             >
               <SelectTrigger
-                aria-label={`When ${slot.label} is empty`}
+                aria-label={m.whenEmpty(slot.label)}
                 className="w-40 rounded-none"
               >
                 <SelectValue>
                   {(next: string) =>
-                    next === "text" ? "Use this text" : "Skip the row"
+                    next === "text" ? m.useText : m.skipRow
                   }
                 </SelectValue>
               </SelectTrigger>
               <SelectContent align="end">
-                <SelectItem value="skip">Skip the row</SelectItem>
-                <SelectItem value="text">Use this text</SelectItem>
+                <SelectItem value="skip">{m.skipRow}</SelectItem>
+                <SelectItem value="text">{m.useText}</SelectItem>
               </SelectContent>
             </Select>
           </Decision>
@@ -328,11 +328,13 @@ function MappingRow({
 
 function ColumnSelect({
   label,
+  m,
   value,
   options,
   onChange,
 }: {
   label: string;
+  m: BroadcastsCopy;
   value: string;
   options: { value: string; label: string }[];
   onChange: (value: string) => void;
@@ -340,13 +342,13 @@ function ColumnSelect({
   return (
     <Select value={value} onValueChange={(next) => next && onChange(next)}>
       <SelectTrigger
-        aria-label={`Column for ${label}`}
+        aria-label={m.mapping.columnFor(label)}
         className="w-full rounded-none"
       >
         <SelectValue>
           {(current: string) =>
             options.find((option) => option.value === current)?.label ??
-            "Choose a column"
+            m.mapping.chooseColumn
           }
         </SelectValue>
       </SelectTrigger>

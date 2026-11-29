@@ -1,4 +1,4 @@
-import { fmtCount } from "../ui";
+import { type BroadcastsCopy, en } from "../messages/broadcasts/en";
 
 /**
  * A pasted or dropped recipient list read into rows of cells. Pure: the page
@@ -178,17 +178,18 @@ export function isRefusal(
   return "kind" in result;
 }
 
-export function listRefusalCopy(refusal: ListRefusal): string {
+export function listRefusalCopy(refusal: ListRefusal, m: BroadcastsCopy = en): string {
+  const copy = m.input.refusals;
   switch (refusal.kind) {
     case "spreadsheet":
-      return "This is a spreadsheet file, which the console cannot read. Copy the cells and paste them here, or export the sheet as CSV.";
+      return copy.spreadsheet;
     case "too_large":
-      return `This file is ${Math.ceil(refusal.bytes / 1024 / 1024)} MB. A list of 10,000 rows is usually under 1 MB. Check that it is the right file.`;
+      return copy.tooLarge(Math.ceil(refusal.bytes / 1024 / 1024));
     case "too_many_rows":
-      return `This list has ${fmtCount(refusal.rows)} rows. A broadcast holds up to ${fmtCount(refusal.max)}. Split it into two files and send two broadcasts.`;
+      return copy.tooManyRows(refusal.rows, refusal.max);
     case "unclosed_quote":
-      return `A quote opened on line ${fmtCount(refusal.line)} runs past the end of its row, so rows would run together and one person could get another's details. Fix that line and try again.`;
+      return copy.unclosedQuote(refusal.line);
     case "empty":
-      return "The console could not read any rows from this.";
+      return copy.empty;
   }
 }

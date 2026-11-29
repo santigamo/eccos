@@ -18,6 +18,8 @@ import {
   qualityReading,
   type TemplateRecord,
 } from "../../lib/template-view";
+import { useMessages } from "../../i18n/context";
+import { broadcasts } from "../../messages/broadcasts";
 import { COUNT_LINK, StatusTag } from "../../ui";
 import { SECONDARY_TIER } from "../dashboard/plain-table";
 import { Row, Rows } from "../dashboard/settings-section";
@@ -54,6 +56,7 @@ export function ComposeMessage({
   headerLink: string;
   onHeaderLink: (link: string) => void;
 }) {
+  const m = useMessages(broadcasts).compose;
   const { ready, unavailable, others } = broadcastTemplates(rows);
   const quality = template ? qualityReading(template) : null;
 
@@ -61,14 +64,14 @@ export function ComposeMessage({
     return (
       <div className="flex flex-col items-start gap-3 p-5">
         <p className="m-0 text-sm text-muted-foreground">
-          A broadcast needs a template Meta has approved. You have none yet.
+          {m.noTemplates}
         </p>
         <Link
           to="/templates/new"
           search={{ wabaId }}
           className={`text-sm text-foreground underline underline-offset-4`}
         >
-          New template
+          {m.newTemplate}
         </Link>
       </div>
     );
@@ -76,7 +79,7 @@ export function ComposeMessage({
 
   return (
     <Rows>
-      <Row label="Template">
+      <Row label={m.template}>
         <span className="flex flex-col gap-2 py-1">
           <span className="flex flex-wrap items-center gap-3">
             <Select
@@ -84,12 +87,12 @@ export function ComposeMessage({
               onValueChange={(id) => id && onTemplate(id)}
             >
               <SelectTrigger
-                aria-label="Template"
+                aria-label={m.template}
                 className="w-80 max-w-full rounded-none font-mono"
               >
                 <SelectValue>
                   {() =>
-                    template ? optionLabel(template) : "Choose a template"
+                    template ? optionLabel(template) : m.chooseTemplate
                   }
                 </SelectValue>
               </SelectTrigger>
@@ -105,7 +108,7 @@ export function ComposeMessage({
                 ))}
                 {unavailable.length > 0 ? (
                   <SelectGroup>
-                    <SelectLabel>Not available here</SelectLabel>
+                    <SelectLabel>{m.notAvailable}</SelectLabel>
                     {unavailable.map(({ row, reason }) => (
                       <SelectItem
                         key={templateId(row)}
@@ -132,33 +135,30 @@ export function ComposeMessage({
                   target="_blank"
                   className={`text-sm font-normal text-muted-foreground underline ${COUNT_LINK} hover:text-foreground`}
                 >
-                  Open template ↗
+                  {m.openTemplate}
                 </Link>
               </>
             ) : null}
           </span>
           <span className={`font-normal ${SECONDARY_TIER}`}>
-            Only templates Meta has approved are listed.
-            {others > 0
-              ? ` ${others} ${others === 1 ? "other is" : "others are"} in review or rejected.`
-              : ""}
+            {m.onlyApproved}
+            {others > 0 ? m.others(others) : ""}
           </span>
           {quality && quality.tone !== "neutral" ? (
             <Callout tone="warning">
-              Meta rates this template's quality as {quality.label}. Sending it
-              to a list can get it paused, which stops the broadcast.
+              {m.quality(quality.label)}
             </Callout>
           ) : null}
         </span>
       </Row>
-      <Row label="From">
+      <Row label={m.from}>
         {phones.length > 1 ? (
           <Select
             value={phoneNumberId}
             onValueChange={(id) => id && onPhone(id)}
           >
             <SelectTrigger
-              aria-label="From"
+              aria-label={m.from}
               className="w-64 rounded-none font-mono"
             >
               <SelectValue>
@@ -186,26 +186,26 @@ export function ComposeMessage({
           </span>
         )}
       </Row>
-      <Row label="Name">
+      <Row label={m.name}>
         <span className="flex flex-wrap items-center gap-3">
           <Input
-            aria-label="Name"
+            aria-label={m.name}
             className="w-80 max-w-full font-normal"
             maxLength={80}
             value={label}
-            placeholder="Friday pickups"
+            placeholder={m.namePlaceholder}
             onChange={(event) => onLabel(event.target.value)}
           />
           <span className={`font-normal ${SECONDARY_TIER}`}>
-            Optional. Only your team sees it.
+            {m.nameNote}
           </span>
         </span>
       </Row>
       {headerMedia ? (
-        <Row label={`${headerMedia} header`}>
+        <Row label={m.header[headerMedia].label}>
           <span className="flex flex-col gap-1.5 py-1">
             <Input
-              aria-label={`${headerMedia} header link`}
+              aria-label={m.header[headerMedia].aria}
               type="url"
               inputMode="url"
               className="w-80 max-w-full font-normal"
@@ -214,8 +214,7 @@ export function ComposeMessage({
               onChange={(event) => onHeaderLink(event.target.value)}
             />
             <span className={`font-normal ${SECONDARY_TIER}`}>
-              A public link to the {headerMedia}. Meta fetches it when each
-              message is sent. Everyone gets the same one.
+              {m.header[headerMedia].note}
             </span>
           </span>
         </Row>

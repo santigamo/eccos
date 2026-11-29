@@ -3,10 +3,13 @@ import { toast } from "sonner";
 import type { ScheduledSend, ScheduleSendInput } from "@eccos/gateway-contract";
 import { analyzeTemplate } from "@eccos/core/template-rules";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { useMessages } from "../../i18n/context";
 import { failureCopy } from "../../lib/failure";
+import { capabilities } from "../../messages/capabilities";
+import { errors } from "../../messages/errors";
+import { scheduled } from "../../messages/scheduled";
 import {
   DEFAULT_DELAY_MS,
-  NOT_SCHEDULED,
   type When,
   consoleKey,
   instantOf,
@@ -53,6 +56,9 @@ export function ScheduleSendSheet({
   /** The list behind the sheet no longer holds every send: re-read it. */
   onStale: () => void;
 }) {
+  const m = useMessages(scheduled);
+  const e = useMessages(errors);
+  const refusals = useMessages(capabilities).bulkRefusal;
   const [now] = useState(() => new Date());
   const [timeZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [suffix] = useState(randomSuffix);
@@ -73,7 +79,7 @@ export function ScheduleSendSheet({
   }, []);
   const guarded = dirty || busy;
   const sendAt = instantOf(draft.when);
-  const problem = whenProblem(sendAt, Date.now());
+  const problem = whenProblem(sendAt, Date.now(), m);
 
   // The key follows the time the send will go out at, until it is typed over.
   function change(next: WhenDraft) {
@@ -87,7 +93,7 @@ export function ScheduleSendSheet({
     const template = `${data.templateName} (${data.languageCode})`;
     try {
       const result = await scheduleSend({ data });
-      if (!result.ok) return { failure: failureCopy(result) };
+      if (!result.ok) return { failure: failureCopy(result, e.failure) };
       if (result.data.ok) return { scheduled: result.data.scheduled };
       const { existing } = result.data;
       if (result.data.code === "key_exists" && existing) {
@@ -95,23 +101,23 @@ export function ScheduleSendSheet({
         if (isSameSend(existing, data)) return { scheduled: existing };
         onStale();
       }
-      return { failure: scheduleFailureCopy({ ...result.data, phoneNumberId: data.phoneNumberId }, template) };
+      return { failure: scheduleFailureCopy({ ...result.data, phoneNumberId: data.phoneNumberId }, template, undefined, m, refusals) };
     } catch {
       return {
-        failure: { title: NOT_SCHEDULED, detail: "The console could not complete the request. Check the list before trying again." },
+        failure: { title: m.sheet.notScheduled, detail: m.sheet.couldNotComplete },
       };
     }
   }
 
   async function submit(payload: SendTestPayload): Promise<FailureNotice | null> {
     const at = instantOf(draft.when);
-    const refused = recipientProblem(payload.to) ?? whenProblem(at, Date.now());
-    if (refused !== null || at === null) return { title: NOT_SCHEDULED, detail: refused ?? "" };
+    const refused = recipientProblem(payload.to, m) ?? whenProblem(at, Date.now(), m);
+    if (refused !== null || at === null) return { title: m.sheet.notScheduled, detail: refused ?? "" };
     setBusy(true);
     const outcome = await request({ ...payload, key: draft.key, sendAt: at, expiresAt: at + draft.delayMs });
     if (!mounted.current) {
       if ("scheduled" in outcome) {
-        toast(`Scheduled for ${shortWhen(outcome.scheduled.sendAt)}`);
+        toast(m.scheduledFor(shortWhen(outcome.scheduled.sendAt, undefined, m.locale)));
         onStale();
       } else {
         toast.warning(outcome.failure.title, { description: outcome.failure.detail });
@@ -138,10 +144,10 @@ export function ScheduleSendSheet({
     >
       <SheetContent side="right" className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-md">
         <SheetHeader className="gap-1.5">
-          <SheetTitle className="text-lg font-semibold tracking-[-0.01em]">Schedule a send</SheetTitle>
-          <SheetDescription>One approved template, to one person, at a time you choose.</SheetDescription>
+          <SheetTitle className="text-lg font-semibold tracking-[-0.01em]">{m.sheet.title}</SheetTitle>
+          <SheetDescription>{m.sheet.description}</SheetDescription>
         </SheetHeader>
-        <TemplateChoice wabaId={wabaId} emptyDescription="Only an approved template can be scheduled. Approved templates appear here.">
+        <TemplateChoice wabaId={wabaId} emptyDescription={m.sheet.emptyTemplates}>
           {(chosen, back) => (
             <div className="flex flex-col gap-4" onInput={() => setDirty(true)}>
               <p className="m-0 flex flex-wrap items-center gap-2.5 border-b border-(--line) px-4 pb-4">
@@ -153,7 +159,7 @@ export function ScheduleSendSheet({
                   className="cursor-pointer text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
                   onClick={back}
                 >
-                  Change template
+                  {m.sheet.changeTemplate}
                 </button>
               </p>
               <SendTestForm
@@ -165,7 +171,7 @@ export function ScheduleSendSheet({
                 phones={phones}
                 view={templateView(chosen)}
                 schedule={{
-                  label: sendAt !== null && problem === null ? `Schedule for ${shortWhen(sendAt)}` : "Schedule",
+                  label: sendAt !== null && problem === null ? m.sheet.submitFor(shortWhen(sendAt, undefined, m.locale)) : m.sheet.submit,
                   submit,
                   fields: (
                     <ScheduleWhen
