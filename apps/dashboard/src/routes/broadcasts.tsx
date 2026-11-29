@@ -19,11 +19,12 @@ import { loaderFailure } from "../lib/failure";
 import { rootRole } from "../lib/root-role";
 import { LIVE_STALE_MS } from "../lib/route-stale";
 import { normalizeSearchWabaId } from "../lib/search";
-import { broadcastBlock, rootSendsPaused } from "../lib/sends-paused";
+import { broadcastBlock, rootSendsPaused, scopedWaba } from "../lib/sends-paused";
+import { BulkGateBanner } from "../components/numbers/bulk-gate-banner";
 import { gatewayOriginOrNull, listBroadcasts } from "../server/gateway";
 import type { BroadcastSummary } from "../server/gateway";
 import { COUNT_LINK, Page, StatusTag, fmtCount, fmtTs } from "../ui";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 
 /**
  * ── BROADCASTS ──────────────────────────────────────────────────────────────
@@ -200,11 +201,17 @@ function BroadcastsPage() {
   const refreshControls = <RefreshControls {...liveRefresh} />;
   const canOperate = rootRole(root)?.canOperate ?? false;
   const newSearch = wabaId ? { wabaId } : {};
-  const newBroadcast = canOperate ? (
+  const blocked = broadcastBlock(root, wabaId);
+  const newBroadcast = !canOperate ? null : blocked ? (
+    <Button type="button" disabled title={blocked}>
+      New broadcast
+    </Button>
+  ) : (
     <Link to="/broadcasts/new" search={newSearch} className={buttonVariants()}>
       New broadcast
     </Link>
-  ) : null;
+  );
+  const gate = canOperate ? <BulkGateBanner waba={scopedWaba(root, wabaId)} what="broadcast" /> : null;
   const rows = useMemo(() => (result.ok ? result.data.items : []), [result]);
 
   if (!result.ok) {
@@ -224,6 +231,7 @@ function BroadcastsPage() {
   if (broadcastsFirstRun(rows, cursor)) {
     return (
       <Page title="Broadcasts" kicker="Sending" actions={refreshControls}>
+        {gate}
         <FirstRun
           label="No broadcasts yet"
           title="Send one template to your whole list"
@@ -240,7 +248,7 @@ function BroadcastsPage() {
               <>
                 {newBroadcast}
                 <span className="text-sm text-muted-foreground">
-                  {broadcastBlock(root) ?? "Paste a list or upload a CSV. You need a template Meta has approved."}
+                  {blocked ?? "Paste a list or upload a CSV. You need a template Meta has approved."}
                 </span>
               </>
             ) : undefined
@@ -272,6 +280,7 @@ function BroadcastsPage() {
         </>
       }
     >
+      {gate}
       <LogGrid
         key={cursor ?? "first"}
         columns={broadcastColumns({ wabaId: selectedWabaId, showPhone: phones.length > 1, paused: rootSendsPaused(root) })}

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowRightIcon,
@@ -12,6 +13,7 @@ import {
 } from "lucide-react";
 import type { ConnectLive } from "../../lib/connect-live";
 import type { ConnectPath } from "../../lib/embedded-signup";
+import { getAccountResources } from "../../server/gateway";
 import { Button } from "@/components/ui/button";
 import { Chip } from "./chips";
 import { useConnectCopy } from "./copy";
@@ -111,9 +113,41 @@ export function LiveStep({
   );
 }
 
-/** The number is registered. `onContinue` goes on to setting it up (/setup). */
-export function ConnectedStep({ live, onContinue }: { live: ConnectLive; onContinue: () => void }) {
+/** Meta refused this number's history import with #10, so its sends may be refused too. */
+function useSendSuspect(phoneNumberId: string | undefined): boolean {
+  const [suspect, setSuspect] = useState(false);
+  useEffect(() => {
+    if (!phoneNumberId) return;
+    let current = true;
+    void getAccountResources()
+      .then((res) => {
+        const waba = res.ok ? res.data.wabas.find((w) => w.phones.some((p) => p.phoneNumberId === phoneNumberId)) : undefined;
+        if (current) setSuspect(waba?.capabilities.send.suspect === true);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [phoneNumberId]);
+  return suspect;
+}
+
+/**
+ * The number is registered. `onContinue` goes on to setting it up (/setup); a number
+ * Meta may refuse to send from goes to Test sending first.
+ */
+export function ConnectedStep({
+  live,
+  onContinue,
+  onTest,
+}: {
+  live: ConnectLive;
+  onContinue: () => void;
+  onTest: (phoneNumberId: string) => void;
+}) {
   const { connected: t } = useConnectCopy();
+  const phoneNumberId = live.connected?.phoneNumberId;
+  const suspect = useSendSuspect(phoneNumberId) && Boolean(phoneNumberId);
   return (
     <WizardCard>
       <div className="flex flex-col gap-2">
@@ -123,10 +157,21 @@ export function ConnectedStep({ live, onContinue }: { live: ConnectLive; onConti
         <WizardHeading title={t.title}>
           <span className="font-mono text-[13px] text-foreground">{live.connected?.phone || t.yourNumber.label}</span>
         </WizardHeading>
+        {suspect ? <p className="m-0 text-sm text-warning-foreground">{t.suspect.line}</p> : null}
       </div>
       <WizardFooter>
-        <span />
-        <PrimaryAction onClick={onContinue}>{t.continue.action}</PrimaryAction>
+        {suspect ? (
+          <button type="button" onClick={onContinue} className="self-start text-sm font-medium text-muted-foreground hover:text-foreground">
+            {t.continue.action}
+          </button>
+        ) : (
+          <span />
+        )}
+        {suspect && phoneNumberId ? (
+          <PrimaryAction onClick={() => onTest(phoneNumberId)}>{t.test.action}</PrimaryAction>
+        ) : (
+          <PrimaryAction onClick={onContinue}>{t.continue.action}</PrimaryAction>
+        )}
       </WizardFooter>
     </WizardCard>
   );

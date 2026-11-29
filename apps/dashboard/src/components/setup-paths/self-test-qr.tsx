@@ -19,10 +19,10 @@ export function CopyLink({ value, label = "Copy" }: { value: string; label?: str
 }
 
 /** The self-test's left column: a code that opens WhatsApp with the test message typed, and the number to type by hand. */
-export function SelfTestQr({ phone, footnote }: { phone: string; footnote?: string }) {
+export function SelfTestQr({ phone, text, footnote }: { phone: string; text?: string; footnote?: string }) {
   return (
     <div className="flex w-full shrink-0 flex-col gap-3 sm:w-49">
-      <QrCode value={waLink(phone)} label={`QR code that opens a WhatsApp chat with ${phone}`} />
+      <QrCode value={waLink(phone, text)} label={`QR code that opens a WhatsApp chat with ${phone}`} />
       <p className="m-0 text-[13px] leading-4.5 text-muted-foreground">
         Point any phone's camera here. WhatsApp opens with the message ready. Tap send.
       </p>
@@ -34,6 +34,7 @@ export function SelfTestQr({ phone, footnote }: { phone: string; footnote?: stri
           <span className="font-mono text-xs leading-5 text-foreground">{phone}</span>
           <CopyLink value={phone} />
         </div>
+        {text ? <span className="font-mono text-xs leading-5 text-foreground">“{text}”</span> : null}
       </div>
       {footnote ? <p className="m-0 text-[13px] leading-4.5 text-muted-foreground">{footnote}</p> : null}
     </div>

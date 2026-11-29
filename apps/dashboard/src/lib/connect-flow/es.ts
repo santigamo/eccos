@@ -68,6 +68,8 @@ export const es: ConnectCopy = {
     title: "Tu número está conectado",
     yourNumber: { label: "Tu número" },
     continue: { action: "Continuar" },
+    suspect: { line: "Meta rechazó importar el historial. Prueba el envío antes de usarlo." },
+    test: { action: "Probar el envío" },
   },
 
   stuck: {

@@ -1,4 +1,4 @@
-import type { ScheduledSend, ScheduledStatus } from "@eccos/gateway-contract";
+import type { BulkSendRefusal, ScheduledSend, ScheduledStatus } from "@eccos/gateway-contract";
 
 /**
  * How the console reads a scheduled send. Pure and type-only on the contract, so it
@@ -52,12 +52,15 @@ export type ScheduledOutcome =
   | { kind: "message"; messageId: string }
   | { kind: "expired" }
   | { kind: "error"; raw: string }
-  | { kind: "unknown" };
+  | { kind: "unknown" }
+  /** Due, and waiting for the number to be allowed to send in bulk. */
+  | { kind: "held"; reason: BulkSendRefusal };
 
 /** Null while nothing has happened to the row. */
 export function scheduledOutcome(
-  row: Pick<ScheduledSend, "status" | "messageId" | "failureReason" | "error">,
+  row: Pick<ScheduledSend, "status" | "messageId" | "failureReason" | "error" | "heldReason">,
 ): ScheduledOutcome | null {
+  if (row.status === "pending" && row.heldReason) return { kind: "held", reason: row.heldReason };
   if (row.status === "sent" && row.messageId) return { kind: "message", messageId: row.messageId };
   if (row.status === "failed") {
     if (row.failureReason === "expired") return { kind: "expired" };

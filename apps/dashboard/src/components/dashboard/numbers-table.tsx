@@ -8,7 +8,9 @@ import type { AccountResources } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
 import { disconnectedCopy, failedWabaCopy, recheckNotice, syncUnavailableCopy } from "../../lib/provisioning-copy";
 import { wabaLabel } from "../../lib/wabas";
+import { nextStep, readinessTag } from "../../lib/capabilities";
 import { INLINE_LINK, StatusTag, fmtTs, fmtTsShort } from "../../ui";
+import { CapabilityLine } from "../numbers/capability-line";
 import { RemoveNumberDialog } from "./remove-number-dialog";
 import { SupportText } from "./support-text";
 import { CELL, ROW, Th } from "./plain-table";
@@ -49,6 +51,7 @@ export function NumbersTable({
   onRefresh,
   canRemove = false,
   onReconnect,
+  onTest,
 }: {
   resources: AccountResources;
   /** The selected WABA, when it is confirmed to have no forwarding target: raises the NEXT note for its live numbers. */
@@ -60,6 +63,8 @@ export function NumbersTable({
   canRemove?: boolean;
   /** Opens the add-number fork, which also reconnects a WABA already here. */
   onReconnect?: () => void;
+  /** Opens Test sending for one number; absent for a role that may not send. */
+  onTest?: (phoneNumberId: string) => void;
 }) {
   const [rechecking, setRechecking] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -134,47 +139,71 @@ export function NumbersTable({
           <thead>
             <tr className="border-y border-(--line)">
               <Th>Number</Th>
-              <Th>Phone number ID</Th>
-              <Th>WABA</Th>
               <Th>Status</Th>
-              <Th>Action</Th>
+              <Th>Receive · Send · History</Th>
+              <Th>Next step</Th>
             </tr>
           </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.key} className={ROW}>
-                <td className={`${CELL} font-mono text-xs text-foreground`}>
-                  {row.displayPhoneNumber || "—"}
-                </td>
-                <td className={`${CELL} font-mono text-xs text-muted-foreground`}>
-                  {row.phoneNumberId}
-                </td>
-                <td className={`${CELL} font-mono text-xs text-muted-foreground`}>
-                  {row.wabaId}
-                </td>
-                <td className={CELL}>
-                  <StatusTag status={row.status} />
-                </td>
-                <td className={CELL}>
-                  {canRemove ? (
-                    <RowMenu
-                      row={row}
-                      disabled={rechecking !== null}
-                      onRecheck={onRecheck}
-                      onRemove={() => setRemoving(row.waba)}
-                    />
-                  ) : (
-                    <RowAction
-                      row={row}
-                      running={rechecking === row.wabaId}
-                      disabled={rechecking !== null}
-                      onRecheck={onRecheck}
-                    />
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
+          {rows.map((row) => {
+            const tag = readinessTag(row.waba);
+            const step = onTest ? nextStep(row.waba) : null;
+            return (
+              <tbody key={row.key} className={ROW}>
+                <tr>
+                  <td className={CELL}>
+                    <span className="block text-sm font-medium text-foreground">{row.displayPhoneNumber || "—"}</span>
+                    <span className="block font-mono text-xs text-muted-foreground">
+                      {row.phoneNumberId} · WABA {row.wabaId}
+                    </span>
+                  </td>
+                  <td className={CELL}>
+                    <StatusTag status={tag.label} tone={tag.tone} />
+                  </td>
+                  <td className={CELL}>
+                    {row.status === "active" ? <CapabilityLine waba={row.waba} /> : <span className="text-muted-foreground">—</span>}
+                  </td>
+                  <td className={CELL}>
+                    <div className="flex items-center gap-2">
+                      {step ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="rounded-none"
+                          onClick={() => onTest?.(row.phoneNumberId)}
+                        >
+                          {step === "test" ? "Test sending" : "How to fix"}
+                        </Button>
+                      ) : null}
+                      {canRemove ? (
+                        <RowMenu
+                          row={row}
+                          disabled={rechecking !== null}
+                          onRecheck={onRecheck}
+                          onRemove={() => setRemoving(row.waba)}
+                        />
+                      ) : step ? null : (
+                        <RowAction
+                          row={row}
+                          running={rechecking === row.wabaId}
+                          disabled={rechecking !== null}
+                          onRecheck={onRecheck}
+                        />
+                      )}
+                    </div>
+                  </td>
+                </tr>
+                {tag.line ? (
+                  <tr>
+                    <td />
+                    <td colSpan={3} className="px-3 pb-2.5 text-sm text-pretty text-muted-foreground">
+                      {tag.line}
+                    </td>
+                  </tr>
+                ) : null}
+              </tbody>
+            );
+          })}
         </table>
       </div>
 

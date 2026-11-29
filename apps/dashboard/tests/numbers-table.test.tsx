@@ -5,7 +5,9 @@ import type {
   AccountResources,
   CoexistenceResource,
   CoexistenceSyncStatus,
+  WabaCapabilities,
 } from "@eccos/gateway-contract";
+import { readinessOf } from "./helpers/capabilities";
 
 /**
  * Rendering contract for the /numbers table (eccos-lpk).
@@ -61,6 +63,7 @@ function resources(
     status: Status;
     phones: number;
     coexistence?: CoexistenceSyncStatus;
+    send?: Partial<WabaCapabilities["send"]>;
   }>
 ): AccountResources {
   return {
@@ -80,6 +83,7 @@ function resources(
       })),
       coexistence: coexistenceOf(waba.coexistence ?? "not_applicable"),
       disconnection: waba.status === "disconnected" ? { reason: "partner_removed" as const, at: Date.UTC(2026, 10, 20, 9, 30) } : null,
+      ...readinessOf(waba.status, waba.send),
     })),
     phones: [],
   };
@@ -187,7 +191,7 @@ describe("NumbersTable", () => {
       .replace(/rounded-\[[^\]]*\]/g, "");
     expect(stripped).not.toMatch(/rounded-/);
     expect(html).toContain("tracking-wider");
-    expect(text(html)).toContain("Action");
+    expect(text(html)).toContain("Next step");
   });
 
   /**
@@ -460,5 +464,50 @@ describe("NumbersTable", () => {
     const html = renderToStaticMarkup(<NumbersTable resources={state} canRemove />);
     expect(html).toContain('aria-label="Actions for +34 600 000 000"');
     expect(html).not.toContain('<span class="text-muted-foreground">—</span>');
+  });
+});
+
+describe("NumbersTable: what each number has proven", () => {
+  const row = (send: Partial<WabaCapabilities["send"]>) =>
+    renderToStaticMarkup(
+      <NumbersTable resources={resources({ wabaId: "waba-a", status: "active", phones: 1, send })} onTest={() => {}} />,
+    );
+
+  test("only a verified number reads Active, with nothing to do", () => {
+    const html = row({});
+    expect(html).toContain(">active<");
+    expect(html).toContain("bg-(--tag-live-bg)");
+    expect(text(html)).not.toContain("Test sending");
+    expect(text(html)).toContain("Receive : verified Send : verified No history to import");
+  });
+
+  test("an unverified number is neutral and offers Test sending", () => {
+    const html = row({ status: "unverified", changedAt: null });
+    expect(html).toContain(">sending not verified<");
+    expect(html).toContain("bg-(--tag-soon-bg)");
+    expect(html).not.toContain("bg-warning/12");
+    expect(text(html)).toContain("Test sending");
+    expect(text(html)).not.toContain("#10");
+  });
+
+  test("a suspect number turns amber with the #10 hint", () => {
+    const html = row({ status: "unverified", suspect: true });
+    expect(html).toContain("bg-warning/12");
+    expect(text(html)).toContain("Meta refused the history import (#10). Test sending before relying on it.");
+  });
+
+  test("a blocked number is red, names Meta's reason, and offers the fix", () => {
+    const credit = row({ status: "blocked", blockCode: "2593184" });
+    expect(credit).toContain(">send blocked<");
+    expect(credit).toContain("bg-destructive/12");
+    expect(text(credit)).toContain("A previous provider&#x27;s credit line is still attached in Meta. (#2593184)");
+    expect(text(credit)).toContain("How to fix");
+    expect(text(row({ status: "blocked", blockCode: "131042" }))).toContain("payment method");
+    expect(text(row({ status: "blocked", blockCode: "368" }))).toContain("Meta restricted this WhatsApp account.");
+  });
+
+  test("a member who may not send gets no Test sending", () => {
+    const state = resources({ wabaId: "waba-a", status: "active", phones: 1, send: { status: "unverified" } });
+    expect(text(render(state))).not.toContain("Test sending");
   });
 });

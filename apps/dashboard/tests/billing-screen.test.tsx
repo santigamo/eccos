@@ -1,3 +1,4 @@
+import { readinessOf } from "./helpers/capabilities";
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { AccountResources, BillingStatus } from "@eccos/gateway-contract";
@@ -54,6 +55,8 @@ function resources(billingStatus: BillingStatus): AccountResources {
           historyRequestId: null,
           error: null,
         },
+        disconnection: null,
+        ...readinessOf("active"),
       },
     ],
     phones: [],

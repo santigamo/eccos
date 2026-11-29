@@ -76,7 +76,7 @@ function NewBroadcastPage() {
       templates={rows}
       preflight={preflight.data}
       phones={phones}
-      blocked={broadcastBlock(root)}
+      blocked={broadcastBlock(root, selectedWabaId)}
       initialTemplate={template && language ? `${template}:${language}` : undefined}
       reviewing={step === "review"}
       onStep={onStep}

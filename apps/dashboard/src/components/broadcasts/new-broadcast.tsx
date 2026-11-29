@@ -836,6 +836,12 @@ function FailureNote({
                     Reload the template
                   </button>
                 );
+              case "numbers":
+                return (
+                  <Link key={kind} to="/numbers" search={wabaParam ? { wabaId: wabaParam } : {}} className={action}>
+                    Open Numbers
+                  </Link>
+                );
               case "broadcasts":
                 return (
                   <Link

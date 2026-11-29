@@ -1,5 +1,6 @@
 import type { CreateBroadcastFailureCode } from "@eccos/gateway-contract";
 import { fmtCount } from "../ui";
+import { BULK_REFUSAL_LINE } from "./capabilities";
 
 /** The console's own refusal: a workspace in its unpaid setup window starts no broadcast from here. */
 export type ConsoleBroadcastFailureCode =
@@ -11,7 +12,8 @@ export type BroadcastAction =
   | "retry"
   | "template"
   | "broadcasts"
-  | "reload";
+  | "reload"
+  | "numbers";
 
 export interface BroadcastFailureCopy {
   title: string;
@@ -116,17 +118,8 @@ export function broadcastFailureCopy(
         actions: ["retry"],
       };
     case "send_not_verified":
-      return {
-        title: `${context.sender} has not delivered a message yet, so it cannot broadcast. Send one message from it first. ${nothing}`,
-        detail: null,
-        actions: [],
-      };
     case "send_blocked":
-      return {
-        title: `Meta is refusing messages from ${context.sender}. Check its payment method and status in WhatsApp Manager. ${nothing}`,
-        detail: null,
-        actions: [],
-      };
+      return { title: `${BULK_REFUSAL_LINE[failure.code]} ${nothing}`, detail: null, actions: ["numbers"] };
   }
 }
 
