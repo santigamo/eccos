@@ -1,3 +1,4 @@
+import { AUTH_LINK_EXPIRY } from "../../lib/auth-link-expiry";
 import type { AuthCopy } from "./en";
 
 export const it: AuthCopy = {
@@ -56,7 +57,7 @@ export const it: AuthCopy = {
     failed: "Impossibile creare l'account",
     retry: "Al momento non è possibile creare l'account. Riprova.",
     sentTitle: "Controlla la posta",
-    sentBody: "Ti abbiamo inviato un link di verifica. Aprilo per verificare il tuo indirizzo, poi accedi: il link è valido per un'ora.",
+    sentBody: `Ti abbiamo inviato un link di verifica. Aprilo per verificare il tuo indirizzo, poi accedi: il link è valido per ${AUTH_LINK_EXPIRY.it}.`,
     sentTo: "Inviato a",
     resend: "Invia di nuovo l'email di verifica",
     resending: "Invio in corso…",
@@ -79,7 +80,7 @@ export const it: AuthCopy = {
     pending: "Invio in corso…",
     failed: "Impossibile avviare la reimpostazione",
     sentTitle: "Controlla la posta",
-    sentBody: "Se questo indirizzo esiste nel nostro sistema, sta arrivando un link per reimpostare la password, valido per un'ora.",
+    sentBody: `Se questo indirizzo esiste nel nostro sistema, sta arrivando un link per reimpostare la password, valido per ${AUTH_LINK_EXPIRY.it}.`,
     youEntered: "Hai inserito",
     backToSignIn: "Torna all'accesso",
   },
@@ -99,7 +100,7 @@ export const it: AuthCopy = {
     doneBody: "La tua password è stata cambiata. Accedi con quella nuova.",
     goToSignIn: "Vai all'accesso",
     expiredTitle: "Link scaduto",
-    expiredBody: "Il link per reimpostare la password non è valido o è scaduto. Richiedine uno nuovo: ogni link è valido per un'ora.",
+    expiredBody: `Il link per reimpostare la password non è valido o è scaduto. Richiedine uno nuovo: ogni link è valido per ${AUTH_LINK_EXPIRY.it}.`,
     missingTitle: "Link mancante",
     missingBody: "Questa pagina richiede il link dell'email di reimpostazione. Richiedine uno nuovo dalla pagina della password dimenticata.",
     requestNew: "Richiedi un nuovo link",

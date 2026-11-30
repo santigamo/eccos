@@ -49,10 +49,10 @@ function deps(overrides: Partial<FunnelDeps> = {}): FunnelDeps {
 
 beforeEach(() => {
   sqlite = new Database(":memory:");
-  sqlite.exec(`create table "user" ("id" text primary key, "name" text, "email" text, "emailVerified" integer);
+  sqlite.exec(`create table "user" ("id" text primary key, "name" text, "email" text, "emailVerified" integer, "locale" text);
     create table "member" ("id" text primary key, "organizationId" text, "userId" text, "role" text);`);
   sqlite.exec(readFileSync(new URL("../migrations/0007_funnel_mail.sql", import.meta.url), "utf8"));
-  const user = sqlite.prepare(`insert into "user" values (?, ?, ?, ?)`);
+  const user = sqlite.prepare(`insert into "user" values (?, ?, ?, ?, null)`);
   const member = sqlite.prepare(`insert into "member" values (?, ?, ?, ?)`);
   user.run("u1", "Marta López", "marta@clinicanorte.es", 1);
   user.run("u2", "Leo", "leo@clinicanorte.es", 1);
@@ -87,7 +87,7 @@ describe("templates", () => {
   test("each declares exactly the variables the console sends", () => {
     for (const t of FUNNEL_TEMPLATES) {
       const used = new Set([...`${t.subject}${t.body_text}${t.body_html}`.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]));
-      expect([...used].sort()).toEqual([...TEMPLATE_VARIABLES[t.id]].sort());
+      expect([...used].sort()).toEqual([...TEMPLATE_VARIABLES[t.template]].sort());
     }
   });
 
@@ -101,7 +101,7 @@ describe("templates", () => {
   test("the activated email renders the sent variables in both parts", async () => {
     await sendFunnelEmail(deps(), activated);
     const sent = mail.sent[0];
-    const template = FUNNEL_TEMPLATES.find((t) => t.id === sent.template)!;
+    const template = FUNNEL_TEMPLATES.find((t) => t.template === sent.template && t.locale === "en")!;
     const text = render(template.body_text, sent.variables);
     expect(text).toContain("Hi Marta,");
     expect(text).toContain("Your first message went through Eccos today at 10:42. Your number +34 612 345 678 is set up and working.");
@@ -131,8 +131,8 @@ describe("templates", () => {
 describe("recipients", () => {
   test("owners and admins with a verified address, by first name", async () => {
     expect(await funnelRecipients(d1(sqlite), "org_1")).toEqual([
-      { email: "marta@clinicanorte.es", name: "Marta" },
-      { email: "leo@clinicanorte.es", name: "Leo" },
+      { email: "marta@clinicanorte.es", name: "Marta", locale: "en" },
+      { email: "leo@clinicanorte.es", name: "Leo", locale: "en" },
     ]);
   });
 
@@ -224,4 +224,51 @@ test("only a production console with the funnel key sends real mail", () => {
   expect(funnelMailSender({ ...key, BETTER_AUTH_URL: "http://localhost:3000" }).constructor.name).toBe("ConsoleMailSender");
   expect(funnelMailSender({ BETTER_AUTH_URL: "https://console.eccos.chat" }).constructor.name).toBe("ConsoleMailSender");
   expect(funnelMailSender({ ...key, BETTER_AUTH_URL: "https://console.eccos.chat" }).constructor.name).toBe("ReccadoMailSender");
+});
+
+describe("recipient language", () => {
+  test("each recipient gets the email in the language stored on their user, English without one", async () => {
+    sqlite.query(`update "user" set "locale" = 'es' where "id" = 'u2'`).run();
+    await sendFunnelEmail(deps(), activated);
+    const [marta, leo] = mail.sent;
+    expect(marta).toMatchObject({ to: "marta@clinicanorte.es", locale: "en", template: "funnel-activated" });
+    expect(marta.variables.first_message).toBe("Your first message went through Eccos today at 10:42.");
+    expect(leo).toMatchObject({ to: "leo@clinicanorte.es", locale: "es", template: "funnel-activated" });
+    expect(leo.variables).toMatchObject({
+      first_message: "Tu primer mensaje ha pasado hoy por Eccos, a las 10:42.",
+      window_ends: "sáb 28 nov a las 10:42",
+      url: "https://console.eccos.chat/billing",
+    });
+  });
+
+  test("dates follow the language", async () => {
+    sqlite.query(`update "user" set "locale" = 'it' where "id" = 'u1'`).run();
+    sqlite.query(`update "user" set "locale" = 'pt' where "id" = 'u2'`).run();
+    await sendFunnelEmail(deps(), {
+      kind: "never_activated_warning",
+      organizationId: "org_1",
+      accountId: "acc_1",
+      connectedAt: NOW - 12 * 24 * HOUR,
+      pausesAt: NOW + 2 * 24 * HOUR,
+    });
+    expect(mail.sent.map((m) => [m.locale, m.variables.connected_on, m.variables.pauses_on])).toEqual([
+      ["it", "13 nov", "ven 27 nov"],
+      ["pt", "13 de nov.", "sex. 27 de nov."],
+    ]);
+  });
+
+  test("the recovery note's opening speaks the language, with the cause", async () => {
+    phones = [];
+    sqlite.query(`update "user" set "locale" = 'es' where "id" = 'u1'`).run();
+    await scheduleRecovery(d1(sqlite), { accountId: "acc_1", organizationId: "org_1" }, NOW - RECOVERY_DELAY_MS);
+    await noteConnectError(d1(sqlite), "acc_1", "3441075");
+    await runDueRecoveries(deps());
+    expect(mail.sent[0].variables.situation).toStartWith("He visto que tu número no ha llegado a conectarse. Parece que Meta ha pedido el PIN");
+    expect(mail.sent[1].variables.situation).toStartWith("I saw your number did not get connected. It looks like Meta asked");
+  });
+
+  test("a user with no name is greeted in their language", async () => {
+    sqlite.query(`update "user" set "name" = ' ', "locale" = 'it' where "id" = 'u1'`).run();
+    expect((await funnelRecipients(d1(sqlite), "org_1"))[0]).toEqual({ email: "marta@clinicanorte.es", name: "a tutti", locale: "it" });
+  });
 });

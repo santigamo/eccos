@@ -122,6 +122,18 @@ Italian "spazio di lavoro", "broadcast", "modello", "inoltro", "verifica in due 
 "espaço de trabalho", "transmissão", "modelo", "reenvio", "verificação em duas etapas". Grep the
 other catalogs before coining a second term.
 
+**Emails.** The console's emails (verification, password reset, invitation, the two for
+two-factor authentication, and Santi's funnel notes) are written in the recipient's language, from
+`src/messages/mail/` (the same four-file catalog as every area, so the parity test covers it; the
+hard-coded-text test scans JSX only, so it cannot see these files). Which language: the request's
+(cookie, else `Accept-Language`), else the one stored on the user (`user.locale`, set at sign-up,
+at sign-in when empty, and by the user menu's and the connect flow's switchers through
+`rememberUserLocale`), else English. The funnel emails have no request, so they read `user.locale`.
+An invitation is written in the inviter's language, since the invitee is not a user yet. The
+verification and reset mails quote the same link duration the screens do, from
+`src/lib/auth-link-expiry.ts`. Each language of each email is its own provider template
+(`verify-email`, `verify-email-es`, ...): see `docs/auth-email-delivery.md`, "Languages".
+
 ## Deploying
 
 Deploy one customer dashboard Worker. The WABA each RPC call targets is resolved from the

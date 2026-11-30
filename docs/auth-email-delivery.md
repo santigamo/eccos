@@ -297,6 +297,51 @@ later, because there is no later.
 
 When the deployment sets `SUPPORT_EMAIL`, auth mail carries it as reccado's `replyTo`, so a reply to the no-reply sender reaches support. Unset, the field is omitted. Funnel emails don't send it: their key's sender is already Santi's mailbox.
 
+## Languages
+
+Every email is written in the recipient's language (en, es, it, pt). The words live in
+`apps/dashboard/src/messages/mail/`, the layout in `src/auth/mail-layout.ts`, and the rendered
+provider templates in `src/auth/auth-templates.ts` (`AUTH_TEMPLATES`) and
+`src/server/funnel-templates.ts` (`FUNNEL_TEMPLATES`): `{ id, subject, body_text, body_html }`
+each, ready for `PUT …/transactional/templates`.
+
+**One provider template per language.** English keeps the bare name (`verify-email`); the others
+carry the language (`verify-email-es`, `funnel-paused-pt`). Every language has the same
+variable set as its English one, so `TEMPLATE_VARIABLES` stays one table. Ten emails, four
+languages: 40 templates, all on the key's allowlist (the funnel's five go on the funnel key).
+
+**A language not registered yet does not cost the message.** If the provider answers
+`template_not_found` or `template_not_allowed` for a non-English template, the adapter logs
+`template-language-missing` and sends the same message with the English template. English
+missing is still a broken deployment. So a code deploy that lands before the templates do
+degrades to English instead of failing sign-ups.
+
+> The ten English templates in the repo are byte-for-byte the live ones (subject, text and
+> HTML): `tests/mail-locale.test.ts` pins their SHA-256, so a sync reports the bare ids as
+> unchanged. Changing English copy means updating those hashes with the provider's.
+>
+> `bun run mail:templates` (in `apps/dashboard`) prints `{"templates":[{id, subject, body_text,
+> body_html}, ...]}` for all 40 ids, ready for a sync.
+>
+> **One mailbox, two keys.** Every template lives in the one mailbox, but two API keys send
+> them: the auth key (sender `hello@notify.eccos.chat`) and the funnel key (sender
+> `santi@eccos.chat`). After syncing the one document, update each key's allowlist:
+> `bun run mail:templates -- --allowlist auth` (22 ids: the account mails in four languages plus
+> the two connection-link templates the provider already holds) and
+> `bun run mail:templates -- --allowlist funnel` (the 20 funnel ids). The connection-link mails'
+> other languages join the auth list when their templates move into the catalog.
+
+**Which language.** The request's (its `eccos-locale` cookie, else a supported language in
+`Accept-Language`), else `user.locale`, else English (`mailLocale` in `src/auth/mail.ts`).
+`user.locale` is nullable; it is set at sign-up from the request, at sign-in when empty, and
+whenever the user changes language in the user menu or the connect flow (`rememberUserLocale`).
+The funnel emails run from the gateway's alarms and the console's cron, with no request, so each
+recipient gets their `user.locale`, else English. An invitation is written in the inviter's
+request language. Migration `0008_user_locale.sql` adds the column.
+
+**The link duration** the verification and reset mails quote is `AUTH_LINK_EXPIRY[locale]` in
+`src/lib/auth-link-expiry.ts`, the same table the check-your-inbox and expired-link screens read.
+
 ## Funnel emails (eccos-dbb3.4)
 
 Five emails from Santi to a workspace's **owners and admins with a verified
