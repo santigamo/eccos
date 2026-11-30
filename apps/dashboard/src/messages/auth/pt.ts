@@ -1,3 +1,4 @@
+import { AUTH_LINK_EXPIRY } from "../../lib/auth-link-expiry";
 import type { AuthCopy } from "./en";
 
 export const pt: AuthCopy = {
@@ -56,7 +57,7 @@ export const pt: AuthCopy = {
     failed: "Não foi possível criar a conta",
     retry: "Não foi possível criar a conta agora. Tente de novo.",
     sentTitle: "Confira sua caixa de entrada",
-    sentBody: "Enviamos um link de verificação. Abra-o para verificar seu endereço e depois entre; o link vale por uma hora.",
+    sentBody: `Enviamos um link de verificação. Abra-o para verificar seu endereço e depois entre; o link vale por ${AUTH_LINK_EXPIRY.pt}.`,
     sentTo: "Enviado para",
     resend: "Reenviar e-mail de verificação",
     resending: "Enviando…",
@@ -79,7 +80,7 @@ export const pt: AuthCopy = {
     pending: "Enviando…",
     failed: "Não foi possível iniciar a redefinição",
     sentTitle: "Confira sua caixa de entrada",
-    sentBody: "Se esse endereço existir no nosso sistema, um link para redefinir a senha está a caminho e vale por uma hora.",
+    sentBody: `Se esse endereço existir no nosso sistema, um link para redefinir a senha está a caminho e vale por ${AUTH_LINK_EXPIRY.pt}.`,
     youEntered: "Você digitou",
     backToSignIn: "Voltar para entrar",
   },
@@ -99,7 +100,7 @@ export const pt: AuthCopy = {
     doneBody: "Sua senha foi alterada. Entre com a nova.",
     goToSignIn: "Ir para entrar",
     expiredTitle: "Link expirado",
-    expiredBody: "Esse link de redefinição é inválido ou expirou. Solicite um novo; cada link vale por uma hora.",
+    expiredBody: `Esse link de redefinição é inválido ou expirou. Solicite um novo; cada link vale por ${AUTH_LINK_EXPIRY.pt}.`,
     missingTitle: "Link ausente",
     missingBody: "Esta página precisa do link do e-mail de redefinição. Solicite um novo na página de senha esquecida.",
     requestNew: "Solicitar um novo link",

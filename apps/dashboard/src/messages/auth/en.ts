@@ -1,3 +1,4 @@
+import { AUTH_LINK_EXPIRY } from "../../lib/auth-link-expiry";
 import type { CreateWorkspaceCode, InvitationCode } from "../../lib/auth-codes";
 
 /** Sign-in, sign-up, password reset, first-run workspace and the invitation screen. */
@@ -59,7 +60,7 @@ export const en = {
     failed: "Could not sign up",
     retry: "Could not sign up right now. Please try again.",
     sentTitle: "Check your inbox",
-    sentBody: "We sent you a verification link. Open it to verify your address, then sign in — the link is valid for one hour.",
+    sentBody: `We sent you a verification link. Open it to verify your address, then sign in — the link is valid for ${AUTH_LINK_EXPIRY.en}.`,
     sentTo: "Sent to",
     resend: "Resend verification email",
     resending: "Sending…",
@@ -82,7 +83,7 @@ export const en = {
     pending: "Sending…",
     failed: "Could not start the reset",
     sentTitle: "Check your inbox",
-    sentBody: "If that address exists in our system, a reset link is on its way and is valid for one hour.",
+    sentBody: `If that address exists in our system, a reset link is on its way and is valid for ${AUTH_LINK_EXPIRY.en}.`,
     youEntered: "You entered",
     backToSignIn: "Back to sign in",
   },
@@ -102,7 +103,7 @@ export const en = {
     doneBody: "Your password has been changed. Sign in with the new one.",
     goToSignIn: "Go to sign in",
     expiredTitle: "Reset link expired",
-    expiredBody: "That reset link is invalid or has expired. Request a new one — a link is valid for one hour.",
+    expiredBody: `That reset link is invalid or has expired. Request a new one — a link is valid for ${AUTH_LINK_EXPIRY.en}.`,
     missingTitle: "Missing reset token",
     missingBody: "This page needs the link from your reset email. Request a new one from the forgot-password page.",
     requestNew: "Request a new link",

@@ -1,3 +1,4 @@
+import { AUTH_LINK_EXPIRY } from "../../lib/auth-link-expiry";
 import type { AuthCopy } from "./en";
 
 export const es: AuthCopy = {
@@ -56,7 +57,7 @@ export const es: AuthCopy = {
     failed: "No se ha podido crear la cuenta",
     retry: "Ahora mismo no se puede crear la cuenta. Inténtalo de nuevo.",
     sentTitle: "Revisa tu bandeja de entrada",
-    sentBody: "Te hemos enviado un enlace de verificación. Ábrelo para verificar tu dirección y luego inicia sesión; el enlace es válido durante una hora.",
+    sentBody: `Te hemos enviado un enlace de verificación. Ábrelo para verificar tu dirección y luego inicia sesión; el enlace es válido durante ${AUTH_LINK_EXPIRY.es}.`,
     sentTo: "Enviado a",
     resend: "Reenviar correo de verificación",
     resending: "Enviando…",
@@ -79,7 +80,7 @@ export const es: AuthCopy = {
     pending: "Enviando…",
     failed: "No se ha podido iniciar el restablecimiento",
     sentTitle: "Revisa tu bandeja de entrada",
-    sentBody: "Si esa dirección existe en nuestro sistema, ya va en camino un enlace para restablecer la contraseña, válido durante una hora.",
+    sentBody: `Si esa dirección existe en nuestro sistema, ya va en camino un enlace para restablecer la contraseña, válido durante ${AUTH_LINK_EXPIRY.es}.`,
     youEntered: "Has escrito",
     backToSignIn: "Volver a iniciar sesión",
   },
@@ -99,7 +100,7 @@ export const es: AuthCopy = {
     doneBody: "Tu contraseña ha cambiado. Inicia sesión con la nueva.",
     goToSignIn: "Ir a iniciar sesión",
     expiredTitle: "El enlace ha caducado",
-    expiredBody: "Ese enlace para restablecer la contraseña no es válido o ha caducado. Solicita uno nuevo; cada enlace es válido durante una hora.",
+    expiredBody: `Ese enlace para restablecer la contraseña no es válido o ha caducado. Solicita uno nuevo; cada enlace es válido durante ${AUTH_LINK_EXPIRY.es}.`,
     missingTitle: "Falta el enlace",
     missingBody: "Esta página necesita el enlace del correo de restablecimiento. Solicita uno nuevo desde la página de contraseña olvidada.",
     requestNew: "Solicitar un enlace nuevo",

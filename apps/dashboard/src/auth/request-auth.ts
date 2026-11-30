@@ -11,7 +11,13 @@
 
 import { createAuth, type Auth } from "./auth";
 import { authConfigFromEnv } from "./config";
+import { detectLocale, type Locale } from "../i18n/locales";
 import { count } from "../server/timing";
+
+/** The language the request asked for, if it asked for one: it is what mail sent within the request is written in. */
+function requestLocaleOf(headers: Headers | undefined): Locale | undefined {
+  return headers ? detectLocale(headers.get("cookie"), headers.get("accept-language")) : undefined;
+}
 
 const byRequest = new WeakMap<Headers, Auth>();
 
@@ -22,7 +28,7 @@ export function getAuthForRequest(request: Request | Headers | undefined, env: A
   const key = request instanceof Headers ? request : request?.headers;
   const cached = key && byRequest.get(key);
   if (cached) return cached;
-  const auth = createAuth(authConfigFromEnv(env));
+  const auth = createAuth({ ...authConfigFromEnv(env), requestLocale: requestLocaleOf(key) });
   if (key) {
     byRequest.set(key, auth);
     count(key, "auth-instances");

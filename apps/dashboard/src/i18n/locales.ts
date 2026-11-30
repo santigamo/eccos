@@ -43,6 +43,16 @@ export function cookieLocale(cookieHeader: string | null | undefined): Locale | 
   return undefined;
 }
 
+/**
+ * The locale a request itself asks for: the cookie, else the first supported language in
+ * `Accept-Language`. Undefined when it asks for none, so a caller can fall back on something it
+ * knows better than English (a user's stored language).
+ */
+export function detectLocale(cookieHeader: string | null | undefined, acceptLanguage: string | null | undefined): Locale | undefined {
+  const asked = cookieLocale(cookieHeader) ?? preferredLanguage(acceptLanguage, ["none", ...LOCALES] as const);
+  return asked === "none" ? undefined : asked;
+}
+
 /** The explicit choice first, then the browser's languages, then English. */
 export function resolveLocale(cookieHeader: string | null | undefined, acceptLanguage: string | null | undefined): Locale {
   return cookieLocale(cookieHeader) ?? preferredLanguage(acceptLanguage, LOCALES);

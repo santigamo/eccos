@@ -31,6 +31,8 @@ interface Recipient {
   id: string;
   email: string;
   name: string;
+  /** The language the user last chose, when they have; the mail is written in it when the request names none. */
+  locale?: unknown;
 }
 
 /** The two mails this plugin sends, composed by the caller that owns the mail adapter. */

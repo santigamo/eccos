@@ -19,6 +19,8 @@
  * adapter's job is to report the outcome faithfully — not to decide.
  */
 
+import { isLocale, type Locale } from "../i18n/locales";
+import { AUTH_LINK_EXPIRY } from "../lib/auth-link-expiry";
 import { sha256Hex } from "../lib/sha256";
 
 /** The transactional templates registered with the provider. */
@@ -97,20 +99,13 @@ export const TEMPLATE_VARIABLES: Record<MailTemplate, readonly string[]> = {
 };
 
 /**
- * How long a verification or password-reset link stays valid, in seconds.
- *
- * PINNED HERE AND IMPORTED BY BOTH SIDES because the number is a promise the
- * screens make out loud: check-your-inbox and the expired-link notice tell the
- * reader how long they have. Better Auth's defaults happen to be the same
- * 3600s today (`createEmailVerificationToken`'s `expiresIn = 3600` and
- * `resetPasswordTokenExpiresIn || 3600 * 1`) — but a default is not a contract,
- * and leaving it implicit is exactly how copy and server drift apart in
- * silence. ./auth.ts passes this to both options; the pages render the label.
+ * How long a verification or password-reset link stays valid, and how the
+ * screens and the emails say so, live in one module (../lib/auth-link-expiry.ts).
  */
-export const AUTH_LINK_EXPIRY_SECONDS = 60 * 60;
+export { AUTH_LINK_EXPIRY, AUTH_LINK_EXPIRY_SECONDS } from "../lib/auth-link-expiry";
 
-/** The same duration written the way a screen says it. Keep the two in step. */
-export const AUTH_LINK_EXPIRY_LABEL = "one hour";
+/** The English wording of that duration. */
+export const AUTH_LINK_EXPIRY_LABEL = AUTH_LINK_EXPIRY.en;
 
 /**
  * Why a message definitively will not arrive.
@@ -148,9 +143,28 @@ export type SendOutcome =
   | { status: "unresolved" }
   | { status: "undeliverable"; reason: UndeliverableReason };
 
+/**
+ * The language a message is written in: the one the request asked for, else the
+ * one stored on the user, else English. Mail sent outside a request has no request.
+ */
+export function mailLocale(requestLocale: Locale | undefined, userLocale?: unknown): Locale {
+  return requestLocale ?? (isLocale(userLocale) ? userLocale : "en");
+}
+
+/**
+ * The provider-side name of a template in a language. English keeps the bare
+ * name (it is the template registered first); the others carry a suffix, e.g.
+ * `verify-email-es`. Each is a separate template with the same variable set.
+ */
+export function providerTemplateId(template: MailTemplate, locale: Locale = "en"): string {
+  return locale === "en" ? template : `${template}-${locale}`;
+}
+
 /** One transactional send. */
 export interface MailTemplateMessage {
   template: MailTemplate;
+  /** The language of the message; English when absent. */
+  locale?: Locale;
   to: string;
   variables: Record<string, string>;
   /**
@@ -348,6 +362,7 @@ export class ConsoleMailSender implements MailSender {
         area: "auth-mail",
         event: "email-dev-send",
         template: msg.template,
+        locale: msg.locale ?? "en",
         toDomain: recipientDomain(msg.to),
         idempotencyKey: msg.idempotencyKey,
       }),
