@@ -24,6 +24,7 @@ export const pt: ShellCopy = {
       billing: "Cobrança",
       settings: "Configurações",
     },
+    meta: { group: "Na Meta", manager: "Gerenciador do WhatsApp", businessSettings: "Configurações do negócio" },
     locked: {
       waba: (item: string) => `${item} (conecte uma conta do WhatsApp primeiro)`,
       number: (item: string) => `${item} (conecte um número primeiro)`,

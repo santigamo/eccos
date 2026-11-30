@@ -1,4 +1,4 @@
-import { createContext, useContext, type ReactNode } from "react"
+import { createContext, useContext, type ComponentProps, type ReactNode } from "react"
 import { Link } from "@tanstack/react-router"
 
 import {
@@ -417,4 +417,9 @@ export function Page({
       </div>
     </div>
   )
+}
+
+/** An anchor that opens in a new tab: the `render` target for a menu item or sidebar row that leaves the console. */
+export function NewTabAnchor(props: ComponentProps<"a">) {
+  return <a target="_blank" rel="noreferrer" {...props} />
 }

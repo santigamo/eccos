@@ -6,6 +6,7 @@ import {
 } from "@/components/ui/sidebar"
 
 import { NavMain } from "./nav-main"
+import { NavMeta } from "./nav-meta"
 import { NavBillingStatus, NavSetup } from "./nav-setup"
 import { NavUser } from "./nav-user"
 import { SidebarRailToggle } from "./sidebar-rail-toggle"
@@ -27,6 +28,7 @@ export function AppSidebar() {
             on a short viewport it scrolls, it never covers a nav link. It
             removes itself once setup is done, or when the viewer hides it. */}
         <NavSetup />
+        <NavMeta />
       </SidebarContent>
 
       {/* Identity, plus the setup window's deadline while it runs: pinned
