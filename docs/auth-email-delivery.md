@@ -322,6 +322,14 @@ degrades to English instead of failing sign-ups.
 >
 > `bun run mail:templates` (in `apps/dashboard`) prints `{"templates":[{id, subject, body_text,
 > body_html}, ...]}` for all 40 ids, ready for a sync.
+>
+> **One mailbox, two keys.** Every template lives in the one mailbox, but two API keys send
+> them: the auth key (sender `hello@notify.eccos.chat`) and the funnel key (sender
+> `santi@eccos.chat`). After syncing the one document, update each key's allowlist:
+> `bun run mail:templates -- --allowlist auth` (22 ids: the account mails in four languages plus
+> the two connection-link templates the provider already holds) and
+> `bun run mail:templates -- --allowlist funnel` (the 20 funnel ids). The connection-link mails'
+> other languages join the auth list when their templates move into the catalog.
 
 **Which language.** The request's (its `eccos-locale` cookie, else a supported language in
 `Accept-Language`), else `user.locale`, else English (`mailLocale` in `src/auth/mail.ts`).

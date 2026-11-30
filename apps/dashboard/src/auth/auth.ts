@@ -342,9 +342,11 @@ export function createAuth(config: AuthConfig) {
       session: {
         create: {
           // At sign-in: a user without a language gets the one the request asked for.
-          // One conditional UPDATE, so a user who has one costs nothing but the statement.
+          // One conditional UPDATE: the hook sees the session, not the user, so asking whether
+          // the language is set would cost a read as well. A failure here never blocks sign-in.
           before: async (session: { userId: string }, context: GenericEndpointContext | null) => {
-            if (config.requestLocale && context) {
+            if (!config.requestLocale || !context) return;
+            try {
               await context.context.adapter.updateMany({
                 model: "user",
                 where: [
@@ -353,6 +355,10 @@ export function createAuth(config: AuthConfig) {
                 ],
                 update: { locale: config.requestLocale },
               });
+            } catch (error) {
+              console.warn(
+                JSON.stringify({ level: "warn", area: "auth", event: "locale-backfill-failed", error: error instanceof Error ? error.name : "unknown" }),
+              );
             }
           },
         },

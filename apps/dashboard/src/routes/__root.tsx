@@ -274,7 +274,7 @@ function RootComponent() {
   useRootRefresh()
   useEffect(() => watchUnhandledSignIn(window), [])
   return (
-    <LocaleProvider initial={state.locale} onChange={rememberLocale}>
+    <LocaleProvider initial={state.locale} onChange={state.user ? rememberLocale : undefined}>
     <RootDocument
       lanternExempt={LANTERN_EXEMPT_PATHS.has(pathname)}
       analytics={analyticsFor(pathname, state.analytics)}

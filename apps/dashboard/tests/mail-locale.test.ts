@@ -62,7 +62,10 @@ describe("every template, in every language", () => {
 
   test("each uses exactly the variables the console sends", () => {
     for (const t of ALL) {
-      expect(placeholders(`${t.subject}${t.body_text}${t.body_html}`)).toEqual([...TEMPLATE_VARIABLES[t.template]].sort());
+      const declared = [...TEMPLATE_VARIABLES[t.template]].sort();
+      expect(placeholders(t.body_text)).toEqual(declared);
+      expect(placeholders(t.body_html)).toEqual(declared);
+      for (const name of placeholders(t.subject)) expect(declared).toContain(name);
     }
   });
 
@@ -170,13 +173,13 @@ describe("the provider adapter", () => {
     globalThis.fetch = original;
   });
 
-  function provider(missing: string[] = []) {
+  function provider(missing: string[] = [], error = "template_not_found") {
     const templates: string[] = [];
     globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
       const { template } = JSON.parse(String(init?.body)) as { template: string };
       templates.push(template);
       return missing.includes(template)
-        ? new Response(JSON.stringify({ status: "rejected", error: "template_not_found" }), { status: 403 })
+        ? new Response(JSON.stringify({ status: "rejected", error }), { status: 403 })
         : new Response(JSON.stringify({ status: "sent" }), { status: 200 });
     }) as typeof fetch;
     return templates;
@@ -203,6 +206,12 @@ describe("the provider adapter", () => {
     const outcome = await new ReccadoMailSender(ENV).sendTemplate(message("it"));
     expect(outcome).toEqual({ status: "sent" });
     expect(templates).toEqual(["verify-email-it", "verify-email"]);
+  });
+
+  test("a language the key may not send yet falls back the same way", async () => {
+    const templates = provider(["verify-email-pt"], "template_not_allowed");
+    expect(await new ReccadoMailSender(ENV).sendTemplate(message("pt"))).toEqual({ status: "sent" });
+    expect(templates).toEqual(["verify-email-pt", "verify-email"]);
   });
 
   test("English missing is still a broken deployment", async () => {
@@ -354,8 +363,31 @@ describe("mail within a request", () => {
     await post(make(undefined), "/two-factor/send-enable-code", { password: PASSWORD }, cookie);
     const codes = sender.sent.filter((m) => m.template === "two-factor-code");
     expect(codes.map((m) => m.locale)).toEqual(["es", "pt"]);
+
+    // Finish the setup: the notice that follows is written in the request's language, else the user's.
+    db.query("delete from verification").run();
+    await post(make("it"), "/two-factor/send-enable-code", { password: PASSWORD }, cookie);
+    const emailCode = sender.sent.filter((m) => m.template === "two-factor-code").at(-1)!.variables.code;
+    const enable = (await (await post(make("it"), "/two-factor/enable", { password: PASSWORD, emailCode }, cookie)).json()) as { totpURI: string };
+    const secret = rawSecret(enable.totpURI);
+    const totp = (await make("it").api.generateTOTP({ body: { secret } })).code;
+    expect((await post(make("it"), "/two-factor/verify-totp", { code: totp }, cookie)).status).toBe(200);
+    const notice = sender.sent.filter((m) => m.template === "two-factor-changed").at(-1)!;
+    expect(notice.locale).toBe("it");
+    expect(notice.variables.change).toBe(mail.it.twoFactorChange.enabled);
   });
 });
+
+/** The raw secret behind an `otpauth://` URI, which carries it base32-encoded. */
+function rawSecret(totpURI: string): string {
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const char of new URL(totpURI).searchParams.get("secret")!.replace(/=+$/, "")) {
+    bits += alphabet.indexOf(char).toString(2).padStart(5, "0");
+  }
+  const bytes = bits.match(/.{8}/g)!.map((byte) => Number.parseInt(byte, 2));
+  return new TextDecoder().decode(new Uint8Array(bytes));
+}
 
 describe("the switchers", () => {
   async function member() {

@@ -37,7 +37,7 @@ export const it: MailCopy = {
     greeting: "Ciao {{name}},",
     pasteLink: "Se il pulsante non funziona, incolla questo nel browser:",
     invitedBy: "Invito di",
-    tagline: "Eccos &middot; la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.",
+    tagline: "Eccos &middot; l'API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.",
   },
 
   accountTemplates: {
@@ -61,7 +61,7 @@ account Eccos. Il link qui sotto è valido per ${AUTH_LINK_EXPIRY.it}.
 Se non ti sei registrato su Eccos, ignora questa email. L'account non
 si può usare senza questa conferma.
 
-Eccos: la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
+Eccos: l'API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
 `,
     },
     "reset-password": {
@@ -85,7 +85,7 @@ per ${AUTH_LINK_EXPIRY.it}.
 Se non l'hai chiesto tu, ignora questa email. La tua password resta
 com'è.
 
-Eccos: la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
+Eccos: l'API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
 `,
     },
     "invite-member": {
@@ -93,7 +93,7 @@ Eccos: la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
       title: "Sei stato invitato in uno spazio di lavoro su Eccos",
       preheader: "{{inviter_name}} ti ha invitato nello spazio di lavoro {{workspace}} su Eccos.",
       heading: "{{inviter_name}} ti ha invitato in {{workspace}}",
-      intro: "Eccos è la console per operatori della API ufficiale di WhatsApp Cloud. Accettando l'invito avrai accesso allo spazio di lavoro {{workspace}}.",
+      intro: "Eccos è la console per operatori dell'API ufficiale di WhatsApp Cloud. Accettando l'invito avrai accesso allo spazio di lavoro {{workspace}}.",
       button: "Accetta l'invito",
       extra: "Per accettare ti serve un account Eccos con questo indirizzo email. Puoi crearlo dalla stessa pagina.",
       notice: "Se non conosci {{inviter_name}}, ignora questa email. Non succede nulla finché l'invito non viene accettato.",
@@ -101,7 +101,7 @@ Eccos: la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
 
 {{inviter_name}} ti ha invitato in {{workspace}}
 
-Eccos è la console per operatori della API ufficiale di WhatsApp Cloud.
+Eccos è la console per operatori dell'API ufficiale di WhatsApp Cloud.
 Accettando l'invito avrai accesso allo spazio di lavoro {{workspace}}.
 
 INVITO DI
@@ -117,7 +117,7 @@ Puoi crearlo dalla stessa pagina.
 Se non conosci {{inviter_name}}, ignora questa email. Non succede nulla
 finché l'invito non viene accettato.
 
-Eccos: la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
+Eccos: l'API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
 `,
     },
     "two-factor-code": {
@@ -140,7 +140,7 @@ Usa questo codice per configurare la verifica in due passaggi sul tuo account Ec
 Se non l'hai chiesto tu, qualcuno potrebbe conoscere la tua password.
 Cambiala e scrivi a hello@imsanti.dev.
 
-Eccos: la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
+Eccos: l'API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
 `,
     },
     "two-factor-changed": {
@@ -159,7 +159,7 @@ Ciao {{name}},
 Se sei stato tu, non devi fare nulla. Se non sei stato tu, reimposta la
 password e scrivi a hello@imsanti.dev.
 
-Eccos: la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
+Eccos: l'API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
 `,
     },
   },
