@@ -12,7 +12,7 @@ import {
   TEST_WAITS,
   testMessage,
 } from "../../lib/capabilities";
-import { friendlyFailure, sendTextFailureCopy } from "../../lib/failure";
+import { friendlyFailure, knownMetaError, sendTextFailureCopy } from "../../lib/failure";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
 import { type Arrived, codedArrival, plusNumber, refusedSendCode, replyOutcome, TEST_REPLY, waLink } from "../../lib/setup-test";
 import { getOutboundMessage, listInbound, listOutbound, sendText } from "../../server/gateway";
@@ -210,6 +210,8 @@ function TestRun({
         const rows = await listOutbound({ data: { wabaId, status: "failed" } });
         const code = rows.ok ? refusedSendCode(rows.data, arrived.waId, clicked) : null;
         if (code && BLOCK_CODES.has(code)) return onResult({ state: "blocked", code });
+        const known = knownMetaError(code, metaCopy);
+        if (known) return setFailure(known.detail);
       }
       setFailure(sendTextFailureCopy(res.data.code, res.data.detail, sendCopy).detail);
     } finally {
