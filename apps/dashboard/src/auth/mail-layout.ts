@@ -36,9 +36,6 @@ const list = (title: string, items: string[]) =>
 ${items.map((item) => `<div style="${P}">&middot;&nbsp; ${item}</div>`).join("\n")}
 </td></tr>`;
 
-const code = (value: string) =>
-  `<tr><td style="padding:20px 32px 0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:28px;font-weight:700;letter-spacing:0.18em;color:#0b141a;">${value}</td></tr>`;
-
 /** How a template ends: nothing (a system mail), Santi's name, or his name and title. */
 export type Signoff = "none" | "santi" | "founder";
 
@@ -62,15 +59,13 @@ export interface RenderedTemplate {
 function textOf(block: Block, urlVar: string): string {
   if ("p" in block) return block.text ?? plainText(block.p);
   if ("list" in block) return `${block.list}\n${block.items.map((item) => `- ${item}`).join("\n")}`;
-  if ("button" in block) return `${block.button}: {{${urlVar}}}`;
-  return block.code;
+  return `${block.button}: {{${urlVar}}}`;
 }
 
 function shellRow(block: Block, index: number, urlVar: string): string {
   if ("p" in block) return paragraph(inline(block.p), index === 0 ? 22 : 16);
   if ("list" in block) return list(block.list, block.items);
-  if ("button" in block) return button(block.button, urlVar);
-  return code(block.code);
+  return button(block.button, urlVar);
 }
 
 export function renderTemplate(copy: TemplateCopy, layout: Layout): RenderedTemplate {
@@ -141,6 +136,5 @@ ${paragraphs.map((html) => `<p style="margin:0 0 16px;">${html}</p>`).join("\n")
 <p style="margin:0;">Santi</p>
 </div>
 </body>
-</html>
-`;
+</html>`;
 }

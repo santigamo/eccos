@@ -7,4 +7,4 @@ import { pt } from "./pt";
 /** The emails the console sends, in the recipient's language: sign-up, reset, two-factor, invitations and Santi's funnel notes. */
 export const mail: Catalog<MailCopy> = { en, es, it, pt };
 
-export type { Block, MailCopy, MailTemplateKey, TemplateCopy } from "./en";
+export type { AccountTemplateKey, Block, MailCopy, MailTemplateKey, TemplateCopy } from "./en";

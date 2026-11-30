@@ -1,12 +1,11 @@
 import { AUTH_LINK_EXPIRY } from "../../lib/auth-link-expiry";
-import { INVITATION_LIFETIME_DAYS } from "../../lib/invitation-expiry";
 
 /**
  * One piece of an email, in order. `{{name}}` is a provider placeholder, `**x**` is bold and
  * `[label]({{url}})` an inline link. A paragraph's `text` is the plain-text part's own wording
  * when it differs from the HTML's.
  */
-export type Block = { p: string; text?: string } | { list: string; items: string[] } | { button: string } | { code: string };
+export type Block = { p: string; text?: string } | { list: string; items: string[] } | { button: string };
 
 /** A template's words: the subject, the line mail apps show beside it, and the body. */
 export interface TemplateCopy {
@@ -17,16 +16,38 @@ export interface TemplateCopy {
 }
 
 export type MailTemplateKey =
-  | "verify-email"
-  | "reset-password"
-  | "invite-member"
-  | "two-factor-code"
-  | "two-factor-changed"
   | "funnel-recovery"
   | "funnel-activated"
   | "funnel-window-ending"
   | "funnel-paused"
   | "funnel-never-activated";
+
+/** What the five account emails share. `tagline` is HTML. */
+export interface AccountCommon {
+  greeting: string;
+  pasteLink: string;
+  invitedBy: string;
+  tagline: string;
+}
+
+/**
+ * One account email. `title`, `intro`, `extra` and `notice` are HTML (entities allowed); `text` is
+ * the whole plain-text part. English is byte-for-byte what is live at the provider.
+ */
+export interface AccountTemplateCopy {
+  subject: string;
+  title: string;
+  preheader: string;
+  heading: string;
+  intro: string;
+  button?: string;
+  /** The invitation's line before the pasted link. */
+  extra?: string;
+  notice: string;
+  text: string;
+}
+
+export type AccountTemplateKey = "verify-email" | "reset-password" | "invite-member" | "two-factor-code" | "two-factor-changed";
 
 export interface MailCopy {
   founder: string;
@@ -39,6 +60,8 @@ export interface MailCopy {
     pausedOpening: { windowEnded: (time: string, phone: string) => string; neverActivated: (phone: string) => string };
     recovery: { saw: string; causes: Record<string, string> };
   };
+  account: AccountCommon;
+  accountTemplates: Record<AccountTemplateKey, AccountTemplateCopy>;
   templates: Record<MailTemplateKey, TemplateCopy>;
 }
 
@@ -81,58 +104,138 @@ export const en: MailCopy = {
     },
   },
 
-  templates: {
+  account: {
+    greeting: "Hello {{name}},",
+    pasteLink: "If the button does not work, paste this into your browser:",
+    invitedBy: "Invited by",
+    tagline: "Eccos &middot; the official WhatsApp Cloud API, on infrastructure you own.",
+  },
+
+  /** The account emails. `intro` and `notice` are HTML; `text` is the whole plain-text part. */
+  accountTemplates: {
     "verify-email": {
-      subject: "Verify your email for Eccos",
-      preheader: "Confirm your address to finish creating your account.",
-      blocks: [
-        { p: "Hi {{name}}," },
-        { p: "Confirm your email address to finish creating your Eccos account." },
-        { button: "Verify email" },
-        { p: `The link is valid for ${AUTH_LINK_EXPIRY.en}. If you did not create an account, you can ignore this email.` },
-      ],
+      subject: "Verify your Eccos email",
+      title: "Verify your Eccos email",
+      preheader: `Confirm this address to finish setting up your Eccos account. The link is valid for ${AUTH_LINK_EXPIRY.en}.`,
+      heading: "Verify your email",
+      intro: `Confirm this address to finish setting up your Eccos account. The link below is valid for ${AUTH_LINK_EXPIRY.en}.`,
+      button: "Verify my email",
+      notice: "If you did not sign up for Eccos, ignore this email. The account cannot be used without this confirmation.",
+      text: `ECCOS
+
+Hello {{name}},
+
+Confirm this address to finish setting up your Eccos account.
+The link below is valid for ${AUTH_LINK_EXPIRY.en}.
+
+{{url}}
+
+If you did not sign up for Eccos, ignore this email. The account
+cannot be used without this confirmation.
+
+Eccos - the official WhatsApp Cloud API, on infrastructure you own.
+`,
     },
     "reset-password": {
       subject: "Reset your Eccos password",
-      preheader: "Use this link to choose a new password.",
-      blocks: [
-        { p: "Hi {{name}}," },
-        { p: "We received a request to reset the password of your Eccos account." },
-        { button: "Reset password" },
-        { p: `The link is valid for ${AUTH_LINK_EXPIRY.en}. If you did not ask for this, ignore this email: your password stays as it is.` },
-      ],
+      title: "Reset your Eccos password",
+      preheader: `Set a new password for your Eccos account. The link is valid for ${AUTH_LINK_EXPIRY.en}.`,
+      heading: "Reset your password",
+      intro: `Someone asked to reset the password on your Eccos account. If it was you, set a new one with the link below &mdash; it is valid for ${AUTH_LINK_EXPIRY.en}.`,
+      button: "Set a new password",
+      notice: "If you did not ask for this, ignore this email. Your password stays as it is.",
+      text: `ECCOS
+
+Hello {{name}},
+
+Someone asked to reset the password on your Eccos account. If it was
+you, set a new one with the link below - it is valid for ${AUTH_LINK_EXPIRY.en}.
+
+{{url}}
+
+If you did not ask for this, ignore this email. Your password stays
+as it is.
+
+Eccos - the official WhatsApp Cloud API, on infrastructure you own.
+`,
     },
     "invite-member": {
       subject: "{{inviter_name}} invited you to {{workspace}} on Eccos",
-      preheader: "Accept the invitation to join the workspace.",
-      blocks: [
-        { p: "Hi," },
-        { p: "{{inviter_name}} ({{inviter_email}}) invited you to join **{{workspace}}** on Eccos." },
-        { button: "Accept invitation" },
-        {
-          p: `Sign in, or create an account with this email address, to accept. The invitation works for ${INVITATION_LIFETIME_DAYS} days.`,
-        },
-      ],
+      title: "You have been invited to a workspace on Eccos",
+      preheader: "{{inviter_name}} invited you to the {{workspace}} workspace on Eccos.",
+      heading: "{{inviter_name}} invited you to {{workspace}}",
+      intro: "Eccos is the operator console for the official WhatsApp Cloud API. Accepting the invitation gives you access to the {{workspace}} workspace.",
+      button: "Accept the invitation",
+      extra: "You will need an Eccos account on this email address to accept &mdash; you can create one from the same page.",
+      notice: "If you do not know {{inviter_name}}, ignore this email &mdash; nothing happens until the invitation is accepted.",
+      text: `ECCOS
+
+{{inviter_name}} invited you to {{workspace}}
+
+Eccos is the operator console for the official WhatsApp Cloud API.
+Accepting the invitation gives you access to the {{workspace}} workspace.
+
+INVITED BY
+{{inviter_name}}
+{{inviter_email}}
+
+Accept the invitation:
+{{accept_url}}
+
+You will need an Eccos account on this email address to accept - you
+can create one from the same page.
+
+If you do not know {{inviter_name}}, ignore this email - nothing
+happens until the invitation is accepted.
+
+Eccos - the official WhatsApp Cloud API, on infrastructure you own.
+`,
     },
     "two-factor-code": {
-      subject: "Your Eccos verification code",
-      preheader: "Use this code to turn on two-factor authentication.",
-      blocks: [
-        { p: "Hi {{name}}," },
-        { p: "Use this code to set up two-factor authentication on your Eccos account:" },
-        { code: "{{code}}" },
-        { p: "It works once and expires in 10 minutes. If you did not ask for it, ignore this email." },
-      ],
+      subject: "Your Eccos two-factor setup code",
+      title: "Your Eccos two-factor setup code",
+      preheader: "Your code to set up two-factor authentication. Valid for 10 minutes.",
+      heading: "Set up two-factor authentication",
+      intro: "Use this code to set up two-factor authentication on your Eccos account. It is valid for 10 minutes and works once.",
+      notice: "If you did not ask for this, someone may know your password. Change it and write to hello@imsanti.dev.",
+      text: `ECCOS
+
+Hello {{name}},
+
+Use this code to set up two-factor authentication on your Eccos account:
+
+{{code}}
+
+It is valid for 10 minutes and works once.
+
+If you did not ask for this, someone may know your password. Change it
+and write to hello@imsanti.dev.
+
+Eccos - the official WhatsApp Cloud API, on infrastructure you own.
+`,
     },
     "two-factor-changed": {
       subject: "Two-factor authentication changed on your Eccos account",
-      preheader: "A change was made to your second factor.",
-      blocks: [
-        { p: "Hi {{name}}," },
-        { p: "{{change}}" },
-        { p: "If this was you, there is nothing else to do. If it was not, reset your password now and reply to this email." },
-      ],
+      title: "Two-factor authentication changed on your Eccos account",
+      preheader: "A change to two-factor authentication on your Eccos account.",
+      heading: "Two-factor authentication changed",
+      intro: "{{change}}",
+      notice: "If this was you, there is nothing to do. If it was not, reset your password and write to hello@imsanti.dev.",
+      text: `ECCOS
+
+Hello {{name}},
+
+{{change}}
+
+If this was you, there is nothing to do. If it was not, reset your
+password and write to hello@imsanti.dev.
+
+Eccos - the official WhatsApp Cloud API, on infrastructure you own.
+`,
     },
+  },
+
+  templates: {
     "funnel-recovery": {
       subject: "Hit a snag connecting your number?",
       blocks: [

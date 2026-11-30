@@ -1,5 +1,4 @@
 import { AUTH_LINK_EXPIRY } from "../../lib/auth-link-expiry";
-import { INVITATION_LIFETIME_DAYS } from "../../lib/invitation-expiry";
 import type { MailCopy } from "./en";
 
 /** Italian uses tu. The funnel emails are Santi's own notes: short, cordial, concrete. */
@@ -34,58 +33,138 @@ export const it: MailCopy = {
     },
   },
 
-  templates: {
+  account: {
+    greeting: "Ciao {{name}},",
+    pasteLink: "Se il pulsante non funziona, incolla questo nel browser:",
+    invitedBy: "Invito di",
+    tagline: "Eccos &middot; la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.",
+  },
+
+  accountTemplates: {
     "verify-email": {
-      subject: "Verifica la tua email su Eccos",
-      preheader: "Conferma il tuo indirizzo per completare la creazione dell'account.",
-      blocks: [
-        { p: "Ciao {{name}}," },
-        { p: "Conferma il tuo indirizzo email per completare la creazione dell'account Eccos." },
-        { button: "Verifica email" },
-        { p: `Il link è valido per ${AUTH_LINK_EXPIRY.it}. Se non hai creato un account, puoi ignorare questa email.` },
-      ],
+      subject: "Verifica la tua email di Eccos",
+      title: "Verifica la tua email di Eccos",
+      preheader: `Conferma questo indirizzo per completare la configurazione del tuo account Eccos. Il link è valido per ${AUTH_LINK_EXPIRY.it}.`,
+      heading: "Verifica la tua email",
+      intro: `Conferma questo indirizzo per completare la configurazione del tuo account Eccos. Il link qui sotto è valido per ${AUTH_LINK_EXPIRY.it}.`,
+      button: "Verifica la mia email",
+      notice: "Se non ti sei registrato su Eccos, ignora questa email. L'account non si può usare senza questa conferma.",
+      text: `ECCOS
+
+Ciao {{name}},
+
+Conferma questo indirizzo per completare la configurazione del tuo
+account Eccos. Il link qui sotto è valido per ${AUTH_LINK_EXPIRY.it}.
+
+{{url}}
+
+Se non ti sei registrato su Eccos, ignora questa email. L'account non
+si può usare senza questa conferma.
+
+Eccos: la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
+`,
     },
     "reset-password": {
       subject: "Reimposta la tua password di Eccos",
-      preheader: "Usa questo link per scegliere una nuova password.",
-      blocks: [
-        { p: "Ciao {{name}}," },
-        { p: "Abbiamo ricevuto una richiesta per reimpostare la password del tuo account Eccos." },
-        { button: "Reimposta password" },
-        { p: `Il link è valido per ${AUTH_LINK_EXPIRY.it}. Se non l'hai chiesto tu, ignora questa email: la tua password resta com'è.` },
-      ],
+      title: "Reimposta la tua password di Eccos",
+      preheader: `Scegli una nuova password per il tuo account Eccos. Il link è valido per ${AUTH_LINK_EXPIRY.it}.`,
+      heading: "Reimposta la tua password",
+      intro: `Qualcuno ha chiesto di reimpostare la password del tuo account Eccos. Se sei stato tu, scegline una nuova con il link qui sotto: è valido per ${AUTH_LINK_EXPIRY.it}.`,
+      button: "Scegli una nuova password",
+      notice: "Se non l'hai chiesto tu, ignora questa email. La tua password resta com'è.",
+      text: `ECCOS
+
+Ciao {{name}},
+
+Qualcuno ha chiesto di reimpostare la password del tuo account Eccos.
+Se sei stato tu, scegline una nuova con il link qui sotto: è valido
+per ${AUTH_LINK_EXPIRY.it}.
+
+{{url}}
+
+Se non l'hai chiesto tu, ignora questa email. La tua password resta
+com'è.
+
+Eccos: la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
+`,
     },
     "invite-member": {
       subject: "{{inviter_name}} ti ha invitato in {{workspace}} su Eccos",
-      preheader: "Accetta l'invito per entrare nello spazio di lavoro.",
-      blocks: [
-        { p: "Ciao," },
-        { p: "{{inviter_name}} ({{inviter_email}}) ti ha invitato a entrare in **{{workspace}}** su Eccos." },
-        { button: "Accetta l'invito" },
-        {
-          p: `Accedi, o crea un account con questo indirizzo email, per accettare. L'invito è valido per ${INVITATION_LIFETIME_DAYS} giorni.`,
-        },
-      ],
+      title: "Sei stato invitato in uno spazio di lavoro su Eccos",
+      preheader: "{{inviter_name}} ti ha invitato nello spazio di lavoro {{workspace}} su Eccos.",
+      heading: "{{inviter_name}} ti ha invitato in {{workspace}}",
+      intro: "Eccos è la console per operatori della API ufficiale di WhatsApp Cloud. Accettando l'invito avrai accesso allo spazio di lavoro {{workspace}}.",
+      button: "Accetta l'invito",
+      extra: "Per accettare ti serve un account Eccos con questo indirizzo email. Puoi crearlo dalla stessa pagina.",
+      notice: "Se non conosci {{inviter_name}}, ignora questa email. Non succede nulla finché l'invito non viene accettato.",
+      text: `ECCOS
+
+{{inviter_name}} ti ha invitato in {{workspace}}
+
+Eccos è la console per operatori della API ufficiale di WhatsApp Cloud.
+Accettando l'invito avrai accesso allo spazio di lavoro {{workspace}}.
+
+INVITO DI
+{{inviter_name}}
+{{inviter_email}}
+
+Accetta l'invito:
+{{accept_url}}
+
+Per accettare ti serve un account Eccos con questo indirizzo email.
+Puoi crearlo dalla stessa pagina.
+
+Se non conosci {{inviter_name}}, ignora questa email. Non succede nulla
+finché l'invito non viene accettato.
+
+Eccos: la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
+`,
     },
     "two-factor-code": {
-      subject: "Il tuo codice di verifica Eccos",
-      preheader: "Usa questo codice per attivare la verifica in due passaggi.",
-      blocks: [
-        { p: "Ciao {{name}}," },
-        { p: "Usa questo codice per configurare la verifica in due passaggi sul tuo account Eccos:" },
-        { code: "{{code}}" },
-        { p: "Funziona una volta sola e scade tra 10 minuti. Se non l'hai chiesto tu, ignora questa email." },
-      ],
+      subject: "Il tuo codice per configurare la verifica in due passaggi",
+      title: "Il tuo codice per configurare la verifica in due passaggi",
+      preheader: "Il tuo codice per configurare la verifica in due passaggi. Valido per 10 minuti.",
+      heading: "Configura la verifica in due passaggi",
+      intro: "Usa questo codice per configurare la verifica in due passaggi sul tuo account Eccos. È valido per 10 minuti e funziona una sola volta.",
+      notice: "Se non l'hai chiesto tu, qualcuno potrebbe conoscere la tua password. Cambiala e scrivi a hello@imsanti.dev.",
+      text: `ECCOS
+
+Ciao {{name}},
+
+Usa questo codice per configurare la verifica in due passaggi sul tuo account Eccos:
+
+{{code}}
+
+È valido per 10 minuti e funziona una sola volta.
+
+Se non l'hai chiesto tu, qualcuno potrebbe conoscere la tua password.
+Cambiala e scrivi a hello@imsanti.dev.
+
+Eccos: la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
+`,
     },
     "two-factor-changed": {
       subject: "La verifica in due passaggi del tuo account Eccos è cambiata",
-      preheader: "È stata fatta una modifica al tuo secondo fattore.",
-      blocks: [
-        { p: "Ciao {{name}}," },
-        { p: "{{change}}" },
-        { p: "Se sei stato tu, non devi fare altro. Se non sei stato tu, reimposta subito la password e rispondi a questa email." },
-      ],
+      title: "La verifica in due passaggi del tuo account Eccos è cambiata",
+      preheader: "Una modifica alla verifica in due passaggi del tuo account Eccos.",
+      heading: "La verifica in due passaggi è cambiata",
+      intro: "{{change}}",
+      notice: "Se sei stato tu, non devi fare nulla. Se non sei stato tu, reimposta la password e scrivi a hello@imsanti.dev.",
+      text: `ECCOS
+
+Ciao {{name}},
+
+{{change}}
+
+Se sei stato tu, non devi fare nulla. Se non sei stato tu, reimposta la
+password e scrivi a hello@imsanti.dev.
+
+Eccos: la API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
+`,
     },
+  },
+
+  templates: {
     "funnel-recovery": {
       subject: "Qualche intoppo nel collegare il tuo numero?",
       blocks: [

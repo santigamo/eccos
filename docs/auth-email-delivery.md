@@ -316,10 +316,12 @@ languages: 40 templates, all on the key's allowlist (the funnel's five go on the
 missing is still a broken deployment. So a code deploy that lands before the templates do
 degrades to English instead of failing sign-ups.
 
-> The English account templates (`verify-email`, `reset-password`, `invite-member`,
-> `two-factor-code`, `two-factor-changed`) were registered by hand before they lived in the
-> repo. `AUTH_TEMPLATES` carries an English version of each so the other languages translate
-> something that is written down; registering it replaces what the provider has, so compare first.
+> The ten English templates in the repo are byte-for-byte the live ones (subject, text and
+> HTML): `tests/mail-locale.test.ts` pins their SHA-256, so a sync reports the bare ids as
+> unchanged. Changing English copy means updating those hashes with the provider's.
+>
+> `bun run mail:templates` (in `apps/dashboard`) prints `{"templates":[{id, subject, body_text,
+> body_html}, ...]}` for all 40 ids, ready for a sync.
 
 **Which language.** The request's (its `eccos-locale` cookie, else a supported language in
 `Accept-Language`), else `user.locale`, else English (`mailLocale` in `src/auth/mail.ts`).

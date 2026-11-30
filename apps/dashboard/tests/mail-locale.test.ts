@@ -5,6 +5,7 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { Database } from "bun:sqlite";
 import { enrollTotp } from "./helpers/step-up";
 import { getMigrations } from "better-auth/db/migration";
@@ -17,6 +18,7 @@ import { getAuthForRequest } from "../src/auth/request-auth";
 import { saveUserLocale } from "../src/auth/user-locale";
 import { detectLocale, LOCALES, type Locale } from "../src/i18n/locales";
 import { mail } from "../src/messages/mail";
+import type { AccountTemplateKey, MailTemplateKey } from "../src/messages/mail";
 import { auth as authScreens } from "../src/messages/auth";
 import { FUNNEL_TEMPLATES } from "../src/server/funnel-templates";
 
@@ -25,6 +27,31 @@ const BASE_URL = "http://localhost:3000";
 const PASSWORD = "correct-horse-battery";
 
 const ALL = [...AUTH_TEMPLATES, ...FUNNEL_TEMPLATES];
+const ACCOUNT = new Set<string>(AUTH_TEMPLATES.map((t) => t.template));
+const sha256 = (t: { subject: string; body_text: string; body_html: string }) =>
+  createHash("sha256").update(JSON.stringify([t.subject, t.body_text, t.body_html])).digest("hex");
+
+/** SHA-256 of what the provider holds, read from the live mailbox: a sync reports "unchanged" while these hold. */
+const LIVE_ENGLISH: Record<string, string> = {
+  "verify-email": "39b87ce67ca06bc589600c25a888fd3752e7bb4523a237ba4aa9a821274b5cf9",
+  "reset-password": "5a275bc90c8a2e0408e3ef126a5a5eba5faa1658e6bb3f1f9c20739ce494f879",
+  "invite-member": "90a541064110502e20e374761d6301e96be2113fd68b3d17888797101e8eeaf2",
+  "two-factor-code": "76c2c2ffbdb8e9c26d85b7150b6043b43712e00a3c40fccba5047e30d78b18c8",
+  "two-factor-changed": "a536b996dbfeb7263c20d78f8edd4a9b7330b6c466abc3430005d90bed2e71c8",
+  "funnel-recovery": "04b2c72d6486f05bb71bc2bc2ad3209c6596485f34c68cf60f0ed8a0ca78c5dd",
+  "funnel-activated": "af0fe44e3545c2aad8f00d022fe1f40581cf6d97b2c1a0d55a9c8f5088c50ca2",
+  "funnel-window-ending": "3554c41c7195326f70c960527115f06198689ed2981d927d273b1fb800990298",
+  "funnel-paused": "554126015318bf62c5d599c473bb45caa6862a6d25e12f83636224fda955f1f9",
+  "funnel-never-activated": "1cc50649848acdbf3eb72821fffab7b35787d47bc4d64f55f5007bd51ee96782",
+};
+
+describe("the English templates are the live ones", () => {
+  test("each hashes to what the provider holds", () => {
+    const english = Object.fromEntries(ALL.filter((t) => t.locale === "en").map((t) => [t.id, sha256(t)]));
+    expect(english).toEqual(LIVE_ENGLISH);
+  });
+});
+
 const placeholders = (text: string) => [...new Set([...text.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]))].sort();
 
 describe("every template, in every language", () => {
@@ -41,11 +68,14 @@ describe("every template, in every language", () => {
 
   test("the subject, the language tag and both parts speak the template's language", () => {
     for (const t of ALL) {
-      expect(t.subject).toBe(mail[t.locale].templates[t.template].subject);
+      const account = ACCOUNT.has(t.template) ? mail[t.locale].accountTemplates[t.template as AccountTemplateKey] : undefined;
+      const funnel = account ? undefined : mail[t.locale].templates[t.template as MailTemplateKey];
+      expect(t.subject).toBe((account ?? funnel)!.subject);
       expect(t.body_html).toContain(`<html lang="${t.locale}">`);
-      expect(t.body_html).toContain(`<title>${t.subject}</title>`);
-      const first = mail[t.locale].templates[t.template].blocks.find((b) => "p" in b);
+      expect(t.body_html).toContain(`<title>${account?.title ?? t.subject}</title>`);
+      const first = funnel?.blocks.find((b) => "p" in b);
       if (first && "p" in first) expect(t.body_text).toContain(first.p.replace(/\*\*|\[|\]\(.*?\)/g, ""));
+      if (account) expect(t.body_html).toContain(account.heading);
       if (t.locale !== "en") {
         const english = ALL.find((e) => e.template === t.template && e.locale === "en")!;
         expect(t.subject).not.toBe(english.subject);
@@ -57,11 +87,13 @@ describe("every template, in every language", () => {
   test("links and the code survive: the button goes to the link, the plain part carries it", () => {
     const link: Record<string, string> = { "invite-member": "accept_url" };
     for (const t of ALL) {
-      const blocks = mail[t.locale].templates[t.template].blocks;
+      const hasButton = ACCOUNT.has(t.template)
+        ? Boolean(mail[t.locale].accountTemplates[t.template as AccountTemplateKey].button)
+        : mail[t.locale].templates[t.template as MailTemplateKey].blocks.some((b) => "button" in b);
       const variable = link[t.template] ?? "url";
-      if (blocks.some((b) => "button" in b)) {
+      if (hasButton) {
         expect(t.body_html).toContain(`href="{{${variable}}}"`);
-        expect(t.body_text).toContain(`: {{${variable}}}`);
+        expect(t.body_text).toContain(ACCOUNT.has(t.template) ? `{{${variable}}}` : `: {{${variable}}}`);
       }
       if (t.template === "two-factor-code") {
         expect(t.body_html).toContain("{{code}}");

@@ -1,5 +1,4 @@
 import { AUTH_LINK_EXPIRY } from "../../lib/auth-link-expiry";
-import { INVITATION_LIFETIME_DAYS } from "../../lib/invitation-expiry";
 import type { MailCopy } from "./en";
 
 /** Spanish is Spain's, with tú. The funnel emails are Santi's own notes: short, cordial, concrete. */
@@ -34,58 +33,137 @@ export const es: MailCopy = {
     },
   },
 
-  templates: {
+  account: {
+    greeting: "Hola {{name}},",
+    pasteLink: "Si el botón no funciona, pega esto en tu navegador:",
+    invitedBy: "Invitación de",
+    tagline: "Eccos &middot; la API oficial de WhatsApp Cloud, en infraestructura que es tuya.",
+  },
+
+  accountTemplates: {
     "verify-email": {
-      subject: "Verifica tu email en Eccos",
-      preheader: "Confirma tu dirección para terminar de crear tu cuenta.",
-      blocks: [
-        { p: "Hola {{name}}," },
-        { p: "Confirma tu dirección de email para terminar de crear tu cuenta de Eccos." },
-        { button: "Verificar email" },
-        { p: `El enlace es válido durante ${AUTH_LINK_EXPIRY.es}. Si no has creado una cuenta, puedes ignorar este email.` },
-      ],
+      subject: "Verifica tu email de Eccos",
+      title: "Verifica tu email de Eccos",
+      preheader: `Confirma esta dirección para terminar de configurar tu cuenta de Eccos. El enlace es válido durante ${AUTH_LINK_EXPIRY.es}.`,
+      heading: "Verifica tu email",
+      intro: `Confirma esta dirección para terminar de configurar tu cuenta de Eccos. El enlace de abajo es válido durante ${AUTH_LINK_EXPIRY.es}.`,
+      button: "Verificar mi email",
+      notice: "Si no te has registrado en Eccos, ignora este email. La cuenta no se puede usar sin esta confirmación.",
+      text: `ECCOS
+
+Hola {{name}},
+
+Confirma esta dirección para terminar de configurar tu cuenta de Eccos.
+El enlace de abajo es válido durante ${AUTH_LINK_EXPIRY.es}.
+
+{{url}}
+
+Si no te has registrado en Eccos, ignora este email. La cuenta no se
+puede usar sin esta confirmación.
+
+Eccos: la API oficial de WhatsApp Cloud, en infraestructura que es tuya.
+`,
     },
     "reset-password": {
       subject: "Restablece tu contraseña de Eccos",
-      preheader: "Usa este enlace para elegir una contraseña nueva.",
-      blocks: [
-        { p: "Hola {{name}}," },
-        { p: "Hemos recibido una solicitud para restablecer la contraseña de tu cuenta de Eccos." },
-        { button: "Restablecer contraseña" },
-        { p: `El enlace es válido durante ${AUTH_LINK_EXPIRY.es}. Si no lo has pedido tú, ignora este email: tu contraseña no cambia.` },
-      ],
+      title: "Restablece tu contraseña de Eccos",
+      preheader: `Elige una contraseña nueva para tu cuenta de Eccos. El enlace es válido durante ${AUTH_LINK_EXPIRY.es}.`,
+      heading: "Restablece tu contraseña",
+      intro: `Alguien ha pedido restablecer la contraseña de tu cuenta de Eccos. Si has sido tú, elige una nueva con el enlace de abajo; es válido durante ${AUTH_LINK_EXPIRY.es}.`,
+      button: "Elegir una contraseña nueva",
+      notice: "Si no lo has pedido tú, ignora este email. Tu contraseña no cambia.",
+      text: `ECCOS
+
+Hola {{name}},
+
+Alguien ha pedido restablecer la contraseña de tu cuenta de Eccos. Si
+has sido tú, elige una nueva con el enlace de abajo; es válido durante
+${AUTH_LINK_EXPIRY.es}.
+
+{{url}}
+
+Si no lo has pedido tú, ignora este email. Tu contraseña no cambia.
+
+Eccos: la API oficial de WhatsApp Cloud, en infraestructura que es tuya.
+`,
     },
     "invite-member": {
       subject: "{{inviter_name}} te ha invitado a {{workspace}} en Eccos",
-      preheader: "Acepta la invitación para unirte al espacio de trabajo.",
-      blocks: [
-        { p: "Hola," },
-        { p: "{{inviter_name}} ({{inviter_email}}) te ha invitado a unirte a **{{workspace}}** en Eccos." },
-        { button: "Aceptar invitación" },
-        {
-          p: `Inicia sesión, o crea una cuenta con esta dirección de email, para aceptarla. La invitación es válida durante ${INVITATION_LIFETIME_DAYS} días.`,
-        },
-      ],
+      title: "Te han invitado a un espacio de trabajo en Eccos",
+      preheader: "{{inviter_name}} te ha invitado al espacio de trabajo {{workspace}} en Eccos.",
+      heading: "{{inviter_name}} te ha invitado a {{workspace}}",
+      intro: "Eccos es la consola de operador de la API oficial de WhatsApp Cloud. Al aceptar la invitación tendrás acceso al espacio de trabajo {{workspace}}.",
+      button: "Aceptar la invitación",
+      extra: "Necesitarás una cuenta de Eccos con esta dirección de email para aceptar. Puedes crearla desde la misma página.",
+      notice: "Si no conoces a {{inviter_name}}, ignora este email. No pasa nada hasta que se acepte la invitación.",
+      text: `ECCOS
+
+{{inviter_name}} te ha invitado a {{workspace}}
+
+Eccos es la consola de operador de la API oficial de WhatsApp Cloud.
+Al aceptar la invitación tendrás acceso al espacio de trabajo {{workspace}}.
+
+INVITACIÓN DE
+{{inviter_name}}
+{{inviter_email}}
+
+Aceptar la invitación:
+{{accept_url}}
+
+Necesitarás una cuenta de Eccos con esta dirección de email para
+aceptar. Puedes crearla desde la misma página.
+
+Si no conoces a {{inviter_name}}, ignora este email. No pasa nada hasta
+que se acepte la invitación.
+
+Eccos: la API oficial de WhatsApp Cloud, en infraestructura que es tuya.
+`,
     },
     "two-factor-code": {
-      subject: "Tu código de verificación de Eccos",
-      preheader: "Usa este código para activar la verificación en dos pasos.",
-      blocks: [
-        { p: "Hola {{name}}," },
-        { p: "Usa este código para configurar la verificación en dos pasos en tu cuenta de Eccos:" },
-        { code: "{{code}}" },
-        { p: "Funciona una sola vez y caduca en 10 minutos. Si no lo has pedido tú, ignora este email." },
-      ],
+      subject: "Tu código para configurar la verificación en dos pasos",
+      title: "Tu código para configurar la verificación en dos pasos",
+      preheader: "Tu código para configurar la verificación en dos pasos. Válido durante 10 minutos.",
+      heading: "Configura la verificación en dos pasos",
+      intro: "Usa este código para configurar la verificación en dos pasos en tu cuenta de Eccos. Es válido durante 10 minutos y funciona una sola vez.",
+      notice: "Si no lo has pedido tú, puede que alguien conozca tu contraseña. Cámbiala y escribe a hello@imsanti.dev.",
+      text: `ECCOS
+
+Hola {{name}},
+
+Usa este código para configurar la verificación en dos pasos en tu cuenta de Eccos:
+
+{{code}}
+
+Es válido durante 10 minutos y funciona una sola vez.
+
+Si no lo has pedido tú, puede que alguien conozca tu contraseña.
+Cámbiala y escribe a hello@imsanti.dev.
+
+Eccos: la API oficial de WhatsApp Cloud, en infraestructura que es tuya.
+`,
     },
     "two-factor-changed": {
       subject: "Ha cambiado la verificación en dos pasos de tu cuenta de Eccos",
-      preheader: "Se ha hecho un cambio en tu segundo factor.",
-      blocks: [
-        { p: "Hola {{name}}," },
-        { p: "{{change}}" },
-        { p: "Si has sido tú, no hay nada más que hacer. Si no, restablece tu contraseña ahora y responde a este email." },
-      ],
+      title: "Ha cambiado la verificación en dos pasos de tu cuenta de Eccos",
+      preheader: "Un cambio en la verificación en dos pasos de tu cuenta de Eccos.",
+      heading: "Ha cambiado la verificación en dos pasos",
+      intro: "{{change}}",
+      notice: "Si has sido tú, no tienes que hacer nada. Si no, restablece tu contraseña y escribe a hello@imsanti.dev.",
+      text: `ECCOS
+
+Hola {{name}},
+
+{{change}}
+
+Si has sido tú, no tienes que hacer nada. Si no, restablece tu
+contraseña y escribe a hello@imsanti.dev.
+
+Eccos: la API oficial de WhatsApp Cloud, en infraestructura que es tuya.
+`,
     },
+  },
+
+  templates: {
     "funnel-recovery": {
       subject: "¿Algún problema al conectar tu número?",
       blocks: [
@@ -112,7 +190,7 @@ export const es: MailCopy = {
         },
         { button: "Empezar la suscripción" },
         {
-          p: "Si no te suscribes, no se borra nada. Se detiene el envío y los mensajes nuevos no se pasan a tu herramienta hasta que te suscribas.",
+          p: "Si no te suscribes, no se borra nada. Se detiene el envío y los mensajes nuevos no se reenvían a tu herramienta hasta que te suscribas.",
         },
         { p: "Cualquier duda, responde a este email." },
       ],
@@ -123,7 +201,7 @@ export const es: MailCopy = {
       blocks: [
         { p: "Hola {{name}}," },
         {
-          p: "Tu periodo de configuración termina mañana, **{{window_ends}}**. A partir de entonces, Eccos deja de enviar y deja de pasar los mensajes nuevos a tu herramienta.",
+          p: "Tu periodo de configuración termina mañana, **{{window_ends}}**. A partir de entonces, Eccos deja de enviar y deja de reenviar los mensajes nuevos a tu herramienta.",
         },
         { p: "Los mensajes nuevos se siguen guardando, puedes seguir leyéndolos en Eccos y tu número sigue registrado en Meta." },
         { p: "Para mantenerlo todo en marcha, la suscripción cuesta 5 € al mes, más IVA." },
@@ -137,7 +215,7 @@ export const es: MailCopy = {
       blocks: [
         { p: "Hola {{name}}," },
         { p: "{{opening}}" },
-        { list: "Qué se ha detenido", items: ["El envío de mensajes a través de Eccos.", "El paso de los mensajes nuevos a tu herramienta."] },
+        { list: "Qué se ha detenido", items: ["El envío de mensajes a través de Eccos.", "El reenvío de los mensajes nuevos a tu herramienta."] },
         {
           list: "Qué sigue funcionando",
           items: ["Cada mensaje nuevo se guarda.", "Puedes leerlo todo en Eccos.", "Tu número sigue registrado en Meta."],
