@@ -63,7 +63,10 @@ describe("the provider templates", () => {
         const used = new Set([...text.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]));
         for (const name of used) expect(declared).toContain(name);
       }
-      for (const name of declared.filter((n) => n !== "url")) expect(t.body_text).toContain(`{{${name}}}`);
+      for (const name of declared) {
+        expect(t.body_text).toContain(`{{${name}}}`);
+        expect(t.body_html).toContain(`{{${name}}}`);
+      }
       expect(t.body_html).toContain(`<html lang="${t.locale}">`);
       expect(t.subject).toContain("{{workspace}}");
     }
@@ -95,16 +98,36 @@ describe("the adapter", () => {
     expect(used).toEqual(["connect-link-connected-it"]);
   });
 
-  test("falls back to the English template when the language is not registered", async () => {
+  test.each(["template_not_found", "template_not_allowed"])("falls back to the English template on %s for the language", async (error) => {
     const used: string[] = [];
     globalThis.fetch = (async (_: unknown, init?: RequestInit) => {
       const template = JSON.parse(String(init?.body)).template;
       used.push(template);
       return template.endsWith("-it")
-        ? Response.json({ status: "rejected", requestId: "", keyId: "k", error: "template_not_found" }, { status: 403 })
+        ? Response.json({ status: "rejected", requestId: "", keyId: "k", error }, { status: 403 })
         : Response.json({ status: "sent" }, { status: 200 });
     }) as typeof fetch;
     expect(await sender.sendTemplate(message)).toEqual({ status: "sent" });
     expect(used).toEqual(["connect-link-connected-it", "connect-link-connected"]);
+  });
+
+  test("a missing English template throws once, with no second attempt", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return Response.json({ status: "rejected", requestId: "", keyId: "k", error: "template_not_found" }, { status: 403 });
+    }) as typeof fetch;
+    await expect(sender.sendTemplate({ ...message, locale: "en" })).rejects.toThrow();
+    expect(calls).toBe(1);
+  });
+
+  test("another refusal in a language is not hidden by the fallback", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () => {
+      calls++;
+      return Response.json({ status: "rejected", requestId: "", keyId: "k", error: "invalid_api_key" }, { status: 403 });
+    }) as typeof fetch;
+    await expect(sender.sendTemplate(message)).rejects.toThrow();
+    expect(calls).toBe(1);
   });
 });

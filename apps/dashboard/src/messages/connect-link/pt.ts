@@ -6,7 +6,7 @@ const PAGE_LINKED = {
 };
 const NOT_FROM_APP = {
   title: "Este link não consegue conectar seu número",
-  body: "Isso não depende de você. Copie o erro abaixo e envie para quem lhe mandou o link.",
+  body: "Isso não depende de você. Copie o erro abaixo e envie para quem mandou o link para você.",
 };
 
 const signupErrors: ConnectLinkCopy["signupErrors"] = {
@@ -83,7 +83,7 @@ export const pt: ConnectLinkCopy = {
   reported: (code, session) => (session ? `Erro da Meta ${code} · sessão ${session}` : `Erro da Meta ${code}`),
   copyLabels: { copy: "Copiar", copied: "Copiado", failed: "Falha ao copiar" },
   gone: (inviter) => `Este link não funciona mais. Peça um novo a ${inviter}.`,
-  sender: "quem lhe enviou",
+  sender: "quem enviou o link para você",
   owned: (inviter) => `A conta da Meta deste número já está conectada em outro lugar. Avise ${inviter}.`,
   noWaba: "A Meta não compartilhou nenhuma conta do WhatsApp. Comece de novo e conclua todas as etapas na janela da Meta.",
   closed: (inviter) => `Este espaço de trabalho não pode adicionar números agora. Avise ${inviter}.`,
@@ -97,7 +97,7 @@ export const pt: ConnectLinkCopy = {
   unreachable: "Não foi possível acessar o Eccos. Verifique sua conexão e recarregue a página.",
   mail: {
     notes: {
-      connected: "Abra Números para definir para onde as mensagens dele são encaminhadas.",
+      connected: "Abra Números para definir para onde as mensagens dele são reenviadas.",
       connected_partly:
         "Alguns números ficaram de fora, porque este espaço de trabalho não pode adicionar números novos agora. Abra Números para ver quais estão conectados.",
     },

@@ -49,7 +49,7 @@ const signupErrors: Record<SignupErrorCode, SignupErrorCopy> = {
   },
 };
 
-/** The connection-link landing page, in English. every other locale must carry the same keys. */
+/** The connection-link landing page, in English. Every other locale must carry the same keys. */
 export const en = {
   lang: "en",
   languageLabel: "Language",
