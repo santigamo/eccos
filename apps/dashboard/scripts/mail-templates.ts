@@ -10,22 +10,19 @@
  * hello@notify.eccos.chat) and the funnel key (sender santi@eccos.chat). English keeps the
  * bare id (`verify-email`); the other languages carry it (`verify-email-es`).
  *
- * The auth group also holds the connection-link mails, whose templates the provider already has
- * and whose words this script does not render: their bare ids are listed so replacing the key's
- * allowlist keeps them. Their other languages join the group when their templates move into the
- * repo's catalog.
+ * The auth group also holds the connection-link mails (`connect-link-connected`, `-failed`).
  */
 import { AUTH_TEMPLATES } from "../src/auth/auth-templates";
+import { CONNECT_LINK_TEMPLATES } from "../src/server/connect-link-templates";
 import { FUNNEL_TEMPLATES } from "../src/server/funnel-templates";
 
-const CONNECT_LINK_IDS = ["connect-link-connected", "connect-link-failed"];
-
-const rendered = [...AUTH_TEMPLATES, ...FUNNEL_TEMPLATES];
+const authGroup = [...AUTH_TEMPLATES, ...CONNECT_LINK_TEMPLATES];
+const rendered = [...authGroup, ...FUNNEL_TEMPLATES];
 const flag = process.argv.indexOf("--allowlist");
 const group = flag === -1 ? undefined : process.argv[flag + 1];
 
 if (group === "auth") {
-  console.log(JSON.stringify([...AUTH_TEMPLATES.map((t) => t.id), ...CONNECT_LINK_IDS]));
+  console.log(JSON.stringify(authGroup.map((t) => t.id)));
 } else if (group === "funnel") {
   console.log(JSON.stringify(FUNNEL_TEMPLATES.map((t) => t.id)));
 } else if (flag !== -1) {
