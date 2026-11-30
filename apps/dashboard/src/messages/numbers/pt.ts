@@ -37,6 +37,7 @@ export const pt: NumbersCopy = {
     actionsFor: (who: string) => `Ações de ${who}`,
     recheck: "Verificar de novo",
     recheckWho: (who: string) => `Verificar ${who} de novo`,
+    openInManager: "Abrir no Gerenciador do WhatsApp",
     removeNumber: "Remover número",
     reconnect: "Reconectar",
     remove: "Remover",

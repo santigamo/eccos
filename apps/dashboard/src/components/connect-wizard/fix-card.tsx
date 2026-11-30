@@ -4,12 +4,12 @@ import type { FixCard as FixCopy, FixPlace } from "../../messages/connect-flow/e
 import { type ExclusiveBlocker, type Fix, otherBlockers } from "../../lib/connect-trouble";
 import { CopyButton } from "../dashboard/copy-button";
 import { cn } from "@/lib/utils";
+import { META_BUSINESS_SETTINGS } from "../../lib/meta-links";
 import { Chip, PathChips } from "./chips";
 import { useConnectCopy } from "./copy";
 import { BackAction, PrimaryAction, TEXT_LINK, TextAction, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
 
 const PLACE_ICON: Record<FixPlace, typeof SmartphoneIcon> = { app: SmartphoneIcon, computer: MonitorIcon, meta: AppWindowIcon };
-const BUSINESS_SETTINGS = "https://business.facebook.com/settings";
 const OUTLINE_LINK = "inline-flex h-9 items-center gap-2 border border-(--line-strong) px-3.5 text-sm font-medium text-foreground hover:border-(--ghost-edge-hover)";
 /** Cards whose way out is to try again, not to fix something first. */
 const REOPEN: Fix[] = ["qr", "login", "popup"];
@@ -146,7 +146,7 @@ export function FixCardView({
             <Place aria-hidden="true" className="size-3.5" />
             {t.fix.places[card.where].label}
             {card.where === "computer" ? (
-              <a href={BUSINESS_SETTINGS} target="_blank" rel="noreferrer" className={cn(TEXT_LINK, "inline-flex items-center gap-1")}>
+              <a href={META_BUSINESS_SETTINGS} target="_blank" rel="noreferrer" className={cn(TEXT_LINK, "inline-flex items-center gap-1")}>
                 {t.fix.openSettings.action}
                 <ExternalLinkIcon aria-hidden="true" className="size-3" />
               </a>
