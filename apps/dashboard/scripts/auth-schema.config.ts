@@ -32,5 +32,7 @@ export const auth = betterAuth({
   baseURL,
   disabledPaths: authorizationServer.disabledPaths,
   emailAndPassword: { enabled: true },
+  // The fields createAuth adds to the user (src/auth/auth.ts).
+  user: { additionalFields: { locale: { type: "string", required: false, input: false } } },
   plugins: [organization(), twoFactor(), stepUpGuard(), ...authorizationServer.plugins],
 });

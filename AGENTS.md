@@ -62,7 +62,9 @@ Bun workspace (`packages/*` + `apps/*`); the Bun self-host target lives at `src/
   them (`messages/errors`). The public connection-link page (`/connect`) speaks the same four, from
   the same cookie or `Accept-Language`, with the connect flow's switcher. A path inside Meta or the WhatsApp Business app uses the label the
   user sees in that language. Every screen is migrated; a new one follows `apps/dashboard/README.md`
-  ("Languages"). Outgoing emails and the operator-only founder context stay English.
+  ("Languages"). Outgoing emails speak the recipient's language (`apps/dashboard/src/messages/mail/`:
+  the request's, else the user's stored `locale`, else English; the connect-link mails are not
+  part of this); the operator-only founder context stays English.
 - **Workers account scope in v1.** `apps/gateway` always uses the account → WABA → phone
   control-plane registry; do not add global tenant credentials or compatibility modes. The Bun
   target in `src/` remains single-tenant until an explicit roadmap decision. The Workers'
@@ -100,6 +102,9 @@ cannot happen.
 | Every message catalog carries English's keys in every locale, every string filled in | `apps/dashboard/tests/i18n-catalogs.test.ts` |
 | The console has no hard-coded user-facing text (JSX text, `title`/`placeholder`/`aria-label`…) in the console's components, routes and `ui.tsx` | `apps/dashboard/tests/i18n-hardcoded-text.test.ts` over the paths in `apps/dashboard/tests/i18n-allowlist.ts` |
 | The connect flow's copy stays within its word budget (headline ≤7 words, one line ≤12, labels ≤5, buttons ≤4, ≤4 path chips, detail ≤40) | `apps/dashboard/tests/connect-copy-locales.test.ts` |
+| Every email exists in every language with the same variables and links, and the funnel notes keep Santi's voice (no em dashes, no angle quotes) | `apps/dashboard/tests/mail-locale.test.ts` |
+| An email is written in the request's language, else the user's stored one, else English | `apps/dashboard/tests/mail-locale.test.ts` |
+| The link duration the screens and the emails quote is one table | `apps/dashboard/tests/mail-locale.test.ts` |
 | `packages/core` stays free of HTTP and DB code | Prose only (see Rules) |
 | No secrets in the repository | Prose only (see Rules) |
 

@@ -11,7 +11,7 @@
  * supported SQLite drivers, so the same configuration serves both targets.
  */
 
-import { betterAuth } from "better-auth";
+import { betterAuth, type GenericEndpointContext } from "better-auth";
 import { APIError } from "better-auth/api";
 import { authIpAddress, authRateLimit } from "@eccos/auth-baseline/rate-limit";
 import { organization, twoFactor } from "better-auth/plugins";
@@ -19,6 +19,7 @@ import {
   AUTH_LINK_EXPIRY_SECONDS,
   deriveIdempotencyKey,
   extractTokenFromUrl,
+  mailLocale,
   MailProviderError,
   MailUndeliverableError,
   recipientDomain,
@@ -26,7 +27,9 @@ import {
   type MailTemplate,
   type SendOutcome,
 } from "./mail";
-import { enrollmentProof, type TwoFactorChange, type TwoFactorMail } from "./enrollment-proof";
+import { enrollmentProof, type TwoFactorMail } from "./enrollment-proof";
+import { mail as mailCopy } from "../messages/mail";
+import type { Locale } from "../i18n/locales";
 import { oauthAuthorizationServer } from "./oauth-provider";
 import { ac, owner, admin, operator, viewer } from "./permissions";
 import { signupOrphanGuard } from "./signup-orphans";
@@ -230,6 +233,8 @@ export function applyInvitationSendPolicy(
 interface MailCallbackUser {
   email: string;
   name: string;
+  /** The language the user last chose, when they have (`user.locale`). */
+  locale?: unknown;
 }
 
 interface MailCallbackData {
@@ -252,6 +257,11 @@ export interface AuthConfig {
   mail: MailSender;
   /** The MCP resource (MCP_RESOURCE): the audience of every access token this server issues. */
   mcpResource: string;
+  /**
+   * The language the request asked for (its cookie, else its `Accept-Language`), when it asked
+   * for one. Mail sent within the request is written in it; `getAuthForRequest` sets it.
+   */
+  requestLocale?: Locale;
   /** Caps invitation sends per inviter. `authConfigFromEnv` always sets it; hand-built test configs may not. */
   invitationLimiter?: AttemptLimiter;
 }
@@ -268,39 +278,31 @@ function assertValidConfig(config: AuthConfig): void {
   }
 }
 
-/** What the notification mail says happened, one sentence each. */
-const TWO_FACTOR_CHANGES: Record<TwoFactorChange, string> = {
-  enabled: "Two-factor authentication was turned on.",
-  disabled: "Two-factor authentication was turned off.",
-  "backup-codes": "New backup codes were generated, and the old ones no longer work.",
-};
-
 /**
  * Both go to the account's own verified address. A code that cannot arrive is
  * surfaced, as a verification mail's is: the setup cannot go on without it. A
  * notification follows a change that already happened, so it is only logged.
  * The key never carries the code itself.
  */
-function twoFactorMail(mail: MailSender): TwoFactorMail {
+function twoFactorMail(mail: MailSender, requestLocale: Locale | undefined): TwoFactorMail {
   const send = async (
     template: "two-factor-code" | "two-factor-changed",
-    to: string,
+    user: MailCallbackUser,
     variables: Record<string, string>,
     unique: string,
     policy: typeof applyVerificationSendPolicy,
   ) => {
-    const idempotencyKey = await deriveIdempotencyKey(template, to, unique);
-    const outcome = await mail.sendTemplate({ template, to, variables, idempotencyKey });
-    policy(outcome, { template, to, idempotencyKey });
+    const idempotencyKey = await deriveIdempotencyKey(template, user.email, unique);
+    const outcome = await mail.sendTemplate({ template, locale: mailLocale(requestLocale, user.locale), to: user.email, variables, idempotencyKey });
+    policy(outcome, { template, to: user.email, idempotencyKey });
   };
   return {
-    code: (user, code, unique) =>
-      send("two-factor-code", user.email, { name: user.name, code }, unique, applyVerificationSendPolicy),
+    code: (user, code, unique) => send("two-factor-code", user, { name: user.name, code }, unique, applyVerificationSendPolicy),
     changed: (user, change) =>
       send(
         "two-factor-changed",
-        user.email,
-        { name: user.name, change: TWO_FACTOR_CHANGES[change] },
+        user,
+        { name: user.name, change: mailCopy[mailLocale(requestLocale, user.locale)].twoFactorChange[change] },
         `${change}:${crypto.randomUUID()}`,
         applyResetSendPolicy,
       ),
@@ -326,6 +328,42 @@ export function createAuth(config: AuthConfig) {
     baseURL: config.baseURL,
     trustedOrigins: config.trustedOrigins,
     disabledPaths: authorizationServer.disabledPaths,
+    // The language mail is written in when no request says one. Written by the hooks below and
+    // by `saveUserLocale`, never by a client (`input: false`); null until the first of those.
+    user: { additionalFields: { locale: { type: "string" as const, required: false, input: false } } },
+    databaseHooks: {
+      user: {
+        create: {
+          // At sign-up: the language the sign-up request asked for.
+          before: async (user: Record<string, unknown>) =>
+            config.requestLocale ? { data: { ...user, locale: config.requestLocale } } : { data: user },
+        },
+      },
+      session: {
+        create: {
+          // At sign-in: a user without a language gets the one the request asked for.
+          // One conditional UPDATE: the hook sees the session, not the user, so asking whether
+          // the language is set would cost a read as well. A failure here never blocks sign-in.
+          before: async (session: { userId: string }, context: GenericEndpointContext | null) => {
+            if (!config.requestLocale || !context) return;
+            try {
+              await context.context.adapter.updateMany({
+                model: "user",
+                where: [
+                  { field: "id", value: session.userId },
+                  { field: "locale", value: null },
+                ],
+                update: { locale: config.requestLocale },
+              });
+            } catch (error) {
+              console.warn(
+                JSON.stringify({ level: "warn", area: "auth", event: "locale-backfill-failed", error: error instanceof Error ? error.name : "unknown" }),
+              );
+            }
+          },
+        },
+      },
+    },
     emailAndPassword: {
       enabled: true,
       requireEmailVerification: true,
@@ -356,6 +394,7 @@ export function createAuth(config: AuthConfig) {
         );
         const outcome = await config.mail.sendTemplate({
           template: "reset-password",
+          locale: mailLocale(config.requestLocale, user.locale),
           to: user.email,
           variables: { name: user.name, url },
           idempotencyKey,
@@ -440,6 +479,7 @@ export function createAuth(config: AuthConfig) {
         try {
           outcome = await config.mail.sendTemplate({
             template: "verify-email",
+            locale: mailLocale(config.requestLocale, user.locale),
             to: user.email,
             variables: { name: user.name, url },
             idempotencyKey,
@@ -459,7 +499,7 @@ export function createAuth(config: AuthConfig) {
       twoFactor({ issuer: "Eccos" }),
       stepUpGuard(),
       // After the guard: an enrolled caller is asked for step-up first.
-      enrollmentProof(twoFactorMail(config.mail)),
+      enrollmentProof(twoFactorMail(config.mail, config.requestLocale)),
       organization({
         ac,
         roles: { owner, admin, operator, viewer },
@@ -517,6 +557,8 @@ export function createAuth(config: AuthConfig) {
           );
           const outcome = await config.mail.sendTemplate({
             template: "invite-member",
+            // The invitee is not a user yet: the language is the inviter's.
+            locale: mailLocale(config.requestLocale, (inviter.user as MailCallbackUser).locale),
             to: invitation.email,
             variables: {
               accept_url: acceptLink,

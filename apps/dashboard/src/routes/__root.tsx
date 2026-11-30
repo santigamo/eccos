@@ -34,8 +34,9 @@ import type { Bootstrap } from "../lib/bootstrap"
 import { THEME_STORAGE_KEY, syncThemeColor } from "../lib/theme"
 import { LocaleProvider, useLocale, useMessages } from "../i18n/context"
 import { shell } from "../messages/shell"
-import { browserLocale } from "../i18n/locales"
+import { browserLocale, type Locale } from "../i18n/locales"
 import { getRequestLocale } from "../server/locale"
+import { rememberUserLocale } from "../server/user-locale"
 import appCss from "../app.css?url"
 
 type ScopeSearch = { wabaId?: string }
@@ -260,6 +261,11 @@ export function setupWindowFor(state: DashboardState): { window: SetupWindow; ca
   return { window, canManage: state.billing.canManage }
 }
 
+/** Mail is written in the language the user last chose; a failed save changes nothing on screen. */
+function rememberLocale(locale: Locale) {
+  void rememberUserLocale({ data: { locale } }).catch(() => {})
+}
+
 function RootComponent() {
   const state = Route.useLoaderData()
   const pathname = useLocation({ select: (l) => l.pathname })
@@ -268,7 +274,7 @@ function RootComponent() {
   useRootRefresh()
   useEffect(() => watchUnhandledSignIn(window), [])
   return (
-    <LocaleProvider initial={state.locale}>
+    <LocaleProvider initial={state.locale} onChange={state.user ? rememberLocale : undefined}>
     <RootDocument
       lanternExempt={LANTERN_EXEMPT_PATHS.has(pathname)}
       analytics={analyticsFor(pathname, state.analytics)}

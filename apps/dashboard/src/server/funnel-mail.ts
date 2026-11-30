@@ -1,8 +1,11 @@
 import type { BillingStatus, GatewayApi } from "@eccos/gateway-contract";
 import type { FunnelMailInput, FunnelMailResult } from "@eccos/gateway-contract/funnel-mail";
 import { LOCAL_ORIGIN } from "../auth/config";
-import { ConsoleMailSender, deriveIdempotencyKey, MailProviderError, type MailSender, type MailTemplate } from "../auth/mail";
+import { ConsoleMailSender, deriveIdempotencyKey, mailLocale, MailProviderError, type MailSender, type MailTemplate } from "../auth/mail";
 import { ReccadoMailSender } from "../auth/mail-reccado";
+import { dateLocale } from "../i18n/format";
+import type { Locale } from "../i18n/locales";
+import { mail as mailCopy } from "../messages/mail";
 
 /** A ledger row's kind: the gateway's four, plus the console's own recovery email. */
 export type FunnelKind = FunnelMailInput["kind"] | "recovery";
@@ -49,82 +52,94 @@ export const SUBSCRIBE_PATH = "/billing";
 
 /** Customers are Spanish small businesses; the copy names a wall-clock time without a zone. */
 const TIME_ZONE = "Europe/Madrid";
-const day = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: TIME_ZONE });
-const date = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", timeZone: TIME_ZONE });
-const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TIME_ZONE });
+const formats = (locale: Locale) => {
+  const tag = dateLocale(locale);
+  return {
+    day: new Intl.DateTimeFormat(tag, { weekday: "short", day: "numeric", month: "short", timeZone: TIME_ZONE }),
+    date: new Intl.DateTimeFormat(tag, { day: "numeric", month: "short", timeZone: TIME_ZONE }),
+    clock: new Intl.DateTimeFormat(tag, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TIME_ZONE }),
+  };
+};
 
 /** "Sat 28 Nov" */
-export const formatDay = (ms: number) => day.format(ms).replace(",", "");
+export const formatDay = (ms: number, locale: Locale = "en") => formats(locale).day.format(ms).replace(",", "");
+/** "28 Nov" */
+export const formatDate = (ms: number, locale: Locale = "en") => formats(locale).date.format(ms);
 /** "10:42" */
-export const formatTime = (ms: number) => clock.format(ms);
+export const formatTime = (ms: number, locale: Locale = "en") => formats(locale).clock.format(ms);
 /** "Sat 28 Nov at 10:42" */
-export const formatMoment = (ms: number) => `${formatDay(ms)} at ${formatTime(ms)}`;
+export const formatMoment = (ms: number, locale: Locale = "en") => mailCopy[locale].moment(formatDay(ms, locale), formatTime(ms, locale));
 
 const MAY_RECEIVE = new Set(["owner", "admin"]);
 
 export interface Recipient {
   email: string;
   name: string;
+  /** The language the user last chose in the console; English until they have. */
+  locale: Locale;
 }
 
 /** The workspace's owners and admins with a verified address. */
 export async function funnelRecipients(db: D1Database, organizationId: string): Promise<Recipient[]> {
   const { results } = await db
     .prepare(
-      `SELECT u."email" AS email, u."name" AS name, m."role" AS role
+      `SELECT u."email" AS email, u."name" AS name, u."locale" AS locale, m."role" AS role
        FROM "member" m JOIN "user" u ON u."id" = m."userId"
        WHERE m."organizationId" = ? AND u."emailVerified" = 1`,
     )
     .bind(organizationId)
-    .all<{ email: string; name: string; role: string }>();
+    .all<{ email: string; name: string; locale: string | null; role: string }>();
   return results
     .filter((row) => row.role.split(",").some((role) => MAY_RECEIVE.has(role.trim())))
-    .map((row) => ({ email: row.email, name: row.name.trim().split(/\s+/)[0] || "there" }));
+    .map((row) => {
+      const locale = mailLocale(undefined, row.locale);
+      return { email: row.email, name: row.name.trim().split(/\s+/)[0] || mailCopy[locale].fallbackName, locale };
+    });
 }
 
-interface Composed {
-  template: MailTemplate;
-  variables: Record<string, string>;
-}
+/** What one language's email fills into the template's placeholders. */
+type Compose = (locale: Locale) => Record<string, string>;
 
-function compose(input: FunnelMailInput, phone: string, origin: string): Composed {
+function compose(input: FunnelMailInput, phone: string | undefined, origin: string): { template: MailTemplate; variables: Compose } {
   const subscribe = new URL(SUBSCRIBE_PATH, origin).href;
   switch (input.kind) {
     case "activated":
       return {
         template: "funnel-activated",
-        variables: {
-          first_message:
-            input.via === "webhook"
-              ? `Your first message reached your tool through Eccos today at ${formatTime(input.activatedAt)}.`
-              : `Your first message went through Eccos today at ${formatTime(input.activatedAt)}.`,
-          phone,
-          window_ends: formatMoment(input.windowEndsAt),
-          url: subscribe,
+        variables: (locale) => {
+          const m = mailCopy[locale].funnel;
+          const time = formatTime(input.activatedAt, locale);
+          return {
+            first_message: input.via === "webhook" ? m.firstMessage.webhook(time) : m.firstMessage.outbound(time),
+            phone: phone ?? mailCopy[locale].yourNumber,
+            window_ends: formatMoment(input.windowEndsAt, locale),
+            url: subscribe,
+          };
         },
       };
     case "window_ending":
-      return { template: "funnel-window-ending", variables: { window_ends: formatMoment(input.windowEndsAt), url: subscribe } };
+      return { template: "funnel-window-ending", variables: (locale) => ({ window_ends: formatMoment(input.windowEndsAt, locale), url: subscribe }) };
     case "paused":
       return {
         template: "funnel-paused",
-        variables: {
-          opening:
-            input.reason === "window_ended"
-              ? `Your setup window ended today at ${formatTime(input.pausedAt)}, so ${phone} is paused.`
-              : `No message has gone through ${phone} in the 14 days since you connected it, so it is paused.`,
-          url: subscribe,
+        variables: (locale) => {
+          const m = mailCopy[locale].funnel.pausedOpening;
+          const number = phone ?? mailCopy[locale].yourNumber;
+          return {
+            opening: input.reason === "window_ended" ? m.windowEnded(formatTime(input.pausedAt, locale), number) : m.neverActivated(number),
+            url: subscribe,
+          };
         },
       };
     case "never_activated_warning":
       return {
         template: "funnel-never-activated",
-        variables: {
-          phone,
-          connected_on: date.format(input.connectedAt),
-          pauses_on: formatDay(input.pausesAt),
+        variables: (locale) => ({
+          phone: phone ?? mailCopy[locale].yourNumber,
+          connected_on: formatDate(input.connectedAt, locale),
+          pauses_on: formatDay(input.pausesAt, locale),
           url: new URL(NUMBERS_PATH, origin).href,
-        },
+        }),
       };
   }
 }
@@ -148,7 +163,7 @@ export async function sendFunnelEmail(deps: FunnelDeps, input: FunnelMailInput):
     if (billing && billing.billingStatus !== stillIn) return { status: "skipped", reason: "subscribed" };
   }
   const { phones } = await deps.gateway.listAccountResources(input.accountId);
-  const { template, variables } = compose(input, phones[0]?.displayPhoneNumber ?? "your number", deps.origin);
+  const { template, variables } = compose(input, phones[0]?.displayPhoneNumber, deps.origin);
   return deliver(deps, { accountId: input.accountId, organizationId: input.organizationId, kind: input.kind }, template, variables);
 }
 
@@ -165,7 +180,7 @@ export async function deliver(
   deps: FunnelDeps,
   row: { accountId: string; organizationId: string; kind: FunnelKind },
   template: MailTemplate,
-  variables: Record<string, string>,
+  variables: Compose,
 ): Promise<FunnelMailResult> {
   const now = deps.now?.() ?? Date.now();
   await deps.db
@@ -186,8 +201,9 @@ export async function deliver(
     try {
       await deps.mail.sendTemplate({
         template,
+        locale: to.locale,
         to: to.email,
-        variables: { name: to.name, ...variables },
+        variables: { name: to.name, ...variables(to.locale) },
         idempotencyKey: await deriveIdempotencyKey(template, to.email, row.accountId),
       });
     } catch (err) {

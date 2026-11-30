@@ -1,21 +1,15 @@
+import type { Locale } from "../i18n/locales";
+import { mail } from "../messages/mail";
 import { deliver, NUMBERS_PATH, settle, type FunnelDeps } from "./funnel-mail";
 
 /** The recovery email goes out 2 hours after the first connect try. */
 export const RECOVERY_DELAY_MS = 2 * 60 * 60 * 1000;
 
-/** What we can say about the cause, only for the Meta errors the wizard knows. Said with care: it is a guess from afar. */
-const CAUSES: Record<string, string> = {
-  "3441067":
-    "It looks like another WhatsApp provider is still holding it. Normally, once they release the number, it connects on the next try.",
-  "3441069":
-    "It looks like the number is still in use in the regular WhatsApp app. Normally, once it is free there, it connects on the next try.",
-  "3441075":
-    "It looks like Meta asked for the 6-digit PIN that protects the number. Normally, with the PIN at hand, it connects on the next try.",
-};
-
-export function recoverySituation(cause: string | null): string {
-  const known = cause ? CAUSES[cause] : undefined;
-  return known ? `I saw your number did not get connected. ${known}` : "I saw your number did not get connected.";
+/** The email's opening, in the recipient's language: what we saw, and a guess at the cause for the Meta errors the wizard knows. */
+export function recoverySituation(cause: string | null, locale: Locale = "en"): string {
+  const m = mail[locale].funnel.recovery;
+  const known = cause ? m.causes[cause] : undefined;
+  return known ? `${m.saw} ${known}` : m.saw;
 }
 
 /** At connect start. Only the first try counts, so a later one never pushes the email back. */
@@ -65,10 +59,10 @@ export async function runDueRecoveries(deps: FunnelDeps): Promise<void> {
         await settle(deps.db, row.accountId, "recovery", now);
         continue;
       }
-      await deliver(deps, { ...row, kind: "recovery" }, "funnel-recovery", {
-        situation: recoverySituation(row.cause),
+      await deliver(deps, { ...row, kind: "recovery" }, "funnel-recovery", (locale) => ({
+        situation: recoverySituation(row.cause, locale),
         url: new URL(NUMBERS_PATH, deps.origin).href,
-      });
+      }));
     } catch (err) {
       console.error(
         JSON.stringify({ level: "error", area: "funnel-mail", event: "recovery-failed", error: err instanceof Error ? err.name : "unknown" }),
