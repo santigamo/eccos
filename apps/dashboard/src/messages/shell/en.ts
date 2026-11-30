@@ -26,7 +26,7 @@ export const en = {
       settings: "Settings",
     },
     /** The sidebar's doors into Meta, named as Meta names them in this language. */
-    meta: { group: "In Meta", manager: "WhatsApp Manager", businessSettings: "Business settings" },
+    meta: { group: "In Meta", manager: "WhatsApp Manager", businessSettings: "Business Settings" },
     /** A locked item's tooltip: what it waits for. */
     locked: {
       waba: (item: string) => `${item} (connect a WhatsApp account first)`,

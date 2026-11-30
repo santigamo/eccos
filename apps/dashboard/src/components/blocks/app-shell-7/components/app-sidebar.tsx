@@ -27,8 +27,10 @@ export function AppSidebar() {
         {/* The setup companion, after the navigation and in the same scroll:
             on a short viewport it scrolls, it never covers a nav link. It
             removes itself once setup is done, or when the viewer hides it. */}
-        <NavSetup />
-        <NavMeta />
+        <div className="mt-auto flex flex-col gap-2">
+          <NavSetup />
+          <NavMeta />
+        </div>
       </SidebarContent>
 
       {/* Identity, plus the setup window's deadline while it runs: pinned
