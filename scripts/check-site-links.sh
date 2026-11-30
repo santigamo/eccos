@@ -72,6 +72,62 @@ PY
   fi
 done
 
+# Language wiring: every page that has alternates declares the full set
+# (es, en, it, pt, x-default), each pointing at a page that exists; the page
+# itself is one of them, its canonical is its own alternate, <html lang> is its
+# language, and every JSON-LD block parses.
+if ! python3 - <<'PY'
+import glob, json, os, re, sys
+LANGS = ["es", "en", "it", "pt"]
+bad = []
+
+def route(url):
+    path = re.sub(r"^https://eccos\.chat", "", url).rstrip("/")
+    return path or "/"
+
+def lang_of(path):
+    m = re.match(r"^/(en|it|pt)(/|$)", path)
+    return m.group(1) if m else "es"
+
+for file in glob.glob("**/*.html", recursive=True):
+    src = open(file, encoding="utf-8").read()
+    for block in re.findall(r'<script type="application/ld\+json"[^>]*>(.*?)</script>', src, re.S):
+        try:
+            json.loads(block)
+        except ValueError as err:
+            bad.append(f"{file}: invalid JSON-LD ({err})")
+    alts = re.findall(r'<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"', src)
+    if not alts:
+        continue
+    found = dict(alts)
+    if sorted(found) != sorted(LANGS + ["x-default"]):
+        bad.append(f"{file}: hreflang set is {sorted(found)}")
+        continue
+    if found["x-default"] != found["es"]:
+        bad.append(f"{file}: x-default is not the Spanish page")
+    for lang, url in found.items():
+        target = route(url)
+        rel = target.lstrip("/")
+        if not (os.path.exists(os.path.join(rel, "index.html")) if rel else os.path.exists("index.html")):
+            bad.append(f"{file}: hreflang {lang} -> {url} does not exist")
+        if lang in LANGS and lang_of(target) != lang:
+            bad.append(f"{file}: hreflang {lang} -> {url} is not a {lang} URL")
+    path = "/" + os.path.dirname(file) if os.path.dirname(file) else "/"
+    page_lang = lang_of(path)
+    m = re.search(r'<link rel="canonical" href="([^"]+)"', src)
+    if not m or m.group(1) != found[page_lang]:
+        bad.append(f"{file}: canonical {m.group(1) if m else None} is not the {page_lang} alternate")
+    if not re.search(rf'<html[^>]* lang="{page_lang}"', src):
+        bad.append(f"{file}: <html lang> is not {page_lang}")
+
+if bad:
+    print("\n".join("  " + b for b in bad), file=sys.stderr)
+    sys.exit(1)
+PY
+then
+  fail=1
+fi
+
 if [[ $fail -ne 0 ]]; then
   echo "" >&2
   echo "Site link check FAILED" >&2

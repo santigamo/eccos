@@ -1,0 +1,483 @@
+<main id="main">
+
+  <!-- §1 hero ---------------------------------------------------------- -->
+  <section class="band hero" id="hero" aria-label="Eccos">
+    <div class="hero-bg" aria-hidden="true"></div>
+    <div class="hero-scrim" aria-hidden="true"></div>
+    <div class="wrap hero-inner">
+      <h1 class="reveal">Automatizza WhatsApp senza mollare il telefono<br class="br-lg"> e senza pagare <span class="px">a messaggio</span></h1>
+      <p class="lede reveal">
+        Eccos collega il tuo numero WhatsApp ai tuoi software tramite l'API ufficiale
+        di WhatsApp Business. Promemoria, avvisi e risposte partono da soli, il tuo
+        team continua a rispondere dall'app di sempre e paghi una quota fissa per
+        numero, da 5 € al mese. È un gateway WhatsApp open source: usa il nostro
+        oppure installalo sul tuo server.
+      </p>
+      <div class="actions reveal">
+        <a class="btn btn-primary" href="https://app.eccos.chat/signup">Crea il tuo account</a>
+        <a class="btn btn-ghost" href="https://github.com/santigamo/eccos" rel="noreferrer">Installa Eccos da GitHub</a>
+      </div>
+      <p class="actions-note reveal">
+        Collega prima il tuo numero. Paghi solo quando funziona. Per registrarti non
+        serve la carta e puoi disdire quando vuoi. Se lo ospiti tu, è gratis.
+      </p>
+    </div>
+  </section>
+
+  <div class="hatch" aria-hidden="true"></div>
+
+  <!-- §2 facts strip --------------------------------------------------- -->
+  <section class="band facts" aria-label="In breve">
+    <ul class="cells">
+      <li class="cell"><svg class="ic" aria-hidden="true"><use href="#i-shield"/></svg>API ufficiale di WhatsApp</li>
+      <li class="cell"><svg class="ic" aria-hidden="true"><use href="#i-code"/></svg>Open source · MIT</li>
+      <li class="cell"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Continui a usare l'app sul telefono</li>
+      <li class="cell"><svg class="ic" aria-hidden="true"><use href="#i-card"/></svg>Messaggi illimitati</li>
+      <li class="cell"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Archiviazione di Eccos Cloud nell'UE</li>
+    </ul>
+  </section>
+
+  <div class="hatch" aria-hidden="true"></div>
+
+  <!-- §3 statement + feature rows -------------------------------------- -->
+  <section class="band" id="how" aria-labelledby="how-h">
+    <div class="wrap statement">
+      <h2 id="how-h" class="reveal">Cosa cambia quando <span class="px">colleghi un numero</span></h2>
+      <p class="reveal">
+        Può essere il tuo numero, quello di un cliente di cui gestisci WhatsApp o
+        quello di un utente del tuo prodotto. Lo colleghi dal pannello con la
+        registrazione ufficiale di Meta, senza dover chiedere permessi a Meta né
+        configurare nulla: ce ne siamo già occupati noi.
+      </p>
+    </div>
+
+    <article class="row">
+      <div class="row-text reveal">
+        <h3>Tutto ciò che succede sul numero ti arriva</h3>
+        <p>
+          Ogni messaggio che ti scrivono, e ogni conferma di consegna o di lettura,
+          arriva al tuo software in tempo reale. Se il tuo server si ferma per un
+          po', Eccos conserva gli eventi e riprova. E le conversazioni le trovi
+          anche nel pannello.
+        </p>
+      </div>
+      <div class="row-vis reveal">
+        <svg class="dg dg-relay" viewBox="0 0 520 240" role="img" aria-label="Meta invia gli eventi a Eccos, che li inoltra al tuo endpoint e riprova se l'endpoint non risponde.">
+          <line class="wire" x1="20" y1="112" x2="500" y2="112"/>
+          <circle class="pulse-halo" cx="0" cy="112" r="11"/>
+          <circle class="pulse" cx="0" cy="112" r="4.5"/>
+          <g class="node"><rect x="20" y="84" width="118" height="56"/><text x="79" y="117">Meta</text></g>
+          <g class="node node-mid"><rect x="201" y="84" width="118" height="56"/><text x="260" y="117">Eccos</text></g>
+          <g class="node"><rect x="382" y="84" width="118" height="56"/><text x="441" y="117">Il tuo endpoint</text></g>
+          <g class="retry">
+            <path class="retry-arc" d="M441 148 C 441 205, 260 205, 260 152"/>
+            <path class="retry-head" d="m254 158 6-6 6 6"/>
+            <text x="350" y="222">riprova</text>
+          </g>
+        </svg>
+      </div>
+    </article>
+
+    <article class="row">
+      <div class="row-text reveal">
+        <h3>I tuoi messaggi partono da soli</h3>
+        <p>
+          Promemoria degli appuntamenti, conferme d'ordine, avvisi di consegna. Il
+          tuo software chiede a Eccos di inviarli, subito o programmati per dopo, a
+          una persona o a un elenco, e sai se sono arrivati e se sono stati letti.
+        </p>
+      </div>
+      <div class="row-vis reveal">
+        <svg class="dg dg-send" viewBox="0 0 520 240" role="img" aria-label="Un messaggio esce da Eccos attraverso la Cloud API e torna contrassegnato come inviato e poi consegnato.">
+          <line class="wire" x1="40" y1="120" x2="480" y2="120"/>
+          <g class="rail"><path d="M40 100v40"/><path d="M480 100v40"/></g>
+          <g class="msg">
+            <rect x="0" y="94" width="118" height="52"/>
+            <path class="msg-line" d="M16 114h74"/>
+            <path class="msg-line short" d="M16 128h48"/>
+          </g>
+          <g class="marks">
+            <path class="tick tick-1" d="m374 104 7 7 14-15"/>
+            <path class="tick tick-2" d="m390 104 7 7 14-15"/>
+          </g>
+          <text class="cap cap-1" x="295" y="178">inviato</text>
+          <text class="cap cap-2" x="398" y="178">consegnato</text>
+        </svg>
+      </div>
+    </article>
+
+    <article class="row">
+      <div class="row-text reveal">
+        <h3>Il telefono funziona come sempre</h3>
+        <p>
+          Il tuo team continua a rispondere dall'app WhatsApp Business, sullo stesso
+          numero e con le stesse chat. Anche quello che scrive a mano arriva al tuo
+          software, così non manda un promemoria a chi ha già ricevuto risposta.
+          Meta la chiama coexistence. <a href="/it/coexistence">Come funziona la coexistence di WhatsApp</a>.
+        </p>
+      </div>
+      <div class="row-vis reveal">
+        <svg class="dg dg-direct" viewBox="0 0 520 240" role="img" aria-label="L'account aziendale è collegato direttamente a Meta, con Eccos che inoltra gli eventi da sotto.">
+          <line class="wire wire-strong" x1="150" y1="72" x2="370" y2="72"/>
+          <g class="node"><rect x="20" y="44" width="130" height="56"/><text x="85" y="77">Azienda</text></g>
+          <g class="node"><rect x="370" y="44" width="130" height="56"/><text x="435" y="77">Meta</text></g>
+          <circle class="pulse pulse-2" cx="0" cy="72" r="4.5"/>
+          <g class="drop"><path d="M85 100v46h115"/><path d="M435 100v46H320"/></g>
+          <g class="node node-relay"><rect x="200" y="122" width="120" height="48"/><text x="260" y="151">Eccos</text></g>
+          <text class="cap cap-static" x="260" y="204">l'account resta tuo · Meta fattura a te</text>
+        </svg>
+      </div>
+    </article>
+  </section>
+
+  <div class="hatch" aria-hidden="true"></div>
+
+  <!-- §4 the meter ----------------------------------------------------- -->
+  <section class="band" id="meter" aria-labelledby="meter-h">
+    <div class="wrap statement">
+      <h2 id="meter-h" class="reveal">Se paghi a messaggio, <span class="px">li paghi tutti</span></h2>
+      <p class="reveal">
+        Le piattaforme che fanno pagare a messaggio non contano solo quelli che
+        invia il tuo software. Contano anche quelli che ti scrivono i clienti e ogni
+        risposta che qualcuno digita a mano sul telefono. Ecco un mese reale di uno
+        studio di fisioterapia, giugno 2026, letto dal pannello del suo fornitore:
+      </p>
+    </div>
+
+    <div class="stats">
+      <div class="stat reveal">
+        <p class="statnum">~<span class="num" data-count="1950">1.950</span></p>
+        <p class="statcap">messaggi dei pazienti in arrivo nel corso del mese</p>
+      </div>
+      <div class="stat reveal">
+        <p class="statnum">~<span class="num" data-count="1500">1.500</span></p>
+        <p class="statcap">risposte che la fisioterapista ha scritto a mano dal telefono</p>
+      </div>
+      <div class="stat reveal">
+        <p class="statnum">~<span class="num" data-count="180">180</span></p>
+        <p class="statcap">promemoria che l'automazione ha davvero inviato</p>
+      </div>
+    </div>
+
+    <div class="wrap wrap-tight">
+      <p class="reveal">
+        Il mese si è chiuso con circa 3.600 messaggi fatturati, di cui appena 180
+        circa inviati dal software. Interpellato su questo rapporto, il fornitore ha
+        confermato che ogni messaggio viene contato e che l'unica leva disponibile
+        era disattivare l'elaborazione dei messaggi in entrata, il che spegne anche
+        la casella di posta.
+      </p>
+      <p class="reveal">
+        Eccos non ha quella leva perché non ha quel contatore: il gateway si paga
+        per numero collegato, e i costi di conversazione che WhatsApp prevede li
+        fattura Meta direttamente allo studio. Alcune API evitano il problema
+        all'opposto, richiedendo un numero che non sia registrato per nulla
+        nell'app WhatsApp: così il contatore resta semplice e il telefono resta
+        muto. Lo studio dell'esempio è la prima installazione in produzione di Eccos.
+      </p>
+    </div>
+  </section>
+
+  <div class="hatch" aria-hidden="true"></div>
+
+  <!-- §5 pricing ------------------------------------------------------- -->
+  <section class="band" id="pricing" aria-labelledby="pricing-h">
+    <div class="wrap statement">
+      <p class="label reveal">Eccos Cloud</p>
+      <h2 id="pricing-h" class="reveal">Quota fissa per numero, <span class="px">messaggi illimitati</span></h2>
+      <p class="reveal">
+        Una sola quota fissa copre ogni numero che colleghi e tutti i suoi messaggi.
+        I costi dei messaggi WhatsApp vanno da Meta a ciascuna azienda, sulla sua
+        carta, ed Eccos non aggiunge nulla. Qui non c'è nessun contatore da
+        tenere d'occhio.
+      </p>
+    </div>
+
+    <div class="tablewrap reveal" tabindex="0" role="region" aria-label="Prezzi di Eccos Cloud">
+      <table class="dtable">
+        <thead>
+          <tr>
+            <th scope="col">Numeri collegati</th>
+            <th scope="col">Al mese</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row">Il primo numero</th>
+            <td>5 €</td>
+          </tr>
+          <tr>
+            <th scope="row">Numeri 2–5</th>
+            <td>+3 € per numero (cinque numeri: 17 €)</td>
+          </tr>
+          <tr>
+            <th scope="row">Numeri 6–15</th>
+            <td>19 € fissi</td>
+          </tr>
+          <tr>
+            <th scope="row">Numeri 16–50</th>
+            <td>49 € fissi</td>
+          </tr>
+          <tr>
+            <th scope="row">Oltre 50</th>
+            <td>49 €, più 1 € per ogni numero dal 51º</td>
+          </tr>
+          <tr>
+            <th scope="row">Messaggi</th>
+            <td><span class="never"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Illimitati, in tutti i piani</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="strip">
+      <p>Dieci numeri costano 19 € al mese. Messaggi inclusi, tutti.</p>
+      <a class="btn btn-ghost btn-sm" href="https://app.eccos.chat/signup">Crea il tuo account</a>
+    </div>
+
+    <div class="wrap wrap-tight">
+      <p class="reveal">
+        I prezzi non includono l'IVA. Ti registri e colleghi il tuo primo numero
+        senza carta, e paghi solo quando funziona: quando viene consegnato il suo
+        primo messaggio o il tuo software riceve il primo messaggio. Da quel momento
+        hai 72 ore per completare la configurazione e abbonarti. Se non arriva mai a
+        funzionare, non paghi nulla. Un secondo numero richiede l'abbonamento.
+        L'abbonamento segue i numeri che hai collegato e puoi disdire quando vuoi:
+        resta attivo fino alla fine del periodo già pagato. Pagamento e fatture li
+        gestisce Creem, che vende Eccos Cloud come merchant of record. Meta ha
+        esaminato e approvato la nostra app, quindi colleghi il tuo account WhatsApp
+        Business con Embedded Signup.
+      </p>
+      <p class="reveal">
+        Se preferisci tenere le chiavi tu: ospitare lo stesso codice con licenza
+        MIT su Cloudflare costa il piano Workers da 5 $ al mese che richiedono i
+        Durable Objects, e fino a circa mezzo milione di eventi al mese quella
+        quota fissa è tutta la spesa. Il primo numero nel cloud costa 5 €. Scegli
+        l'opzione che fa per te. <a href="/it/pricing">Prezzi completi, con esempi
+        e il confronto con le alternative</a>.
+      </p>
+    </div>
+  </section>
+
+  <div class="hatch" aria-hidden="true"></div>
+
+  <!-- §6 modes --------------------------------------------------------- -->
+  <section class="band" id="run" aria-labelledby="run-h">
+    <div class="wrap statement solo">
+      <h2 id="run-h" class="reveal">Sui nostri server <span class="px">o sui tuoi</span></h2>
+    </div>
+    <div class="modes">
+      <article class="mode reveal">
+        <div class="mode-head">
+          <h3>Sul tuo server</h3>
+          <span class="tag tag-live">Disponibile ora</span>
+        </div>
+        <p>Tutto Eccos, gratis e open source, installato dove decidi tu. Niente di
+          tuo né delle aziende che colleghi passa da noi.</p>
+        <p class="label">Cosa include</p>
+        <ul class="ticks">
+          <li>Deploy a singolo binario su Bun</li>
+          <li>Oppure Cloudflare Workers + Durable Objects</li>
+          <li>Pannello per l'operatore, con la coda di consegna in vista</li>
+          <li>La tua installazione parla direttamente con Meta</li>
+          <li>Non ci viene mai inviato nulla</li>
+        </ul>
+        <a class="btn btn-primary" href="https://github.com/santigamo/eccos" rel="noreferrer">Codice e guida all'installazione</a>
+      </article>
+      <article class="mode reveal">
+        <div class="mode-head">
+          <h3>Eccos Cloud</h3>
+          <span class="tag tag-live">Disponibile ora</span>
+        </div>
+        <p>Lo teniamo in funzione noi. Tu colleghi i numeri e usi il pannello e
+          l'API, senza niente da installare né da sorvegliare.</p>
+        <p class="label">Cosa aspettarti</p>
+        <ul class="ticks">
+          <li>Facciamo girare noi il gateway per te</li>
+          <li>Lo stesso flusso di Embedded Signup</li>
+          <li>Quota fissa per numero, messaggi illimitati</li>
+          <li>Nessuna carta finché il tuo numero non funziona</li>
+          <li>Disdici quando vuoi, a fine periodo</li>
+        </ul>
+        <a class="btn btn-ghost" href="https://app.eccos.chat/signup">Crea il tuo account</a>
+      </article>
+    </div>
+    <div class="strip">
+      <p>Tutto vive su GitHub. Issue e PR sono benvenute.</p>
+      <a class="btn btn-ghost btn-sm" href="https://github.com/santigamo/eccos" rel="noreferrer">GitHub →</a>
+    </div>
+  </section>
+
+  <div class="hatch" aria-hidden="true"></div>
+
+  <!-- §7 ownership trio ------------------------------------------------ -->
+  <section class="band" aria-labelledby="own-h">
+    <div class="wrap statement solo">
+      <h2 id="own-h" class="reveal">Ognuno tiene <span class="px">ciò che è suo</span></h2>
+    </div>
+    <div class="trio">
+      <article class="own reveal">
+        <div class="own-media"><picture class="own-pic"><source class="own-src-light" media="(prefers-color-scheme: light)" srcset="/assets/own-account-light.jpg"><img src="/assets/own-account.jpg" alt="" width="1200" height="1200" loading="lazy" decoding="async"></picture></div>
+        <h3 class="own-title">Il suo account</h3>
+        <p>Ogni azienda collega il proprio account WhatsApp Business e registra il
+          proprio metodo di pagamento presso Meta. Paga a Meta i suoi messaggi, senza
+          che passi nulla da Eccos e senza ricarichi, e l'account resta suo anche se
+          smette di lavorare con te.</p>
+      </article>
+      <article class="own reveal">
+        <div class="own-media"><picture class="own-pic"><source class="own-src-light" media="(prefers-color-scheme: light)" srcset="/assets/own-infra-light.jpg"><img src="/assets/own-infra.jpg" alt="" width="1200" height="1200" loading="lazy" decoding="async"></picture></div>
+        <h3 class="own-title">La tua via d'uscita</h3>
+        <p>Eccos è open source con licenza MIT. Se un giorno preferirai gestirlo
+          tu, installi lo stesso codice sul tuo server o nel tuo account Cloudflare
+          e vai avanti. Il passaggio è <a href="/migrate">documentato passo per passo</a>.</p>
+      </article>
+      <article class="own reveal">
+        <div class="own-media"><picture class="own-pic"><source class="own-src-light" media="(prefers-color-scheme: light)" srcset="/assets/own-data-light.jpg"><img src="/assets/own-data.jpg" alt="" width="1200" height="1200" loading="lazy" decoding="async"></picture></div>
+        <h3 class="own-title">I suoi dati</h3>
+        <p>I dati di ogni azienda restano separati: mai mescolati con quelli di
+          un'altra, mai venduti, mai usati per la pubblicità o per addestrare modelli.
+          Se qualcuno chiede di cancellare i suoi, vengono cancellati per numero di
+          telefono e tu conservi la ricevuta.</p>
+      </article>
+    </div>
+  </section>
+
+  <div class="hatch" aria-hidden="true"></div>
+
+  <!-- §8 data ---------------------------------------------------------- -->
+  <section class="band" id="data" aria-labelledby="data-h">
+    <div class="wrap statement">
+      <h2 id="data-h" class="reveal">Come vengono <span class="px">trattati i tuoi dati</span></h2>
+      <p class="reveal">
+        Nella versione ospitata, i dati ottenuti dalla WhatsApp Cloud API (eventi dei
+        messaggi, stati di consegna, numero di telefono e identificativi dell'account)
+        vengono trattati per un solo scopo: consegnare a ogni azienda i suoi
+        messaggi e i suoi eventi.
+      </p>
+    </div>
+
+    <div class="tablewrap reveal" tabindex="0" role="region" aria-label="Trattamento dei dati, versione ospitata e self-hosted">
+      <table class="dtable">
+        <thead>
+          <tr>
+            <th scope="col">Trattamento dei dati</th>
+            <th scope="col">Eccos Cloud</th>
+            <th scope="col">Self-hosted</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-layers"/></svg>Combinati o incrociati tra aziende</th>
+            <td><span class="never"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Mai</span></td>
+            <td><span class="never"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Mai</span></td>
+          </tr>
+          <tr>
+            <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-tag"/></svg>Venduti, affittati o condivisi con broker di dati</th>
+            <td><span class="never"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Mai</span></td>
+            <td><span class="never"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Mai</span></td>
+          </tr>
+          <tr>
+            <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-mega"/></svg>Usati per la pubblicità o per addestrare modelli</th>
+            <td><span class="never"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Mai</span></td>
+            <td><span class="never"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg>Mai</span></td>
+          </tr>
+          <tr>
+            <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>Conservazione delle conversazioni</th>
+            <td>Per sempre per impostazione predefinita, o per un periodo che scegli tu (30–3650 giorni)</td>
+            <td>Decidi tu</td>
+          </tr>
+          <tr>
+            <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Giurisdizione di archiviazione</th>
+            <td>Fissata alla giurisdizione dell'Unione Europea di Cloudflare</td>
+            <td>La tua infrastruttura</td>
+          </tr>
+          <tr>
+            <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-server"/></svg>Inviato ai nostri server</th>
+            <td>Solo gli eventi di ciascuna azienda, per consegnarli</td>
+            <td>Assolutamente niente</td>
+          </tr>
+          <tr>
+            <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Cancellati su richiesta</th>
+            <td>Sì: per numero di telefono, per intero (articolo 17 del GDPR)</td>
+            <td>Sotto il tuo controllo</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="stats">
+      <div class="stat reveal">
+        <p class="statnum"><span class="num" data-count="30">30</span></p>
+        <p class="statcap">giorni per cui il buffer di inoltro conserva il contenuto dei messaggi per impostazione predefinita</p>
+      </div>
+      <div class="stat reveal">
+        <p class="statnum">7–<span class="num" data-count="90">90</span></p>
+        <p class="statcap">la finestra configurabile del buffer di inoltro, in giorni</p>
+      </div>
+      <div class="stat reveal">
+        <p class="statnum"><span class="num" data-count="0">0</span></p>
+        <p class="statcap">byte venduti, condivisi con broker o usati per pubblicità o addestramento</p>
+      </div>
+    </div>
+
+    <div class="wrap wrap-tight">
+      <p class="reveal">
+        Eccos Cloud conserva la cronologia delle conversazioni e i file multimediali
+        che vedi nella console, ma non è un backup: i tuoi sistemi restano il tuo
+        sistema di riferimento. Il dettaglio completo, con i sub-responsabili e le
+        avvertenze che abbiamo scelto di dichiarare invece di smussarle, è
+        nell'<a href="/privacy">Informativa sulla privacy</a>.
+      </p>
+      <p class="reveal">
+        Le installazioni self-hosted non ci inviano proprio nulla: i dati non
+        lasciano mai l'infrastruttura gestita dall'azienda stessa.
+      </p>
+    </div>
+  </section>
+
+  <!-- faq -->
+
+  <div class="hatch" aria-hidden="true"></div>
+
+  <!-- §9 provider ------------------------------------------------------ -->
+  <section class="band" id="provider" aria-labelledby="prov-h">
+    <div class="wrap provider">
+      <div class="provider-lead reveal">
+        <h2 id="prov-h">Chi fornisce <span class="px">questo servizio</span></h2>
+        <p>
+          Eccos è sviluppato e gestito da un imprenditore individuale (empresario
+          individual) registrato in Spagna. Poiché il fornitore è una persona fisica,
+          non esiste una voce nel registro delle imprese; l'iscrizione corrispondente
+          è nel censimento delle imprese dell'Agenzia delle Entrate spagnola.
+        </p>
+      </div>
+      <div class="provider-card reveal">
+        <dl class="identity">
+          <dt>Fornitore</dt><dd>Santiago García Monsalve</dd>
+          <dt>Sede</dt><dd>Manresa (Barcellona), Spagna</dd>
+          <dt>Email</dt><dd><a href="mailto:hello@imsanti.dev">hello@imsanti.dev</a></dd>
+        </dl>
+        <p class="note-line">
+          Identità legale completa e note legali, come richiesto dalla legge spagnola (LSSI-CE):
+          <a href="https://www.imsanti.dev/aviso-legal" rel="noreferrer">note legali</a> (in spagnolo)
+          · <a href="/privacy">Informativa sulla privacy</a>.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <div class="hatch" aria-hidden="true"></div>
+
+  <!-- §10 final CTA ---------------------------------------------------- -->
+  <section class="band cta" aria-labelledby="cta-h">
+    <div class="cta-glow" aria-hidden="true"></div>
+    <div class="wrap cta-inner">
+      <h2 id="cta-h" class="reveal">Un numero o cinquanta. <span class="px">Mai a messaggio.</span></h2>
+      <div class="actions reveal">
+        <a class="btn btn-primary" href="https://app.eccos.chat/signup">Crea il tuo account</a>
+        <a class="btn btn-ghost" href="https://github.com/santigamo/eccos" rel="noreferrer">Installa Eccos da GitHub</a>
+      </div>
+    </div>
+  </section>
+
+</main>

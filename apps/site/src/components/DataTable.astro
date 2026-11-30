@@ -1,0 +1,25 @@
+---
+import type { Table } from "../data/types";
+
+interface Props {
+  table: Table;
+}
+
+const { table } = Astro.props;
+---
+
+<div class="tablewrap" tabindex="0" role="region" aria-label={table.label}>
+  <table class="dtable">
+    <thead>
+      <tr>{table.head.map((cell) => <th scope="col">{cell}</th>)}</tr>
+    </thead>
+    <tbody>
+      {table.rows.map(([header, ...cells]) => (
+        <tr>
+          <th scope="row">{header}</th>
+          {cells.map((cell) => <td>{cell}</td>)}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</div>

@@ -3,18 +3,12 @@
  * emailing, grouped by topic. Landing items are reused by reference, so the
  * page can tell them apart and leave their FAQPage markup to the landing.
  */
+import { it } from "./locales/it";
+import { pt } from "./locales/pt";
 import { COPY, PRICING, SITE, type Locale } from "./product";
+import type { FaqGroup } from "./types";
 
-export interface FaqItem {
-  q: string;
-  a: string;
-}
-
-export interface FaqGroup {
-  id: string;
-  title: string;
-  items: FaqItem[];
-}
+export type { FaqGroup, FaqItem } from "./types";
 
 const [enBan, enCoexistence, enCost, enOfficial, enCompare, enSelfHost, , enMetaApp] = COPY.en.faq;
 const [esBan, esCoexistence, esCost, esOfficial, esCompare, esSelfHost, , esMetaApp] = COPY.es.faq;
@@ -22,6 +16,8 @@ const [esBan, esCoexistence, esCost, esOfficial, esCompare, esSelfHost, , esMeta
 const setupHours = PRICING.setupWindowHours;
 
 export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
+  it: it.faqPage,
+  pt: pt.faqPage,
   en: [
     {
       id: "pricing",
