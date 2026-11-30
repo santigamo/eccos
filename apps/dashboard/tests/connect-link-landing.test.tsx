@@ -16,6 +16,10 @@ const { renderToString } = await import("react-dom/server");
 const { ConnectLinkLanding } = await import("../src/components/connect-link/landing");
 const { en } = await import("../src/messages/connect-link/en");
 const { es } = await import("../src/messages/connect-link/es");
+const { it: italian } = await import("../src/messages/connect-link/it");
+const { pt } = await import("../src/messages/connect-link/pt");
+const { LocaleProvider, useMessages } = await import("../src/i18n/context");
+const { connectLink } = await import("../src/messages/connect-link");
 const { COEXISTENCE_FEATURE_TYPE } = await import("../src/lib/embedded-signup");
 
 type LoginCallback = (response: { authResponse?: { code?: string } | null }) => void;
@@ -111,7 +115,8 @@ async function mount(copy = en, token: string | null = "tok"): Promise<HTMLEleme
 }
 
 /** The connect button: the last one, after a Copy that Meta's error may bring. */
-const button = (host: HTMLElement) => ([...host.querySelectorAll("button")].at(-1) ?? null) as HTMLButtonElement | null;
+const button = (host: HTMLElement) =>
+  ([...host.querySelectorAll("button")].filter((b) => !b.closest("fieldset")).at(-1) ?? null) as HTMLButtonElement | null;
 
 async function click(host: HTMLElement) {
   await act(async () => button(host)?.click());
@@ -244,6 +249,67 @@ describe("the landing", () => {
       if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
       else delete (navigator as { clipboard?: unknown }).clipboard;
     }
+  });
+
+  test("reads in Italian and in Portuguese, with a switcher named in the page's language", async () => {
+    for (const [copy, intro, cta, label] of [
+      [italian, "Rubén ti chiede di collegare a NACEX 2801 il numero della tua app WhatsApp Business.", "Collega con Meta", "Lingua"],
+      [pt, "Rubén pede que você conecte a NACEX 2801 o número do seu app WhatsApp Business.", "Conectar com a Meta", "Idioma"],
+    ] as const) {
+      expect(renderToString(<ConnectLinkLanding copy={copy} api={api} readToken={() => "tok"} />)).toContain(`lang="${copy.lang}"`);
+      const host = await mount(copy);
+      expect(host.textContent).toContain(intro);
+      expect(button(host)?.textContent).toBe(cta);
+      expect(host.querySelector(`fieldset[aria-label="${label}"]`)?.querySelectorAll("button")).toHaveLength(4);
+      expect(host.textContent).toContain(`${copy.release.lead} ${copy.release.rest}`);
+      act(() => unmount?.());
+    }
+  });
+
+  test("switching language mid-flow rewrites the page in place: no refetch, state and Meta's messages kept", async () => {
+    // Stable seams, as in production: a new function each render would re-run the lookup by itself.
+    const readToken = () => "tok";
+    const loadSdk = async () => sdk;
+    function Page() {
+      return <ConnectLinkLanding copy={useMessages(connectLink)} api={api} readToken={readToken} loadSdk={loadSdk} busyRetryMs={1} />;
+    }
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(
+        <LocaleProvider initial="en">
+          <Page />
+        </LocaleProvider>,
+      ),
+    );
+    unmount = () => root.unmount();
+    await settle();
+    await click(host);
+    await answer({ authResponse: null });
+    expect(host.querySelector("output")?.textContent).toContain(en.cancelled);
+    expect(host.querySelector("[lang]")?.getAttribute("lang")).toBe("en");
+
+    const switcher = host.querySelector("fieldset");
+    await act(async () => [...(switcher?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "it")?.click());
+    await settle();
+    expect(calls.filter((c) => c === "view")).toHaveLength(1);
+    expect(host.querySelector("output")?.textContent).toContain(italian.cancelled);
+    expect(button(host)?.textContent).toBe(italian.button);
+    expect(host.querySelector(`[lang="it"]`)).not.toBeNull();
+
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.facebook.com",
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "3441067", session_id: "f34b51d" } }),
+        }),
+      );
+    });
+    const said = host.querySelector("output")?.textContent ?? "";
+    expect(said).toContain("Un altro portfolio aziendale ha questo numero");
+    expect(said).toContain("Errore di Meta 3441067 · sessione f34b51d");
+    expect(calls.filter((c) => c === "view")).toHaveLength(1);
   });
 
   test("says to release a number another provider holds, before Meta opens", async () => {

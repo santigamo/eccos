@@ -59,8 +59,8 @@ Bun workspace (`packages/*` + `apps/*`); the Bun self-host target lives at `src/
   dates, numbers and plurals go through `Intl` in the active locale. The locale is the user's choice
   (the `eccos-locale` cookie, set from the user menu or the connect flow's switcher), else the
   browser's languages, else English. The server sends codes, never sentences; the console words
-  them (`messages/errors`). The public connection-link page (`/connect`) speaks English and Spanish
-  only, from `Accept-Language`. A path inside Meta or the WhatsApp Business app uses the label the
+  them (`messages/errors`). The public connection-link page (`/connect`) speaks the same four, from
+  the same cookie or `Accept-Language`, with the connect flow's switcher. A path inside Meta or the WhatsApp Business app uses the label the
   user sees in that language. Every screen is migrated; a new one follows `apps/dashboard/README.md`
   ("Languages"). Outgoing emails speak the recipient's language (`apps/dashboard/src/messages/mail/`:
   the request's, else the user's stored `locale`, else English; the connect-link mails are not
