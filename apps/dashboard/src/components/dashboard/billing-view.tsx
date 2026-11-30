@@ -3,9 +3,15 @@ import { Link } from "@tanstack/react-router";
 import { CheckIcon, ClockIcon, CirclePauseIcon, ExternalLinkIcon, TriangleAlertIcon } from "lucide-react";
 import { openPortal, startCheckout, type BillingPage } from "../../server/gateway";
 import type { Payment } from "../../billing/creem";
+import { formatEuros, formatPayment } from "../../billing/money";
 import { nextNumberNote, numberPriceEuros, tierNote } from "../../billing/plan";
 import { useHydrated } from "../../hooks/use-hydrated";
-import { daysLeft, earlyAccessEnding, earlyAccessMessage, longDate, timeLeft, weekdayDate, weekdayTime, windowOpen } from "../../lib/setup-window";
+import { useLocale, useMessages } from "../../i18n/context";
+import { longDate, weekdayDate, weekdayTime } from "../../i18n/format";
+import { daysUntil } from "../../billing/dates";
+import { countdown, earlyAccessEnding, windowOpen } from "../../lib/setup-window";
+import { billing as billingMessages } from "../../messages/billing";
+import { type BillingCopy, type Strong, en } from "../../messages/billing/en";
 import { buttonVariants, Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { INLINE_LINK } from "../../ui";
@@ -15,9 +21,13 @@ import { BillingError, useBillingRedirect } from "./billing-redirect";
 const BODY = "m-0 text-sm text-muted-foreground";
 const STRONG = "font-medium text-foreground";
 const MONO = "font-mono text-[13px] leading-5 text-foreground";
-const CREEM_NOTE = "Opens the secure page of Creem, our payment partner.";
-const CARD_NOTE = "You add your card on the secure page of Creem, our payment partner.";
 const BIG = "h-11 px-5 text-[15px] leading-5";
+
+const strong: Strong = (text) => (
+  <span key={text} className={STRONG}>
+    {text}
+  </span>
+);
 
 /** Which page the workspace reads; a pure function of the stored status and the setup timers. */
 export type BillingStage =
@@ -49,29 +59,24 @@ export function billingStage({ billing, phones, window }: BillingPage, now: numb
 const SUBSCRIBED: BillingStage[] = ["active", "past_due", "cancelled"];
 
 /** A Creem transaction status in the console's words. */
-export function paymentStatusWord(status: string): { word: string; warn: boolean } {
+export function paymentStatusWord(status: string, m: BillingCopy["payment"] = en.payment): { word: string; warn: boolean } {
   switch (status) {
     case "paid":
-      return { word: "Paid", warn: false };
+      return { word: m.paid, warn: false };
     case "pending":
-      return { word: "Pending", warn: false };
+      return { word: m.pending, warn: false };
     case "refunded":
-      return { word: "Refunded", warn: false };
+      return { word: m.refunded, warn: false };
     case "partialRefund":
-      return { word: "Partly refunded", warn: false };
+      return { word: m.partialRefund, warn: false };
     case "chargedBack":
-      return { word: "Charged back", warn: true };
+      return { word: m.chargedBack, warn: true };
     case "canceled":
     case "void":
-      return { word: "Cancelled", warn: false };
+      return { word: m.cancelled, warn: false };
     default:
-      return { word: "Not paid", warn: true };
+      return { word: m.notPaid, warn: true };
   }
-}
-
-function money(payment: Payment): string {
-  const amount = (payment.amountCents / 100).toFixed(2);
-  return payment.currency === "EUR" ? `${amount} €` : `${amount} ${payment.currency}`;
 }
 
 /** The page under the header, free of router state so it renders directly in tests. */
@@ -89,14 +94,15 @@ export function BillingView({ page, now }: { page: BillingPage; now: number }) {
 }
 
 function ManageSections({ page, stage }: { page: BillingPage; stage: BillingStage }) {
+  const m = useMessages(billingMessages).card;
   if (stage === "separate") return null;
   if (stage === "paused") return <AfterPaymentSection />;
   if (!SUBSCRIBED.includes(stage)) {
     return (
-      <Section title="Card and invoices" description="Nothing to show yet.">
+      <Section id="card-and-invoices" title={m.title} description={m.nothingYet}>
         <p className={BODY}>
-          <span className={STRONG}>They appear here once you subscribe.</span> You add your card on the secure page of
-          Creem, our payment partner. Eccos never sees or stores it.
+          <span className={STRONG}>{m.appearOnSubscribe}</span>
+          {m.appearBody}
         </p>
       </Section>
     );
@@ -110,12 +116,12 @@ function ManageSections({ page, stage }: { page: BillingPage; stage: BillingStag
   );
 }
 
-function Section({ title, description, children }: { title: string; description: ReactNode; children: ReactNode }) {
-  const id = `billing-${title.toLowerCase().replaceAll(" ", "-")}`;
+function Section({ id, title, description, children }: { id: string; title: string; description: ReactNode; children: ReactNode }) {
+  const headingId = `billing-${id}`;
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-4 border-t border-(--line) py-7 last:pb-0 lg:flex-row lg:gap-12">
+    <section aria-labelledby={headingId} className="flex flex-col gap-4 border-t border-(--line) py-7 last:pb-0 lg:flex-row lg:gap-12">
       <div className="flex flex-col gap-2 lg:w-75 lg:shrink-0">
-        <h2 id={id} className="m-0 text-[15px] leading-5 font-semibold text-foreground">
+        <h2 id={headingId} className="m-0 text-[15px] leading-5 font-semibold text-foreground">
           {title}
         </h2>
         <p className={BODY}>{description}</p>
@@ -145,11 +151,13 @@ function PortalButton({ children, variant = "outline", big }: { children: string
 }
 
 function CheckoutButton({ euros }: { euros: number }) {
+  const { locale } = useLocale();
+  const m = useMessages(billingMessages).actions;
   const { busy, error, leaveTo } = useBillingRedirect();
   return (
     <div className="shrink-0">
       <Button type="button" disabled={busy} onClick={() => void leaveTo(() => startCheckout())} className={cn(BIG, "font-semibold")}>
-        Start subscription · {euros} €/month
+        {m.startPrice(formatEuros(locale, euros))}
       </Button>
       <BillingError error={error} />
     </div>
@@ -164,9 +172,14 @@ const TONES = {
 
 function StatusBlock({ page, stage, now }: { page: BillingPage; stage: BillingStage; now: number }) {
   const { billing, window, charge, canManage } = page;
+  const { locale } = useLocale();
+  const all = useMessages(billingMessages);
+  const m = all.stages;
   const local = useHydrated();
   const euros = billing.monthlyEuros;
-  const ends = charge?.periodEndsAt ? longDate(charge.periodEndsAt) : null;
+  const ends = charge?.periodEndsAt ? longDate(locale, charge.periodEndsAt) : null;
+  const longTime = (at: number) => weekdayTime(locale, at, local, (date, time) => `${date} ${all.at} ${time}`);
+  const dayOf = (at: number) => weekdayDate(locale, at, local);
   let tone: keyof typeof TONES = "neutral";
   let icon: ReactNode = null;
   let label: string;
@@ -178,146 +191,124 @@ function StatusBlock({ page, stage, now }: { page: BillingPage; stage: BillingSt
   switch (stage) {
     case "unconnected":
       icon = <ClockIcon />;
-      label = "Not set up yet";
-      title = "Connect your first number";
-      body = "Your first number works without a subscription. You subscribe once a message has gone through it.";
+      label = m.unconnected.label;
+      title = m.unconnected.title;
+      body = m.unconnected.body;
       actions = <FinishSetup />;
       break;
     case "not-activated":
       icon = <ClockIcon />;
-      label = "Not set up yet";
-      count = window.pausesAt && window.pausesAt > now ? daysLeft(window.pausesAt - now) : null;
-      title = "Your number is connected, but no message has gone through yet";
-      body = (
-        <>
-          Finish the setup and send or receive one message through Eccos.
-          {window.pausesAt ? (
-            <>
-              {" "}If that has not happened by <span className={STRONG}>{weekdayDate(window.pausesAt, local)}</span>, the number
-              is paused until you subscribe.
-            </>
-          ) : null}{" "}
-          Finishing the setup does not need a card.
-        </>
-      );
+      label = m.notActivated.label;
+      count = window.pausesAt && window.pausesAt > now ? all.daysLeft(daysUntil(window.pausesAt - now)) : null;
+      title = m.notActivated.title;
+      body = m.notActivated.body(window.pausesAt ? dayOf(window.pausesAt) : null, strong);
       actions = (
         <>
           <FinishSetup />
           <SecondaryCheckout />
-          <Note lines={["Subscribing now is optional.", "You can also do it after your first message."]} />
+          <Note lines={m.notActivated.notes} />
         </>
       );
       break;
     case "window":
       icon = <ClockIcon />;
-      label = "Setup window";
-      count = timeLeft((window.pausesAt ?? now) - now);
-      title = "Your number works. Subscribe to keep it running.";
-      body = (
-        <>
-          Your first message went through on {weekdayTime(window.activatedAt ?? now, local)}. The setup window ends on{" "}
-          <span className={STRONG}>{weekdayTime(window.pausesAt ?? now, local)}</span> and cannot be made longer. After that,
-          sending stops and messages are not passed on to your tool until you subscribe. Nothing is deleted.
-        </>
-      );
+      label = m.window.label;
+      count = all.timeLeft(countdown((window.pausesAt ?? now) - now, all.units));
+      title = m.window.title;
+      body = m.window.body(longTime(window.activatedAt ?? now), longTime(window.pausesAt ?? now), strong);
       actions = (
         <>
           <CheckoutButton euros={euros} />
-          <Note lines={[CARD_NOTE]} />
+          <Note lines={[all.cardNote]} />
         </>
       );
       break;
     case "early-access":
       icon = <ClockIcon />;
-      label = "Early access";
-      count = daysLeft((window.pausesAt ?? now) - now);
-      title = earlyAccessMessage(window.pausesAt ?? now, now);
-      body = (
-        <>
-          On <span className={STRONG}>{weekdayDate(window.pausesAt ?? now, local)}</span> sending stops and messages are not
-          passed on to your tool until you subscribe. Nothing is deleted.
-        </>
-      );
+      label = m.earlyAccess.label;
+      count = all.daysLeft(daysUntil((window.pausesAt ?? now) - now));
+      title = m.earlyAccess.title(daysUntil((window.pausesAt ?? now) - now));
+      body = m.earlyAccess.body(dayOf(window.pausesAt ?? now), strong);
       actions = (
         <>
           <CheckoutButton euros={euros} />
-          <Note lines={[CARD_NOTE]} />
+          <Note lines={[all.cardNote]} />
         </>
       );
       break;
     case "active": {
       icon = <CheckIcon />;
-      label = "Active";
-      title = canManage ? "Your subscription is active. Everything is running." : "The subscription is active. Everything is running.";
-      const next = charge?.nextChargeAt ? ` Next charge on ${longDate(charge.nextChargeAt)}.` : "";
-      body = `${billing.numbers} ${billing.numbers === 1 ? "number" : "numbers"}, ${euros} € per month + VAT.${next}`;
+      label = m.active.label;
+      title = canManage ? m.active.titleManager : m.active.titleMember;
+      body = m.active.body(billing.numbers, formatEuros(locale, euros), charge?.nextChargeAt ? longDate(locale, charge.nextChargeAt) : null);
       break;
     }
     case "past_due":
       tone = "warning";
       icon = <TriangleAlertIcon />;
-      label = "Payment failed";
-      title = "Your last payment did not go through";
-      body = (
-        <>
-          We could not charge your card. We will try again in a few days.{" "}
-          <span className={STRONG}>Nothing is paused: your numbers keep working.</span> Update the card so the next try
-          goes through.
-        </>
-      );
+      label = m.pastDue.label;
+      title = m.pastDue.title;
+      body = m.pastDue.body(strong);
       actions = (
         <>
           <PortalButton variant="default" big>
-            Update card
+            {m.pastDue.action}
           </PortalButton>
-          <Note lines={[CREEM_NOTE]} />
+          <Note lines={[all.creemNote]} />
         </>
       );
       break;
     case "cancelled":
-      label = "Cancelled";
-      title = ends ? `Cancelled. Everything works until ${ends}.` : "Cancelled. Everything works until the period ends.";
-      body = `Until then nothing changes. ${ends ? `On ${ends}` : "When it ends"} your numbers are paused: sending stops and messages are not passed on to your tool. New messages are still saved, and nothing is deleted.`;
+      label = m.cancelled.label;
+      title = m.cancelled.title(ends);
+      body = m.cancelled.body(ends);
       actions = (
         <>
           <PortalButton variant="default" big>
-            Keep my subscription
+            {m.cancelled.action}
           </PortalButton>
-          <Note lines={["Changed your mind? You can undo it until shortly before that date.", CREEM_NOTE]} />
+          <Note lines={[m.cancelled.note, all.creemNote]} />
         </>
       );
       break;
     case "paused":
-    case "closed":
+    case "closed": {
+      const copy = m.pausedBody;
       tone = "paused";
       icon = <CirclePauseIcon />;
-      label = stage === "paused" ? "Paused" : "No subscription";
-      title = stage === "paused" ? "Your number is paused. Nothing was deleted." : "There is no active subscription. Nothing was deleted.";
+      label = stage === "paused" ? m.paused.label : m.closed.label;
+      title = stage === "paused" ? m.paused.title : m.closed.title;
       body = (
         <>
-          {window.pausesAt && window.pausesAt <= now ? <>The setup window ended on {weekdayTime(window.pausesAt, local)}.<br /></> : null}
-          <span className={STRONG}>Stopped for now:</span> sending messages, and passing messages on to your tool.
+          {window.pausesAt && window.pausesAt <= now ? (
+            <>
+              {copy.windowEnded(longTime(window.pausesAt))}
+              <br />
+            </>
+          ) : null}
+          <span className={STRONG}>{copy.stopped}</span>
+          {copy.stoppedBody}
           <br />
-          <span className={STRONG}>Still working:</span> new messages are saved, you can read everything here, and your
-          number stays registered with Meta.
+          <span className={STRONG}>{copy.working}</span>
+          {copy.workingBody}
         </>
       );
       actions = (
         <>
           <CheckoutButton euros={euros} />
-          <Note lines={["Everything goes live again the moment you subscribe.", CARD_NOTE]} />
+          <Note lines={[copy.note, all.cardNote]} />
         </>
       );
       break;
+    }
     case "separate":
-      label = "Billed separately";
-      title = "This workspace is not charged here";
+      label = m.separate.label;
+      title = m.separate.title;
       body = (
         <>
-          The organisation that set up this workspace pays for it. You can connect numbers and use everything. There is
-          nothing to pay or to set up on this page.
+          {m.separate.body}
           <br />
-          A question about the bill? Ask whoever invited you.
+          {m.separate.question}
         </>
       );
       break;
@@ -329,13 +320,13 @@ function StatusBlock({ page, stage, now }: { page: BillingPage; stage: BillingSt
         {icon ? <span aria-hidden="true" className={cn("flex [&_svg]:size-3.5", TONES[tone].ink)}>{icon}</span> : null}
         <p className={cn("m-0 text-[11px] leading-3.5 font-semibold tracking-[0.08em] uppercase", stage === "cancelled" ? "text-muted-foreground" : TONES[tone].ink)}>
           {label}
-          {canManage || stage === "separate" ? "" : " · view only"}
+          {canManage || stage === "separate" ? "" : all.viewOnly}
         </p>
         {count ? <span className="font-mono text-xs font-medium text-foreground">{count}</span> : null}
       </div>
       <p className="m-0 text-lg leading-6 font-semibold tracking-[-0.01em] text-foreground">{title}</p>
       <p className={cn(BODY, "max-w-170")}>
-        {canManage || stage === "separate" ? body : "Only owners and admins can change billing. Ask an owner or admin of this workspace."}
+        {canManage || stage === "separate" ? body : all.memberOnly}
       </p>
       {canManage && actions ? <div className="flex flex-wrap items-center gap-4 pt-2">{actions}</div> : null}
     </div>
@@ -343,19 +334,21 @@ function StatusBlock({ page, stage, now }: { page: BillingPage; stage: BillingSt
 }
 
 function FinishSetup() {
+  const m = useMessages(billingMessages).actions;
   return (
     <Link to="/numbers" className={cn(buttonVariants(), BIG, "font-semibold")}>
-      Finish setup
+      {m.finishSetup}
     </Link>
   );
 }
 
 function SecondaryCheckout() {
+  const m = useMessages(billingMessages).actions;
   const { busy, error, leaveTo } = useBillingRedirect();
   return (
     <div className="shrink-0">
       <Button type="button" variant="outline" disabled={busy} onClick={() => void leaveTo(() => startCheckout())} className={BIG}>
-        Start subscription
+        {m.startSubscription}
       </Button>
       <BillingError error={error} />
     </div>
@@ -376,20 +369,20 @@ function Note({ lines }: { lines: string[] }) {
 
 function PlanSection({ page, stage }: { page: BillingPage; stage: BillingStage }) {
   const { billing, phones, canManage } = page;
+  const { locale } = useLocale();
+  const all = useMessages(billingMessages);
+  const m = all.plan;
   const separate = stage === "separate";
   const n = phones.length;
   return (
-    <Section
-      title="Plan"
-      description={separate ? "The numbers connected to this workspace." : "You pay for each connected number. Eccos never charges per message."}
-    >
+    <Section id="plan" title={m.title} description={separate ? m.descriptionSeparate : m.description}>
       {n > 0 ? (
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-(--line)">
-              <th scope="col" className={cn(MACHINE_CLASS, "w-55 pb-2.5 font-medium")}>Number</th>
-              <th scope="col" className={cn(MACHINE_CLASS, "pb-2.5 font-medium")}>Counted as</th>
-              <th scope="col" className={cn(MACHINE_CLASS, "w-40 pb-2.5 text-right font-medium")}>Per month</th>
+              <th scope="col" className={cn(MACHINE_CLASS, "w-55 pb-2.5 font-medium")}>{m.number}</th>
+              <th scope="col" className={cn(MACHINE_CLASS, "pb-2.5 font-medium")}>{m.countedAs}</th>
+              <th scope="col" className={cn(MACHINE_CLASS, "w-40 pb-2.5 text-right font-medium")}>{m.perMonth}</th>
             </tr>
           </thead>
           <tbody>
@@ -398,9 +391,9 @@ function PlanSection({ page, stage }: { page: BillingPage; stage: BillingStage }
               return (
                 <tr key={phone} className={cn("border-b", index === n - 1 && !separate ? "border-(--line-strong)" : "border-(--line)")}>
                   <td className={cn(MONO, "py-3.5")}>{phone}</td>
-                  <td className="py-3.5 text-sm text-muted-foreground">{index === 0 ? "First number" : "Extra number"}</td>
+                  <td className="py-3.5 text-sm text-muted-foreground">{index === 0 ? m.firstNumber : m.extraNumber}</td>
                   <td className={cn(MONO, "py-3.5 text-right")}>
-                    {separate ? "Billed separately" : price === null ? "Included" : `${price} €`}
+                    {separate ? m.billedSeparately : price === null ? m.included : formatEuros(locale, price)}
                   </td>
                 </tr>
               );
@@ -410,10 +403,10 @@ function PlanSection({ page, stage }: { page: BillingPage; stage: BillingStage }
             <tfoot>
               <tr>
                 <th scope="row" className="pt-3.5 text-[15px] leading-5 font-semibold text-foreground" colSpan={2}>
-                  Total per month
+                  {m.totalPerMonth}
                 </th>
                 <td className="pt-3.5 text-right text-[15px] leading-5 font-semibold text-foreground">
-                  {billing.monthlyEuros} € <span className="font-normal text-muted-foreground">+ VAT</span>
+                  {formatEuros(locale, billing.monthlyEuros)} <span className="font-normal text-muted-foreground">{m.vat}</span>
                 </td>
               </tr>
             </tfoot>
@@ -423,17 +416,17 @@ function PlanSection({ page, stage }: { page: BillingPage; stage: BillingStage }
       <div className="flex flex-wrap items-start justify-between gap-6 pt-1">
         <p className="m-0 flex-1 text-[13px] leading-5 text-muted-foreground">
           {separate ? (
-            "Adding a number does not create a charge on this page."
+            m.separateNote
           ) : (
             <>
-              <span className="block text-foreground">{nextNumberNote(n)}</span>
-              {billing.canAddNumber || n === 0 ? tierNote(n) : "A second number needs the subscription first."}
+              <span className="block text-foreground">{nextNumberNote(n, locale, m)}</span>
+              {billing.canAddNumber || n === 0 ? tierNote(n, locale, m) : m.secondNeedsSubscription}
             </>
           )}
         </p>
         {canManage && billing.canAddNumber && n > 0 && !separate ? (
           <Link to="/numbers" className={cn(buttonVariants({ variant: "outline" }), "h-9 px-3.5 text-sm")}>
-            Add a number
+            {all.actions.addNumber}
           </Link>
         ) : null}
       </div>
@@ -451,86 +444,90 @@ function LabelRow({ label, children, first }: { label: string; children: ReactNo
 }
 
 function NextChargeSection({ page, stage }: { page: BillingPage; stage: BillingStage }) {
+  const { locale } = useLocale();
+  const m = useMessages(billingMessages).nextCharge;
   const next = page.charge?.nextChargeAt;
   const ends = page.charge?.periodEndsAt;
   const amount = (
     <>
-      <span className={MONO}>{page.billing.monthlyEuros} €</span> plus VAT
+      <span className={MONO}>{formatEuros(locale, page.billing.monthlyEuros)}</span> {m.plusVat}
     </>
   );
   if (stage === "cancelled") {
     return (
-      <Section title="Next charge" description="You cancelled, so there are no more charges.">
+      <Section id="next-charge" title={m.title} description={m.cancelledDescription}>
         <dl className="m-0 flex flex-col">
-          <LabelRow label="Date" first>
-            <span className={STRONG}>{ends ? `None. The subscription ends on ${longDate(ends)}` : "None"}</span>
+          <LabelRow label={m.date} first>
+            <span className={STRONG}>{ends ? m.noneEnds(longDate(locale, ends)) : m.none}</span>
           </LabelRow>
-          <LabelRow label="Amount">Nothing more will be charged</LabelRow>
+          <LabelRow label={m.amount}>{m.nothingMore}</LabelRow>
         </dl>
       </Section>
     );
   }
   const retrying = stage === "past_due";
   return (
-    <Section
-      title="Next charge"
-      description={retrying ? "A failed payment is tried again on its own. Nothing is paused meanwhile." : "Charged once a month, on the same day."}
-    >
+    <Section id="next-charge" title={m.title} description={retrying ? m.retryingDescription : m.description}>
       <dl className="m-0 flex flex-col">
-        <LabelRow label="Date" first>
+        <LabelRow label={m.date} first>
           {retrying ? (
-            <span className={STRONG}>We try again in a few days</span>
+            <span className={STRONG}>{m.retryDate}</span>
           ) : next ? (
-            <span className={MONO}>{longDate(next)}</span>
+            <span className={MONO}>{longDate(locale, next)}</span>
           ) : (
-            "Shown on the secure page of Creem"
+            m.onSecurePage
           )}
         </LabelRow>
-        <LabelRow label="Amount">{amount}</LabelRow>
+        <LabelRow label={m.amount}>{amount}</LabelRow>
       </dl>
     </Section>
   );
 }
 
 function PaymentMethodSection() {
+  const all = useMessages(billingMessages);
+  const m = all.paymentMethod;
   return (
-    <Section title="Payment method" description="Eccos never sees or stores your card number.">
+    <Section id="payment-method" title={m.title} description={m.description}>
       <div className="flex flex-wrap items-center gap-4">
         <dl className="m-0 flex flex-1 items-center gap-4">
-          <dt className={cn(MACHINE_CLASS, "w-55 shrink-0")}>Card</dt>
-          <dd className="m-0 text-sm font-medium text-foreground">Your card is kept by Creem</dd>
+          <dt className={cn(MACHINE_CLASS, "w-55 shrink-0")}>{m.card}</dt>
+          <dd className="m-0 text-sm font-medium text-foreground">{m.keptByCreem}</dd>
         </dl>
-        <PortalButton>Update card</PortalButton>
+        <PortalButton>{m.update}</PortalButton>
       </div>
-      <p className="m-0 text-[13px] leading-4.5 text-muted-foreground lg:text-right">{CREEM_NOTE}</p>
+      <p className="m-0 text-[13px] leading-4.5 text-muted-foreground lg:text-right">{all.creemNote}</p>
     </Section>
   );
 }
 
 function InvoicesSection({ payments }: { payments: Payment[] | null }) {
+  const { locale } = useLocale();
+  const all = useMessages(billingMessages);
+  const m = all.invoices;
   return (
-    <Section title="Invoices" description="One invoice for every payment, for your accountant.">
+    <Section id="invoices" title={m.title} description={m.description}>
       {payments === null ? null : payments.length === 0 ? (
-        <p className={BODY}>No payments yet.</p>
+        <p className={BODY}>{m.none}</p>
       ) : (
         <table className="w-full border-collapse text-left">
           <thead>
             <tr className="border-b border-(--line)">
-              <th scope="col" className={cn(MACHINE_CLASS, "w-55 pb-2.5 font-medium")}>Date</th>
-              <th scope="col" className={cn(MACHINE_CLASS, "pb-2.5 font-medium")}>Status</th>
-              <th scope="col" className={cn(MACHINE_CLASS, "w-40 pb-2.5 text-right font-medium")}>Amount</th>
+              <th scope="col" className={cn(MACHINE_CLASS, "w-55 pb-2.5 font-medium")}>{m.date}</th>
+              <th scope="col" className={cn(MACHINE_CLASS, "pb-2.5 font-medium")}>{m.status}</th>
+              <th scope="col" className={cn(MACHINE_CLASS, "w-40 pb-2.5 text-right font-medium")}>{m.amount}</th>
             </tr>
           </thead>
           <tbody>
             {payments.map((payment) => {
-              const status = paymentStatusWord(payment.status);
+              const status = paymentStatusWord(payment.status, all.payment);
               return (
                 <tr key={payment.id} className="border-b border-(--line)">
-                  <td className={cn(MONO, "py-3.5")}>{longDate(payment.at)}</td>
+                  <td className={cn(MONO, "py-3.5")}>{longDate(locale, payment.at)}</td>
                   <td className={cn("py-3.5 text-sm", status.warn ? "font-medium text-warning-foreground" : "text-foreground")}>
                     {status.word}
                   </td>
-                  <td className={cn(MONO, "py-3.5 text-right")}>{money(payment)}</td>
+                  <td className={cn(MONO, "py-3.5 text-right")}>{formatPayment(locale, payment.amountCents, payment.currency)}</td>
                 </tr>
               );
             })}
@@ -538,68 +535,67 @@ function InvoicesSection({ payments }: { payments: Payment[] | null }) {
         </table>
       )}
       <div className="flex flex-wrap items-center justify-between gap-6">
-        <p className="m-0 flex-1 text-[13px] leading-4.5 text-muted-foreground">
-          The PDF files are on the secure page of Creem, our payment partner. You can add your company name and tax
-          number there.
-        </p>
-        <PortalButton>Download invoices</PortalButton>
+        <p className="m-0 flex-1 text-[13px] leading-4.5 text-muted-foreground">{m.pdf}</p>
+        <PortalButton>{m.download}</PortalButton>
       </div>
     </Section>
   );
 }
 
-const PRICE_FOLLOWS = (
-  <p className={BODY}>
-    <span className={STRONG}>The price follows your numbers on its own.</span> Connect a number and it goes up. Remove
-    one and it goes down from the next charge. There is no plan to pick.
-  </p>
-);
-
 function ChangeSection({ page, stage }: { page: BillingPage; stage: BillingStage }) {
-  const description = "Owners and admins can change billing. Other members can only look.";
+  const { locale } = useLocale();
+  const m = useMessages(billingMessages).change;
+  const follows = (
+    <p className={BODY}>
+      <span className={STRONG}>{m.follows}</span>
+      {m.followsBody}
+    </p>
+  );
   if (stage === "cancelled") {
     return (
-      <Section title="Price changes" description={description}>
-        {PRICE_FOLLOWS}
+      <Section id="change" title={m.priceTitle} description={m.description}>
+        {follows}
       </Section>
     );
   }
-  const until = page.charge?.nextChargeAt ? `until ${longDate(page.charge.nextChargeAt)}` : "until the period ends";
+  const until = page.charge?.nextChargeAt ? m.untilDate(longDate(locale, page.charge.nextChargeAt)) : m.untilEnd;
   return (
-    <Section title="Change or cancel" description={description}>
-      {PRICE_FOLLOWS}
+    <Section id="change" title={m.title} description={m.description}>
+      {follows}
       <div className="flex flex-wrap items-start justify-between gap-6 border-t border-(--line) pt-5">
         <p className={cn(BODY, "flex-1")}>
-          <span className={STRONG}>If you cancel</span>, everything keeps running {until}. After that your numbers are
-          paused. Nothing is deleted, and you can come back whenever you want.
+          <span className={STRONG}>{m.ifYouCancel}</span>
+          {m.ifYouCancelBody(until)}
         </p>
-        <PortalButton>Cancel subscription</PortalButton>
+        <PortalButton>{m.cancel}</PortalButton>
       </div>
     </Section>
   );
 }
 
 function AfterPaymentSection() {
+  const m = useMessages(billingMessages).afterPayment;
   return (
-    <Section title="After you subscribe" description="Your stored messages wait for your decision.">
+    <Section id="after-you-subscribe" title={m.title} description={m.description}>
       <p className={BODY}>
-        <span className={STRONG}>Everything goes live again at once.</span> The messages stored meanwhile then wait on{" "}
+        <span className={STRONG}>{m.strong}</span>
+        {m.before}
         <Link to="/numbers" className={INLINE_LINK}>
-          Numbers
+          {m.link}
         </Link>
-        , and you choose whether to pass them on. If your tool answers customers on its own, they may get late replies,
-        so nothing is sent until you click.
+        {m.after}
       </p>
     </Section>
   );
 }
 
 function MemberSection() {
+  const m = useMessages(billingMessages).card;
   return (
-    <Section title="Card and invoices" description="Kept for owners and admins.">
+    <Section id="card-and-invoices" title={m.title} description={m.memberDescription}>
       <p className={BODY}>
-        <span className={STRONG}>You cannot see the card, the invoices or the option to cancel.</span> If you need an
-        invoice or want to change something, ask an owner or admin.
+        <span className={STRONG}>{m.memberStrong}</span>
+        {m.memberBody}
       </p>
     </Section>
   );

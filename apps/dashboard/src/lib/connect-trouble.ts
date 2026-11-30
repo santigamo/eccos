@@ -1,4 +1,5 @@
 import type { Feedback } from "../components/dashboard/use-embedded-signup";
+import { errors } from "../messages/errors";
 import { QR_CODE_STEP } from "./connect-result";
 import type { ConnectPath } from "./embedded-signup";
 
@@ -74,7 +75,7 @@ export function helpContext({
   if (closed) lines.push(closed);
   if (picked) lines.push(`Last screen: ${picked}`);
   if (feedback?.tone === "meta") lines.push(feedback.error.refs);
-  else if (feedback?.tone === "error" || feedback?.tone === "blocked") lines.push(feedback.text);
+  else if (feedback?.tone === "error" || feedback?.tone === "blocked") lines.push(feedback.text(errors.en));
   return lines;
 }
 

@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import type { ShellCopy } from "@/messages/shell/en"
 import {
   ActivityIcon,
   InboxIcon,
@@ -16,8 +17,8 @@ import {
 } from "lucide-react"
 
 export type NavItem = {
-  id: string
-  label: string
+  /** Its label is `nav.items[id]` in messages/shell. */
+  id: keyof ShellCopy["nav"]["items"]
   href: string
   icon: ReactNode
   badge?: string | number
@@ -49,16 +50,14 @@ export type NavItem = {
 }
 
 /**
- * One labelled section of the sidebar.
+ * One labelled section of the sidebar, headed by `nav.groups[id]` in messages/shell.
  *
- * `label` is null for the lead group: a single Status row needs no heading over
- * it, and the old blanket "Navigation" label named the whole list rather than
- * telling an operator anything.
+ * The lead `overview` group has no heading: a single Status row needs none, and
+ * the old blanket "Navigation" label named the whole list rather than telling an
+ * operator anything.
  */
 export type NavGroup = {
-  id: string
-  /** Machine-voice heading (Inter 11px uppercase), or null for the lead group. */
-  label: string | null
+  id: "overview" | keyof ShellCopy["nav"]["groups"]
   items: NavItem[]
 }
 
@@ -78,11 +77,9 @@ export type NavGroup = {
 export const NAV_MAIN: NavGroup[] = [
   {
     id: "overview",
-    label: null,
     items: [
       {
         id: "status",
-        label: "Status",
         href: "/",
         icon: <ActivityIcon aria-hidden="true" />,
         requires: "number",
@@ -91,24 +88,20 @@ export const NAV_MAIN: NavGroup[] = [
   },
   {
     id: "setup",
-    label: "Setup",
     items: [
       {
         id: "numbers",
-        label: "Numbers",
         href: "/numbers",
         icon: <PhoneIcon aria-hidden="true" />,
       },
       {
         id: "webhooks",
-        label: "Webhooks",
         href: "/webhooks",
         icon: <WebhookIcon aria-hidden="true" />,
         requires: "waba",
       },
       {
         id: "api-keys",
-        label: "API keys",
         href: "/api-keys",
         icon: <KeyRoundIcon aria-hidden="true" />,
         adminOnly: true,
@@ -119,11 +112,9 @@ export const NAV_MAIN: NavGroup[] = [
     // Conversations is a customer's thread, not a third log of the same hops:
     // it reads the same stored messages as Messages, grouped by who wrote them.
     id: "inbox",
-    label: "Inbox",
     items: [
       {
         id: "conversations",
-        label: "Conversations",
         href: "/conversations",
         icon: <MessagesSquareIcon aria-hidden="true" />,
         requires: "number",
@@ -132,27 +123,23 @@ export const NAV_MAIN: NavGroup[] = [
   },
   {
     id: "sending",
-    label: "Sending",
     items: [
       // Under Sending, not Setup: a template is something you send with, and
       // beside Numbers and Webhooks it read as a required step.
       {
         id: "templates",
-        label: "Templates",
         href: "/templates",
         icon: <FileTextIcon aria-hidden="true" />,
         requires: "waba",
       },
       {
         id: "broadcasts",
-        label: "Broadcasts",
         href: "/broadcasts",
         icon: <MegaphoneIcon aria-hidden="true" />,
         requires: "number",
       },
       {
         id: "scheduled",
-        label: "Scheduled",
         href: "/scheduled",
         icon: <CalendarClockIcon aria-hidden="true" />,
         requires: "number",
@@ -161,7 +148,6 @@ export const NAV_MAIN: NavGroup[] = [
   },
   {
     id: "logs",
-    label: "Logs",
     items: [
       // TWO LOGS, NOT THREE. `Deliveries` used to sit here beside `Inbound` and
       // `Outbound`, and the three were one happening counted three times: a
@@ -172,14 +158,12 @@ export const NAV_MAIN: NavGroup[] = [
       // /numbers/attach-token does.
       {
         id: "messages",
-        label: "Messages",
         href: "/messages",
         icon: <SendIcon aria-hidden="true" />,
         requires: "number",
       },
       {
         id: "events",
-        label: "Events",
         href: "/events",
         icon: <InboxIcon aria-hidden="true" />,
         requires: "number",
@@ -188,11 +172,9 @@ export const NAV_MAIN: NavGroup[] = [
   },
   {
     id: "workspace",
-    label: "Workspace",
     items: [
       {
         id: "members",
-        label: "Members",
         href: "/members",
         icon: <UsersIcon aria-hidden="true" />,
         adminOnly: true,
@@ -200,14 +182,12 @@ export const NAV_MAIN: NavGroup[] = [
       {
         // Every role reads it; a member sees status, plan and next charge only.
         id: "billing",
-        label: "Billing",
         href: "/billing",
         icon: <CreditCardIcon aria-hidden="true" />,
         billingOnly: true,
       },
       {
         id: "settings",
-        label: "Settings",
         href: "/settings",
         icon: <SettingsIcon aria-hidden="true" />,
       },

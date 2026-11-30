@@ -1,5 +1,7 @@
 import { cn } from "@/lib/utils";
+import { useLocale, useMessages } from "../../i18n/context";
 import { shortTime } from "../../lib/setup-test";
+import { setup } from "../../messages/setup";
 
 export type ChatMessage = { key: string; direction: "in" | "out"; text: string; at: number; delivered?: boolean };
 
@@ -20,11 +22,12 @@ function Ticks() {
 }
 
 function Bubble({ message }: { message: ChatMessage }) {
+  const { locale } = useLocale();
   if (message.direction === "in") {
     return (
       <div className="flex max-w-[85%] items-end gap-2.5 self-start rounded-[8px] bg-(--wa-bubble) px-2.5 py-1.75">
         <span className="text-sm leading-4.75 break-words text-(--wa-ink)">{message.text}</span>
-        <span className="shrink-0 text-[11px] leading-3.5 text-(--wa-muted)">{shortTime(message.at)}</span>
+        <span className="shrink-0 text-[11px] leading-3.5 text-(--wa-muted)">{shortTime(message.at, locale)}</span>
       </div>
     );
   }
@@ -32,7 +35,7 @@ function Bubble({ message }: { message: ChatMessage }) {
     <div className="flex max-w-[85%] flex-col items-end gap-0.5 self-end rounded-[8px] bg-(--wa-out) px-2.5 py-1.75">
       <span className="text-sm leading-4.75 break-words text-(--wa-ink)">{message.text}</span>
       <span className="flex items-center gap-1 text-[11px] leading-3.5 text-(--wa-out-muted)">
-        {shortTime(message.at)}
+        {shortTime(message.at, locale)}
         {message.delivered ? <Ticks /> : null}
       </span>
     </div>
@@ -59,11 +62,12 @@ export function ChatPreview({
   placeholder?: string;
   className?: string;
 }) {
+  const m = useMessages(setup);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a labelled picture of a chat, not a form group
     <div
       role="group"
-      aria-label="The chat, as WhatsApp shows it"
+      aria-label={m.chat.label}
       className={cn("flex w-full flex-col border border-(--line-strong) bg-(--wa-wall)", className)}
     >
       <div className="flex h-9 shrink-0 items-center bg-(--wa-bar) px-3">

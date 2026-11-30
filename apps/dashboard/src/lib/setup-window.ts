@@ -1,4 +1,10 @@
 import type { AccountSummary, PauseReason } from "@eccos/gateway-contract";
+import { daysUntil } from "../billing/dates";
+import { weekdayTime as formatWeekdayTime } from "../i18n/format";
+import { type SetupCopy, en } from "../messages/setup/en";
+
+/** The words for the setup window; `m` is the active locale's, English where a caller has not migrated yet. */
+type WindowCopy = SetupCopy["window"];
 
 /**
  * The account's activation timers, from `AccountSummary.funnel`.
@@ -33,21 +39,23 @@ export function windowPhase(left: number): WindowPhase {
 }
 
 /** "2 d 23 h left", "23 h left", "48 min left": every countdown in the console, rounded down. */
-export function timeLeft(left: number): string {
-  if (left >= DAY) return `${Math.floor(left / DAY)} d ${Math.floor((left % DAY) / HOUR)} h left`;
-  if (left >= HOUR) return `${Math.floor(left / HOUR)} h left`;
-  return `${Math.max(1, Math.floor(left / MINUTE))} min left`;
+export function timeLeft(left: number, m: WindowCopy = en.window): string {
+  return m.left(countdown(left, m.units));
+}
+
+/** "2 d 23 h", "23 h", "48 min", with a locale's unit abbreviations. */
+export function countdown(left: number, units: { day: string; hour: string; minute: string }): string {
+  if (left >= DAY) return `${Math.floor(left / DAY)} ${units.day} ${Math.floor((left % DAY) / HOUR)} ${units.hour}`;
+  if (left >= HOUR) return `${Math.floor(left / HOUR)} ${units.hour}`;
+  return `${Math.max(1, Math.floor(left / MINUTE))} ${units.minute}`;
 }
 
 /** Whole days, rounded up: a deadline 5 days out reads "5 days", never below one. */
-const wholeDays = (left: number) => {
-  const days = Math.max(1, Math.ceil(left / DAY));
-  return `${days} ${days === 1 ? "day" : "days"}`;
-};
+const wholeDays = (left: number, m: WindowCopy) => m.days(daysUntil(left));
 
 /** "9 days left" for the never-activated deadline, read in whole days. */
-export function daysLeft(left: number): string {
-  return `${wholeDays(left)} left`;
+export function daysLeft(left: number, m: WindowCopy = en.window): string {
+  return m.left(wholeDays(left, m));
 }
 
 /** The setup window is running: activated, unpaid and not yet paused. */
@@ -61,29 +69,11 @@ export function earlyAccessEnding(window: SetupWindow, now: number): window is S
 }
 
 /** "Early access ends in 9 days. Subscribe to keep sending." */
-export function earlyAccessMessage(pausesAt: number, now: number): string {
-  return `Early access ends in ${wholeDays(pausesAt - now)}. Subscribe to keep sending.`;
-}
-
-/**
- * Dates read in UTC on the server and in the first client render, so hydration
- * matches; `local` is the viewer's own zone, for after hydration (`useHydrated`).
- */
-const part = (at: number, options: Intl.DateTimeFormatOptions, local = false) =>
-  new Date(at).toLocaleString("en-GB", local ? options : { ...options, timeZone: "UTC" });
-
-/** "25 Dec 2026" */
-export function longDate(at: number): string {
-  return part(at, { day: "numeric", month: "short", year: "numeric" });
-}
-
-/** "Fri 4 Dec" */
-export function weekdayDate(at: number, local = false): string {
-  return part(at, { weekday: "short", day: "numeric", month: "short" }, local).replace(",", "");
+export function earlyAccessMessage(pausesAt: number, now: number, m: WindowCopy = en.window): string {
+  return m.earlyAccess(wholeDays(pausesAt - now, m));
 }
 
 /** "Sat 28 Nov at 10:42" in the viewer's zone once `local`; just "Sat 28 Nov" before, with no time to mismatch. */
-export function weekdayTime(at: number, local = false): string {
-  if (!local) return weekdayDate(at);
-  return `${weekdayDate(at, true)} at ${part(at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, true)}`;
+export function weekdayTime(at: number, local = false, m: WindowCopy = en.window): string {
+  return formatWeekdayTime(m.locale, at, local, m.at);
 }

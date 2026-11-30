@@ -1195,6 +1195,9 @@ export const getEmbeddedSignupConfig = createServerFn({ method: "GET" }).handler
   },
 );
 
+/** Why Connect cannot start; the console words each one (messages/errors). */
+export type ConnectReadinessCode = "no-public-origin" | "account-inactive";
+
 /**
  * Whether Connect can start, checked without creating a state or writing an
  * audit event: the caller may administer, the gateway answers, it has a public
@@ -1203,14 +1206,14 @@ export const getEmbeddedSignupConfig = createServerFn({ method: "GET" }).handler
  * the customer has been through Meta's window.
  */
 export const getConnectReadiness = createServerFn({ method: "GET" }).handler(
-  (): Promise<Result<{ ready: true } | { ready: false; reason: string }>> =>
+  (): Promise<Result<{ ready: true } | { ready: false; reason: ConnectReadinessCode }>> =>
     withGateway(async (gateway, organizationId) => {
       if (!(await gateway.getPublicOrigin())) {
-        return { ready: false as const, reason: "Connecting is not set up on this gateway yet: it has no public address. Ask whoever runs it." };
+        return { ready: false as const, reason: "no-public-origin" as const };
       }
       const link = organizationId ? await gateway.getOrganizationAccountLink(organizationId) : null;
       if (link && link.status !== "active") {
-        return { ready: false as const, reason: "This workspace's account is not active, so numbers cannot be connected." };
+        return { ready: false as const, reason: "account-inactive" as const };
       }
       return { ready: true as const };
     }, "administer"),

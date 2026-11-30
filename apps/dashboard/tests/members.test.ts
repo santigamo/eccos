@@ -131,7 +131,7 @@ describe("the role matrix", () => {
     ws.as("owner");
     await inviteMember({ data: { email: "pending@example.test", role: "viewer", organizationId: ws.org.id } });
     const invitationId = ws.pending()[0]!.id;
-    const refused = { ok: false, error: copy.ASK_TO_MANAGE_MEMBERS };
+    const refused = { ok: false, error: "askToManage" };
 
     for (const role of ["operator", "viewer"] as const) {
       ws.as(role);
@@ -173,7 +173,7 @@ describe("the role matrix", () => {
     expect(await listWorkspaceMembers()).toMatchObject({ ok: false, kind: "unauthenticated" });
     expect(await inviteMember({ data: { email: "new@example.test", role: "viewer", organizationId: ws.org.id } })).toEqual({
       ok: false,
-      error: copy.MEMBERS_SIGNED_OUT,
+      error: "signedOut",
     });
   });
 
@@ -265,12 +265,12 @@ describe("failure copy", () => {
   test("an id from another workspace reads exactly like one that does not exist", async () => {
     const ws = await workspace();
     ws.as("owner");
-    const gone = { ok: false, error: copy.INVITATION_GONE, gone: true };
+    const gone = { ok: false, error: "invitationGone", gone: true };
     expect(await cancelInvitation({ data: { invitationId: ws.foreignInvitation } })).toEqual(gone);
     expect(await cancelInvitation({ data: { invitationId: "no-such-invitation" } })).toEqual(gone);
     expect(await resendInvitation({ data: { invitationId: ws.foreignInvitation } })).toEqual(gone);
 
-    const memberGone = { ok: false, error: copy.MEMBER_GONE, gone: true };
+    const memberGone = { ok: false, error: "memberGone", gone: true };
     expect(await removeMember({ data: { memberId: ws.foreignMember } })).toEqual(memberGone);
     expect(await removeMember({ data: { memberId: "no-such-member" } })).toEqual(memberGone);
     expect(await updateMemberRole({ data: { memberId: ws.foreignMember, role: "viewer" } })).toEqual(memberGone);
@@ -284,7 +284,7 @@ describe("failure copy", () => {
     await ws.invite("doomed@example.test");
     const invitationId = ws.pending()[0]!.id;
     ws.db.run("ALTER TABLE invitation RENAME TO invitation_gone");
-    expect(await cancelInvitation({ data: { invitationId } })).toEqual({ ok: false, error: copy.MEMBERS_RETRY });
+    expect(await cancelInvitation({ data: { invitationId } })).toEqual({ ok: false, error: "retry" });
   });
 });
 
@@ -428,7 +428,7 @@ describe("the page's workspace", () => {
     const otherWorkspace = ws.db.query("SELECT id FROM organization WHERE id != ?").get(ws.org.id) as { id: string };
     expect(
       await inviteMember({ data: { email: "new@example.test", role: "viewer", organizationId: otherWorkspace.id } }),
-    ).toEqual({ ok: false, error: "You switched workspace in another tab. Reload this page." });
+    ).toMatchObject({ ok: false, error: "failure", failure: { kind: "forbidden", reason: "workspace-changed" } });
     expect(ws.pending()).toEqual([]);
   });
 
@@ -442,7 +442,8 @@ describe("the page's workspace", () => {
     expect(await listWorkspaceMembers()).toMatchObject({ ok: false, kind: "forbidden", reason: "select-organization" });
     const refused = await removeMember({ data: { memberId: ws.memberOf("viewer") } });
     expect(refused.ok).toBe(false);
-    expect(refused.ok ? "" : refused.error).toContain("Pick the one you want to work in.");
+    // The classified failure travels; the screen words it in the active language.
+    expect(refused).toMatchObject({ ok: false, error: "failure", failure: { kind: "forbidden", reason: "select-organization" } });
   });
 });
 
@@ -475,7 +476,7 @@ describe("invitation writes are conditional on the status they expect", () => {
     ws.db.query("UPDATE invitation SET status = 'accepted' WHERE id = ?").run(id);
     expect(await cancelInvitation({ data: { invitationId: id } })).toEqual({
       ok: false,
-      error: copy.INVITATION_GONE,
+      error: "invitationGone",
       gone: true,
     });
     expect(ws.db.query("SELECT status FROM invitation WHERE id = ?").get(id)).toEqual({ status: "accepted" });
@@ -491,7 +492,7 @@ describe("invitation writes are conditional on the status they expect", () => {
       resendInvitation({ data: { invitationId: id } }),
     ]);
     expect(results.filter((r) => r.ok)).toHaveLength(1);
-    expect(results.filter((r) => !r.ok)).toEqual([{ ok: false, error: copy.INVITATION_GONE, gone: true }]);
+    expect(results.filter((r) => !r.ok)).toEqual([{ ok: false, error: "invitationGone", gone: true }]);
     expect(ws.pending()).toHaveLength(1);
   });
 });
@@ -534,7 +535,7 @@ describe("step-up", () => {
     const ws = await workspace();
     ws.db.query('UPDATE user SET "twoFactorEnabled" = 0').run();
     ws.as("operator");
-    expect(await ws.invite("new@example.test")).toEqual({ ok: false, error: copy.ASK_TO_MANAGE_MEMBERS });
+    expect(await ws.invite("new@example.test")).toEqual({ ok: false, error: "askToManage" });
   });
 });
 

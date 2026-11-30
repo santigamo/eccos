@@ -1,18 +1,19 @@
 import type { ConnectLinkSummary } from "@eccos/gateway-contract";
+import { type NumbersCopy, en } from "../../messages/numbers/en";
 
 /** Where a connection link stands, as its dialog says it. */
-export function linkStatusLine(link: ConnectLinkSummary): string {
+export function linkStatusLine(link: ConnectLinkSummary, m: NumbersCopy["link"]["states"] = en.link.states): string {
   switch (link.state) {
     case "pending":
-      return "Not opened yet";
+      return m.pending;
     case "opened":
-      return "Opened, not finished";
+      return m.opened;
     case "connected":
-      return link.connectedPhone ? `Connected ${link.connectedPhone}` : "Connected";
+      return m.connected(link.connectedPhone ?? null);
     case "unconfirmed":
-      return "Used, but the result was not confirmed. Check Numbers.";
+      return m.unconfirmed;
     case "expired":
-      return "Expired";
+      return m.expired;
   }
 }
 

@@ -4,7 +4,9 @@ import { signUpHref } from "@/auth/redirect-target";
 import { AuthSplitShell } from "./components/auth";
 import { LoginForm, type FormSubmitEvent } from "./components/login-form";
 import { TwoFactorForm } from "./components/two-factor-form";
-import { authErrorMessage } from "@/components/auth/auth-page";
+import { authErrorMessage, authSearchError } from "@/components/auth/auth-page";
+import { useMessages } from "@/i18n/context";
+import { auth } from "@/messages/auth";
 import { validateEmail } from "./components/validation";
 import { track } from "@/lib/analytics";
 import { signInHref } from "@/auth/redirect-target";
@@ -22,16 +24,17 @@ export function SignInView({
   redirectTo: string;
   searchError: string | null;
 }) {
+  const m = useMessages(auth);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(searchError);
+  const [error, setError] = useState<string | null>(authSearchError(searchError, m.errors));
   const [pending, setPending] = useState(false);
   const [challenged, setChallenged] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
 
   useEffect(() => {
-    document.title = "Sign in · Eccos";
-  }, []);
+    document.title = m.signIn.tab;
+  }, [m]);
 
   function clearField(key: string) {
     setFieldErrors((prev) => (prev[key] ? { ...prev, [key]: null } : prev));
@@ -40,8 +43,8 @@ export function SignInView({
   async function onSubmit(event: FormSubmitEvent) {
     event.preventDefault();
     const errors: Record<string, string | null> = {
-      email: validateEmail(email),
-      password: password ? null : "Enter your password",
+      email: validateEmail(email, m.validation),
+      password: password ? null : m.validation.enterPassword,
     };
     if (Object.values(errors).some(Boolean)) {
       setFieldErrors(errors);
@@ -62,14 +65,14 @@ export function SignInView({
       // Thrown client failure (network, non-JSON 5xx): reset pending and show
       // a generic error instead of a stuck button.
       setPending(false);
-      setError("Could not sign in right now. Please try again.");
+      setError(m.signIn.retry);
       return;
     }
     setPending(false);
     if (result.error) {
       // Anti-enumeration: EMAIL_NOT_VERIFIED maps to the verification
       // notice; other errors render a bounded message, never raw server text.
-      setError(authErrorMessage(result.error, "Could not sign in"));
+      setError(authErrorMessage(result.error, m.signIn.failed, m.errors));
       return;
     }
     if ((result.data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
@@ -77,7 +80,7 @@ export function SignInView({
       return;
     }
     if ((result.data as { token?: string | null } | null)?.token === null) {
-      setError("Verify your email address first, then sign in again.");
+      setError(m.errors.codes.EMAIL_NOT_VERIFIED as string);
       return;
     }
     // Inside an OAuth authorization, Better Auth answers with the next step.

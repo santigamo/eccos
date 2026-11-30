@@ -723,3 +723,80 @@ describe("the reply box on a thread", () => {
     }
   });
 });
+
+describe("the inbox in other languages", () => {
+  test("Spanish: the thread names its senders, types and actions in Spanish", async () => {
+    const { LocaleProvider } = await import("../src/i18n/context");
+    const { conversations } = await import("../src/messages/conversations");
+    const html = renderToStaticMarkup(
+      <LocaleProvider initial="es">
+        <ConversationThread
+          {...threadProps({
+            entries: threadEntries(THREAD, conversations.es),
+            onMarkUnread: () => {},
+            onReply: () => {},
+            onReact: () => {},
+          })}
+        />
+      </LocaleProvider>,
+    );
+    expect(html).toContain("Conversación con Cliente de prueba");
+    expect(html).toContain("← Conversaciones");
+    expect(html).toContain("Marcar como no leída");
+    expect(html).toContain("Enviado con Eccos");
+    expect(html).toContain("Enviado desde la app de WhatsApp Business");
+    expect(html).toContain("Mensaje eliminado");
+    expect(html).toContain("Mensaje no compatible");
+    expect(html).toContain('aria-label="Responder"');
+    expect(html).toContain('aria-label="Reaccionar"');
+    expect(html).toContain("Historial importado");
+    expect(html).not.toContain("Customer");
+    expect(html).not.toContain("Mark unread");
+  });
+
+  test("Spanish and Italian: the list words times, previews and empty states in the language", async () => {
+    const { LocaleProvider } = await import("../src/i18n/context");
+    const props = {
+      wabaId: WABA,
+      now: NOW + 3 * 3_600_000,
+      canLoadOlder: false,
+      loadingOlder: false,
+      olderFailed: false,
+      onLoadOlder: () => {},
+    };
+    const item = { ...SUMMARY, lastMessage: { type: "image", text: null, direction: "out" as const, at: NOW } };
+    const es = renderToStaticMarkup(
+      <LocaleProvider initial="es">
+        <ConversationList {...props} items={[item]} />
+      </LocaleProvider>,
+    );
+    expect(es).toContain("hace 3 h");
+    expect(es).toContain("Tú: Foto");
+    const it = renderToStaticMarkup(
+      <LocaleProvider initial="it">
+        <ConversationList {...props} items={[]} />
+      </LocaleProvider>,
+    );
+    expect(it).toContain("ANCORA NESSUNA CONVERSAZIONE");
+  });
+
+  test("Portuguese: the page reads its title, window and composer in Portuguese", async () => {
+    const { LocaleProvider } = await import("../src/i18n/context");
+    searchParams = { wabaId: WABA, waId: CUSTOMER };
+    loaderData = { conversations: { ok: true, data: page([SUMMARY]) }, canSend: true };
+    threadRead = {
+      ok: true,
+      data: { page: page(THREAD, "cursor-2"), name: null, reply: { phoneNumberId: "phone-a", lastInboundAt: Date.now() - (20 * 3600 + 30 * 60) * 1000 } },
+    };
+    rootData = readyRoot;
+    const html = renderToStaticMarkup(
+      <LocaleProvider initial="pt">
+        <Route.component />
+      </LocaleProvider>,
+    );
+    expect(html).toContain(">Conversas</h1>");
+    expect(html).toContain("Janela aberta, restam 3 h");
+    expect(html).toContain("Escreva uma resposta");
+    expect(html).toContain(">Enviar</button>");
+  });
+});

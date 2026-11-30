@@ -1,5 +1,8 @@
 import { createFileRoute, Link, useLoaderData, useRouter } from "@tanstack/react-router";
 import { invalidateRoutes, rootRouteId } from "../lib/invalidate";
+import { useMessages } from "../i18n/context";
+import { status as statusMessages } from "../messages/status";
+import { webhooks } from "../messages/webhooks";
 import type { ReactNode } from "react";
 import type { SubscriberLatency } from "@eccos/gateway-contract";
 import { getSubscriberConfig } from "../server/gateway";
@@ -15,6 +18,7 @@ import {
   countTotal,
   fmtTs,
   fmtTsShort,
+  statusWord,
 } from "../ui";
 import { cn } from "@/lib/utils";
 import { Callout } from "@/components/ui/callout";
@@ -26,11 +30,9 @@ import { HeldNotice } from "../components/logs/held-notice";
 import {
   SLOW_ANSWER_MS,
   circuitReading,
-  failedAttempts,
   fmtDuration,
   forwardingTag,
   readLastForward,
-  retentionDeadline,
   slowAnswerMs,
 } from "../lib/forwarding";
 import {
@@ -70,10 +72,14 @@ export const Route = createFileRoute("/webhooks")({
   pendingComponent: WebhooksPending,
 });
 
+const TAG_KEYS = { forwarding: "forwarding", paused: "paused", "no target": "noTarget" } as const;
+const TAG_TONES = { forwarding: "success", paused: "warning", "no target": "warning" } as const;
+
 /** The page's own title over its facts strip and target panel, still to be read. */
 function WebhooksPending() {
+  const m = useMessages(webhooks).page;
   return (
-    <Page title="Webhooks" kicker="Integration">
+    <Page title={m.title} kicker={m.kicker}>
       <div aria-busy="true">
         <Skeleton className="h-24 w-full" />
         <div className="mt-6 grid gap-6 lg:grid-cols-2">
@@ -90,6 +96,7 @@ function WebhooksPage() {
   const { wabaId } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const router = useRouter();
+  const m = useMessages(webhooks);
 
   const ready = root.ok && root.data.stage === "ready" ? root.data : null;
   const pending =
@@ -102,7 +109,7 @@ function WebhooksPage() {
 
   if (!result.ok) {
     return (
-      <Page title="Webhooks" kicker="Integration">
+      <Page title={m.page.title} kicker={m.page.kicker}>
         <FailureView failure={result} />
       </Page>
     );
@@ -112,11 +119,11 @@ function WebhooksPage() {
   const retentionDays = root.ok ? root.deployment.contentRetentionDays : null;
   return (
     <Page
-      title="Webhooks"
-      kicker="Integration"
+      title={m.page.title}
+      kicker={m.page.kicker}
       // Data-derived, and never a control: the tag says whether a target is
       // configured and whether the gateway has paused it.
-      actions={<StatusTag status={forwardingTag(config)} />}
+      actions={<StatusTag status={m.tag[TAG_KEYS[forwardingTag(config)]]} tone={TAG_TONES[forwardingTag(config)]} />}
     >
       <HeldNotice
         pending={ready?.status.counts.deliveries.pending ?? 0}
@@ -146,8 +153,7 @@ function WebhooksPage() {
               account?") and the answer is a property of the gateway: one
               Durable Object per WABA, one target inside it. */}
           <p className="m-0 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-            One target per WhatsApp Business account · Every number on it
-            forwards here
+            {m.oneTarget}
           </p>
         </div>
 
@@ -189,17 +195,19 @@ function ForwardingFacts({
   counts: OperatorCounts | null;
   selectedWabaId?: string;
 }) {
+  const m = useMessages(webhooks).facts;
+  const words = useMessages(statusMessages).words;
   const last = readLastForward(config.lastForward);
   const search = selectedWabaId ? { wabaId: selectedWabaId } : undefined;
   const deliveries = counts ? countTotal(counts.deliveries) : 0;
   // Absent on a gateway that predates the reading: the strip stays as it was.
   const timed = config.latency !== undefined;
   return (
-    <FactsStrip label="Forwarding at a glance" columns={timed ? 4 : 3}>
+    <FactsStrip label={m.label} columns={timed ? 4 : 3}>
       <FactCell
-        kicker="Last forward"
+        kicker={m.lastForward}
         scale="word"
-        caption={last ? "newest delivery row" : "nothing forwarded yet"}
+        caption={last ? m.newest : m.nothing}
         value={
           last ? (
             <Link
@@ -207,7 +215,7 @@ function ForwardingFacts({
               search={{ status: last.status, ...search }}
               className={COUNT_LINK}
             >
-              {last.status}
+              {statusWord(words, last.status)}
             </Link>
           ) : (
             "—"
@@ -223,16 +231,16 @@ function ForwardingFacts({
                 completion time, and borrowing its arrival time would state
                 something the gateway never recorded. */}
             <p className="m-0 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-              {last.moment}{" "}
+              {m.moment[last.moment]}{" "}
               <time dateTime={fmtTs(last.at)} title={fmtTs(last.at)}>
                 {fmtTsShort(last.at)}
               </time>
               {" · "}
               <span className="tabular-nums">{last.attempts}</span>{" "}
-              {last.attempts === 1 ? "attempt" : "attempts"}
+              {m.attemptWord(last.attempts)}
               {last.durationMs !== null ? (
                 <>
-                  {" · took "}
+                  {m.took}
                   <span className="normal-case tabular-nums">{fmtDuration(last.durationMs)}</span>
                 </>
               ) : null}
@@ -245,14 +253,14 @@ function ForwardingFacts({
       </FactCell>
 
       <FactCell
-        kicker="Attempts"
-        caption="forward attempts"
+        kicker={m.attemptsKicker}
+        caption={m.attemptsCaption}
         value={
           counts ? (
             <Link
               to="/deliveries"
               search={search}
-              aria-label={`${deliveries} delivery forward attempts`}
+              aria-label={m.attemptsAria(deliveries)}
               className={COUNT_LINK}
             >
               {deliveries}
@@ -271,7 +279,7 @@ function ForwardingFacts({
           />
         ) : (
           <p className="mt-3 text-muted-foreground text-sm">
-            No deliveries until the number is live.
+            {m.noDeliveries}
           </p>
         )}
       </FactCell>
@@ -279,14 +287,10 @@ function ForwardingFacts({
       {timed ? <ResponseTimeCell latency={config.latency ?? null} /> : null}
 
       <FactCell
-        kicker="Signing"
+        kicker={m.signing}
         scale="word"
-        value={config.hasSecret ? "secret set" : "no secret"}
-        caption={
-          config.hasSecret
-            ? "every delivery is signed"
-            : "deliveries go out unsigned"
-        }
+        value={config.hasSecret ? m.secretSet : m.noSecret}
+        caption={config.hasSecret ? m.signed : m.unsigned}
       />
     </FactsStrip>
   );
@@ -295,10 +299,11 @@ function ForwardingFacts({
 /** The receiver's answer times over the newest tried deliveries. Exported, and
  * free of `Link`s, so it can be rendered in tests. */
 export function ResponseTimeCell({ latency }: { latency: SubscriberLatency | null }) {
-  const caption = latency ? "typical answer (p50)" : "no answers timed yet";
+  const m = useMessages(webhooks).facts;
+  const caption = latency ? m.typical : m.notTimed;
   return (
     <FactCell
-      kicker="Response time"
+      kicker={m.responseTime}
       value={
         <>
           {latency ? fmtDuration(latency.p50Ms) : "—"}
@@ -310,7 +315,7 @@ export function ResponseTimeCell({ latency }: { latency: SubscriberLatency | nul
     >
       {latency ? (
         <p className="m-0 mt-3 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-          p95{" "}
+          {m.p95}{" "}
           <span
             className={cn(
               "normal-case tabular-nums",
@@ -321,7 +326,7 @@ export function ResponseTimeCell({ latency }: { latency: SubscriberLatency | nul
           </span>
           {" · "}
           <span className="tabular-nums">{latency.samples}</span>{" "}
-          {latency.samples === 1 ? "delivery" : "deliveries"}
+          {m.deliveryWord(latency.samples)}
         </p>
       ) : null}
     </FactCell>
@@ -345,9 +350,10 @@ export function ReceiverNotices({
   now: number;
   retentionDays?: number | null;
 }) {
+  const m = useMessages(webhooks).notices;
   const circuit = circuitReading(config, now);
   const slow = slowAnswerMs(config);
-  const waiting = `Queued events wait; each is deleted ${retentionDeadline(retentionDays)}.`;
+  const waiting = m.waiting(retentionDays ? m.retentionDays(retentionDays) : m.retentionEnds);
   return (
     <output
       className={circuit || slow !== null ? "mb-4 flex flex-col gap-3" : undefined}
@@ -355,27 +361,23 @@ export function ReceiverNotices({
     >
       {circuit?.state === "paused" ? (
         <Callout tone="warning">
-          Forwarding paused until{" "}
-          <time dateTime={fmtTs(circuit.until)} title={fmtTs(circuit.until)}>
-            {fmtTsShort(circuit.until)}
-          </time>{" "}
-          after {failedAttempts(circuit.failures)}. Then one delivery tests your server, and
-          forwarding resumes if it answers. {waiting}
+          {m.paused(
+            <time key="until" dateTime={fmtTs(circuit.until)} title={fmtTs(circuit.until)}>
+              {fmtTsShort(circuit.until)}
+            </time>,
+            m.failedAttempts(circuit.failures),
+            waiting,
+          )}
         </Callout>
       ) : null}
       {circuit?.state === "testing" ? (
-        <Callout tone="warning">
-          Forwarding paused after {failedAttempts(circuit.failures)}. The pause has ended: the
-          next delivery tests your server, and forwarding resumes if it answers. {waiting}
-        </Callout>
+        <Callout tone="warning">{m.testing(m.failedAttempts(circuit.failures), waiting)}</Callout>
       ) : null}
       {slow !== null ? (
         <Callout tone="warning">
-          Your server takes {fmtDuration(slow)} to answer its slowest deliveries (p95), over the
-          2s it should stay under. Answer 2xx as soon as the batch is stored and process it
-          afterwards.{" "}
+          {m.slow(fmtDuration(slow))}{" "}
           <a href={RECEIVER_GUIDE_URL} target="_blank" rel="noreferrer" className={INLINE_LINK}>
-            Read the webhook guide
+            {m.guide}
           </a>
         </Callout>
       ) : null}
@@ -399,21 +401,19 @@ export function FromMetaPanel({
   connectedAt: string | null;
   wabaId?: string;
 }) {
+  const m = useMessages(webhooks).fromMeta;
   return (
     <Frame variant="default" spacing="lg">
       <FramePanel fit>
         <FrameHeader className="gap-1.5 pt-0">
           <FrameTitle className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-            From Meta
+            {m.title}
           </FrameTitle>
-          <FrameDescription className="max-w-prose text-pretty">
-            Where Meta delivers this account&apos;s events. Eccos verifies every
-            callback against the app secret before it is queued.
-          </FrameDescription>
+          <FrameDescription className="max-w-prose text-pretty">{m.description}</FrameDescription>
         </FrameHeader>
         <dl className="my-0 -mx-(--frame-panel-px) mt-5 divide-y divide-(--line) border-y border-(--line)">
-          <ReferenceRow label="Callback URL" value={callbackUrl} mono />
-          <ReferenceRow label="Connected at" value={connectedAt} mono />
+          <ReferenceRow label={m.callbackUrl} value={callbackUrl} mono />
+          <ReferenceRow label={m.connectedAt} value={connectedAt} mono />
         </dl>
         <div className="mt-5">
           <ResubscribeAction wabaId={wabaId} />
@@ -448,57 +448,28 @@ export function FromMetaPanel({
  * If any of them changes there, it changes here.
  */
 export function ReceiverReference() {
+  const m = useMessages(webhooks).reference;
   return (
     <Frame variant="default" spacing="lg">
       <FramePanel fit>
         <FrameHeader className="gap-1.5 pt-0">
           <FrameTitle className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-            Forwarding reference
+            {m.title}
           </FrameTitle>
-          <FrameDescription className="max-w-prose text-pretty">
-            What Eccos sends your server, and what it does when your server does not answer.
-          </FrameDescription>
+          <FrameDescription className="max-w-prose text-pretty">{m.description}</FrameDescription>
         </FrameHeader>
         <dl className="my-0 -mx-(--frame-panel-px) mt-5 divide-y divide-(--line) border-y border-(--line)">
-          <ReferenceRow label="Request" value="POST · content-type: application/json" mono />
-          <ReferenceRow label="Body" value={'{ "events": [ … ] }'} mono />
-          <ReferenceRow
-            label="x-eccos-signature"
-            value="sha256=<HMAC-SHA256 hex of the raw body>"
-            mono
-            note="Sent only while a signing secret is set."
-          />
-          <ReferenceRow
-            label="x-webhook-event"
-            value="the first event's type"
-            note="A batch can carry several; the header names the first."
-          />
-          <ReferenceRow label="x-idempotency-key" value="SHA-256 hex of the raw body" mono />
-          <ReferenceRow
-            label="Accepted"
-            value="any 2xx"
-            note="Anything else is retried, and so is a timeout."
-          />
-          <ReferenceRow
-            label="Answer time"
-            value="under 2s"
-            note="Answer 2xx once the batch is stored, then process it. A slow answer holds up the batches behind it."
-          />
-          <ReferenceRow
-            label="Retries"
-            value="6 attempts · 5s to 1h, ×5 each time, ±10% jitter"
-          />
-          <ReferenceRow label="Timeout" value="5s per attempt" />
-          <ReferenceRow
-            label="Pauses"
-            value="after 5 failures in a row · 30s up to 10min"
-            note="Timeouts, connection errors, 5xx and 429 count. Events wait in the queue; forwarding resumes when a test delivery gets an answer."
-          />
-          <ReferenceRow
-            label="Redirects"
-            value="refused"
-            note="A 3xx fails the attempt; point the target at the final URL."
-          />
+          <ReferenceRow label={m.request} value="POST · content-type: application/json" mono />
+          <ReferenceRow label={m.body} value={'{ "events": [ … ] }'} mono />
+          <ReferenceRow label="x-eccos-signature" value={m.signatureValue} mono note={m.signatureNote} />
+          <ReferenceRow label="x-webhook-event" value={m.firstEvent} note={m.firstEventNote} />
+          <ReferenceRow label="x-idempotency-key" value={m.idempotencyValue} mono />
+          <ReferenceRow label={m.accepted} value={m.acceptedValue} note={m.acceptedNote} />
+          <ReferenceRow label={m.answerTime} value={m.answerValue} note={m.answerNote} />
+          <ReferenceRow label={m.retries} value={m.retriesValue} />
+          <ReferenceRow label={m.timeout} value={m.timeoutValue} />
+          <ReferenceRow label={m.pauses} value={m.pausesValue} note={m.pausesNote} />
+          <ReferenceRow label={m.redirects} value={m.redirectsValue} note={m.redirectsNote} />
         </dl>
       </FramePanel>
     </Frame>

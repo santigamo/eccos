@@ -7,10 +7,10 @@ import {
 import { isBsuid } from "@eccos/core/bsuid";
 import { MAX_RECIPIENT_COMPONENTS_BYTES } from "@eccos/gateway-contract/broadcast-create";
 import type { ListTable } from "./list-file";
+import { type BroadcastsCopy, en } from "../messages/broadcasts/en";
 import {
   type CountryCode,
   phoneProblemDetail,
-  PHONE_PROBLEMS,
   readPhone,
   writtenWithCode,
 } from "./phone-number";
@@ -34,7 +34,7 @@ export interface Slot {
   parameterName?: string;
 }
 
-export function slotsOf(vars: TemplateVariables): Slot[] {
+export function slotsOf(vars: TemplateVariables, m: BroadcastsCopy = en): Slot[] {
   return [
     ...vars.body.map(({ key, example }) => ({
       id: `body:${key}`,
@@ -47,7 +47,7 @@ export function slotsOf(vars: TemplateVariables): Slot[] {
       id: `button:${slot.index}`,
       kind: "button" as const,
       key: String(slot.index),
-      label: `Button ${n + 1} link`,
+      label: m.buttonLink(n + 1),
       example: slot.urlPrefix ? `${slot.urlPrefix}…` : null,
       ...(slot.parameterName ? { parameterName: slot.parameterName } : {}),
     })),
@@ -213,6 +213,7 @@ export function checkList(
   mapping: Mapping,
   slots: Slot[],
   headerMedia: TemplateHeaderMedia | null = null,
+  m: BroadcastsCopy = en,
 ): ListCheck {
   const counts: Record<RowState, number> = {
     send: 0,
@@ -267,8 +268,8 @@ export function checkList(
         to: raw,
         digits: null,
         state: "invalid",
-        reason: PHONE_PROBLEMS[phone.reason],
-        detail: phoneProblemDetail(phone.reason, raw, mapping.country),
+        reason: m.phone.problems[phone.reason],
+        detail: phoneProblemDetail(phone.reason, raw, mapping.country, m),
       };
     } else if (missing) {
       check = {
@@ -277,10 +278,10 @@ export function checkList(
         digits: phone.digits,
         state: "missing",
         reason: null,
-        detail: `no value for ${missing}`,
+        detail: m.row.missing(missing),
       };
     } else if (values.some((value) => value.length > MAX_BODY_PARAM_LENGTH)) {
-      const detail = "a value is over 1,024 characters";
+      const detail = m.row.tooLongValue;
       check = {
         ...base,
         to: phone.display,
@@ -293,7 +294,7 @@ export function checkList(
       componentBytes(slots, values, headerMedia) >
       MAX_RECIPIENT_COMPONENTS_BYTES
     ) {
-      const detail = "its values together are over 8 KB";
+      const detail = m.row.tooBig;
       check = {
         ...base,
         to: phone.display,
@@ -303,7 +304,7 @@ export function checkList(
         detail,
       };
     } else if (seen.has(phone.digits)) {
-      const detail = `same number as row ${seen.get(phone.digits)}`;
+      const detail = m.row.duplicate(seen.get(phone.digits) as number);
       check = {
         ...base,
         to: phone.display,
@@ -343,12 +344,7 @@ export function skippedCount(check: ListCheck): number {
 }
 
 /** The state word on a skipped row's tag. */
-export const STATE_TAGS: Record<Exclude<RowState, "send">, string> = {
-  duplicate: "duplicate",
-  invalid: "invalid number",
-  missing: "missing value",
-  too_long: "too long",
-};
+export const STATE_TAGS: Record<Exclude<RowState, "send">, string> = en.table.tags;
 
 const csvCell = (value: string) =>
   /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
@@ -359,11 +355,12 @@ export function skippedCsv(
   table: ListTable,
   mapping: Mapping,
   check: ListCheck,
+  m: BroadcastsCopy = en,
 ): string {
   const width = table.columns;
   const header = mapping.header
     ? Array.from({ length: width }, (_, i) => table.rows[0]?.[i] ?? "")
-    : Array.from({ length: width }, (_, i) => `column ${i + 1}`);
+    : Array.from({ length: width }, (_, i) => m.csv.column(i + 1));
   const rows = dataRows(table, mapping.header);
   const lines = check.rows
     .filter((row) => row.state !== "send")
@@ -371,14 +368,14 @@ export function skippedCsv(
       const cells = rows[row.row - 1] ?? [];
       const reason =
         row.state === "missing"
-          ? (row.detail ?? "missing value")
-          : `${STATE_TAGS[row.state as Exclude<RowState, "send">]}: ${row.detail}`;
+          ? (row.detail ?? m.csv.missingValue)
+          : `${m.table.tags[row.state as Exclude<RowState, "send">]}: ${row.detail}`;
       return csvLine([
         ...Array.from({ length: width }, (_, i) => cells[i] ?? ""),
         reason,
       ]);
     });
-  return `${[csvLine([...header, "reason"]), ...lines].join("\r\n")}\r\n`;
+  return `${[csvLine([...header, m.csv.reason]), ...lines].join("\r\n")}\r\n`;
 }
 
 /** A starting file for this template: a phone column and one per variable, filled with Meta's examples. */

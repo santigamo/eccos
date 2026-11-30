@@ -10,14 +10,18 @@ import { StepUpSheet } from "./step-up-sheet";
 import { type ConnectLinkView, type Result, openConnectLink } from "../../server/gateway";
 import { CopyButton } from "./copy-button";
 import { MACHINE_CLASS } from "./plain-table";
+import { useMessages } from "../../i18n/context";
+import { errors } from "../../messages/errors";
+import { numbers } from "../../messages/numbers";
 
 /** The workspace's connection link: copy it, replace it, and see how far its reader got. */
 export function ConnectLinkButton() {
   const [open, setOpen] = useState(false);
+  const m = useMessages(numbers).link;
   return (
     <>
       <Button type="button" variant="outline" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
-        Copy connection link
+        {m.open}
       </Button>
       {open ? <ConnectLinkDialog onOpenChange={setOpen} /> : null}
     </>
@@ -25,15 +29,13 @@ export function ConnectLinkButton() {
 }
 
 function ConnectLinkDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+  const m = useMessages(numbers).link;
   return (
     <Dialog open onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Connection link</DialogTitle>
-          <DialogDescription>
-            Send this link to whoever holds the phone. They connect the number from their own computer, without an
-            Eccos account. Valid for 7 days, for one connection.
-          </DialogDescription>
+          <DialogTitle>{m.title}</DialogTitle>
+          <DialogDescription>{m.description}</DialogDescription>
         </DialogHeader>
         <ConnectLinkPanel />
         {/* Nested: step-up for making the link opens inside this dialog. */}
@@ -45,6 +47,8 @@ function ConnectLinkDialog({ onOpenChange }: { onOpenChange: (open: boolean) => 
 
 /** The dialog's body, free of the dialog so it can be rendered on its own in tests. */
 export function ConnectLinkPanel({ load = openConnectLink }: { load?: typeof openConnectLink }) {
+  const m = useMessages(numbers).link;
+  const e = useMessages(errors);
   const [view, setView] = useState<Result<ConnectLinkView> | null>(null);
   // Only the call that makes a link returns its address: Eccos keeps a hash.
   const [url, setUrl] = useState<string | null>(null);
@@ -77,7 +81,7 @@ export function ConnectLinkPanel({ load = openConnectLink }: { load?: typeof ope
     <>
       {view && !view.ok ? (
         <p className={AUTH_ERROR_BANNER_CLASS} role="alert">
-          {failureCopy(view).detail}
+          {failureCopy(view, e.failure).detail}
         </p>
       ) : null}
       {url ? (
@@ -86,24 +90,22 @@ export function ConnectLinkPanel({ load = openConnectLink }: { load?: typeof ope
         </code>
       ) : link ? (
         <p className="m-0 text-sm text-muted-foreground">
-          {linkIsLive(link)
-            ? "This link was sent already. Make a new one to get its address again; the old one stops working."
-            : "Make a new link to connect another number."}
+          {linkIsLive(link) ? m.sentAlready : m.makeNew}
         </p>
       ) : null}
       <output className="block">
         {link ? (
           <>
-            <span className={`block ${MACHINE_CLASS}`}>Status</span>
-            <span className="mt-1 block text-sm text-foreground">{linkStatusLine(link)}</span>
+            <span className={`block ${MACHINE_CLASS}`}>{m.status}</span>
+            <span className="mt-1 block text-sm text-foreground">{linkStatusLine(link, m.states)}</span>
           </>
         ) : pending ? (
-          <span className="text-sm text-muted-foreground">Loading…</span>
+          <span className="text-sm text-muted-foreground">{m.loading}</span>
         ) : null}
       </output>
       <div className="flex items-center gap-2">
         {url ? (
-          <CopyButton key={url} value={url} label="Copy link" />
+          <CopyButton key={url} value={url} label={m.copy} />
         ) : null}
         {/* The one thing left to do when there is no address to copy. */}
         <Button
@@ -112,11 +114,11 @@ export function ConnectLinkPanel({ load = openConnectLink }: { load?: typeof ope
           disabled={pending || !view}
           onClick={() => void request(true)}
         >
-          New link
+          {m.newLink}
         </Button>
       </div>
       {url ? (
-        <p className="m-0 text-xs text-muted-foreground">A new link replaces this one, which stops working.</p>
+        <p className="m-0 text-xs text-muted-foreground">{m.replaces}</p>
       ) : null}
     </>
   );

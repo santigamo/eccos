@@ -64,16 +64,16 @@ describe("/billing states", () => {
   test("active: running, the per-number plan, the next charge and the payments, with the portal for the rest", async () => {
     const html = await render(page("active"));
     expect(html).toContain("Your subscription is active. Everything is running.");
-    expect(html).toContain("2 numbers, 8 € per month + VAT. Next charge on 25 Dec 2026.");
+    expect(html).toContain("2 numbers, €8 per month + VAT. Next charge on 25 Dec 2026.");
     expect(html).toContain("+34 612 345 678");
     expect(html).toContain("First number");
     expect(html).toContain("Extra number");
-    expect(html).toMatch(/5 €.*3 €.*Total per month/);
-    expect(html).toContain("Adding a third number would add 3 €, so 11 € per month.");
-    expect(html).toContain("From six numbers the price stops growing: 19 € per month for up to fifteen.");
+    expect(html).toMatch(/€5.*€3.*Total per month/);
+    expect(html).toContain("Adding a third number would add €3, so €11 per month.");
+    expect(html).toContain("From six numbers the price stops growing: €19 per month for up to fifteen.");
     expect(html).toContain('href="/numbers"');
     expect(html).toContain("Charged once a month, on the same day.");
-    expect(html).toContain("9.68 €");
+    expect(html).toContain("€9.68");
     expect(html).toContain("Paid");
     expect(html).toContain("Your card is kept by Creem");
     for (const action of ["Update card", "Download invoices", "Cancel subscription"]) expect(html).toContain(action);
@@ -111,7 +111,7 @@ describe("/billing states", () => {
     expect(html).toContain("Sat 28 Nov");
     expect(html).not.toContain("UTC");
     expect(html).toContain("cannot be made longer");
-    expect(html).toContain("Start subscription · 5 €/month");
+    expect(html).toContain("Start subscription · €5/month");
     expect(html).not.toMatch(/extend/i);
   });
 
@@ -139,7 +139,7 @@ describe("/billing states", () => {
     expect(html).toContain("Your number is paused. Nothing was deleted.");
     expect(html).toContain("Stopped for now:");
     expect(html).toContain("Still working:");
-    expect(html).toContain("Start subscription · 5 €/month");
+    expect(html).toContain("Start subscription · €5/month");
     expect(html).toContain("After you subscribe");
     expect(html).toContain('href="/numbers"');
     expect(html).not.toContain("Replay");
@@ -178,9 +178,9 @@ describe("plan prices", () => {
   test("per-number up to five, then the flat tiers", () => {
     expect([0, 1, 4].map((i) => numberPriceEuros(i, 5))).toEqual([5, 3, 3]);
     expect(numberPriceEuros(0, 6)).toBeNull();
-    expect(nextNumberNote(0)).toBe("Your first number costs 5 € per month.");
-    expect(nextNumberNote(5)).toBe("Adding a sixth number would add 2 €, so 19 € per month.");
-    expect(nextNumberNote(6)).toBe("Adding a seventh number keeps the price at 19 € per month.");
+    expect(nextNumberNote(0)).toBe("Your first number costs €5 per month.");
+    expect(nextNumberNote(5)).toBe("Adding a sixth number would add €2, so €19 per month.");
+    expect(nextNumberNote(6)).toBe("Adding a seventh number keeps the price at €19 per month.");
     expect(tierNote(50)).toBeNull();
   });
 
@@ -266,7 +266,7 @@ describe("early access end", () => {
     const html = await render(data);
     expect(html).toContain("Early access ends in 9 days. Subscribe to keep sending.");
     expect(html).toContain("Fri 4 Dec");
-    expect(html).toContain("Start subscription · 5 €/month");
+    expect(html).toContain("Start subscription · €5/month");
   });
 
   test("the root shows the strip for an early-access workspace outside setup", () => {

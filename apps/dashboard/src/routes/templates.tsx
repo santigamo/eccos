@@ -2,7 +2,10 @@ import { useEffect, useState } from "react";
 import { createFileRoute, useLoaderData, useRouter } from "@tanstack/react-router";
 import { createColumnHelper } from "@tanstack/react-table";
 import { MoreHorizontalIcon, SearchIcon } from "lucide-react";
+import { useMessages } from "../i18n/context";
 import { invalidatePage } from "../lib/invalidate";
+import type { TemplatesCopy } from "../messages/templates/en";
+import { templates as templatesMessages } from "../messages/templates";
 import { GridEmptyState } from "../components/grid/empty-state";
 import { GridPending } from "../components/grid/grid-pending";
 import { LogGrid } from "../components/grid/log-grid";
@@ -28,6 +31,8 @@ import {
   lastUpdated,
   qualityReading,
   rejectionReason,
+  statusTag,
+  statusWord,
   templateView,
   type TemplateRecord,
 } from "../lib/template-view";
@@ -51,8 +56,13 @@ export const Route = createFileRoute("/templates")({
   loaderDeps: ({ search }) => ({ wabaId: search.wabaId }),
   loader: ({ deps }) => listTemplates({ data: { wabaId: deps.wabaId } }),
   component: TemplatesPage,
-  pendingComponent: () => <GridPending title="Templates" kicker="Cloud API" columns={pendingColumns} />,
+  pendingComponent: TemplatesPending,
 });
+
+function TemplatesPending() {
+  const m = useMessages(templatesMessages);
+  return <GridPending title={m.page.title} kicker={m.kicker} columns={pendingColumns(m)} />;
+}
 
 const columnHelper = createColumnHelper<DataGridFeatures, TemplateRecord>();
 
@@ -67,10 +77,10 @@ const UPDATED_WIDTH = "w-[12%]";
 const STATUS_FILTERS = ["APPROVED", "PENDING", "REJECTED", "PAUSED", "DISABLED"];
 
 /** The row's own door into the template page: the name, plus a line of its body. */
-function nameColumn(onOpen?: (row: TemplateRecord) => void) {
+function nameColumn(m: TemplatesCopy, onOpen?: (row: TemplateRecord) => void) {
   return columnHelper.accessor("name", {
     id: "name",
-    header: "Name",
+    header: m.page.columns.name,
     cell: (info) => {
       const row = info.row.original;
       const name = info.getValue();
@@ -87,7 +97,7 @@ function nameColumn(onOpen?: (row: TemplateRecord) => void) {
                 event.stopPropagation();
                 onOpen(row);
               }}
-              aria-label={`Open ${name}`}
+              aria-label={m.page.open(name)}
               className={`w-fit font-mono text-xs text-foreground ${COUNT_LINK} hover:text-ink`}
             >
               {name}
@@ -103,73 +113,78 @@ function nameColumn(onOpen?: (row: TemplateRecord) => void) {
   });
 }
 
-const categoryColumn = columnHelper.accessor("category", {
-  id: "category",
-  header: "Category",
-  cell: (info) => categoryLabel(info.getValue()),
-  meta: { headerClassName: CATEGORY_WIDTH, cellClassName: `${CATEGORY_WIDTH} whitespace-nowrap` },
-});
+const categoryColumn = (m: TemplatesCopy) =>
+  columnHelper.accessor("category", {
+    id: "category",
+    header: m.page.columns.category,
+    cell: (info) => categoryLabel(info.getValue(), m),
+    meta: { headerClassName: CATEGORY_WIDTH, cellClassName: `${CATEGORY_WIDTH} whitespace-nowrap` },
+  });
 
-const languageColumn = columnHelper.accessor("language", {
-  id: "language",
-  header: "Language",
-  cell: (info) => <span className="font-mono text-xs">{info.getValue() ?? "—"}</span>,
-  meta: { headerClassName: LANGUAGE_WIDTH, cellClassName: `${LANGUAGE_WIDTH} whitespace-nowrap` },
-});
+const languageColumn = (m: TemplatesCopy) =>
+  columnHelper.accessor("language", {
+    id: "language",
+    header: m.page.columns.language,
+    cell: (info) => <span className="font-mono text-xs">{info.getValue() ?? "—"}</span>,
+    meta: { headerClassName: LANGUAGE_WIDTH, cellClassName: `${LANGUAGE_WIDTH} whitespace-nowrap` },
+  });
 
 /** The status tag, plus the one reason an operator would act on: a rejection, or poor quality. */
-const statusColumn = columnHelper.accessor("status", {
-  id: "status",
-  header: "Status",
-  cell: (info) => {
-    const row = info.row.original;
-    const status = info.getValue();
-    const rejected = rejectionReason(row);
-    const quality = qualityReading(row);
-    const note = rejected
-      ? { text: rejected, ink: "text-destructive-foreground" }
-      : quality && quality.tone !== "neutral"
-        ? {
-            text: `${quality.label} quality`,
-            ink: quality.tone === "warning" ? "text-warning-foreground" : "text-destructive-foreground",
-          }
-        : null;
-    return (
-      <span className="flex flex-col items-start gap-1">
-        {status ? <StatusTag status={status} /> : "—"}
-        {note ? <span className={`text-xs ${note.ink}`}>{note.text}</span> : null}
-      </span>
-    );
-  },
-  meta: { headerClassName: STATUS_WIDTH, cellClassName: STATUS_WIDTH },
-});
+const statusColumn = (m: TemplatesCopy) =>
+  columnHelper.accessor("status", {
+    id: "status",
+    header: m.page.columns.status,
+    cell: (info) => {
+      const row = info.row.original;
+      const status = info.getValue();
+      const rejected = rejectionReason(row, m);
+      const quality = qualityReading(row, m);
+      const note = rejected
+        ? { text: rejected, ink: "text-destructive-foreground" }
+        : quality && quality.tone !== "neutral"
+          ? {
+              text: m.quality.of(quality.label),
+              ink: quality.tone === "warning" ? "text-warning-foreground" : "text-destructive-foreground",
+            }
+          : null;
+      const tag = status ? statusTag(status, m) : null;
+      return (
+        <span className="flex flex-col items-start gap-1">
+          {tag ? <StatusTag status={tag.label} tone={tag.tone} /> : "—"}
+          {note ? <span className={`text-xs ${note.ink}`}>{note.text}</span> : null}
+        </span>
+      );
+    },
+    meta: { headerClassName: STATUS_WIDTH, cellClassName: STATUS_WIDTH },
+  });
 
-const updatedColumn = columnHelper.display({
-  id: "updated",
-  header: "Updated",
-  cell: (info) => {
-    const date = lastUpdated(info.row.original);
-    return date ? (
-      <span className="font-mono text-xs" title={date.toISOString()}>
-        {date.toISOString().slice(0, 10)}
-      </span>
-    ) : (
-      <span className="text-muted-foreground">—</span>
-    );
-  },
-  meta: { headerClassName: UPDATED_WIDTH, cellClassName: `${UPDATED_WIDTH} whitespace-nowrap` },
-});
+const updatedColumn = (m: TemplatesCopy) =>
+  columnHelper.display({
+    id: "updated",
+    header: m.page.columns.updated,
+    cell: (info) => {
+      const date = lastUpdated(info.row.original);
+      return date ? (
+        <span className="font-mono text-xs" title={date.toISOString()}>
+          {date.toISOString().slice(0, 10)}
+        </span>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      );
+    },
+    meta: { headerClassName: UPDATED_WIDTH, cellClassName: `${UPDATED_WIDTH} whitespace-nowrap` },
+  });
 
 /** The pending view reads only the headers; the empty action column keeps its layout. */
-const pendingColumns = [
-  nameColumn(),
-  categoryColumn,
-  languageColumn,
-  statusColumn,
-  updatedColumn,
+const pendingColumns = (m: TemplatesCopy) => [
+  nameColumn(m),
+  categoryColumn(m),
+  languageColumn(m),
+  statusColumn(m),
+  updatedColumn(m),
   columnHelper.display({
     id: "action",
-    header: () => <span className="sr-only">Actions</span>,
+    header: () => <span className="sr-only">{m.page.columns.actions}</span>,
     cell: () => null,
     meta: { skeleton: null },
   }),
@@ -192,6 +207,7 @@ function TemplatesPage() {
   const navigate = Route.useNavigate();
   const root = useLoaderData({ from: "__root__" });
   const router = useRouter();
+  const m = useMessages(templatesMessages);
   const [sending, setSending] = useState<TemplateRecord | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   // The box follows the URL (Clear filters, Back) without fighting a trailing space being typed.
@@ -206,11 +222,10 @@ function TemplatesPage() {
     ready?.resources.wabas.find((waba) => waba.wabaId === selectedWabaId)?.phones ?? [];
   const canSend = Boolean(selectedWabaId) && phones.length > 0;
   const canOperate = rootRole(root)?.canOperate ?? false;
-  const businessName = phones[0]?.displayPhoneNumber || "Your business";
 
   if (!result.ok) {
     return (
-      <Page title="Templates" kicker="Cloud API">
+      <Page title={m.page.title} kicker={m.kicker}>
         <FailureView failure={result} />
       </Page>
     );
@@ -221,12 +236,12 @@ function TemplatesPage() {
     const detail =
       typeof templates.error === "string" ? templates.error : JSON.stringify(templates.error, null, 2);
     return (
-      <Page title="Templates" kicker="Cloud API">
+      <Page title={m.page.title} kicker={m.kicker}>
         <Frame variant="default" spacing="sm">
           <FramePanel fit>
             <FrameHeader>
-              <FrameTitle>Failed to load templates</FrameTitle>
-              <FrameDescription>The gateway returned an error while loading message templates.</FrameDescription>
+              <FrameTitle>{m.page.loadFailedTitle}</FrameTitle>
+              <FrameDescription>{m.page.loadFailed}</FrameDescription>
             </FrameHeader>
             <pre className="mt-2 overflow-auto border border-destructive/20 bg-destructive/10 p-3 text-destructive-foreground text-xs whitespace-pre-wrap break-words">
               {detail}
@@ -277,7 +292,7 @@ function TemplatesPage() {
 
   const actionColumn = columnHelper.display({
     id: "action",
-    header: () => <span className="sr-only">Actions</span>,
+    header: () => <span className="sr-only">{m.page.columns.actions}</span>,
     cell: (info) => {
       const row = info.row.original;
       const actions = actionsFor(row);
@@ -297,7 +312,7 @@ function TemplatesPage() {
   const toolbar = (
     <>
       <label className="sr-only" htmlFor="template-search">
-        Search templates by name or text
+        {m.page.search}
       </label>
       <span className="relative">
         <SearchIcon
@@ -308,7 +323,7 @@ function TemplatesPage() {
           id="template-search"
           type="search"
           value={searchText}
-          placeholder="Search"
+          placeholder={m.page.searchPlaceholder}
           autoComplete="off"
           className="h-8 w-44 rounded-none pl-7 text-sm"
           onChange={(event) => {
@@ -318,24 +333,24 @@ function TemplatesPage() {
         />
       </span>
       <label className="sr-only" htmlFor="template-status-filter">
-        Filter templates by status
+        {m.page.filterByStatus}
       </label>
       <Select value={status ?? "all"} onValueChange={(value) => setFilter({ status: !value || value === "all" ? undefined : value })}>
         <SelectTrigger id="template-status-filter" size="sm" className="w-36">
-          <SelectValue>{(value: string | null) => (value === "all" ? "all statuses" : value?.toLowerCase())}</SelectValue>
+          <SelectValue>{(value: string | null) => (value === "all" ? m.page.allStatuses : statusWord(value, m))}</SelectValue>
         </SelectTrigger>
         <SelectContent align="end">
-          <SelectItem value="all">all statuses</SelectItem>
+          <SelectItem value="all">{m.page.allStatuses}</SelectItem>
           {STATUS_FILTERS.map((value) => (
             <SelectItem key={value} value={value}>
-              {value.toLowerCase()}
+              {statusWord(value, m)}
             </SelectItem>
           ))}
         </SelectContent>
       </Select>
       {selectedWabaId ? (
         <Button type="button" size="sm" onClick={newTemplate}>
-          New template
+          {m.page.newTemplate}
         </Button>
       ) : null}
     </>
@@ -344,20 +359,20 @@ function TemplatesPage() {
   const narrowed = Boolean(status || q);
 
   return (
-    <Page title="Templates" kicker="Cloud API" actions={toolbar}>
+    <Page title={m.page.title} kicker={m.kicker} actions={toolbar}>
       <LogGrid
         columns={
           selectedWabaId
-            ? [nameColumn(openTemplate), categoryColumn, languageColumn, statusColumn, updatedColumn, actionColumn]
-            : [nameColumn(openTemplate), categoryColumn, languageColumn, statusColumn, updatedColumn]
+            ? [nameColumn(m, openTemplate), categoryColumn(m), languageColumn(m), statusColumn(m), updatedColumn(m), actionColumn]
+            : [nameColumn(m, openTemplate), categoryColumn(m), languageColumn(m), statusColumn(m), updatedColumn(m)]
         }
         data={visible}
         onRowClick={openTemplate}
         emptyMessage={
           narrowed ? (
             <GridEmptyState
-              label="NO MATCHES"
-              description="No templates match this search."
+              label={m.page.noMatchesLabel}
+              description={m.page.noMatches}
               action={
                 <Button
                   type="button"
@@ -366,14 +381,14 @@ function TemplatesPage() {
                   className="rounded-none"
                   onClick={() => setFilter({ status: undefined, q: undefined })}
                 >
-                  Clear filters
+                  {m.page.clearFilters}
                 </Button>
               }
             />
           ) : (
             <GridEmptyState
-              label="NO TEMPLATES"
-              description="Templates are the only way to message a customer who has not written in the last 24 hours. Create one and Meta reviews it, often within minutes."
+              label={m.page.emptyLabel}
+              description={m.page.empty}
               action={
                 selectedWabaId ? (
                   <Button
@@ -383,7 +398,7 @@ function TemplatesPage() {
                     className="rounded-none"
                     onClick={newTemplate}
                   >
-                    New template
+                    {m.page.newTemplate}
                   </Button>
                 ) : undefined
               }
@@ -456,6 +471,7 @@ function TemplateRowActions({
   onDuplicate?: () => void;
   onDelete?: () => void;
 }) {
+  const m = useMessages(templatesMessages);
   return (
     // Stops the row's click, and covers only the trigger (inline-flex): see
     // DASHBOARD-DESIGN.md, "Table rows".
@@ -469,22 +485,22 @@ function TemplateRowActions({
               variant="ghost"
               size="icon-sm"
               className="rounded-none"
-              aria-label={`Actions for ${name}${language ? ` (${language})` : ""}`}
+              aria-label={m.page.actionsFor(name, language)}
             />
           }
         >
           <MoreHorizontalIcon aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="min-w-40">
-          {onSend ? <DropdownMenuItem onClick={onSend}>Send test</DropdownMenuItem> : null}
-          {onSendList ? <DropdownMenuItem onClick={onSendList}>Send to a list</DropdownMenuItem> : null}
-          {onEdit ? <DropdownMenuItem onClick={onEdit}>Edit</DropdownMenuItem> : null}
-          {onView ? <DropdownMenuItem onClick={onView}>View</DropdownMenuItem> : null}
-          {onAddLanguage ? <DropdownMenuItem onClick={onAddLanguage}>Add language</DropdownMenuItem> : null}
-          {onDuplicate ? <DropdownMenuItem onClick={onDuplicate}>Duplicate</DropdownMenuItem> : null}
+          {onSend ? <DropdownMenuItem onClick={onSend}>{m.rowMenu.send}</DropdownMenuItem> : null}
+          {onSendList ? <DropdownMenuItem onClick={onSendList}>{m.rowMenu.sendList}</DropdownMenuItem> : null}
+          {onEdit ? <DropdownMenuItem onClick={onEdit}>{m.rowMenu.edit}</DropdownMenuItem> : null}
+          {onView ? <DropdownMenuItem onClick={onView}>{m.rowMenu.view}</DropdownMenuItem> : null}
+          {onAddLanguage ? <DropdownMenuItem onClick={onAddLanguage}>{m.rowMenu.addLanguage}</DropdownMenuItem> : null}
+          {onDuplicate ? <DropdownMenuItem onClick={onDuplicate}>{m.rowMenu.duplicate}</DropdownMenuItem> : null}
           {onDelete ? (
             <DropdownMenuItem variant="destructive" onClick={onDelete}>
-              Delete
+              {m.rowMenu.delete}
             </DropdownMenuItem>
           ) : null}
         </DropdownMenuContent>

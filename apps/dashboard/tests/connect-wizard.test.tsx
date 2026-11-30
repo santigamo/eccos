@@ -38,7 +38,9 @@ const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ConnectWizard } = await import("../src/components/connect-wizard/connect-wizard");
 const { resetConnectGuards } = await import("../src/components/dashboard/use-embedded-signup");
-const { CONNECT_COPY } = await import("../src/lib/connect-flow/language");
+const { connectFlow } = await import("../src/messages/connect-flow");
+const { LocaleProvider } = await import("../src/i18n/context");
+type Locale = import("../src/i18n/locales").Locale;
 
 type LoginCallback = (response: { authResponse?: { code?: string } | null }) => void;
 
@@ -127,8 +129,12 @@ async function mount(node: ReactNode): Promise<HTMLElement> {
   return host;
 }
 
-const wizard = (props: Partial<Parameters<typeof ConnectWizard>[0]> = {}) =>
-  mount(<ConnectWizard navigate={(path) => navigated.push(path)} abandonDelayMs={10} popupWatchdogMs={3_000} {...props} />);
+const wizard = ({ locale = "en", ...props }: Partial<Parameters<typeof ConnectWizard>[0]> & { locale?: Locale } = {}) =>
+  mount(
+    <LocaleProvider initial={locale}>
+      <ConnectWizard navigate={(path) => navigated.push(path)} abandonDelayMs={10} popupWatchdogMs={3_000} {...props} />
+    </LocaleProvider>,
+  );
 
 function control(host: HTMLElement, text: string): HTMLElement {
   const found = [...host.querySelectorAll<HTMLElement>("button, a, label")].find((el) => el.textContent?.includes(text));
@@ -471,12 +477,12 @@ describe("other outcomes", () => {
 });
 
 describe("languages", () => {
-  test("starts in the language given, and the switcher changes every screen", async () => {
-    const host = await wizard({ language: "es" });
-    expect(heading(host)).toBe(CONNECT_COPY.es.start.title);
+  test("starts in the console's language, and the switcher changes every screen", async () => {
+    const host = await wizard({ locale: "es" });
+    expect(heading(host)).toBe(connectFlow.es.start.title);
     expect(host.querySelector("[lang]")?.getAttribute("lang")).toBe("es");
     await act(async () => (host.querySelector('button[lang="it"]') as HTMLElement).click());
-    expect(heading(host)).toBe(CONNECT_COPY.it.start.title);
+    expect(heading(host)).toBe(connectFlow.it.start.title);
     expect(host.querySelector('button[lang="it"]')?.getAttribute("aria-pressed")).toBe("true");
   });
 });

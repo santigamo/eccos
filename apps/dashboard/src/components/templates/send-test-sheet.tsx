@@ -17,9 +17,14 @@ import {
 } from "@/components/ui/sheet";
 import { sendTemplateTest } from "../../server/gateway";
 import type { SendTemplateTestResult } from "../../server/gateway";
+import { useMessages } from "../../i18n/context";
 import { failureCopy, sendTestFailureCopy } from "../../lib/failure";
+import { type ErrorCopy, en as errorsEn } from "../../messages/errors/en";
+import { errors } from "../../messages/errors";
+import { templates } from "../../messages/templates";
+import { unsupportedReason } from "../../lib/template-rule-copy";
 import { previewBody, type TemplateSendability, type TemplateVariables } from "@eccos/core/template-rules";
-import type { TemplateView } from "../../lib/template-view";
+import { statusTag, type TemplateView } from "../../lib/template-view";
 import { WhatsAppPreview } from "./whatsapp-preview";
 import type {
   ButtonUrlParam,
@@ -77,11 +82,6 @@ export interface ScheduleSlot {
 }
 
 type Notice = { ok: true; messageId: string } | ({ ok: false } & FailureNotice);
-
-const SEND_THREW = {
-  title: "Send failed",
-  detail: "The console could not complete the send. Check Messages before trying again.",
-};
 
 export const LABEL = "mb-1 block text-[11px] font-medium tracking-wider text-muted-foreground uppercase";
 
@@ -155,11 +155,12 @@ export function assembleSendTestPayload(input: {
 export function assemblePreviewButtonUrls(
   slots: { index: number; urlPrefix: string }[],
   fills: { index: number; text: string }[],
+  label: (n: number) => string = (n) => `Button ${n}`,
 ): { label: string; url: string }[] {
   return slots.map((slot, position) => {
     const fill = fills[position]?.text.trim();
     return {
-      label: `Button ${position + 1}`,
+      label: label(position + 1),
       url: fill ? `${slot.urlPrefix}${fill}` : `${slot.urlPrefix}{{n}}`,
     };
   });
@@ -180,6 +181,9 @@ export function SendTestForm({
   schedule,
   initial,
 }: SendTestFormProps) {
+  const copy = useMessages(templates);
+  const m = copy.send;
+  const e = useMessages(errors);
   const variables = sendability.kind === "ready" ? sendability.body : [];
   const examples = () =>
     Object.fromEntries(variables.map((variable) => [variable.key, prefillExamples ? (variable.example ?? "") : ""]));
@@ -238,17 +242,17 @@ export function SendTestForm({
         if (!result.ok) {
           // A boundary failure (unreachable / unauthenticated / forbidden) is a
           // different class from a refused send, and keeps its own mapping.
-          const copy = failureCopy(result);
-          setNotice({ ok: false, title: copy.title, detail: copy.detail });
+          const failure = failureCopy(result, e.failure);
+          setNotice({ ok: false, title: failure.title, detail: failure.detail });
           return false;
         }
-        setNotice(noticeFor(result.data));
+        setNotice(noticeFor(result.data, e));
         if (result.data.ok) onSent?.(recipient);
         return result.data.ok;
       });
     } catch {
       // A thrown send never reached Meta's answer: say so, and stay retryable.
-      setNotice({ ok: false, title: SEND_THREW.title, detail: SEND_THREW.detail });
+      setNotice({ ok: false, title: m.threw.title, detail: m.threw.detail });
     } finally {
       setPhase(gate.current.phase);
     }
@@ -272,7 +276,7 @@ export function SendTestForm({
     return (
       <div className="flex flex-col gap-3 px-4 pb-4">
         <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">
-          {sendability.reason}
+          {unsupportedReason(sendability, copy.rules)}
         </p>
       </div>
     );
@@ -282,14 +286,14 @@ export function SendTestForm({
   // The preview's button lines: what the operator typed, assembled into the
   // URLs Meta will receive, rendered under the body preview.
   const previewButtonLines =
-    buttonSlots.length > 0 ? assemblePreviewButtonUrls(buttonSlots, buttonParams) : [];
+    buttonSlots.length > 0 ? assemblePreviewButtonUrls(buttonSlots, buttonParams, m.button) : [];
 
   return (
     <form onSubmit={onSubmit} aria-busy={phase === "sending"} className="flex flex-col gap-4 px-4 pb-4">
       <fieldset disabled={phase !== "idle"} className="contents">
-        {schedule ? <h3 className="m-0 text-sm font-semibold text-foreground">Message</h3> : null}
+        {schedule ? <h3 className="m-0 text-sm font-semibold text-foreground">{m.message}</h3> : null}
         <div>
-          <span className={LABEL}>From</span>
+          <span className={LABEL}>{m.from}</span>
           {phones.length === 1 ? (
             <p className="m-0 font-mono text-xs text-foreground">
               {phones[0]?.displayPhoneNumber || "—"}
@@ -313,13 +317,13 @@ export function SendTestForm({
 
         {fixedRecipient ? (
           <div>
-            <span className={LABEL}>To</span>
+            <span className={LABEL}>{m.to}</span>
             <p className="m-0 font-mono text-xs text-foreground">{formatCustomerId(fixedRecipient)}</p>
           </div>
         ) : (
           <div>
             <label htmlFor="send-test-recipient" className={LABEL}>
-              Recipient
+              {m.recipient}
             </label>
             <Input
               id="send-test-recipient"
@@ -329,12 +333,10 @@ export function SendTestForm({
               autoComplete="off"
               value={typedRecipient}
               onChange={(event) => setTypedRecipient(event.target.value)}
-              placeholder="+34 600 00 00 11"
+              placeholder={m.recipientPlaceholder}
             />
             <p className="mt-1 m-0 max-w-prose text-xs text-pretty text-muted-foreground">
-              {schedule
-                ? "Include the country code."
-                : "With a Cloud API test number, only recipients on its allowed list can receive messages."}
+              {schedule ? m.recipientScheduled : m.recipientTest}
             </p>
           </div>
         )}
@@ -358,7 +360,7 @@ export function SendTestForm({
         {headerMedia ? (
           <div>
             <label htmlFor="send-test-header-media" className={LABEL}>
-              {`${headerMedia} header`}
+              {m.headerLabel(m.mediaKinds[headerMedia] ?? headerMedia)}
             </label>
             <Input
               id="send-test-header-media"
@@ -373,19 +375,18 @@ export function SendTestForm({
             {/* Says who fetches it, because that is the surprising part and the
                 reason no upload is asked for. */}
             <p className="mt-1 mb-0 max-w-prose text-xs text-pretty text-muted-foreground">
-              A public link to the {headerMedia}. Meta fetches it when the message
-              is sent.
+              {m.headerHint(m.mediaKinds[headerMedia] ?? headerMedia)}
             </p>
           </div>
         ) : null}
 
         {buttonSlots.length > 0 ? (
           <div className="flex flex-col gap-3">
-            <p className="m-0 max-w-prose text-xs text-pretty text-muted-foreground">Button links</p>
+            <p className="m-0 max-w-prose text-xs text-pretty text-muted-foreground">{m.buttonLinks}</p>
             {buttonSlots.map((slot, index) => (
               <div key={slot.index}>
                 <label htmlFor={`send-test-button-${slot.index}`} className={LABEL}>
-                  Button {slot.index + 1}
+                  {m.button(slot.index + 1)}
                 </label>
                 <Input
                   id={`send-test-button-${slot.index}`}
@@ -402,11 +403,11 @@ export function SendTestForm({
 
         {view ? (
           <div>
-            <span className={LABEL}>Preview</span>
+            <span className={LABEL}>{m.preview}</span>
             <WhatsAppPreview
               businessName={
                 phones.find((phone) => phone.phoneNumberId === phoneNumberId)?.displayPhoneNumber ||
-                "Your business"
+                m.yourBusiness
               }
               header={view.header}
               headerImageUrl={headerMedia === "image" && /^https:\/\/\S+$/.test(headerLink.trim()) ? headerLink.trim() : undefined}
@@ -430,7 +431,7 @@ export function SendTestForm({
           </div>
         ) : preview ? (
           <div>
-            <span className={LABEL}>Preview</span>
+            <span className={LABEL}>{m.preview}</span>
             {/* Quiet and inert: `--ghost-fill` is the ghost CONTROL body, and a
                 preview that wore it would read as something to click. */}
             <p className="m-0 border border-(--line) bg-muted p-3 text-sm whitespace-pre-wrap text-foreground">
@@ -474,12 +475,13 @@ export function SendTestForm({
 
 /** The schedule's primary, pinned under the form: it names the time, so the click confirms it. */
 function ScheduleAction({ label, busy }: { label: string; busy: boolean }) {
+  const m = useMessages(templates).send;
   return (
     <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-(--line) bg-popover px-4 pt-4 pb-1">
       <Button type="submit" className="w-full" aria-busy={busy} disabled={busy}>
-        {busy ? "Scheduling…" : label}
+        {busy ? m.scheduling : label}
       </Button>
-      <p className="m-0 text-center text-xs text-muted-foreground">You can cancel it from the list until it is sent.</p>
+      <p className="m-0 text-center text-xs text-muted-foreground">{m.cancelable}</p>
     </div>
   );
 }
@@ -494,21 +496,22 @@ function ScheduleAction({ label, busy }: { label: string; busy: boolean }) {
 export function SendTestAction({
   phase,
   onSendAnother,
-  label = "Send test message",
+  label,
 }: {
   phase: SendPhase;
   onSendAnother: () => void;
   label?: string;
 }) {
+  const m = useMessages(templates).send;
   const sending = phase === "sending";
   return (
     <div className="flex flex-col items-start gap-2">
       <Button type="submit" aria-busy={sending} disabled={phase !== "idle"}>
-        {phase === "sent" ? "Sent" : sending ? "Sending…" : label}
+        {phase === "sent" ? m.sent : sending ? m.sending : (label ?? m.sendLabel)}
       </Button>
       {phase === "sent" ? (
         <Button type="button" variant="outline" onClick={onSendAnother}>
-          Send another
+          {m.sendAnother}
         </Button>
       ) : null}
     </div>
@@ -516,9 +519,9 @@ export function SendTestAction({
 }
 
 /** Per-code copy, never a raw Graph payload. */
-function noticeFor(result: SendTemplateTestResult): Notice {
+function noticeFor(result: SendTemplateTestResult, e: ErrorCopy = errorsEn): Notice {
   if (result.ok) return { ok: true, messageId: result.messageId };
-  const copy = sendTestFailureCopy(result.code, result.detail);
+  const copy = sendTestFailureCopy(result.code, result.detail, e.send);
   return {
     ok: false,
     title: copy.title,
@@ -530,15 +533,16 @@ function noticeFor(result: SendTemplateTestResult): Notice {
 }
 
 export function NoticeBody({ notice, wabaId }: { notice: Notice; wabaId: string }) {
+  const m = useMessages(templates).send;
   if (notice.ok) {
     return (
       <span className="block text-sm text-foreground">
         <span className="font-mono text-xs">
-          Sent {"·"} {notice.messageId}
+          {m.sentLine(notice.messageId)}
         </span>{" "}
         {/* Data rule 2: the result links to the row that evidences it. */}
         <Link to="/messages" search={{ wabaId }} className="underline underline-offset-4">
-          View in messages
+          {m.viewInMessages}
         </Link>
       </span>
     );
@@ -554,7 +558,7 @@ export function NoticeBody({ notice, wabaId }: { notice: Notice; wabaId: string 
       ) : null}
       {notice.testPhone ? (
         <Link to="/numbers" search={{ wabaId, test: notice.testPhone }} className="mt-1 block text-sm underline underline-offset-4">
-          Open Numbers
+          {m.openNumbers}
         </Link>
       ) : null}
     </span>
@@ -578,6 +582,8 @@ export function SendTestSheet({
   onOpenChange: (open: boolean) => void;
   status: string | undefined;
 }) {
+  const m = useMessages(templates);
+  const tag = status ? statusTag(status, m) : null;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-md">
@@ -585,9 +591,9 @@ export function SendTestSheet({
           <SheetTitle className="font-mono text-sm break-all">
             {form.templateName} {"·"} {form.languageCode}
           </SheetTitle>
-          {status ? (
+          {tag ? (
             <span className="w-fit">
-              <StatusTag status={status.toLowerCase()} />
+              <StatusTag status={tag.label} tone={tag.tone} />
             </span>
           ) : null}
         </SheetHeader>

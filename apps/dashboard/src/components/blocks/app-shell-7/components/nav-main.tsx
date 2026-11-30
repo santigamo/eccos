@@ -14,6 +14,8 @@ import { NAV_MAIN, type NavGroup } from "./data"
 import { useIdlePrefetch } from "@/hooks/use-idle-prefetch"
 import { hasNumberScope, hasWabaScope } from "@/lib/scope-requirements"
 import { rootRole } from "@/lib/root-role"
+import { useMessages } from "@/i18n/context"
+import { shell } from "@/messages/shell"
 
 export function NavMain() {
   const { pathname } = useLocation()
@@ -70,13 +72,14 @@ function NavGroupSection({
   hasNumber: boolean
   hasWaba: boolean
 }) {
+  const { nav } = useMessages(shell)
   return (
     <SidebarGroup className="py-0">
-      {group.label ? (
+      {group.id === "overview" ? null : (
         <SidebarGroupLabel className="text-muted-foreground text-[11px] font-medium tracking-wider uppercase in-data-[state=collapsed]:hidden">
-          {group.label}
+          {nav.groups[group.id]}
         </SidebarGroupLabel>
-      ) : null}
+      )}
       <SidebarGroupContent>
         <SidebarMenu className="gap-0.25">
           {group.items.map((item) => {
@@ -88,14 +91,12 @@ function NavGroupSection({
                 : item.requires === "waba"
                   ? !hasWaba
                   : false
-            // Two levels, two remedies: a WABA-level page is waiting on the
-            // connection itself, a data-plane page on the number inside it.
-            const blocker =
-              item.requires === "waba" ? "connect a WhatsApp account first" : "connect a number first"
+            const label = nav.items[item.id]
             return (
               <SidebarMenuItem key={item.id}>
                 <SidebarMenuButton
-                  tooltip={locked ? `${item.label} (${blocker})` : item.label}
+                  // Two levels, two remedies: a WABA-level page waits on the connection, a data-plane page on its number.
+                  tooltip={locked ? nav.locked[item.requires === "waba" ? "waba" : "number"](label) : label}
                   isActive={isActive}
                   aria-disabled={locked || undefined}
                   className={locked ? "pointer-events-none opacity-40" : undefined}
@@ -108,7 +109,7 @@ function NavGroupSection({
                   }
                 >
                   {item.icon}
-                  <span>{item.label}</span>
+                  <span>{label}</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )

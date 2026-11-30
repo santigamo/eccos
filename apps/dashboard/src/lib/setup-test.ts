@@ -1,4 +1,6 @@
 import type { ConversationSummary, InboundRow, OutboundRow } from "@eccos/gateway-contract";
+import type { Locale } from "../i18n/locales";
+import { type ErrorCopy, en } from "../messages/errors/en";
 import { knownMetaError } from "./failure";
 import { errorReading } from "./logs";
 
@@ -56,27 +58,27 @@ export type SendOutcome =
   | { state: "failed"; reason: string | null; code: string | null };
 
 /** Meta's own receipt: delivered (or read, which implies it) reached the phone. */
-function outcomeOf(row: OutboundRow): SendOutcome {
+function outcomeOf(row: OutboundRow, meta: ErrorCopy["meta"]): SendOutcome {
   const reached = row.trail?.find((event) => event.type === "delivered" || event.type === "read");
   if (reached) return { state: "delivered", at: reached.at };
   const failed = row.trail?.find((event) => event.type === "failed");
   if (row.status === "failed" || failed) {
     const code = (row.error ? errorReading(row.error).code : null) ?? failed?.errorCode ?? null;
-    return { state: "failed", reason: knownMetaError(code)?.title ?? null, code };
+    return { state: "failed", reason: knownMetaError(code, meta)?.title ?? null, code };
   }
   return { state: "waiting" };
 }
 
 /** Path A: the reply sent from the wizard, read by its Meta message id; null until the row is there. */
-export function replyOutcome(row: OutboundRow | null): SendOutcome {
-  return row ? outcomeOf(row) : { state: "waiting" };
+export function replyOutcome(row: OutboundRow | null, meta: ErrorCopy["meta"] = en.meta): SendOutcome {
+  return row ? outcomeOf(row, meta) : { state: "waiting" };
 }
 
 /** Path C: a send to the operator's own phone since the test started, from their software or from here. */
-export function sendToOutcome(rows: OutboundRow[], to: string, since: number): SendOutcome {
+export function sendToOutcome(rows: OutboundRow[], to: string, since: number, meta: ErrorCopy["meta"] = en.meta): SendOutcome {
   const digits = digitsOf(to);
   const mine = rows.filter((r) => digitsOf(r.recipient) === digits && r.created_at >= since - CLOCK_SLACK_MS);
-  const outcomes = mine.map(outcomeOf);
+  const outcomes = mine.map((row) => outcomeOf(row, meta));
   return (
     outcomes.find((o) => o.state === "delivered") ??
     outcomes.find((o) => o.state === "failed") ??
@@ -151,9 +153,9 @@ export function forwardOutcome(rows: InboundRow[], since: number): ForwardOutcom
   return first ? { state: "arrived", message: writtenOf(first) } : { state: "waiting" };
 }
 
-/** A clock time, as the phone shows it. */
-export function shortTime(at: number): string {
-  return new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+/** A clock time, as the phone shows it, in the console's language (the browser's own when none is given). */
+export function shortTime(at: number, locale?: Locale): string {
+  return new Date(at).toLocaleTimeString(locale ?? [], { hour: "2-digit", minute: "2-digit" });
 }
 
 /** A number as people read it: the display form when there is one, else `+digits`. */

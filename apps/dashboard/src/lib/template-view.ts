@@ -6,6 +6,9 @@
 
 import { exampleValueOf, type TemplateDraft } from "./template-draft";
 import { analyzeDraftBody, type TemplateListRow } from "@eccos/core/template-rules";
+import { type TemplatesCopy, en } from "../messages/templates/en";
+import type { StatusTone } from "../ui";
+import { ruleMessage } from "./template-rule-copy";
 
 export type HeaderFormat = "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION";
 
@@ -156,45 +159,35 @@ export interface TemplateReviewFields {
 
 export type TemplateRecord = TemplateListRow & TemplateReviewFields;
 
-const REJECTION_COPY: Record<string, string> = {
-  ABUSIVE_CONTENT: "Abusive content",
-  CATEGORY_NOT_AVAILABLE: "Category not available",
-  INCORRECT_CATEGORY: "Incorrect category",
-  INVALID_FORMAT: "Invalid format",
-  PROMOTIONAL: "Promotional content",
-  SCAM: "Flagged as a scam",
-  TAG_CONTENT_MISMATCH: "Content does not match the category",
-};
-
 /** Why Meta rejected the template, or `null` when it says nothing useful. */
-export function rejectionReason(row: TemplateRecord): string | null {
+export function rejectionReason(row: TemplateRecord, m: TemplatesCopy = en): string | null {
   const reason = upper(row.rejected_reason);
   if (!reason || reason === "NONE") return null;
-  return REJECTION_COPY[reason] ?? reason.toLowerCase().replaceAll("_", " ");
+  return m.rejection[reason] ?? reason.toLowerCase().replaceAll("_", " ");
 }
 
 export type QualityTone = "neutral" | "warning" | "destructive";
 
 /** Meta's quality rating in its own WhatsApp Manager words. `null` when absent. */
-export function qualityReading(row: TemplateRecord): { label: string; tone: QualityTone } | null {
+export function qualityReading(row: TemplateRecord, m: TemplatesCopy = en): { label: string; tone: QualityTone } | null {
   switch (upper(row.quality_score?.score)) {
     case "GREEN":
-      return { label: "High", tone: "neutral" };
+      return { label: m.quality.high, tone: "neutral" };
     case "YELLOW":
-      return { label: "Medium", tone: "warning" };
+      return { label: m.quality.medium, tone: "warning" };
     case "RED":
-      return { label: "Low", tone: "destructive" };
+      return { label: m.quality.low, tone: "destructive" };
     case "UNKNOWN":
-      return { label: "Not rated yet", tone: "neutral" };
+      return { label: m.quality.notRated, tone: "neutral" };
     default:
       return null;
   }
 }
 
 /** `Utility`, `Marketing`, `Authentication`. */
-export function categoryLabel(category: string | undefined): string {
+export function categoryLabel(category: string | undefined, m: TemplatesCopy = en): string {
   const value = str(category).toLowerCase();
-  return value ? value[0]?.toUpperCase() + value.slice(1) : "—";
+  return value ? (m.categories[value] ?? value[0]?.toUpperCase() + value.slice(1)) : "—";
 }
 
 /** Meta's `last_updated_time` ("2026-10-02T09:14:31+0000") as a date, or `null`. */
@@ -202,6 +195,26 @@ export function lastUpdated(row: TemplateRecord): Date | null {
   const raw = str(row.last_updated_time).replace(/([+-]\d{2})(\d{2})$/, "$1:$2");
   const date = raw ? new Date(raw) : null;
   return date && !Number.isNaN(date.getTime()) ? date : null;
+}
+
+/** A Meta status as the console says it, lowercase: its own word, or Meta's with the underscores out. */
+export function statusWord(status: string | null | undefined, m: TemplatesCopy = en): string {
+  const key = (status ?? "").toLowerCase();
+  if (!key) return m.unknownStatus;
+  return m.statuses[key] ?? key.replaceAll("_", " ");
+}
+
+const STATUS_TONES: Record<string, StatusTone> = {
+  approved: "success",
+  pending: "warning",
+  paused: "warning",
+  rejected: "destructive",
+  "not created": "destructive",
+};
+
+/** The status tag's label in the console's language and its tone, which follows Meta's status, not the words. */
+export function statusTag(status: string, m: TemplatesCopy = en): { label: string; tone: StatusTone } {
+  return { label: statusWord(status, m).toUpperCase(), tone: STATUS_TONES[status.toLowerCase()] ?? "neutral" };
 }
 
 /** Meta's edit window: only these statuses can be edited at all. */
@@ -216,14 +229,6 @@ export type AuthoringReading =
 /** Everything else is refused: Meta's edit replaces every component, so one the form cannot hold would be deleted. */
 const AUTHORED_TYPES = new Set(["HEADER", "BODY", "FOOTER", "BUTTONS"]);
 
-const HEADER_NOUNS: Record<HeaderFormat | "TEXT", string> = {
-  TEXT: "a text header",
-  IMAGE: "an image header",
-  VIDEO: "a video header",
-  DOCUMENT: "a document header",
-  LOCATION: "a location header",
-};
-
 /**
  * Can the console's form carry this template, and with what draft?
  *
@@ -232,33 +237,30 @@ const HEADER_NOUNS: Record<HeaderFormat | "TEXT", string> = {
  * shape — anything else would silently drop the parts the form cannot hold,
  * because Meta's edit replaces every component.
  */
-export function authoringReading(row: TemplateRecord): AuthoringReading {
+export function authoringReading(row: TemplateRecord, m: TemplatesCopy = en): AuthoringReading {
   const category = upper(row.category);
   if (category !== "UTILITY" && category !== "MARKETING") {
-    return { ok: false, reason: "Authentication templates are managed in WhatsApp Manager." };
+    return { ok: false, reason: m.reading.authentication };
   }
   if (upper(row.parameter_format) === "NAMED") {
-    return { ok: false, reason: "It uses named variables, which the console does not author yet." };
+    return { ok: false, reason: m.reading.named };
   }
   const view = templateView(row);
-  if (!view || !view.body) return { ok: false, reason: "Meta returned this template without a body." };
+  if (!view || !view.body) return { ok: false, reason: m.reading.noBody };
   const other = (row.components as { type?: unknown }[]).find(
     (part) => !AUTHORED_TYPES.has(upper(part?.type)),
   );
   if (other) {
-    return {
-      ok: false,
-      reason: `It has a ${upper(other.type).toLowerCase().replaceAll("_", " ")} component, which the console does not author.`,
-    };
+    return { ok: false, reason: m.reading.component(upper(other.type).toLowerCase().replaceAll("_", " ")) };
   }
   if (view.header) {
-    return { ok: false, reason: `It has ${HEADER_NOUNS[view.header.format]}, which the console does not author yet.` };
+    return { ok: false, reason: m.reading.header(m.reading.headerKinds[view.header.format] ?? view.header.format) };
   }
   if (view.buttons.length > 3 || view.buttons.some((button) => button.kind !== "url")) {
-    return { ok: false, reason: "Its buttons are not all links, and the console authors link buttons only." };
+    return { ok: false, reason: m.reading.buttons };
   }
   const body = analyzeDraftBody(view.body);
-  if (!body.ok) return { ok: false, reason: body.reason };
+  if (!body.ok) return { ok: false, reason: ruleMessage(body.rule, m.rules) };
   const count = body.paramCount;
   return {
     ok: true,

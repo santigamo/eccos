@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Page } from "../ui";
+import { useMessages } from "../i18n/context";
+import { attachToken } from "../messages/attach-token";
 import { TokenConnectPanel } from "../components/dashboard/connect-token";
 
 /**
@@ -52,8 +54,9 @@ export const Route = createFileRoute("/numbers_/attach-token")({
  * has to say where they are before it shows them a credential field.
  */
 export function AttachTokenPage() {
+  const m = useMessages(attachToken).page;
   return (
-    <Page title="Attach by token" kicker="Connection">
+    <Page title={m.title} kicker={m.kicker}>
       <TokenConnectPanel />
     </Page>
   );

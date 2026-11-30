@@ -4,7 +4,7 @@ import { FrameDescription, FrameHeader, FrameTitle } from "../reui/frame";
 import { Button } from "../ui/button";
 import { Callout, ErrorReport } from "../ui/callout";
 import { type LinkOutcome, type LinkStart, type LinkView, connectLinkApi } from "../../lib/connect-link/api";
-import type { ConnectLinkCopy } from "../../lib/connect-link/en";
+import type { ConnectLinkCopy } from "../../messages/connect-link/en";
 import { forgetLinkToken, takeLinkToken } from "../../lib/connect-link/token";
 import { type ReportedSignupError, isSignupErrorCode } from "../../lib/connect-result";
 import { type SessionEvent, loginOptions, parseSessionEvent } from "../../lib/embedded-signup";

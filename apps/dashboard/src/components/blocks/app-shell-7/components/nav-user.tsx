@@ -19,6 +19,9 @@ import {
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
 import { ThemeMenu } from "@/components/theme-menu"
+import { LanguageMenu } from "@/components/language-menu"
+import { useMessages } from "@/i18n/context"
+import { shell } from "@/messages/shell"
 
 /**
  * The account section of the sidebar: who is signed in, and the way out.
@@ -31,6 +34,7 @@ export function NavUser() {
   const root = useLoaderData({ from: "__root__" })
   const user = root.user
   const [signingOut, setSigningOut] = useState(false)
+  const { user: m } = useMessages(shell)
 
   if (!user) return null
 
@@ -79,10 +83,11 @@ export function NavUser() {
               trigger, which already shows the same name and email. */}
           <DropdownMenuContent align="end" side="top" className="min-w-56">
             <ThemeMenu />
+            <LanguageMenu />
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={signingOut} onClick={() => void signOut()}>
               <LogOutIcon aria-hidden="true" />
-              {signingOut ? "Signing out…" : "Sign out"}
+              {signingOut ? m.signingOut : m.signOut}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

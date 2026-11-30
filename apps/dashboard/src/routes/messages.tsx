@@ -19,8 +19,8 @@ import { loaderFailure, outboundErrorReading } from "../lib/failure";
 import { listOutbound } from "../server/gateway";
 import type { OutboundRow, OutboundTrailEvent } from "../server/gateway";
 import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
-import { EMPTY_CELL, messageSummary, messageSummaryText } from "../lib/logs";
-import { COUNT_LINK, Page, StatusCounts, StatusTag, fmtTs } from "../ui";
+import { EMPTY_CELL, eventKindNoun, messageSummary, messageSummaryText } from "../lib/logs";
+import { COUNT_LINK, Page, StatusCounts, StatusTag, fmtTs, statusWord } from "../ui";
 import {
   Select,
   SelectContent,
@@ -29,6 +29,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { LIVE_STALE_MS } from "../lib/route-stale";
+import { useMessages } from "../i18n/context";
+import { type ErrorCopy, errors } from "../messages/errors";
+import { en as enErrors } from "../messages/errors/en";
+import { status as statusMessages } from "../messages/status";
+import { type LogsCopy, logs } from "../messages/logs";
 
 /**
  * ── MESSAGES ────────────────────────────────────────────────────────────────
@@ -76,10 +81,13 @@ export const Route = createFileRoute("/messages")({
   }),
   loader: ({ deps }) => listOutbound({ data: { ...deps, limit: PAGE_SIZE + 1 } }).catch(loaderFailure),
   component: MessagesPage,
-  pendingComponent: () => (
-    <GridPending title="Messages" kicker="Logs" columns={messageColumns()} />
-  ),
+  pendingComponent: MessagesPending,
 });
+
+function MessagesPending() {
+  const m = useMessages(logs);
+  return <GridPending title={m.messages.title} kicker={m.kicker} columns={messageColumns(m)} />;
+}
 
 const columnHelper = createColumnHelper<DataGridFeatures, OutboundRow>();
 
@@ -101,10 +109,10 @@ const columnHelper = createColumnHelper<DataGridFeatures, OutboundRow>();
  * `onOpen` is optional because the same column draws the pending view's header,
  * where there is no row to open.
  */
-function messageColumn(onOpen?: (row: OutboundRow) => void) {
+function messageColumn(m: LogsCopy, onOpen?: (row: OutboundRow) => void) {
   return columnHelper.accessor("request", {
     id: "message",
-    header: "Message",
+    header: m.messages.columns.message,
     cell: (info) => {
       const row = info.row.original;
       const label = messageSummaryText(messageSummary(row.id, row.request));
@@ -118,7 +126,7 @@ function messageColumn(onOpen?: (row: OutboundRow) => void) {
             event.stopPropagation();
             onOpen(row);
           }}
-          aria-label={`Inspect message ${row.id}`}
+          aria-label={m.messages.inspect(row.id)}
           className={`font-mono text-xs text-foreground ${COUNT_LINK} hover:text-ink`}
         >
           {label}
@@ -137,9 +145,9 @@ function messageColumn(onOpen?: (row: OutboundRow) => void) {
  * than by delay. The trail's own `failed` takes red; `delivered` and `read` are
  * ordinary progress and stay muted (data rule 1).
  */
-const trailColumn = columnHelper.accessor("trail", {
+const trailColumn = (m: LogsCopy) => columnHelper.accessor("trail", {
   id: "trail",
-  header: "Trail",
+  header: m.messages.columns.trail,
   cell: (info) => {
     const trail = info.getValue() ?? [];
     if (trail.length === 0) return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
@@ -158,7 +166,7 @@ const trailColumn = columnHelper.accessor("trail", {
               }
               title={fmtTs(event.at)}
             >
-              {event.type}
+              {eventKindNoun(event.type, 1, m.kinds)}
               {event.errorCode ? ` ${event.errorCode}` : ""}
             </span>
           </span>
@@ -173,9 +181,9 @@ function failedEvent(row: OutboundRow): OutboundTrailEvent | undefined {
   return row.trail?.find((event) => event.type === "failed");
 }
 
-const phoneColumn = columnHelper.accessor("phone_number_id", {
+const phoneColumn = (m: LogsCopy) => columnHelper.accessor("phone_number_id", {
   id: "phone_number_id",
-  header: "Phone",
+  header: m.messages.columns.phone,
   cell: (info) => <span className="font-mono text-xs">{info.getValue() ?? EMPTY_CELL}</span>,
   meta: { cellClassName: "text-foreground/80 break-all" },
 });
@@ -191,34 +199,34 @@ const phoneColumn = columnHelper.accessor("phone_number_id", {
  * both accounts get the table they need; the pending view shows it because it
  * cannot know yet.
  */
-function messageColumns(onOpen?: (row: OutboundRow) => void, showPhone = true) {
+function messageColumns(m: LogsCopy, onOpen?: (row: OutboundRow) => void, showPhone = true, meta: ErrorCopy["meta"] = enErrors.meta) {
   return [
     columnHelper.accessor("created_at", {
       id: "created_at",
-      header: "Created",
+      header: m.messages.columns.created,
       cell: (info) => <span className="font-mono text-xs">{fmtTs(info.getValue())}</span>,
       meta: { cellClassName: "align-top whitespace-nowrap" },
     }),
     columnHelper.accessor("recipient", {
       id: "recipient",
-      header: "To",
+      header: m.messages.columns.to,
       cell: (info) => <span className="font-mono text-xs">{info.getValue()}</span>,
       meta: { cellClassName: "whitespace-nowrap" },
     }),
-    messageColumn(onOpen),
+    messageColumn(m, onOpen),
     columnHelper.accessor("status", {
       id: "status",
-      header: "Meta",
+      header: m.messages.columns.meta,
       cell: (info) => <StatusTag status={info.getValue()} />,
       meta: { cellClassName: "whitespace-nowrap" },
     }),
-    trailColumn,
+    trailColumn(m),
     columnHelper.accessor("error", {
       id: "error",
-      header: "Error",
+      header: m.messages.columns.error,
       cell: (info) => {
         const failed = failedEvent(info.row.original);
-        const error = outboundErrorReading(info.getValue(), failed ? (failed.errorCode ?? null) : undefined);
+        const error = outboundErrorReading(info.getValue(), failed ? (failed.errorCode ?? null) : undefined, meta);
         if (!error) return EMPTY_CELL;
         const line = error.title ? `${error.title}. ${error.detail}` : error.detail;
         return (
@@ -236,12 +244,15 @@ function messageColumns(onOpen?: (row: OutboundRow) => void, showPhone = true) {
       },
       meta: { cellClassName: "text-foreground/80" },
     }),
-    ...(showPhone ? [phoneColumn] : []),
+    ...(showPhone ? [phoneColumn(m)] : []),
   ];
 }
 
 function MessagesPage() {
   const result = Route.useLoaderData();
+  const m = useMessages(logs);
+  const meta = useMessages(errors).meta;
+  const sw = useMessages(statusMessages).words;
   const { status, before, trail, message, wabaId } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
@@ -254,7 +265,7 @@ function MessagesPage() {
 
   if (!result.ok) {
     return (
-      <Page title="Messages" kicker="Logs" actions={refreshControls}>
+      <Page title={m.messages.title} kicker={m.kicker} actions={refreshControls}>
         <FailureView failure={result} />
       </Page>
     );
@@ -271,7 +282,7 @@ function MessagesPage() {
     navigate({ search: (prev) => ({ ...prev, message: row.id }) });
   const closeMessage = () => navigate({ search: (prev) => ({ ...prev, message: undefined }) });
 
-  const columns = messageColumns(openMessage, phones.length > 1);
+  const columns = messageColumns(m, openMessage, phones.length > 1, meta);
   const activeStatus = status ?? "all";
   const statuses = Array.from(
     new Set<string>([...META_STATUSES, ...rows.map((row) => row.status), ...(status ? [status] : [])]),
@@ -282,7 +293,7 @@ function MessagesPage() {
   const filterControl = (
     <>
       <label className="sr-only" htmlFor="message-status-filter">
-        Filter messages by what Meta answered
+        {m.messages.filterLabel}
       </label>
       {/* The fixed width and the label-rendering `SelectValue` are the house
           idiom from the forwarding queue — see the comments there for why each
@@ -301,14 +312,14 @@ function MessagesPage() {
       >
         <SelectTrigger id="message-status-filter" size="sm" className="w-36">
           <SelectValue>
-            {(value: string | null) => (value === "all" ? "all messages" : value)}
+            {(value: string | null) => (value === "all" ? m.messages.all : statusWord(sw, value ?? ""))}
           </SelectValue>
         </SelectTrigger>
         <SelectContent align="end">
-          <SelectItem value="all">all messages</SelectItem>
+          <SelectItem value="all">{m.messages.all}</SelectItem>
           {statuses.map((value) => (
             <SelectItem key={value} value={value}>
-              {value}
+              {statusWord(sw, value)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -319,8 +330,8 @@ function MessagesPage() {
 
   const emptyState = isNarrowed ? (
     <GridEmptyState
-      label="NO MATCHES"
-      description="No messages match this view."
+      label={m.noMatches}
+      description={m.messages.noMatches}
       action={
         <Button
           type="button"
@@ -329,19 +340,19 @@ function MessagesPage() {
           className="h-auto p-0 text-sm"
           onClick={() => navigate({ search: () => (wabaId ? { wabaId } : {}) })}
         >
-          Clear filters
+          {m.clearFilters}
         </Button>
       }
     />
   ) : (
     <GridEmptyState
-      label="NO MESSAGES YET"
-      description="Messages sent through the gateway API or the Send test sheet will appear here."
+      label={m.messages.emptyLabel}
+      description={m.messages.empty}
     />
   );
 
   return (
-    <Page title="Messages" kicker="Logs" actions={filterControl}>
+    <Page title={m.messages.title} kicker={m.kicker} actions={filterControl}>
       {/* Data rule 3's count row, above the evidence it counts. Every entry is
           a door into this same page, filtered — the counts and the rows can
           never disagree because they are the same list. */}

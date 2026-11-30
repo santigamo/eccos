@@ -6,28 +6,7 @@
 
 import { isStepUpReason, type StepUpReason } from "@eccos/auth-baseline/step-up";
 
-/**
- * The words for each step-up, in one place: the refusal a caller shows when
- * nobody could be asked, and the sheet that asks. `title` is also what the button that opens the sheet says.
- */
-export const STEP_UP_COPY: Record<
-  StepUpReason,
-  { title: string; refused: string; prompt: string }
-> = {
-  "totp-required": {
-    title: "Set up two-factor authentication",
-    refused:
-      "This action is protected. Set up two-factor authentication under Settings, then try again.",
-    prompt:
-      "The action you started needs it. Set it up here and the action continues; the page behind stays as you left it.",
-  },
-  "reauth-required": {
-    title: "Confirm it's you",
-    refused: "This action needs your two-factor code again. Try it once more and confirm when asked.",
-    prompt:
-      "The action you started needs your two-factor code again. It continues once you confirm; the page behind stays as you left it.",
-  },
-};
+// The words (the sheet's title and prompt, the refusal) live in messages/two-factor and messages/errors.
 
 type Open = (reason: StepUpReason | null) => void;
 

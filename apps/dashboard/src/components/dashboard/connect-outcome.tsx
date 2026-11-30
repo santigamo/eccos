@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import type { ConnectFailureCode } from "@eccos/gateway-contract";
 import { track, whenUmamiReady } from "@/lib/analytics";
-import { CONNECT_FAILURES, SUBSCRIPTION_REQUIRED_MESSAGE } from "@/lib/connect-result";
+import { useMessages } from "@/i18n/context";
+import { errors } from "@/messages/errors";
 import { cn } from "@/lib/utils";
 
 /**
@@ -36,12 +37,6 @@ export function normalizeConnectSkipped(value: unknown): number | undefined {
   return Number.isSafeInteger(normalized) && normalized > 0 ? normalized : undefined;
 }
 
-function skippedDetail(skipped: number): string {
-  return skipped === 1
-    ? "1 WhatsApp Business Account was skipped: it is already connected to another Eccos workspace."
-    : `${skipped} WhatsApp Business Accounts were skipped: they are already connected to another Eccos workspace.`;
-}
-
 /**
  * Renders only when something is wrong, so a banner an operator sees always
  * means something. The live region stays mounted rather than appearing with the
@@ -65,12 +60,13 @@ export function ConnectOutcome({
     });
   }, [connectError, connectSkipped]);
 
+  const { connect: m } = useMessages(errors);
   const detail = connectError
     ? connectError === "subscription_required" && billing
-      ? SUBSCRIPTION_REQUIRED_MESSAGE
-      : CONNECT_FAILURES[connectError]
+      ? m.subscriptionRequired
+      : m.failures[connectError]
     : connectSkipped
-      ? skippedDetail(connectSkipped)
+      ? m.skipped(connectSkipped)
       : null;
   return (
     <output
@@ -89,7 +85,7 @@ export function ConnectOutcome({
         <>
           {" "}
           <a href="/billing" className="underline underline-offset-2">
-            Open billing
+            {m.openBilling}
           </a>
         </>
       ) : null}

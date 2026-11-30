@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from "react";
 import { AppWindowIcon, ArrowRightIcon, CopyIcon, ExternalLinkIcon, MonitorIcon, QrCodeIcon, SmartphoneIcon } from "lucide-react";
-import type { FixCard as FixCopy, FixPlace } from "../../lib/connect-flow/en";
+import type { FixCard as FixCopy, FixPlace } from "../../messages/connect-flow/en";
 import { type ExclusiveBlocker, type Fix, otherBlockers } from "../../lib/connect-trouble";
 import { CopyButton } from "../dashboard/copy-button";
 import { cn } from "@/lib/utils";

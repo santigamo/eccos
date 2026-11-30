@@ -1,13 +1,13 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { track } from "../../lib/analytics";
-import { CONNECT_COPY, type ConnectLanguage } from "../../lib/connect-flow/language";
+import { useLocale, useMessages } from "../../i18n/context";
+import { errors } from "../../messages/errors";
 import type { ConnectPath } from "../../lib/embedded-signup";
-import { failureCopy } from "../../lib/failure";
 import type { ConnectBlock } from "../../server/connect-block";
 import { type PickedBlocker, type Trouble, helpContext, troubleFor } from "../../lib/connect-trouble";
 import { useEmbeddedSignup } from "../dashboard/use-embedded-signup";
 import { Callout } from "../ui/callout";
-import { ConnectCopyProvider } from "./copy";
+import { useConnectCopy } from "./copy";
 import { LanguageSwitch } from "./language-switch";
 import { ConnectedStep, LiveStep } from "./live-step";
 import { StartStep } from "./start-step";
@@ -17,8 +17,6 @@ import { WriteStep } from "./write-step";
 
 export const SETUP_PATH = "/setup";
 
-/** The same words a refused connect start would get, shown before Meta can open. */
-const MISSING_PERMISSION_COPY = failureCopy({ ok: false, kind: "forbidden", reason: "missing-permission", error: "" }).detail;
 
 /** Where a pick on the stuck and said screens leads; `reopen` and `other` are handled where they are pressed. */
 const PICKED_SCREEN: Partial<Record<PickedBlocker, Trouble>> = {
@@ -43,7 +41,6 @@ const PICKED_SCREEN: Partial<Record<PickedBlocker, Trouble>> = {
 export function ConnectWizard({
   blocked = null,
   closed = false,
-  language: initialLanguage = "en",
   inDialog = false,
   navigate = (path) => window.location.assign(path),
   onContinue,
@@ -53,8 +50,6 @@ export function ConnectWizard({
 }: {
   blocked?: ConnectBlock | null;
   closed?: boolean;
-  /** The language picked from the browser's; the customer can switch it. */
-  language?: ConnectLanguage;
   /** Inside the add-number dialog: no frame and no progress. */
   inDialog?: boolean;
   navigate?: (path: string) => void;
@@ -74,8 +69,9 @@ export function ConnectWizard({
     stayOnConnect: !inDialog,
   });
   const { feedback, live, starting, awaiting } = signup;
-  const [language, setLanguage] = useState(initialLanguage);
-  const copy = CONNECT_COPY[language];
+  const { locale } = useLocale();
+  const copy = useConnectCopy();
+  const e = useMessages(errors);
   const [path, setPath] = useState<ConnectPath>("business-app");
   /** Meta was opened from this wizard, so its feedback opens a troubleshooting screen. */
   const [launched, setLaunched] = useState(false);
@@ -138,7 +134,7 @@ export function ConnectWizard({
     if (screen) show(screen);
   }
 
-  const preLaunchError = !launched && feedback?.tone === "error" ? feedback.text : null;
+  const preLaunchError = !launched && feedback?.tone === "error" ? feedback.text(e) : null;
 
   let screen: ReactNode;
   switch (view) {
@@ -195,7 +191,7 @@ export function ConnectWizard({
           notice={
             <>
               {signup.block === "missing-permission" ? (
-                <p className="m-0 border-l-2 border-(--line-strong) px-3 py-2 text-sm text-muted-foreground">{MISSING_PERMISSION_COPY}</p>
+                <p className="m-0 border-l-2 border-(--line-strong) px-3 py-2 text-sm text-muted-foreground">{e.failure.forbidden["missing-permission"].detail}</p>
               ) : null}
               {preLaunchError ? <Callout tone="error">{preLaunchError}</Callout> : null}
             </>
@@ -206,15 +202,13 @@ export function ConnectWizard({
   }
 
   return (
-    <ConnectCopyProvider value={copy}>
-      <WizardFramed.Provider value={!inDialog}>
-        <div ref={root} lang={language} className="flex w-full max-w-140 flex-col gap-4">
-          <LanguageSwitch language={language} label={copy.languageLabel} onChange={setLanguage} />
-          {inDialog ? null : <WizardProgress step={progress} />}
-          {screen}
-          {view === "write" ? null : <FounderNote onWrite={() => setWriting(true)} />}
-        </div>
-      </WizardFramed.Provider>
-    </ConnectCopyProvider>
+    <WizardFramed.Provider value={!inDialog}>
+      <div ref={root} lang={locale} className="flex w-full max-w-140 flex-col gap-4">
+        <LanguageSwitch label={copy.languageLabel} />
+        {inDialog ? null : <WizardProgress step={progress} />}
+        {screen}
+        {view === "write" ? null : <FounderNote onWrite={() => setWriting(true)} />}
+      </div>
+    </WizardFramed.Provider>
   );
 }

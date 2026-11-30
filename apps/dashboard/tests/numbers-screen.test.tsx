@@ -16,7 +16,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 
 const { ConnectWizard } = await import("../src/components/connect-wizard/connect-wizard");
-const { AddNumberButton, ASK_AN_ADMIN, FirstRunConnect, NumbersView } = await import("../src/routes/numbers");
+const { AddNumberButton, FirstRunConnect, NumbersView } = await import("../src/routes/numbers");
+const ASK_AN_ADMIN = (await import("../src/messages/numbers/en")).en.page.askAnAdmin;
 
 function render(): string {
   return renderToStaticMarkup(<ConnectWizard inDialog />);

@@ -28,6 +28,8 @@ import { EMPTY_CELL } from "../lib/logs";
 import { normalizeSearchBefore, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
 import { Page, StatusTag, fmtTs } from "../ui";
 import { LIVE_STALE_MS } from "../lib/route-stale";
+import { useMessages } from "../i18n/context";
+import { type LogsCopy, logs } from "../messages/logs";
 
 /**
  * ── THE FORWARDING QUEUE ────────────────────────────────────────────────────
@@ -62,7 +64,7 @@ const KNOWN_STATUSES = ["pending", "delivered", "failed"] as const;
  * one row state (`pending`) read three ways, and a filter that offered them
  * separately would promise a narrowing the data cannot do.
  */
-const STATUS_LABELS: Record<string, string> = {
+const STATUS_STATES: Record<string, "waiting" | "forwarded" | "failed"> = {
   pending: "waiting",
   delivered: "forwarded",
   failed: "failed",
@@ -84,10 +86,13 @@ export const Route = createFileRoute("/deliveries")({
   component: DeliveriesPage,
   // Past `defaultPendingMs` the previous page's rows are replaced by this
   // page's structure, instead of lingering under the new sidebar highlight.
-  pendingComponent: () => (
-    <GridPending title="Forwarding queue" kicker="Logs" columns={deliveryColumns(false)} />
-  ),
+  pendingComponent: DeliveriesPending,
 });
+
+function DeliveriesPending() {
+  const m = useMessages(logs);
+  return <GridPending title={m.deliveries.title} kicker={m.kicker} columns={deliveryColumns(m, false)} />;
+}
 
 const columnHelper = createColumnHelper<DataGridFeatures, DeliveryRecord>();
 
@@ -102,11 +107,12 @@ const columnHelper = createColumnHelper<DataGridFeatures, DeliveryRecord>();
  * in-flight retry state; there is nothing to retry on a page that has not
  * loaded.
  */
-function deliveryColumns(hasForwardingTarget: boolean, showPhone = false) {
+function deliveryColumns(m: LogsCopy, hasForwardingTarget: boolean, showPhone = false) {
+  const c = m.deliveries.columns;
   return [
     columnHelper.accessor("id", {
       id: "id",
-      header: "Batch",
+      header: c.batch,
       cell: (info) => (
         <span className="font-mono text-xs tabular-nums">#{info.getValue()}</span>
       ),
@@ -119,7 +125,7 @@ function deliveryColumns(hasForwardingTarget: boolean, showPhone = false) {
     // could not be read at all — and age is the first question about a queue.
     columnHelper.accessor("created_at", {
       id: "created_at",
-      header: "Enqueued",
+      header: c.enqueued,
       cell: (info) => <span className="font-mono text-xs">{fmtTs(info.getValue())}</span>,
       meta: { cellClassName: "whitespace-nowrap" },
     }),
@@ -128,11 +134,11 @@ function deliveryColumns(hasForwardingTarget: boolean, showPhone = false) {
     // `2 delivered · 1 read` are different levels of urgency entirely.
     columnHelper.accessor("payload", {
       id: "events",
-      header: "Events",
+      header: c.events,
       cell: (info) => {
-        const summary = batchEventSummary(info.getValue());
+        const summary = batchEventSummary(info.getValue(), m);
         return (
-          <span className={summary === "content expired" ? "text-muted-foreground" : undefined}>
+          <span className={info.getValue() === "" ? "text-muted-foreground" : undefined}>
             {summary}
           </span>
         );
@@ -141,7 +147,7 @@ function deliveryColumns(hasForwardingTarget: boolean, showPhone = false) {
     }),
     columnHelper.accessor("status", {
       id: "status",
-      header: "State",
+      header: c.state,
       cell: (info) => {
         const row = info.row.original;
         const reading = forwardReading({
@@ -158,7 +164,7 @@ function deliveryColumns(hasForwardingTarget: boolean, showPhone = false) {
     // exactly what it is.
     columnHelper.accessor("attempts", {
       id: "attempts",
-      header: "Attempts",
+      header: c.attempts,
       cell: (info) => (
         <span className="font-mono text-xs tabular-nums">
           {info.getValue()} / {FORWARD_MAX_ATTEMPTS}
@@ -171,17 +177,17 @@ function deliveryColumns(hasForwardingTarget: boolean, showPhone = false) {
     }),
     columnHelper.accessor("next_attempt_at", {
       id: "when",
-      header: "When",
+      header: c.when,
       cell: (info) => {
         const moment = deliveryMoment(info.row.original, hasForwardingTarget);
         if (moment.at === null) {
           // `held` is the whole answer and takes no time: nothing is scheduled,
           // and inventing one would be the bug this column replaced.
-          return <span className="text-muted-foreground">{MOMENT_WORD[moment.label]}</span>;
+          return <span className="text-muted-foreground">{momentWord(m, moment.label)}</span>;
         }
         return (
           <span className="whitespace-nowrap">
-            <span className="text-muted-foreground">{MOMENT_WORD[moment.label]} </span>
+            <span className="text-muted-foreground">{momentWord(m, moment.label)} </span>
             <span className="font-mono text-xs">{fmtTs(moment.at)}</span>
           </span>
         );
@@ -190,7 +196,7 @@ function deliveryColumns(hasForwardingTarget: boolean, showPhone = false) {
     }),
     columnHelper.accessor("last_error", {
       id: "last_error",
-      header: "Last error",
+      header: c.lastError,
       cell: (info) => info.getValue() ?? EMPTY_CELL,
       meta: { cellClassName: "text-foreground/80 break-words" },
     }),
@@ -198,7 +204,7 @@ function deliveryColumns(hasForwardingTarget: boolean, showPhone = false) {
       ? [
           columnHelper.accessor("phone_number_id", {
             id: "phone_number_id",
-            header: "Phone",
+            header: c.phone,
             cell: (info) => <span className="font-mono text-xs">{info.getValue() ?? EMPTY_CELL}</span>,
             meta: { cellClassName: "text-foreground/80 break-all" },
           }),
@@ -210,15 +216,13 @@ function deliveryColumns(hasForwardingTarget: boolean, showPhone = false) {
 /** The word that names which moment the timestamp is. `unknown` renders the
  * em-dash: the row finished and the console does not know when (a batch written
  * before `finished_at` existed), which is not the same as having no moment. */
-const MOMENT_WORD: Record<"finished" | "next" | "held" | "unknown", string> = {
-  finished: "finished",
-  next: "next",
-  held: "held",
-  unknown: EMPTY_CELL,
-};
+function momentWord(m: LogsCopy, label: "finished" | "next" | "held" | "unknown"): string {
+  return label === "unknown" ? EMPTY_CELL : m.deliveries.moment[label];
+}
 
 function DeliveriesPage() {
   const result = Route.useLoaderData();
+  const m = useMessages(logs);
   const { status, before, trail, wabaId } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
@@ -233,7 +237,7 @@ function DeliveriesPage() {
 
   if (!result.ok) {
     return (
-      <Page title="Forwarding queue" kicker="Logs">
+      <Page title={m.deliveries.title} kicker={m.kicker}>
         <FailureView failure={result} />
       </Page>
     );
@@ -280,10 +284,10 @@ function DeliveriesPage() {
   }
 
   const deliveriesColumns = [
-    ...deliveryColumns(hasForwardingTarget, phones.length > 1),
+    ...deliveryColumns(m, hasForwardingTarget, phones.length > 1),
     columnHelper.display({
       id: "action",
-      header: "Action",
+      header: m.deliveries.columns.action,
       cell: (info) => {
         const record = info.row.original;
         // Retry is only meaningful on a FAILED batch. A waiting one is already
@@ -302,16 +306,21 @@ function DeliveriesPage() {
             variant="outline"
             size="sm"
             className="rounded-none"
-            aria-label={`Retry batch ${record.id}`}
+            aria-label={m.retry.batch(record.id)}
             disabled={retrying === record.id}
             onClick={() => onRetry(record.id)}
           >
-            {retrying === record.id ? "…" : "Retry"}
+            {retrying === record.id ? "…" : m.retry.action}
           </Button>
         );
       },
     }),
   ];
+
+  function stateLabel(value: string): string {
+    const state = STATUS_STATES[value];
+    return state ? m.states[state] : value;
+  }
 
   function onFilterChange(value: string) {
     navigate({
@@ -322,7 +331,7 @@ function DeliveriesPage() {
   const filterControl = (
     <>
       <label className="sr-only" htmlFor="delivery-status-filter">
-        Filter batches by forwarding state
+        {m.deliveries.filterLabel}
       </label>
       <Select
         value={activeStatus}
@@ -339,7 +348,7 @@ function DeliveriesPage() {
               sighted operator reads (the descriptive label is `sr-only`). */}
           <SelectValue>
             {(value: string | null) =>
-              value === "all" ? "all states" : STATUS_LABELS[value ?? ""] ?? value
+              value === "all" ? m.deliveries.allStates : stateLabel(value ?? "")
             }
           </SelectValue>
         </SelectTrigger>
@@ -354,10 +363,10 @@ function DeliveriesPage() {
             floor is what makes the list readable; the anchor width was never
             adding anything, since `w-(--anchor-width)` already matches it. */}
         <SelectContent align="end">
-          <SelectItem value="all">all states</SelectItem>
+          <SelectItem value="all">{m.deliveries.allStates}</SelectItem>
           {statuses.map((s) => (
             <SelectItem key={s} value={s}>
-              {STATUS_LABELS[s] ?? s}
+              {stateLabel(s)}
             </SelectItem>
           ))}
         </SelectContent>
@@ -374,7 +383,7 @@ function DeliveriesPage() {
   const retryWindowAction =
     selectedWabaId && hasFailed ? (
       <Button type="button" variant="outline" size="sm" onClick={() => setRetryWindowOpen(true)}>
-        Retry failed…
+        {m.deliveries.retryFailed}
       </Button>
     ) : null;
 
@@ -384,8 +393,8 @@ function DeliveriesPage() {
 
   const emptyState = isNarrowed ? (
     <GridEmptyState
-      label="NO MATCHES"
-      description="No batches match this view."
+      label={m.noMatches}
+      description={m.deliveries.noMatches}
       action={
         <Button
           type="button"
@@ -394,21 +403,21 @@ function DeliveriesPage() {
           className="h-auto p-0 text-sm"
           onClick={() => navigate({ search: () => ({ wabaId }) })}
         >
-          Clear filters
+          {m.clearFilters}
         </Button>
       }
     />
   ) : (
     <GridEmptyState
-      label="NO BATCHES YET"
-      description="Batches forwarded to your server will appear here."
+      label={m.deliveries.emptyLabel}
+      description={m.deliveries.empty}
     />
   );
 
   return (
     <Page
-      title="Forwarding queue"
-      kicker="Logs"
+      title={m.deliveries.title}
+      kicker={m.kicker}
       actions={
         <>
           {retryWindowAction}

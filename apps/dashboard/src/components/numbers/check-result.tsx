@@ -4,6 +4,9 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { BILLING_GUIDE, blockFix, blockKind } from "../../lib/capabilities";
 import { CapabilityLine } from "./capability-line";
+import { useMessages } from "../../i18n/context";
+import { capabilities } from "../../messages/capabilities";
+import { testSending } from "../../messages/test-sending";
 
 const KICKER = "m-0 text-[11px] font-semibold tracking-wider uppercase";
 const TEXT_ACTION = "text-sm text-foreground underline underline-offset-4 hover:text-ink";
@@ -16,12 +19,13 @@ function Head({
   line,
   code,
 }: { kicker: string; ink: string; rail: string; title: string; line: string; code?: string | null }) {
+  const m = useMessages(testSending);
   return (
     <div className={cn("flex flex-col gap-2 border-l-2 pl-5", rail)}>
       <p className={cn(KICKER, ink)}>{kicker}</p>
       <h3 className="m-0 text-lg leading-6 font-semibold tracking-[-0.01em] text-foreground">{title}</h3>
       <p className="m-0 text-sm text-pretty text-muted-foreground">{line}</p>
-      {code ? <p className="m-0 font-mono text-xs text-muted-foreground">Meta error {code}</p> : null}
+      {code ? <p className="m-0 font-mono text-xs text-muted-foreground">{m.blocked.metaError(code)}</p> : null}
     </div>
   );
 }
@@ -34,6 +38,7 @@ export function VerifiedResult({
   waba: Pick<AccountWabaResource, "wabaId" | "status" | "readiness" | "capabilities">;
   onDone: () => void;
 }) {
+  const { verified: m } = useMessages(testSending);
   const proven = {
     ...waba,
     readiness: "ready" as const,
@@ -46,21 +51,21 @@ export function VerifiedResult({
   return (
     <div className="flex flex-col gap-5">
       <Head
-        kicker="Sending verified"
+        kicker={m.kicker}
         ink="text-ink"
         rail="border-l-(--mark)"
-        title="Your number can send and receive"
-        line="Meta delivered the reply, so this number can send in bulk."
+        title={m.title}
+        line={m.line}
       />
       <div className="border-t border-(--line) pt-4">
         <CapabilityLine waba={proven} />
       </div>
       <div className="flex flex-wrap items-center gap-4">
         <Link to="/broadcasts/new" search={{ wabaId: waba.wabaId }} className={buttonVariants()}>
-          Create a broadcast
+          {m.broadcast}
         </Link>
         <button type="button" className={TEXT_ACTION} onClick={onDone}>
-          Done
+          {m.done}
         </button>
       </div>
     </div>
@@ -69,11 +74,12 @@ export function VerifiedResult({
 
 /** Meta refused the number itself: its code, and how to fix it in Meta. */
 export function BlockedResult({ code, onRetest }: { code: string | null; onRetest: () => void }) {
-  const fix = blockFix(code);
+  const { blocked: m } = useMessages(testSending);
+  const fix = blockFix(code, useMessages(capabilities));
   return (
     <div className="flex flex-col gap-5">
       <Head
-        kicker="Send blocked"
+        kicker={m.kicker}
         ink="text-destructive-foreground"
         rail="border-l-destructive"
         title={fix.title}
@@ -81,7 +87,7 @@ export function BlockedResult({ code, onRetest }: { code: string | null; onRetes
         code={code}
       />
       <div className="flex flex-col gap-2 border-t border-(--line) pt-4">
-        <p className="m-0 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">Fix it in Meta</p>
+        <p className="m-0 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{m.fixInMeta}</p>
         <ol className="m-0 flex list-none flex-col gap-2 p-0 text-sm text-foreground">
           {fix.steps.map((step, i) => (
             <li key={step}>
@@ -92,14 +98,14 @@ export function BlockedResult({ code, onRetest }: { code: string | null; onRetes
       </div>
       <div className="flex flex-wrap items-center gap-4">
         <Button type="button" onClick={onRetest}>
-          I fixed it, test again
+          {m.retest}
         </Button>
         <a href={fix.link.href} target="_blank" rel="noreferrer" className={TEXT_ACTION}>
           {fix.link.label} ↗
         </a>
         {blockKind(code) === "credit_line" ? (
           <a href={BILLING_GUIDE} target="_blank" rel="noreferrer" className={TEXT_ACTION}>
-            Guide ↗
+            {m.guide} ↗
           </a>
         ) : null}
       </div>

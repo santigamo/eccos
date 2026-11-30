@@ -36,6 +36,8 @@ mock.module("@tanstack/react-router", () => ({
 const screen = await import("../src/routes/scheduled");
 const { cancelScheduledCopy } = await import("../src/components/scheduled/cancel-scheduled-dialog");
 const { fmtTs } = await import("../src/ui");
+const { LocaleProvider } = await import("../src/i18n/context");
+const { scheduled } = await import("../src/messages/scheduled");
 
 const SEND_AT = 1_760_000_000_000;
 
@@ -210,6 +212,41 @@ describe("cancel confirmation", () => {
   test("a number stored with its own + and spaces prints one +", () => {
     expect(cancelScheduledCopy({ to: "+34 600 111 222", sendAt: Date.UTC(2026, 10, 20, 8) }, "Europe/Madrid")).toContain(
       "sent to +34600111222 on",
+    );
+  });
+});
+
+describe("in Spanish", () => {
+  const spanish = (items: unknown[], counts: Record<string, number>, search: Record<string, string> = {}) => {
+    loaderData = { list: { ok: true, data: { items, nextCursor: null, counts: { ...zeros, ...counts } } }, origin: null };
+    searchParams = { wabaId: "waba-a", ...search };
+    rootData = { ok: true, data: readyState };
+    return renderToStaticMarkup(
+      <LocaleProvider initial="es">
+        <screen.Route.component />
+      </LocaleProvider>,
+    );
+  };
+
+  test("the list, its tabs and its actions read in Spanish", () => {
+    const html = spanish([row()], { pending: 1 });
+    for (const word of ["Envíos programados", "Clave", "Plantilla", "Resultado", "Cancelar", "pendiente", "enviado", "fallido"]) {
+      expect(html).toContain(word);
+    }
+    for (const english of ["Scheduled sends", "Outcome", "Template", "Send at"]) expect(html).not.toContain(english);
+  });
+
+  test("an empty tab and the first-run block read in Spanish", () => {
+    expect(spanish([], { sent: 1 }, { status: "failed" })).toContain("SIN ENVÍOS FALLIDOS");
+    const firstRun = spanish([], {});
+    expect(firstRun).toContain("Envía una plantilla a la hora que elijas");
+    expect(firstRun).toContain("Desde tu propio sistema");
+    expect(firstRun).not.toContain("From your own system");
+  });
+
+  test("the cancel confirmation names the number and the time in Spanish", () => {
+    expect(cancelScheduledCopy({ to: "34600111222", sendAt: Date.UTC(2026, 10, 20, 8) }, "Europe/Madrid", scheduled.es)).toContain(
+      "No se enviará a +34600111222",
     );
   });
 });

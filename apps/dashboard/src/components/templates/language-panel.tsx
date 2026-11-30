@@ -3,20 +3,23 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useMessages } from "../../i18n/context";
+import type { TemplatesCopy } from "../../messages/templates/en";
+import { templates } from "../../messages/templates";
 import { StatusTag } from "../../ui";
 import { MACHINE_CLASS, SECONDARY_TIER, SUPPORT_TIER } from "../dashboard/plain-table";
-import { APPROVED_EDIT_NOTICE, type LanguageDraft } from "../../lib/template-draft";
+import type { LanguageDraft } from "../../lib/template-draft";
 import { readOnlyContent, refusalLine, type LanguageTab } from "../../lib/template-group";
-import { languageLabel, languageOptions } from "../../lib/template-languages";
-import { authoringReading, lastUpdated, managerUrl, qualityReading, rejectionReason } from "../../lib/template-view";
+import { languageOptions } from "../../lib/template-languages";
+import { authoringReading, lastUpdated, managerUrl, qualityReading, rejectionReason, statusTag } from "../../lib/template-view";
 import { LanguageFields, LanguageReadOnly } from "./language-fields";
 
 /** The line beside an existing language's status tag. */
-function metaLine(tab: LanguageTab): string {
-  if (!tab.row) return "Submitted from this page";
-  const quality = qualityReading(tab.row);
+function metaLine(tab: LanguageTab, m: TemplatesCopy): string {
+  if (!tab.row) return m.panel.submittedHere;
+  const quality = qualityReading(tab.row, m);
   const updated = lastUpdated(tab.row);
-  return [quality ? `Quality ${quality.label}` : null, updated ? `updated ${updated.toISOString().slice(0, 10)}` : null]
+  return [quality ? m.quality.inLine(quality.label) : null, updated ? m.panel.updated(updated.toISOString().slice(0, 10)) : null]
     .filter(Boolean)
     .join(" · ");
 }
@@ -49,8 +52,9 @@ export function LanguagePanel({
   onSendList?: () => void;
   onDelete?: () => void;
 }) {
-  const label = languageLabel(tab.language);
-  const rejected = tab.status === "REJECTED" && tab.row ? rejectionReason(tab.row) : null;
+  const m = useMessages(templates);
+  const label = m.languageName(tab.language);
+  const rejected = tab.status === "REJECTED" && tab.row ? rejectionReason(tab.row, m) : null;
   const isDraft = tab.status === null;
 
   return (
@@ -59,14 +63,14 @@ export function LanguagePanel({
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div className="w-full max-w-xs">
             <label htmlFor="template-language" className={`mb-1 block ${MACHINE_CLASS}`}>
-              Language
+              {m.panel.language}
             </label>
             <Select value={tab.language} onValueChange={(value) => value && onLanguageChange(value)}>
               <SelectTrigger id="template-language" className="w-full rounded-none">
-                <SelectValue>{(value: string) => `${languageLabel(value)} · ${value}`}</SelectValue>
+                <SelectValue>{(value: string) => `${m.languageName(value)} · ${value}`}</SelectValue>
               </SelectTrigger>
               <SelectContent align="start">
-                {languageOptions(tab.language, takenLanguages).map((entry) => (
+                {languageOptions(tab.language, takenLanguages, m.languageName).map((entry) => (
                   <SelectItem key={entry.code} value={entry.code}>
                     {entry.label} {"·"} {entry.code}
                   </SelectItem>
@@ -80,29 +84,29 @@ export function LanguagePanel({
               onClick={onRemove}
               className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
             >
-              Remove this language
+              {m.panel.removeLanguage}
             </button>
           ) : null}
         </div>
       ) : (
         <div className="flex items-center gap-3">
-          {tab.status ? <StatusTag status={tab.status} /> : null}
-          <span className={`min-w-0 flex-1 ${SECONDARY_TIER}`}>{metaLine(tab)}</span>
+          {tab.status ? <StatusTag status={statusTag(tab.status, m).label} tone={statusTag(tab.status, m).tone} /> : null}
+          <span className={`min-w-0 flex-1 ${SECONDARY_TIER}`}>{metaLine(tab, m)}</span>
           {onSend || onSendList || onDelete ? (
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
-                  <Button type="button" variant="outline" size="icon-sm" className="rounded-none" aria-label={`Actions for ${label}`} />
+                  <Button type="button" variant="outline" size="icon-sm" className="rounded-none" aria-label={m.panel.actionsFor(label)} />
                 }
               >
                 <MoreHorizontalIcon aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-40">
-                {onSend ? <DropdownMenuItem onClick={onSend}>Send test</DropdownMenuItem> : null}
-                {onSendList ? <DropdownMenuItem onClick={onSendList}>Send to a list</DropdownMenuItem> : null}
+                {onSend ? <DropdownMenuItem onClick={onSend}>{m.rowMenu.send}</DropdownMenuItem> : null}
+                {onSendList ? <DropdownMenuItem onClick={onSendList}>{m.rowMenu.sendList}</DropdownMenuItem> : null}
                 {onDelete ? (
                   <DropdownMenuItem variant="destructive" onClick={onDelete}>
-                    Delete
+                    {m.rowMenu.delete}
                   </DropdownMenuItem>
                 ) : null}
               </DropdownMenuContent>
@@ -113,7 +117,7 @@ export function LanguagePanel({
 
       {tab.error ? (
         <Callout tone="error">
-          <p className="m-0 font-medium text-foreground">{refusalLine(tab)}</p>
+          <p className="m-0 font-medium text-foreground">{refusalLine(tab, m)}</p>
           <p className={`m-0 mt-1 ${SUPPORT_TIER}`}>
             {tab.error.title}. {tab.error.detail}
           </p>
@@ -125,33 +129,28 @@ export function LanguagePanel({
 
       {tab.status === "REJECTED" ? (
         <Callout tone="error">
-          <p className="m-0 font-medium text-foreground">
-            Meta rejected {label}: {rejected ?? "no reason given"}.
-          </p>
-          <p className={`m-0 mt-1 ${SUPPORT_TIER}`}>
-            Change what Meta flagged and submit it again. If the message is meant to sell, duplicate it as a Marketing
-            template.
-          </p>
+          <p className="m-0 font-medium text-foreground">{m.panel.rejected(label, rejected)}</p>
+          <p className={`m-0 mt-1 ${SUPPORT_TIER}`}>{m.panel.rejectedHint}</p>
         </Callout>
       ) : null}
 
-      {tab.status === "APPROVED" && tab.dirty ? <Callout tone="warning">{APPROVED_EDIT_NOTICE}</Callout> : null}
+      {tab.status === "APPROVED" && tab.dirty ? <Callout tone="warning">{m.panel.approvedEditNotice}</Callout> : null}
 
       {tab.readOnly ? (
         <>
           <p className={`m-0 max-w-prose text-pretty ${SUPPORT_TIER}`}>
             {tab.readOnly}
-            {tab.row && !authoringReading(tab.row).ok ? (
+            {tab.row && !authoringReading(tab.row, m).ok ? (
               <>
-                {" Edit or duplicate it in "}
+                {` ${m.panel.editOrDuplicate.before} `}
                 <a href={managerUrl(wabaId)} target="_blank" rel="noreferrer" className="underline underline-offset-4">
-                  WhatsApp Manager
+                  {m.panel.editOrDuplicate.link}
                 </a>
-                .
+                {m.panel.editOrDuplicate.after}
               </>
             ) : null}
           </p>
-          <LanguageReadOnly content={readOnlyContent(tab)} />
+          <LanguageReadOnly content={readOnlyContent(tab, m)} />
         </>
       ) : (
         <LanguageFields draft={tab.draft} onChange={onChange} wabaId={wabaId} />

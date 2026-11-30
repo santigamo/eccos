@@ -4,7 +4,6 @@ import { broadcastFailureCopy } from "../src/lib/broadcast-failure";
 import {
   BULK_REFUSAL_LINE,
   HELD_LINE,
-  STALLED_LINE,
   SUSPECT_LINE,
   blockFix,
   bulkBanner,
@@ -19,6 +18,8 @@ import { broadcastBlock } from "../src/lib/sends-paused";
 import { codedArrival, refusedSendCode, replyOutcome } from "../src/lib/setup-test";
 import type { DashboardStateResult } from "../src/server/gateway";
 import { readinessOf } from "./helpers/capabilities";
+import { LOCALES } from "../src/i18n/locales";
+import { capabilities } from "../src/messages/capabilities";
 
 const START = 1_000_000_000_000;
 
@@ -50,7 +51,7 @@ const event = (type: string, errorCode: string | null = null) => ({
 
 describe("the status tag reads readiness", () => {
   test("ready is the only Active; unverified is neutral unless suspect; blocked is red", () => {
-    expect(readinessTag(waba())).toEqual({ label: "active", line: null });
+    expect(readinessTag(waba())).toEqual({ label: "active", tone: "success", line: null });
     expect(readinessTag(waba({ status: "unverified" }))).toEqual({ label: "sending not verified", tone: "neutral", line: null });
     expect(readinessTag(waba({ status: "unverified", suspect: true }))).toEqual({
       label: "sending not verified",
@@ -62,7 +63,11 @@ describe("the status tag reads readiness", () => {
 
   test("pending, failed and disconnected keep their own words and tones", () => {
     for (const status of ["pending", "failed", "disconnected"] as const) {
-      expect(readinessTag({ status, ...readinessOf(status) })).toEqual({ label: status, line: null });
+      expect(readinessTag({ status, ...readinessOf(status) })).toEqual({
+        label: status,
+        tone: status === "pending" ? "warning" : "destructive",
+        line: null,
+      });
     }
   });
 
@@ -200,11 +205,12 @@ describe("bulk sends wait for a verified number", () => {
 
 describe("the copy stays glanceable", () => {
   const words = (text: string) => text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
-  test("titles are at most seven words and lines at most twelve", () => {
-    const fixes = ["10", "131042", "368"].map(blockFix);
-    const banners = (["send_not_verified", "send_blocked"] as const).flatMap((r) => [bulkBanner(r, "broadcast", "10"), bulkBanner(r, "scheduled", null)]);
-    for (const { title } of [...fixes, ...banners]) expect(words(title)).toBeLessThanOrEqual(7);
-    const lines = [SUSPECT_LINE, ...Object.values(STALLED_LINE), ...Object.values(BULK_REFUSAL_LINE), ...Object.values(HELD_LINE), ...fixes.map((f) => f.line), ...banners.map((b) => b.line)];
-    for (const line of lines) expect(words(line)).toBeLessThanOrEqual(12);
+  test.each(LOCALES)("titles are at most seven words and lines at most twelve, in %s", (locale) => {
+    const m = capabilities[locale];
+    const fixes = ["10", "131042", "368"].map((code) => blockFix(code, m));
+    const banners = (["send_not_verified", "send_blocked"] as const).flatMap((r) => [bulkBanner(r, "broadcast", "10", m), bulkBanner(r, "scheduled", null, m)]);
+    for (const { title } of [...fixes, ...banners]) expect({ title, words: words(title) <= 7 }).toEqual({ title, words: true });
+    const lines = [m.suspect, ...Object.values(m.stalled), ...Object.values(m.bulkRefusal), ...Object.values(m.held), ...fixes.map((f) => f.line), ...banners.map((b) => b.line)];
+    for (const line of lines) expect({ line, words: words(line) <= 12 }).toEqual({ line, words: true });
   });
 });

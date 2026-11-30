@@ -6,7 +6,8 @@ import { Link, useLoaderData, useSearch } from "@tanstack/react-router"
 import { CheckIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
-import { timeLeft } from "@/lib/setup-window"
+import { useMessages } from "@/i18n/context"
+import { shell } from "@/messages/shell"
 import {
   companionBilling,
   companionVisible,
@@ -38,6 +39,7 @@ export function NavSetup({ billing: given }: { billing?: CompanionBilling }) {
   const root = useLoaderData({ from: "__root__" })
   const { wabaId } = useSearch({ from: "__root__" })
   const [dismissed, setDismissed] = useState(false)
+  const { setup: m } = useMessages(shell)
 
   useEffect(() => {
     try {
@@ -64,23 +66,21 @@ export function NavSetup({ billing: given }: { billing?: CompanionBilling }) {
 
   return (
     <nav
-      aria-label="Setup"
+      aria-label={m.label}
       // Hidden in the collapsed rail: a 48px column has no room for words.
       className="in-data-[state=collapsed]:hidden mt-auto flex shrink-0 flex-col gap-3 border-t border-(--line) px-2 py-3"
     >
       <div className="flex items-center justify-between gap-2 text-[11px] leading-[14px] font-medium tracking-wider uppercase">
         <p className="m-0 text-muted-foreground">
-          Setup ·{" "}
-          <span className="text-foreground tabular-nums">
-            {setupDone(steps)} of {steps.length}
-          </span>
+          {m.label} ·{" "}
+          <span className="text-foreground tabular-nums">{m.progress(setupDone(steps), steps.length)}</span>
         </p>
         <button
           type="button"
           onClick={hide}
           className="cursor-pointer text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
         >
-          Hide
+          {m.hide}
         </button>
       </div>
       <ol className="m-0 flex list-none flex-col p-0">
@@ -89,8 +89,8 @@ export function NavSetup({ billing: given }: { billing?: CompanionBilling }) {
           const isLast = index === steps.length - 1
           const label = (
             <>
-              {step.label}
-              <span className="sr-only"> {STEP_STATE_WORDS[step.state]}</span>
+              {m.steps[step.id]}
+              <span className="sr-only"> {m.states[step.state]}</span>
             </>
           )
           const labelClass = cn(
@@ -134,6 +134,7 @@ export function NavSetup({ billing: given }: { billing?: CompanionBilling }) {
 export function NavBillingStatus({ billing: given }: { billing?: CompanionBilling }) {
   const root = useLoaderData({ from: "__root__" })
   const { wabaId } = useSearch({ from: "__root__" })
+  const { setup: m } = useMessages(shell)
   if (!root.ok) return null
   const billing = given ?? companionBilling(root.data, Date.now())
   if (!billing || billing.stage === "paid") return null
@@ -143,17 +144,9 @@ export function NavBillingStatus({ billing: given }: { billing?: CompanionBillin
       search={{ wabaId }}
       className="in-data-[state=collapsed]:hidden px-2 text-[13px] leading-[18px] text-muted-foreground underline-offset-4 transition-colors hover:text-foreground hover:underline"
     >
-      {billing.stage === "activated"
-        ? `Activated · ${timeLeft(billing.left)} to subscribe`
-        : "Paused · subscribe to send again"}
+      {billing.stage === "activated" ? m.activated(billing.left) : m.paused}
     </Link>
   )
-}
-
-const STEP_STATE_WORDS: Record<SetupStep["state"], string> = {
-  done: "(done)",
-  "in-progress": "(in progress)",
-  todo: "(not done yet)",
 }
 
 /**

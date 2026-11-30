@@ -7,13 +7,11 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu"
+import { useMessages } from "@/i18n/context"
 import { setThemeMode, useTheme, type ThemeMode } from "@/lib/theme"
+import { shell } from "@/messages/shell"
 
-const CHOICES: { mode: ThemeMode; label: string }[] = [
-  { mode: "auto", label: "System" },
-  { mode: "light", label: "Light" },
-  { mode: "dark", label: "Dark" },
-]
+const MODES: ThemeMode[] = ["auto", "light", "dark"]
 
 /**
  * The theme choice as a submenu row. It renders its own trigger and items, so
@@ -21,17 +19,18 @@ const CHOICES: { mode: ThemeMode; label: string }[] = [
  */
 export function ThemeMenu() {
   const { mode } = useTheme()
+  const { user } = useMessages(shell)
   return (
     <DropdownMenuSub>
       <DropdownMenuSubTrigger>
         <SunMoonIcon aria-hidden="true" />
-        Theme
+        {user.theme}
       </DropdownMenuSubTrigger>
       <DropdownMenuSubContent>
         <DropdownMenuRadioGroup value={mode} onValueChange={(next: ThemeMode) => setThemeMode(next)}>
-          {CHOICES.map(({ mode: value, label }) => (
+          {MODES.map((value) => (
             <DropdownMenuRadioItem key={value} value={value}>
-              {label}
+              {user.themes[value]}
             </DropdownMenuRadioItem>
           ))}
         </DropdownMenuRadioGroup>

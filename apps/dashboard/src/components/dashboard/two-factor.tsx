@@ -1,5 +1,7 @@
 import { useId, useState, type FormEvent } from "react";
 import { authClient } from "../../auth/auth-client";
+import { useMessages } from "../../i18n/context";
+import { type TwoFactorCopy, twoFactor } from "../../messages/two-factor";
 import { showBackupCodes } from "../../lib/backup-codes";
 import { totpSecret, twoFactorErrorMessage } from "../../lib/two-factor";
 import { ERROR_CLASS, MACHINE_CLASS } from "./plain-table";
@@ -21,19 +23,18 @@ interface Setup {
  * Every control is a ghost.
  */
 export function TwoFactorPanel({ enabled }: { enabled: boolean }) {
+  const m = useMessages(twoFactor);
   return (
     <SettingsSection
       id="two-factor"
-      title="Two-factor authentication"
-      description="A code from an authenticator app at sign-in. Connecting numbers, API keys, members and webhook settings require it."
+      title={m.panel.title}
+      description={m.panel.description}
     >
       <SectionFrame>
         {enabled ? (
           <>
-            <span className={`block ${MACHINE_CLASS}`}>On</span>
-            <p className="mt-1.5 mb-0 text-sm text-muted-foreground">
-              Sign-ins to this account ask for a code from your authenticator app.
-            </p>
+            <span className={`block ${MACHINE_CLASS}`}>{m.panel.on}</span>
+            <p className="mt-1.5 mb-0 text-sm text-muted-foreground">{m.panel.onNote}</p>
           </>
         ) : (
           // A full load: enrolling re-issued the session, so the loaders re-run.
@@ -58,6 +59,7 @@ export function TwoFactorSetup({
   onEnrolled?: () => void;
   onDone: () => void;
 }) {
+  const m = useMessages(twoFactor);
   const [setup, setSetup] = useState<Setup | null>(null);
   const [verified, setVerified] = useState(false);
   if (!setup) return <StartStep onStarted={setSetup} />;
@@ -73,23 +75,27 @@ export function TwoFactorSetup({
       />
     );
   }
-  return <span className={`block ${MACHINE_CLASS}`}>On</span>;
+  return <span className={`block ${MACHINE_CLASS}`}>{m.panel.on}</span>;
 }
 
-const START_ERRORS: Record<string, string> = {
-  INVALID_PASSWORD: twoFactorErrorMessage("INVALID_PASSWORD"),
-  ENABLE_CODE_JUST_SENT: "A code was sent less than a minute ago. Check your email, or wait and try again.",
-  EMAIL_CODE_REQUIRED: "That code is not right or has expired. Send a new one.",
-};
-
-function startError(code: string | undefined, fallback: string): string {
-  return (code && START_ERRORS[code]) || fallback;
+function startError(code: string | undefined, fallback: string, m: TwoFactorCopy["errors"]): string {
+  switch (code) {
+    case "INVALID_PASSWORD":
+      return twoFactorErrorMessage("INVALID_PASSWORD", m);
+    case "ENABLE_CODE_JUST_SENT":
+      return m.emailCodeJustSent;
+    case "EMAIL_CODE_REQUIRED":
+      return m.emailCodeWrong;
+    default:
+      return fallback;
+  }
 }
 
 /** The password, then the code mailed to the account's address, before any secret exists. */
 function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
   // Not fixed ids: the panel and the step-up sheet can be mounted together.
   const id = useId();
+  const m = useMessages(twoFactor);
   const [password, setPassword] = useState("");
   const [emailCode, setEmailCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -106,7 +112,7 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
       setSent(true);
       return;
     }
-    setError(startError(result?.error?.code, "Could not send the code right now. Please try again."));
+    setError(startError(result?.error?.code, m.errors.sendFailed, m.errors));
   }
 
   async function enable() {
@@ -127,7 +133,7 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
     // dropped connection or a rate limit, changes nothing on screen.
     if (code === "EMAIL_CODE_REQUIRED") setEmailCode("");
     if (code === "EMAIL_CODE_REQUIRED" || code === "INVALID_PASSWORD") setSent(false);
-    setError(startError(code, "Could not start the setup right now. Your code is still good: try again."));
+    setError(startError(code, m.errors.startFailed, m.errors));
   }
 
   /** On the password step with a code still in hand, the password is all that is missing. */
@@ -143,7 +149,7 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
       {sent ? (
         <Field className="gap-2">
           <FieldLabel htmlFor={`${id}-email-code`} className={MACHINE_CLASS}>
-            Code from your email
+            {m.setup.emailCode}
           </FieldLabel>
           <Input
             id={`${id}-email-code`}
@@ -157,13 +163,13 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
             aria-describedby={error ? `${id}-error` : `${id}-hint`}
           />
           <p id={`${id}-hint`} className="m-0 text-xs text-pretty text-muted-foreground">
-            We sent a code to your email address. It works once, for 10 minutes.
+            {m.setup.emailHint}
           </p>
         </Field>
       ) : (
         <PasswordField
           id={`${id}-password`}
-          label="Your password"
+          label={m.setup.password}
           value={password}
           onChange={setPassword}
           autoComplete="current-password"
@@ -173,11 +179,11 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
       )}
       <div className="flex gap-2">
         <Button type="submit" variant="outline" disabled={busy || !(sent ? emailCode.trim() : password)}>
-          {sent || resuming ? (busy ? "Starting…" : "Continue") : busy ? "Sending…" : "Email me a code"}
+          {sent || resuming ? (busy ? m.setup.starting : m.setup.continue) : busy ? m.setup.sending : m.setup.emailMe}
         </Button>
         {sent ? (
           <Button type="button" variant="ghost" disabled={busy} onClick={() => void sendCode()}>
-            Send a new code
+            {m.setup.sendNew}
           </Button>
         ) : null}
       </div>
@@ -191,12 +197,13 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
 }
 
 function VerifyStep({ totpURI, onVerified }: { totpURI: string; onVerified: () => void }) {
+  const m = useMessages(twoFactor);
   return (
     <div className="flex flex-wrap items-start gap-5">
-      <QrCode value={totpURI} label="QR code for your authenticator app" />
+      <QrCode value={totpURI} label={m.setup.qr} />
       <div className="flex min-w-0 max-w-sm flex-1 flex-col gap-3">
         <p className="m-0 text-sm text-pretty text-muted-foreground">
-          Scan the code with an authenticator app, or enter this key by hand.
+          {m.setup.scan}
         </p>
         <code className="font-mono text-xs break-all text-foreground">{totpSecret(totpURI)}</code>
         <TwoFactorCodeForm enrolling verify={verifyChallenge} onVerified={onVerified} />
@@ -209,18 +216,18 @@ type CopyState = "idle" | "copied" | "failed";
 
 /** Shown once, after the first code verifies, by `backup-codes-sheet.tsx`. */
 export function BackupCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
+  const { backup } = useMessages(twoFactor);
   const [copy, setCopy] = useState<CopyState>("idle");
   return (
     <div className="border border-(--line-strong) bg-(--ghost-fill) p-3">
-      <span className={`block ${MACHINE_CLASS}`}>Backup codes</span>
+      <span className={`block ${MACHINE_CLASS}`}>{backup.title}</span>
       <ul className="mt-2 mb-0 grid list-none grid-cols-2 gap-x-6 gap-y-1 p-0 font-mono text-xs text-foreground">
         {codes.map((code) => (
           <li key={code}>{code}</li>
         ))}
       </ul>
       <p className="mt-2 mb-0 text-xs text-warning-foreground">
-        Two-factor authentication is on. Save these now: each code signs you in once if you lose
-        your authenticator, and you won't see them again.
+        {backup.note}
       </p>
       <div className="mt-3 flex gap-2">
         <Button
@@ -235,16 +242,14 @@ export function BackupCodes({ codes, onDone }: { codes: string[]; onDone: () => 
             else void written.then(() => setCopy("copied"), () => setCopy("failed"));
           }}
         >
-          {copy === "copied" ? "Copied" : "Copy"}
+          {copy === "copied" ? backup.copied : backup.copy}
         </Button>
         <Button type="button" variant="outline" size="sm" onClick={onDone}>
-          Done
+          {backup.done}
         </Button>
       </div>
       <output aria-live="polite" className={copy === "failed" ? ERROR_CLASS : undefined}>
-        {copy === "failed"
-          ? "The browser refused to copy. Select the codes above and copy them by hand."
-          : null}
+        {copy === "failed" ? backup.copyFailed : null}
       </output>
     </div>
   );

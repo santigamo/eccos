@@ -3,11 +3,14 @@ import { closedNotice, sendingPausedNotice } from "../../billing/notice";
 import { Frame, FrameDescription, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { useMessages } from "@/i18n/context";
+import { billingNotice } from "@/messages/billing-notice";
+import type { BillingNoticeCopy } from "@/messages/billing-notice/en";
 import { BillingError, useBillingRedirect } from "./billing-redirect";
 
 /** `startCheckout` opens the portal while a subscription still exists, so the button says which. */
-function billingActionLabel(subscribed: boolean): string {
-  return subscribed ? "Manage billing" : "Start subscription";
+function billingActionLabel(subscribed: boolean, m: BillingNoticeCopy): string {
+  return subscribed ? m.manage : m.start;
 }
 
 /**
@@ -37,18 +40,17 @@ export function SubscriptionNotice({
   className?: string;
 }) {
   const { busy, error, leaveTo } = useBillingRedirect();
+  const m = useMessages(billingNotice);
   return (
     <div className={cn("mb-4 border-l-2 border-l-warning px-3 py-2", className)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="m-0 max-w-prose text-sm text-pretty text-foreground">
-          {closedNotice(billing, numbers, canManage)}
-          {reconnect
-            ? ` ${billing ? "Without one, " : ""}Meta's flow ends with the new number left out. Numbers already connected ${canSend ? "keep working and can be reconnected." : "can be reconnected; they keep receiving but cannot send."}`
-            : null}
+          {closedNotice(billing, numbers, canManage, m)}
+          {reconnect ? ` ${m.reconnect(billing, canSend)}` : null}
         </p>
         {billing && canManage ? (
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void leaveTo(() => startCheckout())}>
-            {billingActionLabel(subscribed)}
+            {billingActionLabel(subscribed, m)}
           </Button>
         ) : null}
       </div>
@@ -74,16 +76,17 @@ export function SendingNotice({
   heldMessages?: number | null;
 }) {
   const { busy, error, leaveTo } = useBillingRedirect();
+  const m = useMessages(billingNotice);
   return (
     // biome-ignore lint/a11y/useSemanticElements: a live region holding a paragraph and a button; <output> takes phrasing content only.
     <div className="mb-4 border-l-2 border-l-warning px-3 py-2" role="status">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="m-0 max-w-prose text-sm text-pretty text-foreground">
-          {sendingPausedNotice(billing, canManage, heldMessages)}
+          {sendingPausedNotice(billing, canManage, heldMessages, m)}
         </p>
         {billing && canManage ? (
           <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void leaveTo(() => startCheckout())}>
-            {billingActionLabel(subscribed)}
+            {billingActionLabel(subscribed, m)}
           </Button>
         ) : null}
       </div>
@@ -104,23 +107,24 @@ export function SubscriptionGate({
   canManage?: boolean;
 }) {
   const { busy, error, leaveTo } = useBillingRedirect();
+  const m = useMessages(billingNotice);
   return (
     <Frame variant="default" spacing="lg" className="max-w-3xl">
       <FramePanel fit>
         <FrameHeader className="gap-1.5 pt-0">
           <FrameTitle className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Subscription
+            {m.gateTitle}
           </FrameTitle>
           <FrameDescription className="max-w-prose text-pretty">
-            {closedNotice(true, 0, canManage)}
-            {canManage ? " Eccos does not charge per message." : ""} Once it is active, come back here to connect your
-            number.
+            {closedNotice(true, 0, canManage, m)}
+            {canManage ? m.noPerMessage : ""}
+            {m.comeBack}
           </FrameDescription>
         </FrameHeader>
         {canManage ? (
           <div className="pt-5">
             <Button type="button" disabled={busy} onClick={() => void leaveTo(() => startCheckout())}>
-              {billingActionLabel(subscribed)}
+              {billingActionLabel(subscribed, m)}
             </Button>
           </div>
         ) : null}

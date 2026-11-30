@@ -2,6 +2,8 @@ import type { Feedback } from "../dashboard/use-embedded-signup";
 import { isSignupErrorCode } from "../../lib/connect-result";
 import type { ExclusiveBlocker, PickedBlocker, Trouble } from "../../lib/connect-trouble";
 import { OpenWorkspace } from "../dashboard/open-workspace";
+import { useMessages } from "../../i18n/context";
+import { errors } from "../../messages/errors";
 import { useConnectCopy } from "./copy";
 import { FixCardView, Refs } from "./fix-card";
 import { SaidStep, StuckStep } from "./stuck-step";
@@ -33,6 +35,7 @@ export function TroubleStep({
   onShow: (blocker: ExclusiveBlocker) => void;
 }) {
   const t = useConnectCopy();
+  const e = useMessages(errors);
   const meta = feedback?.tone === "meta" ? feedback : null;
   const aside = onBack ? <BackAction onClick={onBack} /> : <TextAction onClick={onOtherNumber}>{t.fix.otherNumber.action}</TextAction>;
 
@@ -61,7 +64,7 @@ export function TroubleStep({
       return (
         <WizardCard>
           <WizardHeading title={workspace ? t.fix.workspaceTitle : t.fix.failTitle}>
-            {feedback && feedback.tone !== "meta" ? feedback.text : null}
+            {feedback && feedback.tone !== "meta" ? feedback.text(e) : null}
           </WizardHeading>
           <WizardFooter>
             {aside}

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { invalidatePage } from "../lib/invalidate";
+import { useMessages } from "../i18n/context";
+import { billing as billingMessages } from "../messages/billing";
 import { Page } from "../ui";
 import { confirmCheckout, getBillingPage, type BillingPage, type Result } from "../server/gateway";
 import { FailureView } from "../components/dashboard/failure";
@@ -20,12 +22,17 @@ export const Route = createFileRoute("/billing")({
   }),
   loader: () => getBillingPage(),
   component: BillingRoute,
-  pendingComponent: () => (
-    <Page title="Billing" kicker="Workspace">
+  pendingComponent: BillingPending,
+});
+
+function BillingPending() {
+  const m = useMessages(billingMessages).page;
+  return (
+    <Page title={m.title} kicker={m.kicker}>
       <SectionsSkeleton heights={["h-40", "h-28", "h-28"]} />
     </Page>
-  ),
-});
+  );
+}
 
 function BillingRoute() {
   const page = Route.useLoaderData();
@@ -56,12 +63,14 @@ function BillingRoute() {
 
 /** The page itself, free of router hooks (`tests/billing-page.test.tsx`). */
 export function BillingScreen({ page, returned, now }: { page: Result<BillingPage | null>; returned?: boolean; now: number }) {
+  const all = useMessages(billingMessages);
+  const m = all.page;
   return (
-    <Page title="Billing" kicker="Workspace">
+    <Page title={m.title} kicker={m.kicker}>
       {!page.ok ? (
         <FailureView failure={page} />
       ) : page.data === null ? (
-        <p className="m-0 text-sm text-muted-foreground">Billing is not enabled on this console.</p>
+        <p className="m-0 text-sm text-muted-foreground">{m.notEnabled}</p>
       ) : (
         <>
           {returned ? (
@@ -71,7 +80,7 @@ export function BillingScreen({ page, returned, now }: { page: Result<BillingPag
                 needsSubscription(page.data.billing) ? "border-l-warning" : "border-l-(--mark)",
               )}
             >
-              {checkoutReturnNote(page.data.billing)}
+              {checkoutReturnNote(page.data.billing, all.returned)}
             </output>
           ) : null}
           <BillingView page={page.data} now={now} />

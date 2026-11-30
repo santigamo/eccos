@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { createOrganization } from "@/organizations";
 import { AuthSplitShell } from "./components/auth";
 import { WorkspaceForm } from "./components/workspace-form";
+import { useMessages } from "@/i18n/context";
+import { auth } from "@/messages/auth";
+import type { CreateWorkspaceCode } from "@/lib/auth-codes";
 
 /**
  * First-run onboarding on the reui auth-13 split-screen skeleton: the same
@@ -11,13 +14,14 @@ import { WorkspaceForm } from "./components/workspace-form";
  * anyone else past it.
  */
 export function OnboardingView() {
+  const m = useMessages(auth);
   const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<CreateWorkspaceCode | null>(null);
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
-    document.title = "Create your workspace · Eccos";
-  }, []);
+    document.title = m.workspace.tab;
+  }, [m]);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -30,12 +34,12 @@ export function OnboardingView() {
       // Thrown client failure (network, non-JSON 5xx): reset pending and show
       // a generic error instead of a stuck button.
       setPending(false);
-      setError("Could not create the workspace right now. Please try again.");
+      setError("retry");
       return;
     }
     setPending(false);
     if (!result.ok) {
-      setError(result.error);
+      setError(result.code);
       return;
     }
     // Full navigation: the root loader re-runs with the fresh stage and lands
@@ -48,7 +52,7 @@ export function OnboardingView() {
       <WorkspaceForm
         name={name}
         onNameChange={setName}
-        error={error}
+        error={error ? m.workspace.errors[error] : null}
         pending={pending}
         onSubmit={onSubmit}
       />

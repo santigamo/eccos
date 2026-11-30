@@ -36,6 +36,8 @@ mock.module("@tanstack/react-router", () => ({
 const list = await import("../src/routes/broadcasts");
 const detail = await import("../src/routes/broadcasts_.$broadcastId");
 const { cancelConfirmCopy } = await import("../src/components/broadcasts/cancel-broadcast-dialog");
+const { LocaleProvider } = await import("../src/i18n/context");
+const { broadcasts } = await import("../src/messages/broadcasts");
 
 const ID = `bc_${"a".repeat(32)}`;
 
@@ -280,5 +282,37 @@ describe("cancel confirmation", () => {
     expect(cancelConfirmCopy({ queued: 4, sending: 1, sent: 7, failed: 0, unknown: 0, cancelled: 0 })).toBe(
       "4 queued recipients will not be messaged. The 1 being sent now may still go out. The 7 already sent stay sent. A cancelled broadcast cannot be resumed.",
     );
+  });
+});
+
+describe("in Spanish", () => {
+  const inSpanish = (element: React.ReactElement) => renderToStaticMarkup(<LocaleProvider initial="es">{element}</LocaleProvider>);
+  const showList = (items: unknown[], root: unknown = readyState) => {
+    loaderData = { list: { ok: true, data: { items, nextCursor: null } }, origin: null };
+    searchParams = { wabaId: "waba-a" };
+    rootData = { ok: true, data: root };
+    return inSpanish(<list.Route.component />);
+  };
+
+  test("the list reads in Spanish, numbers grouped the Spanish way", () => {
+    const html = showList([summary({ total: 12_431 })]);
+    for (const word of ["Difusiones", "Destinatarios", "Enviados", "Entregados", "Leídos", "Fallidos", "enviando"]) {
+      expect(html).toContain(word);
+    }
+    expect(html).toContain(">12.431<");
+    expect(html).not.toContain("Recipients");
+  });
+
+  test("the first-run block and the cancel confirmation read in Spanish", () => {
+    expect(showList([])).toContain("Envía una plantilla a toda tu lista");
+    expect(cancelConfirmCopy({ queued: 4, sending: 1, sent: 7, failed: 0, unknown: 0, cancelled: 0 }, broadcasts.es)).toContain(
+      "No se enviará mensaje a los 4 destinatarios en cola.",
+    );
+  });
+
+  test("a paused broadcast says so in Spanish", () => {
+    const html = showList([summary()], pausedState);
+    expect(html).toContain("en pausa");
+    expect(html).toContain("5 en espera");
   });
 });

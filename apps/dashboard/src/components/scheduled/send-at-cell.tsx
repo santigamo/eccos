@@ -1,6 +1,8 @@
 import type { ScheduledSend } from "@eccos/gateway-contract";
 import { useHydrated } from "../../hooks/use-hydrated";
+import { useMessages } from "../../i18n/context";
 import { expiresPhrase, localTime, utcInstant } from "../../lib/send-at";
+import { scheduled } from "../../messages/scheduled";
 import { fmtTs } from "../../ui";
 import { IDENTITY_TIER, SECONDARY_TIER } from "../dashboard/plain-table";
 
@@ -11,15 +13,16 @@ import { IDENTITY_TIER, SECONDARY_TIER } from "../dashboard/plain-table";
  */
 export function SendAtCell({ row }: { row: Pick<ScheduledSend, "status" | "sendAt" | "expiresAt"> }) {
   const local = useHydrated();
+  const m = useMessages(scheduled);
   if (row.status === "pending" && local) {
-    const at = localTime(row.sendAt);
+    const at = localTime(row.sendAt, undefined, "short", m.locale);
     return (
       <>
         <span className={`block ${IDENTITY_TIER}`}>
           {at.day}, {at.clock} <span className="font-normal text-muted-foreground">{at.zone}</span>
         </span>
         <span className="block font-mono text-xs text-muted-foreground">{utcInstant(row.sendAt)}</span>
-        <span className={`block ${SECONDARY_TIER}`}>{expiresPhrase(row.sendAt, row.expiresAt)}</span>
+        <span className={`block ${SECONDARY_TIER}`}>{expiresPhrase(row.sendAt, row.expiresAt, undefined, m)}</span>
       </>
     );
   }
@@ -27,7 +30,7 @@ export function SendAtCell({ row }: { row: Pick<ScheduledSend, "status" | "sendA
   return (
     <>
       <span className="font-mono text-xs">{fmtTs(row.sendAt)}</span>
-      {open ? <span className="block text-xs text-muted-foreground">expires {fmtTs(row.expiresAt)}</span> : null}
+      {open ? <span className="block text-xs text-muted-foreground">{m.expires(fmtTs(row.expiresAt))}</span> : null}
     </>
   );
 }

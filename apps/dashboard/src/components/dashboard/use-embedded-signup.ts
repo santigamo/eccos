@@ -13,15 +13,12 @@ import { type ConnectPath, isFinishEvent, loginOptions, parseSessionEvent } from
 import { track, trackSessionEvent } from "../../lib/analytics";
 import { failureCopy } from "../../lib/failure";
 import type { ConnectBlock } from "../../server/connect-block";
+import type { Said } from "../../messages/errors";
 import {
-  CONNECT_CLOSE_AND_RETRY,
-  CONNECT_NOT_PREPARED,
   type OwnerWorkspace,
   type ReportedSignupError,
   connectCancelledMessage,
   judgeExchange,
-  popupBlockedMessage,
-  popupHintMessage,
   reportedSignupError,
   returnPathFor,
   secondsBucket,
@@ -84,14 +81,19 @@ type Ready = { sdk: FacebookSdk; configId: string };
  * `dialog/oauth` (proved 2026-09-01), so falling back would silently run the
  * flow that takes the number off the app. Failing loudly is the only safe answer.
  */
-const SDK_REQUIRED_MESSAGE =
-  "Connecting a number that is already on the WhatsApp Business app needs Meta's script, which did not load. Check for a blocker or an extension and try again. Do not use the other option: it would take the number off the app.";
+const sdkRequired: Said = (m) => m.connect.sdkRequired;
+
+/** An error nothing gave a code to: its own message, inside the console's sentence. */
+const unexpected =
+  (err: unknown): Said =>
+  (m) =>
+    m.connect.unexpected(err instanceof Error ? err.message : String(err));
 
 export type Feedback =
   /** `step` is the screen Meta's window was closed on, for a cancel. */
   | {
       tone: "error" | "notice" | "blocked" | "slow";
-      text: string;
+      text: Said;
       step?: string;
       /** The user's other workspace that already holds the number: the way out is to open it. */
       workspace?: OwnerWorkspace;
@@ -103,7 +105,7 @@ function cancelledFeedback({ step, error }: Session): Feedback {
   const reported = reportedSignupError(step, error);
   return reported && error?.code
     ? { tone: "meta", error: reported, code: error.code }
-    : { tone: "notice", text: connectCancelledMessage(step), step };
+    : { tone: "notice", text: (m) => connectCancelledMessage(step, m), step };
 }
 
 /**
@@ -153,7 +155,7 @@ export function useEmbeddedSignup({
   const [awaiting, setAwaiting] = useState<ConnectPath | null>(null);
   /** What this page has actually observed of the current attempt. */
   const [live, setLive] = useState<ConnectLive>({});
-  const setError = useCallback((text: string) => setFeedback({ text, tone: "error" }), []);
+  const setError = useCallback((text: Said) => setFeedback({ text, tone: "error" }), []);
   /** A role that may not connect, known when the fork appears: told so before any card is pressed. */
   const block = blocked ?? null;
   const stopWatch = useRef<(() => void) | null>(null);
@@ -176,7 +178,7 @@ export function useEmbeddedSignup({
   /** Each attempt's session, keyed by the window it opened, so a message counts for the attempt that posted it. */
   const sessions = useRef(new WeakMap<object, Session>());
   /** Why Connect cannot start at all, found on mount. */
-  const [unavailable, setUnavailable] = useState<string | null>(null);
+  const [unavailable, setUnavailable] = useState<Said | null>(null);
 
   /**
    * Session logging, mounted for the life of the component: Meta posts the
@@ -258,9 +260,14 @@ export function useEmbeddedSignup({
     // Creates no state and writes no audit. Only a definite "cannot connect" disables the start.
     getConnectReadiness().then(
       (res) => {
-        const reason = res.ok ? (res.data.ready ? null : res.data.reason) : res.kind === "unreachable" ? null : failureCopy(res).detail;
+        let reason: Said | null = null;
+        if (res.ok) {
+          const { data } = res;
+          if (!data.ready) reason = (m) => m.readiness[data.reason];
+        } else if (res.kind !== "unreachable") reason = (m) => failureCopy(res, m.failure).detail;
         if (reason && attempt.current === 0) {
-          setUnavailable(reason);
+          // Wrapped: a function handed to a state setter is taken as an updater.
+          setUnavailable(() => reason);
           setError(reason);
         }
       },
@@ -290,14 +297,18 @@ export function useEmbeddedSignup({
             leave(CONNECT_RETURN_PATH);
             return;
           }
-          setError(failureCopy(result).detail);
+          setError((m) => failureCopy(result, m.failure).detail);
           return;
         }
         const verdict = judgeExchange(result.data);
         track("connect_outcome", { result: verdict.outcome });
         if (!verdict.navigate) {
-          const { message: text, workspace } = verdict;
-          setFeedback(workspace ? { tone: "error", text, workspace } : { tone: "error", text });
+          const { outcome, workspace } = verdict;
+          setFeedback(
+            workspace
+              ? { tone: "error", text: (m) => m.connect.ownedByYourWorkspace(workspace.name), workspace }
+              : { tone: "error", text: (m) => m.connect.failures[outcome] },
+          );
           return;
         }
         const refused = result.data.ok && result.data.subscriptionRequired === true;
@@ -326,6 +337,7 @@ export function useEmbeddedSignup({
   function launch(path: ConnectPath, ready: Ready) {
     const mine = beginAttempt(path);
     const isCurrent = () => attempt.current === mine;
+    const { host } = window.location;
     const mySession: Session = { attempt: mine, count: 0, openedAt: Date.now() };
     setLive({ launchedAt: mySession.openedAt });
     // Set inside `window.open`, before the SDK sees its result, so a callback for a refused window is ignored.
@@ -335,12 +347,12 @@ export function useEmbeddedSignup({
     let settled = false;
     // Whether the handoff failure has been shown; a code for a failure nobody saw must not be dropped silently.
     let shown = false;
-    const fail = (text: string) => {
+    const fail = (text: Said) => {
       if (!isCurrent()) return;
       shown = true;
       attempt.current += 1;
       stopWatch.current?.();
-      setFeedback({ text: `${text} ${CONNECT_CLOSE_AND_RETRY}`, tone: "error" });
+      setFeedback({ text: (m) => `${text(m)} ${m.connect.closeAndRetry}`, tone: "error" });
       setStarting(null);
     };
     const onLogin = (response: { authResponse?: { code?: string } | null }) => {
@@ -357,7 +369,7 @@ export function useEmbeddedSignup({
           try {
             const handoff = await started;
             if (handoff?.ok) await finish(code, handoff.data.state);
-            else if (!shown) setError(CONNECT_NOT_PREPARED);
+            else if (!shown) setError((m) => m.connect.notPrepared);
           } finally {
             if (isCurrent()) setStarting(null);
           }
@@ -388,13 +400,13 @@ export function useEmbeddedSignup({
         },
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setError(unexpected(err));
       setStarting(null);
       return;
     }
     if (refused) {
       track("connect_outcome", { result: "popup_blocked" });
-      setFeedback({ text: popupBlockedMessage(window.location.host), tone: "blocked" });
+      setFeedback({ text: (m) => m.connect.popupBlocked(host), tone: "blocked" });
       setStarting(null);
       return;
     }
@@ -408,17 +420,17 @@ export function useEmbeddedSignup({
     started = startConnect().then(
       (handoff) => {
         if (handoff.ok) return handoff;
-        fail(failureCopy(handoff).detail);
+        fail((m) => failureCopy(handoff, m.failure).detail);
         return null;
       },
       (err) => {
-        if (!followSignIn(err)) fail(err instanceof Error ? err.message : String(err));
+        if (!followSignIn(err)) fail(unexpected(err));
         return null;
       },
     );
     const hint = () => {
       track("connect_outcome", { result: "popup_slow" });
-      setFeedback({ text: popupHintMessage(window.location.host), tone: "slow" });
+      setFeedback({ text: (m) => m.connect.popupHint(host), tone: "slow" });
     };
     stopWatch.current = popup ? watchWindow(popup, hint, popupWatchdogMs) : watchPopup(hint, popupWatchdogMs);
   }
@@ -464,13 +476,13 @@ export function useEmbeddedSignup({
       if (attempt.current !== mine) return;
       if (!config.ok || !config.data || !sdk) {
         if (path === "business-app") {
-          setError(config.ok ? SDK_REQUIRED_MESSAGE : failureCopy(config).detail);
+          setError(config.ok ? sdkRequired : (m) => failureCopy(config, m.failure).detail);
           return;
         }
         const handoff = await startConnect();
         if (attempt.current !== mine) return;
         if (!handoff.ok) {
-          setError(failureCopy(handoff).detail);
+          setError((m) => failureCopy(handoff, m.failure).detail);
           return;
         }
         leave(handoff.data.url);
@@ -481,7 +493,7 @@ export function useEmbeddedSignup({
     } catch (err) {
       if (followSignIn(err)) return;
       if (attempt.current !== mine) return;
-      setError(err instanceof Error ? err.message : String(err));
+      setError(unexpected(err));
     } finally {
       if (attempt.current === mine) setStarting(null);
     }

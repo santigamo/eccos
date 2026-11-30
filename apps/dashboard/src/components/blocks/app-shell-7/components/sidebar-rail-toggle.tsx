@@ -2,15 +2,18 @@
 
 import { cn } from "@/lib/utils"
 import { useSidebar } from "@/components/ui/sidebar"
+import { useMessages } from "@/i18n/context"
+import { shell } from "@/messages/shell"
 
 export function SidebarRailToggle() {
   const { state, toggleSidebar } = useSidebar()
   const isExpanded = state === "expanded"
+  const { rail } = useMessages(shell)
 
   return (
     <button
       type="button"
-      aria-label={isExpanded ? "Collapse sidebar" : "Expand sidebar"}
+      aria-label={isExpanded ? rail.collapseSidebar : rail.expandSidebar}
       onClick={toggleSidebar}
       style={{
         left: isExpanded ? "var(--sidebar-width)" : "var(--sidebar-width-icon)",
@@ -54,7 +57,7 @@ export function SidebarRailToggle() {
           "group-hover/rail:translate-x-0 group-hover/rail:opacity-100"
         )}
       >
-        {isExpanded ? "Collapse" : "Expand"}
+        {isExpanded ? rail.collapse : rail.expand}
       </span>
     </button>
   )

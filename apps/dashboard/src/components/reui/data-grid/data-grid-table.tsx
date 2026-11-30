@@ -1,5 +1,7 @@
 "use client"
 
+import { useMessages } from "@/i18n/context"
+import { chrome } from "@/messages/chrome"
 import {
   Fragment,
   memo,
@@ -1490,6 +1492,7 @@ function DataGridTableRenderedRow<TData extends object>({
 
 function DataGridTableEmpty() {
   const { table, props } = useDataGrid()
+  const chromeCopy = useMessages(chrome)
   const visibleColumnCount =
     getDataGridTableOrderedVisibleColumns(table).length +
     (props.tableLayout?.columnsResizable ? 1 : 0)
@@ -1500,7 +1503,7 @@ function DataGridTableEmpty() {
         colSpan={Math.max(visibleColumnCount, 1)}
         className="text-muted-foreground py-6 text-center text-sm"
       >
-        {props.emptyMessage || "No data available"}
+        {props.emptyMessage || chromeCopy.dataGrid.empty}
       </td>
     </tr>
   )
@@ -1508,12 +1511,13 @@ function DataGridTableEmpty() {
 
 function DataGridTableLoader() {
   const { props } = useDataGrid()
+  const chromeCopy = useMessages(chrome)
 
   return (
     <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
       <div className="text-muted-foreground bg-card rounded-lg flex items-center gap-2 border px-4 py-2 text-sm leading-none font-medium">
         <Spinner className="size-5 opacity-60" />
-        {props.loadingMessage || "Loading..."}
+        {props.loadingMessage || chromeCopy.dataGrid.loading}
       </div>
     </div>
   )
@@ -1728,6 +1732,7 @@ function DataGridTableBodyRows<TData extends object>({
   table: DataGridTableInstance<TData>
 }) {
   const { isLoading, props } = useDataGrid()
+  const chromeCopy = useMessages(chrome)
   const pagination = table.state.pagination
 
   if (isLoading && props.loadingMode === "skeleton" && pagination?.pageSize) {
@@ -1793,7 +1798,7 @@ function DataGridTableBodyRows<TData extends object>({
                 d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
               ></path>
             </svg>
-            {props.loadingMessage || "Loading..."}
+            {props.loadingMessage || chromeCopy.dataGrid.loading}
           </div>
         </td>
       </tr>

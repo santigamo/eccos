@@ -6,6 +6,9 @@ import { CheckIcon, ChevronsUpDownIcon, PlusIcon } from "lucide-react"
 import type { AccountWabaResource } from "@eccos/gateway-contract"
 import type { Membership } from "@/auth/tenant"
 import { useWorkspaceSwitch } from "@/hooks/use-workspace-switch"
+import { useMessages } from "@/i18n/context"
+import { errors } from "@/messages/errors"
+import { shell } from "@/messages/shell"
 import {
   activeWorkspace,
   duplicateWorkspaceLabels,
@@ -63,6 +66,7 @@ export function MastheadBreadcrumb() {
   const root = useLoaderData({ from: "__root__" })
   const location = useLocation()
   const router = useRouter()
+  const { breadcrumb: b } = useMessages(shell)
 
   const user = root.user
   // No session, or a session with no membership yet (the root loader is already
@@ -89,7 +93,7 @@ export function MastheadBreadcrumb() {
 
   return (
     <nav
-      aria-label="Breadcrumb"
+      aria-label={b.label}
       // relative + self-stretch: the workspace switch's live region hangs off
       // `top-full`, which has to mean the bottom of the bar, not the bottom of
       // a 28px crumb floating inside it.
@@ -190,12 +194,14 @@ export function WorkspaceSwitcher({
   activeWorkspaceId: string | null
 }) {
   const { pendingId, error, choose } = useWorkspaceSwitch()
+  const { breadcrumb: b } = useMessages(shell)
+  const errorMessages = useMessages(errors)
   const active = activeWorkspace(workspaces, activeWorkspaceId)
   // A list of one is not a choice. Most operators are in exactly one workspace
   // forever, and for them the menu holds only "New workspace" — which is still
   // a real action, so this crumb stays a button either way.
   const switchable = hasWorkspaceChoice(workspaces)
-  const label = active ? workspaceLabel(active) : "Not selected"
+  const label = active ? workspaceLabel(active) : b.notSelected
   // Names are allowed to repeat now (see `duplicateWorkspaceLabels`); only the
   // rows that actually collide inside THIS user's list earn a disambiguator.
   const duplicated = duplicateWorkspaceLabels(workspaces)
@@ -206,7 +212,7 @@ export function WorkspaceSwitcher({
         <DropdownMenuTrigger
           className={CRUMB_TRIGGER}
           title={label}
-          aria-label={active ? `Workspace: ${label}` : "Choose a workspace"}
+          aria-label={active ? b.workspace(label) : b.chooseWorkspace}
         >
           <span className="truncate">{label}</span>
           <ChevronsUpDownIcon
@@ -218,7 +224,7 @@ export function WorkspaceSwitcher({
           {switchable ? (
             <>
               <DropdownMenuGroup>
-                <DropdownMenuLabel className={MACHINE_VOICE}>Workspaces</DropdownMenuLabel>
+                <DropdownMenuLabel className={MACHINE_VOICE}>{b.workspaces}</DropdownMenuLabel>
                 {workspaces.map((workspace) => {
                   const isActive = workspace.id === active?.id
                   return (
@@ -249,7 +255,7 @@ export function WorkspaceSwitcher({
               the shell, NOT /onboarding: see routes/workspaces.new.tsx. */}
           <DropdownMenuItem render={<Link to="/workspaces/new" />}>
             <PlusIcon aria-hidden="true" />
-            New workspace
+            {b.newWorkspace}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -266,7 +272,7 @@ export function WorkspaceSwitcher({
             : undefined
         }
       >
-        {error}
+        {error?.(errorMessages)}
       </output>
     </>
   )
@@ -306,6 +312,7 @@ export function WorkspaceOption({
   /** This row's label repeats inside the same user's membership list. */
   ambiguous?: boolean
 }) {
+  const { breadcrumb: b } = useMessages(shell)
   return (
     <span
       className="flex w-full min-w-0 items-center gap-2"
@@ -328,7 +335,7 @@ export function WorkspaceOption({
           {/* Green marks "this is the current one" — the same signal the active
               sidebar item already uses (`[data-active] svg` → text-ink). */}
           <CheckIcon aria-hidden="true" className="ml-auto size-4 text-ink" />
-          <span className="sr-only">Current workspace</span>
+          <span className="sr-only">{b.currentWorkspace}</span>
         </>
       ) : null}
     </span>
@@ -351,6 +358,7 @@ export function WabaSwitcher({
   selectedWabaId: string | null
   onSelect: (wabaId: string) => void
 }) {
+  const { breadcrumb: b } = useMessages(shell)
   const active = activeWaba(wabas, selectedWabaId)
   // Nothing resolved (a stale `?wabaId=` for an account this operator does not
   // own): name nothing rather than name the wrong thing.
@@ -379,7 +387,7 @@ export function WabaSwitcher({
       <DropdownMenuTrigger
         className={CRUMB_TRIGGER}
         title={label}
-        aria-label={`WhatsApp Business account: ${label}`}
+        aria-label={b.waba(label)}
       >
         <span className="truncate">{label}</span>
         {tag}
@@ -391,7 +399,7 @@ export function WabaSwitcher({
       <DropdownMenuContent align="start" className="min-w-72">
         <DropdownMenuGroup>
           <DropdownMenuLabel className={MACHINE_VOICE}>
-            WhatsApp Business accounts
+            {b.wabas}
           </DropdownMenuLabel>
           {wabas.map((waba) => {
             const isActive = waba.wabaId === active.wabaId
@@ -433,6 +441,7 @@ export function WabaOption({
   waba: AccountWabaResource
   active: boolean
 }) {
+  const { breadcrumb: b } = useMessages(shell)
   return (
     <span
       className="flex w-full min-w-0 items-center gap-2"
@@ -451,7 +460,7 @@ export function WabaOption({
         {active ? (
           <>
             <CheckIcon aria-hidden="true" className="size-4 text-ink" />
-            <span className="sr-only">Current WhatsApp Business account</span>
+            <span className="sr-only">{b.currentWaba}</span>
           </>
         ) : null}
       </span>

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { en } from "../src/lib/connect-link/en";
-import { es } from "../src/lib/connect-link/es";
+import { en } from "../src/messages/connect-link/en";
+import { es } from "../src/messages/connect-link/es";
 import { copyFor, pickLanguage } from "../src/lib/connect-link/language";
 import { linkIsLive, linkStatusLine } from "../src/lib/connect-link/status";
 import { forgetLinkToken, takeLinkToken } from "../src/lib/connect-link/token";

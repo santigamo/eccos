@@ -7,11 +7,13 @@ import {
   analyzeDraftBody,
   analyzeDraftButtons,
   analyzeDraftFooter,
-  draftWarnings,
   isDynamicUrl,
   MAX_BODY_LENGTH,
   MAX_CREATE_BUTTONS,
 } from "@eccos/core/template-rules";
+import { useMessages } from "../../i18n/context";
+import { draftWarningMessages, ruleMessage } from "../../lib/template-rule-copy";
+import { templates } from "../../messages/templates";
 import { MACHINE_CLASS } from "../dashboard/plain-table";
 import { coreButtons, exampleValues, type ButtonDraft, type LanguageDraft } from "../../lib/template-draft";
 import type { ReadOnlyContent } from "../../lib/template-group";
@@ -45,6 +47,8 @@ export function LanguageFields({
   onChange: (draft: LanguageDraft) => void;
   wabaId: string;
 }) {
+  const m = useMessages(templates);
+  const f = m.fields;
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const analysis = analyzeDraftBody(draft.body);
   const bodyBlocked = !analysis.ok && draft.body.length > 0;
@@ -80,10 +84,10 @@ export function LanguageFields({
       <div>
         <div className="flex items-end justify-between gap-4">
           <label htmlFor="template-body" className={LABEL}>
-            Body
+            {f.body}
           </label>
           <button type="button" onClick={insertVariable} className="mb-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground">
-            {`Insert variable {{${variable}}}`}
+            {f.insertVariable(variable)}
           </button>
         </div>
         <Textarea
@@ -93,22 +97,22 @@ export function LanguageFields({
           className="min-h-32 text-sm md:text-sm"
           value={draft.body}
           onChange={(event) => onChange({ ...draft, body: event.target.value })}
-          placeholder="Hi {{1}}, your order is on its way."
+          placeholder={f.bodyPlaceholder}
           aria-invalid={bodyBlocked}
           aria-describedby={bodyBlocked ? "template-body-error" : undefined}
         />
         <div className="mt-1 flex justify-between gap-4">
-          <p className="m-0 text-xs text-muted-foreground">{"{{1}}, {{2}}… are filled in when you send."}</p>
+          <p className="m-0 text-xs text-muted-foreground">{f.bodyHint}</p>
           <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
             {`${draft.body.length} / ${MAX_BODY_LENGTH}`}
           </span>
         </div>
         {bodyBlocked && !analysis.ok ? (
           <p id="template-body-error" className={ERROR}>
-            {analysis.reason}
+            {ruleMessage(analysis.rule, m.rules)}
           </p>
         ) : null}
-        {draftWarnings(draft.body).map((warning) => (
+        {draftWarningMessages(draft.body, m.rules).map((warning) => (
           // Amber, and never a wall: reseller-reported review heuristics, not Meta's rules.
           <p key={warning} className="m-0 mt-1 max-w-prose text-xs text-pretty text-warning-foreground">
             {warning}
@@ -116,13 +120,13 @@ export function LanguageFields({
         ))}
         {values.length > 0 ? (
           <div className="mt-3 flex flex-col gap-3 border-l border-(--line) pl-4">
-            <p className="m-0 text-xs text-muted-foreground">Sample values for Meta's reviewers. Never sent to anyone.</p>
+            <p className="m-0 text-xs text-muted-foreground">{f.samples}</p>
             <div className="grid gap-3 sm:grid-cols-2">
               {values.map((value, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: positional by definition
                 <div key={index}>
                   <label htmlFor={`template-example-${index + 1}`} className={LABEL}>
-                    {`Example {{${index + 1}}}`}
+                    {f.example(index + 1)}
                   </label>
                   <Input
                     id={`template-example-${index + 1}`}
@@ -139,35 +143,35 @@ export function LanguageFields({
 
       <div>
         <label htmlFor="template-footer" className={LABEL}>
-          Footer · optional
+          {f.footer}
         </label>
         <Input
           id="template-footer"
           autoComplete="off"
           value={draft.footer}
           onChange={(event) => onChange({ ...draft, footer: event.target.value })}
-          placeholder="Powered by Eccos"
+          placeholder={f.footerPlaceholder}
           aria-invalid={footerBlocked}
         />
-        <p className={HELP}>Static text under the body. No variables.</p>
-        {footerBlocked && !footer.ok ? <p className={ERROR}>{footer.reason}</p> : null}
+        <p className={HELP}>{f.footerHint}</p>
+        {footerBlocked && !footer.ok ? <p className={ERROR}>{ruleMessage(footer.rule, m.rules)}</p> : null}
       </div>
 
       <fieldset className="m-0 flex flex-col gap-3 border-0 p-0">
-        <legend className={LABEL}>Buttons · up to {MAX_CREATE_BUTTONS} links</legend>
+        <legend className={LABEL}>{f.buttons(MAX_CREATE_BUTTONS)}</legend>
         {draft.buttons.map((button, index) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: positional by definition; the inputs are controlled
           <div key={index} className="flex flex-col gap-2">
             <div className={BUTTON_ROW}>
               <Input
-                aria-label={`Button ${index + 1} label`}
+                aria-label={f.buttonLabel(index + 1)}
                 autoComplete="off"
                 value={button.text}
-                placeholder="Label"
+                placeholder={f.labelPlaceholder}
                 onChange={(event) => setButton(index, { text: event.target.value })}
               />
               <Input
-                aria-label={`Button ${index + 1} URL`}
+                aria-label={f.buttonUrl(index + 1)}
                 autoComplete="off"
                 value={button.url}
                 placeholder="https://example.com/…"
@@ -178,7 +182,7 @@ export function LanguageFields({
                 variant="ghost"
                 size="icon-sm"
                 className="rounded-none"
-                aria-label={`Remove button ${index + 1}`}
+                aria-label={f.removeButton(index + 1)}
                 onClick={() => onChange({ ...draft, buttons: draft.buttons.filter((_, i) => i !== index) })}
               >
                 <XIcon aria-hidden="true" />
@@ -187,7 +191,7 @@ export function LanguageFields({
             {isDynamicUrl(button.url) ? (
               <div className={BUTTON_ROW}>
                 <label htmlFor={`template-button-${index}-example`} className={`justify-self-end ${MACHINE_CLASS}`}>
-                  {"Example {{1}}"}
+                  {f.exampleOne}
                 </label>
                 <Input
                   id={`template-button-${index}-example`}
@@ -200,25 +204,24 @@ export function LanguageFields({
             ) : null}
           </div>
         ))}
-        {!buttons.ok ? <p className={ERROR}>{buttons.reason}</p> : null}
+        {!buttons.ok ? <p className={ERROR}>{ruleMessage(buttons.rule, m.rules)}</p> : null}
         {draft.buttons.length < MAX_CREATE_BUTTONS ? (
           <button
             type="button"
             onClick={() => onChange({ ...draft, buttons: [...draft.buttons, { text: "", url: "", example: "" }] })}
             className="w-fit text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
           >
-            + Add button
+            {f.addButton}
           </button>
         ) : null}
       </fieldset>
 
       <p className="m-0 max-w-prose text-xs text-pretty text-muted-foreground">
-        {"The console creates text templates: a body with positional variables ({{1}}, {{2}}…), an optional footer, and up to three URL buttons. "}
-        {"For media headers, carousels, authentication templates, or quick-reply buttons, use "}
+        {`${f.scope.before} `}
         <a href={managerUrl(wabaId)} target="_blank" rel="noreferrer" className="underline underline-offset-4">
-          WhatsApp Manager
+          {f.scope.link}
         </a>
-        .
+        {f.scope.after}
       </p>
     </div>
   );
@@ -240,17 +243,19 @@ function Shown({ label, value, tall = false }: { label?: string; value: string; 
 
 /** A language the console cannot edit right now, laid out as the form would show it. */
 export function LanguageReadOnly({ content }: { content: ReadOnlyContent }) {
+  const m = useMessages(templates);
+  const f = m.fields;
   return (
     <div className="flex flex-col gap-6">
-      {content.header ? <Shown label="Header" value={content.header} /> : null}
+      {content.header ? <Shown label={f.header} value={content.header} /> : null}
       <div>
-        <Shown label="Body" value={content.body} tall />
+        <Shown label={f.body} value={content.body} tall />
         {content.examples.length > 0 ? (
           <div className="mt-3 flex flex-col gap-3 border-l border-(--line) pl-4">
-            <p className="m-0 text-xs text-muted-foreground">Sample values for Meta's reviewers. Never sent to anyone.</p>
+            <p className="m-0 text-xs text-muted-foreground">{f.samples}</p>
             <div className="grid gap-3 sm:grid-cols-2">
               {content.examples.map(([key, value]) => (
-                <Shown key={key} label={`Example ${key}`} value={value} />
+                <Shown key={key} label={m.group.exampleLabel(key)} value={value} />
               ))}
             </div>
           </div>
@@ -258,13 +263,13 @@ export function LanguageReadOnly({ content }: { content: ReadOnlyContent }) {
       </div>
       {content.footer ? (
         <div>
-          <Shown label="Footer" value={content.footer} />
-          <p className={HELP}>Static text under the body. No variables.</p>
+          <Shown label={f.footerShown} value={content.footer} />
+          <p className={HELP}>{f.footerHint}</p>
         </div>
       ) : null}
       {content.buttons.length > 0 ? (
         <div className="flex flex-col gap-3">
-          <p className={LABEL}>Buttons</p>
+          <p className={LABEL}>{f.buttonsReadOnly}</p>
           {content.buttons.map((button, index) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: positional by definition
             <div key={index} className="flex flex-col gap-2">
@@ -274,7 +279,7 @@ export function LanguageReadOnly({ content }: { content: ReadOnlyContent }) {
               </div>
               {button.example ? (
                 <div className={BUTTON_ROW}>
-                  <span className={`justify-self-end ${MACHINE_CLASS}`}>{"Example {{1}}"}</span>
+                  <span className={`justify-self-end ${MACHINE_CLASS}`}>{f.exampleOne}</span>
                   <Shown value={button.example} />
                 </div>
               ) : null}

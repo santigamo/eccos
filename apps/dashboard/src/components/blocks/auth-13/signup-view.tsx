@@ -9,12 +9,12 @@ import {
   FieldLabel,
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { AUTH_LINK_EXPIRY_LABEL } from "@/auth/mail";
 import { signInHref } from "@/auth/redirect-target";
 import { pendingAuthorizationURL } from "@/auth/pending-authorization";
 import {
   AddressReadback,
   AUTH_ERROR_BANNER_CLASS,
+  authErrorMessage,
   mailUndeliverableMessage,
   ResendNote,
   type ResendOutcome,
@@ -22,11 +22,8 @@ import {
 } from "@/components/auth/auth-page";
 import { PasswordField } from "@/components/auth/password-field";
 import { track } from "@/lib/analytics";
-import {
-  validateEmail,
-  validateName,
-  validatePassword,
-} from "./components/validation";
+import { useMessages } from "@/i18n/context";
+import { auth } from "@/messages/auth";
 import type { FormSubmitEvent } from "./components/login-form";
 
 /**
@@ -37,6 +34,7 @@ import type { FormSubmitEvent } from "./components/login-form";
 export function SignUpView({ redirectTo }: { redirectTo?: string }) {
   // Where the verification link lands: an invitee who signs up must end on the
   // invitation, not on /onboarding, and an agent's pending authorization resumes.
+  const m = useMessages(auth);
   const callbackURL = () => pendingAuthorizationURL(window.location.search) ?? redirectTo ?? "/";
   const signIn = signInHref(redirectTo);
   const [name, setName] = useState("");
@@ -51,8 +49,8 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
   const sentHeadingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    document.title = "Create your account · Eccos";
-  }, []);
+    document.title = m.signUp.tab;
+  }, [m]);
 
   // Move focus and announce the swap for assistive tech.
   useEffect(() => {
@@ -76,7 +74,7 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
       // Thrown client failure (network, non-JSON 5xx): reset pending and show
       // a generic error instead of a stuck button.
       setPending(false);
-      setError("Could not sign up right now. Please try again.");
+      setError(m.signUp.retry);
       return;
     }
     setPending(false);
@@ -95,16 +93,12 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
       // which only they can fix. Without this branch the message collapses
       // into the generic failure and the person is told to try again with the
       // same unreachable address.
-      const undeliverable = mailUndeliverableMessage(result.error);
+      const undeliverable = mailUndeliverableMessage(result.error, m.errors);
       if (undeliverable) {
         setError(undeliverable);
         return;
       }
-      setError(
-        result.error.message && result.error.message.length < 200
-          ? result.error.message
-          : "Could not sign up",
-      );
+      setError(authErrorMessage(result.error, m.signUp.failed, m.errors));
       return;
     }
     setSentEmail(email);
@@ -134,7 +128,7 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
       status = null;
     }
     setResendPending(false);
-    setResendOutcome(resendVerificationOutcome(status));
+    setResendOutcome(resendVerificationOutcome(status, m.resend));
   }
 
   return (
@@ -155,7 +149,7 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
                   tabIndex={-1}
                   className="text-3xl leading-tight font-semibold text-balance focus-visible:outline-none"
                 >
-                  Check your inbox
+                  {m.signUp.sentTitle}
                 </h1>
                 {/* <output> is the console's live-region element (see
                     numbers-table / connect-outcome): it maps to role="status"
@@ -171,12 +165,10 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
                   aria-atomic="true"
                   className="text-muted-foreground block text-base text-pretty"
                 >
-                  We sent you a verification link. Open it to verify your
-                  address, then sign in — the link is valid for{" "}
-                  {AUTH_LINK_EXPIRY_LABEL}.
+                  {m.signUp.sentBody}
                 </output>
               </div>
-              <AddressReadback label="Sent to" email={sentEmail} />
+              <AddressReadback label={m.signUp.sentTo} email={sentEmail} />
             </div>
             {/* Explicit margins instead of a flex `gap`: the resend note's live
                 region stays mounted while empty (so it can announce), and a gap
@@ -188,14 +180,14 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
                 disabled={resendPending}
                 onClick={() => void onResend()}
               >
-                {resendPending ? "Sending…" : "Resend verification email"}
+                {resendPending ? m.signUp.resending : m.signUp.resend}
               </Button>
               <ResendNote outcome={resendOutcome} />
               <a
                 href={signIn}
                 className="text-muted-foreground mt-4 text-sm hover:text-foreground"
               >
-                Back to sign in
+                {m.signUp.backToSignIn}
               </a>
             </div>
           </>
@@ -210,10 +202,10 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
               </div>
               <div className="flex flex-col gap-2">
                 <h1 className="text-3xl leading-tight font-semibold text-balance">
-                  Create your account
+                  {m.signUp.title}
                 </h1>
                 <p className="text-muted-foreground text-base text-pretty">
-                  You will need to verify your email before using Eccos.
+                  {m.signUp.intro}
                 </p>
               </div>
             </div>
@@ -225,7 +217,7 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
                     htmlFor="signup-name"
                     className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase"
                   >
-                    Name
+                    {m.fields.name}
                   </FieldLabel>
                   <Input
                     id="signup-name"
@@ -240,7 +232,7 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
                     htmlFor="signup-email"
                     className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase"
                   >
-                    Email
+                    {m.fields.email}
                   </FieldLabel>
                   <Input
                     id="signup-email"
@@ -255,7 +247,7 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
                 </Field>
                 <PasswordField
                   id="signup-password"
-                  label="Password"
+                  label={m.fields.password}
                   value={password}
                   onChange={setPassword}
                   autoComplete="new-password"
@@ -277,17 +269,17 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
               ) : null}
 
               <Button type="submit" disabled={pending} className="w-full">
-                {pending ? "Creating account…" : "Create account"}
+                {pending ? m.signUp.pending : m.signUp.submit}
               </Button>
             </form>
 
             <div className="text-muted-foreground text-sm">
-              Already have an account?{" "}
+              {m.signUp.haveAccount}{" "}
               <a
                 href={signIn}
                 className="text-foreground underline-offset-4 hover:underline"
               >
-                Sign in
+                {m.signUp.signIn}
               </a>
             </div>
           </>

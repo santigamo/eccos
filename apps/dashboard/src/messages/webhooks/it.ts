@@ -1,0 +1,122 @@
+import type { ReactNode } from "react";
+import { plural } from "../../i18n/format";
+import type { WebhooksCopy } from "./en";
+
+
+export const it: WebhooksCopy = {
+  page: { title: "Webhook", kicker: "Integrazione" },
+
+  tag: { forwarding: "inoltro attivo", paused: "in pausa", noTarget: "nessuna destinazione" },
+
+  oneTarget: "Una destinazione per account WhatsApp Business · Tutti i suoi numeri inoltrano qui",
+
+  facts: {
+    label: "L'inoltro in sintesi",
+    lastForward: "Ultimo inoltro",
+    newest: "riga di consegna più recente",
+    nothing: "ancora nulla di inoltrato",
+    moment: { queued: "in coda", finished: "terminato" },
+    attemptWord: (n: number) => plural("it", n, { one: "tentativo", other: "tentativi" }),
+    took: " · ha impiegato ",
+    attemptsKicker: "Tentativi",
+    attemptsCaption: "tentativi di inoltro",
+    attemptsAria: (n: number) => `${n} tentativi di inoltro delle consegne`,
+    deliveries: "consegne",
+    noDeliveries: "Nessuna consegna finché il numero non è attivo.",
+    responseTime: "Tempo di risposta",
+    typical: "risposta tipica (p50)",
+    notTimed: "nessuna risposta ancora misurata",
+    p95: "p95",
+    deliveryWord: (n: number) => plural("it", n, { one: "consegna", other: "consegne" }),
+    signing: "Firma",
+    secretSet: "segreto impostato",
+    noSecret: "nessun segreto",
+    signed: "ogni consegna è firmata",
+    unsigned: "le consegne partono senza firma",
+  },
+
+  notices: {
+    failedAttempts: (failures: number | null) =>
+      failures === null || failures <= 0 ? "ripetuti tentativi falliti" : `${plural("it", failures, { one: `${failures} tentativo fallito`, other: `${failures} tentativi falliti` })}`,
+    waiting: (deadline: string) => `Gli eventi in coda restano in attesa; ognuno viene eliminato ${deadline}.`,
+    retentionDays: (days: number) => `${days} giorni dopo il suo arrivo`,
+    retentionEnds: "quando finisce la sua finestra di conservazione",
+    paused: (until: ReactNode, failed: string, waiting: string): ReactNode[] => [
+      "Inoltro in pausa fino a ",
+      until,
+      ` dopo ${failed}. Poi una consegna mette alla prova il tuo server e l'inoltro riprende se risponde. ${waiting}`,
+    ],
+    testing: (failed: string, waiting: string) =>
+      `Inoltro in pausa dopo ${failed}. La pausa è finita: la prossima consegna mette alla prova il tuo server e l'inoltro riprende se risponde. ${waiting}`,
+    slow: (duration: string) =>
+      `Il tuo server impiega ${duration} a rispondere alle consegne più lente (p95), oltre i 2 s entro cui dovrebbe stare. Rispondi 2xx appena il lotto è salvato ed elaboralo dopo.`,
+    guide: "Leggi la guida ai webhook",
+  },
+
+  fromMeta: {
+    title: "Da Meta",
+    description: "Dove Meta consegna gli eventi di questo account. Eccos verifica ogni evento con il segreto dell'app prima di metterlo in coda.",
+    callbackUrl: "URL di ricezione",
+    connectedAt: "Collegato il",
+  },
+
+  reference: {
+    title: "Riferimento dell'inoltro",
+    description: "Cosa invia Eccos al tuo server e cosa fa quando il tuo server non risponde.",
+    request: "Richiesta",
+    body: "Corpo",
+    firstEvent: "il tipo del primo evento",
+    firstEventNote: "Un lotto può contenerne diversi; l'intestazione nomina il primo.",
+    signatureValue: "sha256=<HMAC-SHA256 esadecimale del corpo grezzo>",
+    signatureNote: "Inviata solo se è impostato un segreto di firma.",
+    idempotencyValue: "SHA-256 esadecimale del corpo grezzo",
+    accepted: "Accettato",
+    acceptedValue: "qualsiasi 2xx",
+    acceptedNote: "Qualsiasi altra risposta viene ritentata, così come un tempo di attesa scaduto.",
+    answerTime: "Tempo di risposta",
+    answerValue: "meno di 2 s",
+    answerNote: "Rispondi 2xx appena il lotto è salvato, poi elaboralo. Una risposta lenta trattiene i lotti che seguono.",
+    retries: "Tentativi",
+    retriesValue: "6 tentativi · da 5 s a 1 h, ×5 ogni volta, ±10% di variazione",
+    timeout: "Tempo di attesa",
+    timeoutValue: "5 s per tentativo",
+    pauses: "Pause",
+    pausesValue: "dopo 5 errori di fila · da 30 s fino a 10 min",
+    pausesNote:
+      "Contano i tempi di attesa scaduti, errori di connessione, 5xx e 429. Gli eventi restano in coda; l'inoltro riprende quando una consegna di prova ottiene risposta.",
+    redirects: "Reindirizzamenti",
+    redirectsValue: "rifiutati",
+    redirectsNote: "Un 3xx fa fallire il tentativo; punta la destinazione all'URL finale.",
+  },
+
+  target: {
+    title: "Destinazione dell'inoltro",
+    noTarget: "Nessuna destinazione di inoltro",
+    noTargetBody: (retention: string) =>
+      `L'URL sul tuo server a cui Eccos invia ogni messaggio e stato appena arriva. Ti serve solo se il tuo sistema deve riceverli; Conversazioni funziona anche senza. Finché non ne imposti una, gli eventi restano trattenuti: salvando una destinazione viene inviato tutto ciò che è trattenuto, e ogni evento viene eliminato ${retention}.`,
+    url: "URL di inoltro",
+    secret: "Segreto di firma",
+    keepSecret: "lascia vuoto per mantenere il segreto salvato",
+    noSecretSet: "nessun segreto impostato",
+    generate: "Genera",
+    hide: "Nascondi",
+    show: "Mostra",
+    writeOnly: "Sola scrittura · L'hai perso? Imposta un nuovo segreto qui e sul tuo server — le consegne vengono ritentate finché i due non coincidono",
+    save: "Salva",
+    saving: "Salvataggio…",
+    remove: "Rimuovi destinazione",
+    removing: "Rimozione…",
+    cancel: "Annulla",
+    saved: "Salvato. Destinazione di inoltro aggiornata.",
+    removed: "Rimossa. Gli eventi aspettano una destinazione.",
+    confirmRemove:
+      "Rimuovere la destinazione di inoltro? Dopo non viene inoltrato nulla, e gli eventi restano in coda invece di fallire verso una destinazione che non c'è più. Il segreto di firma viene conservato.",
+  },
+
+  resubscribe: {
+    description: "Rifà la verifica di iscrizione al webhook di Meta per questa app. Usalo dopo aver cambiato l'URL di ricezione, o se Meta ha disattivato l'iscrizione.",
+    action: "Iscrivi di nuovo",
+    running: "Nuova iscrizione in corso…",
+    done: "Iscritto di nuovo. Meta ha accettato l'iscrizione al webhook.",
+  },
+};

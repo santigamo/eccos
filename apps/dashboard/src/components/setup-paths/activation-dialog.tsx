@@ -4,7 +4,9 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { billableCount } from "../../billing/account";
 import { markPaywallSeen, paywallSeen, pendingActivation } from "../../lib/activation";
 import type { DashboardState } from "../../server/gateway";
-import { ActivationPaywall, PAYWALL_TITLE } from "./activation-paywall";
+import { useMessages } from "../../i18n/context";
+import { setup } from "../../messages/setup";
+import { ActivationPaywall } from "./activation-paywall";
 import { useLatestExchange } from "./use-latest-exchange";
 
 function scopeOf(state: DashboardState) {
@@ -35,6 +37,7 @@ export function openAfterHydration(open: () => void): () => void {
 export function ActivationDialog() {
   const root = useLoaderData({ from: "__root__" });
   const pathname = useLocation({ select: (l) => l.pathname });
+  const m = useMessages(setup);
   const [seen, setSeen] = useState(true);
   useEffect(() => openAfterHydration(() => setSeen(paywallSeen())), []);
 
@@ -59,7 +62,7 @@ export function ActivationDialog() {
           canManage={"billing" in state && state.billing?.canManage === true}
           activation={activation}
           heading={
-            <DialogTitle className="text-lg leading-6 font-semibold tracking-[-0.01em] text-foreground">{PAYWALL_TITLE}</DialogTitle>
+            <DialogTitle className="text-lg leading-6 font-semibold tracking-[-0.01em] text-foreground">{m.paywall.title}</DialogTitle>
           }
           onContinue={close}
         />

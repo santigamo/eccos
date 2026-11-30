@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { MoreHorizontalIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { recheckNumber } from "../../server/gateway";
-import type { AccountResources } from "../../server/gateway";
+import type { AccountResources, Failure } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
 import { disconnectedCopy, failedWabaCopy, recheckNotice, syncUnavailableCopy } from "../../lib/provisioning-copy";
 import { wabaLabel } from "../../lib/wabas";
@@ -14,8 +14,13 @@ import { CapabilityLine } from "../numbers/capability-line";
 import { RemoveNumberDialog } from "./remove-number-dialog";
 import { SupportText } from "./support-text";
 import { CELL, ROW, Th } from "./plain-table";
+import { useMessages } from "../../i18n/context";
+import { errors } from "../../messages/errors";
+import { numbers } from "../../messages/numbers";
+import { capabilities } from "../../messages/capabilities";
 
-type Notice = { ok: boolean; text: string };
+/** What a Re-check said, worded at render: a refusal, the gateway's own sentence, or the status it left. */
+type Notice = { failure: Failure } | { raw: string } | { status: string };
 
 type Waba = AccountResources["wabas"][number];
 
@@ -69,6 +74,9 @@ export function NumbersTable({
   const [rechecking, setRechecking] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [removing, setRemoving] = useState<Waba | null>(null);
+  const m = useMessages(numbers);
+  const e = useMessages(errors);
+  const cap = useMessages(capabilities);
 
   const rows: NumberRow[] = resources.wabas.flatMap((waba) =>
     waba.phones.map((phone) => ({
@@ -91,7 +99,7 @@ export function NumbersTable({
       resources.wabas
         .filter((waba) => waba.status === "active" && waba.coexistence.status === "unavailable")
         .flatMap((waba) =>
-          syncUnavailableCopy(waba.coexistence).map((line) =>
+          syncUnavailableCopy(waba.coexistence, m).map((line) =>
             resources.wabas.length > 1 ? `${wabaLabel(waba)}: ${line}` : line,
           ),
         ),
@@ -113,11 +121,11 @@ export function NumbersTable({
     try {
       const result = await recheckNumber({ data: { wabaId } });
       if (!result.ok) {
-        setNotice({ ok: false, text: failureCopy(result).detail });
+        setNotice({ failure: result });
         return;
       }
       if (!result.data.ok) {
-        setNotice({ ok: false, text: result.data.error });
+        setNotice({ raw: result.data.error });
         return;
       }
       if (result.data.status === "active") {
@@ -125,7 +133,7 @@ export function NumbersTable({
         await onRefresh?.();
         return;
       }
-      setNotice({ ok: false, text: recheckNotice(result.data.status) });
+      setNotice({ status: result.data.status });
       await onRefresh?.();
     } finally {
       setRechecking(null);
@@ -138,14 +146,14 @@ export function NumbersTable({
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="border-y border-(--line)">
-              <Th>Number</Th>
-              <Th>Status</Th>
-              <Th>Receive · Send · History</Th>
-              <Th>Next step</Th>
+              <Th>{m.table.number}</Th>
+              <Th>{m.table.status}</Th>
+              <Th>{m.table.capabilities}</Th>
+              <Th>{m.table.nextStep}</Th>
             </tr>
           </thead>
           {rows.map((row) => {
-            const tag = readinessTag(row.waba);
+            const tag = readinessTag(row.waba, cap);
             const step = onTest ? nextStep(row.waba) : null;
             return (
               <tbody key={row.key} className={ROW}>
@@ -170,10 +178,10 @@ export function NumbersTable({
                           variant="outline"
                           size="sm"
                           className="rounded-none"
-                          aria-label={`${step === "test" ? "Test sending" : "How to fix"} ${row.displayPhoneNumber || row.phoneNumberId}`}
+                          aria-label={`${step === "test" ? m.table.testSending : m.table.howToFix} ${row.displayPhoneNumber || row.phoneNumberId}`}
                           onClick={() => onTest?.(row.phoneNumberId)}
                         >
-                          {step === "test" ? "Test sending" : "How to fix"}
+                          {step === "test" ? m.table.testSending : m.table.howToFix}
                         </Button>
                       ) : null}
                       {canRemove ? (
@@ -240,7 +248,13 @@ export function NumbersTable({
             : undefined
         }
       >
-        {notice?.text}
+        {notice === null
+          ? null
+          : "failure" in notice
+            ? failureCopy(notice.failure, e.failure).detail
+            : "raw" in notice
+              ? e.recheck(notice.raw)
+              : recheckNotice(notice.status, m)}
       </output>
       {removing ? (
         <RemoveNumberDialog
@@ -269,6 +283,7 @@ function RowMenu({
   onRemove: () => void;
 }) {
   const who = row.displayPhoneNumber || row.phoneNumberId;
+  const m = useMessages(numbers).table;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -278,7 +293,7 @@ function RowMenu({
             variant="ghost"
             size="icon-sm"
             className="rounded-none"
-            aria-label={`Actions for ${who}`}
+            aria-label={m.actionsFor(who)}
             disabled={disabled}
           />
         }
@@ -287,10 +302,10 @@ function RowMenu({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40">
         {RECHECKABLE.has(row.status) ? (
-          <DropdownMenuItem onClick={() => onRecheck(row.wabaId)}>Re-check</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => onRecheck(row.wabaId)}>{m.recheck}</DropdownMenuItem>
         ) : null}
         <DropdownMenuItem variant="destructive" onClick={onRemove}>
-          Remove number
+          {m.removeNumber}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -311,19 +326,20 @@ function DisconnectedNote({
   onReconnect?: () => void;
   onRemove?: (waba: Waba) => void;
 }) {
+  const m = useMessages(numbers);
   return (
     <div className="flex flex-col gap-1.5 border-t border-(--line) pt-3">
-      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">Disconnected from Meta</p>
+      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{m.notes.disconnected}</p>
       <ul className="m-0 flex list-none flex-col gap-3 p-0">
         {wabas.map((waba) => (
           <li key={waba.wabaId} className="flex flex-col gap-2">
             <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">
-              <span className="font-medium text-foreground">{wabaLabel(waba)}</span> — {disconnectedCopy(waba)}
+              <span className="font-medium text-foreground">{wabaLabel(waba)}</span> — {disconnectedCopy(waba, m)}
               {waba.disconnection ? (
                 <>
                   {" "}
                   <span className="font-mono text-xs" title={fmtTs(waba.disconnection.at)}>
-                    Since {fmtTsShort(waba.disconnection.at)}.
+                    {m.table.since(fmtTsShort(waba.disconnection.at))}
                   </span>
                 </>
               ) : null}
@@ -332,7 +348,7 @@ function DisconnectedNote({
               <div className="flex flex-wrap items-center gap-2">
                 {onReconnect ? (
                   <Button type="button" variant="outline" size="sm" className="rounded-none" onClick={onReconnect}>
-                    Reconnect
+                    {m.table.reconnect}
                   </Button>
                 ) : null}
                 {onRemove ? (
@@ -341,10 +357,10 @@ function DisconnectedNote({
                     variant="outline"
                     size="sm"
                     className="rounded-none"
-                    aria-label={`Remove ${wabaLabel(waba)}`}
+                    aria-label={m.table.removeWho(wabaLabel(waba))}
                     onClick={() => onRemove(waba)}
                   >
-                    Remove
+                    {m.table.remove}
                   </Button>
                 ) : null}
               </div>
@@ -372,6 +388,7 @@ function RowAction({
   disabled: boolean;
   onRecheck: (wabaId: string) => void;
 }) {
+  const m = useMessages(numbers).table;
   if (!RECHECKABLE.has(row.status)) {
     return <span className="text-muted-foreground">—</span>;
   }
@@ -381,12 +398,12 @@ function RowAction({
       variant="outline"
       size="sm"
       className="rounded-none"
-      aria-label={`Re-check ${row.displayPhoneNumber || row.phoneNumberId}`}
+      aria-label={m.recheckWho(row.displayPhoneNumber || row.phoneNumberId)}
       aria-busy={running}
       disabled={disabled}
       onClick={() => onRecheck(row.wabaId)}
     >
-      {running ? "…" : "Re-check"}
+      {running ? "…" : m.recheck}
     </Button>
   );
 }
@@ -398,23 +415,32 @@ function RowAction({
  */
 function NextNote({ count, wabaId }: { count: number; wabaId: string }) {
   const search = { wabaId };
+  const { notes } = useMessages(numbers);
+  const parts = notes.nextBody(count, {
+    conversations: (
+      <Link to="/conversations" search={search} className={INLINE_LINK}>
+        {notes.conversations}
+      </Link>
+    ),
+    target: (
+      <Link to="/webhooks" search={search} className={INLINE_LINK}>
+        {notes.setTarget}
+      </Link>
+    ),
+    key: (
+      <Link to="/api-keys" search={search} className={INLINE_LINK}>
+        {notes.createKey}
+      </Link>
+    ),
+  });
   return (
     <div className="flex flex-col gap-1.5 border-t border-(--line) pt-3">
-      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">Next</p>
+      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{notes.next}</p>
       <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">
-        {count === 1 ? "This number is live." : "These numbers are live."} Reply to customers from{" "}
-        <Link to="/conversations" search={search} className={INLINE_LINK}>
-          Conversations
-        </Link>
-        . To receive events in your own system,{" "}
-        <Link to="/webhooks" search={search} className={INLINE_LINK}>
-          set a forwarding target
-        </Link>
-        ; to send from your server,{" "}
-        <Link to="/api-keys" search={search} className={INLINE_LINK}>
-          create an API key
-        </Link>
-        .
+        {parts.map((part, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one fixed sentence
+          <Fragment key={index}>{part}</Fragment>
+        ))}
       </p>
     </div>
   );
@@ -425,16 +451,11 @@ function NextNote({ count, wabaId }: { count: number; wabaId: string }) {
  * banner: waiting is not a failure, and the amber tag already carries the state.
  */
 function PendingNote({ count }: { count: number }) {
+  const { notes } = useMessages(numbers);
   return (
     <div className="flex flex-col gap-1.5 border-t border-(--line) pt-3">
-      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-        Waiting on Meta
-      </p>
-      <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">
-        {count === 1
-          ? "This number is registered, but Eccos has not finished subscribing it to its Meta webhooks. It keeps retrying on its own. Re-check runs that now."
-          : `${count} numbers are registered, but Eccos has not finished subscribing them to their Meta webhooks. It keeps retrying on its own. Re-check runs that now.`}
-      </p>
+      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{notes.pending}</p>
+      <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">{notes.pendingBody(count)}</p>
     </div>
   );
 }
@@ -461,17 +482,11 @@ function AwaitingPhoneNote({
   onRecheck: (wabaId: string) => void;
 }) {
   const count = wabas.length;
+  const m = useMessages(numbers);
   return (
     <div className="flex flex-col gap-1.5 border-t border-(--line) pt-3">
-      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-        Waiting on a phone number
-      </p>
-      <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">
-        {count === 1
-          ? "One WhatsApp Business account is connected but has no business phone number yet. Add one in WhatsApp Manager and it will appear here on its own — nothing needs reconnecting."
-          : `${count} WhatsApp Business accounts are connected but have no business phone number yet. Add one to each in WhatsApp Manager and they will appear here on their own — nothing needs reconnecting.`}{" "}
-        Check now if you have just added one.
-      </p>
+      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{m.notes.awaitingPhone}</p>
+      <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">{m.notes.awaitingPhoneBody(count)}</p>
       {/* "On its own" means the five-minute cron. An operator who has this
           second added the number in WhatsApp Manager should not have to sit
           through it: the same reconciler the row-level Re-check runs also
@@ -487,12 +502,12 @@ function AwaitingPhoneNote({
               variant="outline"
               size="sm"
               className="rounded-none"
-              aria-label={`Check ${waba.wabaId} for a phone number now`}
+              aria-label={m.table.checkWho(waba.wabaId)}
               aria-busy={rechecking === waba.wabaId}
               disabled={disabled}
               onClick={() => onRecheck(waba.wabaId)}
             >
-              {rechecking === waba.wabaId ? "…" : "Check now"}
+              {rechecking === waba.wabaId ? "…" : m.table.checkNow}
             </Button>
           </li>
         ))}
@@ -514,16 +529,15 @@ function FailedNote({
   wabas: AccountResources["wabas"];
   supportEmail?: string | null;
 }) {
+  const m = useMessages(numbers);
   return (
     <div className="flex flex-col gap-1.5 border-t border-(--line) pt-3">
-      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-        Connection failed
-      </p>
+      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{m.notes.failed}</p>
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
         {wabas.map((waba) => (
           <li key={waba.wabaId} className="max-w-prose text-sm text-pretty text-muted-foreground">
             <span className="font-medium text-foreground">{wabaLabel(waba)}</span> —{" "}
-            <SupportText email={supportEmail}>{failedWabaCopy(waba)}</SupportText>
+            <SupportText email={supportEmail}>{failedWabaCopy(waba, m)}</SupportText>
           </li>
         ))}
       </ul>
@@ -546,16 +560,11 @@ function FailedNote({
  * information, not an alarm.
  */
 function NotCoexistenceNote({ count }: { count: number }) {
+  const { notes } = useMessages(numbers);
   return (
     <div className="flex flex-col gap-1.5 border-t border-(--line) pt-3">
-      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-        No WhatsApp Business app history
-      </p>
-      <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">
-        {count === 1
-          ? "This number was connected as a WhatsApp Business app number, but Meta reports it is not one. It works normally for sending and receiving; its existing WhatsApp Business app chats and contacts were not synchronised and will not be."
-          : `${count} numbers were connected as WhatsApp Business app numbers, but Meta reports they are not. They work normally for sending and receiving; their existing WhatsApp Business app chats and contacts were not synchronised and will not be.`}
-      </p>
+      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{notes.notCoexistence}</p>
+      <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">{notes.notCoexistenceBody(count)}</p>
     </div>
   );
 }
@@ -566,11 +575,10 @@ function NotCoexistenceNote({ count }: { count: number }) {
  * will not come.
  */
 function UnavailableSyncNote({ lines, supportEmail }: { lines: string[]; supportEmail?: string | null }) {
+  const { notes } = useMessages(numbers);
   return (
     <div className="flex flex-col gap-1.5 border-t border-(--line) pt-3">
-      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
-        Some WhatsApp Business app data was not imported
-      </p>
+      <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{notes.unavailable}</p>
       {lines.map((line) => (
         <p key={line} className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">
           <SupportText email={supportEmail}>{line}</SupportText>

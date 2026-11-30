@@ -1,8 +1,12 @@
 import { isBsuid } from "@eccos/core/bsuid";
 import type { ScheduledSend, ScheduleSendFailureCode } from "@eccos/gateway-contract";
+import type { BulkSendRefusal } from "@eccos/gateway-contract";
+import type { Locale } from "../i18n/locales";
+import { type ScheduledCopy, en } from "../messages/scheduled/en";
 import { BULK_REFUSAL_LINE } from "./capabilities";
 import { normalizeCustomerId } from "./customer-id";
-import { localTime } from "./send-at";
+import { dateLocale } from "../i18n/format";
+import { dateOf, localTime } from "./send-at";
 
 /**
  * The "Schedule a send" sheet's rules, pure so they run under plain `bun test`. Times are
@@ -15,7 +19,7 @@ const DAY = 24 * HOUR;
 /** The gateway's MAX_SCHEDULE_AHEAD_MS. */
 const MAX_AHEAD_MS = 90 * DAY;
 
-export const NOT_SCHEDULED = "Not scheduled";
+export const NOT_SCHEDULED = en.sheet.notScheduled;
 
 export const DELAYS = [
   { ms: 15 * MINUTE, label: "15 minutes" },
@@ -24,6 +28,12 @@ export const DELAYS = [
   { ms: DAY, label: "1 day" },
   { ms: 7 * DAY, label: "7 days" },
 ] as const;
+
+/** A delay's name in the active language (`m.when.delays` follows `DELAYS`' order). */
+export function delayLabel(ms: number, m: ScheduledCopy = en): string {
+  const index = DELAYS.findIndex((delay) => delay.ms === ms);
+  return index < 0 ? "" : (m.when.delays[index] ?? "");
+}
 export const DEFAULT_DELAY_MS = HOUR;
 
 export type When = { day: string; time: string };
@@ -53,15 +63,15 @@ export function resolvedWhen(when: When, at: number | null, timeZone?: string): 
 }
 
 /** One line when the typed time is not one instant in `timeZone`: skipped by DST, or repeated. */
-export function dstNote(when: When, at: number | null, timeZone: string): string | null {
+export function dstNote(when: When, at: number | null, timeZone: string, m: ScheduledCopy = en): string | null {
   if (at === null) return null;
-  const resolved = localTime(at, timeZone);
-  const date = resolved.day.split(" ").slice(1).join(" ");
+  const resolved = localTime(at, timeZone, "short", m.locale);
+  const date = dateOf(at, timeZone, m.locale);
   if (resolved.clock !== when.time) {
-    return `${when.time} does not exist on ${date} in ${timeZone}; it will send at ${resolved.clock}.`;
+    return m.when.dstSkipped(when.time, date, timeZone, resolved.clock);
   }
-  if (localTime(at + HOUR, timeZone).clock === when.time) {
-    return `${when.time} happens twice on ${date} in ${timeZone}; it will send at the first, ${when.time} ${resolved.zone}.`;
+  if (localTime(at + HOUR, timeZone, "short", m.locale).clock === when.time) {
+    return m.when.dstTwice(when.time, date, timeZone, resolved.zone);
   }
   return null;
 }
@@ -77,22 +87,22 @@ export function randomSuffix(): string {
 }
 
 /** Why this time cannot be scheduled, or null. */
-export function whenProblem(sendAt: number | null, now: number): string | null {
-  if (sendAt === null) return "Pick a day and a time.";
-  if (sendAt <= now) return "Pick a time in the future. To send it now, use Send test on the template.";
+export function whenProblem(sendAt: number | null, now: number, m: ScheduledCopy = en): string | null {
+  if (sendAt === null) return m.problems.pickWhen;
+  if (sendAt <= now) return m.problems.past;
   if (sendAt > now + MAX_AHEAD_MS) {
-    const until = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric" }).format(
+    const until = new Intl.DateTimeFormat(dateLocale(m.locale), { day: "numeric", month: "short", year: "numeric" }).format(
       new Date(now + MAX_AHEAD_MS),
     );
-    return `A send can be scheduled up to 90 days ahead (until ${until}).`;
+    return m.problems.tooFar(until);
   }
   return null;
 }
 
 /** A recipient must carry its country code: a national number would reach someone in another country. */
-export function recipientProblem(value: string): string | null {
+export function recipientProblem(value: string, m: ScheduledCopy = en): string | null {
   const to = value.trim();
-  return isBsuid(to) || to.startsWith("+") ? null : "Include the country code, starting with +.";
+  return isBsuid(to) || to.startsWith("+") ? null : m.problems.countryCode;
 }
 
 /**
@@ -113,19 +123,19 @@ export function isSameSend(
 }
 
 /** `Saturday 28 November, 09:00`, for the readback. */
-export function longDay(at: number, timeZone?: string): string {
-  const { day, clock } = localTime(at, timeZone, "long");
+export function longDay(at: number, timeZone?: string, locale: Locale = "en"): string {
+  const { day, clock } = localTime(at, timeZone, "long", locale);
   return `${day}, ${clock}`;
 }
 
 /** `Madrid time` from `Europe/Madrid`: the zone as a person names it. */
-export function zoneName(timeZone: string): string {
-  return `${(timeZone.split("/").at(-1) ?? timeZone).replaceAll("_", " ")} time`;
+export function zoneName(timeZone: string, m: ScheduledCopy = en): string {
+  return m.when.zoneName((timeZone.split("/").at(-1) ?? timeZone).replaceAll("_", " "));
 }
 
 /** `Sat 28 Nov, 09:00`: the primary's and the toast's reading. */
-export function shortWhen(at: number, timeZone?: string): string {
-  const { day, clock } = localTime(at, timeZone);
+export function shortWhen(at: number, timeZone?: string, locale: Locale = "en"): string {
+  const { day, clock } = localTime(at, timeZone, "short", locale);
   return `${day}, ${clock}`;
 }
 
@@ -141,36 +151,40 @@ export function scheduleFailureCopy(
   },
   template: string,
   timeZone?: string,
+  m: ScheduledCopy = en,
+  refusals: Record<BulkSendRefusal, string> = BULK_REFUSAL_LINE,
 ): { title: string; detail: string; secondary?: string; testPhone?: string } {
-  const title = NOT_SCHEDULED;
+  const title = m.sheet.notScheduled;
+  const f = m.failure;
   const secondary = failure.detail ? { secondary: failure.detail } : {};
   switch (failure.code) {
     case "key_exists": {
       const existing = failure.existing;
-      const state = existing ? ` (${existing.status} for ${shortWhen(existing.sendAt, timeZone)})` : "";
-      return { title, detail: `A send with this key already exists${state}. Choose another key.` };
-    }
-    case "invalid_time":
-      return { title, detail: "That time cannot be scheduled.", ...secondary };
-    case "invalid_request":
-      return { title, detail: "Eccos refused this request.", ...secondary };
-    case "subscription_required":
-      return { title, detail: "Sending is paused for this workspace, so nothing can be scheduled." };
-    case "no_phone":
-      return { title, detail: "This number is no longer connected to the account." };
-    case "too_many_pending":
-      return { title, detail: "This account already holds 50,000 pending sends, which is the limit." };
-    case "template_not_approved":
       return {
         title,
-        detail: `${template} is no longer approved: Meta now lists it as ${failure.templateStatus ?? "not approved"}. Nothing was scheduled.`,
+        detail: f.keyExists(
+          existing ? { status: m.states[existing.status], when: shortWhen(existing.sendAt, timeZone, m.locale) } : null,
+        ),
       };
+    }
+    case "invalid_time":
+      return { title, detail: f.invalidTime, ...secondary };
+    case "invalid_request":
+      return { title, detail: f.invalidRequest, ...secondary };
+    case "subscription_required":
+      return { title, detail: f.subscriptionRequired };
+    case "no_phone":
+      return { title, detail: f.noPhone };
+    case "too_many_pending":
+      return { title, detail: f.tooManyPending };
+    case "template_not_approved":
+      return { title, detail: f.templateNotApproved(template, failure.templateStatus ?? null) };
     case "template_not_found":
-      return { title, detail: `Meta no longer lists ${template}. Nothing was scheduled.` };
+      return { title, detail: f.templateNotFound(template) };
     case "templates_unreachable":
-      return { title, detail: "Eccos could not check the template with Meta. Nothing was scheduled. Try again." };
+      return { title, detail: f.templatesUnreachable };
     case "send_not_verified":
     case "send_blocked":
-      return { title, detail: BULK_REFUSAL_LINE[failure.code], testPhone: failure.phoneNumberId };
+      return { title, detail: refusals[failure.code], testPhone: failure.phoneNumberId };
   }
 }

@@ -2,6 +2,8 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useMessages } from "../../i18n/context";
+import { logs } from "../../messages/logs";
 import { pagerState, type PageCursor, type PageTarget, type PageTrail } from "@/lib/page-trail";
 
 const CONTROL = { variant: "outline", size: "sm", className: "rounded-none" } as const;
@@ -39,7 +41,7 @@ export function LogPager({
   cursor,
   trail,
   nextCursor,
-  firstLabel = "Latest",
+  firstLabel,
 }: {
   /** The search param that carries this log's cursor. */
   param?: string;
@@ -49,35 +51,36 @@ export function LogPager({
   /** For a log read oldest-first, where "Latest" would mislead. */
   firstLabel?: string;
 }) {
+  const m = useMessages(logs).pager;
   const { page, previous, next } = pagerState(cursor, trail, nextCursor);
   const showFirst = cursor !== undefined && (page === undefined || page > 2);
 
   return (
-    <nav aria-label="Pagination" className="mt-3 flex items-center justify-end gap-2">
+    <nav aria-label={m.label} className="mt-3 flex items-center justify-end gap-2">
       {showFirst ? (
         <PageLink param={param} target={{ cursor: undefined, trail: undefined }}>
-          {firstLabel}
+          {firstLabel ?? m.latest}
         </PageLink>
       ) : null}
       {previous ? (
         <PageLink param={param} target={previous}>
-          ← Previous
+          {m.previous}
         </PageLink>
       ) : (
         <Button {...CONTROL} disabled>
-          ← Previous
+          {m.previous}
         </Button>
       )}
       {page !== undefined ? (
-        <span className="px-1 text-xs text-muted-foreground tabular-nums">Page {page}</span>
+        <span className="px-1 text-xs text-muted-foreground tabular-nums">{m.page(page)}</span>
       ) : null}
       {next ? (
         <PageLink param={param} target={next}>
-          Next →
+          {m.next}
         </PageLink>
       ) : (
         <Button {...CONTROL} disabled>
-          Next →
+          {m.next}
         </Button>
       )}
     </nav>
