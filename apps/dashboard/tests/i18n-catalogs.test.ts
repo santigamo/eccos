@@ -11,12 +11,6 @@ import { LOCALES } from "../src/i18n/locales";
 
 const MESSAGES = join(import.meta.dir, "../src/messages");
 
-/** Catalogs that speak fewer locales on purpose, and the ones they speak. */
-const PARTIAL: Record<string, readonly string[]> = {
-  // The public connection-link page is read by businesses, in English or Spanish (CLAUDE.md, Rules).
-  connectLink: ["en", "es"],
-};
-
 /** The structure of a message module: keys, array lengths and function arities. */
 function shape(value: unknown, path: string, strings: string[] = []): unknown {
   if (typeof value === "string") {
@@ -50,7 +44,7 @@ describe("every catalog speaks every locale, with English's keys", () => {
   });
 
   test.each(catalogs)("%s", (name, catalog) => {
-    expect(Object.keys(catalog).sort()).toEqual([...(PARTIAL[name] ?? LOCALES)].sort());
+    expect(Object.keys(catalog).sort()).toEqual([...LOCALES].sort());
     const english: string[] = [];
     const reference = shape(catalog.en, `${name}.en`, english);
     for (const locale of Object.keys(catalog).filter((l) => l !== "en")) {

@@ -1,35 +1,30 @@
 import { describe, expect, test } from "bun:test";
+import { LOCALES, resolveLocale } from "../src/i18n/locales";
+import { connectLink } from "../src/messages/connect-link";
 import { en } from "../src/messages/connect-link/en";
-import { es } from "../src/messages/connect-link/es";
-import { copyFor, pickLanguage } from "../src/lib/connect-link/language";
 import { linkIsLive, linkStatusLine } from "../src/lib/connect-link/status";
 import { forgetLinkToken, takeLinkToken } from "../src/lib/connect-link/token";
 
-describe("pickLanguage", () => {
-  test("Spanish only when the browser ranks it above English", () => {
-    expect(pickLanguage("es-ES,es;q=0.9,en;q=0.8")).toBe("es");
-    expect(pickLanguage("ca-ES,ca;q=0.9,es;q=0.8,en;q=0.7")).toBe("es");
-    expect(pickLanguage("es")).toBe("es");
-    expect(pickLanguage("en-GB,en;q=0.9,es;q=0.8")).toBe("en");
-    expect(pickLanguage("en;q=0.5, es;q=0.9")).toBe("es");
-    expect(pickLanguage("es;q=0, en")).toBe("en");
-  });
-
-  test("English for anything else", () => {
-    for (const header of [null, undefined, "", "fr-FR,fr;q=0.9", "*", "garbage;;q=x"]) {
-      expect(pickLanguage(header)).toBe("en");
-    }
+describe("the page's language", () => {
+  test("is the shared resolver's: the cookie, then Accept-Language, then English", () => {
+    expect(resolveLocale("eccos-locale=it", "es-ES,es")).toBe("it");
+    expect(resolveLocale(null, "pt-BR,pt;q=0.9,en;q=0.8")).toBe("pt");
+    expect(resolveLocale(null, "it-IT,it;q=0.9")).toBe("it");
+    expect(resolveLocale(null, "es-ES,es;q=0.9")).toBe("es");
+    expect(resolveLocale("eccos-locale=fr", "fr-FR,fr")).toBe("en");
   });
 });
 
-describe("the two languages", () => {
-  test("carry the same keys, and every string is filled in", () => {
-    expect(Object.keys(es).sort()).toEqual(Object.keys(en).sort());
-    expect(es.before).toHaveLength(en.before.length);
-    expect(copyFor("es")).toBe(es);
-    expect(copyFor("en")).toBe(en);
-    expect(es.gone("Rubén")).toContain("Rubén");
-    expect(es.connected(null, "NACEX")).toContain("NACEX");
+describe("the four languages", () => {
+  test.each(LOCALES)("%s reads in its own language, with the inviter named", (locale) => {
+    const copy = connectLink[locale];
+    expect(copy.lang).toBe(locale);
+    expect(copy.gone("Rubén")).toContain("Rubén");
+    expect(copy.connected(null, "NACEX")).toContain("NACEX");
+    if (locale !== "en") {
+      expect(copy.pageTitle).not.toBe(en.pageTitle);
+      expect(copy.button).not.toBe(en.button);
+    }
   });
 });
 

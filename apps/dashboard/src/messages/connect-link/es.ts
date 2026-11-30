@@ -51,6 +51,7 @@ const signupErrors: ConnectLinkCopy["signupErrors"] = {
 /** The connection-link landing page, in Spanish. */
 export const es: ConnectLinkCopy = {
   lang: "es",
+  languageLabel: "Idioma",
   pageTitle: "Conecta tu número de WhatsApp",
   summary: "Conecta el número que tu negocio usa en la app WhatsApp Business. Son unos 5 minutos.",
   loading: "Comprobando el enlace…",

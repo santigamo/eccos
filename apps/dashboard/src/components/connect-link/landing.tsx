@@ -9,18 +9,21 @@ import { forgetLinkToken, takeLinkToken } from "../../lib/connect-link/token";
 import { type ReportedSignupError, isSignupErrorCode } from "../../lib/connect-result";
 import { type SessionEvent, loginOptions, parseSessionEvent } from "../../lib/embedded-signup";
 import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk } from "../../lib/facebook-sdk";
+import { LanguageSwitch } from "../connect-wizard/language-switch";
 import { cn } from "@/lib/utils";
 
 type Ready = Extract<LinkView, { status: "ready" }>;
+/** A sentence read at render time, so a language switch rewrites what is already on screen. */
+type Say = (copy: ConnectLinkCopy) => string;
 type Note =
-  | { text: string; tone: "error" | "notice" }
+  | { text: Say; tone: "error" | "notice" }
   /** Meta reported an error before its window closed. */
-  | { tone: "meta"; error: ReportedSignupError };
+  | { tone: "meta"; event: SessionEvent };
 type Screen =
   | { at: "loading" }
-  | { at: "message"; text: string }
+  | { at: "message"; text: Say }
   | { at: "ready"; view: Ready }
-  | { at: "done"; title?: string; text: string };
+  | { at: "done"; title?: Say; text: Say };
 
 /**
  * The connection link's landing page: Meta Embedded Signup for a number on the
@@ -61,22 +64,21 @@ export function ConnectLinkLanding({
     let live = true;
     token.current = readToken();
     if (!token.current) {
-      setScreen({ at: "message", text: copy.gone(copy.sender) });
+      setScreen({ at: "message", text: (c) => c.gone(c.sender) });
       return;
     }
     void api.view(token.current).then((view) => {
       if (!live) return;
-      if (view === "limited" || view === "unreachable") setScreen({ at: "message", text: copy[view] });
+      if (view === "limited" || view === "unreachable") setScreen({ at: "message", text: (c) => c[view] });
       else if (view.status === "gone") {
         forgetToken();
-        setScreen({ at: "message", text: copy.gone(view.inviter ?? copy.sender) });
-      }
-      else setScreen({ at: "ready", view });
+        setScreen({ at: "message", text: (c) => c.gone(view.inviter ?? c.sender) });
+      } else setScreen({ at: "ready", view });
     });
     return () => {
       live = false;
     };
-  }, [api, copy, readToken, forgetToken]);
+  }, [api, readToken, forgetToken]);
 
   const signup = screen.at === "ready" && !screen.view.closed ? screen.view.signup : null;
   // Loaded before the click: the browser only lets Meta's window open while the click is live.
@@ -101,18 +103,17 @@ export function ConnectLinkLanding({
       else if (parsed.event !== "CANCEL") reported.current = null;
       if (token.current) api.event(token.current, parsed);
       if (parsed.errorCode && cancelledAt.current === attempt.current) {
-        const error = reportedError(copy, parsed);
-        if (error) setNote((now) => (now?.tone === "notice" ? { tone: "meta", error } : now));
+        setNote((now) => (now?.tone === "notice" ? { tone: "meta", event: parsed } : now));
       }
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [api, copy]);
+  }, [api]);
 
   if (screen.at === "loading" || screen.at === "message") {
     return (
       <Card copy={copy}>
-        <p className="m-0 text-sm text-muted-foreground">{screen.at === "loading" ? copy.loading : screen.text}</p>
+        <p className="m-0 text-sm text-muted-foreground">{screen.at === "loading" ? copy.loading : screen.text(copy)}</p>
       </Card>
     );
   }
@@ -120,8 +121,8 @@ export function ConnectLinkLanding({
     return (
       <Card copy={copy}>
         <FrameHeader className="gap-1.5 p-0">
-          {screen.title ? <FrameTitle>{screen.title}</FrameTitle> : null}
-          <FrameDescription>{screen.text}</FrameDescription>
+          {screen.title ? <FrameTitle>{screen.title(copy)}</FrameTitle> : null}
+          <FrameDescription>{screen.text(copy)}</FrameDescription>
         </FrameHeader>
       </Card>
     );
@@ -130,41 +131,41 @@ export function ConnectLinkLanding({
   const { view } = screen;
   const gone = () => {
     forgetToken();
-    setScreen({ at: "message", text: copy.gone(view.inviter) });
+    setScreen({ at: "message", text: (c) => c.gone(view.inviter) });
   };
 
   function settle(result: LinkOutcome | "limited" | "unreachable") {
     setBusy(false);
-    if (result === "limited") return setNote({ text: copy.limited, tone: "error" });
+    if (result === "limited") return setNote({ text: (c) => c.limited, tone: "error" });
     // No answer to an exchange is not a failure: it may have registered the number.
-    if (result === "unreachable") return setScreen({ at: "done", text: copy.unknown(view.inviter) });
+    if (result === "unreachable") return setScreen({ at: "done", text: (c) => c.unknown(view.inviter) });
     switch (result.outcome) {
       case "unknown":
-        return setScreen({ at: "done", text: copy.unknown(view.inviter) });
+        return setScreen({ at: "done", text: (c) => c.unknown(view.inviter) });
       case "busy":
-        return setNote({ text: copy.busy, tone: "error" });
+        return setNote({ text: (c) => c.busy, tone: "error" });
       case "connected":
         return setScreen({
           at: "done",
-          title: copy.connectedTitle,
-          text: `${copy.connected(result.phone, view.workspace)}${result.leftOut ? ` ${copy.leftOut(view.inviter)}` : ""}`,
+          title: (c) => c.connectedTitle,
+          text: (c) => `${c.connected(result.phone, view.workspace)}${result.leftOut ? ` ${c.leftOut(view.inviter)}` : ""}`,
         });
       case "pending":
-        return setScreen({ at: "done", text: copy.pending(view.inviter) });
+        return setScreen({ at: "done", text: (c) => c.pending(view.inviter) });
       case "gone":
         return gone();
       case "denied":
-        return setNote({ text: copy.cancelled, tone: "notice" });
+        return setNote({ text: (c) => c.cancelled, tone: "notice" });
       case "state":
-        return setNote({ text: copy.attemptExpired, tone: "error" });
+        return setNote({ text: (c) => c.attemptExpired, tone: "error" });
       case "owned":
-        return setNote({ text: copy.owned(view.inviter), tone: "error" });
+        return setNote({ text: (c) => c.owned(view.inviter), tone: "error" });
       case "no_waba":
-        return setNote({ text: copy.noWaba, tone: "error" });
+        return setNote({ text: (c) => c.noWaba, tone: "error" });
       case "subscription_required":
-        return setNote({ text: copy.closed(view.inviter), tone: "error" });
+        return setNote({ text: (c) => c.closed(view.inviter), tone: "error" });
       case "failed":
-        return setNote({ text: copy.failed, tone: "error" });
+        return setNote({ text: (c) => c.failed, tone: "error" });
     }
   }
 
@@ -173,13 +174,13 @@ export function ConnectLinkLanding({
     attempt.current += 1;
     setBusy(false);
     if (handoff !== "limited" && handoff !== "unreachable" && handoff.code === "gone") return gone();
-    const text =
+    const text: Say = (c) =>
       handoff === "limited"
-        ? copy.limited
+        ? c.limited
         : handoff !== "unreachable" && handoff.code === "subscription_required"
-          ? copy.closed(view.inviter)
-          : copy.failed;
-    setNote({ text: `${text} ${copy.closeMeta}`, tone: "error" });
+          ? c.closed(view.inviter)
+          : c.failed;
+    setNote({ text: (c) => `${text(c)} ${c.closeMeta}`, tone: "error" });
   }
 
   /**
@@ -204,15 +205,15 @@ export function ConnectLinkLanding({
       const code = response.authResponse?.code;
       if (!code) {
         setBusy(false);
-        const error = reportedError(copy, reported.current);
-        if (!error) cancelledAt.current = mine;
-        setNote(error ? { tone: "meta", error } : { text: copy.cancelled, tone: "notice" });
+        const event = reported.current?.errorCode ? reported.current : null;
+        if (!event) cancelledAt.current = mine;
+        setNote(event ? { tone: "meta", event } : { text: (c) => c.cancelled, tone: "notice" });
         return;
       }
       // Meta answered inside `login`, before a state was asked for: there is nothing to exchange with.
       if (!started) {
         setBusy(false);
-        setNote({ text: copy.notPrepared, tone: "error" });
+        setNote({ text: (c) => c.notPrepared, tone: "error" });
         return;
       }
       void (async () => {
@@ -236,12 +237,12 @@ export function ConnectLinkLanding({
       );
     } catch {
       setBusy(false);
-      setNote({ text: copy.failed, tone: "error" });
+      setNote({ text: (c) => c.failed, tone: "error" });
       return;
     }
     if (refused) {
       setBusy(false);
-      setNote({ text: copy.popupBlocked(window.location.host), tone: "error" });
+      setNote({ text: (c) => c.popupBlocked(window.location.host), tone: "error" });
       return;
     }
     if (settled) return;
@@ -260,7 +261,7 @@ export function ConnectLinkLanding({
       : sdk === "failed"
         ? copy.scriptBlocked
         : null;
-  const error = note?.tone === "meta" ? note.error : null;
+  const error = note?.tone === "meta" ? reportedError(copy, note.event) : null;
   return (
     <Card copy={copy}>
       {/* Meta's error takes the place of the intro, the list and the heads-up. */}
@@ -300,9 +301,9 @@ export function ConnectLinkLanding({
         {blocked ? (
           <Callout tone="error">{blocked}</Callout>
         ) : note?.tone === "error" ? (
-          <Callout tone="error">{note.text}</Callout>
+          <Callout tone="error">{note.text(copy)}</Callout>
         ) : note?.tone === "notice" ? (
-          note.text
+          note.text(copy)
         ) : error ? (
           <ErrorReport status={copy.notConnected} labels={copy.copyLabels} {...error} />
         ) : null}
@@ -331,7 +332,10 @@ function Card({ copy, children }: { copy: ConnectLinkCopy; children: React.React
   return (
     <div lang={copy.lang}>
       <AuthCard title={copy.pageTitle}>
-        <div className="flex flex-col gap-6">{children}</div>
+        <div className="flex flex-col gap-6">
+          <LanguageSwitch label={copy.languageLabel} />
+          {children}
+        </div>
       </AuthCard>
     </div>
   );

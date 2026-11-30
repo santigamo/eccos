@@ -49,9 +49,10 @@ const signupErrors: Record<SignupErrorCode, SignupErrorCopy> = {
   },
 };
 
-/** The connection-link landing page, in English. `es.ts` must carry the same keys. */
+/** The connection-link landing page, in English. every other locale must carry the same keys. */
 export const en = {
   lang: "en",
+  languageLabel: "Language",
   pageTitle: "Connect your WhatsApp number",
   /** What a link preview shows. */
   summary: "Connect the number your business uses in the WhatsApp Business app. It takes about 5 minutes.",
