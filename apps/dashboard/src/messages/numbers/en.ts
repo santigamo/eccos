@@ -45,6 +45,7 @@ export const en = {
     actionsFor: (who: string) => `Actions for ${who}`,
     recheck: "Re-check",
     recheckWho: (who: string) => `Re-check ${who}`,
+    openInManager: "Open in WhatsApp Manager",
     removeNumber: "Remove number",
     reconnect: "Reconnect",
     remove: "Remove",

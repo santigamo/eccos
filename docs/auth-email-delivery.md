@@ -307,8 +307,8 @@ each, ready for `PUT …/transactional/templates`.
 
 **One provider template per language.** English keeps the bare name (`verify-email`); the others
 carry the language (`verify-email-es`, `funnel-paused-pt`). Every language has the same
-variable set as its English one, so `TEMPLATE_VARIABLES` stays one table. Ten emails, four
-languages: 40 templates, all on the key's allowlist (the funnel's five go on the funnel key).
+variable set as its English one, so `TEMPLATE_VARIABLES` stays one table. Twelve emails, four
+languages: 48 templates. The funnel's 20 go on the funnel key's allowlist, the other 28 on the auth key's.
 
 **A language not registered yet does not cost the message.** If the provider answers
 `template_not_found` or `template_not_allowed` for a non-English template, the adapter logs
@@ -321,15 +321,15 @@ degrades to English instead of failing sign-ups.
 > unchanged. Changing English copy means updating those hashes with the provider's.
 >
 > `bun run mail:templates` (in `apps/dashboard`) prints `{"templates":[{id, subject, body_text,
-> body_html}, ...]}` for all 40 ids, ready for a sync.
+> body_html}, ...]}` for every id, the connection-link mails included
+> (`src/server/connect-link-templates.ts`, `CONNECT_LINK_TEMPLATES`).
 >
 > **One mailbox, two keys.** Every template lives in the one mailbox, but two API keys send
 > them: the auth key (sender `hello@notify.eccos.chat`) and the funnel key (sender
 > `santi@eccos.chat`). After syncing the one document, update each key's allowlist:
-> `bun run mail:templates -- --allowlist auth` (22 ids: the account mails in four languages plus
-> the two connection-link templates the provider already holds) and
-> `bun run mail:templates -- --allowlist funnel` (the 20 funnel ids). The connection-link mails'
-> other languages join the auth list when their templates move into the catalog.
+> `bun run mail:templates -- --allowlist auth` (28 ids: the account mails and the two
+> connection-link mails, in four languages) and
+> `bun run mail:templates -- --allowlist funnel` (the 20 funnel ids).
 
 **Which language.** The request's (its `eccos-locale` cookie, else a supported language in
 `Accept-Language`), else `user.locale`, else English (`mailLocale` in `src/auth/mail.ts`).
@@ -337,7 +337,9 @@ degrades to English instead of failing sign-ups.
 whenever the user changes language in the user menu or the connect flow (`rememberUserLocale`).
 The funnel emails run from the gateway's alarms and the console's cron, with no request, so each
 recipient gets their `user.locale`, else English. An invitation is written in the inviter's
-request language. Migration `0008_user_locale.sql` adds the column.
+request language. The connection-link outcome mails go to the link's creator but are triggered
+by the link holder's request, so they use the creator's `user.locale` (else English), never the
+holder's. Migration `0008_user_locale.sql` adds the column.
 
 **The link duration** the verification and reset mails quote is `AUTH_LINK_EXPIRY[locale]` in
 `src/lib/auth-link-expiry.ts`, the same table the check-your-inbox and expired-link screens read.

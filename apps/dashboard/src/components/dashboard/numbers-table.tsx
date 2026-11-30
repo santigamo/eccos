@@ -1,6 +1,6 @@
 import { Fragment, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { MoreHorizontalIcon } from "lucide-react";
+import { ExternalLinkIcon, MoreHorizontalIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { recheckNumber } from "../../server/gateway";
@@ -8,8 +8,9 @@ import type { AccountResources, Failure } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
 import { disconnectedCopy, failedWabaCopy, recheckNotice, syncUnavailableCopy } from "../../lib/provisioning-copy";
 import { wabaLabel } from "../../lib/wabas";
+import { whatsappManagerUrl } from "../../lib/meta-links";
 import { nextStep, readinessTag } from "../../lib/capabilities";
-import { INLINE_LINK, StatusTag, fmtTs, fmtTsShort } from "../../ui";
+import { INLINE_LINK, NewTabAnchor, StatusTag, fmtTs, fmtTsShort } from "../../ui";
 import { CapabilityLine } from "../numbers/capability-line";
 import { RemoveNumberDialog } from "./remove-number-dialog";
 import { SupportText } from "./support-text";
@@ -268,8 +269,8 @@ export function NumbersTable({
 }
 
 /**
- * The row's writing acts in one kebab (data rule 5): Re-check where it can change
- * something, and Remove, which removes the row's whole WABA.
+ * The row's acts in one kebab (data rule 5): its WABA in WhatsApp Manager, Re-check
+ * where it can change something, and Remove, which removes the row's whole WABA.
  */
 function RowMenu({
   row,
@@ -301,6 +302,10 @@ function RowMenu({
         <MoreHorizontalIcon aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-40">
+        <DropdownMenuItem render={<NewTabAnchor href={whatsappManagerUrl(row.wabaId)} />}>
+          {m.openInManager}
+          <ExternalLinkIcon aria-hidden="true" className="ml-auto" />
+        </DropdownMenuItem>
         {RECHECKABLE.has(row.status) ? (
           <DropdownMenuItem onClick={() => onRecheck(row.wabaId)}>{m.recheck}</DropdownMenuItem>
         ) : null}

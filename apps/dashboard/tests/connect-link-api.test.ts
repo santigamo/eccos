@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { ConnectLinkGrant } from "@eccos/gateway-contract";
 import { CaptureMailSender } from "../src/auth/mail";
+import { connectLink } from "../src/messages/connect-link";
 import { attemptLimiter } from "../src/server/attempt-limit";
 import { type ConnectLinkDeps, connectLinkApi, handleConnectLink } from "../src/server/connect-link-api";
 import { linkPeople } from "../src/server/connect-link-people";
@@ -224,6 +225,23 @@ describe("exchange", () => {
     expect(audits).toHaveLength(1);
     expect(audits[0]).toContain('"actorUserId":"user_ruben"');
     expect(audits[0]).toContain('"wabaId":"WABA_1"');
+  });
+
+  test("the mail speaks the creator's stored language, not the link holder's", async () => {
+    const es = harness({ people: { ...PEOPLE, inviterLocale: "es" } });
+    // The holder's request carries nothing the mail could read: its language never reaches the handler.
+    await es.call("exchange", body);
+    expect(es.mail.sent[0]).toMatchObject({ template: "connect-link-connected", locale: "es" });
+    expect(es.mail.sent[0]?.variables.note).toBe(connectLink.es.mail.notes.connected);
+
+    const failed = harness({ people: { ...PEOPLE, inviterLocale: "es" }, exchange: { result: { ok: false, code: "unknown" } as never, notify: true, state: "failed" } });
+    await failed.call("exchange", body);
+    expect(failed.mail.sent[0]).toMatchObject({ template: "connect-link-failed", locale: "es" });
+
+    const none = harness();
+    await none.call("exchange", body);
+    expect(none.mail.sent[0]?.locale).toBe("en");
+    expect(none.mail.sent[0]?.variables.note).toBe(connectLink.en.mail.notes.connected);
   });
 
   test("numbers left out by a closed workspace are said to the bearer and to the admin", async () => {
@@ -455,12 +473,12 @@ describe("attemptLimiter", () => {
 });
 
 describe("linkPeople", () => {
-  function people(role: string | null, name = "Rubén") {
+  function people(role: string | null, name = "Rubén", locale: string | null = null) {
     const db = new Database(":memory:");
-    db.run('create table "user" ("id" text primary key, "name" text, "email" text)');
+    db.run('create table "user" ("id" text primary key, "name" text, "email" text, "locale" text)');
     db.run('create table "organization" ("id" text primary key, "name" text)');
     db.run('create table "member" ("id" text primary key, "organizationId" text, "userId" text, "role" text)');
-    db.run(`insert into "user" values ('user_ruben', ?, 'ruben@agency.test')`, [name]);
+    db.run(`insert into "user" values ('user_ruben', ?, 'ruben@agency.test', ?)`, [name, locale]);
     db.run(`insert into "organization" values ('org_agency', 'NACEX 2801')`);
     if (role) db.run(`insert into "member" values ('m1', 'org_agency', 'user_ruben', ?)`, [role]);
     return linkPeople(d1(db), "org_agency", "user_ruben");
@@ -470,6 +488,12 @@ describe("linkPeople", () => {
     expect(await people("owner")).toEqual(PEOPLE);
     expect(await people("operator,admin")).toEqual(PEOPLE);
     expect((await people("admin", " "))?.inviter).toBe("NACEX 2801");
+  });
+
+  test("carries the creator's stored language when it is one the console speaks", async () => {
+    expect((await people("admin", "Rubén", "es"))?.inviterLocale).toBe("es");
+    expect(await people("admin", "Rubén", "fr")).toEqual(PEOPLE);
+    expect(await people("admin", "Rubén", null)).toEqual(PEOPLE);
   });
 
   test("is null once the creator is not an admin of that workspace", async () => {

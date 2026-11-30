@@ -167,6 +167,8 @@ async function exchange(
     deps.defer(
       mailLinkOutcome(deps.mail, {
         to: people.inviterEmail,
+        // The creator's language, never the link holder's: the holder's request only triggers the mail.
+        locale: people.inviterLocale,
         workspace: people.workspace,
         url: `${deps.origin}/numbers`,
         outcome: reported,

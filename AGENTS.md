@@ -63,8 +63,8 @@ Bun workspace (`packages/*` + `apps/*`); the Bun self-host target lives at `src/
   the same cookie or `Accept-Language`, with the connect flow's switcher. A path inside Meta or the WhatsApp Business app uses the label the
   user sees in that language. Every screen is migrated; a new one follows `apps/dashboard/README.md`
   ("Languages"). Outgoing emails speak the recipient's language (`apps/dashboard/src/messages/mail/`:
-  the request's, else the user's stored `locale`, else English; the connect-link mails are not
-  part of this); the operator-only founder context stays English.
+  the request's, else the user's stored `locale`, else English; the connect-link mails use the
+  link creator's stored `locale`); the operator-only founder context stays English.
 - **Workers account scope in v1.** `apps/gateway` always uses the account → WABA → phone
   control-plane registry; do not add global tenant credentials or compatibility modes. The Bun
   target in `src/` remains single-tenant until an explicit roadmap decision. The Workers'
