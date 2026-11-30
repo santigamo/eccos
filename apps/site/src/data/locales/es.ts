@@ -27,6 +27,7 @@ export const es: LocaleContent = {
     faqLong: "Preguntas frecuentes",
     logIn: "Entrar",
     menu: "Menú",
+    langLabel: "Idioma",
     theme: { label: "Tema", auto: "automático", light: "claro", dark: "oscuro" },
     ogDescription:
       "Uno o cincuenta números, tuyos o de tus clientes. Precio por número, sin cargos de Eccos por mensaje. Autoalójalo o deja que lo operemos por ti.",

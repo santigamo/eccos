@@ -52,6 +52,8 @@ export interface Ui {
   faqLong: string;
   logIn: string;
   menu: string;
+  /** Accessible name of the language switcher. */
+  langLabel: string;
   theme: { label: string; auto: string; light: string; dark: string };
   ogDescription: string;
   ogImageAlt: string;

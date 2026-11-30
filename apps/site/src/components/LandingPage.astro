@@ -20,7 +20,7 @@ const [before, after] = splitAtFaq(content[locale]);
 const { title, description } = CONTENT[locale].landing;
 ---
 
-<SiteLayout {title} {description} canonical={getAbsoluteLocaleUrl(locale)} landing>
+<SiteLayout {title} {description} canonical={getAbsoluteLocaleUrl(locale)} {locale} landing>
   <Fragment set:html={before} />
   <Faq locale={locale} />
   <Fragment set:html={after} />

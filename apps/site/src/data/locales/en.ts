@@ -27,6 +27,7 @@ export const en: LocaleContent = {
     faqLong: "FAQ",
     logIn: "Log in",
     menu: "Menu",
+    langLabel: "Language",
     theme: { label: "Theme", auto: "auto", light: "light", dark: "dark" },
     ogDescription:
       "Numbers stay answerable from the phone while your automation sends through the API. Priced per connected number, messages unlimited. Self-host it, or let us run it.",

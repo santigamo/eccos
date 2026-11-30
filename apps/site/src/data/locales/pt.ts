@@ -219,6 +219,7 @@ export const pt: FullLocaleContent = {
     faqLong: "Perguntas frequentes",
     logIn: "Entrar",
     menu: "Menu",
+    langLabel: "Idioma",
     theme: { label: "Tema", auto: "automático", light: "claro", dark: "escuro" },
     ogDescription:
       "Um ou cinquenta números, seus ou de seus clientes. Preço por número, sem cobrança do Eccos por mensagem. Hospede você mesmo ou deixe que a gente opere para você.",

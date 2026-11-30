@@ -80,6 +80,7 @@ if ! python3 - <<'PY'
 import glob, json, os, re, sys
 LANGS = ["es", "en", "it", "pt"]
 bad = []
+sets = {}
 
 def route(url):
     path = re.sub(r"^https://eccos\.chat", "", url).rstrip("/")
@@ -105,6 +106,7 @@ for file in glob.glob("**/*.html", recursive=True):
         continue
     if found["x-default"] != found["es"]:
         bad.append(f"{file}: x-default is not the Spanish page")
+    sets[("/" + os.path.dirname(file)).rstrip("/") or "/"] = found
     for lang, url in found.items():
         target = route(url)
         rel = target.lstrip("/")
@@ -119,6 +121,12 @@ for file in glob.glob("**/*.html", recursive=True):
         bad.append(f"{file}: canonical {m.group(1) if m else None} is not the {page_lang} alternate")
     if not re.search(rf'<html[^>]* lang="{page_lang}"', src):
         bad.append(f"{file}: <html lang> is not {page_lang}")
+
+# Reciprocity: every page an alternate points at declares the same set back.
+for page, found in sets.items():
+    for lang, url in found.items():
+        if sets.get(route(url)) != found:
+            bad.append(f"{page}: hreflang {lang} -> {url} does not declare the same set back")
 
 if bad:
     print("\n".join("  " + b for b in bad), file=sys.stderr)

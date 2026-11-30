@@ -157,7 +157,7 @@ const ogUrl = canonical ?? getAbsoluteLocaleUrl(pageLocale);
         <svg class="tt-ic tt-ic-sun" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="5" height="5"/><path d="M8 1v1.9M8 13.1V15M1 8h1.9M13.1 8H15M3.05 3.05 4.4 4.4M11.6 11.6l1.35 1.35M12.95 3.05 11.6 4.4M4.4 11.6l-1.35 1.35"/></svg>
         <svg class="tt-ic tt-ic-moon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2a4 4 0 0 0 6 6 6 6 0 1 1-6-6Z"/></svg>
       </button>
-      {paired && <nav class="lang-switch" aria-label="Language">{alternates.map((a) => <a href={a.href} lang={a.locale} hreflang={a.locale} title={a.name} aria-label={a.name} aria-current={a.locale === pageLocale ? "true" : undefined}>{a.locale.toUpperCase()}</a>)}</nav>}
+      {paired && <nav class="lang-switch" aria-label={ui.langLabel}>{alternates.map((a) => <a href={a.href} lang={a.locale} hreflang={a.locale} title={a.name} aria-label={a.name} aria-current={a.locale === pageLocale ? "page" : undefined}>{a.locale.toUpperCase()}</a>)}</nav>}
       {landing && <a class="btn btn-primary btn-sm nav-cta" href="https://app.eccos.chat/signin">{ui.logIn}</a>}
       {landing && <button class="nav-toggle" type="button" id="nav-toggle" aria-expanded="false" aria-controls="primary-nav">
         <svg class="ic ic-open" aria-hidden="true"><use href="#i-menu"/></svg>
