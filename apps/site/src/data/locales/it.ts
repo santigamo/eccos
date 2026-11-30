@@ -15,7 +15,7 @@ const setupHours = PRICING.setupWindowHours;
 const usd = (n: number) => `${String(n).replace(".", ",")} $`;
 
 const copy: Copy = {
-  definition: `Eccos è un gateway WhatsApp open source (MIT) sull'API ufficiale di WhatsApp Business (la Cloud API di Meta): collega uno o cinquanta numeri — tuoi o dei tuoi clienti —, inoltra ogni evento tra Meta e i tuoi sistemi e si paga per numero collegato, da ${first.monthly} € al mese, senza costi né ricarichi per messaggio.`,
+  definition: `Eccos è un gateway WhatsApp open source (MIT) sull'API ufficiale di WhatsApp Business (la Cloud API di Meta): collega uno o cinquanta numeri, tuoi o dei tuoi clienti, inoltra ogni evento tra Meta e i tuoi sistemi e si paga per numero collegato, da ${first.monthly} € al mese, senza costi né ricarichi per messaggio.`,
   features: [
     "Sull'API Cloud ufficiale di Meta: nessuna automazione di WhatsApp Web, nessun rischio di blocco",
     "Coexistence: l'azienda continua a rispondere dal telefono mentre l'API invia e riceve sullo stesso numero",
