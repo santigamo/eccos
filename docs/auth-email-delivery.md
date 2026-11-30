@@ -307,8 +307,8 @@ each, ready for `PUT …/transactional/templates`.
 
 **One provider template per language.** English keeps the bare name (`verify-email`); the others
 carry the language (`verify-email-es`, `funnel-paused-pt`). Every language has the same
-variable set as its English one, so `TEMPLATE_VARIABLES` stays one table. Ten emails, four
-languages: 40 templates, all on the key's allowlist (the funnel's five go on the funnel key).
+variable set as its English one, so `TEMPLATE_VARIABLES` stays one table. Twelve emails, four
+languages: 48 templates. The funnel's 20 go on the funnel key's allowlist, the other 28 on the auth key's.
 
 **A language not registered yet does not cost the message.** If the provider answers
 `template_not_found` or `template_not_allowed` for a non-English template, the adapter logs
