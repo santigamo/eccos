@@ -95,4 +95,36 @@ export const it: ConnectLinkCopy = {
   unavailable: (inviter) => `Il collegamento non è disponibile in questo momento. Dillo a ${inviter}.`,
   limited: "Troppi tentativi. Aspetta qualche minuto, poi riapri il link.",
   unreachable: "Impossibile raggiungere Eccos. Controlla la connessione e ricarica la pagina.",
+  mail: {
+    notes: {
+      connected: "Apri Numeri per scegliere dove inoltrare i suoi messaggi.",
+      connected_partly:
+        "Alcuni numeri sono rimasti fuori, perché questo spazio di lavoro non può aggiungere nuovi numeri in questo momento. Apri Numeri per vedere quali sono collegati.",
+    },
+    reasons: {
+      unknown: "Il collegamento si è interrotto prima di conoscerne l'esito. Apri Numeri per vedere se il numero c'è.",
+      pending: "Meta ha collegato l'account, ma il numero non è pronto. Apri Numeri per vedere cosa gli serve.",
+      denied: "Meta ha chiuso il collegamento prima di associare un numero.",
+      owned: "Quell'account WhatsApp Business è già collegato a un altro spazio di lavoro di Eccos.",
+      no_waba: "L'accesso con Meta non ha condiviso nessun account WhatsApp Business.",
+      subscription_required: "Questo spazio di lavoro non può aggiungere nuovi numeri.",
+      failed: "Non è stato possibile completare il collegamento.",
+    },
+    connected: {
+      subject: "Un numero è stato collegato a {{workspace}}",
+      preheader: "Un numero è stato collegato tramite il tuo link di collegamento.",
+      heading: "Un numero è stato collegato",
+      lead: ["Un numero è stato collegato a ", " tramite il tuo link di collegamento."],
+    },
+    failed: {
+      subject: "Un collegamento a {{workspace}} non è stato completato",
+      preheader: "Il tuo link di collegamento è stato usato, ma il numero non è stato collegato.",
+      heading: "Un collegamento non è stato completato",
+      lead: ["Qualcuno ha usato il tuo link di collegamento per ", ", ma il numero non è stato collegato."],
+    },
+    open: "Apri Numeri",
+    paste: "Se il pulsante non funziona, incolla questo nel browser:",
+    why: "Ricevi questa email perché hai creato un link di collegamento per questo spazio di lavoro.",
+    tagline: "Eccos · l'API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.",
+  },
 };

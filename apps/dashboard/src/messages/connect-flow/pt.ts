@@ -143,7 +143,8 @@ export const pt: ConnectCopy = {
       title: "Desvincule a cópia não verificada",
       line: "Depois digite seu número à mão na Meta.",
       where: "computer",
-      path: ["Contas do WhatsApp", "Sua conta de teste", "Contas do WhatsApp vinculadas", "Desvincular"],
+      // Meta shows this tab in English in every language (checked in its UI, 2026-11-30).
+      path: ["Contas do WhatsApp", "Sua conta de teste", "Linked WhatsApp accounts", "Desvincular"],
       detail: "Há uma cópia inacabada em outra conta do WhatsApp da sua empresa, muitas vezes um app de teste. Depois, quando a Meta listar os números, escolha “Adicionar um novo número”.",
     },
     qr: {

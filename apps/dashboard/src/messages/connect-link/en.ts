@@ -102,6 +102,39 @@ export const en = {
   unavailable: (inviter: string) => `Connecting is not available right now. Tell ${inviter}.`,
   limited: "Too many attempts. Wait a few minutes, then open the link again.",
   unreachable: "Could not reach Eccos. Check your connection and reload the page.",
+  /** The emails to whoever made the link: what the admin reads, never the bearer's page wording. */
+  mail: {
+    notes: {
+      connected: "Open Numbers to set where its messages are forwarded.",
+      connected_partly:
+        "Some numbers were left out, because this workspace cannot add new numbers right now. Open Numbers to see which ones are connected.",
+    },
+    reasons: {
+      unknown: "The connection broke off before its result was known. Open Numbers to see whether the number is there.",
+      pending: "Meta connected the account, but the number is not ready. Open Numbers to see what it needs.",
+      denied: "Meta ended the connection before a number was attached.",
+      owned: "That WhatsApp Business Account is already connected to another Eccos workspace.",
+      no_waba: "The Meta login shared no WhatsApp Business Account.",
+      subscription_required: "This workspace cannot add new numbers.",
+      failed: "The connection could not be completed.",
+    },
+    connected: {
+      subject: "A number was connected to {{workspace}}",
+      preheader: "A number was connected through your connection link.",
+      heading: "A number was connected",
+      lead: ["A number was connected to ", " through your connection link."] as [string, string],
+    },
+    failed: {
+      subject: "A connection to {{workspace}} did not finish",
+      preheader: "Your connection link was used, but the number was not connected.",
+      heading: "A connection did not finish",
+      lead: ["Someone used your connection link for ", ", but the number was not connected."] as [string, string],
+    },
+    open: "Open Numbers",
+    paste: "If the button does not work, paste this into your browser:",
+    why: "You get this because you made a connection link for this workspace.",
+    tagline: "Eccos · the official WhatsApp Cloud API, on infrastructure you own.",
+  },
 };
 
 export type ConnectLinkCopy = typeof en;

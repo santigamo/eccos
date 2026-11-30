@@ -143,7 +143,8 @@ export const it: ConnectCopy = {
       title: "Scollega la copia non verificata",
       line: "Poi scrivi il numero a mano in Meta.",
       where: "computer",
-      path: ["Account WhatsApp", "Il tuo account di prova", "Account WhatsApp collegati", "Scollega"],
+      // Meta shows this tab in English in every language (checked in its UI, 2026-11-30).
+      path: ["Account WhatsApp", "Il tuo account di prova", "Linked WhatsApp accounts", "Scollega"],
       detail: "Una copia non finita è in un altro account WhatsApp della tua azienda, spesso un'app di prova. Poi, quando Meta elenca i numeri, scegli “Inserisci un nuovo numero”.",
     },
     qr: {

@@ -19,6 +19,7 @@
  * adapter's job is to report the outcome faithfully — not to decide.
  */
 
+import type { Locale } from "../i18n/locales";
 import { sha256Hex } from "../lib/sha256";
 
 /** The transactional templates registered with the provider. */
@@ -148,9 +149,20 @@ export type SendOutcome =
   | { status: "unresolved" }
   | { status: "undeliverable"; reason: UndeliverableReason };
 
+/**
+ * The provider-side name of a template in a language. English keeps the bare
+ * name (it is the template registered first); the others carry a suffix, e.g.
+ * `connect-link-connected-es`. Each is a separate template with the same variable set.
+ */
+export function providerTemplateId(template: MailTemplate, locale: Locale = "en"): string {
+  return locale === "en" ? template : `${template}-${locale}`;
+}
+
 /** One transactional send. */
 export interface MailTemplateMessage {
   template: MailTemplate;
+  /** The language of the message; English when absent. */
+  locale?: Locale;
   to: string;
   variables: Record<string, string>;
   /**
@@ -348,6 +360,7 @@ export class ConsoleMailSender implements MailSender {
         area: "auth-mail",
         event: "email-dev-send",
         template: msg.template,
+        locale: msg.locale ?? "en",
         toDomain: recipientDomain(msg.to),
         idempotencyKey: msg.idempotencyKey,
       }),

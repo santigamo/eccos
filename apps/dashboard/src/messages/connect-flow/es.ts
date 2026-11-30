@@ -143,7 +143,8 @@ export const es: ConnectCopy = {
       title: "Desvincula la copia sin verificar",
       line: "Después escribe tu número a mano en Meta.",
       where: "computer",
-      path: ["Cuentas de WhatsApp", "Tu cuenta de prueba", "Cuentas de WhatsApp vinculadas", "Desvincular"],
+      // Meta shows this tab in English in every language (checked in its UI, 2026-11-30).
+      path: ["Cuentas de WhatsApp", "Tu cuenta de prueba", "Linked WhatsApp accounts", "Desvincular"],
       detail: "Hay una copia sin terminar en otra cuenta de WhatsApp de tu negocio, a menudo una app de prueba. Luego, cuando Meta liste los números, elige “Añadir un número nuevo”.",
     },
     qr: {

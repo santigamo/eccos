@@ -1,39 +1,29 @@
 import { deriveIdempotencyKey, type MailSender } from "../auth/mail";
+import type { Locale } from "../i18n/locales";
 import type { LinkOutcome } from "../lib/connect-link/api";
+import { connectLink } from "../messages/connect-link";
 
 type Reported = Exclude<LinkOutcome["outcome"], "gone" | "state" | "busy"> | "connected_partly";
 
-/** What follows "A number was connected" for the admin. */
-const NOTES = {
-  connected: "Open Numbers to set where its messages are forwarded.",
-  connected_partly:
-    "Some numbers were left out, because this workspace cannot add new numbers right now. Open Numbers to see which ones are connected.",
-};
-
-/** What the admin reads; the bearer's page has its own wording. */
-const REASONS: Record<Exclude<Reported, keyof typeof NOTES>, string> = {
-  unknown: "The connection broke off before its result was known. Open Numbers to see whether the number is there.",
-  pending: "Meta connected the account, but the number is not ready. Open Numbers to see what it needs.",
-  denied: "Meta ended the connection before a number was attached.",
-  owned: "That WhatsApp Business Account is already connected to another Eccos workspace.",
-  no_waba: "The Meta login shared no WhatsApp Business Account.",
-  subscription_required: "This workspace cannot add new numbers.",
-  failed: "The connection could not be completed.",
-};
-
-/** Tells the link's creator how it went. Best effort: mail never fails a connection. */
+/**
+ * Tells the link's creator how it went, in `locale` (English when none is known: the
+ * request that triggers this is the link holder's, so its language is not the creator's).
+ * Best effort: mail never fails a connection.
+ */
 export async function mailLinkOutcome(
   mail: MailSender,
-  message: { to: string; workspace: string; url: string; outcome: Reported; unique: string },
+  message: { to: string; workspace: string; url: string; outcome: Reported; unique: string; locale?: Locale },
 ): Promise<void> {
-  const { to, workspace, url, outcome } = message;
+  const { to, workspace, url, outcome, locale = "en" } = message;
+  const words = connectLink[locale].mail;
   const connected = outcome === "connected" || outcome === "connected_partly";
   const template = connected ? "connect-link-connected" : "connect-link-failed";
   try {
     await mail.sendTemplate({
       template,
+      locale,
       to,
-      variables: connected ? { workspace, url, note: NOTES[outcome] } : { workspace, url, reason: REASONS[outcome] },
+      variables: connected ? { workspace, url, note: words.notes[outcome] } : { workspace, url, reason: words.reasons[outcome] },
       idempotencyKey: await deriveIdempotencyKey(template, to, message.unique),
     });
   } catch (err) {

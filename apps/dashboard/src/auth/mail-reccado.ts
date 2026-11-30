@@ -40,6 +40,8 @@
 
 import {
   MailProviderError,
+  providerTemplateId,
+  recipientDomain,
   TEMPLATE_VARIABLES,
   type MailSender,
   type MailTemplateMessage,
@@ -122,8 +124,29 @@ export class ReccadoMailSender implements MailSender {
   async sendTemplate(msg: MailTemplateMessage): Promise<SendOutcome> {
     assertVariablesMatchTemplate(msg);
 
+    const wanted = providerTemplateId(msg.template, msg.locale);
+    try {
+      return await this.post(msg, wanted);
+    } catch (error) {
+      // A language not registered with the provider yet must not cost the user
+      // the message: the same send goes out in English, the template that always exists.
+      if (wanted === msg.template || !isTemplateMissing(error)) throw error;
+      console.warn(
+        JSON.stringify({
+          level: "warn",
+          area: "auth-mail",
+          event: "template-language-missing",
+          template: wanted,
+          toDomain: recipientDomain(msg.to),
+        }),
+      );
+      return this.post(msg, msg.template);
+    }
+  }
+
+  private async post(msg: MailTemplateMessage, template: string): Promise<SendOutcome> {
     const body = JSON.stringify({
-      template: msg.template,
+      template,
       to: msg.to,
       variables: msg.variables,
       ...(this.replyTo ? { replyTo: this.replyTo } : {}),
@@ -150,6 +173,15 @@ export class ReccadoMailSender implements MailSender {
 
     return mapResponse(response.status, await readBody(response));
   }
+}
+
+/** The provider has no such template, or the key may not send it: a language not set up there yet. */
+function isTemplateMissing(error: unknown): boolean {
+  return (
+    error instanceof MailProviderError &&
+    error.kind === "misconfiguration" &&
+    (error.providerStatus === "template_not_found" || error.providerStatus === "template_not_allowed")
+  );
 }
 
 /**

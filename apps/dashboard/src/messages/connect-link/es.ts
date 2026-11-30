@@ -97,4 +97,36 @@ export const es: ConnectLinkCopy = {
   unavailable: (inviter) => `La conexión no está disponible ahora mismo. Díselo a ${inviter}.`,
   limited: "Demasiados intentos. Espera unos minutos y vuelve a abrir el enlace.",
   unreachable: "No se ha podido contactar con Eccos. Revisa tu conexión y recarga la página.",
+  mail: {
+    notes: {
+      connected: "Abre Números para elegir adónde se reenvían sus mensajes.",
+      connected_partly:
+        "Se han quedado fuera algunos números, porque este espacio de trabajo no puede añadir números nuevos ahora mismo. Abre Números para ver cuáles están conectados.",
+    },
+    reasons: {
+      unknown: "La conexión se cortó antes de saber su resultado. Abre Números para ver si el número está.",
+      pending: "Meta conectó la cuenta, pero el número no está listo. Abre Números para ver qué necesita.",
+      denied: "Meta terminó la conexión antes de asociar un número.",
+      owned: "Esa cuenta de WhatsApp Business ya está conectada a otro espacio de trabajo de Eccos.",
+      no_waba: "El inicio de sesión de Meta no compartió ninguna cuenta de WhatsApp Business.",
+      subscription_required: "Este espacio de trabajo no puede añadir números nuevos.",
+      failed: "No se ha podido completar la conexión.",
+    },
+    connected: {
+      subject: "Se ha conectado un número a {{workspace}}",
+      preheader: "Se ha conectado un número a través de tu enlace de conexión.",
+      heading: "Se ha conectado un número",
+      lead: ["Se ha conectado un número a ", " a través de tu enlace de conexión."],
+    },
+    failed: {
+      subject: "Una conexión a {{workspace}} no se ha completado",
+      preheader: "Se usó tu enlace de conexión, pero el número no se conectó.",
+      heading: "Una conexión no se ha completado",
+      lead: ["Alguien usó tu enlace de conexión de ", ", pero el número no se conectó."],
+    },
+    open: "Abrir Números",
+    paste: "Si el botón no funciona, pega esto en tu navegador:",
+    why: "Recibes esto porque creaste un enlace de conexión para este espacio de trabajo.",
+    tagline: "Eccos · la API oficial de WhatsApp Cloud, en una infraestructura que es tuya.",
+  },
 };
