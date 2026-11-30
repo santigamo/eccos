@@ -1,82 +1,20 @@
 /**
- * The product facts the site states more than once, stated once.
- *
- * The FAQ band, the JSON-LD and /llms.txt all read from here. The reason is a
- * failure mode measured on transcribo.es: a hand-written llms.txt kept saying
- * "if we ever charge" months after payments went live, so the file an answer
- * engine quotes contradicted the page a human reads. Anything quotable lives
- * here, once, and every surface derives from it.
- *
- * Prices and data guarantees below are the ones published on the landing
- * (apps/site/src/page-content/landing*.html). Change them together.
+ * The product facts and the per-language copy the site quotes more than once.
+ * Facts live in ./facts, the shapes in ./types, and each new language's own
+ * copy in ./locales; this module is the one place the FAQ band, the JSON-LD
+ * and /llms.txt read them from.
  */
+import { first, extra, mid, high, beyond, MARKET, PRICING, monthlyPrice } from "./facts";
+import { it } from "./locales/it";
+import { pt } from "./locales/pt";
+import type { Copy, Locale } from "./types";
 
-export type Locale = "es" | "en";
-
-export const SITE = {
-  url: "https://eccos.chat",
-  repo: "https://github.com/santigamo/eccos",
-  signup: "https://app.eccos.chat/signup",
-  email: "hello@imsanti.dev",
-  provider: "Santiago García Monsalve",
-  location: "Manresa (Barcelona), Spain",
-  license: "MIT",
-  licenseUrl: "https://github.com/santigamo/eccos/blob/main/LICENSE",
-} as const;
-
-/** Eccos Cloud tariff, exclusive of VAT. One metric: the connected number. Messages are never billed. */
-export const PRICING = {
-  currency: "EUR",
-  firstNumber: 5,
-  /** Hours to finish setting up after the first number starts working, before the subscription is needed. */
-  setupWindowHours: 72,
-  tiers: [
-    { numbers: "1", monthly: 5 },
-    { numbers: "2–5", monthly: 3, per: "number" },
-    { numbers: "6–15", monthly: 19, flat: true },
-    { numbers: "16–50", monthly: 49, flat: true },
-    { numbers: "51+", monthly: 49, plusPerNumber: 1 },
-  ],
-} as const;
-
-const [first, extra, mid, high, beyond] = PRICING.tiers;
-
-/** Eccos Cloud monthly price in euros for `n` connected numbers, before VAT. */
-export function monthlyPrice(n: number): number {
-  if (n <= 1) return first.monthly;
-  if (n <= 5) return first.monthly + extra.monthly * (n - 1);
-  if (n <= 15) return mid.monthly;
-  if (n <= 50) return high.monthly;
-  return high.monthly + beyond.plusPerNumber * (n - 50);
-}
-
-/** Third-party list prices, read on each provider's own pricing page on `verified`. Re-check before changing the date. */
-export const MARKET = {
-  verified: "2026-11-16",
-  twilio: { perMessageUsd: 0.005, source: "https://www.twilio.com/en-us/whatsapp/pricing" },
-  dialog360: { perNumberEur: 49, source: "https://360dialog.com/pricing" },
-} as const;
-
-/** Retention and jurisdiction, as published in the landing's data table. */
-export const DATA_TERMS = {
-  contentRetentionDays: 30,
-  contentRetentionMinDays: 7,
-  contentRetentionMaxDays: 90,
-  conversationRetentionMinDays: 30,
-  conversationRetentionMaxDays: 3650,
-  jurisdiction: "Cloudflare's European jurisdiction",
-} as const;
-
-interface Copy {
-  /** One self-contained sentence: the definition an answer engine can quote. */
-  definition: string;
-  features: string[];
-  /** What Eccos is not — the rivals in the same queries are unofficial clients. */
-  isNot: string[];
-  faq: { q: string; a: string }[];
-}
+export * from "./facts";
+export type { Copy, Locale } from "./types";
 
 export const COPY: Record<Locale, Copy> = {
+  it: it.copy,
+  pt: pt.copy,
   en: {
     definition:
       `Eccos is an open-source (MIT) WhatsApp gateway on the official WhatsApp Business API (Meta's Cloud API): it connects one or fifty numbers — yours or your clients' — relays every event between Meta and your systems, and is priced per connected number, from ${first.monthly} € a month, with no per-message fee or markup.`,
@@ -132,6 +70,9 @@ export const COPY: Record<Locale, Copy> = {
         a: "Self-hosting, you bring your own Meta app and WhatsApp Business Account, and Eccos holds those credentials so your apps only talk to its HTTP surface. On Eccos Cloud you do not: Meta has reviewed and approved the Eccos app, so a business connects its own number through Embedded Signup without becoming a Tech Provider itself.",
       },
     ],
+    offerDescription:
+      "Eccos Cloud, per connected number per month: 5 € for the first number, messages unlimited. Self-hosting is free under the MIT licence.",
+    unitText: "connected number",
   },
   es: {
     definition:
@@ -188,6 +129,9 @@ export const COPY: Record<Locale, Copy> = {
         a: "Autoalojándolo, traes tu propia app de Meta y tu cuenta de WhatsApp Business, y Eccos guarda esas credenciales para que tus aplicaciones solo hablen con su superficie HTTP. En Eccos Cloud no hace falta: Meta ha revisado y aprobado la app de Eccos, así que una empresa conecta su propio número con Embedded Signup sin tener que ser Tech Provider ella misma.",
       },
     ],
+    offerDescription:
+      "Eccos Cloud, por número conectado y mes: 5 € el primer número, mensajes ilimitados. Autoalojarlo es gratis bajo licencia MIT.",
+    unitText: "número conectado",
   },
 };
 
@@ -221,6 +165,46 @@ export const PAGES: { url: string; title: string; answers: string }[] = [
     title: "Eccos FAQ (English; Spanish at /faq)",
     answers:
       "Pre-sales questions: what the price includes, Meta's template fees and verification limits, paying only once your number works, coexistence, sending from your own scripts, webhooks, rate limits, workspaces, GDPR and moving to self-hosted.",
+  },
+  {
+    url: "https://eccos.chat/it",
+    title: "Eccos — open-source WhatsApp gateway (Italian)",
+    answers: "The same landing in Italian.",
+  },
+  {
+    url: "https://eccos.chat/it/pricing",
+    title: "Eccos pricing (Italian; English at /en/pricing)",
+    answers: "The same pricing page in Italian: the per-number tariff, what is paid to Meta, and the comparison with Twilio, 360dialog and the Cloud API.",
+  },
+  {
+    url: "https://eccos.chat/it/coexistence",
+    title: "WhatsApp coexistence (Italian; English at /en/coexistence)",
+    answers: "The same coexistence guide in Italian.",
+  },
+  {
+    url: "https://eccos.chat/it/faq",
+    title: "Eccos FAQ (Italian; English at /en/faq)",
+    answers: "The same pre-sales FAQ in Italian.",
+  },
+  {
+    url: "https://eccos.chat/pt",
+    title: "Eccos — open-source WhatsApp gateway (Portuguese)",
+    answers: "The same landing in Portuguese.",
+  },
+  {
+    url: "https://eccos.chat/pt/pricing",
+    title: "Eccos pricing (Portuguese; English at /en/pricing)",
+    answers: "The same pricing page in Portuguese: the per-number tariff, what is paid to Meta, and the comparison with Twilio, 360dialog and the Cloud API.",
+  },
+  {
+    url: "https://eccos.chat/pt/coexistence",
+    title: "WhatsApp coexistence (Portuguese; English at /en/coexistence)",
+    answers: "The same coexistence guide in Portuguese.",
+  },
+  {
+    url: "https://eccos.chat/pt/faq",
+    title: "Eccos FAQ (Portuguese; English at /en/faq)",
+    answers: "The same pre-sales FAQ in Portuguese.",
   },
   {
     url: "https://docs.eccos.chat",

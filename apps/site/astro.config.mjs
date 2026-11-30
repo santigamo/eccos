@@ -35,17 +35,31 @@ const LANDING_SHELL = [
   "src/components/Faq.astro",
   "src/components/LandingSchema.astro",
   "src/data/product.ts",
+  "src/data/facts.ts",
+  "src/data/types.ts",
 ];
 
-const LASTMOD = {
-  "/": lastModified("src/page-content/landing.es.html", "src/pages/index.astro", ...LANDING_SHELL),
-  "/en": lastModified("src/page-content/landing.html", "src/pages/en/index.astro", ...LANDING_SHELL),
-  "/pricing": lastModified("src/components/PricingPage.astro", "src/data/product.ts", ...SHELL),
-  "/en/pricing": lastModified("src/components/PricingPage.astro", "src/data/product.ts", ...SHELL),
-  "/coexistence": lastModified("src/components/CoexistencePage.astro", "src/data/product.ts", ...SHELL),
-  "/en/coexistence": lastModified("src/components/CoexistencePage.astro", "src/data/product.ts", ...SHELL),
-  "/faq": lastModified("src/components/FaqPage.astro", "src/data/faq.ts", "src/data/product.ts", ...SHELL),
-  "/en/faq": lastModified("src/components/FaqPage.astro", "src/data/faq.ts", "src/data/product.ts", ...SHELL),
+const LOCALES = ["es", "en", "it", "pt"];
+const DEFAULT_LOCALE = "es";
+const LANDING_CONTENT = { es: "landing.es.html", en: "landing.html", it: "landing.it.html", pt: "landing.pt.html" };
+
+// The marketing pages exist once per language. Their copy is the locale module
+// (and, for the landing, its own HTML fragment); the page shell is shared.
+const LASTMOD = {};
+for (const locale of LOCALES) {
+  const prefix = locale === DEFAULT_LOCALE ? "" : `/${locale}`;
+  const content = `src/data/locales/${locale}.ts`;
+  LASTMOD[prefix || "/"] = lastModified(
+    `src/page-content/${LANDING_CONTENT[locale]}`,
+    content,
+    "src/components/LandingPage.astro",
+    ...LANDING_SHELL,
+  );
+  LASTMOD[`${prefix}/pricing`] = lastModified(content, "src/components/PricingPage.astro", "src/data/facts.ts", ...SHELL);
+  LASTMOD[`${prefix}/coexistence`] = lastModified(content, "src/components/CoexistencePage.astro", "src/data/facts.ts", ...SHELL);
+  LASTMOD[`${prefix}/faq`] = lastModified(content, "src/components/FaqPage.astro", "src/data/faq.ts", "src/data/product.ts", ...SHELL);
+}
+Object.assign(LASTMOD, {
   "/migrate": lastModified("src/page-content/migrate.html", "src/pages/migrate.astro", ...SHELL),
   "/privacy": lastModified("src/page-content/privacy.html", "src/pages/privacy.astro", ...SHELL),
   "/terms": lastModified("src/page-content/terms.html", "src/pages/terms.astro", ...SHELL),
@@ -54,28 +68,28 @@ const LASTMOD = {
     "src/pages/data-deletion.astro",
     ...SHELL,
   ),
-};
+});
 
 export default defineConfig({
   site: "https://eccos.chat",
   output: "static",
   i18n: {
-    locales: ["es", "en"],
-    defaultLocale: "es",
+    locales: LOCALES,
+    defaultLocale: DEFAULT_LOCALE,
     routing: {
       prefixDefaultLocale: false,
     },
   },
   // The sitemap is the other half of robots.txt: without it a crawler has to
-  // guess that /en exists at all. `i18n` makes each page declare its
-  // alternate-language twin, which is what stops the Spanish and English
+  // guess that /en, /it and /pt exist at all. `i18n` makes each page declare its
+  // alternate-language twins, which is what stops the four
   // landings from reading as duplicates, and `lastmod` is the recrawl signal —
   // the only way a crawler learns that a page it already has was rewritten.
   integrations: [
     sitemap({
       i18n: {
-        defaultLocale: "es",
-        locales: { es: "es-ES", en: "en-US" },
+        defaultLocale: DEFAULT_LOCALE,
+        locales: { es: "es-ES", en: "en-US", it: "it-IT", pt: "pt-BR" },
       },
       // /llms.txt is a brief for answer engines, not a page for the index.
       filter: (page) => !page.endsWith("/llms.txt"),

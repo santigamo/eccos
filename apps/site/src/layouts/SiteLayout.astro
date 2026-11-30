@@ -3,6 +3,8 @@ import { getAbsoluteLocaleUrl, getRelativeLocaleUrl } from "astro:i18n";
 import { ClientRouter } from "astro:transitions";
 import LandingSchema from "../components/LandingSchema.astro";
 import { SITE } from "../data/product";
+import { CONTENT, LOCALES } from "../data/locales";
+import type { Locale } from "../data/types";
 
 type ActivePage = "privacy" | "terms" | "data-deletion" | "migrate" | "pricing" | "coexistence" | "faq";
 
@@ -13,8 +15,8 @@ interface Props {
   landing?: boolean;
   notFound?: boolean;
   active?: ActivePage;
-  locale?: "en" | "es";
-  /** Path of a page that exists in both languages (`/pricing`): emits hreflang for the pair. */
+  locale?: Locale;
+  /** Path of a page that exists in every language (`pricing`): emits hreflang for the set. */
   bilingualPath?: string;
 }
 
@@ -28,21 +30,22 @@ const {
   locale = "en",
   bilingualPath,
 } = Astro.props;
-const pageLocale = landing ? (Astro.currentLocale ?? locale) : locale;
-const es = pageLocale === "es";
-const alternateLocale = es ? "en" : "es";
+const pageLocale = (landing ? (Astro.currentLocale ?? locale) : locale) as Locale;
+const ui = CONTENT[pageLocale].ui;
 const localeHome = getRelativeLocaleUrl(pageLocale);
+const alternates = LOCALES.map((l) => ({
+  locale: l,
+  url: getAbsoluteLocaleUrl(l, bilingualPath),
+  href: getRelativeLocaleUrl(l, bilingualPath),
+  name: CONTENT[l].ui.langName,
+}));
 const esUrl = getAbsoluteLocaleUrl("es", bilingualPath);
-const enUrl = getAbsoluteLocaleUrl("en", bilingualPath);
 const paired = landing || Boolean(bilingualPath);
 const pricingUrl = getRelativeLocaleUrl(pageLocale, "pricing");
 const coexistenceUrl = getRelativeLocaleUrl(pageLocale, "coexistence");
 const faqUrl = getRelativeLocaleUrl(pageLocale, "faq");
 const hasPixelPreload = landing || notFound;
 const hasMigrationLink = landing || active === "migrate";
-const ogDescription = es
-  ? "Uno o cincuenta números, tuyos o de tus clientes. Precio por número, sin cargos de Eccos por mensaje. Autoalójalo o deja que lo operemos por ti."
-  : "Numbers stay answerable from the phone while your automation sends through the API. Priced per connected number, messages unlimited. Self-host it, or let us run it.";
 const ogUrl = canonical ?? getAbsoluteLocaleUrl(pageLocale);
 ---
 <!doctype html>
@@ -57,22 +60,21 @@ const ogUrl = canonical ?? getAbsoluteLocaleUrl(pageLocale);
 <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f7f9f8">
 <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#070c0f">
 {canonical && <link rel="canonical" href={canonical}>}
-{paired && <link rel="alternate" hreflang="es" href={esUrl}>}
-{paired && <link rel="alternate" hreflang="en" href={enUrl}>}
+{paired && alternates.map((a) => <link rel="alternate" hreflang={a.locale} href={a.url}>)}
 {paired && <link rel="alternate" hreflang="x-default" href={esUrl}>}
 <link rel="icon" href="/assets/favicon.svg?v=2" type="image/svg+xml">
 {!notFound && <link rel="icon" href="/assets/favicon-32.png?v=2" sizes="32x32">}
 {landing && <link rel="apple-touch-icon" href="/assets/avatar.png">}
 {landing && <meta property="og:type" content="website">}
 {landing && <meta property="og:title" content={title}>}
-{landing && <meta property="og:description" content={ogDescription}>}
+{landing && <meta property="og:description" content={ui.ogDescription}>}
 {landing && <meta property="og:url" content={ogUrl}>}
-{landing && <meta property="og:locale" content={es ? "es_ES" : "en_US"}>}
-{landing && <meta property="og:locale:alternate" content={es ? "en_US" : "es_ES"}>}
+{landing && <meta property="og:locale" content={ui.ogLocale}>}
+{landing && alternates.filter((a) => a.locale !== pageLocale).map((a) => <meta property="og:locale:alternate" content={CONTENT[a.locale].ui.ogLocale}>)}
 {landing && <meta property="og:image" content="https://eccos.chat/assets/banner.jpg">}
-{landing && <meta property="og:image:alt" content={es ? "Eccos, gateway open source para WhatsApp" : "Eccos, an open-source WhatsApp gateway"}>}
+{landing && <meta property="og:image:alt" content={ui.ogImageAlt}>}
 {landing && <meta name="twitter:card" content="summary_large_image">}
-{landing && <LandingSchema locale={pageLocale as "en" | "es"} pageUrl={ogUrl} />}
+{landing && <LandingSchema locale={pageLocale} pageUrl={ogUrl} />}
 <link rel="preload" href="/assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
 {hasPixelPreload && <link rel="preload" href="/assets/fonts/GeistPixel-Square.woff2" as="font" type="font/woff2" crossorigin>}
 <!-- theme override, applied before the stylesheet so an override never flashes -->
@@ -105,7 +107,7 @@ const ogUrl = canonical ?? getAbsoluteLocaleUrl(pageLocale);
 </head>
 <body>
 
-<a class="skip" href="#main">{es ? "Saltar al contenido" : "Skip to content"}</a>
+<a class="skip" href="#main">{ui.skip}</a>
 
 {landing && <svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
   <defs>
@@ -129,17 +131,17 @@ const ogUrl = canonical ?? getAbsoluteLocaleUrl(pageLocale);
 <header class={landing ? "masthead has-menu" : "masthead"}>
   <div class="shell">
     <a class="brand" href={localeHome}><picture><source class="own-src-light" media="(prefers-color-scheme: light)" srcset="/assets/logomark-light.png"><img src="/assets/logomark.png" alt="" width="128" height="128" decoding="async"></picture>ECCOS</a>
-    {landing ? <nav class="nav" id="primary-nav" aria-label={es ? "Navegación principal" : "Primary"}>
-      <a href="#how">{es ? "Cómo funciona" : "How it works"}</a>
-      <a href="#pricing">{es ? "Precios" : "Pricing"}</a>
-      <a href="#run">{es ? "Cómo usarlo" : "Run it"}</a>
-      <a href="#data">{es ? "Tus datos" : "Your data"}</a>
+    {landing ? <nav class="nav" id="primary-nav" aria-label={ui.primaryNav}>
+      <a href="#how">{ui.howItWorks}</a>
+      <a href="#pricing">{ui.pricing}</a>
+      <a href="#run">{ui.runIt}</a>
+      <a href="#data">{ui.yourData}</a>
       <a href="https://docs.eccos.chat">Docs</a>
       <a href="https://github.com/santigamo/eccos" rel="noreferrer">GitHub</a>
-    </nav> : bilingualPath ? <nav class="nav" aria-label={es ? "Navegación principal" : "Primary"}>
-      <a href={pricingUrl} aria-current={active === "pricing" ? "page" : undefined}>{es ? "Precios" : "Pricing"}</a>
-      <a href={coexistenceUrl} aria-current={active === "coexistence" ? "page" : undefined}>{es ? "Coexistencia" : "Coexistence"}</a>
-      <a href={faqUrl} aria-current={active === "faq" ? "page" : undefined}>{es ? "Preguntas" : "FAQ"}</a>
+    </nav> : bilingualPath ? <nav class="nav" aria-label={ui.primaryNav}>
+      <a href={pricingUrl} aria-current={active === "pricing" ? "page" : undefined}>{ui.pricing}</a>
+      <a href={coexistenceUrl} aria-current={active === "coexistence" ? "page" : undefined}>{ui.coexistence}</a>
+      <a href={faqUrl} aria-current={active === "faq" ? "page" : undefined}>{ui.faq}</a>
       <a href="https://docs.eccos.chat">Docs</a>
       <a href="https://github.com/santigamo/eccos" rel="noreferrer">GitHub</a>
     </nav> : <nav class="nav" aria-label="Primary">
@@ -150,17 +152,17 @@ const ogUrl = canonical ?? getAbsoluteLocaleUrl(pageLocale);
       <a href="https://github.com/santigamo/eccos" rel="noreferrer">GitHub</a>
     </nav>}
     <div class="bar-end">
-      <button id="theme-toggle" class="theme-toggle" type="button" data-mode="auto" data-theme-label={es ? "Tema" : "Theme"} data-theme-auto={es ? "automático" : "auto"} data-theme-light={es ? "claro" : "light"} data-theme-dark={es ? "oscuro" : "dark"} aria-label={es ? "Tema: automático" : "Theme: auto"} title={es ? "Tema: automático" : "Theme: auto"}>
+      <button id="theme-toggle" class="theme-toggle" type="button" data-mode="auto" data-theme-label={ui.theme.label} data-theme-auto={ui.theme.auto} data-theme-light={ui.theme.light} data-theme-dark={ui.theme.dark} aria-label={`${ui.theme.label}: ${ui.theme.auto}`} title={`${ui.theme.label}: ${ui.theme.auto}`}>
         <svg class="tt-ic tt-ic-auto" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.75" y="2.75" width="10.5" height="10.5"/><path d="M8 2.75h5.25v10.5H8z" fill="currentColor" stroke="none"/></svg>
         <svg class="tt-ic tt-ic-sun" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="5.5" y="5.5" width="5" height="5"/><path d="M8 1v1.9M8 13.1V15M1 8h1.9M13.1 8H15M3.05 3.05 4.4 4.4M11.6 11.6l1.35 1.35M12.95 3.05 11.6 4.4M4.4 11.6l-1.35 1.35"/></svg>
         <svg class="tt-ic tt-ic-moon" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2a4 4 0 0 0 6 6 6 6 0 1 1-6-6Z"/></svg>
       </button>
-      {paired && <a class="lang-switch" href={getRelativeLocaleUrl(alternateLocale, bilingualPath)} lang={alternateLocale} hreflang={alternateLocale}>{es ? "English" : "Español"}</a>}
-      {landing && <a class="btn btn-primary btn-sm nav-cta" href="https://app.eccos.chat/signin">{es ? "Entrar" : "Log in"}</a>}
+      {paired && <nav class="lang-switch" aria-label={ui.langLabel}>{alternates.map((a) => <a href={a.href} lang={a.locale} hreflang={a.locale} title={a.name} aria-label={a.name} aria-current={a.locale === pageLocale ? "page" : undefined}>{a.locale.toUpperCase()}</a>)}</nav>}
+      {landing && <a class="btn btn-primary btn-sm nav-cta" href="https://app.eccos.chat/signin">{ui.logIn}</a>}
       {landing && <button class="nav-toggle" type="button" id="nav-toggle" aria-expanded="false" aria-controls="primary-nav">
         <svg class="ic ic-open" aria-hidden="true"><use href="#i-menu"/></svg>
         <svg class="ic ic-shut" aria-hidden="true"><use href="#i-close"/></svg>
-        <span class="sr">{es ? "Menú" : "Menu"}</span>
+        <span class="sr">{ui.menu}</span>
       </button>}
     </div>
   </div>
@@ -172,31 +174,29 @@ const ogUrl = canonical ?? getAbsoluteLocaleUrl(pageLocale);
   <div class="band foot-top">
     <div class="wrap foot-grid">
       <p class="disclaimer">
-        {es
-          ? "Eccos es un proyecto independiente y no está afiliado, respaldado ni patrocinado por Meta Platforms. WhatsApp es una marca de Meta."
-          : "Eccos is an independent project and is not affiliated with, endorsed by, or sponsored by Meta Platforms. WhatsApp is a trademark of Meta."}
+        {ui.disclaimer}
       </p>
       <div class="foot-cols">
-        <nav class="foot-col" aria-label={es ? "Producto" : "Product"}>
-          <p class="label">{es ? "Producto" : "Product"}</p>
-          {landing ? <a href="#how">{es ? "Cómo funciona" : "How it works"}</a> : <a href={`${localeHome}#how`}>{es ? "Cómo funciona" : "How it works"}</a>}
-          <a href={pricingUrl}>{es ? "Precios" : "Pricing"}</a>
-          <a href={coexistenceUrl}>{es ? "Coexistencia" : "Coexistence"}</a>
-          <a href={landing ? "#run" : `${localeHome}#run`}>{es ? "Cómo usarlo" : "Run it"}</a>
-          <a href={landing ? "#data" : `${localeHome}#data`}>{es ? "Tus datos" : "Your data"}</a>
-          <a href={faqUrl}>{es ? "Preguntas frecuentes" : "FAQ"}</a>
+        <nav class="foot-col" aria-label={ui.product}>
+          <p class="label">{ui.product}</p>
+          {landing ? <a href="#how">{ui.howItWorks}</a> : <a href={`${localeHome}#how`}>{ui.howItWorks}</a>}
+          <a href={pricingUrl}>{ui.pricing}</a>
+          <a href={coexistenceUrl}>{ui.coexistence}</a>
+          <a href={landing ? "#run" : `${localeHome}#run`}>{ui.runIt}</a>
+          <a href={landing ? "#data" : `${localeHome}#data`}>{ui.yourData}</a>
+          <a href={faqUrl}>{ui.faqLong}</a>
           <a href="https://docs.eccos.chat">Docs</a>
         </nav>
         <nav class="foot-col" aria-label="Legal">
           <p class="label">Legal</p>
-          <a href="/privacy">{es ? "Privacidad" : "Privacy"}</a>
-          <a href="/terms">{es ? "Términos" : "Terms"}</a>
-          <a href="/data-deletion">{es ? "Eliminación de datos" : "Data deletion"}</a>
-          {hasMigrationLink && <a href="/migrate">{es ? "Migración" : "Migration"}</a>}
+          <a href="/privacy">{ui.privacy}</a>
+          <a href="/terms">{ui.terms}</a>
+          <a href="/data-deletion">{ui.dataDeletion}</a>
+          {hasMigrationLink && <a href="/migrate">{ui.migration}</a>}
           <a href="https://www.imsanti.dev/aviso-legal" rel="noreferrer">Aviso legal</a>
         </nav>
-        <nav class="foot-col" aria-label={es ? "Contacto" : "Connect"}>
-          <p class="label">{es ? "Contacto" : "Connect"}</p>
+        <nav class="foot-col" aria-label={ui.connect}>
+          <p class="label">{ui.connect}</p>
           <a href="https://github.com/santigamo/eccos" rel="noreferrer">GitHub</a>
           <a href={`mailto:${SITE.email}`}>{SITE.email}</a>
         </nav>

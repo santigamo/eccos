@@ -7,6 +7,7 @@
  * answers the buyer's objections before it introduces who is behind it.
  */
 import { getRelativeLocaleUrl } from "astro:i18n";
+import { CONTENT } from "../data/locales";
 import { COPY, type Locale } from "../data/product";
 import { linkify } from "../lib/linkify";
 
@@ -15,7 +16,7 @@ interface Props {
 }
 
 const { locale } = Astro.props;
-const es = locale === "es";
+const band = CONTENT[locale].ui.faqBand;
 const faq = COPY[locale].faq;
 ---
 
@@ -23,16 +24,12 @@ const faq = COPY[locale].faq;
 
 <section class="band" id="faq" aria-labelledby="faq-h">
   <div class="wrap statement solo">
-    <p class="label reveal">{es ? "Preguntas frecuentes" : "Frequently asked"}</p>
+    <p class="label reveal">{band.label}</p>
     <h2 id="faq-h" class="reveal">
-      {es ? "Lo que se pregunta " : "What people ask "}<span class="px"
-        >{es ? "antes de conectar" : "before connecting"}</span
-      >
+      {band.headingPlain}<span class="px">{band.headingPx}</span>
     </h2>
     <p class="reveal">
-      {es ? "Hay más respuestas, sobre la API, Meta y el RGPD, en las " : "More answers, on the API, Meta and GDPR, are in the "}<a
-        href={getRelativeLocaleUrl(locale, "faq")}>{es ? "preguntas frecuentes" : "full FAQ"}</a
-      >.
+      {band.moreBefore}<a href={getRelativeLocaleUrl(locale, "faq")}>{band.moreLink}</a>.
     </p>
   </div>
 

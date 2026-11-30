@@ -1,0 +1,27 @@
+---
+import { getAbsoluteLocaleUrl } from "astro:i18n";
+import SiteLayout from "../layouts/SiteLayout.astro";
+import Faq from "./Faq.astro";
+import es from "../page-content/landing.es.html?raw";
+import en from "../page-content/landing.html?raw";
+import it from "../page-content/landing.it.html?raw";
+import pt from "../page-content/landing.pt.html?raw";
+import { CONTENT } from "../data/locales";
+import type { Locale } from "../data/types";
+import { splitAtFaq } from "../lib/landing";
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const content: Record<Locale, string> = { es, en, it, pt };
+const [before, after] = splitAtFaq(content[locale]);
+const { title, description } = CONTENT[locale].landing;
+---
+
+<SiteLayout {title} {description} canonical={getAbsoluteLocaleUrl(locale)} {locale} landing>
+  <Fragment set:html={before} />
+  <Faq locale={locale} />
+  <Fragment set:html={after} />
+</SiteLayout>

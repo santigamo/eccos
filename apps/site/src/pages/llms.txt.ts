@@ -8,8 +8,8 @@ import { COPY, DATA_TERMS, PAGES, PRICING, SITE } from "../data/product";
  * It is generated, not written, so it cannot drift from the landing: every fact
  * comes from src/data/product.ts, which is also what the FAQ band and the
  * JSON-LD read. English, because that is the language of the queries this
- * project is found by and of the repository it links to; the Spanish landing is
- * listed in "Main pages".
+ * project is found by and of the repository it links to; the Spanish, Italian
+ * and Portuguese pages are listed in "Main pages".
  */
 
 const en = COPY.en;

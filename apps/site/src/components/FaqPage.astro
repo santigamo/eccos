@@ -1,6 +1,8 @@
 ---
+import { getAbsoluteLocaleUrl } from "astro:i18n";
 import SiteLayout from "../layouts/SiteLayout.astro";
 import { COPY, SITE, type Locale } from "../data/product";
+import { CONTENT } from "../data/locales";
 import { FAQ_PAGE } from "../data/faq";
 import { linkify } from "../lib/linkify";
 
@@ -9,16 +11,9 @@ interface Props {
 }
 
 const { locale } = Astro.props;
-const es = locale === "es";
+const text = CONTENT[locale].faqPageText;
 const groups = FAQ_PAGE[locale];
-const canonical = `${SITE.url}${es ? "" : "/en"}/faq`;
-
-const title = es
-  ? "Preguntas frecuentes sobre Eccos: precio, Meta, API y RGPD"
-  : "Eccos FAQ: pricing, Meta, the API and GDPR";
-const description = es
-  ? "Respuestas a lo que se pregunta antes de contratar Eccos: qué incluye el precio, qué cobra Meta, cuándo empiezas a pagar, la coexistencia con la app de WhatsApp Business, la API, los webhooks y el RGPD."
-  : "Answers to what people ask before signing up for Eccos: what the price includes, what Meta charges, when you start paying, coexistence with the WhatsApp Business app, the API, webhooks and GDPR.";
+const canonical = getAbsoluteLocaleUrl(locale, "faq");
 
 // The landing's own questions are marked up there; Google wants one instance per site.
 const onLanding = new Set(COPY[locale].faq);
@@ -36,18 +31,14 @@ const schema = {
 };
 ---
 
-<SiteLayout {title} {description} {canonical} {locale} bilingualPath="faq" active="faq">
+<SiteLayout title={text.title} description={text.description} {canonical} {locale} bilingualPath="faq" active="faq">
   <script slot="head" type="application/ld+json" is:inline set:html={JSON.stringify(schema)} />
   <main class="shell doc" id="main">
-    <h1>{es ? "Preguntas frecuentes" : "Frequently asked questions"}</h1>
+    <h1>{text.h1}</h1>
     <p class="lede">
-      {
-        es
-          ? "Lo que nos preguntan antes de conectar un número, agrupado por tema. Si tu duda no está aquí, escríbenos a "
-          : "What people ask us before connecting a number, grouped by topic. If your question is not here, write to "
-      }<a href={`mailto:${SITE.email}`}>{SITE.email}</a>.
+      {text.ledeBefore}<a href={`mailto:${SITE.email}`}>{SITE.email}</a>.
     </p>
-    <nav aria-label={es ? "Temas" : "Topics"}>
+    <nav aria-label={text.topics}>
       <ul class="faq-topics">
         {groups.map((group) => <li><a href={`#${group.id}`}>{group.title}</a></li>)}
       </ul>
