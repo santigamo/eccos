@@ -19,7 +19,7 @@ import { BackupCodesSheet } from "../components/dashboard/backup-codes-sheet"
 import { StepUpSheet } from "../components/dashboard/step-up-sheet"
 import { ActivationDialog } from "../components/setup-paths/activation-dialog"
 import { Toaster } from "../components/ui/sonner"
-import { AnalyticsIdentify, AnalyticsScripts } from "../components/analytics"
+import { AnalyticsScripts } from "../components/analytics"
 import { getAnalyticsConfig } from "../server/analytics"
 import { type Deployment, type getDashboardState, getDeployment, getHeldEvents, hasForwardingTarget, type DashboardState } from "../server/gateway"
 import { getSessionUser } from "../organizations"
@@ -341,7 +341,6 @@ function RootDocument({
             event, and the pre-auth screens navigate too. */}
         <RouteProgress />
         {lanternExempt ? null : <CursorLight />}
-        <AnalyticsIdentify userId={analytics?.userId ?? null} />
         {children}
         <Toaster closeButton />
         <Scripts />

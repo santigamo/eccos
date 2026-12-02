@@ -1,12 +1,6 @@
-import { useEffect } from "react";
-import {
-  analyticsBootstrapScript,
-  BEFORE_SEND_HOOK,
-  whenUmamiReady,
-  type AnalyticsConfig,
-} from "../lib/analytics";
+import { analyticsBootstrapScript, BEFORE_SEND_HOOK, type AnalyticsConfig } from "../lib/analytics";
 
-/** Null config renders nothing: no tracker, no hook. Pageviews are Umami's own. */
+/** Null config renders nothing: no tracker, no hook. Pageviews are Umami's own, under the signed-in user's hashed id. */
 export function AnalyticsScripts({ analytics }: { analytics: AnalyticsConfig | null }) {
   if (!analytics) return null;
   return (
@@ -19,27 +13,11 @@ export function AnalyticsScripts({ analytics }: { analytics: AnalyticsConfig | n
         src={analytics.scriptUrl}
         data-website-id={analytics.websiteId}
         data-domains={analytics.domains ?? undefined}
+        // The tracker identifies before its first pageview, so a page load is one session, not two.
+        data-distinct-id={analytics.userId ?? undefined}
         data-do-not-track="true"
         data-before-send={BEFORE_SEND_HOOK}
       />
     </>
   );
-}
-
-export function AnalyticsIdentify({ userId }: { userId: string | null }) {
-  useEffect(() => {
-    if (!userId) return;
-    let cancelled = false;
-    void whenUmamiReady().then((umami) => {
-      if (cancelled || !umami) return;
-      try {
-        umami.identify(userId);
-      } catch {}
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
-
-  return null;
 }

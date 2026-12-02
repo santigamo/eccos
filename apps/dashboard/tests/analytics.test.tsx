@@ -68,6 +68,11 @@ describe("document tags", () => {
     expect(html.indexOf(BEFORE_SEND_HOOK)).toBeLessThan(html.indexOf("defer"));
   });
 
+  test("a signed-in user's hashed id rides on the tracker, so its first pageview is already theirs", () => {
+    expect(renderToStaticMarkup(<AnalyticsScripts analytics={CONFIG} />)).toContain('data-distinct-id="7a4df959ecd30899"');
+    expect(renderToStaticMarkup(<AnalyticsScripts analytics={{ ...CONFIG, userId: null }} />)).not.toContain("data-distinct-id");
+  });
+
   test("no domain filter omits data-domains", () => {
     const html = renderToStaticMarkup(<AnalyticsScripts analytics={{ ...CONFIG, domains: null }} />);
     expect(html).not.toContain("data-domains");

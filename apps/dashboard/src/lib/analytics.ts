@@ -100,7 +100,6 @@ export function trackSessionEvent(
 
 export interface UmamiTracker {
   track(name: string, data?: unknown): void;
-  identify(id: string, data?: unknown): void;
 }
 
 declare global {
