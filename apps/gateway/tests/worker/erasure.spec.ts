@@ -44,8 +44,8 @@ function seed(i: EccosGateway) {
   insertInbound(statusOutA, "wamid.OUTA", null);
   insertInbound(statusOutB, "wamid.OUTB", null);
 
-  i.logOutbound("wamid.OUTA", "+34 600-000-001", JSON.stringify({ to: "+34 600-000-001", text: "for A" }), "sent", null);
-  i.logOutbound("wamid.OUTB", PHONE_B, JSON.stringify({ to: PHONE_B, text: "for B" }), "sent", null);
+  i.logOutbound("wamid.OUTA", "+34 600-000-001", JSON.stringify({ to: "+34 600-000-001", text: "for A" }), "sent", null, "api");
+  i.logOutbound("wamid.OUTB", PHONE_B, JSON.stringify({ to: PHONE_B, text: "for B" }), "sent", null, "api");
 
   const insertDelivery = (status: string, events: unknown[]) =>
     i.sql
@@ -138,7 +138,7 @@ describe("EccosGateway.eraseByPhone", () => {
   it("does not match numbers that merely contain the digits as a substring", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       // A longer number containing PHONE_A's digits, and a message text quoting them.
-      i.logOutbound("wamid.LONG", `9${PHONE_A}9`, "{}", "sent", null);
+      i.logOutbound("wamid.LONG", `9${PHONE_A}9`, "{}", "sent", null, "api");
       i.sql.exec(
         `INSERT INTO inbound_events (type, transport_message_id, message_id, payload, received_at)
          VALUES ('reply', NULL, 'wamid.TEXT', ?, ?)`,

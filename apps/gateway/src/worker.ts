@@ -893,6 +893,7 @@ async function sendMessageRoute(c: AppContext) {
       JSON.stringify(target.metaBody),
       "failed",
       JSON.stringify(result.error),
+      "api",
       target.phoneNumberId,
     );
     // This refusal is already the evidence; the control plane learns it on the next alarm.
@@ -909,6 +910,7 @@ async function sendMessageRoute(c: AppContext) {
     JSON.stringify(target.metaBody),
     "sent",
     null,
+    "api",
     target.phoneNumberId,
     result.waId,
   );

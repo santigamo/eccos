@@ -1136,6 +1136,15 @@ export interface ButtonUrlParam {
  * console session can only ever produce a template send, never a freeform spam
  * pipe. Widening this shape is a security decision, not a convenience one.
  */
+/**
+ * Where a send came from, stored on its outbound row for the operator's usage read
+ * (`bun run ops:usage`). Never sent to Meta nor forwarded.
+ */
+export type OutboundSource = "api" | "console_reply" | "console_test" | "mcp" | "broadcast" | "scheduled";
+
+/** The sources a binding caller may declare; the gateway infers the rest. */
+export type DeclaredSendSource = "console_test" | "mcp";
+
 export interface SendTemplateTestInput {
   wabaId: string;
   phoneNumberId: string;
@@ -1170,6 +1179,8 @@ export interface SendTemplateTestInput {
   headerMedia?: TemplateHeaderMedia;
   /** One per send intent: a retry with the same key never sends twice (24 h). */
   idempotencyKey?: string;
+  /** `mcp` for the MCP server. Absent means `console_test`. */
+  source?: DeclaredSendSource;
 }
 
 /** The header formats the console can fill from a link. LOCATION is not one of
@@ -1235,6 +1246,8 @@ export interface SendTextInput {
   replyToMessageId?: string;
   /** One per send intent: a retry with the same key never sends twice (24 h). */
   idempotencyKey?: string;
+  /** A test send, not a reply. Absent means `console_reply`. */
+  source?: DeclaredSendSource;
 }
 
 /**

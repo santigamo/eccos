@@ -27,7 +27,9 @@ import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { broadcastPreflight, createConsoleBroadcast } from "./broadcast-rpc";
 import { bulkRefusal, type CapabilityEvidence, type KnownCapabilities } from "./capabilities";
 import type { CapabilityReview } from "./capability-backfill";
+import type { UsageReview } from "./usage-facts";
 import type {
+  DeclaredSendSource,
   AccountKeyResource,
   BroadcastPreflight,
   CreateBroadcastInput,
@@ -84,6 +86,7 @@ import type {
   MessageRecord,
   OutboundListOpts,
   OutboundRow,
+  OutboundSource,
   ReconcileWabaResult,
   RemoveWabaResult,
   ResubscribeResult,
@@ -139,6 +142,13 @@ function logSend(source: string, wabaId: string, phoneNumberId: string, messageT
   console.log(
     JSON.stringify({ level: result.ok ? "info" : "error", area: "rpc", event: "outbound_send", source, wabaId, phoneNumberId, messageType, ...outcome }),
   );
+}
+
+/** The one source a caller may declare on this send; anything else is a regressed caller. */
+function declaredSource<S extends DeclaredSendSource>(value: unknown, allowed: S): S | undefined {
+  if (value === undefined) return undefined;
+  if (value !== allowed) throw new Error(`source must be "${allowed}"`);
+  return allowed;
 }
 
 function clampLimit(n: number | undefined, max: number, fallback: number): number {
@@ -1049,6 +1059,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     accountId: string,
   ): Promise<SendTemplateTestResult> {
     const account = requireAccountId(accountId, "accountId is required");
+    const source = declaredSource(input.source, "mcp") ?? "console_test";
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
     if (waba === SUBSCRIPTION_REQUIRED) return { ok: false, code: SUBSCRIPTION_REQUIRED, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
@@ -1110,6 +1121,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
           JSON.stringify(metaBody),
           "failed",
           JSON.stringify(result.error),
+          source,
           input.phoneNumberId,
         );
         if (sendOutcomeUnknown(result)) return { ok: false, code: "unknown", detail: null };
@@ -1128,6 +1140,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
         JSON.stringify(metaBody),
         "sent",
         null,
+        source,
         input.phoneNumberId,
         result.waId,
       );
@@ -1147,12 +1160,18 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     if (typeof input.text !== "string" || input.text.length === 0 || input.text.length > MAX_TEXT_LENGTH) {
       throw new Error("text must be 1-4096 characters");
     }
-    return this.sendConsoleMessage(accountId, input, "send_text", {
-      to: input.to,
-      type: "text",
-      text: { body: input.text, preview_url: false },
-      ...(input.replyToMessageId ? { context: { message_id: input.replyToMessageId } } : {}),
-    });
+    return this.sendConsoleMessage(
+      accountId,
+      input,
+      "send_text",
+      {
+        to: input.to,
+        type: "text",
+        text: { body: input.text, preview_url: false },
+        ...(input.replyToMessageId ? { context: { message_id: input.replyToMessageId } } : {}),
+      },
+      declaredSource(input.source, "console_test") ?? "console_reply",
+    );
   }
 
   /** React to one message from the conversation: `emoji` "" removes the reaction. */
@@ -1179,6 +1198,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     input: { wabaId: string; phoneNumberId: string; to: string; idempotencyKey?: string },
     source: "send_text" | "send_reaction",
     metaBody: Record<string, unknown>,
+    outboundSource: OutboundSource = "console_reply",
   ): Promise<SendTextResult> {
     const account = requireAccountId(accountId, "accountId is required");
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
@@ -1220,6 +1240,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
           JSON.stringify(metaBody),
           "failed",
           JSON.stringify(result.error),
+          outboundSource,
           input.phoneNumberId,
         );
         if (sendOutcomeUnknown(result)) return { ok: false, code: "unknown", detail: null };
@@ -1234,6 +1255,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
         JSON.stringify(metaBody),
         "sent",
         null,
+        outboundSource,
         input.phoneNumberId,
         result.waId,
       );
@@ -1432,6 +1454,22 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
                 .catch(() => null)
             : null,
       })),
+    );
+  }
+
+  /** Operator-only and outside `GatewayApi`: every active WABA's last four weeks, for `bun run ops:usage`. */
+  async reviewUsage(): Promise<UsageReview[]> {
+    const rows = await getControlPlaneStub(this.env).listWabaCapabilities();
+    return Promise.all(
+      rows
+        .filter((row) => row.status === "active")
+        .map(async ({ accountId, wabaId }) => ({
+          accountId,
+          wabaId,
+          facts: await getGatewayStubForWaba(this.env, wabaId)
+            .usageFacts()
+            .catch(() => null),
+        })),
     );
   }
 

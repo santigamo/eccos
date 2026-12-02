@@ -35,6 +35,6 @@ export const templateTypesMatchContract: [
   Same<TemplateEdit, Omit<Contract.EditTemplateInput, "wabaId">>,
   Same<
     TemplateSendRequest,
-    Omit<Contract.SendTemplateTestInput, "wabaId" | "phoneNumberId" | "to" | "idempotencyKey">
+    Omit<Contract.SendTemplateTestInput, "wabaId" | "phoneNumberId" | "to" | "idempotencyKey" | "source">
   >,
 ] = [true, true, true, true, true, true, true];

@@ -662,6 +662,28 @@ seen a delivered message in Meta's own tools. Messages and statuses come from th
 store (as far back as the account's conversation retention); a send Meta refused at once only from
 the outbound log (the content window, 30 days).
 
+## Usage
+
+Each outbound row stores where the send came from in `source`: `api` (`POST /v1/.../messages`),
+`console_reply` (the conversation composer), `console_test` (the console's test sends and its
+template sheet), `mcp`, `broadcast` or `scheduled`. Rows from before the column read `unknown`.
+Nothing of it reaches Meta or a subscriber.
+
+`scripts/ops-usage.ts` (same remote binding as [Billing status](#billing-status), plus
+`apps/dashboard/wrangler.production.jsonc` for the auth D1) prints one row per active WABA: its
+organization, billing status, last console sign-in, whether a webhook is set, the last 7 days of
+accepted sends by source, customer messages, WhatsApp Business app echoes and forwards
+(delivered/failed), and a `profile` read from the last four weeks
+(`GatewayRPC.reviewUsage`, `usageProfile`):
+
+```bash
+bun run ops:usage
+```
+
+A profile is a habit in at least two of the four weeks. `gateway`: a delivered forward or 5 API
+sends. `workspace`: 3 console replies, or a broadcast or scheduled send. `both`, or `none`. The
+output holds organization names and ids, never phone numbers or content: keep it off shared disks.
+
 ## Follow-ups
 
 - No alerting is wired up (no email/Slack/PagerDuty on sustained `readiness_check` 503s or a

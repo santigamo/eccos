@@ -24,13 +24,13 @@ beforeEach(async () => {
     );
   });
   await runInDurableObject(getGatewayStubForWaba(env, TEST_WABA_ID), async (i: EccosGateway) => {
-    i.logOutbound("wamid.REPLY", "34600000001", "{}", "sent", null, "PNID1");
+    i.logOutbound("wamid.REPLY", "34600000001", "{}", "sent", null, "api", "PNID1");
     // A sibling phone's broadcast: far more than one page of newer rows.
-    for (let n = 0; n < 60; n++) i.logOutbound(`wamid.B${n}`, `3460000${n}`, "{}", "sent", null, "PNID9");
+    for (let n = 0; n < 60; n++) i.logOutbound(`wamid.B${n}`, `3460000${n}`, "{}", "sent", null, "api", "PNID9");
     i.ingest([{ type: "delivered", transportMessageId: "wamid.REPLY", at: 1_700_000_005_000 }]);
   });
   await runInDurableObject(getGatewayStubForWaba(env, "WABA_OTHER"), async (i: EccosGateway) => {
-    i.logOutbound("wamid.FOREIGN", "34600000002", "{}", "sent", null, "PNID2");
+    i.logOutbound("wamid.FOREIGN", "34600000002", "{}", "sent", null, "api", "PNID2");
   });
 });
 

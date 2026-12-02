@@ -39,8 +39,8 @@ async function seed() {
       at: 1_700_000_000_000,
     };
     i.ingest([reply]);
-    i.logOutbound("wamid.O1", "34600000000", "{}", "sent", null);
-    i.logOutbound(null, "34600000000", "{}", "failed", '{"code":1}');
+    i.logOutbound("wamid.O1", "34600000000", "{}", "sent", null, "api");
+    i.logOutbound(null, "34600000000", "{}", "failed", '{"code":1}', "api");
   });
 }
 
@@ -111,7 +111,7 @@ describe("EccosGateway operator reads", () => {
   it("lists a full 200-row page whose rows name more than 100 ids", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       for (let n = 0; n < 210; n++) {
-        i.logOutbound(`wamid.PAGE_${n}`, "34600000000", "{}", "sent", null);
+        i.logOutbound(`wamid.PAGE_${n}`, "34600000000", "{}", "sent", null, "api");
         i.ingest([{ type: "delivered", transportMessageId: `wamid.PAGE_${n}`, at: 1_700_000_000_000 + n }]);
       }
       const outbound = i.listOutbound({ limit: 200 });
@@ -148,7 +148,7 @@ describe("EccosGateway operator reads", () => {
         DISPLAY_PHONE_NUMBER: "+34600000000",
       });
       for (let n = 0; n < 205; n++) {
-        i.logOutbound(`wamid.EXPORT_${n}`, "34600000000", "{}", "sent", null);
+        i.logOutbound(`wamid.EXPORT_${n}`, "34600000000", "{}", "sent", null, "api");
       }
       const exported = i.exportData();
       expect(exported.outbound).toHaveLength(205);

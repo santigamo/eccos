@@ -759,6 +759,7 @@ export function validateSendTextInput(input: unknown): SendTextInput {
     text,
     ...replyToMessageId(record.replyToMessageId),
     ...idempotencyKey(record.idempotencyKey),
+    ...(record.source === "console_test" ? { source: "console_test" as const } : {}),
   };
 }
 

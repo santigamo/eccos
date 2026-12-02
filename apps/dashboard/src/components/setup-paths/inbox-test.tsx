@@ -178,7 +178,9 @@ function ReplyForm({
     setBusy(true);
     setError(null);
     try {
-      const res = await sendKeyed(gate.current, { wabaId, phoneNumberId, to, text: body }, (data) => sendText({ data }));
+      const res = await sendKeyed(gate.current, { wabaId, phoneNumberId, to, text: body, source: "console_test" as const }, (data) =>
+        sendText({ data }),
+      );
       if (!res.ok) setError(friendlyFailure(res, m.inbox.replyFailed, e.failure));
       else if (!res.data.ok) setError(sendTextFailureCopy(res.data.code, null, e.send).detail);
       else onSent(res.data.messageId, body);

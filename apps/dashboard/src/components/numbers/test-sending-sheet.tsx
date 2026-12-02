@@ -202,7 +202,7 @@ function TestRun({
     onBusyChange?.(true);
     setFailure(null);
     try {
-      const payload = { wabaId, phoneNumberId: phone.phoneNumberId, to: arrived.waId, text: TEST_REPLY };
+      const payload = { wabaId, phoneNumberId: phone.phoneNumberId, to: arrived.waId, text: TEST_REPLY, source: "console_test" as const };
       const res = await sendKeyed(gate.current, payload, (data) => sendText({ data }));
       if (!res.ok) return setFailure(friendlyFailure(res, m.reply.failed));
       if (res.data.ok) return setSent(res.data.messageId);

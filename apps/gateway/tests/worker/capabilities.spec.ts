@@ -39,7 +39,7 @@ async function ingest(...events: WhatsAppCallbackEvent[]) {
 
 /** A send Eccos made, as every send path logs it. */
 const sent = (wamid: string) =>
-  gw((i) => i.logOutbound(wamid, GUEST, JSON.stringify({ to: GUEST, type: "text", text: { body: "hi" } }), "sent", null, PHONE));
+  gw((i) => i.logOutbound(wamid, GUEST, JSON.stringify({ to: GUEST, type: "text", text: { body: "hi" } }), "sent", null, "api", PHONE));
 
 const status = (type: "sent" | "delivered" | "read", wamid: string, at = Date.now()): WhatsAppCallbackEvent => ({
   type,
@@ -222,9 +222,9 @@ describe("the operator's backfill", () => {
     await setSendState("unverified");
     await gw((i) => {
       i.ingest([{ type: "reply", from: GUEST, messageId: "wamid.IN", text: "hola", at: 1000 }]);
-      i.logOutbound("wamid.OLD", GUEST, JSON.stringify({ to: GUEST, type: "text", text: { body: "x" } }), "sent", null, PHONE);
+      i.logOutbound("wamid.OLD", GUEST, JSON.stringify({ to: GUEST, type: "text", text: { body: "x" } }), "sent", null, "api", PHONE);
       i.ingest([status("delivered", "wamid.OLD")]);
-      i.logOutbound(null, GUEST, "{}", "failed", JSON.stringify({ error: { code: 131047 } }), PHONE);
+      i.logOutbound(null, GUEST, "{}", "failed", JSON.stringify({ error: { code: 131047 } }), "api", PHONE);
     });
     const [row] = await rpc().reviewWabaCapabilities();
     expect(row).toMatchObject({ wabaId: TEST_WABA_ID, status: "active", coexistenceRefused: false });

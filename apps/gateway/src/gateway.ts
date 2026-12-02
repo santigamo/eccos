@@ -21,6 +21,7 @@ import type {
   MessageRecord,
   OperatorCounts,
   OutboundRow,
+  OutboundSource,
   OutboundTrailEvent,
   ScheduledCancelResult,
   SetSubscriberConfigInput,
@@ -114,6 +115,7 @@ import {
   pendingCapabilities,
   settleCapabilities,
 } from "./capability-evidence";
+import { type UsageFacts, usageFacts } from "./usage-facts";
 
 /** OpsAlertEnv: the three optional Telegram HQ secrets (src/ops-alert.ts). */
 interface Env extends OpsAlertEnv, SendRateLimitEnv {
@@ -524,6 +526,8 @@ export class EccosGateway extends DurableObject<Env> {
       ensureColumn("outbound_messages", "phone_number_id");
       // The origin of a send (EventOrigin JSON, e.g. its broadcast), copied onto the events about it.
       ensureColumn("outbound_messages", "origin");
+      // Where the send came from (`OutboundSource`), for the operator's usage read. NULL before it existed.
+      ensureColumn("outbound_messages", "source");
       ensureColumn("deliveries", "phone_number_id");
       ensureColumn("broadcasts", "label");
       // Why a due scheduled send waits: the number may not send in bulk yet (`BulkSendRefusal`).
@@ -919,6 +923,7 @@ export class EccosGateway extends DurableObject<Env> {
     requestJson: string,
     status: "sent" | "failed",
     errorJson: string | null,
+    source: OutboundSource,
     phoneNumberId?: string | null,
     waId?: string | null,
     origin?: EventOrigin,
@@ -929,8 +934,8 @@ export class EccosGateway extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(
         `INSERT INTO outbound_messages
-           (transport_message_id, recipient, phone_number_id, request, status, error, origin, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+           (transport_message_id, recipient, phone_number_id, request, status, error, origin, source, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         transportMessageId,
         recipient,
         phoneId,
@@ -938,6 +943,7 @@ export class EccosGateway extends DurableObject<Env> {
         status,
         errorJson,
         origin ? JSON.stringify(origin) : null,
+        source,
         now,
       );
       const connectedAt = this.getConfigValue("CONNECTED_AT");
@@ -2093,7 +2099,7 @@ export class EccosGateway extends DurableObject<Env> {
         .toArray().length > 0;
     if (result.ok) {
       if (settle("sent", result.id, null, null)) {
-        this.logOutbound(result.id, recipient, JSON.stringify(body), "sent", null, phoneNumberId, result.waId, { scheduleKey: key });
+        this.logOutbound(result.id, recipient, JSON.stringify(body), "sent", null, "scheduled", phoneNumberId, result.waId, { scheduleKey: key });
       }
       return;
     }
@@ -2114,7 +2120,7 @@ export class EccosGateway extends DurableObject<Env> {
     }
     const reason = verdict === "unknown" ? "unknown" : "rejected";
     if (settle(reason === "unknown" ? "unknown" : "failed", null, error, reason)) {
-      this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, phoneNumberId, null, { scheduleKey: key });
+      this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, "scheduled", phoneNumberId, null, { scheduleKey: key });
       this.ingest([scheduledFailedEvent({ key, recipient, phone_number_id: phoneNumberId }, reason, result.error, now)]);
     }
   }
@@ -2265,7 +2271,7 @@ export class EccosGateway extends DurableObject<Env> {
         .toArray().length > 0;
     if (result.ok) {
       if (settle("sent", result.id, null)) {
-        this.logOutbound(result.id, recipient, JSON.stringify(body), "sent", null, cfg.META_PHONE_NUMBER_ID, result.waId, { broadcastId: id });
+        this.logOutbound(result.id, recipient, JSON.stringify(body), "sent", null, "broadcast", cfg.META_PHONE_NUMBER_ID, result.waId, { broadcastId: id });
       }
       return { kind: "done" };
     }
@@ -2285,7 +2291,7 @@ export class EccosGateway extends DurableObject<Env> {
       return { kind: "throttled", attempts };
     }
     if (settle(verdict === "unknown" ? "unknown" : "failed", null, error)) {
-      this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, cfg.META_PHONE_NUMBER_ID, null, { broadcastId: id });
+      this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, "broadcast", cfg.META_PHONE_NUMBER_ID, null, { broadcastId: id });
     }
     return verdict === "halt"
       ? { kind: "halt", reason: `Meta refused the send with error ${codes.errorCode ?? "unknown"}` }
@@ -2640,6 +2646,11 @@ export class EccosGateway extends DurableObject<Env> {
     settleCapabilities(this.sql, this.getConfigValue("CONNECTED_AT"), pending, answer?.known ?? null);
     if (answer?.verified) resumeHeldScheduled(this.sql, Date.now());
     return true;
+  }
+
+  /** This WABA's activity over the last four weeks, for the operator's usage read. */
+  usageFacts(): UsageFacts {
+    return usageFacts(this.sql, Date.now(), Boolean(this.getConfigValue("SUBSCRIBER_WEBHOOK_URL")));
   }
 
   /** What this WABA's history shows about its capabilities, for the operator's backfill. */
