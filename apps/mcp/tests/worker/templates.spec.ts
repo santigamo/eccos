@@ -416,7 +416,7 @@ describe("template_send_test", () => {
       languageCode: "en_US",
     });
     expect((await writes("sendTemplateTest")).map((entry) => entry.input)).toEqual([
-      { wabaId: "waba-a", phoneNumberId: "111", to: "34600000011", templateName: "order_update", languageCode: "en_US", bodyParams: ["Ana", "A-1"], idempotencyKey: KEY },
+      { wabaId: "waba-a", phoneNumberId: "111", to: "34600000011", templateName: "order_update", languageCode: "en_US", bodyParams: ["Ana", "A-1"], idempotencyKey: KEY, source: "mcp" },
     ]);
     const [audit] = auditLines();
     expect(audit).toMatchObject({ action: "template_send_test", resource: { wabaId: null, phoneNumberId: null, template: "order_update", language: "en_US" }, outcome: "success" });

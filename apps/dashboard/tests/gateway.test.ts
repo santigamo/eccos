@@ -3217,6 +3217,13 @@ describe("validateSendTextInput and validateSendReactionInput (quotes and reacti
     expect(validateSendTextInput(TEXT)).not.toHaveProperty("replyToMessageId");
   });
 
+  test("passes a test send's source and refuses any other", () => {
+    expect(validateSendTextInput({ ...TEXT, source: "console_test" })).toEqual({ ...TEXT, source: "console_test" });
+    expect(validateSendTextInput(TEXT)).not.toHaveProperty("source");
+    expect(() => validateSendTextInput({ ...TEXT, source: "api" })).toThrow(/invalid source/);
+    expect(() => validateSendTextInput({ ...TEXT, source: "mcp" })).toThrow(/invalid source/);
+  });
+
   test("refuses a quoted id that is malformed, too long, or blank", () => {
     expect(() => validateSendTextInput({ ...TEXT, replyToMessageId: "wamid 1" })).toThrow(/valid message id/);
     expect(() => validateSendTextInput({ ...TEXT, replyToMessageId: "x".repeat(257) })).toThrow(/valid message id/);

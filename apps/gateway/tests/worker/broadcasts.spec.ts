@@ -547,7 +547,7 @@ describe("event origin", () => {
 
   it("single sends and unrelated replies do not carry a broadcastId", async () => {
     await sendOne();
-    await gatewayStub().logOutbound("wamid.SINGLE", GUEST, "{}", "sent", null, PHONE);
+    await gatewayStub().logOutbound("wamid.SINGLE", GUEST, "{}", "sent", null, "api", PHONE);
     await status("wamid.SINGLE", "delivered");
     await buttonReply("wamid.R1", "wamid.SINGLE");
     await buttonReply("wamid.R2");
@@ -567,7 +567,7 @@ describe("event origin", () => {
   it("adds the origin to a status that overtook its send, before the batch is first attempted", async () => {
     await runInDurableObject(gatewayStub(), (i: EccosGateway) => {
       i.ingest([{ type: "sent", transportMessageId: "wamid.R", at: 1 }]);
-      i.logOutbound("wamid.R", GUEST, "{}", "sent", null, PHONE, null, { broadcastId: "bc_x" });
+      i.logOutbound("wamid.R", GUEST, "{}", "sent", null, "api", PHONE, null, { broadcastId: "bc_x" });
       expect(JSON.parse(String(i.sql.exec(`SELECT payload FROM deliveries`).one().payload)).events[0].broadcastId).toBe("bc_x");
       expect(JSON.parse(String(i.sql.exec(`SELECT payload FROM inbound_events`).one().payload)).broadcastId).toBe("bc_x");
     });
@@ -577,9 +577,33 @@ describe("event origin", () => {
     await runInDurableObject(gatewayStub(), (i: EccosGateway) => {
       i.ingest([{ type: "sent", transportMessageId: "wamid.L", at: 1 }]);
       i.sql.exec(`UPDATE deliveries SET attempts = 1`);
-      i.logOutbound("wamid.L", GUEST, "{}", "sent", null, PHONE, null, { broadcastId: "bc_x" });
+      i.logOutbound("wamid.L", GUEST, "{}", "sent", null, "api", PHONE, null, { broadcastId: "bc_x" });
       expect(String(i.sql.exec(`SELECT payload FROM deliveries`).one().payload)).not.toContain("broadcastId");
       expect(String(i.sql.exec(`SELECT payload FROM inbound_events`).one().payload)).not.toContain("broadcastId");
     });
+  });
+});
+
+describe("send source", () => {
+  it("counts an API broadcast's sends as API use and a console broadcast's as broadcast", async () => {
+    mockMeta();
+    const api = await createdId(broadcast(["34600000001"]));
+    const console = await createdId(broadcast(["34600000002"], { idempotencyKey: undefined }));
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      instance.sql.exec(`UPDATE broadcasts SET created_via = NULL WHERE id = ?`, console);
+    });
+    await tick();
+    const sources = await runInDurableObject(gatewayStub(), (instance: EccosGateway) =>
+      instance.sql
+        .exec(`SELECT json_extract(origin, '$.broadcastId') AS id, source FROM outbound_messages`)
+        .toArray()
+        .map((row) => [row.id, row.source]),
+    );
+    expect(new Map(sources as [string, string][])).toEqual(
+      new Map([
+        [api, "api"],
+        [console, "broadcast"],
+      ]),
+    );
   });
 });

@@ -116,7 +116,7 @@ describe("erasing a BSUID customer", () => {
         { type: "reply", from: BSUID, fromUserId: BSUID, messageId: "wamid.IN", text: "hi", at: 1 },
         { type: "reply", from: OTHER, messageId: "wamid.OTHER", text: "hey", at: 2 },
       ]);
-      i.logOutbound("wamid.OUT", BSUID, JSON.stringify({ to: BSUID, type: "text", text: { body: "yo" } }), "sent", null, "PNID1", BSUID);
+      i.logOutbound("wamid.OUT", BSUID, JSON.stringify({ to: BSUID, type: "text", text: { body: "yo" } }), "sent", null, "api", "PNID1", BSUID);
       i.ingest([{ type: "delivered", transportMessageId: "wamid.OUT", at: 3 }]);
     });
 

@@ -42,7 +42,7 @@ describe("conversation store: live feed", () => {
     const now = Date.now();
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       i.ingest([{ type: "reply", from: WA, messageId: "wamid.IN1", text: "hola", at: now - 60_000 }]);
-      i.logOutbound("wamid.OUT1", WA, textSend(WA, "hello"), "sent", null, PHONE_NUMBER_ID);
+      i.logOutbound("wamid.OUT1", WA, textSend(WA, "hello"), "sent", null, "api", PHONE_NUMBER_ID);
       i.ingest([{ type: "delivered", transportMessageId: "wamid.OUT1", at: now + 1_000 }]);
       i.ingest([{ type: "read", transportMessageId: "wamid.OUT1", at: now + 2_000 }]);
       i.ingest([
@@ -89,9 +89,9 @@ describe("conversation store: live feed", () => {
         template: { name: "order_update", language: { code: "es" } },
       });
       const image = JSON.stringify({ type: "image", to: WA, image: { link: "https://cdn.test/a.jpg", caption: "Factura" } });
-      i.logOutbound("wamid.TPL1", WA, template, "sent", null);
-      i.logOutbound("wamid.IMG1", WA, image, "sent", null);
-      i.logOutbound("wamid.FAIL1", WA, textSend(WA, "never sent"), "failed", "{}");
+      i.logOutbound("wamid.TPL1", WA, template, "sent", null, "api");
+      i.logOutbound("wamid.IMG1", WA, image, "sent", null, "api");
+      i.logOutbound("wamid.FAIL1", WA, textSend(WA, "never sent"), "failed", "{}", "api");
 
       const messages = i.getConversation({ waId: WA }).items;
       expect(messages.map((m) => [m.id, m.type, m.text])).toEqual([
@@ -127,7 +127,7 @@ describe("conversation store: live feed", () => {
     /** Sends the template and waits for the Durable Object's lookup and write to finish. */
     async function sendAndSettle(i: EccosGateway, id: string) {
       const recording = vi.spyOn(i as unknown as { recordTemplateCopy: () => Promise<void> }, "recordTemplateCopy");
-      i.logOutbound(id, WA, send, "sent", null);
+      i.logOutbound(id, WA, send, "sent", null, "api");
       await recording.mock.results.at(-1)!.value;
       recording.mockRestore();
     }
@@ -221,12 +221,12 @@ describe("conversation store: live feed", () => {
 
   it("never downgrades a status and keeps failed terminal", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
-      i.logOutbound("wamid.READ1", WA, textSend(WA, "a"), "sent", null);
+      i.logOutbound("wamid.READ1", WA, textSend(WA, "a"), "sent", null, "api");
       i.ingest([{ type: "read", transportMessageId: "wamid.READ1", at: 2000 }]);
       i.ingest([{ type: "delivered", transportMessageId: "wamid.READ1", at: 1500 }]);
       i.ingest([{ type: "failed", transportMessageId: "wamid.READ1", at: 2500, errorCode: "131047" }]);
 
-      i.logOutbound("wamid.FAIL2", WA, textSend(WA, "b"), "sent", null);
+      i.logOutbound("wamid.FAIL2", WA, textSend(WA, "b"), "sent", null, "api");
       i.ingest([{ type: "failed", transportMessageId: "wamid.FAIL2", at: 3000, errorCode: "131047" }]);
       i.ingest([{ type: "delivered", transportMessageId: "wamid.FAIL2", at: 3100 }]);
       i.ingest([{ type: "read", transportMessageId: "wamid.FAIL2", at: 3200 }]);
@@ -240,7 +240,7 @@ describe("conversation store: live feed", () => {
   it("applies a status that overtook its own send's log", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       i.ingest([{ type: "delivered", transportMessageId: "wamid.EARLY1", at: 1000 }]);
-      i.logOutbound("wamid.EARLY1", WA, textSend(WA, "early"), "sent", null);
+      i.logOutbound("wamid.EARLY1", WA, textSend(WA, "early"), "sent", null, "api");
       expect(i.getConversation({ waId: WA }).items[0]).toMatchObject({ id: "wamid.EARLY1", status: "delivered" });
     });
   });
@@ -441,7 +441,7 @@ describe("conversation store: send under Meta's wa_id", () => {
   it("files a send under the wa_id Meta answered with, beside the customer's inbound", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       i.ingest([{ type: "reply", from: META_ID, messageId: "wamid.BR_IN", text: "oi", at: 1000 }]);
-      i.logOutbound("wamid.BR_OUT", TYPED, textSend(TYPED, "ola"), "sent", null, PHONE_NUMBER_ID, META_ID);
+      i.logOutbound("wamid.BR_OUT", TYPED, textSend(TYPED, "ola"), "sent", null, "api", PHONE_NUMBER_ID, META_ID);
 
       expect(i.getConversation({ waId: META_ID }).items.map((m) => [m.id, m.direction])).toEqual([
         ["wamid.BR_IN", "in"],
@@ -456,7 +456,7 @@ describe("conversation store: send under Meta's wa_id", () => {
 
   it("falls back to the typed recipient when Meta omits the wa_id", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
-      i.logOutbound("wamid.NOWA", TYPED, textSend(TYPED, "hola"), "sent", null, PHONE_NUMBER_ID);
+      i.logOutbound("wamid.NOWA", TYPED, textSend(TYPED, "hola"), "sent", null, "api", PHONE_NUMBER_ID);
       expect(i.getConversation({ waId: TYPED }).items.map((m) => m.id)).toEqual(["wamid.NOWA"]);
     });
   });
@@ -521,7 +521,7 @@ describe("conversation store: guarded replay", () => {
       i.sql.exec(
         `INSERT INTO inbound_events (type, transport_message_id, payload, received_at) VALUES ('delivered', 'wamid.BADSTATUS', 'not json', 100)`,
       );
-      i.logOutbound("wamid.BADSTATUS", WA, textSend(WA, "still logged"), "sent", null, PHONE_NUMBER_ID);
+      i.logOutbound("wamid.BADSTATUS", WA, textSend(WA, "still logged"), "sent", null, "api", PHONE_NUMBER_ID);
 
       expect(i.sql.exec(`SELECT COUNT(*) AS c FROM outbound_messages WHERE transport_message_id = 'wamid.BADSTATUS'`).toArray()[0]?.c).toBe(1);
       expect(i.getConversation({ waId: WA }).items.map((m) => [m.id, m.text])).toEqual([["wamid.BADSTATUS", "still logged"]]);
@@ -536,7 +536,7 @@ describe("conversation store: erasure and retention", () => {
         { type: "reply", from: WA, messageId: "wamid.W1", text: "mine", at: 1000 },
         { type: "reply", from: OTHER, messageId: "wamid.O1", text: "theirs", at: 2000 },
       ]);
-      i.logOutbound("wamid.WO1", WA, textSend(WA, "to mine"), "sent", null);
+      i.logOutbound("wamid.WO1", WA, textSend(WA, "to mine"), "sent", null, "api");
 
       const result = await i.eraseByPhone(WA);
       expect(result).toMatchObject({ ok: true, counts: { messagesDeleted: 2, contactsDeleted: 1 } });
@@ -548,7 +548,7 @@ describe("conversation store: erasure and retention", () => {
 
   it("eraseByPhone by the typed number also removes a send filed under Meta's wa_id", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
-      i.logOutbound("wamid.ERA1", TYPED, textSend(TYPED, "gone"), "sent", null, PHONE_NUMBER_ID, META_ID);
+      i.logOutbound("wamid.ERA1", TYPED, textSend(TYPED, "gone"), "sent", null, "api", PHONE_NUMBER_ID, META_ID);
 
       const result = await i.eraseByPhone(TYPED);
       expect(result).toMatchObject({ ok: true, counts: { messagesDeleted: 1, contactsDeleted: 1 } });
@@ -560,7 +560,7 @@ describe("conversation store: erasure and retention", () => {
   it("pruneExpired leaves messages and contacts in place", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       i.ingest([{ type: "reply", from: WA, messageId: "wamid.R1", text: "kept", at: 1000 }]);
-      i.logOutbound("wamid.RO1", WA, textSend(WA, "kept too"), "sent", null);
+      i.logOutbound("wamid.RO1", WA, textSend(WA, "kept too"), "sent", null, "api");
 
       i.pruneExpired(Date.now() + 365 * DAY_MS, 7, 90);
 
@@ -685,7 +685,7 @@ describe("conversation store: read state", () => {
       i.markConversation({ waId: WA, read: true });
       i.ingest([reply(WA, "wamid.X2", 2000)]);
       i.markConversation({ waId: WA, read: false });
-      i.logOutbound("wamid.OUT9", WA, textSend(WA, "hola"), "sent", null, PHONE_NUMBER_ID);
+      i.logOutbound("wamid.OUT9", WA, textSend(WA, "hola"), "sent", null, "api", PHONE_NUMBER_ID);
       expect(unreadOf(i, WA)).toMatchObject({ unreadCount: 1, markedUnread: true });
     });
   });
@@ -838,6 +838,7 @@ describe("conversation store: quoted messages", () => {
         JSON.stringify({ messaging_product: "whatsapp", to: WA, type: "text", text: { body: "ok" }, context: { message_id: "wamid.Q1" } }),
         "sent",
         null,
+        "api",
         PHONE_NUMBER_ID,
       );
 

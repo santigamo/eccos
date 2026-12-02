@@ -778,6 +778,7 @@ export const templateSendTest = defineTool({
         ...(input.idempotencyKey
           ? { idempotencyKey: input.idempotencyKey }
           : {}),
+        source: "mcp",
       },
       actor.accountId,
     );

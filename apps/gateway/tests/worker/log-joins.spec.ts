@@ -105,7 +105,7 @@ describe("listInbound resolves both joins", () => {
         type: "template",
         template: { name: "cita_encontrada", language: { code: "es" } },
       });
-      i.logOutbound("wamid.O1", "34600000000", request, "sent", null, "PNID1");
+      i.logOutbound("wamid.O1", "34600000000", request, "sent", null, "api", "PNID1");
       i.ingest([statusEvent("delivered", "wamid.O1", 1_700_000_005_000)]);
       const row = i.listInbound()[0];
       expect(row?.outbound_id).toBe(1);
@@ -118,7 +118,7 @@ describe("listInbound resolves both joins", () => {
       // A reply carries `message_id`, not `transport_message_id`, so the wamid
       // join must miss — SQL's NULL != NULL is what guarantees it, and this
       // pins that the column list did not accidentally join on the wrong one.
-      i.logOutbound(null, "34600000000", "{}", "failed", '{"code":1}', "PNID1");
+      i.logOutbound(null, "34600000000", "{}", "failed", '{"code":1}', "api", "PNID1");
       i.ingest([REPLY]);
       expect(i.listInbound()[0]?.outbound_id ?? null).toBeNull();
     });
@@ -159,7 +159,7 @@ describe("listInbound resolves both joins", () => {
 describe("listOutbound hangs the trail off each message", () => {
   it("returns the status callbacks in order, with Meta's own timestamps", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
-      i.logOutbound("wamid.O1", "34600000000", "{}", "sent", null, "PNID1");
+      i.logOutbound("wamid.O1", "34600000000", "{}", "sent", null, "api", "PNID1");
       i.ingest([statusEvent("delivered", "wamid.O1", 1_700_000_005_000)]);
       i.ingest([statusEvent("read", "wamid.O1", 1_700_000_006_000)]);
       const trail = i.listOutbound()[0]?.trail;
@@ -174,7 +174,7 @@ describe("listOutbound hangs the trail off each message", () => {
 
   it("carries the Graph error code of a failed status", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
-      i.logOutbound("wamid.O1", "34600000000", "{}", "sent", null, "PNID1");
+      i.logOutbound("wamid.O1", "34600000000", "{}", "sent", null, "api", "PNID1");
       i.ingest([
         {
           type: "failed",
@@ -190,15 +190,15 @@ describe("listOutbound hangs the trail off each message", () => {
 
   it("a refused send has an empty trail — no wamid, nothing to be about", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
-      i.logOutbound(null, "34600000000", "{}", "failed", '{"code":131047}', "PNID1");
+      i.logOutbound(null, "34600000000", "{}", "failed", '{"code":131047}', "api", "PNID1");
       expect(i.listOutbound()[0]?.trail).toEqual([]);
     });
   });
 
   it("filters by what Meta answered", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
-      i.logOutbound("wamid.O1", "34600000000", "{}", "sent", null, "PNID1");
-      i.logOutbound(null, "34600000000", "{}", "failed", "{}", "PNID1");
+      i.logOutbound("wamid.O1", "34600000000", "{}", "sent", null, "api", "PNID1");
+      i.logOutbound(null, "34600000000", "{}", "failed", "{}", "api", "PNID1");
       expect(i.listOutbound({ status: "failed" }).map((row) => row.status)).toEqual(["failed"]);
     });
   });

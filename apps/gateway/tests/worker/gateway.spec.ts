@@ -63,7 +63,7 @@ describe("EccosGateway", () => {
 
   it("logOutbound inserts into outbound_messages", async () => {
     await runInDurableObject(gatewayStub(), async (instance: EccosGateway) => {
-      instance.logOutbound("wamid.OUT", "34600000000", '{"to":"34600000000"}', "sent", null, "PNID");
+      instance.logOutbound("wamid.OUT", "34600000000", '{"to":"34600000000"}', "sent", null, "api", "PNID");
       const rows = instance.sql
         .exec(
           "SELECT transport_message_id, recipient, phone_number_id, status FROM outbound_messages ORDER BY id DESC LIMIT 1",

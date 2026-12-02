@@ -67,7 +67,7 @@ describe("forwarded event contract", () => {
   });
 
   it("forwards a sent status, and a late sent never moves a read message back", async () => {
-    await gatewayStub().logOutbound("wamid.OUT", "34600000000", '{"to":"34600000000","type":"text"}', "sent", null, "PNID1");
+    await gatewayStub().logOutbound("wamid.OUT", "34600000000", '{"to":"34600000000","type":"text"}', "sent", null, "api", "PNID1");
 
     await postMetaWebhook({ statuses: [{ id: "wamid.OUT", status: "read", timestamp: "1700000002", recipient_id: "34600000000" }] });
     await postMetaWebhook({ statuses: [{ id: "wamid.OUT", status: "sent", timestamp: "1700000001", recipient_id: "34600000000" }] });

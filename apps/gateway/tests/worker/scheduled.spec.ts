@@ -737,3 +737,21 @@ describe("GET /scheduled", () => {
     expect((await list("?status=nope")).status).toBe(400);
   });
 });
+
+describe("send source", () => {
+  it("counts a send the API scheduled as API use and one the console scheduled as scheduled", async () => {
+    mockMeta();
+    expect((await put("from-api", sched())).status).toBe(201);
+    expect((await put("from-console", sched())).status).toBe(201);
+    await sql((s) => s.exec(`UPDATE scheduled_sends SET created_via = NULL WHERE key = 'from-console'`));
+    await due();
+    await due();
+    const sources = await sql((s) =>
+      s.exec(`SELECT json_extract(origin, '$.scheduleKey') AS key, source FROM outbound_messages ORDER BY key`).toArray(),
+    );
+    expect(sources).toEqual([
+      { key: "from-api", source: "api" },
+      { key: "from-console", source: "scheduled" },
+    ]);
+  });
+});
