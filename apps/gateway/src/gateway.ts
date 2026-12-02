@@ -1897,7 +1897,7 @@ export class EccosGateway extends DurableObject<Env> {
     const now = Date.now();
     const { state, row } = this.ctx.storage.transactionSync(() => {
       const put = upsertScheduled(this.sql, input, now);
-      if (put.state === "created") {
+      if (put.state === "created" || put.state === "replaced") {
         this.sql.exec("UPDATE scheduled_sends SET created_via = 'api' WHERE account_id = ? AND key = ?", input.accountId, input.key);
       }
       return put;
