@@ -8,7 +8,7 @@ import { authErrorMessage, authSearchError } from "@/components/auth/auth-page";
 import { useMessages } from "@/i18n/context";
 import { auth } from "@/messages/auth";
 import { validateEmail } from "./components/validation";
-import { linkVisit, track } from "@/lib/analytics";
+import { linkVisit, mayLinkVisit, track } from "@/lib/analytics";
 import { getAnalyticsConfig } from "@/server/analytics";
 import { signInHref } from "@/auth/redirect-target";
 import { pendingAuthorizationURL } from "@/auth/pending-authorization";
@@ -69,18 +69,20 @@ export function SignInView({
       setError(m.signIn.retry);
       return;
     }
-    setPending(false);
     if (result.error) {
+      setPending(false);
       // Anti-enumeration: EMAIL_NOT_VERIFIED maps to the verification
       // notice; other errors render a bounded message, never raw server text.
       setError(authErrorMessage(result.error, m.signIn.failed, m.errors));
       return;
     }
     if ((result.data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
+      setPending(false);
       setChallenged(true);
       return;
     }
     if ((result.data as { token?: string | null } | null)?.token === null) {
+      setPending(false);
       setError(m.errors.codes.EMAIL_NOT_VERIFIED as string);
       return;
     }
@@ -122,7 +124,7 @@ export function SignInView({
 
 /** Links this anonymous visit to the user, waiting at most 400 ms and only when the tracker loaded, then leaves. */
 async function finishSignIn(destination: string): Promise<void> {
-  if (window.umami) {
+  if (mayLinkVisit()) {
     const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 400));
     linkVisit(await Promise.race([getAnalyticsConfig().catch(() => null), timeout]));
   }

@@ -106,7 +106,7 @@ export function trackSessionEvent(
  * lets it outlive the navigation that follows.
  */
 export function linkVisit(analytics: AnalyticsConfig | null): void {
-  if (!analytics?.userId || typeof window === "undefined" || !window.umami || !trackerSends(analytics)) return;
+  if (!analytics?.userId || !mayLinkVisit() || !allowedHostname(analytics)) return;
   try {
     void fetch(new URL("api/send", analytics.scriptUrl), {
       method: "POST",
@@ -127,14 +127,19 @@ export function linkVisit(analytics: AnalyticsConfig | null): void {
   } catch {}
 }
 
-/** The tracker's own gates: `?nostats`, Do Not Track and `data-domains`. */
-function trackerSends(analytics: AnalyticsConfig): boolean {
+/** The tracker loaded and its own opt-outs (`?nostats`, Do Not Track) are off. */
+export function mayLinkVisit(): boolean {
+  if (typeof window === "undefined" || !window.umami) return false;
   try {
     if (window.localStorage.getItem("umami.disabled")) return false;
   } catch {}
   const dnt = (navigator as { doNotTrack?: string | null }).doNotTrack ?? (window as { doNotTrack?: string }).doNotTrack;
-  if (dnt === "1" || dnt === "yes") return false;
-  const domains = analytics.domains?.split(",").map((domain) => domain.trim()) ?? [];
+  return dnt !== "1" && dnt !== "yes";
+}
+
+/** The tracker's `data-domains` gate. */
+function allowedHostname(analytics: AnalyticsConfig): boolean {
+  const domains = analytics.domains?.split(",").map((domain) => domain.trim()).filter(Boolean) ?? [];
   return domains.length === 0 || domains.includes(window.location.hostname);
 }
 
