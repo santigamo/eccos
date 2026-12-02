@@ -8,7 +8,8 @@ import { authErrorMessage, authSearchError } from "@/components/auth/auth-page";
 import { useMessages } from "@/i18n/context";
 import { auth } from "@/messages/auth";
 import { validateEmail } from "./components/validation";
-import { track } from "@/lib/analytics";
+import { linkVisit, mayLinkVisit, track } from "@/lib/analytics";
+import { getAnalyticsConfig } from "@/server/analytics";
 import { signInHref } from "@/auth/redirect-target";
 import { pendingAuthorizationURL } from "@/auth/pending-authorization";
 
@@ -68,31 +69,33 @@ export function SignInView({
       setError(m.signIn.retry);
       return;
     }
-    setPending(false);
     if (result.error) {
+      setPending(false);
       // Anti-enumeration: EMAIL_NOT_VERIFIED maps to the verification
       // notice; other errors render a bounded message, never raw server text.
       setError(authErrorMessage(result.error, m.signIn.failed, m.errors));
       return;
     }
     if ((result.data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
+      setPending(false);
       setChallenged(true);
       return;
     }
     if ((result.data as { token?: string | null } | null)?.token === null) {
+      setPending(false);
       setError(m.errors.codes.EMAIL_NOT_VERIFIED as string);
       return;
     }
     // Inside an OAuth authorization, Better Auth answers with the next step.
     const next = (result.data as { url?: string } | null)?.url;
-    if (next) return window.location.assign(next);
+    if (next) return finishSignIn(next);
     enter();
   }
 
   // Full navigation so the root loader re-resolves the fresh session; a full
   // URL assignment preserves query-string targets like /inbound?wabaId=.
   function enter() {
-    window.location.assign(pendingAuthorizationURL(window.location.search) ?? (redirectTo || "/"));
+    void finishSignIn(pendingAuthorizationURL(window.location.search) ?? (redirectTo || "/"));
   }
 
   if (challenged) {
@@ -117,4 +120,13 @@ export function SignInView({
       />
     </AuthSplitShell>
   );
+}
+
+/** Links this anonymous visit to the user, waiting at most 400 ms and only when the tracker loaded, then leaves. */
+async function finishSignIn(destination: string): Promise<void> {
+  if (mayLinkVisit()) {
+    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 400));
+    linkVisit(await Promise.race([getAnalyticsConfig().catch(() => null), timeout]));
+  }
+  window.location.assign(destination);
 }

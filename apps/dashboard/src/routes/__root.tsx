@@ -19,7 +19,7 @@ import { BackupCodesSheet } from "../components/dashboard/backup-codes-sheet"
 import { StepUpSheet } from "../components/dashboard/step-up-sheet"
 import { ActivationDialog } from "../components/setup-paths/activation-dialog"
 import { Toaster } from "../components/ui/sonner"
-import { AnalyticsIdentify, AnalyticsScripts } from "../components/analytics"
+import { AnalyticsScripts, LinkVerifiedVisit, VERIFIED_PARAM } from "../components/analytics"
 import { getAnalyticsConfig } from "../server/analytics"
 import { type Deployment, type getDashboardState, getDeployment, getHeldEvents, hasForwardingTarget, type DashboardState } from "../server/gateway"
 import { getSessionUser } from "../organizations"
@@ -97,8 +97,8 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // src/auth/server-auth.ts. Public routes are also handled there.
     const root = matches.find((m) => m.routeId === rootRouteId)
     const held = root?.status === "success" && !root.invalid ? (root.loaderData as RootState | undefined) : undefined
-    if (held) return redirectFor(location.pathname, held)
-    return context.bootstrap.read(search.wabaId).then((state) => redirectFor(location.pathname, state))
+    if (held) return redirectFor(location, held)
+    return context.bootstrap.read(search.wabaId).then((state) => redirectFor(location, state))
   },
   loader: async ({ deps, context }) => {
     const state = await context.bootstrap.take(deps.wabaId)
@@ -246,9 +246,11 @@ export function rootRedirect(pathname: string, state: RootState): "/onboarding" 
   return undefined
 }
 
-function redirectFor(pathname: string, state: RootState): void {
-  const to = rootRedirect(pathname, state)
-  if (to) throw redirect({ to })
+/** A verified sign-up's first page is often redirected (to /onboarding): its marker goes along. */
+function redirectFor(location: { pathname: string; search: Record<string, unknown> }, state: RootState): void {
+  const to = rootRedirect(location.pathname, state)
+  if (!to) return
+  throw String(location.search[VERIFIED_PARAM]) === "1" ? redirect({ href: `${to}?${VERIFIED_PARAM}=1` }) : redirect({ to })
 }
 
 /** The setup window's timers while billing is on and the workspace has not subscribed; null otherwise. */
@@ -341,7 +343,7 @@ function RootDocument({
             event, and the pre-auth screens navigate too. */}
         <RouteProgress />
         {lanternExempt ? null : <CursorLight />}
-        <AnalyticsIdentify userId={analytics?.userId ?? null} />
+        <LinkVerifiedVisit analytics={analytics} />
         {children}
         <Toaster closeButton />
         <Scripts />

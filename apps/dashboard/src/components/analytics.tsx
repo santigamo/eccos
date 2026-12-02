@@ -1,12 +1,10 @@
 import { useEffect } from "react";
-import {
-  analyticsBootstrapScript,
-  BEFORE_SEND_HOOK,
-  whenUmamiReady,
-  type AnalyticsConfig,
-} from "../lib/analytics";
+import { analyticsBootstrapScript, BEFORE_SEND_HOOK, linkVisit, whenUmamiReady, type AnalyticsConfig } from "../lib/analytics";
 
-/** Null config renders nothing: no tracker, no hook. Pageviews are Umami's own. */
+/** Where the email verification link lands (signup's `callbackURL`): the first signed-in page. */
+export const VERIFIED_PARAM = "verified";
+
+/** Null config renders nothing: no tracker, no hook. Pageviews are Umami's own, under the signed-in user's hashed id. */
 export function AnalyticsScripts({ analytics }: { analytics: AnalyticsConfig | null }) {
   if (!analytics) return null;
   return (
@@ -19,6 +17,8 @@ export function AnalyticsScripts({ analytics }: { analytics: AnalyticsConfig | n
         src={analytics.scriptUrl}
         data-website-id={analytics.websiteId}
         data-domains={analytics.domains ?? undefined}
+        // The tracker identifies before its first pageview, so a page load is one session, not two.
+        data-distinct-id={analytics.userId ?? undefined}
         data-do-not-track="true"
         data-before-send={BEFORE_SEND_HOOK}
       />
@@ -26,20 +26,19 @@ export function AnalyticsScripts({ analytics }: { analytics: AnalyticsConfig | n
   );
 }
 
-export function AnalyticsIdentify({ userId }: { userId: string | null }) {
+/**
+ * A sign-up's verification link signs the user in on the server, so the visit that led to it is
+ * linked here, on the first signed-in page, once: the marker leaves the address at once.
+ */
+export function LinkVerifiedVisit({ analytics }: { analytics: AnalyticsConfig | null }) {
   useEffect(() => {
-    if (!userId) return;
-    let cancelled = false;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get(VERIFIED_PARAM) !== "1") return;
+    url.searchParams.delete(VERIFIED_PARAM);
+    window.history.replaceState(window.history.state, "", url);
     void whenUmamiReady().then((umami) => {
-      if (cancelled || !umami) return;
-      try {
-        umami.identify(userId);
-      } catch {}
+      if (umami) linkVisit(analytics);
     });
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
-
+  }, [analytics]);
   return null;
 }

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
@@ -12,7 +12,7 @@ installServerFnMocks({ env });
 
 const { getAnalyticsConfig, hashUserId } = await import("../src/server/analytics");
 const { AnalyticsScripts } = await import("../src/components/analytics");
-const { analyticsBootstrapScript, analyticsFor, BEFORE_SEND_HOOK, installAnalyticsHooks, track, trackSessionEvent } =
+const { analyticsBootstrapScript, analyticsFor, BEFORE_SEND_HOOK, installAnalyticsHooks, linkVisit, track, trackSessionEvent } =
   await import("../src/lib/analytics");
 
 const CONFIG = {
@@ -66,6 +66,11 @@ describe("document tags", () => {
     expect(html).toContain('data-do-not-track="true"');
     expect(html).toContain(`data-before-send="${BEFORE_SEND_HOOK}"`);
     expect(html.indexOf(BEFORE_SEND_HOOK)).toBeLessThan(html.indexOf("defer"));
+  });
+
+  test("a signed-in user's hashed id rides on the tracker, so its first pageview is already theirs", () => {
+    expect(renderToStaticMarkup(<AnalyticsScripts analytics={CONFIG} />)).toContain('data-distinct-id="7a4df959ecd30899"');
+    expect(renderToStaticMarkup(<AnalyticsScripts analytics={{ ...CONFIG, userId: null }} />)).not.toContain("data-distinct-id");
   });
 
   test("no domain filter omits data-domains", () => {
@@ -145,4 +150,54 @@ test("tracking helpers are silent no-ops without a tracker", () => {
   expect(() => trackSessionEvent({ event: "FINISH" })).not.toThrow();
   expect(() => trackSessionEvent({ event: "CANCEL", currentStep: "PHONE_NUMBER" })).not.toThrow();
   expect(() => trackSessionEvent({ event: "ERROR", errorCode: "132000" })).not.toThrow();
+});
+
+describe("linkVisit", () => {
+  const sent: { url: string; init: RequestInit }[] = [];
+  const realFetch = globalThis.fetch;
+  const browser = (over: { umami?: unknown; disabled?: string; hostname?: string } = {}) => {
+    (globalThis as Record<string, unknown>).window = {
+      umami: "umami" in over ? over.umami : {},
+      location: { hostname: over.hostname ?? "app.eccos.chat", pathname: "/onboarding" },
+      localStorage: { getItem: () => over.disabled ?? null },
+    };
+  };
+
+  beforeEach(() => {
+    sent.length = 0;
+    globalThis.fetch = (async (url: URL, init: RequestInit) => {
+      sent.push({ url: String(url), init });
+      return new Response(null);
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    delete (globalThis as Record<string, unknown>).window;
+  });
+
+  test("sends one signed_in event with the hashed id and no distinct id, outliving the navigation", () => {
+    browser();
+    linkVisit(CONFIG);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.url).toBe("https://analytics.example/api/send");
+    expect(sent[0]?.init).toMatchObject({ method: "POST", keepalive: true, credentials: "omit" });
+    expect(JSON.parse(String(sent[0]?.init.body))).toEqual({
+      type: "event",
+      payload: { website: "website-1", hostname: "app.eccos.chat", url: "/onboarding", name: "signed_in", data: { user: CONFIG.userId } },
+    });
+  });
+
+  test("sends nothing without a user, a loaded tracker, an allowed hostname, or with ?nostats", () => {
+    browser();
+    linkVisit({ ...CONFIG, userId: null });
+    linkVisit(null);
+    browser({ umami: undefined });
+    linkVisit(CONFIG);
+    browser({ disabled: "1" });
+    linkVisit(CONFIG);
+    browser({ hostname: "evil.example" });
+    linkVisit(CONFIG);
+    expect(sent).toHaveLength(0);
+  });
 });

@@ -22,6 +22,7 @@ import {
 } from "@/components/auth/auth-page";
 import { PasswordField } from "@/components/auth/password-field";
 import { track } from "@/lib/analytics";
+import { VERIFIED_PARAM } from "@/components/analytics";
 import { useMessages } from "@/i18n/context";
 import { auth } from "@/messages/auth";
 import type { FormSubmitEvent } from "./components/login-form";
@@ -35,7 +36,9 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
   // Where the verification link lands: an invitee who signs up must end on the
   // invitation, not on /onboarding, and an agent's pending authorization resumes.
   const m = useMessages(auth);
-  const callbackURL = () => pendingAuthorizationURL(window.location.search) ?? redirectTo ?? "/";
+  // A console landing is marked, so its first page can link the visit (LinkVerifiedVisit); an
+  // authorization's signed URL is left as it is.
+  const callbackURL = () => pendingAuthorizationURL(window.location.search) ?? markVerified(redirectTo ?? "/");
   const signIn = signInHref(redirectTo);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -287,4 +290,10 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
       </div>
     </AuthSplitShell>
   );
+}
+
+function markVerified(path: string): string {
+  const url = new URL(path, window.location.origin);
+  url.searchParams.set(VERIFIED_PARAM, "1");
+  return url.pathname + url.search + url.hash;
 }

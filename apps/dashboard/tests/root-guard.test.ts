@@ -63,10 +63,10 @@ describe("rootRedirect (per stage)", () => {
 describe("root beforeLoad", () => {
   const options = Route.options as unknown as { beforeLoad: (ctx: unknown) => unknown };
   const rootMatch = (over: object) => ({ routeId: "__root__", status: "success", invalid: false, ...over });
-  const run = (pathname: string, match: object, read: () => Promise<State>) =>
+  const run = (pathname: string, match: object, read: () => Promise<State>, search: object = {}) =>
     options.beforeLoad({
       context: { bootstrap: { read } },
-      location: { pathname },
+      location: { pathname, search },
       matches: [match],
       search: {},
     });
@@ -84,6 +84,16 @@ describe("root beforeLoad", () => {
       thrown = error;
     }
     expect(redirectTarget(thrown)).toBe("/onboarding");
+  });
+
+  test("a verified sign-up's marker survives the redirect", () => {
+    let thrown: unknown;
+    try {
+      run("/", rootMatch({ loaderData: noOrg }), never, { verified: 1 });
+    } catch (error) {
+      thrown = error;
+    }
+    expect((thrown as { options?: { href?: string } }).options?.href).toBe("/onboarding?verified=1");
   });
 
   test("a new scope or an invalidated root awaits exactly one read", async () => {
