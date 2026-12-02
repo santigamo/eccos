@@ -32,6 +32,8 @@ export async function startBroadcast(opts: {
   bodyHash: string;
   /** Why the number may not broadcast yet: answered after a replay, so a retry still gets its broadcast. */
   notVerified: BulkSendRefusal | null;
+  /** The HTTP route's broadcasts count as API use. */
+  createdVia?: "api";
   /** Extra template fields `build` reads, beyond name, language and status. */
   templateFields?: readonly string[];
   build: (template: Record<string, unknown>) => { ok: true; request: BroadcastRequest; duplicates: number } | Refusal;
@@ -66,6 +68,7 @@ export async function startBroadcast(opts: {
     duplicates: built.duplicates,
     ratePerMinute: opts.ratePerMinute,
     ...(key !== undefined ? { idempotencyKey: key } : {}),
+    ...(opts.createdVia ? { createdVia: opts.createdVia } : {}),
     bodyHash,
   });
   if (created.state === "reused") return { ok: false, code: "key_reused", detail: null };

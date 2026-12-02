@@ -29,7 +29,6 @@ import { bulkRefusal, type CapabilityEvidence, type KnownCapabilities } from "./
 import type { CapabilityReview } from "./capability-backfill";
 import type { UsageReview } from "./usage-facts";
 import type {
-  DeclaredSendSource,
   AccountKeyResource,
   BroadcastPreflight,
   CreateBroadcastInput,
@@ -145,7 +144,7 @@ function logSend(source: string, wabaId: string, phoneNumberId: string, messageT
 }
 
 /** The one source a caller may declare on this send; anything else is a regressed caller. */
-function declaredSource<S extends DeclaredSendSource>(value: unknown, allowed: S): S | undefined {
+function declaredSource<S extends string>(value: unknown, allowed: S): S | undefined {
   if (value === undefined) return undefined;
   if (value !== allowed) throw new Error(`source must be "${allowed}"`);
   return allowed;
@@ -1459,17 +1458,14 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
 
   /** Operator-only and outside `GatewayApi`: every active WABA's last four weeks, for `bun run ops:usage`. */
   async reviewUsage(): Promise<UsageReview[]> {
-    const rows = await getControlPlaneStub(this.env).listWabaCapabilities();
+    const owners = await getControlPlaneStub(this.env).listActiveWabaOwners();
     return Promise.all(
-      rows
-        .filter((row) => row.status === "active")
-        .map(async ({ accountId, wabaId }) => ({
-          accountId,
-          wabaId,
-          facts: await getGatewayStubForWaba(this.env, wabaId)
-            .usageFacts()
-            .catch(() => null),
-        })),
+      owners.map(async (owner) => ({
+        ...owner,
+        facts: await getGatewayStubForWaba(this.env, owner.wabaId)
+          .usageFacts()
+          .catch(() => null),
+      })),
     );
   }
 

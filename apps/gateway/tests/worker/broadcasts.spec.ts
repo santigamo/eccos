@@ -583,3 +583,27 @@ describe("event origin", () => {
     });
   });
 });
+
+describe("send source", () => {
+  it("counts an API broadcast's sends as API use and a console broadcast's as broadcast", async () => {
+    mockMeta();
+    const api = await createdId(broadcast(["34600000001"]));
+    const console = await createdId(broadcast(["34600000002"], { idempotencyKey: undefined }));
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      instance.sql.exec(`UPDATE broadcasts SET created_via = NULL WHERE id = ?`, console);
+    });
+    await tick();
+    const sources = await runInDurableObject(gatewayStub(), (instance: EccosGateway) =>
+      instance.sql
+        .exec(`SELECT json_extract(origin, '$.broadcastId') AS id, source FROM outbound_messages`)
+        .toArray()
+        .map((row) => [row.id, row.source]),
+    );
+    expect(new Map(sources as [string, string][])).toEqual(
+      new Map([
+        [api, "api"],
+        [console, "broadcast"],
+      ]),
+    );
+  });
+});

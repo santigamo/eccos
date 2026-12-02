@@ -5,12 +5,10 @@
 //   bun run ops:usage
 import { execFileSync } from "node:child_process";
 import { getPlatformProxy } from "wrangler";
-import type { OrganizationAccountContext } from "../packages/gateway-contract/src/index.ts";
 import { type UsageReview, type UsageWeek, usageProfile } from "../apps/gateway/src/usage-facts.ts";
 
 interface Operator {
   reviewUsage(): Promise<UsageReview[]>;
-  resolveOrganizationScope(organizationId: string): Promise<OrganizationAccountContext>;
 }
 
 interface Organization {
@@ -37,23 +35,18 @@ const proxy = await getPlatformProxy<{ GATEWAY: Operator }>({
   persist: false,
 });
 try {
-  const gateway = proxy.env.GATEWAY;
-  const byAccount = new Map<string, { org: Organization; billing: string }>();
-  for (const org of organizations()) {
-    // RPC results arrive as proxy stubs; JSON reads their fields.
-    const scope = JSON.parse(JSON.stringify(await gateway.resolveOrganizationScope(org.id))) as OrganizationAccountContext;
-    if (scope.accountId) byAccount.set(scope.accountId, { org, billing: scope.resources?.account.billingStatus ?? "-" });
-  }
-  const reviews = JSON.parse(JSON.stringify(await gateway.reviewUsage())) as UsageReview[];
+  const byId = new Map(organizations().map((org) => [org.id, org]));
+  // RPC results arrive as proxy stubs; JSON reads their fields.
+  const reviews = JSON.parse(JSON.stringify(await proxy.env.GATEWAY.reviewUsage())) as UsageReview[];
   console.table(
-    reviews.map(({ accountId, wabaId, facts }) => {
-      const owner = byAccount.get(accountId);
+    reviews.map(({ accountId, wabaId, organizationId, billingStatus, facts }) => {
+      const org = organizationId ? byId.get(organizationId) : undefined;
       const week = facts?.weeks[0];
       return {
-        org: owner?.org.name ?? accountId,
+        org: org?.name ?? accountId,
         waba: wabaId,
-        billing: owner?.billing ?? "-",
-        lastSession: owner?.org.lastSession?.slice(0, 10) ?? "-",
+        billing: billingStatus,
+        lastSession: org?.lastSession?.slice(0, 10) ?? "-",
         webhook: facts ? (facts.webhookConfigured ? "yes" : "no") : "unreadable",
         profile: facts ? usageProfile(facts) : "-",
         api: sent(week, "api"),

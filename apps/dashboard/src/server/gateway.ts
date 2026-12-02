@@ -735,6 +735,13 @@ function replyToMessageId(value: unknown): { replyToMessageId?: string } {
   return { replyToMessageId: id };
 }
 
+/** The console's test screens mark their sends; the composer sends none. */
+function testSource(value: unknown): { source?: "console_test" } {
+  if (value === undefined) return {};
+  if (value !== "console_test") throw new Error("invalid source");
+  return { source: "console_test" };
+}
+
 /**
  * The composer's one free-text message. The body is trimmed, because a message
  * of only whitespace is not a message; the recipient is normalized exactly as
@@ -759,7 +766,7 @@ export function validateSendTextInput(input: unknown): SendTextInput {
     text,
     ...replyToMessageId(record.replyToMessageId),
     ...idempotencyKey(record.idempotencyKey),
-    ...(record.source === "console_test" ? { source: "console_test" as const } : {}),
+    ...testSource(record.source),
   };
 }
 

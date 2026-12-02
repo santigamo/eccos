@@ -40,6 +40,7 @@ import {
   spendSecretClaim,
 } from "./secret-claims";
 import { blocksSends, isBillingStatus, mayAddNumber, type BillingStatus } from "@eccos/gateway-contract/billing-status";
+import type { UsageOwner } from "./usage-facts";
 import { effectiveBillingStatus, SUBSCRIPTION_REQUIRED, SUBSCRIPTION_REQUIRED_ERROR } from "./connect-policy";
 import type { FunnelMailInput } from "@eccos/gateway-contract/funnel-mail";
 import {
@@ -1170,6 +1171,22 @@ export class EccosControlPlane extends DurableObject<Env> {
           status: row.status as ProvisioningStatus,
           capabilities: capabilitiesOf(row, coexistence),
           coexistenceRefused: coexistenceSuspect(coexistence),
+        };
+      });
+  }
+
+  /** Every active WABA with its account's organization and billing status, for the operator's usage read. */
+  listActiveWabaOwners(): UsageOwner[] {
+    return this.sql
+      .exec("SELECT account_id, waba_id FROM wabas WHERE status = 'active' ORDER BY waba_id")
+      .toArray()
+      .map((row) => {
+        const accountId = row.account_id as string;
+        return {
+          accountId,
+          wabaId: row.waba_id as string,
+          organizationId: this.organizationOf(accountId),
+          billingStatus: this.billingStatusOf(accountId),
         };
       });
   }

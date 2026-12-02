@@ -666,8 +666,9 @@ the outbound log (the content window, 30 days).
 
 Each outbound row stores where the send came from in `source`: `api` (`POST /v1/.../messages`),
 `console_reply` (the conversation composer), `console_test` (the console's test sends and its
-template sheet), `mcp`, `broadcast` or `scheduled`. Rows from before the column read `unknown`.
-Nothing of it reaches Meta or a subscriber.
+template sheet), `mcp`, `broadcast` or `scheduled`. A broadcast or scheduled send created through
+the HTTP API counts as `api`; `broadcast` and `scheduled` are the console's. Rows from before the
+column read `unknown`. Nothing of it reaches Meta or a subscriber.
 
 `scripts/ops-usage.ts` (same remote binding as [Billing status](#billing-status), plus
 `apps/dashboard/wrangler.production.jsonc` for the auth D1) prints one row per active WABA: its
@@ -681,8 +682,10 @@ bun run ops:usage
 ```
 
 A profile is a habit in at least two of the four weeks. `gateway`: a delivered forward or 5 API
-sends. `workspace`: 3 console replies, or a broadcast or scheduled send. `both`, or `none`. The
-output holds organization names and ids, never phone numbers or content: keep it off shared disks.
+sends. `workspace`: 3 console replies, or a broadcast or scheduled send from the console. `both`,
+or `none`. Someone who only reads the inbox and answers from the WhatsApp Business app reads `none`:
+only `lastSession` hints at it. The output holds organization names and ids, never phone numbers
+or content: keep it off shared disks.
 
 ## Follow-ups
 

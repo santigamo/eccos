@@ -34,6 +34,11 @@ const rpc = () => new GatewayRPC(createExecutionContext(), env);
 const text = (overrides: Record<string, unknown> = {}) =>
   ({ wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", to: TO, text: "hi", ...overrides }) as Parameters<GatewayRPC["sendText"]>[0];
 
+const template = (overrides: Record<string, unknown> = {}) =>
+  ({ wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", to: TO, templateName: "hello_world", languageCode: "en_US", ...overrides }) as Parameters<
+    GatewayRPC["sendTemplateTest"]
+  >[0];
+
 function sources(): Promise<unknown[]> {
   return runInDurableObject(gatewayStub(), async (_: EccosGateway, state) =>
     state.storage.sql
@@ -56,8 +61,18 @@ describe("send source", () => {
     expect(await sources()).toEqual(["api", "console_reply", "console_test"]);
   });
 
+  it("records a reaction as a reply and a template test as a console test unless the MCP declares itself", async () => {
+    await rpc().sendReaction({ wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", to: TO, messageId: "wamid.IN1", emoji: "👍" }, TEST_ACCOUNT_ID);
+    await rpc().sendTemplateTest(template(), TEST_ACCOUNT_ID);
+    await rpc().sendTemplateTest(template({ source: "mcp" }), TEST_ACCOUNT_ID);
+    expect(await sources()).toEqual(["console_reply", "console_test", "mcp"]);
+  });
+
   it("refuses a source the caller may not declare, without calling Meta", async () => {
     await expect(rpc().sendText(text({ source: "mcp" }), TEST_ACCOUNT_ID)).rejects.toThrow(/source must be "console_test"/);
+    await expect(rpc().sendTemplateTest(template({ source: "console_test" }), TEST_ACCOUNT_ID)).rejects.toThrow(
+      /source must be "mcp"/,
+    );
     expect(globalThis.fetch).not.toHaveBeenCalled();
   });
 });
@@ -87,19 +102,20 @@ describe("usage review", () => {
       message("wamid.IN1", "in", now - DAY);
       message("wamid.IN2", "in", now - 15 * DAY);
       message("wamid.ECHO1", "echo", now - DAY);
+      message("wamid.FUTURE", "echo", now + 9 * DAY);
       sql.exec("INSERT INTO deliveries (payload, status, next_attempt_at, created_at) VALUES ('{}', 'delivered', 0, ?)", now - DAY);
       sql.exec("INSERT INTO deliveries (payload, status, next_attempt_at, created_at) VALUES ('{}', 'failed', 0, ?)", now - 22 * DAY);
       sql.exec("INSERT INTO deliveries (payload, status, next_attempt_at, created_at) VALUES ('{}', 'pending', 0, ?)", now - DAY);
     });
 
     const [review] = await rpc().reviewUsage();
-    expect(review).toMatchObject({ accountId: TEST_ACCOUNT_ID, wabaId: TEST_WABA_ID });
+    expect(review).toMatchObject({ accountId: TEST_ACCOUNT_ID, wabaId: TEST_WABA_ID, organizationId: null, billingStatus: expect.any(String) });
     expect(review?.facts?.weeks).toEqual([
       {
         sent: { api: 2, console_reply: 1, unknown: 1 },
         failedSends: 1,
         customerMessages: 1,
-        appEchoes: 1,
+        appEchoes: 2,
         deliveredForwards: 1,
         failedForwards: 0,
       },

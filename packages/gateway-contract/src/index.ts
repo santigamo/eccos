@@ -1142,9 +1142,6 @@ export interface ButtonUrlParam {
  */
 export type OutboundSource = "api" | "console_reply" | "console_test" | "mcp" | "broadcast" | "scheduled";
 
-/** The sources a binding caller may declare; the gateway infers the rest. */
-export type DeclaredSendSource = "console_test" | "mcp";
-
 export interface SendTemplateTestInput {
   wabaId: string;
   phoneNumberId: string;
@@ -1180,7 +1177,7 @@ export interface SendTemplateTestInput {
   /** One per send intent: a retry with the same key never sends twice (24 h). */
   idempotencyKey?: string;
   /** `mcp` for the MCP server. Absent means `console_test`. */
-  source?: DeclaredSendSource;
+  source?: "mcp";
 }
 
 /** The header formats the console can fill from a link. LOCATION is not one of
@@ -1247,7 +1244,7 @@ export interface SendTextInput {
   /** One per send intent: a retry with the same key never sends twice (24 h). */
   idempotencyKey?: string;
   /** A test send, not a reply. Absent means `console_reply`. */
-  source?: DeclaredSendSource;
+  source?: "console_test";
 }
 
 /**

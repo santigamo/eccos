@@ -1045,6 +1045,7 @@ async function createBroadcastRoute(c: AppContext) {
   const { request } = parsed;
   const started = await startBroadcast({
     stub: getGatewayStubForWaba(c.env, waba.wabaId),
+    createdVia: "api",
     cfg: tenantConfig(getAppConfig(c.env), {
       wabaId: waba.wabaId,
       phoneNumberId: phone.phoneNumberId,

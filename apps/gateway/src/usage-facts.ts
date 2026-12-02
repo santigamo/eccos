@@ -1,4 +1,4 @@
-import type { OutboundSource } from "@eccos/gateway-contract";
+import type { BillingStatus, OutboundSource } from "@eccos/gateway-contract";
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 export const USAGE_WEEKS = 4;
@@ -21,9 +21,14 @@ export interface UsageFacts {
   weeks: UsageWeek[];
 }
 
-export interface UsageReview {
+export interface UsageOwner {
   accountId: string;
   wabaId: string;
+  organizationId: string | null;
+  billingStatus: BillingStatus;
+}
+
+export interface UsageReview extends UsageOwner {
   /** Null when the WABA's Durable Object could not be read. */
   facts: UsageFacts | null;
 }
@@ -39,14 +44,17 @@ export function usageFacts(sql: SqlStorage, now: number, webhookConfigured: bool
     failedForwards: 0,
   }));
   const rows = (query: string) => sql.exec(query, now, WEEK_MS, since).toArray();
-  const week = (row: Record<string, SqlStorageValue>) => weeks[Math.min(Number(row.w), USAGE_WEEKS - 1)] as UsageWeek;
+  const week = (row: Record<string, SqlStorageValue>) => weeks[Math.max(0, Math.min(Number(row.w), USAGE_WEEKS - 1))] as UsageWeek;
 
   for (const row of rows(
     `SELECT CAST((? - created_at) / ? AS INTEGER) AS w, COALESCE(source, 'unknown') AS s, status, COUNT(*) AS n
      FROM outbound_messages WHERE created_at >= ? GROUP BY w, s, status`,
   )) {
     const w = week(row);
-    if (row.status === "sent") w.sent[row.s as OutboundSource] = (w.sent[row.s as OutboundSource] ?? 0) + Number(row.n);
+    if (row.status === "sent") {
+      const source = row.s as OutboundSource | "unknown";
+      w.sent[source] = (w.sent[source] ?? 0) + Number(row.n);
+    }
     else w.failedSends += Number(row.n);
   }
   for (const row of rows(

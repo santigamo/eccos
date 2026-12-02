@@ -528,6 +528,9 @@ export class EccosGateway extends DurableObject<Env> {
       ensureColumn("outbound_messages", "origin");
       // Where the send came from (`OutboundSource`), for the operator's usage read. NULL before it existed.
       ensureColumn("outbound_messages", "source");
+      // `api` when the integration created it, so its sends count as API use; NULL is the console.
+      ensureColumn("broadcasts", "created_via");
+      ensureColumn("scheduled_sends", "created_via");
       ensureColumn("deliveries", "phone_number_id");
       ensureColumn("broadcasts", "label");
       // Why a due scheduled send waits: the number may not send in bulk yet (`BulkSendRefusal`).
@@ -1773,6 +1776,7 @@ export class EccosGateway extends DurableObject<Env> {
     ratePerMinute: number;
     idempotencyKey?: string;
     bodyHash: string;
+    createdVia?: "api";
   }): Promise<{ state: "created" | "existing" | "reused" | "busy"; broadcast: BroadcastSummary | null }> {
     const now = Date.now();
     if (input.idempotencyKey !== undefined) {
@@ -1786,8 +1790,8 @@ export class EccosGateway extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(
         `INSERT INTO broadcasts (id, account_id, phone_number_id, template_name, language, label, status, total,
-           duplicates, rate_per_minute, default_components, idempotency_key, body_hash, next_send_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?)`,
+           duplicates, rate_per_minute, default_components, idempotency_key, body_hash, created_via, next_send_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'running', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         input.accountId,
         input.phoneNumberId,
@@ -1800,6 +1804,7 @@ export class EccosGateway extends DurableObject<Env> {
         request.defaultComponents ? JSON.stringify(request.defaultComponents) : null,
         input.idempotencyKey ?? null,
         input.bodyHash,
+        input.createdVia ?? null,
         now,
         now,
       );
@@ -1890,7 +1895,13 @@ export class EccosGateway extends DurableObject<Env> {
 
   async putScheduled(input: ScheduledPut): Promise<{ state: "created" | "replaced" | "not_pending" | "full"; scheduled: ScheduledSend | null }> {
     const now = Date.now();
-    const { state, row } = this.ctx.storage.transactionSync(() => upsertScheduled(this.sql, input, now));
+    const { state, row } = this.ctx.storage.transactionSync(() => {
+      const put = upsertScheduled(this.sql, input, now);
+      if (put.state === "created") {
+        this.sql.exec("UPDATE scheduled_sends SET created_via = 'api' WHERE account_id = ? AND key = ?", input.accountId, input.key);
+      }
+      return put;
+    });
     if (state === "created" || state === "replaced") await this.armScheduled(input.request.sendAt, now);
     return { state, scheduled: row };
   }
@@ -2029,6 +2040,7 @@ export class EccosGateway extends DurableObject<Env> {
     const recipient = String(row.recipient);
     const phoneNumberId = String(row.phone_number_id);
     const expiresAt = Number(row.expires_at);
+    const source = row.created_via === "api" ? "api" : "scheduled";
     let allowed: boolean;
     try {
       allowed = await checkSendRate(this.env, accountId, this.wabaIdForOps());
@@ -2099,7 +2111,7 @@ export class EccosGateway extends DurableObject<Env> {
         .toArray().length > 0;
     if (result.ok) {
       if (settle("sent", result.id, null, null)) {
-        this.logOutbound(result.id, recipient, JSON.stringify(body), "sent", null, "scheduled", phoneNumberId, result.waId, { scheduleKey: key });
+        this.logOutbound(result.id, recipient, JSON.stringify(body), "sent", null, source, phoneNumberId, result.waId, { scheduleKey: key });
       }
       return;
     }
@@ -2120,7 +2132,7 @@ export class EccosGateway extends DurableObject<Env> {
     }
     const reason = verdict === "unknown" ? "unknown" : "rejected";
     if (settle(reason === "unknown" ? "unknown" : "failed", null, error, reason)) {
-      this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, "scheduled", phoneNumberId, null, { scheduleKey: key });
+      this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, source, phoneNumberId, null, { scheduleKey: key });
       this.ingest([scheduledFailedEvent({ key, recipient, phone_number_id: phoneNumberId }, reason, result.error, now)]);
     }
   }
@@ -2237,6 +2249,7 @@ export class EccosGateway extends DurableObject<Env> {
     cfg: { META_GRAPH_VERSION: string; META_ACCESS_TOKEN: string; META_PHONE_NUMBER_ID: string; META_WABA_ID: string },
   ): Promise<{ kind: "done" } | { kind: "throttled"; attempts: number } | { kind: "halt"; reason: string }> {
     const id = String(broadcast.id);
+    const source = broadcast.created_via === "api" ? "api" : "broadcast";
     const seq = Number(row.seq);
     const recipient = String(row.recipient);
     const attempts = Number(row.attempts) + 1;
@@ -2271,7 +2284,7 @@ export class EccosGateway extends DurableObject<Env> {
         .toArray().length > 0;
     if (result.ok) {
       if (settle("sent", result.id, null)) {
-        this.logOutbound(result.id, recipient, JSON.stringify(body), "sent", null, "broadcast", cfg.META_PHONE_NUMBER_ID, result.waId, { broadcastId: id });
+        this.logOutbound(result.id, recipient, JSON.stringify(body), "sent", null, source, cfg.META_PHONE_NUMBER_ID, result.waId, { broadcastId: id });
       }
       return { kind: "done" };
     }
@@ -2291,7 +2304,7 @@ export class EccosGateway extends DurableObject<Env> {
       return { kind: "throttled", attempts };
     }
     if (settle(verdict === "unknown" ? "unknown" : "failed", null, error)) {
-      this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, "broadcast", cfg.META_PHONE_NUMBER_ID, null, { broadcastId: id });
+      this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, source, cfg.META_PHONE_NUMBER_ID, null, { broadcastId: id });
     }
     return verdict === "halt"
       ? { kind: "halt", reason: `Meta refused the send with error ${codes.errorCode ?? "unknown"}` }
