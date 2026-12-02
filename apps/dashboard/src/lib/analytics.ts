@@ -98,6 +98,46 @@ export function trackSessionEvent(
   else if (event.event === "ERROR") track("es_error", event.errorCode ? { code: event.errorCode } : {});
 }
 
+/**
+ * Ties the anonymous visit that led to signing in (the landing, sign-up and sign-in pages) to the
+ * user: one `signed_in` event sent without the distinct id, so Umami keeps it in that visit's
+ * IP+UA session, carrying the hashed id as data. Analysis joins the two sessions on it. Only where
+ * the tracker would send (loaded, not opted out, no Do Not Track, an allowed hostname); `keepalive`
+ * lets it outlive the navigation that follows.
+ */
+export function linkVisit(analytics: AnalyticsConfig | null): void {
+  if (!analytics?.userId || typeof window === "undefined" || !window.umami || !trackerSends(analytics)) return;
+  try {
+    void fetch(new URL("api/send", analytics.scriptUrl), {
+      method: "POST",
+      keepalive: true,
+      credentials: "omit",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "event",
+        payload: {
+          website: analytics.websiteId,
+          hostname: window.location.hostname,
+          url: window.location.pathname,
+          name: "signed_in",
+          data: { user: analytics.userId },
+        },
+      }),
+    }).catch(() => {});
+  } catch {}
+}
+
+/** The tracker's own gates: `?nostats`, Do Not Track and `data-domains`. */
+function trackerSends(analytics: AnalyticsConfig): boolean {
+  try {
+    if (window.localStorage.getItem("umami.disabled")) return false;
+  } catch {}
+  const dnt = (navigator as { doNotTrack?: string | null }).doNotTrack ?? (window as { doNotTrack?: string }).doNotTrack;
+  if (dnt === "1" || dnt === "yes") return false;
+  const domains = analytics.domains?.split(",").map((domain) => domain.trim()) ?? [];
+  return domains.length === 0 || domains.includes(window.location.hostname);
+}
+
 export interface UmamiTracker {
   track(name: string, data?: unknown): void;
 }
