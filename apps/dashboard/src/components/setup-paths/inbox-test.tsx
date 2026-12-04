@@ -6,7 +6,8 @@ import { useLocale, useMessages } from "../../i18n/context";
 import { rich } from "../../lib/rich-text";
 import { errors } from "../../messages/errors";
 import { setup } from "../../messages/setup";
-import { friendlyFailure, sendTextFailureCopy } from "../../lib/failure";
+import { type FailureCopy, friendlyFailure, sendTextFailureCopy } from "../../lib/failure";
+import { FailureActionLink } from "../dashboard/failure-action";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
 import {
   type Arrived,
@@ -168,7 +169,7 @@ function ReplyForm({
   const e = useMessages(errors);
   const [text, setText] = useState(m.sample.reply);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<(Pick<FailureCopy, "detail" | "action"> & { code?: string }) | null>(null);
   const gate = useRef<SendGate>({ phase: "idle" });
 
   async function send(event: FormEvent) {
@@ -181,8 +182,8 @@ function ReplyForm({
       const res = await sendKeyed(gate.current, { wabaId, phoneNumberId, to, text: body, source: "console_test" as const }, (data) =>
         sendText({ data }),
       );
-      if (!res.ok) setError(friendlyFailure(res, m.inbox.replyFailed, e.failure));
-      else if (!res.data.ok) setError(sendTextFailureCopy(res.data.code, null, e.send).detail);
+      if (!res.ok) setError({ detail: friendlyFailure(res, m.inbox.replyFailed, e.failure) });
+      else if (!res.data.ok) setError({ ...sendTextFailureCopy(res.data.code, null, e.send), code: res.data.code });
       else onSent(res.data.messageId, body);
     } finally {
       setBusy(false);
@@ -202,7 +203,12 @@ function ReplyForm({
           {m.inbox.sendReply}
         </Button>
       </div>
-      {error ? <Callout tone="error">{error}</Callout> : null}
+      {error ? (
+        <Callout tone="error">
+          {error.detail}
+          <FailureActionLink action={error.action} code={error.code ?? null} wabaId={wabaId} phoneNumberId={phoneNumberId} />
+        </Callout>
+      ) : null}
       <p className="m-0 pt-1 text-[13px] leading-4.5 text-muted-foreground">{m.inbox.replyHint}</p>
     </form>
   );

@@ -5,6 +5,7 @@ import { GridEmptyState } from "../grid/empty-state";
 import { FactRow, MessagePanel, RawDisclosure, SheetSection } from "./sheet-parts";
 import type { OutboundRow, OutboundTrailEvent } from "../../server/gateway";
 import { metaErrorCopy, WINDOW_CLOSED_CODE } from "../../lib/failure";
+import { FailureActionLink } from "../dashboard/failure-action";
 import { forwardReading } from "../../lib/forwarding";
 import {
   EMPTY_CELL,
@@ -113,6 +114,7 @@ export function MessageDetail({ row, hasForwardingTarget, wabaId }: MessageDetai
                 event={event}
                 hasForwardingTarget={hasForwardingTarget}
                 wabaId={wabaId}
+                phoneNumberId={row.phone_number_id}
               />
             ))}
           </ul>
@@ -211,10 +213,12 @@ function TrailRow({
   event,
   hasForwardingTarget,
   wabaId,
+  phoneNumberId,
 }: {
   event: OutboundTrailEvent;
   hasForwardingTarget: boolean;
   wabaId?: string;
+  phoneNumberId: string | null;
 }) {
   const messages = useMessages(logs);
   const metaCopy = useMessages(errors).meta;
@@ -252,6 +256,7 @@ function TrailRow({
               </Link>
             </>
           ) : null}
+          <FailureActionLink action={failure.action} code={event.errorCode ?? null} wabaId={wabaId} phoneNumberId={phoneNumberId} />
         </span>
       ) : null}
       <span className="flex items-center gap-3">

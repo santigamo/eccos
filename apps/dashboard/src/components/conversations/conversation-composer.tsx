@@ -11,7 +11,8 @@ import { XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { composerWindowOf, isSendKey, SERVICE_WINDOW_MS, type ReplyTarget } from "../../lib/conversations";
-import { failureCopy, sendTextFailureCopy } from "../../lib/failure";
+import { type FailureAction, failureCopy, sendTextFailureCopy } from "../../lib/failure";
+import { FailureActionLink } from "../dashboard/failure-action";
 import type { Result, SendTextResult } from "../../server/gateway";
 import { sendText } from "../../server/gateway";
 import { runSend, sendKeyed, type SendGate } from "../../lib/send-gate";
@@ -32,7 +33,7 @@ type SendText = (input: {
 
 export type ReplyOutcome =
   | { sent: true }
-  | { sent: false; title: string; detail: string; secondary: string | null; windowClosed: boolean };
+  | { sent: false; title: string; detail: string; secondary: string | null; windowClosed: boolean; code?: string; action?: FailureAction };
 
 /**
  * One reply, sent through `send`. A boundary failure keeps its own copy; a
@@ -62,6 +63,8 @@ export async function submitReply(
     detail: copy.detail,
     secondary: explained ? result.data.detail : null,
     windowClosed: result.data.code === "window_closed",
+    code: result.data.code,
+    action: copy.action,
   };
 }
 
@@ -245,6 +248,7 @@ function FreeTextReply({
                   {notice.secondary}
                 </span>
               ) : null}
+              <FailureActionLink action={notice.action} code={notice.code ?? null} wabaId={wabaId} phoneNumberId={phoneNumberId} />
             </span>
           ) : null}
         </output>

@@ -12,7 +12,8 @@ import {
   TEST_WAITS,
   testMessage,
 } from "../../lib/capabilities";
-import { friendlyFailure, knownMetaError, sendTextFailureCopy } from "../../lib/failure";
+import { type FailureCopy, friendlyFailure, knownMetaError, sendTextFailureCopy } from "../../lib/failure";
+import { FailureActionLink } from "../dashboard/failure-action";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
 import { type Arrived, codedArrival, plusNumber, refusedSendCode, replyOutcome, TEST_REPLY, waLink } from "../../lib/setup-test";
 import { getOutboundMessage, listInbound, listOutbound, sendText } from "../../server/gateway";
@@ -159,7 +160,7 @@ function TestRun({
   const [message] = useState(() => testMessage());
   const [arrived, setArrived] = useState<Arrived | null>(null);
   const [sent, setSent] = useState<string | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Refusal | null>(null);
   const [busy, setBusy] = useState(false);
   const [stalled, setStalled] = useState<keyof TestWaits | null>(null);
   const gate = useRef<SendGate>({ phase: "idle" });
@@ -183,7 +184,7 @@ function TestRun({
     const res = await getOutboundMessage({ data: { wabaId, messageId: sent } });
     if (!res.ok) return;
     const result = checkResult(replyOutcome(res.data, metaCopy));
-    if (result.state === "failed") setFailure(m.delivered.refused(result.reason));
+    if (result.state === "failed") setFailure({ detail: m.delivered.refused(result.reason) });
     else if (result.state !== "waiting") onResult(result);
   }, waitingFor === "delivery" && !timedOut);
 
@@ -204,16 +205,16 @@ function TestRun({
     try {
       const payload = { wabaId, phoneNumberId: phone.phoneNumberId, to: arrived.waId, text: TEST_REPLY, source: "console_test" as const };
       const res = await sendKeyed(gate.current, payload, (data) => sendText({ data }));
-      if (!res.ok) return setFailure(friendlyFailure(res, m.reply.failed));
+      if (!res.ok) return setFailure({ detail: friendlyFailure(res, m.reply.failed) });
       if (res.data.ok) return setSent(res.data.messageId);
       if (res.data.code === "graph") {
         const rows = await listOutbound({ data: { wabaId, status: "failed" } });
         const code = rows.ok ? refusedSendCode(rows.data, arrived.waId, clicked) : null;
         if (code && BLOCK_CODES.has(code)) return onResult({ state: "blocked", code });
         const known = knownMetaError(code, metaCopy);
-        if (known) return setFailure(known.detail);
+        if (known) return setFailure({ ...known, code });
       }
-      setFailure(sendTextFailureCopy(res.data.code, res.data.detail, sendCopy).detail);
+      setFailure({ ...sendTextFailureCopy(res.data.code, res.data.detail, sendCopy), code: res.data.code });
     } finally {
       setBusy(false);
       onBusyChange?.(false);
@@ -296,8 +297,9 @@ function TestRun({
       />
       {failure ? (
         <Callout tone="error">
-          {failure}
+          {failure.detail}
           {sent ? <TryAgain onClick={replyAgain} /> : null}
+          <FailureActionLink action={failure.action} code={failure.code ?? null} wabaId={wabaId} phoneNumberId={phone.phoneNumberId} />
         </Callout>
       ) : null}
       <p className="m-0 border-t border-(--line) pt-4 text-sm text-muted-foreground">
@@ -306,6 +308,9 @@ function TestRun({
     </div>
   );
 }
+
+/** What the reply step says when it did not go out, with the link that takes the next step. */
+type Refusal = Pick<FailureCopy, "detail" | "action"> & { code?: string | null };
 
 function TryAgain({ onClick }: { onClick: () => void }) {
   const m = useMessages(testSending);

@@ -67,13 +67,13 @@ describe("sendTextFailureCopy", () => {
   test("a closed window says what to do instead, in the console's words", () => {
     const copy = sendTextFailureCopy("window_closed", "Meta's sentence");
     expect(copy.title).toBe("Outside the 24-hour window");
-    expect(copy.detail).toContain("Send an approved template");
+    expect(copy.detail).toContain("only an approved template can be sent");
   });
 
   test("every other code reads as the template send reads it", () => {
     expect(sendTextFailureCopy("rate_limited", null).title).toBe("Send limit reached");
-    expect(sendTextFailureCopy("no_phone", "x").title).toBe("Number no longer available");
-    expect(sendTextFailureCopy("recipient_not_allowlisted", null).title).toBe("Recipient not allowed");
+    expect(sendTextFailureCopy("no_phone", "x").title).toBe("Number not available");
+    expect(sendTextFailureCopy("recipient_not_allowlisted", null).title).toBe("Recipient not authorized");
     expect(sendTextFailureCopy("graph", "Meta says no").detail).toBe("Meta says no");
   });
 

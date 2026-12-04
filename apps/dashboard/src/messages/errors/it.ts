@@ -1,10 +1,24 @@
 import { plural } from "../../i18n/format";
 import type { ErrorCopy } from "./en";
 
-const CREDIT_LINE = {
-  title: "Meta ha rifiutato gli invii di questo numero",
+const CREDIT_LINE: ErrorCopy["meta"]["codes"]["10"] = {
+  title: "Invii non disponibili per questo numero",
   detail:
-    "Di solito è la linea di credito di un fornitore precedente ancora collegata in Meta. Vedi Come risolvere in Numeri.",
+    "Meta non consente di inviare da questo numero, di solito perché è ancora collegato il metodo di pagamento di un fornitore precedente.",
+  action: { label: "Numeri: Come risolvere", to: "numbers" },
+};
+
+const WINDOW_CLOSED: ErrorCopy["send"]["window_closed"] = {
+  title: "Fuori dalla finestra di 24 ore",
+  detail:
+    "Sono passate più di 24 ore dall'ultimo messaggio del cliente, quindi si può inviare solo un modello approvato.",
+};
+
+const TEMPLATE_NOT_FOUND: ErrorCopy["send"]["template_not_found"] = {
+  title: "Modello non disponibile",
+  detail:
+    "Il modello non ha una versione approvata in questa lingua.",
+  action: { label: "Vai a Modelli", to: "templates" },
 };
 
 export const it: ErrorCopy = {
@@ -105,58 +119,56 @@ export const it: ErrorCopy = {
 
   send: {
     subscription_required: {
-      title: "Gli invii sono in pausa",
+      title: "Invii in pausa",
       detail:
-        "Questo spazio di lavoro non ha un abbonamento attivo, quindi non è stato inviato nulla. Riattivalo in Impostazioni, sotto Fatturazione.",
+        "Questo spazio di lavoro non ha un abbonamento attivo e il messaggio non è stato inviato.",
+      action: { label: "Riattiva l'abbonamento", to: "billing" },
     },
     rate_limited: {
-      title: "Limite di invio raggiunto",
+      title: "Limite di invii raggiunto",
       detail:
-        "Questo spazio di lavoro ha raggiunto il limite di invio. È condiviso con l'API, quindi aspetta un momento e riprova.",
+        "Lo spazio di lavoro ha raggiunto il limite di invii, condiviso con l'API. Il messaggio non è stato inviato; riprova tra qualche minuto.",
     },
     no_phone: {
-      title: "Numero non più disponibile",
+      title: "Numero non disponibile",
       detail:
-        "Quel numero non è più registrato su questo account WhatsApp Business. Ricarica la pagina e scegline un altro.",
+        "Questo numero non è più registrato nell'account WhatsApp Business. Ricarica la pagina e seleziona un altro numero.",
+      action: { label: "Vai a Numeri", to: "numbers" },
     },
     recipient_not_allowlisted: {
-      title: "Destinatario non consentito",
+      title: "Destinatario non autorizzato",
       detail:
-        "Questo destinatario non è nell'elenco consentito del numero di prova. Aggiungilo in WhatsApp > Configurazione API nell'App Dashboard di Meta e riprova.",
+        "I numeri di prova di Meta inviano solo a destinatari autorizzati. Puoi aggiungerlo in WhatsApp > Configurazione API.",
+      action: { label: "Apri l'App Dashboard", to: "meta-apps" },
     },
-    template_not_found: {
-      title: "Modello non disponibile",
-      detail:
-        "Meta non ha una traduzione approvata di questo modello nella lingua scelta. Controlla il suo stato in WhatsApp Manager.",
-    },
+    template_not_found: TEMPLATE_NOT_FOUND,
     in_progress: {
-      title: "Invio non confermato",
+      title: "Invio in attesa di conferma",
       detail:
-        "Un tentativo precedente di questo invio non è stato confermato e potrebbe essere già partito. Controlla la conversazione prima di inviare di nuovo.",
+        "Un tentativo precedente di questo invio non è stato confermato ed è possibile che il messaggio sia già stato inviato. Controlla la conversazione prima di reinviarlo.",
     },
     unknown: {
-      title: "Invio non confermato",
+      title: "Invio in attesa di conferma",
       detail:
-        "Meta non ha confermato questo invio, quindi potrebbe essere già partito. Controlla la conversazione prima di inviare di nuovo.",
+        "Meta non ha confermato l'invio ed è possibile che il messaggio sia già stato inviato. Controlla la conversazione prima di reinviarlo.",
     },
     key_reused: {
-      title: "Invio non ripetuto",
+      title: "Invio duplicato",
       detail:
-        "Questo invio è già stato usato per un altro messaggio. Ricarica la pagina e riprova.",
+        "Questo invio è già stato usato per un altro messaggio. Ricarica la pagina e invialo di nuovo.",
     },
     parameter_mismatch: {
-      title: "I parametri non corrispondono",
+      title: "Parametri del modello non corretti",
       detail:
-        "Meta si aspettava altri parametri per questo modello. Il contenuto approvato potrebbe essere cambiato dal caricamento della pagina.",
+        "I valori inviati non corrispondono al modello approvato, che potrebbe essere cambiato. Ricarica la pagina e invialo di nuovo.",
+      action: { label: "Vai a Modelli", to: "templates" },
     },
-    window_closed: {
-      title: "Fuori dalla finestra di 24 ore",
-      detail:
-        "WhatsApp consente testo libero solo entro 24 ore dall'ultimo messaggio del cliente. Invia invece un modello approvato.",
-    },
+    window_closed: WINDOW_CLOSED,
     graph: {
-      title: "Meta ha rifiutato l'invio",
-      detail: "Meta ha rifiutato il messaggio senza dire perché.",
+      title: "Impossibile inviare il messaggio",
+      detail:
+        "Meta non ha indicato il motivo. Se il problema persiste, contatta il supporto di Eccos.",
+      action: { label: "Contatta il supporto", to: "support" },
     },
   },
 
@@ -253,98 +265,98 @@ export const it: ErrorCopy = {
 
   meta: {
     codes: {
-      "131047": {
-        title: "Fuori dalla finestra di 24 ore",
-        detail:
-          "Il cliente non ha scritto nelle ultime 24 ore, quindi WhatsApp accetta solo un modello approvato. Invia un modello per riprendere la conversazione.",
-      },
+      "131047": WINDOW_CLOSED,
       "131026": {
         title: "Il destinatario non può ricevere messaggi",
         detail:
-          "Il numero non è su WhatsApp, usa un'app non aggiornata o non ha accettato gli ultimi termini di WhatsApp. Chiedi al cliente di aggiornare WhatsApp e di scrivere prima a questo numero.",
+          "Il numero non ha WhatsApp, usa una versione vecchia o non ha accettato i termini attuali. Il cliente può aggiornare l'app e scrivere per primo a questo numero.",
       },
       "131049": {
-        title: "Trattenuto da Meta",
+        title: "Messaggio non consegnato da Meta",
         detail:
-          "Meta non ha consegnato questo messaggio per tutelare l'interesse del cliente, di solito perché ha ricevuto molti messaggi di marketing. Non è un errore di Eccos: riprova più tardi invece di rinviarlo subito.",
+          "Meta limita i messaggi di marketing che ogni cliente riceve e non ha consegnato questo. Ti consigliamo di non reinviarlo subito e di riprovare più tardi.",
       },
       "131050": {
-        title: "Il cliente non vuole più messaggi di marketing",
+        title: "Il cliente non riceve messaggi di marketing",
         detail:
-          "Il cliente ha scelto di non ricevere più messaggi di marketing da questa azienda. Non riprovare.",
+          "Il cliente ha disattivato i messaggi di marketing della tua azienda, quindi non è possibile inviargli questo tipo di modelli.",
       },
       "131051": {
         title: "Tipo di messaggio non supportato",
         detail:
-          "WhatsApp non supporta questo tipo di messaggio. Invialo con un tipo supportato.",
+          "WhatsApp non supporta questo tipo di messaggio. Invialo in un formato compatibile.",
       },
       "131053": {
-        title: "Caricamento del file non riuscito",
+        title: "Impossibile caricare il file",
         detail:
-          "Meta non è riuscita a caricare il file di questo messaggio. Controlla che tipo e dimensione siano supportati, poi invia di nuovo.",
+          "Meta non è riuscita a elaborare l'allegato. Verifica che formato e dimensione siano compatibili con WhatsApp e invialo di nuovo.",
       },
       "131056": {
         title: "Troppi messaggi a questo cliente",
         detail:
-          "Questo numero ha inviato troppi messaggi allo stesso cliente in poco tempo. Aspetta prima di scrivergli di nuovo; gli altri clienti non sono interessati.",
+          "Sono stati inviati troppi messaggi a questo cliente in poco tempo. Aspetta qualche minuto prima di scrivergli di nuovo; gli altri clienti non sono interessati.",
       },
       "130429": {
         title: "Limite di velocità raggiunto",
         detail:
-          "Questo numero ha raggiunto il limite di messaggi al secondo di Meta. Aspetta un attimo e invia di nuovo, oppure invia più lentamente.",
+          "Il numero ha superato il limite di messaggi al secondo di Meta. Aspetta qualche secondo e invia di nuovo il messaggio.",
       },
       "10": CREDIT_LINE,
       "2593184": CREDIT_LINE,
       "131005": {
-        title: "Meta ha negato l'accesso",
+        title: "Invii non disponibili per questo numero",
         detail:
-          "Meta non consente a Eccos di inviare da questo numero: è un problema di permessi lato Meta, spesso con il nuovo modello di account dei numeri che usano anche l'app WhatsApp Business. L'app continua a funzionare sul tuo telefono e i messaggi in entrata arrivano comunque. Contatta il supporto Eccos e non collegare di nuovo il numero: non lo risolve.",
+          "Meta ha negato il permesso di invio per questo numero. La ricezione dei messaggi non è interessata. Per ripristinare gli invii, contatta il supporto di Eccos.",
+        action: { label: "Contatta il supporto", to: "support" },
       },
       "131042": {
-        title: "Problema di pagamento",
+        title: "Problema con il metodo di pagamento",
         detail:
-          "Meta ha trovato un problema con il metodo di pagamento di questo account WhatsApp Business. Controlla la fatturazione in WhatsApp Manager.",
+          "Meta non è riuscita ad addebitare il metodo di pagamento di questo account WhatsApp Business.",
+        action: { label: "Apri i pagamenti Meta", to: "meta-billing" },
       },
       "131031": {
-        title: "Account bloccato",
+        title: "Account bloccato da Meta",
         detail:
-          "Meta ha bloccato questo account WhatsApp Business, di solito per una violazione delle norme. Controlla il suo stato in WhatsApp Manager.",
+          "Meta ha bloccato questo account WhatsApp Business per una possibile violazione delle sue norme. Puoi vedere il motivo e richiedere una revisione.",
+        action: { label: "Apri Meta Business Suite", to: "meta-account" },
       },
       "368": {
-        title: "Bloccato per violazione delle norme",
+        title: "Account limitato da Meta",
         detail:
-          "Meta ha limitato questo account WhatsApp Business per aver violato una norma della piattaforma. Controlla la violazione in WhatsApp Manager.",
+          "Meta ha limitato questo account per una violazione delle sue norme. Puoi vedere il motivo e la durata.",
+        action: { label: "Apri Meta Business Suite", to: "meta-account" },
       },
       "132000": {
-        title: "I parametri non corrispondono",
+        title: "Parametri del modello non corretti",
         detail:
-          "L'invio non ha compilato le variabili del modello come approvato. Controlla il modello e invia tutti i valori che si aspetta.",
+          "Mancano dei valori o non corrispondono alle variabili del modello approvato. Controlla il modello e invia tutti i valori richiesti.",
+        action: { label: "Vai a Modelli", to: "templates" },
       },
-      "132001": {
-        title: "Modello non disponibile",
-        detail:
-          "Il modello non esiste in questa lingua o non è ancora approvato. Controlla nome, lingua e stato in Modelli.",
-      },
+      "132001": TEMPLATE_NOT_FOUND,
       "132015": {
         title: "Modello in pausa",
         detail:
-          "Meta ha messo in pausa questo modello per bassa qualità. Modificalo e invia di nuovo quando Meta lo approva.",
+          "Meta ha messo in pausa questo modello per la sua bassa qualità. Puoi modificarlo e inviarlo di nuovo quando Meta lo approva.",
+        action: { label: "Vai a Modelli", to: "templates" },
       },
       "132016": {
         title: "Modello disattivato",
         detail:
-          "Meta ha disattivato questo modello in modo definitivo dopo ripetute pause per bassa qualità. Crea un nuovo modello con contenuto diverso.",
+          "Meta ha disattivato questo modello in modo definitivo dopo diverse pause. È necessario creare un nuovo modello con un contenuto diverso.",
+        action: { label: "Vai a Modelli", to: "templates" },
       },
     },
     unknown: {
-      title: "Errore di Meta",
-      noDescription:
-        "La console non ha ancora una descrizione per questo codice.",
-      noReason: "Meta non ha detto perché.",
+      title: "Impossibile inviare il messaggio",
+      noDescription: "La console non ha ancora una descrizione per questo codice.",
+      noReason: "Meta non ha indicato il motivo.",
+      action: { label: "Contatta il supporto", to: "support" },
     },
+    supportSubject: (code: string | null, phoneNumberId: string | null) =>
+      `Errore di invio${code ? ` ${code}` : ""}${phoneNumberId ? `, numero ${phoneNumberId}` : ""}`,
   },
 
-  /** What a failure screen offers to do next. */
   actions: {
     signIn: "Accedi",
     createWorkspace: "Crea uno spazio di lavoro",

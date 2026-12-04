@@ -73,8 +73,6 @@ export const SMB_APP_DATA_ALREADY_SYNCED_CODE = 2593107;
 export const SMB_APP_DATA_WINDOW_CLOSED_CODE = 2593108;
 /** Meta error code: the business has turned history sharing off. */
 export const SMB_APP_DATA_HISTORY_SHARING_OFF_CODE = 2593109;
-/** Meta error code `#135000` "Generic user error": seen on a coexistence number whose token had no access to its WhatsApp Account. */
-export const SMB_APP_DATA_GENERIC_USER_ERROR_CODE = 135000;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   if (value == null || typeof value !== "object" || Array.isArray(value)) return null;
@@ -143,7 +141,7 @@ async function postSmbAppDataSync(
       message,
       metaErrorCode(error?.code),
       metaErrorCode(error?.error_subcode),
-      typeof error?.fbtrace_id === "string" ? error.fbtrace_id : null,
+      typeof error?.fbtrace_id === "string" && error.fbtrace_id ? error.fbtrace_id : null,
     );
   }
   const requestId = asRecord(json)?.request_id;

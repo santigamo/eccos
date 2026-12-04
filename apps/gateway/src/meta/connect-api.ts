@@ -62,7 +62,7 @@ function graphError(prefix: string, res: Response, json: unknown): MetaGraphErro
   const message = typeof error?.message === "string" ? error.message : null;
   const code = typeof error?.code === "number" ? error.code : null;
   const subcode = typeof error?.error_subcode === "number" ? error.error_subcode : null;
-  const fbtraceId = typeof error?.fbtrace_id === "string" ? error.fbtrace_id : null;
+  const fbtraceId = typeof error?.fbtrace_id === "string" && error.fbtrace_id ? error.fbtrace_id : null;
   return new MetaGraphError(prefix, res.status, message, code, subcode, fbtraceId);
 }
 

@@ -295,7 +295,7 @@ describe("billing on", () => {
   });
 
   test("a send refused for the subscription says so in the composer and the test send", () => {
-    expect(sendTestFailureCopy("subscription_required", null).title).toBe("Sending is paused");
+    expect(sendTestFailureCopy("subscription_required", null).title).toBe("Sending paused");
     expect(sendTextFailureCopy("subscription_required", null).detail).toContain("no active subscription");
   });
 

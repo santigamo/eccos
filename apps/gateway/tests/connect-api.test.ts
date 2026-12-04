@@ -271,6 +271,26 @@ describe("probeWabaWithToken", () => {
     expect(forbidden.error.graphMessage).toBe("(#200) Permissions error");
   });
 
+  it("keeps Meta's fbtrace_id for support, and reads an empty one as none", async () => {
+    const refuse = (fbtrace_id: unknown) => {
+      globalThis.fetch = (async () =>
+        new Response(JSON.stringify({ error: { message: "No", code: 200, fbtrace_id } }), {
+          status: 403,
+        })) as typeof fetch;
+    };
+    const traceOf = async () => {
+      const probe = await probeWabaWithToken(CFG, "WABA_NOPE", "biz-token");
+      if (probe.kind !== "no_access") throw new Error("expected a refusal");
+      return probe.error.fbtraceId;
+    };
+    refuse("AbC123");
+    expect(await traceOf()).toBe("AbC123");
+    refuse("");
+    expect(await traceOf()).toBeNull();
+    refuse(42);
+    expect(await traceOf()).toBeNull();
+  });
+
   it("throws on a 5xx so the caller reports a failure, never a refusal", async () => {
     // INVARIANT: Meta failing is not Meta refusing. Reporting a 503 as
     // `no_access` would tell an operator their id or their asset grant is

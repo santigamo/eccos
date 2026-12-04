@@ -175,8 +175,9 @@ describe("submitReply", () => {
       windowClosed: true,
       title: "Outside the 24-hour window",
       detail:
-        "WhatsApp only allows free text within 24 hours of the customer's last message. Send an approved template instead.",
+        "More than 24 hours have passed since the customer's last message, so only an approved template can be sent.",
       secondary: "more than 24 hours have passed",
+      code: "window_closed",
     });
   });
 
@@ -193,7 +194,12 @@ describe("submitReply", () => {
       target,
       "Hola",
     );
-    expect(noPhone).toMatchObject({ sent: false, title: "Number no longer available", secondary: null });
+    expect(noPhone).toMatchObject({
+      sent: false,
+      title: "Number not available",
+      secondary: null,
+      action: { to: "numbers" },
+    });
   });
 
   test("a reply carries the id of the message it quotes; a plain send carries none", async () => {

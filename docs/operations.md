@@ -395,12 +395,11 @@ second, and history is issued whatever contacts got back. Meta's answer to each 
 | `2593107` (already synced) | `unavailable:already_synced` | `active`, coexistence `unavailable` |
 | `2593109` (sharing off), on either sync | `unavailable:history_sharing_off` | `active`, coexistence `unavailable` |
 | A permission refusal: `#10` ("Application does not have permission for this action") or `#200`-`#299` | `unavailable:not_permitted\|Meta #10: <message>`; `coexistence.error` repeats Meta's code and message | `active`, coexistence `unavailable` |
-| `#135000` ("Generic user error"): seen on a coexistence number whose token had no access to its WhatsApp Account, where sends also failed with `#131005` | `unavailable:not_permitted\|Meta #135000: <message>` | `active`, coexistence `unavailable` |
 | Anything else: throttling (`#4`, `#80007`, `#130429`, `#131048`, `#131056`, `#133016`, HTTP 408/425/429), Meta's own errors (`#1`, `#2`, `#131000`, `#131016`), token errors (`#190`, 401), `2593108` (window closed), a 5xx, a timeout, a dropped connection | nothing: issued and unconfirmed | `failed`, `coexistence_unconfirmed` (below) |
 | `#100`, `#131008`, `#131009` (Meta rejected the request's shape) | same as above, and logged with `level: "error"`, `suspect: "eccos_request"`: most likely an Eccos bug | `failed`, `coexistence_unconfirmed` |
 
-The list of settling answers is an allowlist (`syncRefusal` in `apps/gateway/src/provisioning.ts`
-and `classifyGraphError` in `apps/gateway/src/meta/graph-error.ts`), because a settled sync is never issued again and no RPC
+The list of settling answers is an allowlist (`classifyGraphError` in
+`apps/gateway/src/meta/graph-error.ts`), because a settled sync is never issued again and no RPC
 undoes it. A refused sync is settled, not failed: Meta said no, so the data is not coming. The WABA
 goes `active`, its held webhooks are released, and a re-check sends nothing (the request id is set,
 so the sync is never re-issued; Meta's answer stays in it). The number receives messages, but a

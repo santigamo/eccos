@@ -7,6 +7,7 @@ import { conversations as conversationsMessages } from "../../messages/conversat
 import { errors } from "../../messages/errors";
 import { canActOn, CONVERSATION_THREAD_ID, dividerBefore, senderLabelOf, type ThreadEntry } from "../../lib/conversations";
 import { metaErrorCopy, WINDOW_CLOSED_CODE } from "../../lib/failure";
+import { FailureActionLink } from "../dashboard/failure-action";
 import { INLINE_LINK, fmtTs, fmtTsShort } from "../../ui";
 import { GridEmptyState } from "../grid/empty-state";
 import { MessageActions } from "./message-actions";
@@ -235,7 +236,7 @@ function MessageBubble({
             ) : null}
             {edited ? <span>{m.thread.edited}</span> : null}
             {message.origin === "history" ? <span>{m.thread.imported}</span> : null}
-            {outgoing && message.status === "failed" ? <FailureNote error={message.error} wabaId={wabaId} /> : null}
+            {outgoing && message.status === "failed" ? <FailureNote error={message.error} wabaId={wabaId} phoneNumberId={message.phoneNumberId} /> : null}
           </footer>
         </article>
         {canActOn(entry) && (onReply || onReact) ? (
@@ -264,7 +265,7 @@ function failedCode(error: string | null): string | null {
   return error && /^\d+$/.test(error) ? error : null;
 }
 
-function FailureNote({ error, wabaId }: { error: string | null; wabaId?: string }) {
+function FailureNote({ error, wabaId, phoneNumberId }: { error: string | null; wabaId?: string; phoneNumberId: string | null }) {
   const m = useMessages(conversationsMessages);
   const code = failedCode(error);
   const copy = metaErrorCopy(code, code ? null : error, useMessages(errors).meta);
@@ -279,6 +280,7 @@ function FailureNote({ error, wabaId }: { error: string | null; wabaId?: string 
           </Link>
         </>
       ) : null}
+      <FailureActionLink action={copy.action} code={code} wabaId={wabaId} phoneNumberId={phoneNumberId} />
     </span>
   );
 }

@@ -18,7 +18,8 @@ import {
 import { sendTemplateTest } from "../../server/gateway";
 import type { SendTemplateTestResult } from "../../server/gateway";
 import { useMessages } from "../../i18n/context";
-import { failureCopy, sendTestFailureCopy } from "../../lib/failure";
+import { type FailureAction, failureCopy, sendTestFailureCopy } from "../../lib/failure";
+import { FailureActionLink } from "../dashboard/failure-action";
 import { type ErrorCopy, en as errorsEn } from "../../messages/errors/en";
 import { errors } from "../../messages/errors";
 import { templates } from "../../messages/templates";
@@ -71,6 +72,8 @@ export type FailureNotice = {
   secondary?: string;
   /** The number that may not send in bulk yet: the notice opens its Test sending sheet. */
   testPhone?: string;
+  code?: string;
+  action?: FailureAction;
 };
 
 export interface ScheduleSlot {
@@ -465,7 +468,14 @@ export function SendTestForm({
         aria-atomic="true"
         className={notice ? "block border-l-2 border-l-(--line-strong) px-3 py-2" : undefined}
       >
-        {notice ? <NoticeBody notice={notice} wabaId={wabaId} /> : null}
+        {notice ? (
+          <NoticeBody
+            notice={notice}
+            wabaId={wabaId}
+            phoneNumberId={phoneNumberId}
+            template={{ name: templateName, language: languageCode }}
+          />
+        ) : null}
       </output>
 
       {schedule ? <ScheduleAction label={schedule.label} busy={phase !== "idle"} /> : null}
@@ -526,13 +536,25 @@ function noticeFor(result: SendTemplateTestResult, e: ErrorCopy = errorsEn): Not
     ok: false,
     title: copy.title,
     detail: copy.detail,
+    code: result.code,
+    action: copy.action,
     // Meta's own sentence explains; it never discriminates, so it sits under
     // the console's words as a secondary line and only when it adds something.
     ...(result.code === "graph" && result.detail ? { secondary: result.detail } : {}),
   };
 }
 
-export function NoticeBody({ notice, wabaId }: { notice: Notice; wabaId: string }) {
+export function NoticeBody({
+  notice,
+  wabaId,
+  phoneNumberId,
+  template,
+}: {
+  notice: Notice;
+  wabaId: string;
+  phoneNumberId?: string;
+  template?: { name: string; language: string };
+}) {
   const m = useMessages(templates).send;
   if (notice.ok) {
     return (
@@ -561,6 +583,13 @@ export function NoticeBody({ notice, wabaId }: { notice: Notice; wabaId: string 
           {m.openNumbers}
         </Link>
       ) : null}
+      <FailureActionLink
+        action={notice.action}
+        code={notice.code ?? null}
+        wabaId={wabaId}
+        phoneNumberId={phoneNumberId}
+        template={template}
+      />
     </span>
   );
 }

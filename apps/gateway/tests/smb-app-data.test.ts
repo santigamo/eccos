@@ -120,4 +120,16 @@ describe("SMB App Data sync requests", () => {
     expect(await codeOf(null)).toBeNull();
     expect(await codeOf(true)).toBeNull();
   });
+
+  test("the error carries Meta's fbtrace_id, and an empty one as none", async () => {
+    const traceOf = async (fbtrace_id: unknown) => {
+      captureFetch(new Response(JSON.stringify({ error: { message: "refused", code: 200, fbtrace_id } }), { status: 400 }));
+      const error = await initiateHistorySync(CFG, PHONE, TOKEN).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(MetaGraphError);
+      return (error as MetaGraphError).fbtraceId;
+    };
+    expect(await traceOf("AbC123")).toBe("AbC123");
+    expect(await traceOf("")).toBeNull();
+    expect(await traceOf(undefined)).toBeNull();
+  });
 });
