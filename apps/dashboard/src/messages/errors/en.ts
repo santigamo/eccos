@@ -323,7 +323,7 @@ export const en = {
       "131005": {
         title: "Meta denied access",
         detail:
-          "Meta denied this number permission to send. If the WhatsApp Business app on that phone says the account is restricted, sending stops until the restriction ends; the app shows how long is left. If it shows no restriction, connect the number again from Numbers.",
+          "Meta is not letting Eccos send from this number: a permissions problem on Meta's side, often with the new account model for numbers that also use the WhatsApp Business app. The app keeps working on your phone and incoming messages still arrive. Contact Eccos support, and do not connect the number again: it does not fix this.",
       },
       "131042": {
         title: "Payment issue",

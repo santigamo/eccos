@@ -8,6 +8,7 @@ import {
 } from "./meta/connect-api";
 import {
   SMB_APP_DATA_ALREADY_SYNCED_CODE,
+  SMB_APP_DATA_GENERIC_USER_ERROR_CODE,
   SMB_APP_DATA_HISTORY_SHARING_OFF_CODE,
   SMB_APP_DATA_WINDOW_CLOSED_CODE,
   initiateContactsSync,
@@ -70,8 +71,10 @@ const SYNC_ACCEPTED_WITHOUT_REQUEST_ID = "accepted";
 /**
  * Meta's answers that settle a sync rather than leave it in doubt (eccos-7lg,
  * eccos-ce3q). An allowlist, because a settled sync is never issued again:
- * `2593107`, `2593109`, and a permission refusal (`#10`, `#200`-`#299`).
- * Everything else, throttling and `2593108` included, stays unconfirmed.
+ * `2593107`, `2593109`, a permission refusal (`#10`, `#200`-`#299`), and
+ * `#135000`, seen on a coexistence number whose token had no access to its
+ * WhatsApp Account. Everything else, throttling and `2593108` included,
+ * stays unconfirmed.
  */
 function syncRefusal(error: unknown): SyncUnavailableReason | null {
   if (!(error instanceof MetaGraphError)) return null;
@@ -79,6 +82,7 @@ function syncRefusal(error: unknown): SyncUnavailableReason | null {
   if (isCode(SMB_APP_DATA_ALREADY_SYNCED_CODE)) return "already_synced";
   if (isCode(SMB_APP_DATA_HISTORY_SHARING_OFF_CODE)) return "history_sharing_off";
   if (isCode(SMB_APP_DATA_WINDOW_CLOSED_CODE)) return null;
+  if (error.code === SMB_APP_DATA_GENERIC_USER_ERROR_CODE) return "not_permitted";
   return classifyGraphError(error) === "permission" ? "not_permitted" : null;
 }
 
@@ -112,6 +116,7 @@ function logSyncFailure(
       code: meta?.code ?? null,
       subcode: meta?.subcode ?? null,
       message: meta?.graphMessage ?? (error instanceof Error ? error.message : String(error)),
+      ...(meta?.fbtraceId ? { fbtraceId: meta.fbtraceId } : {}),
     }),
   );
 }

@@ -18,6 +18,13 @@ describe("metaErrorCopy", () => {
     expect(metaErrorCopy("131049").detail).toContain("not an Eccos error");
   });
 
+  // Reconnecting does not fix it and spends the number's once-only coexistence syncs.
+  test("access denied sends the customer to support, not to reconnect", () => {
+    const { detail } = metaErrorCopy("131005");
+    expect(detail).toContain("Contact Eccos support");
+    expect(detail).toContain("do not connect the number again");
+  });
+
   test("an unknown code falls back to Meta's sentence, and never claims Meta gave no reason", () => {
     expect(metaErrorCopy("999999", "Something odd")).toEqual({ title: "Meta error", detail: "Something odd" });
     expect(metaErrorCopy("999999").detail).toBe("The console has no description for this code yet.");

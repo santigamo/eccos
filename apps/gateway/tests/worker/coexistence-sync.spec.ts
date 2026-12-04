@@ -972,7 +972,7 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
     mockGraph((call) =>
       call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts
         ? new Response(
-            JSON.stringify({ error: { message: "not yet", code: 200, error_subcode: 42 } }),
+            JSON.stringify({ error: { message: "not yet", code: 200, error_subcode: 42, fbtrace_id: "TRACE_1" } }),
             { status: 400 },
           )
         : accepted("REQ_OK"),
@@ -989,6 +989,7 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
       code: 200,
       subcode: 42,
       message: "not yet",
+      fbtraceId: "TRACE_1",
     });
     await cp(async (instance) => {
       const waba = await instance.getWabaRecord(accountId, wabaId);
@@ -1306,6 +1307,30 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
         expect(syncUnavailableReason(waba!.coexistence.contactsRequestId)).toBe("not_permitted");
         expect(syncUnavailableReason(waba!.coexistence.historyRequestId)).toBe("not_permitted");
       });
+    });
+  });
+
+  // Production, 2026-12: Meta answered `#135000` to both syncs on a coexistence
+  // number whose token could not reach its WhatsApp Account.
+  it("#135000 on both syncs settles them and the WABA goes active", async () => {
+    const accountId = "acc-coex-135000";
+    const wabaId = "WABA_COEX_135000";
+    await createAccount(accountId);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { syncCalls } = mockGraph(
+      () => new Response(JSON.stringify({ error: { message: "Generic user error", code: 135000 } }), { status: 400 }),
+    );
+
+    await begin(accountId, wabaId, "coexistence");
+    await provisionWaba(env, accountId, wabaId);
+
+    expect(syncCalls).toHaveLength(2);
+    await cp(async (instance) => {
+      const waba = await instance.getWabaRecord(accountId, wabaId);
+      expect(waba?.status).toBe("active");
+      expect(syncUnavailableReason(waba!.coexistence.contactsRequestId)).toBe("not_permitted");
+      expect(syncUnavailableReason(waba!.coexistence.historyRequestId)).toBe("not_permitted");
+      expect(waba?.coexistence.error).toContain("Meta #135000: Generic user error");
     });
   });
 

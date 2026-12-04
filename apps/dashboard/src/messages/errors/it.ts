@@ -298,7 +298,7 @@ export const it: ErrorCopy = {
       "131005": {
         title: "Meta ha negato l'accesso",
         detail:
-          "Meta non consente di inviare da questo numero. Se l'app WhatsApp Business su quel telefono dice che l'account è limitato, non si può inviare finché la limitazione non termina; l'app mostra quanto manca. Se non compare nessuna limitazione, ricollega il numero da Numeri.",
+          "Meta non consente a Eccos di inviare da questo numero: è un problema di permessi lato Meta, spesso con il nuovo modello di account dei numeri che usano anche l'app WhatsApp Business. L'app continua a funzionare sul tuo telefono e i messaggi in entrata arrivano comunque. Contatta il supporto Eccos e non collegare di nuovo il numero: non lo risolve.",
       },
       "131042": {
         title: "Problema di pagamento",

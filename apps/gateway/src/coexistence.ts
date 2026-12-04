@@ -381,8 +381,8 @@ export function coexistenceSyncSpentUnconfirmed(state: {
  * Why Meta refused a sync in a way that settles it: `already_synced` is
  * `2593107` (the number's one sync was spent before, possibly by another
  * provider), `history_sharing_off` is `2593109`, `not_permitted` is a
- * permission refusal (`#10`, `#200`-`#299`), recorded by the saga or by an
- * operator.
+ * permission refusal (`#10`, `#200`-`#299`, `#135000`), recorded by the saga or
+ * by an operator.
  */
 export type SyncUnavailableReason = "already_synced" | "history_sharing_off" | "not_permitted";
 

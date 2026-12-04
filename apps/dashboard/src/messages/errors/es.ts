@@ -297,7 +297,7 @@ export const es: ErrorCopy = {
       "131005": {
         title: "Meta denegó el acceso",
         detail:
-          "Meta no deja enviar desde este número. Si la app WhatsApp Business de ese teléfono dice que la cuenta está restringida, no se puede enviar hasta que termine la restricción; la app muestra cuánto falta. Si no aparece ninguna restricción, vuelve a conectar el número desde Números.",
+          "Meta no deja a Eccos enviar desde este número: es un problema de permisos en Meta, a menudo con el nuevo modelo de cuentas de los números que también usan la app WhatsApp Business. La app sigue funcionando en tu móvil y los mensajes entrantes siguen llegando. Contacta con el soporte de Eccos y no vuelvas a conectar el número: no lo arregla.",
       },
       "131042": {
         title: "Problema de pago",
