@@ -207,14 +207,15 @@ function TestRun({
       const res = await sendKeyed(gate.current, payload, (data) => sendText({ data }));
       if (!res.ok) return setFailure({ detail: friendlyFailure(res, m.reply.failed) });
       if (res.data.ok) return setSent(res.data.messageId);
+      let code: string | null = null;
       if (res.data.code === "graph") {
         const rows = await listOutbound({ data: { wabaId, status: "failed" } });
-        const code = rows.ok ? refusedSendCode(rows.data, arrived.waId, clicked) : null;
+        code = rows.ok ? refusedSendCode(rows.data, arrived.waId, clicked) : null;
         if (code && BLOCK_CODES.has(code)) return onResult({ state: "blocked", code });
         const known = knownMetaError(code, metaCopy);
         if (known) return setFailure({ ...known, code });
       }
-      setFailure({ ...sendTextFailureCopy(res.data.code, res.data.detail, sendCopy), code: res.data.code });
+      setFailure({ ...sendTextFailureCopy(res.data.code, res.data.detail, sendCopy), code });
     } finally {
       setBusy(false);
       onBusyChange?.(false);

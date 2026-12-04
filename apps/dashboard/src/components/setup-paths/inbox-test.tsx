@@ -169,7 +169,7 @@ function ReplyForm({
   const e = useMessages(errors);
   const [text, setText] = useState(m.sample.reply);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<(Pick<FailureCopy, "detail" | "action"> & { code?: string }) | null>(null);
+  const [error, setError] = useState<Pick<FailureCopy, "detail" | "action"> | null>(null);
   const gate = useRef<SendGate>({ phase: "idle" });
 
   async function send(event: FormEvent) {
@@ -183,7 +183,7 @@ function ReplyForm({
         sendText({ data }),
       );
       if (!res.ok) setError({ detail: friendlyFailure(res, m.inbox.replyFailed, e.failure) });
-      else if (!res.data.ok) setError({ ...sendTextFailureCopy(res.data.code, null, e.send), code: res.data.code });
+      else if (!res.data.ok) setError(sendTextFailureCopy(res.data.code, null, e.send));
       else onSent(res.data.messageId, body);
     } finally {
       setBusy(false);
@@ -206,7 +206,7 @@ function ReplyForm({
       {error ? (
         <Callout tone="error">
           {error.detail}
-          <FailureActionLink action={error.action} code={error.code ?? null} wabaId={wabaId} phoneNumberId={phoneNumberId} />
+          <FailureActionLink action={error.action} wabaId={wabaId} phoneNumberId={phoneNumberId} />
         </Callout>
       ) : null}
       <p className="m-0 pt-1 text-[13px] leading-4.5 text-muted-foreground">{m.inbox.replyHint}</p>

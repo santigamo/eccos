@@ -318,13 +318,13 @@ export const es: ErrorCopy = {
         title: "Cuenta bloqueada por Meta",
         detail:
           "Meta ha bloqueado esta cuenta de WhatsApp Business por un posible incumplimiento de sus políticas. Puedes consultar el motivo y solicitar una revisión.",
-        action: { label: "Abrir Meta Business Suite", to: "meta-account" },
+        action: { label: "Abrir Administrador de WhatsApp", to: "meta-account" },
       },
       "368": {
         title: "Cuenta restringida por Meta",
         detail:
           "Meta ha restringido esta cuenta por un incumplimiento de sus políticas. Puedes consultar el motivo y la duración.",
-        action: { label: "Abrir Meta Business Suite", to: "meta-account" },
+        action: { label: "Abrir Administrador de WhatsApp", to: "meta-account" },
       },
       "132000": {
         title: "Parámetros de la plantilla incorrectos",

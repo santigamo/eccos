@@ -52,7 +52,7 @@ export function SendTest({
   const [to, setTo] = useState("");
   const [outcome, setOutcome] = useState<SendOutcome>({ state: "waiting" });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<(Pick<FailureCopy, "detail" | "action"> & { code?: string }) | null>(null);
+  const [error, setError] = useState<Pick<FailureCopy, "detail" | "action"> | null>(null);
   const gate = useRef<SendGate>({ phase: "idle" });
   const field = useId();
   const digits = digitsOf(to);
@@ -81,7 +81,7 @@ export function SendTest({
       const payload = { wabaId, phoneNumberId, to: digits, ...HELLO_WORLD };
       const res = await sendKeyed(gate.current, payload, (data) => sendTemplateTest({ data }));
       if (!res.ok) setError({ detail: friendlyFailure(res, m.send.failed, e.failure) });
-      else if (!res.data.ok) setError({ ...sendTestFailureCopy(res.data.code, null, e.send), code: res.data.code });
+      else if (!res.data.ok) setError(sendTestFailureCopy(res.data.code, null, e.send));
     } finally {
       setBusy(false);
     }
@@ -144,7 +144,7 @@ export function SendTest({
       {error ? (
         <Callout tone="error">
           {error.detail}
-          <FailureActionLink action={error.action} code={error.code ?? null} wabaId={wabaId} phoneNumberId={phoneNumberId} />
+          <FailureActionLink action={error.action} wabaId={wabaId} phoneNumberId={phoneNumberId} />
         </Callout>
       ) : null}
       <WizardFooter>

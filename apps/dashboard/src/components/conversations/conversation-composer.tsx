@@ -33,7 +33,7 @@ type SendText = (input: {
 
 export type ReplyOutcome =
   | { sent: true }
-  | { sent: false; title: string; detail: string; secondary: string | null; windowClosed: boolean; code?: string; action?: FailureAction };
+  | { sent: false; title: string; detail: string; secondary: string | null; windowClosed: boolean; action?: FailureAction };
 
 /**
  * One reply, sent through `send`. A boundary failure keeps its own copy; a
@@ -63,7 +63,6 @@ export async function submitReply(
     detail: copy.detail,
     secondary: explained ? result.data.detail : null,
     windowClosed: result.data.code === "window_closed",
-    code: result.data.code,
     action: copy.action,
   };
 }
@@ -248,7 +247,7 @@ function FreeTextReply({
                   {notice.secondary}
                 </span>
               ) : null}
-              <FailureActionLink action={notice.action} code={notice.code ?? null} wabaId={wabaId} phoneNumberId={phoneNumberId} />
+              <FailureActionLink action={notice.action} wabaId={wabaId} phoneNumberId={phoneNumberId} />
             </span>
           ) : null}
         </output>

@@ -123,6 +123,14 @@ describe("MessageDetail", () => {
     const disclosure = html.indexOf("Meta&#x27;s error, exactly as stored");
     expect(fact).toBeGreaterThan(-1);
     expect(disclosure).toBeGreaterThan(fact);
+    // The console's reading and its next step sit above the raw envelope.
+    const copy = html.indexOf("Template not available.");
+    expect(copy).toBeGreaterThan(fact);
+    expect(copy).toBeLessThan(disclosure);
+    const link = html.indexOf(">Go to Templates</a>");
+    expect(link).toBeGreaterThan(copy);
+    expect(link).toBeLessThan(disclosure);
+    expect(html.split(">Go to Templates</a>")).toHaveLength(2);
   });
 
   test("a send that never reached Meta shows its sentence once, with no disclosure", () => {

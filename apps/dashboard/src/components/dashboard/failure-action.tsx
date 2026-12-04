@@ -1,4 +1,5 @@
-import { Link, useLoaderData } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
+import { createContext, useContext } from "react";
 import { useMessages } from "../../i18n/context";
 import { META_BILLING } from "../../lib/capabilities";
 import type { FailureAction, FailureActionTarget } from "../../lib/failure";
@@ -14,6 +15,9 @@ const META_URL: Record<Extract<FailureActionTarget, `meta-${string}`>, string> =
 
 const LINK = `${INLINE_LINK} mt-1 block w-fit`;
 
+/** The deployment's `SUPPORT_EMAIL`, provided by the root route; null renders no support link. */
+export const SupportEmail = createContext<string | null>(null);
+
 /**
  * The one link under a failure that takes its next step. `code` and
  * `phoneNumberId` go into a support email's subject; `template` opens that
@@ -27,7 +31,7 @@ export function FailureActionLink({
   template,
 }: {
   action?: FailureAction;
-  code: string | null;
+  code?: string | null;
   wabaId?: string;
   phoneNumberId?: string | null;
   template?: { name: string; language?: string };
@@ -58,7 +62,7 @@ export function FailureActionLink({
         </Link>
       );
     case "support":
-      return <SupportLink label={action.label} code={code} phoneNumberId={phoneNumberId ?? null} />;
+      return <SupportLink label={action.label} code={code ?? null} phoneNumberId={phoneNumberId ?? null} />;
     case "meta-billing":
     case "meta-account":
     case "meta-apps":
@@ -70,12 +74,12 @@ export function FailureActionLink({
   }
 }
 
-/** Nothing on a deployment that sets no `SUPPORT_EMAIL`. */
+/** Nothing on a deployment that sets no `SUPPORT_EMAIL`. Only Meta's numeric codes reach the subject. */
 function SupportLink({ label, code, phoneNumberId }: { label: string; code: string | null; phoneNumberId: string | null }) {
   const { meta } = useMessages(errors);
-  const email = useLoaderData({ from: "__root__" })?.deployment?.supportEmail;
+  const email = useContext(SupportEmail);
   if (!email) return null;
-  const subject = meta.supportSubject(code, phoneNumberId);
+  const subject = meta.supportSubject(code && /^\d+$/.test(code) ? code : null, phoneNumberId);
   return (
     <a href={`mailto:${email}?subject=${encodeURIComponent(subject)}`} className={LINK}>
       {label}

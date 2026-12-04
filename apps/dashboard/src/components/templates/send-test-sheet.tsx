@@ -72,7 +72,6 @@ export type FailureNotice = {
   secondary?: string;
   /** The number that may not send in bulk yet: the notice opens its Test sending sheet. */
   testPhone?: string;
-  code?: string;
   action?: FailureAction;
 };
 
@@ -536,7 +535,6 @@ function noticeFor(result: SendTemplateTestResult, e: ErrorCopy = errorsEn): Not
     ok: false,
     title: copy.title,
     detail: copy.detail,
-    code: result.code,
     action: copy.action,
     // Meta's own sentence explains; it never discriminates, so it sits under
     // the console's words as a secondary line and only when it adds something.
@@ -585,7 +583,6 @@ export function NoticeBody({
       ) : null}
       <FailureActionLink
         action={notice.action}
-        code={notice.code ?? null}
         wabaId={wabaId}
         phoneNumberId={phoneNumberId}
         template={template}

@@ -306,7 +306,7 @@ export const it: ErrorCopy = {
       "131005": {
         title: "Invii non disponibili per questo numero",
         detail:
-          "Meta ha negato il permesso di invio per questo numero. La ricezione dei messaggi non è interessata. Per ripristinare gli invii, contatta il supporto di Eccos.",
+          "Meta ha negato il permesso di invio per questo numero. La ricezione dei messaggi continua a funzionare. Per ripristinare gli invii, contatta il supporto di Eccos.",
         action: { label: "Contatta il supporto", to: "support" },
       },
       "131042": {
@@ -319,13 +319,13 @@ export const it: ErrorCopy = {
         title: "Account bloccato da Meta",
         detail:
           "Meta ha bloccato questo account WhatsApp Business per una possibile violazione delle sue norme. Puoi vedere il motivo e richiedere una revisione.",
-        action: { label: "Apri Meta Business Suite", to: "meta-account" },
+        action: { label: "Apri WhatsApp Manager", to: "meta-account" },
       },
       "368": {
         title: "Account limitato da Meta",
         detail:
           "Meta ha limitato questo account per una violazione delle sue norme. Puoi vedere il motivo e la durata.",
-        action: { label: "Apri Meta Business Suite", to: "meta-account" },
+        action: { label: "Apri WhatsApp Manager", to: "meta-account" },
       },
       "132000": {
         title: "Parametri del modello non corretti",

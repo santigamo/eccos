@@ -344,13 +344,13 @@ export const en = {
         title: "Account locked by Meta",
         detail:
           "Meta has locked this WhatsApp Business account over a possible policy violation. You can see the reason and request a review.",
-        action: { label: "Open Meta Business Suite", to: "meta-account" },
+        action: { label: "Open WhatsApp Manager", to: "meta-account" },
       },
       "368": {
         title: "Account restricted by Meta",
         detail:
           "Meta has restricted this account for a policy violation. You can see the reason and how long it lasts.",
-        action: { label: "Open Meta Business Suite", to: "meta-account" },
+        action: { label: "Open WhatsApp Manager", to: "meta-account" },
       },
       "132000": {
         title: "Incorrect template parameters",

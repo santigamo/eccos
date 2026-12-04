@@ -67,6 +67,10 @@ export function MessageDetail({ row, hasForwardingTarget, wabaId }: MessageDetai
   const m = useMessages(logs).messageSheet;
   const trail = row.trail ?? [];
   const error = row.error ? errorReading(row.error) : null;
+  const metaCopy = useMessages(errors).meta;
+  // A send Meta refused at once has no trail: its stored error is the only place to read it.
+  const refusal =
+    error?.code && !trail.some((event) => event.type === "failed") ? metaErrorCopy(error.code, error.text, metaCopy) : null;
   return (
     <div className="flex flex-col gap-4 px-4 pb-4">
       <SheetSection label={m.facts}>
@@ -86,6 +90,13 @@ export function MessageDetail({ row, hasForwardingTarget, wabaId }: MessageDetai
           <FactRow label={m.metaStatus} value={<StatusTag status={row.status} />} />
           {error ? <FactRow label={m.error} value={error.label} tone="destructive" /> : null}
         </dl>
+        {refusal ? (
+          <p className="m-0 text-sm">
+            <span className="text-foreground">{refusal.title}.</span>{" "}
+            <span className="text-muted-foreground">{refusal.detail}</span>
+            <FailureActionLink action={refusal.action} code={error?.code} wabaId={wabaId} phoneNumberId={row.phone_number_id} />
+          </p>
+        ) : null}
         {error?.read ? (
           <RawDisclosure summary={m.rawErrorSummary} json={prettyJson(row.error ?? "")} />
         ) : null}

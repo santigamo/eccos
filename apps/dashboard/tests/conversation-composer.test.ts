@@ -177,7 +177,6 @@ describe("submitReply", () => {
       detail:
         "More than 24 hours have passed since the customer's last message, so only an approved template can be sent.",
       secondary: "more than 24 hours have passed",
-      code: "window_closed",
     });
   });
 
