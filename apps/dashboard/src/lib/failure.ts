@@ -31,6 +31,16 @@ export interface FailureCopy {
   title: string;
   /** One sentence: what it means, and what the operator can do next. */
   detail: string;
+  /** The one link that takes the next step, rendered by `FailureActionLink`. */
+  action?: FailureAction;
+}
+
+/** Where a failure's next step leads; `FailureActionLink` resolves each to its href. */
+export type FailureActionTarget = "billing" | "numbers" | "templates" | "support" | "meta-billing" | "meta-account" | "meta-apps";
+
+export interface FailureAction {
+  label: string;
+  to: FailureActionTarget;
 }
 
 /**
@@ -81,7 +91,7 @@ export function sendTestFailureCopy(
   detail: string | null,
   m: ErrorCopy["send"] = en.send,
 ): FailureCopy {
-  if (code === "graph") return { title: m.graph.title, detail: detail ?? m.graph.detail };
+  if (code === "graph") return { ...m.graph, detail: detail ?? m.graph.detail };
   return m[code];
 }
 
@@ -160,7 +170,11 @@ export function knownMetaError(code: string | null, m: ErrorCopy["meta"] = en.me
 export function metaErrorCopy(code: string | null, message: string | null = null, m: ErrorCopy["meta"] = en.meta): FailureCopy {
   const known = knownMetaError(code, m);
   if (known) return known;
-  return { title: m.unknown.title, detail: message ?? (code ? m.unknown.noDescription : m.unknown.noReason) };
+  return {
+    title: m.unknown.title,
+    detail: message ?? (code ? m.unknown.noDescription : m.unknown.noReason),
+    action: m.unknown.action,
+  };
 }
 
 /**

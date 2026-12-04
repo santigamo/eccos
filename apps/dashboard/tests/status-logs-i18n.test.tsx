@@ -201,8 +201,11 @@ describe("health lines and failure copy in Spanish", () => {
 
   test("Meta codes, refused connections and admin-only pages", () => {
     expect(metaErrorCopy("131026", null, errors.es.meta).title).toBe("El destinatario no puede recibir mensajes");
-    expect(metaErrorCopy("999999", "Something odd", errors.es.meta)).toEqual({ title: "Error de Meta", detail: "Something odd" });
-    expect(metaErrorCopy("999999", null, errors.es.meta).detail).toBe("La consola aún no tiene descripción para este código.");
+    expect(metaErrorCopy("999999", "Something odd", errors.es.meta)).toMatchObject({
+      title: "No se ha podido enviar el mensaje",
+      detail: "Something odd",
+    });
+    expect(metaErrorCopy("999999", null, errors.es.meta).detail).toBe("La consola todavía no tiene una descripción para este código.");
     expect(outboundErrorReading(null, "131047", errors.es.meta)?.title).toBe("Fuera de la ventana de 24 horas");
     expect(tokenConnectFailureCopy("no_access", "Unsupported get request.", errors.es.tokenConnect).detail).toContain("Meta dijo: Unsupported");
     expect(tokenConnectFailureCopy("owned", null, errors.es.tokenConnect).title).toBe("Ya está conectada en otro sitio");

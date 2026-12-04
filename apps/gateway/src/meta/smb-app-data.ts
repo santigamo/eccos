@@ -141,6 +141,7 @@ async function postSmbAppDataSync(
       message,
       metaErrorCode(error?.code),
       metaErrorCode(error?.error_subcode),
+      typeof error?.fbtrace_id === "string" && error.fbtrace_id ? error.fbtrace_id : null,
     );
   }
   const requestId = asRecord(json)?.request_id;

@@ -32,6 +32,7 @@ import { normalizeSearchWabaId } from "../lib/search"
 import { PRE_WORKSPACE_ROUTES, hasWabaScope, requirementSatisfied } from "../lib/scope-requirements"
 import type { Bootstrap } from "../lib/bootstrap"
 import { THEME_STORAGE_KEY, syncThemeColor } from "../lib/theme"
+import { SupportEmail } from "../components/dashboard/failure-action"
 import { LocaleProvider, useLocale, useMessages } from "../i18n/context"
 import { shell } from "../messages/shell"
 import { browserLocale, type Locale } from "../i18n/locales"
@@ -277,6 +278,7 @@ function RootComponent() {
   useEffect(() => watchUnhandledSignIn(window), [])
   return (
     <LocaleProvider initial={state.locale} onChange={state.user ? rememberLocale : undefined}>
+    <SupportEmail.Provider value={state.deployment.supportEmail}>
     <RootDocument
       lanternExempt={LANTERN_EXEMPT_PATHS.has(pathname)}
       analytics={analyticsFor(pathname, state.analytics)}
@@ -299,6 +301,7 @@ function RootComponent() {
         <Outlet />
       )}
     </RootDocument>
+    </SupportEmail.Provider>
     </LocaleProvider>
   )
 }

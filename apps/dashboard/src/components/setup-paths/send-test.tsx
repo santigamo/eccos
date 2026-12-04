@@ -6,7 +6,8 @@ import { useLocale, useMessages } from "../../i18n/context";
 import { rich } from "../../lib/rich-text";
 import { errors } from "../../messages/errors";
 import { setup } from "../../messages/setup";
-import { friendlyFailure, sendTestFailureCopy } from "../../lib/failure";
+import { type FailureCopy, friendlyFailure, sendTestFailureCopy } from "../../lib/failure";
+import { FailureActionLink } from "../dashboard/failure-action";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
 import { digitsOf, plusNumber, type SendOutcome, sendToOutcome, shortTime } from "../../lib/setup-test";
 import { listOutbound, sendTemplateTest } from "../../server/gateway";
@@ -51,7 +52,7 @@ export function SendTest({
   const [to, setTo] = useState("");
   const [outcome, setOutcome] = useState<SendOutcome>({ state: "waiting" });
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Pick<FailureCopy, "detail" | "action"> | null>(null);
   const gate = useRef<SendGate>({ phase: "idle" });
   const field = useId();
   const digits = digitsOf(to);
@@ -79,8 +80,8 @@ export function SendTest({
     try {
       const payload = { wabaId, phoneNumberId, to: digits, ...HELLO_WORLD };
       const res = await sendKeyed(gate.current, payload, (data) => sendTemplateTest({ data }));
-      if (!res.ok) setError(friendlyFailure(res, m.send.failed, e.failure));
-      else if (!res.data.ok) setError(sendTestFailureCopy(res.data.code, null, e.send).detail);
+      if (!res.ok) setError({ detail: friendlyFailure(res, m.send.failed, e.failure) });
+      else if (!res.data.ok) setError(sendTestFailureCopy(res.data.code, null, e.send));
     } finally {
       setBusy(false);
     }
@@ -140,7 +141,12 @@ export function SendTest({
           </Waiting>
         </div>
       ) : null}
-      {error ? <Callout tone="error">{error}</Callout> : null}
+      {error ? (
+        <Callout tone="error">
+          {error.detail}
+          <FailureActionLink action={error.action} wabaId={wabaId} phoneNumberId={phoneNumberId} />
+        </Callout>
+      ) : null}
       <WizardFooter>
         <BackAction onClick={onBack} />
         <Button

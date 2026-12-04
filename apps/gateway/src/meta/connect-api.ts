@@ -36,6 +36,8 @@ export class MetaGraphError extends Error {
   readonly code: number | null;
   /** Meta's numeric `error.error_subcode`, or null when the body carried none. */
   readonly subcode: number | null;
+  /** Meta's `error.fbtrace_id`, which Meta support asks for, or null. */
+  readonly fbtraceId: string | null;
 
   constructor(
     operation: string,
@@ -43,6 +45,7 @@ export class MetaGraphError extends Error {
     message: string | null,
     code: number | null = null,
     subcode: number | null = null,
+    fbtraceId: string | null = null,
   ) {
     super(`${operation} failed: ${status}${message ? `: ${message}` : ""}`);
     this.name = "MetaGraphError";
@@ -50,6 +53,7 @@ export class MetaGraphError extends Error {
     this.graphMessage = message;
     this.code = code;
     this.subcode = subcode;
+    this.fbtraceId = fbtraceId;
   }
 }
 
@@ -58,7 +62,8 @@ function graphError(prefix: string, res: Response, json: unknown): MetaGraphErro
   const message = typeof error?.message === "string" ? error.message : null;
   const code = typeof error?.code === "number" ? error.code : null;
   const subcode = typeof error?.error_subcode === "number" ? error.error_subcode : null;
-  return new MetaGraphError(prefix, res.status, message, code, subcode);
+  const fbtraceId = typeof error?.fbtrace_id === "string" && error.fbtrace_id ? error.fbtrace_id : null;
+  return new MetaGraphError(prefix, res.status, message, code, subcode, fbtraceId);
 }
 
 /** code -> Business Integration System User access token (60 days). */

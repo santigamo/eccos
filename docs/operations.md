@@ -425,8 +425,8 @@ allows: a WABA that failed on a contacts `#10` before this behaviour shipped get
 from a plain re-check inside the 24-hour window. Outside the narrow recovery below, only a genuinely
 new Embedded Signup handoff clears it.
 
-Each non-2xx answer is logged as `coexistence_sync_failed` with Meta's status, code, subcode and
-message. In narrow cases an operator can recover without offboarding, with these RPCs over a remote
+Each non-2xx answer is logged as `coexistence_sync_failed` with Meta's status, code, subcode,
+message and `fbtraceId` (Meta support asks for it). In narrow cases an operator can recover without offboarding, with these RPCs over a remote
 binding (each call, including a refused reset, is logged with its ids). Both act only on a `failed`
 WABA with a sync issued and unconfirmed. Since the saga settles explicit refusals itself, that is
 a sync Meta did not answer, or a WABA that failed on a `#10` before this behaviour shipped

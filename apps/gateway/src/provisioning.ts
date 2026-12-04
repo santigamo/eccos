@@ -112,6 +112,7 @@ function logSyncFailure(
       code: meta?.code ?? null,
       subcode: meta?.subcode ?? null,
       message: meta?.graphMessage ?? (error instanceof Error ? error.message : String(error)),
+      ...(meta?.fbtraceId ? { fbtraceId: meta.fbtraceId } : {}),
     }),
   );
 }

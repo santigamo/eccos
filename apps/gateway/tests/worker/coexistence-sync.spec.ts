@@ -972,7 +972,7 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
     mockGraph((call) =>
       call.syncType === SMB_APP_DATA_SYNC_TYPE.contacts
         ? new Response(
-            JSON.stringify({ error: { message: "not yet", code: 200, error_subcode: 42 } }),
+            JSON.stringify({ error: { message: "not yet", code: 200, error_subcode: 42, fbtrace_id: "TRACE_1" } }),
             { status: 400 },
           )
         : accepted("REQ_OK"),
@@ -989,6 +989,7 @@ describe("a documented refusal settles a sync instead of failing the onboarding"
       code: 200,
       subcode: 42,
       message: "not yet",
+      fbtraceId: "TRACE_1",
     });
     await cp(async (instance) => {
       const waba = await instance.getWabaRecord(accountId, wabaId);

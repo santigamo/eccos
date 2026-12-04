@@ -6,12 +6,29 @@ import type {
 import type { ForbiddenReason } from "../../auth/tenant";
 import { plural } from "../../i18n/format";
 import type { ConnectReadinessCode } from "../../server/gateway";
+import type { FailureAction } from "../../lib/failure";
+
+type FailureEntry = { title: string; detail: string; action?: FailureAction };
 
 const CREDIT_LINE = {
-  title: "Meta refused this number's sends",
+  title: "Sending unavailable for this number",
   detail:
-    "Usually a previous provider's credit line is still attached in Meta. See How to fix on Numbers.",
-};
+    "Meta does not allow sending from this number, usually because a previous provider's payment method is still attached.",
+  action: { label: "Numbers: How to fix", to: "numbers" },
+} satisfies FailureEntry;
+
+const WINDOW_CLOSED = {
+  title: "Outside the 24-hour window",
+  detail:
+    "More than 24 hours have passed since the customer's last message, so only an approved template can be sent.",
+} satisfies FailureEntry;
+
+const TEMPLATE_NOT_FOUND = {
+  title: "Template not available",
+  detail:
+    "The template has no approved version in this language.",
+  action: { label: "Go to Templates", to: "templates" },
+} satisfies FailureEntry;
 
 /**
  * What the console says about a code the gateway or a server function returned.
@@ -123,63 +140,58 @@ export const en = {
   /** A refused send (template test or free text), keyed on the gateway's code; Meta's own text only for `graph`. */
   send: {
     subscription_required: {
-      title: "Sending is paused",
+      title: "Sending paused",
       detail:
-        "This workspace has no active subscription, so nothing was sent. Reactivate it in Settings, under Billing.",
+        "This workspace has no active subscription and the message was not sent.",
+      action: { label: "Reactivate subscription", to: "billing" },
     },
     rate_limited: {
       title: "Send limit reached",
       detail:
-        "This workspace has hit its send rate limit. The limit is shared with the API, so wait a moment and try again.",
+        "The workspace has reached its send limit, shared with the API. The message was not sent; try again in a few minutes.",
     },
     no_phone: {
-      title: "Number no longer available",
+      title: "Number not available",
       detail:
-        "That number is not registered on this WhatsApp Business account any more. Reload the page and pick another.",
+        "This number is no longer registered on the WhatsApp Business account. Reload the page and select another number.",
+      action: { label: "Go to Numbers", to: "numbers" },
     },
     recipient_not_allowlisted: {
-      title: "Recipient not allowed",
+      title: "Recipient not authorized",
       detail:
-        "This recipient is not on the test number's allowed list. Add it under WhatsApp > API Setup in the Meta App Dashboard and try again.",
+        "Meta's test numbers only send to authorized recipients. You can add this one under WhatsApp > API Setup.",
+      action: { label: "Open the App Dashboard", to: "meta-apps" },
     },
-    template_not_found: {
-      title: "Template not available",
-      detail:
-        "Meta has no approved translation of this template for the language selected. Check its status in WhatsApp Manager.",
-    },
+    template_not_found: TEMPLATE_NOT_FOUND,
     in_progress: {
-      title: "Send not confirmed",
+      title: "Send awaiting confirmation",
       detail:
-        "An earlier attempt of this send has not been confirmed and may already have been sent. Check the conversation before sending again.",
+        "An earlier attempt of this send was not confirmed and the message may already have been sent. Check the conversation before sending it again.",
     },
     unknown: {
-      title: "Send not confirmed",
+      title: "Send awaiting confirmation",
       detail:
-        "Meta did not confirm this send, so it may already have been sent. Check the conversation before sending again.",
+        "Meta did not confirm the send and the message may already have been sent. Check the conversation before sending it again.",
     },
     key_reused: {
-      title: "Send not repeated",
+      title: "Duplicate send",
       detail:
-        "This send was already used for a different message. Reload the page and try again.",
+        "This send was already used for another message. Reload the page and send it again.",
     },
     parameter_mismatch: {
-      title: "Parameters do not match",
+      title: "Incorrect template parameters",
       detail:
-        "Meta expected different parameters for this template. Its approved content may have changed since this page loaded.",
+        "The values sent do not match the approved template, which may have changed. Reload the page and send it again.",
+      action: { label: "Go to Templates", to: "templates" },
     },
-    window_closed: {
-      title: "Outside the 24-hour window",
-      detail:
-        "WhatsApp only allows free text within 24 hours of the customer's last message. Send an approved template instead.",
-    },
+    window_closed: WINDOW_CLOSED,
     graph: {
-      title: "Meta refused the send",
-      detail: "Meta refused the message without saying why.",
+      title: "Message could not be sent",
+      detail:
+        "Meta did not give a reason. If the problem continues, contact Eccos support.",
+      action: { label: "Contact Eccos support", to: "support" },
     },
-  } satisfies Record<
-    SendTestFailureCode | SendTextFailureCode,
-    { title: string; detail: string }
-  >,
+  } satisfies Record<SendTestFailureCode | SendTextFailureCode, FailureEntry>,
 
   /** A refused template creation, keyed on the gateway's code; Meta's sentence only for `graph`. */
   createTemplate: {
@@ -278,95 +290,98 @@ export const en = {
   /** What a Meta error code means, for a send Meta refused or a message it later reported as `failed`. */
   meta: {
     codes: {
-      "131047": {
-        title: "Outside the 24-hour window",
-        detail:
-          "The customer has not written in the last 24 hours, so WhatsApp only accepts an approved template. Send a template to restart the conversation.",
-      },
+      "131047": WINDOW_CLOSED,
       "131026": {
         title: "Recipient cannot receive messages",
         detail:
-          "The number is not on WhatsApp, runs an outdated app, or has not accepted WhatsApp's latest terms. Ask the customer to update WhatsApp and message this number first.",
+          "The number does not have WhatsApp, runs an old version, or has not accepted the current terms. The customer can update the app and message this number first.",
       },
       "131049": {
-        title: "Held back by Meta",
+        title: "Message not delivered by Meta",
         detail:
-          "Meta did not deliver this message to keep the customer's engagement healthy, usually because they received many marketing messages. This is not an Eccos error; try again later rather than resending now.",
+          "Meta limits the marketing messages each customer receives and did not deliver this one. We recommend not resending it right away and trying again later.",
       },
       "131050": {
-        title: "Customer stopped marketing messages",
+        title: "Customer does not receive marketing messages",
         detail:
-          "The customer chose to stop receiving marketing messages from this business. Do not retry.",
+          "The customer has turned off marketing messages from your business, so this type of template cannot be sent to them.",
       },
       "131051": {
-        title: "Unsupported message type",
+        title: "Message type not supported",
         detail:
-          "WhatsApp does not support this kind of message. Send it as a supported type instead.",
+          "WhatsApp does not support this type of message. Send it in a supported format.",
       },
       "131053": {
-        title: "Media upload failed",
+        title: "File could not be uploaded",
         detail:
-          "Meta could not upload the media in this message. Check that the file type and size are supported, then send again.",
+          "Meta could not process the attachment. Check that its format and size are supported by WhatsApp and send it again.",
       },
       "131056": {
         title: "Too many messages to this customer",
         detail:
-          "This number sent too many messages to the same customer in a short time. Wait before sending to them again; other customers are not affected.",
+          "Too many messages were sent to this customer in a short time. Wait a few minutes before writing to them again; other customers are not affected.",
       },
       "130429": {
-        title: "Throughput limit reached",
+        title: "Rate limit reached",
         detail:
-          "This number hit Meta's message throughput limit. Wait a moment and send again, or send more slowly.",
+          "The number exceeded Meta's messages-per-second limit. Wait a few seconds and send the message again.",
       },
       "10": CREDIT_LINE,
       "2593184": CREDIT_LINE,
       "131005": {
-        title: "Meta denied access",
+        title: "Sending unavailable for this number",
         detail:
-          "Meta denied this number permission to send. If the WhatsApp Business app on that phone says the account is restricted, sending stops until the restriction ends; the app shows how long is left. If it shows no restriction, connect the number again from Numbers.",
+          "Meta has denied send permission for this number. Receiving messages is not affected. To restore sending, contact Eccos support.",
+        action: { label: "Contact Eccos support", to: "support" },
       },
       "131042": {
-        title: "Payment issue",
+        title: "Payment method issue",
         detail:
-          "Meta found a problem with this WhatsApp Business account's payment method. Check billing in WhatsApp Manager.",
+          "Meta could not charge the payment method of this WhatsApp Business account.",
+        action: { label: "Open Meta billing", to: "meta-billing" },
       },
       "131031": {
-        title: "Account locked",
+        title: "Account locked by Meta",
         detail:
-          "Meta locked this WhatsApp Business account, usually for a policy violation. Check its status in WhatsApp Manager.",
+          "Meta has locked this WhatsApp Business account over a possible policy violation. You can see the reason and request a review.",
+        action: { label: "Open WhatsApp Manager", to: "meta-account" },
       },
       "368": {
-        title: "Blocked for a policy violation",
+        title: "Account restricted by Meta",
         detail:
-          "Meta restricted this WhatsApp Business account for violating a platform policy. Review the violation in WhatsApp Manager.",
+          "Meta has restricted this account for a policy violation. You can see the reason and how long it lasts.",
+        action: { label: "Open WhatsApp Manager", to: "meta-account" },
       },
       "132000": {
-        title: "Parameters do not match",
+        title: "Incorrect template parameters",
         detail:
-          "The send did not fill the template's variables as approved. Check the template and send every value it expects.",
+          "Values are missing or do not match the approved template's variables. Check the template and send every value it requires.",
+        action: { label: "Go to Templates", to: "templates" },
       },
-      "132001": {
-        title: "Template not available",
-        detail:
-          "The template does not exist in this language or is not approved yet. Check its name, language and status in Templates.",
-      },
+      "132001": TEMPLATE_NOT_FOUND,
       "132015": {
         title: "Template paused",
         detail:
-          "Meta paused this template for low quality. Edit it, and send again once Meta approves it.",
+          "Meta paused this template for low quality. You can edit it and send it again once Meta approves it.",
+        action: { label: "Go to Templates", to: "templates" },
       },
       "132016": {
         title: "Template disabled",
         detail:
-          "Meta disabled this template for good after repeated low-quality pauses. Create a new template with different content.",
+          "Meta permanently disabled this template after several pauses. A new template with different content is needed.",
+        action: { label: "Go to Templates", to: "templates" },
       },
-    } satisfies Record<string, { title: string; detail: string }>,
+    } satisfies Record<string, FailureEntry>,
     /** A code the console has no copy for: Meta's own sentence, or one of these. */
     unknown: {
-      title: "Meta error",
-      noDescription: "The console has no description for this code yet.",
-      noReason: "Meta did not say why.",
-    },
+      title: "Message could not be sent",
+      noDescription: "The console does not have a description for this code yet.",
+      noReason: "Meta did not give a reason.",
+      action: { label: "Contact Eccos support", to: "support" },
+    } satisfies { title: string; noDescription: string; noReason: string; action: FailureAction },
+    /** The subject of the support email a failure's action opens. */
+    supportSubject: (code: string | null, phoneNumberId: string | null) =>
+      `Send error${code ? ` ${code}` : ""}${phoneNumberId ? `, number ${phoneNumberId}` : ""}`,
   },
 
   /** What a failure screen offers to do next. */

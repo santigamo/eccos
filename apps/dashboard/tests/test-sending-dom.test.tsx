@@ -292,7 +292,7 @@ describe("Test sending in a DOM", () => {
     ];
     const { host } = await mount();
     await press(host, "Send reply");
-    expect(host.textContent).toContain("says the account is restricted");
+    expect(host.textContent).toContain("contact Eccos support");
     expect(host.textContent).not.toContain("Access denied");
   });
 
