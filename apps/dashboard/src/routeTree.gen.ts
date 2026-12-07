@@ -39,6 +39,7 @@ import { Route as OauthConsentRouteImport } from './routes/oauth.consent'
 import { Route as NumbersAttachTokenRouteImport } from './routes/numbers_.attach-token'
 import { Route as BroadcastsNewRouteImport } from './routes/broadcasts_.new'
 import { Route as BroadcastsBroadcastIdRouteImport } from './routes/broadcasts_.$broadcastId'
+import { Route as AgentsApproveRouteImport } from './routes/agents.approve'
 
 const WebhooksRoute = WebhooksRouteImport.update({
   id: '/webhooks',
@@ -190,6 +191,11 @@ const BroadcastsBroadcastIdRoute = BroadcastsBroadcastIdRouteImport.update({
   path: '/broadcasts/$broadcastId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AgentsApproveRoute = AgentsApproveRouteImport.update({
+  id: '/agents/approve',
+  path: '/agents/approve',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -214,6 +220,7 @@ export interface FileRoutesByFullPath {
   '/signup': typeof SignupRoute
   '/templates': typeof TemplatesRoute
   '/webhooks': typeof WebhooksRoute
+  '/agents/approve': typeof AgentsApproveRoute
   '/broadcasts/$broadcastId': typeof BroadcastsBroadcastIdRoute
   '/broadcasts/new': typeof BroadcastsNewRoute
   '/numbers/attach-token': typeof NumbersAttachTokenRoute
@@ -246,6 +253,7 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/templates': typeof TemplatesRoute
   '/webhooks': typeof WebhooksRoute
+  '/agents/approve': typeof AgentsApproveRoute
   '/broadcasts/$broadcastId': typeof BroadcastsBroadcastIdRoute
   '/broadcasts/new': typeof BroadcastsNewRoute
   '/numbers/attach-token': typeof NumbersAttachTokenRoute
@@ -279,6 +287,7 @@ export interface FileRoutesById {
   '/signup': typeof SignupRoute
   '/templates': typeof TemplatesRoute
   '/webhooks': typeof WebhooksRoute
+  '/agents/approve': typeof AgentsApproveRoute
   '/broadcasts_/$broadcastId': typeof BroadcastsBroadcastIdRoute
   '/broadcasts_/new': typeof BroadcastsNewRoute
   '/numbers_/attach-token': typeof NumbersAttachTokenRoute
@@ -313,6 +322,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/templates'
     | '/webhooks'
+    | '/agents/approve'
     | '/broadcasts/$broadcastId'
     | '/broadcasts/new'
     | '/numbers/attach-token'
@@ -345,6 +355,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/templates'
     | '/webhooks'
+    | '/agents/approve'
     | '/broadcasts/$broadcastId'
     | '/broadcasts/new'
     | '/numbers/attach-token'
@@ -377,6 +388,7 @@ export interface FileRouteTypes {
     | '/signup'
     | '/templates'
     | '/webhooks'
+    | '/agents/approve'
     | '/broadcasts_/$broadcastId'
     | '/broadcasts_/new'
     | '/numbers_/attach-token'
@@ -410,6 +422,7 @@ export interface RootRouteChildren {
   SignupRoute: typeof SignupRoute
   TemplatesRoute: typeof TemplatesRoute
   WebhooksRoute: typeof WebhooksRoute
+  AgentsApproveRoute: typeof AgentsApproveRoute
   BroadcastsBroadcastIdRoute: typeof BroadcastsBroadcastIdRoute
   BroadcastsNewRoute: typeof BroadcastsNewRoute
   NumbersAttachTokenRoute: typeof NumbersAttachTokenRoute
@@ -632,6 +645,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BroadcastsBroadcastIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/agents/approve': {
+      id: '/agents/approve'
+      path: '/agents/approve'
+      fullPath: '/agents/approve'
+      preLoaderRoute: typeof AgentsApproveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -658,6 +678,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignupRoute: SignupRoute,
   TemplatesRoute: TemplatesRoute,
   WebhooksRoute: WebhooksRoute,
+  AgentsApproveRoute: AgentsApproveRoute,
   BroadcastsBroadcastIdRoute: BroadcastsBroadcastIdRoute,
   BroadcastsNewRoute: BroadcastsNewRoute,
   NumbersAttachTokenRoute: NumbersAttachTokenRoute,

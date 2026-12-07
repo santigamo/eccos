@@ -20,6 +20,8 @@ import { TwoFactorPanel } from "../components/dashboard/two-factor";
 import { WorkspacePanel, type WorkspaceView } from "../components/dashboard/workspace-panel";
 import { RoleNote } from "../components/dashboard/role-note";
 import { CONFIG_STALE_MS } from "../lib/route-stale";
+import { type ConnectedAgent, listConnectedAgents } from "../agent-access";
+import { ConnectedAgentsPanel } from "../components/dashboard/connected-agents";
 
 /**
  * Settings: the workspace itself, then billing and conversation history for a
@@ -31,7 +33,7 @@ export const Route = createFileRoute("/settings")({
   staleTime: CONFIG_STALE_MS,
   // Not gated on the role: the root may still be loading or stale. A role the
   // page refuses gets cheap refusals here, and the view does not render them.
-  loader: () => Promise.all([getConversationRetention(), getBilling()]),
+  loader: () => Promise.all([getConversationRetention(), getBilling(), listConnectedAgents().catch(() => null)]),
   component: SettingsPage,
   pendingComponent: SettingsPending,
 });
@@ -47,7 +49,7 @@ function SettingsPending() {
 
 function SettingsPage() {
   const root = useLoaderData({ from: "__root__" });
-  const [retention, billing] = Route.useLoaderData();
+  const [retention, billing, connectedAgents] = Route.useLoaderData();
   const router = useRouter();
   const state = root.ok ? root.data : null;
   const accountId =
@@ -67,6 +69,7 @@ function SettingsPage() {
       billingOn={role?.billing}
       retention={retention}
       twoFactorEnabled={root.user?.twoFactorEnabled}
+      connectedAgents={connectedAgents}
       billing={billing.ok ? billing.data : null}
       onChanged={() => void invalidatePage(router)}
       // The root holds the name the workspace switcher shows.
@@ -84,6 +87,7 @@ export function SettingsView({
   billingOn = false,
   retention,
   twoFactorEnabled,
+  connectedAgents,
   billing,
   onChanged,
   onRenamed,
@@ -98,6 +102,8 @@ export function SettingsView({
   retention?: Result<number | null>;
   /** The signed-in user's own; undefined while the root has no user. */
   twoFactorEnabled?: boolean;
+  /** The agents the user connected to this workspace; null when they could not be read. */
+  connectedAgents?: ConnectedAgent[] | null;
   /** Null while billing is off, and for a role that may not administer it. */
   billing?: BillingState | null;
   onChanged?: () => void;
@@ -124,6 +130,7 @@ export function SettingsView({
             </>
           ) : null}
           {twoFactorEnabled === undefined ? null : <TwoFactorPanel enabled={twoFactorEnabled} />}
+          {accountId && connectedAgents ? <ConnectedAgentsPanel list={connectedAgents} onChanged={onChanged} /> : null}
         </div>
       )}
     </Page>

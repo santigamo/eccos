@@ -27,11 +27,11 @@ export const it: AgentsCopy = {
       },
       "eccos:operate": {
         title: "Gestire le consegne",
-        detail: "Riprovare le consegne, annullare broadcast e invii programmati, e leggere la configurazione del webhook.",
+        detail: "Riprovare le consegne, annullare invii di massa e invii programmati, e leggere la configurazione del webhook.",
       },
       "eccos:send": {
         title: "Inviare messaggi",
-        detail: "Modelli di prova, testo, broadcast e invii programmati. Sono messaggi veri a persone vere, e Meta li addebita.",
+        detail: "Modelli di prova, testo, invii di massa e invii programmati. Sono messaggi veri a persone vere, e Meta li addebita.",
       },
       "eccos:configure": {
         title: "Configurare lo spazio di lavoro",
