@@ -25,6 +25,8 @@ export const ALLOWED: { file: string; text: string; why: string }[] = [
   { file: "src/components/blocks/auth-13/components/two-factor-form.tsx", text: "Eccos", why: "the brand" },
   { file: "src/components/blocks/auth-13/components/workspace-form.tsx", text: "Eccos", why: "the brand" },
   { file: "src/components/blocks/auth-13/components/login-form.tsx", text: "Eccos", why: "the brand" },
+  { file: "src/components/blocks/auth-13/oauth-consent-view.tsx", text: "Eccos", why: "the brand" },
+  { file: "src/components/blocks/auth-13/oauth-workspace-view.tsx", text: "Eccos", why: "the brand" },
   { file: "src/components/templates/language-fields.tsx", text: "https://example.com/…", why: "a sample URL in a placeholder" },
   { file: "src/components/templates/template-editor.tsx", text: "order_update", why: "a sample template name in a placeholder" },
   { file: "src/components/templates/send-test-sheet.tsx", text: "https://…", why: "the shape of a link in a placeholder" },

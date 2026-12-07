@@ -11,7 +11,7 @@ import { validateEmail } from "./components/validation";
 import { linkVisit, mayLinkVisit, track } from "@/lib/analytics";
 import { getAnalyticsConfig } from "@/server/analytics";
 import { signInHref } from "@/auth/redirect-target";
-import { pendingAuthorizationURL } from "@/auth/pending-authorization";
+import { pendingAuthorizationURL, withPendingAuthorization } from "@/auth/pending-authorization";
 
 /**
  * Sign-in view on the reui auth-13 split-screen skeleton, adapted to the
@@ -32,9 +32,12 @@ export function SignInView({
   const [pending, setPending] = useState(false);
   const [challenged, setChallenged] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
+  // Read after mount: the server render has no query of its own to carry.
+  const [search, setSearch] = useState("");
 
   useEffect(() => {
     document.title = m.signIn.tab;
+    setSearch(window.location.search);
   }, [m]);
 
   function clearField(key: string) {
@@ -101,7 +104,7 @@ export function SignInView({
   if (challenged) {
     return (
       <AuthSplitShell>
-        <TwoFactorForm onVerified={enter} restartHref={signInHref(redirectTo)} />
+        <TwoFactorForm onVerified={enter} restartHref={withPendingAuthorization(signInHref(redirectTo), search)} />
       </AuthSplitShell>
     );
   }
@@ -116,7 +119,7 @@ export function SignInView({
         password={password}
         onEmailChange={setEmail}
         onPasswordChange={setPassword}
-        signUpHref={signUpHref(redirectTo === "/" ? undefined : redirectTo)}
+        signUpHref={withPendingAuthorization(signUpHref(redirectTo === "/" ? undefined : redirectTo), search)}
       />
     </AuthSplitShell>
   );

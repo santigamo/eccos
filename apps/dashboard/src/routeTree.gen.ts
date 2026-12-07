@@ -34,6 +34,8 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as WorkspacesNewRouteImport } from './routes/workspaces.new'
 import { Route as TemplatesNewRouteImport } from './routes/templates_.new'
 import { Route as TemplatesNameRouteImport } from './routes/templates_.$name'
+import { Route as OauthWorkspaceRouteImport } from './routes/oauth.workspace'
+import { Route as OauthConsentRouteImport } from './routes/oauth.consent'
 import { Route as NumbersAttachTokenRouteImport } from './routes/numbers_.attach-token'
 import { Route as BroadcastsNewRouteImport } from './routes/broadcasts_.new'
 import { Route as BroadcastsBroadcastIdRouteImport } from './routes/broadcasts_.$broadcastId'
@@ -163,6 +165,16 @@ const TemplatesNameRoute = TemplatesNameRouteImport.update({
   path: '/templates/$name',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthWorkspaceRoute = OauthWorkspaceRouteImport.update({
+  id: '/oauth/workspace',
+  path: '/oauth/workspace',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthConsentRoute = OauthConsentRouteImport.update({
+  id: '/oauth/consent',
+  path: '/oauth/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NumbersAttachTokenRoute = NumbersAttachTokenRouteImport.update({
   id: '/numbers_/attach-token',
   path: '/numbers/attach-token',
@@ -205,6 +217,8 @@ export interface FileRoutesByFullPath {
   '/broadcasts/$broadcastId': typeof BroadcastsBroadcastIdRoute
   '/broadcasts/new': typeof BroadcastsNewRoute
   '/numbers/attach-token': typeof NumbersAttachTokenRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/oauth/workspace': typeof OauthWorkspaceRoute
   '/templates/$name': typeof TemplatesNameRoute
   '/templates/new': typeof TemplatesNewRoute
   '/workspaces/new': typeof WorkspacesNewRoute
@@ -235,6 +249,8 @@ export interface FileRoutesByTo {
   '/broadcasts/$broadcastId': typeof BroadcastsBroadcastIdRoute
   '/broadcasts/new': typeof BroadcastsNewRoute
   '/numbers/attach-token': typeof NumbersAttachTokenRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/oauth/workspace': typeof OauthWorkspaceRoute
   '/templates/$name': typeof TemplatesNameRoute
   '/templates/new': typeof TemplatesNewRoute
   '/workspaces/new': typeof WorkspacesNewRoute
@@ -266,6 +282,8 @@ export interface FileRoutesById {
   '/broadcasts_/$broadcastId': typeof BroadcastsBroadcastIdRoute
   '/broadcasts_/new': typeof BroadcastsNewRoute
   '/numbers_/attach-token': typeof NumbersAttachTokenRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/oauth/workspace': typeof OauthWorkspaceRoute
   '/templates_/$name': typeof TemplatesNameRoute
   '/templates_/new': typeof TemplatesNewRoute
   '/workspaces/new': typeof WorkspacesNewRoute
@@ -298,6 +316,8 @@ export interface FileRouteTypes {
     | '/broadcasts/$broadcastId'
     | '/broadcasts/new'
     | '/numbers/attach-token'
+    | '/oauth/consent'
+    | '/oauth/workspace'
     | '/templates/$name'
     | '/templates/new'
     | '/workspaces/new'
@@ -328,6 +348,8 @@ export interface FileRouteTypes {
     | '/broadcasts/$broadcastId'
     | '/broadcasts/new'
     | '/numbers/attach-token'
+    | '/oauth/consent'
+    | '/oauth/workspace'
     | '/templates/$name'
     | '/templates/new'
     | '/workspaces/new'
@@ -358,6 +380,8 @@ export interface FileRouteTypes {
     | '/broadcasts_/$broadcastId'
     | '/broadcasts_/new'
     | '/numbers_/attach-token'
+    | '/oauth/consent'
+    | '/oauth/workspace'
     | '/templates_/$name'
     | '/templates_/new'
     | '/workspaces/new'
@@ -389,6 +413,8 @@ export interface RootRouteChildren {
   BroadcastsBroadcastIdRoute: typeof BroadcastsBroadcastIdRoute
   BroadcastsNewRoute: typeof BroadcastsNewRoute
   NumbersAttachTokenRoute: typeof NumbersAttachTokenRoute
+  OauthConsentRoute: typeof OauthConsentRoute
+  OauthWorkspaceRoute: typeof OauthWorkspaceRoute
   TemplatesNameRoute: typeof TemplatesNameRoute
   TemplatesNewRoute: typeof TemplatesNewRoute
   WorkspacesNewRoute: typeof WorkspacesNewRoute
@@ -571,6 +597,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TemplatesNameRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/oauth/workspace': {
+      id: '/oauth/workspace'
+      path: '/oauth/workspace'
+      fullPath: '/oauth/workspace'
+      preLoaderRoute: typeof OauthWorkspaceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/consent': {
+      id: '/oauth/consent'
+      path: '/oauth/consent'
+      fullPath: '/oauth/consent'
+      preLoaderRoute: typeof OauthConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/numbers_/attach-token': {
       id: '/numbers_/attach-token'
       path: '/numbers/attach-token'
@@ -621,6 +661,8 @@ const rootRouteChildren: RootRouteChildren = {
   BroadcastsBroadcastIdRoute: BroadcastsBroadcastIdRoute,
   BroadcastsNewRoute: BroadcastsNewRoute,
   NumbersAttachTokenRoute: NumbersAttachTokenRoute,
+  OauthConsentRoute: OauthConsentRoute,
+  OauthWorkspaceRoute: OauthWorkspaceRoute,
   TemplatesNameRoute: TemplatesNameRoute,
   TemplatesNewRoute: TemplatesNewRoute,
   WorkspacesNewRoute: WorkspacesNewRoute,
