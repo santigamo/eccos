@@ -8,6 +8,9 @@ import type { ConnectFailureCode } from "@eccos/gateway-contract";
 import type { PickedBlocker } from "./connect-trouble";
 import { isFinishEvent, type ConnectPath, type SessionEvent } from "./embedded-signup";
 
+/** Where the email verification link lands (signup's `callbackURL`): the first signed-in page. */
+export const VERIFIED_PARAM = "verified";
+
 /** What the document needs to load the tracker. Null config ⇒ analytics off. */
 export interface AnalyticsConfig {
   scriptUrl: string;
@@ -65,9 +68,11 @@ export function analyticsBootstrapScript(): string {
   return `(${installAnalyticsHooks.toString()})(window, ${JSON.stringify(BEFORE_SEND_HOOK)});`;
 }
 
+export type AuthMethod = "email" | "google";
+
 export interface AnalyticsEventMap {
-  signup_submit: undefined;
-  signin_submit: undefined;
+  signup_submit: { method: AuthMethod };
+  signin_submit: { method: AuthMethod };
   connect_choice: { path: ConnectPath };
   es_popup_open: undefined;
   es_finish: undefined;

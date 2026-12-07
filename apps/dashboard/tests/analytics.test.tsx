@@ -145,7 +145,7 @@ describe("analytics hooks", () => {
 });
 
 test("tracking helpers are silent no-ops without a tracker", () => {
-  expect(() => track("signup_submit")).not.toThrow();
+  expect(() => track("signup_submit", { method: "email" })).not.toThrow();
   expect(() => track("connect_choice", { path: "new-number" })).not.toThrow();
   expect(() => trackSessionEvent({ event: "FINISH" })).not.toThrow();
   expect(() => trackSessionEvent({ event: "CANCEL", currentStep: "PHONE_NUMBER" })).not.toThrow();

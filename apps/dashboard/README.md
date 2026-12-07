@@ -179,6 +179,8 @@ Production secrets (Worker secrets, set with `wrangler secret put`):
   disagreeing id surfaces as `403 invalid_api_key` — blaming the key rather than the pairing.
   A secret rather than a var because it carries the provider host and the repo is
   public. The adapter validates it and fails closed on boot once the key is set
+- `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` — optional "Continue with Google"; both or no
+  button. Setup in `docs/deployment.md` ("Google sign-in")
 
 Apply the auth schema before serving traffic: `bun run db:migrate:local` for
 local development; `wrangler d1 migrations apply eccos-auth --remote -c wrangler.production.jsonc`

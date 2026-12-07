@@ -28,12 +28,20 @@ export const en = {
       PASSWORD_TOO_LONG: "That password is too long.",
       INVALID_TOKEN: "That link is invalid or has expired. Request a new one.",
       TOKEN_EXPIRED: "That link is invalid or has expired. Request a new one.",
+      ACCOUNT_NOT_LINKED: "Google has not verified this address. Sign in with your password instead.",
     } as Record<string, string>,
     rateLimited: "Too many attempts. Wait a few minutes, then try again.",
     /** A `?error=` the page arrived with, in a code it does not know. */
     generic: "Something went wrong. Please try again.",
     suppressed: "Email to this address is currently blocked. Use a different address.",
     undeliverable: "That email address cannot receive mail. Check it for typos and try again.",
+  },
+
+  google: {
+    or: "or",
+    continue: "Continue with Google",
+    pending: "Opening Google…",
+    failed: "Could not reach Google. Please try again.",
   },
 
   signIn: {

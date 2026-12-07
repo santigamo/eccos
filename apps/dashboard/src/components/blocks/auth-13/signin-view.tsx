@@ -4,6 +4,7 @@ import { signUpHref } from "@/auth/redirect-target";
 import { AuthSplitShell } from "./components/auth";
 import { LoginForm, type FormSubmitEvent } from "./components/login-form";
 import { TwoFactorForm } from "./components/two-factor-form";
+import { GoogleSignIn } from "./components/google-sign-in";
 import { authErrorMessage, authSearchError } from "@/components/auth/auth-page";
 import { useMessages } from "@/i18n/context";
 import { auth } from "@/messages/auth";
@@ -21,16 +22,21 @@ import { pendingAuthorizationURL } from "@/auth/pending-authorization";
 export function SignInView({
   redirectTo,
   searchError,
+  google,
+  twoFactorPending,
 }: {
   redirectTo: string;
   searchError: string | null;
+  google: boolean;
+  /** A Google sign-in stopped for the account's second factor (`social-two-factor.ts`). */
+  twoFactorPending: boolean;
 }) {
   const m = useMessages(auth);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(authSearchError(searchError, m.errors));
   const [pending, setPending] = useState(false);
-  const [challenged, setChallenged] = useState(false);
+  const [challenged, setChallenged] = useState(twoFactorPending);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string | null>>({});
 
   useEffect(() => {
@@ -54,7 +60,7 @@ export function SignInView({
     setFieldErrors({});
     setPending(true);
     setError(null);
-    track("signin_submit");
+    track("signin_submit", { method: "email" });
     let result: Awaited<ReturnType<typeof authClient.signIn.email>>;
     try {
       result = await authClient.signIn.email({
@@ -117,6 +123,7 @@ export function SignInView({
         onEmailChange={setEmail}
         onPasswordChange={setPassword}
         signUpHref={signUpHref(redirectTo === "/" ? undefined : redirectTo)}
+        google={google ? <GoogleSignIn event="signin_submit" redirectTo={redirectTo} /> : null}
       />
     </AuthSplitShell>
   );

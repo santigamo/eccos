@@ -1,6 +1,7 @@
-import { createFileRoute, useSearch } from "@tanstack/react-router";
+import { createFileRoute, useLoaderData, useSearch } from "@tanstack/react-router";
 import { SignUpView } from "../components/blocks/auth-13/signup-view";
 import { safeRedirectTarget } from "../auth/redirect-target";
+import { loadGoogleSignIn } from "../server/google-sign-in";
 
 type SignupSearch = { redirect?: string };
 
@@ -12,10 +13,12 @@ export function signupSearch(search: Record<string, unknown>): SignupSearch {
 
 export const Route = createFileRoute("/signup")({
   validateSearch: signupSearch,
+  loader: loadGoogleSignIn,
   component: SignUpPage,
 });
 
 function SignUpPage() {
   const { redirect } = useSearch({ from: "/signup" });
-  return <SignUpView redirectTo={redirect} />;
+  const google = useLoaderData({ from: "/signup" });
+  return <SignUpView redirectTo={redirect} google={google} />;
 }

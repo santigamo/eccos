@@ -22,17 +22,18 @@ import {
 } from "@/components/auth/auth-page";
 import { PasswordField } from "@/components/auth/password-field";
 import { track } from "@/lib/analytics";
-import { VERIFIED_PARAM } from "@/components/analytics";
+import { markVerified } from "@/components/analytics";
 import { useMessages } from "@/i18n/context";
 import { auth } from "@/messages/auth";
 import type { FormSubmitEvent } from "./components/login-form";
+import { GoogleSignIn } from "./components/google-sign-in";
 
 /**
  * Sign-up view on the reui auth-13 split-screen skeleton, adapted to the
  * Eccos design contract (same shell as sign-in — machine-voice labels, the
  * real email+password flow, anti-enumeration posture, no external images).
  */
-export function SignUpView({ redirectTo }: { redirectTo?: string }) {
+export function SignUpView({ redirectTo, google }: { redirectTo?: string; google: boolean }) {
   // Where the verification link lands: an invitee who signs up must end on the
   // invitation, not on /onboarding, and an agent's pending authorization resumes.
   const m = useMessages(auth);
@@ -64,7 +65,7 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
     event.preventDefault();
     setPending(true);
     setError(null);
-    track("signup_submit");
+    track("signup_submit", { method: "email" });
     let result: Awaited<ReturnType<typeof authClient.signUp.email>>;
     try {
       result = await authClient.signUp.email({
@@ -276,6 +277,8 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
               </Button>
             </form>
 
+            {google ? <GoogleSignIn event="signup_submit" redirectTo={redirectTo ?? "/"} /> : null}
+
             <div className="text-muted-foreground text-sm">
               {m.signUp.haveAccount}{" "}
               <a
@@ -290,10 +293,4 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
       </div>
     </AuthSplitShell>
   );
-}
-
-function markVerified(path: string): string {
-  const url = new URL(path, window.location.origin);
-  url.searchParams.set(VERIFIED_PARAM, "1");
-  return url.pathname + url.search + url.hash;
 }

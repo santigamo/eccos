@@ -1,8 +1,21 @@
 import { useEffect } from "react";
-import { analyticsBootstrapScript, BEFORE_SEND_HOOK, linkVisit, whenUmamiReady, type AnalyticsConfig } from "../lib/analytics";
+import {
+  analyticsBootstrapScript,
+  BEFORE_SEND_HOOK,
+  linkVisit,
+  VERIFIED_PARAM,
+  whenUmamiReady,
+  type AnalyticsConfig,
+} from "../lib/analytics";
 
-/** Where the email verification link lands (signup's `callbackURL`): the first signed-in page. */
-export const VERIFIED_PARAM = "verified";
+export { VERIFIED_PARAM };
+
+/** `path` marked, so its first page links the visit (`LinkVerifiedVisit`). */
+export function markVerified(path: string): string {
+  const url = new URL(path, window.location.origin);
+  url.searchParams.set(VERIFIED_PARAM, "1");
+  return url.pathname + url.search + url.hash;
+}
 
 /** Null config renders nothing: no tracker, no hook. Pageviews are Umami's own, under the signed-in user's hashed id. */
 export function AnalyticsScripts({ analytics }: { analytics: AnalyticsConfig | null }) {
