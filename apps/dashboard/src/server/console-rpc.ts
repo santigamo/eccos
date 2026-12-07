@@ -1,0 +1,196 @@
+/**
+ * `ConsoleRPC`: what the console serves `apps/mcp` over a private service binding
+ * (packages/console-contract, design § 2.2). The token is a pointer, never evidence: every call
+ * re-reads the grant, the live role and the account link, and nothing is cached.
+ */
+
+import { WorkerEntrypoint } from "cloudflare:workers";
+import {
+  AGENT_SCOPES,
+  type ActorRef,
+  type AgentAction,
+  type AuthorizeResult,
+  type BillingLink,
+  type BillingResult,
+  type ConsoleApi,
+  type ElevationResult,
+  type GrantRefusalCode,
+  type MemberRole,
+} from "@eccos/console-contract";
+import type { GatewayApi } from "@eccos/gateway-contract";
+import { createLocalJWKSet, type JSONWebKeySet, jwtVerify } from "jose";
+import { createAuth } from "../auth/auth";
+import { authConfigFromEnv } from "../auth/config";
+import { roleAllows } from "../auth/identity";
+import { WORKSPACE_CLAIM } from "../auth/oauth-provider";
+import { billingReturnUrl, billingState, checkoutUrl, portalUrl } from "../billing/account";
+import { type Billing, billingFor } from "../billing/context";
+import { type GrantRef, mayElevate, openElevationRequest, readGrant } from "./agent-grants";
+import { auditEvent } from "./audit";
+
+export interface ConsoleDeps {
+  db: D1Database;
+  gateway: GatewayApi;
+  /** The authorization server's public keys, read in process. */
+  jwks(): Promise<JSONWebKeySet>;
+  /** The console origin: the token issuer and the host of the approval page. */
+  origin: string;
+  /** The MCP resource every token must be bound to. */
+  resource: string;
+  billing: Billing | null;
+  now?: () => number;
+}
+
+const ROLES: MemberRole[] = ["owner", "admin", "operator", "viewer"];
+const TOOL_NAME = /^[a-z][a-z_]{0,63}$/;
+
+/** The highest of a member's roles (Better Auth stores several comma-separated). */
+const highestRole = (role: string): MemberRole | null => {
+  const held = role.split(",").map((name) => name.trim());
+  return ROLES.find((name) => held.includes(name)) ?? null;
+};
+
+/** Role actions ∩ scope actions; `send` takes operator+ and `eccos:send`. */
+function actionsOf(role: string, scope: string[]): AgentAction[] {
+  return Object.entries(AGENT_SCOPES)
+    .filter(([name]) => scope.includes(name))
+    .map(([, action]) => action)
+    .filter((action) => roleAllows(role, action === "send" ? "operate" : action));
+}
+
+type Live = { ok: true; role: MemberRole; accountId: string; elevatedUntil: number | null } | { ok: false; code: GrantRefusalCode };
+
+/** Steps 2 to 5 of `authorize`, which every other method repeats for the grant it names. */
+async function liveGrant(deps: ConsoleDeps, grant: GrantRef, accountId?: string): Promise<Live> {
+  const state = await readGrant(deps.db, grant, deps.now?.());
+  if (!state.consented) return { ok: false, code: "revoked" };
+  const role = state.role === null ? null : highestRole(state.role);
+  if (!role) return { ok: false, code: "not_a_member" };
+  const link = await deps.gateway.getOrganizationAccountLink(grant.organizationId);
+  if (link?.status !== "active" || (accountId !== undefined && link.accountId !== accountId)) return { ok: false, code: "no_account" };
+  return { ok: true, role, accountId: link.accountId, elevatedUntil: state.elevatedUntil };
+}
+
+export async function authorize(deps: ConsoleDeps, resource: string, token: string): Promise<AuthorizeResult> {
+  if (resource !== deps.resource) return { ok: false, code: "invalid_token" };
+  let payload: Record<string, unknown>;
+  try {
+    ({ payload } = await jwtVerify(token, createLocalJWKSet(await deps.jwks()), {
+      issuer: deps.origin,
+      audience: resource,
+      typ: "at+jwt",
+      requiredClaims: ["azp", "sub", "exp"],
+      currentDate: deps.now ? new Date(deps.now()) : undefined,
+    }));
+  } catch {
+    return { ok: false, code: "invalid_token" };
+  }
+  const organizationId = payload[WORKSPACE_CLAIM];
+  if (typeof organizationId !== "string" || !organizationId) return { ok: false, code: "invalid_token" };
+  const grant = { userId: String(payload.sub), clientId: String(payload.azp), organizationId };
+  const live = await liveGrant(deps, grant);
+  if (!live.ok) return live;
+  const scope = typeof payload.scope === "string" ? payload.scope.split(" ").filter(Boolean) : [];
+  return {
+    ok: true,
+    actor: { ...grant, accountId: live.accountId, role: live.role, actions: actionsOf(live.role, scope), elevatedUntil: live.elevatedUntil },
+    audience: resource,
+    expiresAt: Number(payload.exp),
+    scope,
+  };
+}
+
+export async function requestElevation(deps: ConsoleDeps, actor: ActorRef, tool: string): Promise<ElevationResult> {
+  const live = await liveGrant(deps, actor, actor.accountId);
+  if (!live.ok) return live;
+  if (!mayElevate(live.role) || !TOOL_NAME.test(tool)) return { ok: false, code: "forbidden" };
+  const opened = await openElevationRequest(deps.db, actor, tool, deps.now?.());
+  if (opened.created) {
+    auditEvent({
+      action: "agent_elevation_request",
+      actorUserId: actor.userId,
+      organizationId: actor.organizationId,
+      accountId: actor.accountId,
+      resource: { tool, requestId: opened.requestId },
+      outcome: "success",
+      via: "mcp",
+      clientId: actor.clientId,
+    });
+  }
+  const url = new URL("/agents/approve", deps.origin);
+  url.searchParams.set("request", opened.requestId);
+  return { ok: true, request: { requestId: opened.requestId, url: url.href, expiresAt: opened.expiresAt } };
+}
+
+type BillingGate = { ok: true; billing: Billing } | { ok: false; code: GrantRefusalCode | "forbidden" | "billing_disabled" };
+
+/** Billing takes admin or owner, as in the console. */
+async function billingGate(deps: ConsoleDeps, actor: ActorRef): Promise<BillingGate> {
+  const live = await liveGrant(deps, actor, actor.accountId);
+  if (!live.ok) return live;
+  if (!roleAllows(live.role, "administer")) return { ok: false, code: "forbidden" };
+  return deps.billing ? { ok: true, billing: deps.billing } : { ok: false, code: "billing_disabled" };
+}
+
+export async function getBilling(deps: ConsoleDeps, actor: ActorRef): Promise<BillingResult> {
+  const gate = await billingGate(deps, actor);
+  return gate.ok ? { ok: true, billing: await billingState(deps.gateway, actor.accountId) } : gate;
+}
+
+export async function startCheckout(deps: ConsoleDeps, actor: ActorRef): Promise<BillingLink> {
+  const gate = await billingGate(deps, actor);
+  if (!gate.ok) return gate;
+  const user = await deps.db.prepare(`SELECT "email" FROM "user" WHERE "id" = ?`).bind(actor.userId).first<{ email: string }>();
+  if (!user) return { ok: false, code: "not_a_member" };
+  const successUrl = billingReturnUrl(deps.origin, deps.origin);
+  const link = await checkoutUrl(gate.billing, { accountId: actor.accountId, email: user.email, successUrl });
+  auditEvent({
+    action: "funnel_checkout_started",
+    actorUserId: actor.userId,
+    organizationId: actor.organizationId,
+    accountId: actor.accountId,
+    outcome: "success",
+    via: "mcp",
+    clientId: actor.clientId,
+  });
+  return { ok: true, ...link };
+}
+
+export async function openBillingPortal(deps: ConsoleDeps, actor: ActorRef): Promise<BillingLink> {
+  const gate = await billingGate(deps, actor);
+  if (!gate.ok) return gate;
+  const stored = await deps.gateway.getAccountBilling(actor.accountId);
+  if (!stored?.customerId) return { ok: false, code: "no_billing_account" };
+  return { ok: true, kind: "portal", url: await portalUrl(gate.billing, actor.accountId) };
+}
+
+function consoleDeps(env: Cloudflare.Env): ConsoleDeps {
+  const config = authConfigFromEnv(env);
+  return {
+    db: env.DB,
+    gateway: env.GATEWAY,
+    jwks: async () => (await createAuth(config).api.getJwks()) as JSONWebKeySet,
+    origin: new URL(config.baseURL).origin,
+    resource: config.mcpResource,
+    billing: billingFor(env),
+  };
+}
+
+/** The `CONSOLE` binding of `apps/mcp` (entrypoint `ConsoleRPC`). */
+export class ConsoleRPC extends WorkerEntrypoint<Cloudflare.Env> implements ConsoleApi {
+  authorize(resource: string, token: string) {
+    return authorize(consoleDeps(this.env), resource, token);
+  }
+  requestElevation(actor: ActorRef, tool: string) {
+    return requestElevation(consoleDeps(this.env), actor, tool);
+  }
+  getBilling(actor: ActorRef) {
+    return getBilling(consoleDeps(this.env), actor);
+  }
+  startCheckout(actor: ActorRef) {
+    return startCheckout(consoleDeps(this.env), actor);
+  }
+  openBillingPortal(actor: ActorRef) {
+    return openBillingPortal(consoleDeps(this.env), actor);
+  }
+}

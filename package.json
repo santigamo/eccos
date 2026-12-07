@@ -43,7 +43,7 @@
     "check:dashboard": "bun run typecheck:dashboard && bun run test:dashboard && bun run build:dashboard",
     "typecheck:dashboard": "cd apps/dashboard && bun run typecheck",
     "test:dashboard": "cd apps/dashboard && bun run test",
-    "build:dashboard": "cd apps/dashboard && bunx vite build",
+    "build:dashboard": "cd apps/dashboard && bunx vite build && bun scripts/check-entrypoints.ts",
     "format": "biome format --write .",
     "deploy": "bun scripts/check-production-config.ts && cd apps/gateway && wrangler deploy -c wrangler.production.jsonc",
     "cf-types": "cd apps/gateway && wrangler types --strict-vars=false",

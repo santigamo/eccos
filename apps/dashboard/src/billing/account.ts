@@ -110,13 +110,13 @@ export async function billingPage(
 export async function checkoutUrl(
   { creem, gateway }: Billing,
   input: { accountId: string; email: string; successUrl: string },
-): Promise<string> {
+): Promise<{ kind: "checkout" | "portal"; url: string }> {
   const stored = await storedBilling(gateway, input.accountId);
   if (stored.subscriptionId && stored.customerId) {
     const subscription = await creem.subscription(stored.subscriptionId);
-    if (!subscriptionEnded(subscription.status)) return creem.portalUrl(stored.customerId);
+    if (!subscriptionEnded(subscription.status)) return { kind: "portal", url: await creem.portalUrl(stored.customerId) };
   }
-  return creem.checkoutUrl({ ...input, numbers: await billableNumbers(gateway, input.accountId) });
+  return { kind: "checkout", url: await creem.checkoutUrl({ ...input, numbers: await billableNumbers(gateway, input.accountId) }) };
 }
 
 export async function portalUrl({ creem, gateway }: Billing, accountId: string): Promise<string> {

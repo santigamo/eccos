@@ -75,7 +75,7 @@ Each numbered item is one pull request, sized for review on its own. Tests come 
       claims per account, and `write_failed`.
 - [ ] 1.4c Claim page and `POST /api/claim` in the console: POST-only redemption, token in body
       or fragment, wrong-token limit, creator re-check. Tests: a GET spends nothing.
-- [ ] 1.5 `packages/console-contract`, `ConsoleRPC.authorize` and `requestElevation`. `authorize`
+- [x] 1.5 `packages/console-contract`, `ConsoleRPC.authorize` and `requestElevation`. `authorize`
       verifies with `auth.api.getJwks()` and `jose`. Tests: every refusal in the spec's
       "re-derived on every request" requirement, against a real D1 and a control-plane stub; a
       CI check that the built `dist/server` still exports `ConsoleRPC`.

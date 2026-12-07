@@ -132,6 +132,7 @@ async function scheduled(controller: ScheduledController): Promise<void> {
 }
 
 export { FunnelMailRPC } from "./server/funnel-rpc";
+export { ConsoleRPC } from "./server/console-rpc";
 
 export default Sentry.withSentry(() => sentryOptions, {
   ...createServerEntry({ fetch: handleFetch }),
