@@ -25,9 +25,8 @@ import { type Deployment, type getDashboardState, getDeployment, getHeldEvents, 
 import { getSessionUser } from "../organizations"
 import { useRootRefresh } from "../hooks/use-root-refresh"
 import { watchUnhandledSignIn } from "../lib/follow-sign-in"
-import { PUBLIC_PATHS } from "../auth/redirect-target"
+import { BEARER_LINK_PATHS, PUBLIC_PATHS } from "../auth/redirect-target"
 import { OAUTH_PAGES } from "../auth/pending-authorization"
-import { CONNECT_LINK_PATH } from "../lib/connect-link/api"
 import { type AnalyticsConfig, analyticsFor } from "../lib/analytics"
 import { normalizeSearchWabaId } from "../lib/search"
 import { PRE_WORKSPACE_ROUTES, hasWabaScope, requirementSatisfied } from "../lib/scope-requirements"
@@ -243,7 +242,7 @@ export function onboardingWorkspaceCreated(stage: DashboardState["stage"]): bool
  * the lock and the bounce cannot disagree.
  */
 export function rootRedirect(pathname: string, state: RootState): "/onboarding" | "/" | "/numbers" | undefined {
-  if (!state.ok || pathname === CONNECT_LINK_PATH || OAUTH_PAGES.has(pathname)) return undefined
+  if (!state.ok || BEARER_LINK_PATHS.has(pathname) || OAUTH_PAGES.has(pathname)) return undefined
   const created = onboardingWorkspaceCreated(state.data.stage)
   if (!created && !PRE_WORKSPACE_ROUTES.has(pathname)) return "/onboarding"
   if (created && pathname === "/onboarding") return "/"
@@ -287,7 +286,7 @@ function RootComponent() {
       lanternExempt={LANTERN_EXEMPT_PATHS.has(pathname)}
       analytics={analyticsFor(pathname, state.analytics)}
     >
-      {state.ok && state.data.stage !== "no-organization" && pathname !== CONNECT_LINK_PATH && !OAUTH_PAGES.has(pathname) ? (
+      {state.ok && state.data.stage !== "no-organization" && !BEARER_LINK_PATHS.has(pathname) && !OAUTH_PAGES.has(pathname) ? (
         // Authenticated tenant context. The chrome wraps every state that has
         // an organization, including the one with no WABA yet: the user is
         // signed in, so they must be able to see who they are and sign out.

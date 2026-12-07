@@ -76,7 +76,7 @@ Each numbered item is one pull request, sized for review on its own. Tests come 
       `listSecretClaims`. Worker tests: single use, expiry leaves nothing, concurrency. The
       hardening follow-up adds cancellation by a newer secret or claim, a bound of 20 pending
       claims per account, and `write_failed`.
-- [ ] 1.4c Claim page and `POST /api/claim` in the console: POST-only redemption, token in body
+- [x] 1.4c Claim page and `POST /api/claim` in the console: POST-only redemption, token in body
       or fragment, wrong-token limit, creator re-check. Tests: a GET spends nothing.
 - [x] 1.5 `packages/console-contract`, `ConsoleRPC.authorize` and `requestElevation`. `authorize`
       verifies with `auth.api.getJwks()` and `jose`. Tests: every refusal in the spec's

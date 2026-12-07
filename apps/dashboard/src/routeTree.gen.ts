@@ -27,6 +27,7 @@ import { Route as EventsRouteImport } from './routes/events'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as ConversationsRouteImport } from './routes/conversations'
 import { Route as ConnectRouteImport } from './routes/connect'
+import { Route as ClaimRouteImport } from './routes/claim'
 import { Route as BroadcastsRouteImport } from './routes/broadcasts'
 import { Route as BillingRouteImport } from './routes/billing'
 import { Route as ApiKeysRouteImport } from './routes/api-keys'
@@ -131,6 +132,11 @@ const ConnectRoute = ConnectRouteImport.update({
   path: '/connect',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ClaimRoute = ClaimRouteImport.update({
+  id: '/claim',
+  path: '/claim',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BroadcastsRoute = BroadcastsRouteImport.update({
   id: '/broadcasts',
   path: '/broadcasts',
@@ -202,6 +208,7 @@ export interface FileRoutesByFullPath {
   '/api-keys': typeof ApiKeysRoute
   '/billing': typeof BillingRoute
   '/broadcasts': typeof BroadcastsRoute
+  '/claim': typeof ClaimRoute
   '/connect': typeof ConnectRoute
   '/conversations': typeof ConversationsRoute
   '/deliveries': typeof DeliveriesRoute
@@ -235,6 +242,7 @@ export interface FileRoutesByTo {
   '/api-keys': typeof ApiKeysRoute
   '/billing': typeof BillingRoute
   '/broadcasts': typeof BroadcastsRoute
+  '/claim': typeof ClaimRoute
   '/connect': typeof ConnectRoute
   '/conversations': typeof ConversationsRoute
   '/deliveries': typeof DeliveriesRoute
@@ -269,6 +277,7 @@ export interface FileRoutesById {
   '/api-keys': typeof ApiKeysRoute
   '/billing': typeof BillingRoute
   '/broadcasts': typeof BroadcastsRoute
+  '/claim': typeof ClaimRoute
   '/connect': typeof ConnectRoute
   '/conversations': typeof ConversationsRoute
   '/deliveries': typeof DeliveriesRoute
@@ -304,6 +313,7 @@ export interface FileRouteTypes {
     | '/api-keys'
     | '/billing'
     | '/broadcasts'
+    | '/claim'
     | '/connect'
     | '/conversations'
     | '/deliveries'
@@ -337,6 +347,7 @@ export interface FileRouteTypes {
     | '/api-keys'
     | '/billing'
     | '/broadcasts'
+    | '/claim'
     | '/connect'
     | '/conversations'
     | '/deliveries'
@@ -370,6 +381,7 @@ export interface FileRouteTypes {
     | '/api-keys'
     | '/billing'
     | '/broadcasts'
+    | '/claim'
     | '/connect'
     | '/conversations'
     | '/deliveries'
@@ -404,6 +416,7 @@ export interface RootRouteChildren {
   ApiKeysRoute: typeof ApiKeysRoute
   BillingRoute: typeof BillingRoute
   BroadcastsRoute: typeof BroadcastsRoute
+  ClaimRoute: typeof ClaimRoute
   ConnectRoute: typeof ConnectRoute
   ConversationsRoute: typeof ConversationsRoute
   DeliveriesRoute: typeof DeliveriesRoute
@@ -561,6 +574,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConnectRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/claim': {
+      id: '/claim'
+      path: '/claim'
+      fullPath: '/claim'
+      preLoaderRoute: typeof ClaimRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/broadcasts': {
       id: '/broadcasts'
       path: '/broadcasts'
@@ -660,6 +680,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiKeysRoute: ApiKeysRoute,
   BillingRoute: BillingRoute,
   BroadcastsRoute: BroadcastsRoute,
+  ClaimRoute: ClaimRoute,
   ConnectRoute: ConnectRoute,
   ConversationsRoute: ConversationsRoute,
   DeliveriesRoute: DeliveriesRoute,

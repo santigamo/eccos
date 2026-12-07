@@ -16,10 +16,14 @@ export const PUBLIC_PATHS: ReadonlySet<string> = new Set([
   "/forgot-password",
   "/reset-password",
   "/connect",
+  "/claim",
 ]);
 
 /** Public pages that serve a signed-in visitor too, instead of sending them into the console. */
-export const SESSION_NEUTRAL_PATHS: ReadonlySet<string> = new Set(["/reset-password", "/connect"]);
+export const SESSION_NEUTRAL_PATHS: ReadonlySet<string> = new Set(["/reset-password", "/connect", "/claim"]);
+
+/** Public pages opened by a bearer link whose URL fragment is the credential: no app chrome and no tracker. */
+export const BEARER_LINK_PATHS: ReadonlySet<string> = new Set(["/connect", "/claim"]);
 
 /**
  * The app pages a sign-in may return to — every route in `routeTree.gen.ts`
