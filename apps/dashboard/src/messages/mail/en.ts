@@ -100,6 +100,7 @@ export const en: MailCopy = {
         "3441067": "It looks like another WhatsApp provider is still holding it. Normally, once they release the number, it connects on the next try.",
         "3441069": "It looks like the number is still in use in the regular WhatsApp app. Normally, once it is free there, it connects on the next try.",
         "3441075": "It looks like Meta asked for the 6-digit PIN that protects the number. Normally, with the PIN at hand, it connects on the next try.",
+        "1690114": "It looks like Meta would not create another business portfolio for your Facebook account. Normally, choosing the one you already have connects on the next try.",
       },
     },
   },

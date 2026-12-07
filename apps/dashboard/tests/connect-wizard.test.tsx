@@ -324,6 +324,7 @@ describe("a code Meta reported opens its fix card", () => {
     ["4563004", "Use a code instead of the QR", "Use an access code instead"],
     ["3441075", "Meta asks for the six-digit PIN", "Two-step verification"],
     ["3441069", "Move to WhatsApp Business first", "See step by step"],
+    ["1690114", "Choose the business portfolio you already have", "See step by step"],
   ])("%s", async (code, title, shown) => {
     const host = await reported(code);
     expect(heading(host)).toBe(title);

@@ -170,6 +170,12 @@ export const pt: ConnectCopy = {
       line: "Suas conversas vêm junto.",
       detail: "Instale o WhatsApp Business, entre com o mesmo número e traga suas conversas. A Meta costuma pedir cerca de uma semana de uso normal antes de conectar.",
     },
+    "portfolio-limit": {
+      title: "Escolha o portfólio empresarial que já tem",
+      line: "A Meta não deixa você criar outro.",
+      where: "meta",
+      detail: "A Meta limita quantos portfólios uma pessoa pode criar. Quando a Meta pedir o portfólio empresarial, escolha um que já existe. Nenhum serve? Exclua um sem uso em Configurações do negócio; a exclusão leva 24 horas para ser definitiva.",
+    },
     popup: {
       title: "Seu navegador bloqueou a Meta",
       line: "Permita pop-ups deste site, uma vez.",

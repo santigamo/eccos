@@ -29,6 +29,7 @@ export const pt: MailCopy = {
         "3441067": "Parece que outro provedor de WhatsApp ainda está com ele. Normalmente, quando ele o libera, o número conecta na tentativa seguinte.",
         "3441069": "Parece que o número ainda está em uso no app normal do WhatsApp. Normalmente, quando ele fica livre lá, conecta na tentativa seguinte.",
         "3441075": "Parece que a Meta pediu o PIN de 6 dígitos que protege o número. Normalmente, com o PIN em mãos, conecta na tentativa seguinte.",
+        "1690114": "Parece que a Meta não quis criar outro portfólio empresarial para sua conta do Facebook. Normalmente, escolhendo o que você já tem, conecta na próxima tentativa.",
       },
     },
   },
