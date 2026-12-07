@@ -287,9 +287,9 @@ export const statusGet = defineTool({
   stepUp: false,
   title: "Get a WhatsApp number's health and counters",
   description: [
-    "Returns the health (healthy, degraded or unhealthy) of one active WhatsApp Business account (WABA) and its counters: inbound events by type,",
+    "Returns the health (healthy, degraded or unhealthy) of one active or disconnected WhatsApp Business account (WABA) and its counters: inbound events by type,",
     "outbound messages by status and forwards to the webhook target by status. Use it to confirm a number works after setup, or to see why",
-    "events are not arriving. A WABA that is not active yet has no status: call numbers_list instead. It changes nothing.",
+    "events are not arriving. A WABA that is pending or failed has no status: call numbers_list instead. It changes nothing.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput }),
   outputSchema: z.object({
@@ -305,16 +305,19 @@ export const statusGet = defineTool({
   run: async (input, actor, deps) => {
     const { gateway } = deps.for("view");
     const waba = await ownedWaba(deps, actor, input.wabaId);
-    if (waba.status !== "active") {
+    // A disconnected WABA was active and still receives what Meta delivers, so it has counters.
+    if (waba.status !== "active" && waba.status !== "disconnected") {
       throw new ToolError(
         `WABA ${waba.wabaId} is ${waba.status}, not active, so it has no status yet. Call numbers_list to see why and what to do.`,
       );
     }
     const status = await gateway.getStatus(waba.wabaId, actor.accountId);
+    const disconnected =
+      waba.status === "disconnected" ? " This WABA is disconnected: Eccos can no longer send from it. Call numbers_list for what to do." : "";
     return {
       wabaId: waba.wabaId,
       health: status.health,
-      detail: HEALTH_DETAIL[status.health],
+      detail: `${HEALTH_DETAIL[status.health]}${disconnected}`,
       phoneNumberId: status.connection.phoneNumberId,
       displayPhoneNumber: status.connection.displayPhone,
       connectedAt: status.connection.connectedAt,

@@ -26,7 +26,13 @@ type Draft = Omit<Step, "detail" | "nextTool"> & { fact: string; next?: { tool: 
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-const toStep = ({ fact, next, ...rest }: Draft, actor: McpActor, deps: ToolDeps): Step => ({ ...rest, ...offer(deps, actor, fact, next) });
+/** A blocked step names no tool: what moves it is the step it waits on. */
+const toStep = ({ fact, next, ...rest }: Draft, actor: McpActor, deps: ToolDeps): Step =>
+  rest.blockedBy
+    ? { ...rest, detail: `${fact} It waits on the ${rest.blockedBy} step.`, nextTool: null }
+    : { ...rest, ...offer(deps, actor, fact, next) };
+
+const ids = (wabas: { wabaId: string }[]) => wabas.map((waba) => waba.wabaId).join(", ");
 
 /** `null` when this connection may not see billing (contract § 4: billing state is administer). */
 function subscriptionStep(result: BillingResult | null, actor: McpActor): Draft {
@@ -95,23 +101,27 @@ function numberStep(wabas: AccountWabaResource[], subscription: Draft): Draft {
   };
 }
 
-function webhookStep(wabaId: string | null, hasTarget: boolean): Draft {
+/** Every WABA the checklist follows has a forwarding target, or the step names the ones without. */
+function webhookStep(wabas: { wabaId: string; hasTarget: boolean }[]): Draft {
   const base = { id: "webhook", count: null } as const;
-  if (wabaId === null) {
+  if (wabas.length === 0) {
     return {
       ...base,
       state: "todo",
       fact: "No forwarding target can be set until a WhatsApp Business account is connected.",
-      next: { tool: "webhook_set" },
       blockedBy: "number",
     };
   }
-  if (hasTarget) return { ...base, state: "done", fact: `Events from WABA ${wabaId} are forwarded to its subscriber URL.`, blockedBy: null };
+  const missing = wabas.filter((waba) => !waba.hasTarget);
+  if (missing.length === 0) {
+    const its = wabas.length === 1 ? "its" : "their";
+    return { ...base, state: "done", fact: `Events from WABA ${ids(wabas)} are forwarded to ${its} subscriber URL.`, blockedBy: null };
+  }
   return {
     ...base,
     state: "todo",
-    fact: `No subscriber URL is set for WABA ${wabaId}, so inbound events are held.`,
-    next: { tool: "webhook_set", call: "Call webhook_set with the URL that should receive them." },
+    fact: `No subscriber URL is set for WABA ${ids(missing)}, so inbound events are held.`,
+    next: { tool: "webhook_set", call: `Call webhook_set with ${wabas.length > 1 ? "each wabaId and " : ""}the URL that should receive them.` },
     blockedBy: null,
   };
 }
@@ -148,19 +158,19 @@ function approvedTemplates(result: TemplatesResult): number | null {
   return rows.filter((row) => String((row as { status?: unknown })?.status ?? "").toUpperCase() === "APPROVED").length;
 }
 
-function templateStep(wabaId: string | null, approved: number | null): Draft {
+/** Every WABA the checklist follows has an approved template; `approved` is null where Meta's list could not be read. */
+function templateStep(wabas: { wabaId: string; approved: number | null }[]): Draft {
   const base = { id: "template" } as const;
-  if (wabaId === null) {
+  if (wabas.length === 0) {
     return {
       ...base,
       state: "todo",
       count: 0,
       fact: "No message template can be created until a WhatsApp Business account is connected.",
-      next: { tool: "template_create" },
       blockedBy: "number",
     };
   }
-  if (approved === null) {
+  if (wabas.some((waba) => waba.approved === null)) {
     return {
       ...base,
       state: "unknown",
@@ -169,20 +179,16 @@ function templateStep(wabaId: string | null, approved: number | null): Draft {
       blockedBy: null,
     };
   }
-  if (approved > 0) {
-    return {
-      ...base,
-      state: "done",
-      count: approved,
-      fact: `${plural(approved, "approved template", "approved templates")} on WABA ${wabaId}.`,
-      blockedBy: null,
-    };
+  const count = wabas.reduce((sum, waba) => sum + (waba.approved ?? 0), 0);
+  const missing = wabas.filter((waba) => waba.approved === 0);
+  if (missing.length === 0) {
+    return { ...base, state: "done", count, fact: `${plural(count, "approved template", "approved templates")} on WABA ${ids(wabas)}.`, blockedBy: null };
   }
   return {
     ...base,
     state: "todo",
-    count: 0,
-    fact: `No approved message template on WABA ${wabaId}.`,
+    count,
+    fact: `No approved message template on WABA ${ids(missing)}.`,
     next: { tool: "template_create", call: "Call template_create; Meta reviews a template before it can be sent." },
     blockedBy: null,
   };
@@ -218,23 +224,29 @@ export const workspaceGet = defineTool({
       gateway.listAccountResources(actor.accountId),
       administer ? administer.gateway.listApiKeys(actor.accountId) : null,
     ]);
-    // Whether a forwarding target exists is a view fact, as in the console's checklist
-    // (server/gateway.ts hasForwardingTarget); the config and its URL are operate.
-    const waba = resources.wabas.length > 0 ? selectWaba(actor.accountId, resources.wabas, undefined, false, "any") : null;
-    const [hasTarget, templates] = waba
-      ? await Promise.all([
-          gateway.hasSubscriber(waba.wabaId, actor.accountId),
-          gateway.listTemplates(waba.wabaId, 100, actor.accountId),
-        ])
-      : [null, null];
+    // Every active WABA, or the one the console would pick while none is active yet. Whether a
+    // forwarding target exists is a view fact, as in the console's checklist (server/gateway.ts
+    // hasForwardingTarget); the config and its URL are operate.
+    const active = resources.wabas.filter((waba) => waba.status === "active");
+    const followed =
+      active.length > 0 ? active : resources.wabas.length > 0 ? [selectWaba(actor.accountId, resources.wabas, undefined, false, "any")] : [];
+    const checked = await Promise.all(
+      followed.map(async ({ wabaId }) => {
+        const [hasTarget, templates] = await Promise.all([
+          gateway.hasSubscriber(wabaId, actor.accountId),
+          gateway.listTemplates(wabaId, 100, actor.accountId),
+        ]);
+        return { wabaId, hasTarget: hasTarget === true, approved: approvedTemplates(templates) };
+      }),
+    );
 
     const subscription = subscriptionStep(billing, actor);
     const steps = [
       subscription,
       numberStep(resources.wabas, subscription),
-      webhookStep(waba?.wabaId ?? null, hasTarget === true),
+      webhookStep(checked),
       apiKeyStep(keys ? keys.filter((key) => key.revokedAt === null).length : null, actor),
-      templateStep(waba?.wabaId ?? null, templates ? approvedTemplates(templates) : 0),
+      templateStep(checked),
     ].map((draft) => toStep(draft, actor, deps));
     return {
       actingAs: { userId: actor.userId, role: actor.role },

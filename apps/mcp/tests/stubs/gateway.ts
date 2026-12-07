@@ -137,10 +137,12 @@ export class GatewayRPC extends WorkerEntrypoint {
     return fixture.results?.sendTemplateTest ?? { ok: true, messageId: "wamid.STUB1" };
   }
 
-  /** As the real one: only an active WABA the account owns has a status. */
+  /** As the real one (control plane `getWaba`): only an active or disconnected WABA the account owns has a status. */
   async getStatus(wabaId: string, accountId: string): Promise<GatewayStatus> {
     const fixture = owned("getStatus", accountId);
-    const waba = fixture.resources.wabas.find((candidate) => candidate.wabaId === wabaId && candidate.status === "active");
+    const waba = fixture.resources.wabas.find(
+      (candidate) => candidate.wabaId === wabaId && (candidate.status === "active" || candidate.status === "disconnected"),
+    );
     if (!waba) throw new Error(`WABA "${wabaId}" is not owned by account "${accountId}"`);
     return (
       fixture.status?.[wabaId] ?? {
