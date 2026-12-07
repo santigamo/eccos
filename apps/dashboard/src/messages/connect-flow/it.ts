@@ -174,7 +174,7 @@ export const it: ConnectCopy = {
       title: "Scegli il portfolio aziendale che hai già",
       line: "Meta non ti lascia crearne un altro.",
       where: "meta",
-      detail: "Meta limita quanti portfolio può creare una persona. Quando Meta chiede l'azienda, scegli quella esistente. Non ti serve? Elimina un portfolio inutilizzato in Impostazioni aziendali; Meta lo libera a eliminazione conclusa.",
+      detail: "Meta limita quanti portfolio può creare una persona. Quando Meta chiede il portfolio aziendale, scegline uno esistente. Nessuno va bene? Eliminane uno inutilizzato in Impostazioni aziendali; l'eliminazione diventa definitiva dopo 24 ore.",
     },
     popup: {
       title: "Il browser ha bloccato Meta",

@@ -174,7 +174,7 @@ export const es: ConnectCopy = {
       title: "Elige el porfolio empresarial que ya tienes",
       line: "Meta no te deja crear otro.",
       where: "meta",
-      detail: "Meta limita cuántos porfolios puede crear una persona. Cuando Meta pida la empresa, elige la que ya existe. ¿No te sirve? Borra un porfolio sin uso en Configuración del negocio; Meta lo libera cuando termina el borrado.",
+      detail: "Meta limita cuántos porfolios puede crear una persona. Cuando Meta pida el porfolio empresarial, elige uno que ya exista. ¿No te sirve ninguno? Borra uno sin uso en Configuración del negocio; el borrado tarda 24 horas en ser definitivo.",
     },
     popup: {
       title: "Tu navegador bloqueó a Meta",

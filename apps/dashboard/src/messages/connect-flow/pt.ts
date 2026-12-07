@@ -174,7 +174,7 @@ export const pt: ConnectCopy = {
       title: "Escolha o portfólio empresarial que já tem",
       line: "A Meta não deixa você criar outro.",
       where: "meta",
-      detail: "A Meta limita quantos portfólios uma pessoa pode criar. Quando a Meta pedir a empresa, escolha a que já existe. Não serve? Exclua um portfólio sem uso em Configurações do negócio; a Meta o libera quando a exclusão termina.",
+      detail: "A Meta limita quantos portfólios uma pessoa pode criar. Quando a Meta pedir o portfólio empresarial, escolha um que já existe. Nenhum serve? Exclua um sem uso em Configurações do negócio; a exclusão leva 24 horas para ser definitiva.",
     },
     popup: {
       title: "Seu navegador bloqueou a Meta",
