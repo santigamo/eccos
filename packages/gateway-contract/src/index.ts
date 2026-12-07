@@ -629,7 +629,7 @@ export interface AccountFunnel {
   pausesAt: number | null;
   /** Why it pauses at `pausesAt`, or why a timer paused it. */
   pauseReason: PauseReason | null;
-  /** When the day-12 never-activated warning fell due; null until then. */
+  /** When the pause warning fell due (24h before the window ends, or day 12 without activation); null until then. A timer pause comes at least 24h after it. */
   warningDueAt: number | null;
 }
 

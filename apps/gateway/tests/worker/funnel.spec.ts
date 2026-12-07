@@ -225,6 +225,8 @@ describe("timers", () => {
     const deadline = T0 + HOUR + 72 * HOUR;
     expect((await funnel()).funnel).toMatchObject({ activatedAt: T0 + HOUR, pausesAt: deadline, pauseReason: "window_ended" });
 
+    await timers(T0 + HOUR + 48 * HOUR);
+    expect((await funnel()).funnel.warningDueAt).toBe(T0 + HOUR + 48 * HOUR);
     await timers(deadline - 1);
     expect((await funnel()).billingStatus).toBe("setup");
     await timers(deadline);
@@ -244,7 +246,27 @@ describe("timers", () => {
     expect(await funnel()).toMatchObject({ billingStatus: "paused", funnel: { pauseReason: "never_activated" } });
   });
 
+  it("warn an account whose deadline passed unwarned, and pause it a day later", async () => {
+    await cp((i) => i.recordActivation(TEST_WABA_ID, T0, "webhook_2xx"));
+    await timers(T0 + 10 * DAY);
+    expect(await funnel()).toMatchObject({
+      billingStatus: "setup",
+      funnel: { warningDueAt: T0 + 10 * DAY, pausesAt: T0 + 11 * DAY, pauseReason: "window_ended" },
+    });
+    await timers(T0 + 11 * DAY - 1);
+    expect((await funnel()).billingStatus).toBe("setup");
+    await timers(T0 + 11 * DAY);
+    expect((await funnel()).billingStatus).toBe("paused");
+  });
+
+  it("drop the never-activated warning once the account activates", async () => {
+    await timers(T0 + 12 * DAY);
+    await cp((i) => i.recordActivation(TEST_WABA_ID, T0 + 13 * DAY, "outbound_delivered"));
+    expect((await funnel()).funnel).toMatchObject({ warningDueAt: null, pausesAt: T0 + 13 * DAY + 72 * HOUR });
+  });
+
   it("run from the worker's cron", async () => {
+    await timers(T0 + 12 * DAY);
     at(T0 + 14 * DAY);
     await worker.scheduled!(createScheduledController({ scheduledTime: new Date(T0 + 14 * DAY) }), env, createExecutionContext());
     expect((await funnel()).billingStatus).toBe("paused");
@@ -266,14 +288,16 @@ describe("timers", () => {
   it("log activated, paused and paid as audit lines", async () => {
     const info = vi.spyOn(console, "info");
     await cp((i) => i.recordActivation(TEST_WABA_ID, T0, "webhook_2xx"));
+    await timers(T0 + 48 * HOUR);
     await timers(T0 + 72 * HOUR);
     await cp((i) => i.setAccountBilling(TEST_ACCOUNT_ID, { billingStatus: "active", subscriptionId: "sub_1" }));
     const lines = info.mock.calls.map(([line]) => JSON.parse(String(line))).filter((line) => line.area === "audit");
-    expect(lines.map((line) => line.action)).toEqual(["funnel_activated", "funnel_paused", "funnel_paid"]);
+    expect(lines.map((line) => line.action)).toEqual(["funnel_activated", "funnel_warning_due", "funnel_paused", "funnel_paid"]);
     expect(lines[0]).toMatchObject({ accountId: TEST_ACCOUNT_ID, resource: { trigger: "webhook_2xx" } });
   });
 
   it("let a payment after the pause reopen sends", async () => {
+    await timers(T0 + 12 * DAY);
     await timers(T0 + 14 * DAY);
     await cp((i) => i.setAccountBilling(TEST_ACCOUNT_ID, { billingStatus: "active", subscriptionId: "sub_1" }));
     expect((await sendText()).status).toBe(200);
@@ -390,13 +414,14 @@ describe("funnel emails", () => {
     await tick(T0 + 2 * HOUR);
     expect(kinds()).toEqual(["activated", "activated", "activated"]);
 
+    await tick(T0 + 48 * HOUR);
     mailFails = true;
     await tick(T0 + 72 * HOUR);
     expect((await funnel()).billingStatus).toBe("paused");
     mailFails = false;
     await tick(T0 + 72 * HOUR + 5 * 60_000);
     await tick(T0 + 72 * HOUR + 10 * 60_000);
-    expect(kinds()).toEqual(["activated", "activated", "activated", "paused", "paused"]);
+    expect(kinds()).toEqual(["activated", "activated", "activated", "window_ending", "paused", "paused"]);
   });
 
   it("sends nothing to a legacy account", async () => {
@@ -438,6 +463,7 @@ describe("funnel emails", () => {
     billingOn();
     delete (env as { FUNNEL_MAIL?: unknown }).FUNNEL_MAIL;
     await cp((i) => i.recordActivation(TEST_WABA_ID, T0, "webhook_2xx"));
+    await tick(T0 + 48 * HOUR);
     await tick(T0 + 72 * HOUR);
     expect((await funnel()).billingStatus).toBe("paused");
     expect(await cp((i) => i.sendFunnelMail())).toEqual({ sent: 0, failed: 0 });
