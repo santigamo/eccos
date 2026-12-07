@@ -62,16 +62,15 @@ describe("workspace_get", () => {
             id: "number",
             state: "todo",
             count: 0,
-            detail:
-              "No WhatsApp number is connected. Call connect_link_create and give the person the link; they connect a number through Embedded Signup.",
-            nextTool: "connect_link_create",
+            detail: "No WhatsApp number is connected. It waits on the subscription step.",
+            nextTool: null,
             blockedBy: "subscription",
           },
           {
             id: "webhook",
             state: "todo",
             count: null,
-            detail: "No forwarding target can be set until a WhatsApp Business account is connected. This connection was not granted the eccos:configure scope that configure needs. Ask the person to connect the agent again and grant it.",
+            detail: "No forwarding target can be set until a WhatsApp Business account is connected. It waits on the number step.",
             nextTool: null,
             blockedBy: "number",
           },
@@ -87,7 +86,7 @@ describe("workspace_get", () => {
             id: "template",
             state: "todo",
             count: 0,
-            detail: "No message template can be created until a WhatsApp Business account is connected. This connection was not granted the eccos:configure scope that configure needs. Ask the person to connect the agent again and grant it.",
+            detail: "No message template can be created until a WhatsApp Business account is connected. It waits on the number step.",
             nextTool: null,
             blockedBy: "number",
           },
@@ -221,20 +220,40 @@ describe("workspace_get", () => {
     });
   });
 
-  it("names every next tool for an owner holding every scope", async () => {
+  it("names the next tool of every step that is not blocked, for an owner holding every scope", async () => {
     await gatewayStub.seed("acct-a", { resources: account("acct-a") });
-    await consoleStub.setBilling("acct-a", CLOSED);
+    await consoleStub.setBilling("acct-a", OPEN);
     const client = await connect(await grantToken(makeActor()));
     const steps = ((await workspaceGet(client)).structuredContent as { setup: { steps: { nextTool: unknown }[] } }).setup.steps;
     await client.close();
 
-    expect(steps.map((step) => step.nextTool)).toEqual([
-      "billing_checkout_link",
-      "connect_link_create",
-      "webhook_set",
-      "api_key_create",
-      "template_create",
-    ]);
+    expect(steps.map((step) => step.nextTool)).toEqual([null, "connect_link_create", null, "api_key_create", null]);
+  });
+
+  it("follows every active WABA, naming the ones without a webhook or an approved template", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: account("acct-a", { wabas: [activeWaba("waba-1", "acct-a", ["111"]), activeWaba("waba-2", "acct-a", ["222"])] }),
+      subscriber: { "waba-1": { url: "https://hooks.acme.example/wa", hasSecret: true, lastForward: null } },
+      templates: {
+        "waba-1": { ok: true, data: { data: [{ name: "hello", status: "APPROVED" }] } },
+        "waba-2": { ok: true, data: { data: [] } },
+      },
+    });
+    await consoleStub.setBilling("acct-a", OPEN);
+    const client = await connect(await grantToken(makeActor()));
+    const steps = ((await workspaceGet(client)).structuredContent as { setup: { steps: { id: string }[] } }).setup.steps;
+    await client.close();
+
+    expect(steps.find((step) => step.id === "webhook")).toMatchObject({
+      state: "todo",
+      detail: "No subscriber URL is set for WABA waba-2, so inbound events are held. Call webhook_set with each wabaId and the URL that should receive them.",
+      nextTool: "webhook_set",
+    });
+    expect(steps.find((step) => step.id === "template")).toMatchObject({
+      state: "todo",
+      count: 1,
+      detail: "No approved message template on WABA waba-2. Call template_create; Meta reviews a template before it can be sent.",
+    });
   });
 
   it("names no tool an operator cannot call, and says who can", async () => {

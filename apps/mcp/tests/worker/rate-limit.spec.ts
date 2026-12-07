@@ -20,8 +20,9 @@ describe("rate limit", () => {
     expect(limited.status).toBe(429);
     expect(limited.headers.get("retry-after")).toBe("60");
     expect(await limited.json()).toEqual({
-      error: "rate_limited",
-      error_description: "Too many requests from this agent. Wait 60 seconds, then retry.",
+      jsonrpc: "2.0",
+      error: { code: -32000, message: "Too many requests from this agent. Wait 60 seconds, then retry." },
+      id: null,
     });
     expect(sameUserOtherClient.status).toBe(200);
     expect(otherUser.status).toBe(200);
