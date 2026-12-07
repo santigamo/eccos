@@ -23,7 +23,8 @@ Codex opens the browser: sign in to Eccos, pick the workspace and the scopes
 add `--no-browser`, open the printed URL yourself and paste the full redirect URL back into the
 terminal. Codex registers itself with Eccos automatically.
 
-Check the connection with `codex mcp list`, or `/mcp` in the TUI.
+Check the connection with `codex mcp list`, or `/mcp` in the TUI. To end access, revoke Codex in
+the console under **Settings > Connected agents**.
 
 ## Ask before changes
 
