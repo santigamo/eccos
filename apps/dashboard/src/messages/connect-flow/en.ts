@@ -187,6 +187,12 @@ export const en = {
       line: "Your chats come with you.",
       detail: "Install WhatsApp Business, sign in with the same number and bring your chats. Meta often wants about a week of normal use before it connects.",
     },
+    "portfolio-limit": {
+      title: "Choose the business portfolio you have",
+      line: "Meta won't let you create another one.",
+      where: "meta",
+      detail: "Meta limits how many portfolios one person can create. When Meta asks for the business, pick the existing one. Not yours to use? Delete an unused portfolio in Business Settings; Meta frees it after the deletion completes.",
+    },
     popup: {
       title: "Your browser blocked Meta",
       line: "Allow pop-ups for this site, once.",

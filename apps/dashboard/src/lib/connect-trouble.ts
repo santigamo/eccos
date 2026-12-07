@@ -8,7 +8,7 @@ export const EXCLUSIVE_BLOCKERS = ["meta-ai", "page", "provider", "unverified"] 
 export type ExclusiveBlocker = (typeof EXCLUSIVE_BLOCKERS)[number];
 
 /** A fix card: one template, one card per blocker. */
-export type Fix = ExclusiveBlocker | "qr" | "login" | "pin" | "regular-app" | "popup";
+export type Fix = ExclusiveBlocker | "qr" | "login" | "pin" | "regular-app" | "popup" | "portfolio-limit";
 
 /**
  * What the wizard shows after Meta's window: a fix card, "where did you get
@@ -29,6 +29,7 @@ const BY_CODE: Record<string, Fix> = {
   "4563004": "qr",
   "3441075": "pin",
   "3441069": "regular-app",
+  "1690114": "portfolio-limit",
 };
 
 /** Null while nothing went wrong, or while the window may just be behind this one. */
