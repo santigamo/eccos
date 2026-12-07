@@ -382,7 +382,7 @@ counts as already sent.
 | `funnel-recovery` | the console cron | `startConnect` writes a row due 2 h after the **first** try; Embedded Signup session events with an error code store it as the cause (3441067, 3441069, 3441075 get a cause sentence). Every cron run sends due rows, or settles them unsent if the account has a number by then. The cron is hourly, so it lands 2 to 3 h after the try. |
 | `funnel-activated` | gateway (dbb3.2) | at activation: first 2xx webhook delivery or first outbound delivered |
 | `funnel-window-ending` | gateway (dbb3.2) | 48 h after activation (24 h left). Skipped unless the account is still `setup` |
-| `funnel-paused` | gateway (dbb3.2) | when it pauses the account: window ended, or day 14 never activated. Skipped unless the account is still `paused` |
+| `funnel-paused` | gateway (dbb3.2) | when it pauses the account: window ended, or day 14 never activated, and never sooner than 24 h after the warning (an account whose deadline passed unwarned gets the warning first, with a date a day out). Skipped unless the account is still `paused` |
 | `funnel-never-activated` | gateway (dbb3.2) | day 12 after the first number connected, never activated. Skipped unless `setup` |
 
 **What dbb3.2 calls.** A service binding from the gateway to the dashboard's

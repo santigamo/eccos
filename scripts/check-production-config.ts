@@ -72,6 +72,11 @@ if (gateway && dashboard) {
       `! gateway billing is on but services has no FUNNEL_MAIL binding to "${dashboard.name}" (entrypoint FunnelMailRPC): no funnel email is sent until it is added`,
     );
   }
+  // keep_vars keeps a var deleted from this file live in Cloudflare: FUNNEL_PAUSES=off outlived
+  // its removal once, so billing must state the switch.
+  if (billing && gateway.vars.FUNNEL_PAUSES === undefined) {
+    errors.push('gateway billing is on but vars has no FUNNEL_PAUSES: set "on" (or "off"), since keep_vars keeps a deleted value live');
+  }
   if (billing && !(dashboard.triggers.crons ?? []).some((cron) => cron !== OAUTH_CLIENT_CLEANUP_CRON)) {
     errors.push(
       `dashboard billing is on but triggers.crons has no trigger besides the hourly "${OAUTH_CLIENT_CLEANUP_CRON}": the daily reconcile would never run`,
