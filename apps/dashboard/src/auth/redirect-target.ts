@@ -72,6 +72,9 @@ export function safeRedirectTarget(value: string | undefined): string | undefine
   return end === -1 ? pathname : pathname + value.slice(end);
 }
 
+/** The /signin query flag that opens the code step of a Google sign-in (`social-two-factor.ts`). */
+export const TWO_FACTOR_PARAM = "two_factor";
+
 function withRedirect(page: string, target: string | undefined): string {
   const redirect = safeRedirectTarget(target);
   return redirect ? `${page}?redirect=${encodeURIComponent(redirect)}` : page;

@@ -158,6 +158,7 @@ Admin bootstrap endpoints (`POST /v1/accounts`, `POST /v1/accounts/<id>/keys`,
 | `SIGUE_PROXY_SECRET` | Optional. Shared secret of a failover proxy that forwards the visitor IP (`apps/dashboard/src/server/sigue-proxy.ts`). With `SIGUE_PROXY_IPS` (var, comma-separated proxy egress IPs), requests from those IPs keep their own auth rate-limit buckets. Either one unset = off. |
 | `RECCADO_API_KEY` | Transactional email provider key (reccado). Absent = the development console sender, which logs instead of sending — never set that way in production. See [docs/auth-email-delivery.md](./auth-email-delivery.md) |
 | `RECCADO_ENDPOINT` | Full transactional message endpoint, `https://<host>/v1/mailboxes/<mailboxId>/transactional/messages`. A secret rather than a var because it carries the provider host and the repo is public — the Cloudflare account subdomain deliberately stays out of it. Required whenever `RECCADO_API_KEY` is set; the adapter validates it and fails closed on boot without it |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional. "Continue with Google" on sign-in and sign-up, offered only when both are set; see [Google sign-in](#google-sign-in) |
 
 ### `apps/dashboard` — non-secret vars (`apps/dashboard/wrangler.jsonc` → `vars`)
 
@@ -191,6 +192,29 @@ browser-supplied selector.
 > Configure these non-secret Access vars in `apps/dashboard/wrangler.jsonc` or pass them through
 > the dashboard deploy helper. Keep actual secrets out of the repository and set gateway secrets
 > with `wrangler secret put`.
+
+### Google sign-in
+
+Optional. With both `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` set, sign-in and sign-up offer
+"Continue with Google"; with either unset there is no button and nothing else changes. To create
+the client, in the Google Cloud Console:
+
+1. **APIs & Services → OAuth consent screen**: user type *External*, the app name, a support
+   email, and the console's domain under *Authorized domains*. The scopes are the defaults
+   (`openid`, `email`, `profile`), which need no verification. Publish the app (*In production*):
+   while it is *Testing*, only the listed test users can sign in.
+2. **APIs & Services → Credentials → Create credentials → OAuth client ID**: type *Web
+   application*; *Authorized JavaScript origins* `<BETTER_AUTH_URL>`; *Authorized redirect URIs*
+   `<BETTER_AUTH_URL>/api/auth/callback/google` (add `http://localhost:3000/api/auth/callback/google`
+   to a separate development client if you want it locally).
+3. From `apps/dashboard`: `wrangler secret put GOOGLE_CLIENT_ID` and
+   `wrangler secret put GOOGLE_CLIENT_SECRET`. For local development, put both in
+   `apps/dashboard/.dev.vars`.
+
+A Google sign-in joins the account with the same address only when Google has verified it; an
+unverified sign-up is joined, verified, and loses the password it was created with. An account
+with two-factor authentication is still asked for its code (`src/auth/social-two-factor.ts`). No
+migration is needed: Google's tokens live in the existing `account` columns.
 
 ### Billing
 
@@ -320,6 +344,8 @@ wrangler secret put RECCADO_API_KEY
 # already binds to exactly one mailbox. The adapter validates it and fails
 # closed if the key is set and this is missing or malformed.
 wrangler secret put RECCADO_ENDPOINT
+wrangler secret put GOOGLE_CLIENT_ID      # optional: "Continue with Google" (both, or neither)
+wrangler secret put GOOGLE_CLIENT_SECRET
 cd ../..
 
 cd apps/dashboard && wrangler d1 migrations apply eccos-auth --remote -c wrangler.production.jsonc

@@ -33,6 +33,7 @@ import type { Locale } from "../i18n/locales";
 import { oauthAuthorizationServer } from "./oauth-provider";
 import { ac, owner, admin, operator, viewer } from "./permissions";
 import { signupOrphanGuard } from "./signup-orphans";
+import { socialTwoFactor } from "./social-two-factor";
 import { STEP_UP_WINDOW_SECONDS } from "./step-up";
 import { stepUpGuard, stepUpOrganizationHooks } from "./step-up-guard";
 import type { AttemptLimiter } from "../server/attempt-limit";
@@ -262,6 +263,8 @@ export interface AuthConfig {
    * for one. Mail sent within the request is written in it; `getAuthForRequest` sets it.
    */
   requestLocale?: Locale;
+  /** The Google OAuth client; without one there is no Google sign-in. */
+  google?: { clientId: string; clientSecret: string };
   /** Caps invitation sends per inviter. `authConfigFromEnv` always sets it; hand-built test configs may not. */
   invitationLimiter?: AttemptLimiter;
 }
@@ -309,6 +312,19 @@ function twoFactorMail(mail: MailSender, requestLocale: Locale | undefined): Two
   };
 }
 
+/**
+ * An address Google has not verified gets no session, as a password sign-up's does not
+ * (contract §7). Checked here, on the stored user, and not with the provider's own
+ * `requireEmailVerification`: that one reads the user as it was before linking verified it,
+ * and so refuses an unverified sign-up that Google has just verified.
+ */
+async function refuseUnverified(context: GenericEndpointContext, userId: string): Promise<void> {
+  const user = await context.context.internalAdapter.findUserById(userId);
+  if (!user?.emailVerified) {
+    throw new APIError("FORBIDDEN", { code: "EMAIL_NOT_VERIFIED", message: "Email not verified" });
+  }
+}
+
 export function createAuth(config: AuthConfig) {
   assertValidConfig(config);
 
@@ -328,6 +344,12 @@ export function createAuth(config: AuthConfig) {
     baseURL: config.baseURL,
     trustedOrigins: config.trustedOrigins,
     disabledPaths: authorizationServer.disabledPaths,
+    socialProviders: config.google ? { google: { ...config.google, prompt: "select_account" as const } } : {},
+    // A Google sign-in joins the account with the same address when Google has verified it.
+    // Google is deliberately not a trusted provider: trust would also link an address Google
+    // has NOT verified onto someone else's account. An unverified local account (a sign-up whose
+    // mail was never opened) is linked too, and loses its password (the account hook below).
+    account: { accountLinking: { enabled: true, requireLocalEmailVerified: false } },
     // The language mail is written in when no request says one. Written by the hooks below and
     // by `saveUserLocale`, never by a client (`input: false`); null until the first of those.
     user: { additionalFields: { locale: { type: "string" as const, required: false, input: false } } },
@@ -339,12 +361,27 @@ export function createAuth(config: AuthConfig) {
             config.requestLocale ? { data: { ...user, locale: config.requestLocale } } : { data: user },
         },
       },
+      account: {
+        create: {
+          // Whoever chose an unverified account's password never proved the address, so it goes
+          // when Google proves it; kept, it would open the account Google just verified.
+          before: async (account: { userId: string; providerId: string }, context: GenericEndpointContext | null) => {
+            if (account.providerId === "credential" || !context) return;
+            // The internal adapter: a new Google user is created inside a transaction.
+            const { internalAdapter } = context.context;
+            const user = await internalAdapter.findUserById(account.userId);
+            const password = user && !user.emailVerified && (await internalAdapter.findCredentialAccount(account.userId));
+            if (password) await internalAdapter.deleteAccount(password.id);
+          },
+        },
+      },
       session: {
         create: {
           // At sign-in: a user without a language gets the one the request asked for.
           // One conditional UPDATE: the hook sees the session, not the user, so asking whether
           // the language is set would cost a read as well. A failure here never blocks sign-in.
           before: async (session: { userId: string }, context: GenericEndpointContext | null) => {
+            if (context?.path === "/callback/:id") await refuseUnverified(context, session.userId);
             if (!config.requestLocale || !context) return;
             try {
               await context.context.adapter.updateMany({
@@ -496,8 +533,11 @@ export function createAuth(config: AuthConfig) {
       signupOrphanGuard(),
       // TOTP for owner/admin step-up before sensitive actions (contract §8).
       // The issuer is the account name an authenticator app shows.
-      twoFactor({ issuer: "Eccos" }),
+      // `allowPasswordless`: an account without a password (Google only) enrolls with the
+      // mailed code alone; one with a password is still asked for it.
+      twoFactor({ issuer: "Eccos", allowPasswordless: true }),
       stepUpGuard(),
+      socialTwoFactor(),
       // After the guard: an enrolled caller is asked for step-up first.
       enrollmentProof(twoFactorMail(config.mail, config.requestLocale)),
       organization({

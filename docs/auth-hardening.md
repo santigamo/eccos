@@ -219,7 +219,25 @@ dialog that unmounts mid-enrollment cannot take them with it.
 ### Email verification
 
 - `requireEmailVerification: true` — no session can be created for an
-  unverified address.
+  unverified address. A Google sign-in is held to the same rule on the stored
+  user (`refuseUnverified` in `src/auth/auth.ts`).
+
+### Google sign-in
+
+- Optional (`GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET`). Account linking joins
+  a Google sign-in to the account with the same address only when Google says it
+  verified it: Google is not a trusted provider, so an unverified Google address
+  never lands on someone else's account. An unverified local account is joined
+  and verified, and its password is deleted: whoever chose it never proved the
+  address.
+- Two-factor is not skipped: Better Auth challenges only password sign-ins, so
+  `src/auth/social-two-factor.ts` turns the Google callback's session for an
+  enrolled account into the plugin's own code challenge on `/signin`. Sign-in
+  with a bare Google ID token is refused.
+- A Google-only account has no password. It enrolls in TOTP with the mailed
+  code alone (`allowPasswordless`; an account with a password is still asked
+  for it), then steps up like anyone else. It can set a password through
+  "Forgot password?".
 - `requireEmailVerificationOnInvitation: true` — invitations only go to
   verified identities.
 

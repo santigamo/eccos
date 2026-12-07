@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { authClient } from "../../auth/auth-client";
 import { useMessages } from "../../i18n/context";
 import { type TwoFactorCopy, twoFactor } from "../../messages/two-factor";
@@ -91,11 +91,15 @@ function startError(code: string | undefined, fallback: string, m: TwoFactorCopy
   }
 }
 
-/** The password, then the code mailed to the account's address, before any secret exists. */
+/**
+ * The password, then the code mailed to the account's address, before any
+ * secret exists. An account without a password (Google only) has the code alone.
+ */
 function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
   // Not fixed ids: the panel and the step-up sheet can be mounted together.
   const id = useId();
   const m = useMessages(twoFactor);
+  const hasPassword = useHasPassword();
   const [password, setPassword] = useState("");
   const [emailCode, setEmailCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -105,7 +109,9 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
   async function sendCode() {
     setBusy(true);
     setError(null);
-    const result = await authClient.twoFactor.sendEnableCode({ password }).catch(() => null);
+    const result = await authClient.twoFactor
+      .sendEnableCode(hasPassword ? { password } : {})
+      .catch(() => null);
     setBusy(false);
     if (result && !result.error) {
       setEmailCode("");
@@ -119,7 +125,10 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
     setBusy(true);
     setError(null);
     const result = await authClient
-      .$fetch<Setup>("/two-factor/enable", { method: "POST", body: { password, emailCode } })
+      .$fetch<Setup>("/two-factor/enable", {
+        method: "POST",
+        body: hasPassword ? { password, emailCode } : { emailCode },
+      })
       .catch(() => null);
     setBusy(false);
     if (result?.data?.totpURI) {
@@ -166,7 +175,7 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
             {m.setup.emailHint}
           </p>
         </Field>
-      ) : (
+      ) : hasPassword ? (
         <PasswordField
           id={`${id}-password`}
           label={m.setup.password}
@@ -176,9 +185,9 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
           hasError={Boolean(error)}
           errorId={error ? `${id}-error` : undefined}
         />
-      )}
+      ) : null}
       <div className="flex gap-2">
-        <Button type="submit" variant="outline" disabled={busy || !(sent ? emailCode.trim() : password)}>
+        <Button type="submit" variant="outline" disabled={busy || !(sent ? emailCode.trim() : password || !hasPassword)}>
           {sent || resuming ? (busy ? m.setup.starting : m.setup.continue) : busy ? m.setup.sending : m.setup.emailMe}
         </Button>
         {sent ? (
@@ -194,6 +203,20 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
       ) : null}
     </form>
   );
+}
+
+/** Whether the account has a password: assumed until the account list says it has none. */
+function useHasPassword(): boolean {
+  const [hasPassword, setHasPassword] = useState(true);
+  useEffect(() => {
+    void authClient
+      .listAccounts()
+      .then((result) => {
+        if (result.data) setHasPassword(result.data.some((account) => account.providerId === "credential"));
+      })
+      .catch(() => {});
+  }, []);
+  return hasPassword;
 }
 
 function VerifyStep({ totpURI, onVerified }: { totpURI: string; onVerified: () => void }) {
