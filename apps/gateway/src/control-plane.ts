@@ -53,10 +53,9 @@ import {
   funnelMailer,
   funnelOf,
   type FunnelRow,
+  PAUSE_NOTICE_MS,
   pendingPause,
-  UNACTIVATED_PAUSE_MS,
-  WARNING_AFTER_MS,
-  WINDOW_ENDING_AFTER_MS,
+  warningAt,
 } from "./funnel";
 import { withTimeout } from "./with-timeout";
 import { sha256Hex, toBase64Url } from "./encoding";
@@ -1405,7 +1404,8 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (!row) return;
     const accountId = row.account_id as string;
     const changed = this.sql.exec(
-      "UPDATE accounts SET activated_at = ? WHERE account_id = ? AND activated_at IS NULL AND connected_at > 0",
+      // The never-activated warning no longer applies: the window gets its own.
+      "UPDATE accounts SET activated_at = ?, warning_due_at = NULL WHERE account_id = ? AND activated_at IS NULL AND connected_at > 0",
       at,
       accountId,
     ).rowsWritten;
@@ -1470,8 +1470,8 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /**
    * The funnel timers, from the cron: an account in `setup` (stored or by default) whose clock
-   * runs pauses 72h after it activated, or 14 days after it connected without activating, and
-   * gets its day-12 warning flagged. Billing off, nothing is timed. Every other status, a paid
+   * runs is warned 24h before its 72h window ends, or on day 12 without activating, and pauses at
+   * the deadline but never sooner than 24h after that warning. Billing off, nothing is timed. Every other status, a paid
    * one included, is never touched: the pause is one conditional UPDATE, so a payment written
    * first wins. Each step queues its funnel email; `sendFunnelMail` sends it.
    */
@@ -1488,7 +1488,10 @@ export class EccosControlPlane extends DurableObject<Env> {
       .toArray() as unknown as (FunnelRow & { account_id: string })[];
     for (const row of rows) {
       const pause = pendingPause(row);
-      if (pause && now >= pause.at) {
+      const warnAt = warningAt(row);
+      if (!pause || warnAt === null) continue;
+      // A pause always follows its warning by a day, even for an account whose deadline passed unwarned.
+      if (row.warning_due_at !== null && now >= pause.at) {
         this.sql.exec(
           `UPDATE accounts SET connect_policy = 'paused', paused_reason = ?
             WHERE account_id = ? AND (connect_policy IS NULL OR connect_policy = 'setup')`,
@@ -1498,19 +1501,16 @@ export class EccosControlPlane extends DurableObject<Env> {
         funnelEvent("paused", row.account_id, this.organizationOf(row.account_id), { reason: pause.reason });
         this.queueFunnelMail(row.account_id, { kind: "paused", pausedAt: now, reason: pause.reason });
         done.paused += 1;
-      } else if (row.activated_at && now >= Number(row.activated_at) + WINDOW_ENDING_AFTER_MS) {
-        this.queueFunnelMail(row.account_id, {
-          kind: "window_ending",
-          windowEndsAt: Number(row.activated_at) + ACTIVATION_WINDOW_MS,
-        });
-      } else if (!row.activated_at && row.warning_due_at === null && now >= Number(row.connected_at) + WARNING_AFTER_MS) {
+      } else if (row.warning_due_at === null && now >= warnAt) {
         this.sql.exec("UPDATE accounts SET warning_due_at = ? WHERE account_id = ?", now, row.account_id);
-        funnelEvent("warning_due", row.account_id, this.organizationOf(row.account_id));
-        this.queueFunnelMail(row.account_id, {
-          kind: "never_activated_warning",
-          connectedAt: Number(row.connected_at),
-          pausesAt: Number(row.connected_at) + UNACTIVATED_PAUSE_MS,
-        });
+        funnelEvent("warning_due", row.account_id, this.organizationOf(row.account_id), { reason: pause.reason });
+        const pausesAt = Math.max(pause.at, now + PAUSE_NOTICE_MS);
+        this.queueFunnelMail(
+          row.account_id,
+          row.activated_at
+            ? { kind: "window_ending", windowEndsAt: pausesAt }
+            : { kind: "never_activated_warning", connectedAt: Number(row.connected_at), pausesAt },
+        );
         done.warned += 1;
       }
     }

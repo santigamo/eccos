@@ -30,11 +30,23 @@ export const FUNNEL_COLUMNS = "connected_at, activated_at, paused_reason, warnin
 
 type TimerReason = Exclude<PauseReason, "early_access_ended">;
 
-/** The pause a `setup` account is heading for, or null when it has no clock. */
+/** No timer pauses an account sooner than this after its warning fell due. */
+export const PAUSE_NOTICE_MS = 24 * HOUR_MS;
+
+/** The pause a `setup` account is heading for, or null when it has no clock. Never sooner than a day after its warning. */
 export function pendingPause(row: FunnelRow): { at: number; reason: TimerReason } | null {
   if (!row.connected_at) return null;
-  if (row.activated_at) return { at: row.activated_at + ACTIVATION_WINDOW_MS, reason: "window_ended" };
-  return { at: row.connected_at + UNACTIVATED_PAUSE_MS, reason: "never_activated" };
+  const pause: { at: number; reason: TimerReason } = row.activated_at
+    ? { at: row.activated_at + ACTIVATION_WINDOW_MS, reason: "window_ended" }
+    : { at: row.connected_at + UNACTIVATED_PAUSE_MS, reason: "never_activated" };
+  if (row.warning_due_at) pause.at = Math.max(pause.at, Number(row.warning_due_at) + PAUSE_NOTICE_MS);
+  return pause;
+}
+
+/** When the warning of a running clock falls due: 24h before the window ends, or on day 12 without activation. */
+export function warningAt(row: FunnelRow): number | null {
+  if (!row.connected_at) return null;
+  return row.activated_at ? row.activated_at + WINDOW_ENDING_AFTER_MS : row.connected_at + WARNING_AFTER_MS;
 }
 
 /**
