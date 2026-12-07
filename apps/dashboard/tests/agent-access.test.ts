@@ -1,0 +1,131 @@
+/**
+ * The person's side of an agent's grant (tasks 1.4 and 1.4a): only the grant's own user, still
+ * owner or admin, with TOTP and a recent second factor approves an elevation; a request expires;
+ * Connected agents lists the grant, ends its elevation, and revokes it.
+ */
+
+import { afterEach, describe, expect, test } from "bun:test";
+import { installServerFnMocks } from "./helpers/server-fn-mocks";
+import { BASE_URL, connectAgent } from "./helpers/agent-grant";
+import { enrollTotp } from "./helpers/step-up";
+
+const fakeEnv: Record<string, unknown> = {};
+let requestHeaders = new Headers();
+installServerFnMocks({
+  env: fakeEnv,
+  getRequest: () =>
+    new Request(`${BASE_URL}/agents/approve`, { headers: requestHeaders }),
+});
+
+const access = await import("../src/agent-access");
+const { openElevationRequest, readGrant } = await import(
+  "../src/server/agent-grants"
+);
+
+const gateway = {
+  ensureOrganizationAccount: async (organizationId: string) => ({
+    accountId: `acct-${organizationId}`,
+    status: "active",
+  }),
+  getOrganizationAccountLink: async (organizationId: string) => ({
+    accountId: `acct-${organizationId}`,
+    status: "active",
+  }),
+};
+
+afterEach(() => {
+  requestHeaders = new Headers();
+});
+
+async function pendingRequest(now = Date.now()) {
+  const flow = await connectAgent({
+    env: fakeEnv,
+    setHeaders: (headers) => {
+      requestHeaders = headers;
+    },
+    gateway,
+  });
+  const d1 = flow.db as unknown as D1Database;
+  const { requestId } = await openElevationRequest(
+    d1,
+    flow.ref,
+    "api_key_create",
+    now,
+  );
+  return { ...flow, d1, requestId };
+}
+
+describe("approving an elevation", () => {
+  test("needs a second factor; with one, the grant is elevated for 24 hours", async () => {
+    const { db, d1, ref, requestId } = await pendingRequest();
+    expect(await access.getAgentApproval({ data: { requestId } })).toEqual({
+      state: "pending",
+      clientName: "Agent",
+      workspaceName: "Shop",
+      tool: "api_key_create",
+    });
+    expect(await access.approveAgentRequest({ data: { requestId } })).toEqual({
+      ok: false,
+      reason: "totp-required",
+    });
+    expect((await readGrant(d1, ref)).elevatedUntil).toBeNull();
+
+    enrollTotp(db, "owner@corp.test");
+    const approved = await access.approveAgentRequest({ data: { requestId } });
+    expect(approved.ok && approved.until - Date.now()).toBeGreaterThan(
+      23 * 3600_000,
+    );
+    expect((await readGrant(d1, ref)).elevatedUntil).toBe(
+      approved.ok ? approved.until : -1,
+    );
+    expect(await access.approveAgentRequest({ data: { requestId } })).toEqual({
+      ok: false,
+      reason: "gone",
+    });
+  });
+
+  test("another user's request, an expired one and a demoted approver are refused", async () => {
+    const { db, requestId } = await pendingRequest();
+    enrollTotp(db, "owner@corp.test");
+    db.query("UPDATE member SET role = 'operator'").run();
+    expect(await access.approveAgentRequest({ data: { requestId } })).toEqual({
+      ok: false,
+      reason: "forbidden",
+    });
+
+    db.query(`UPDATE "agentElevation" SET "userId" = 'someone-else'`).run();
+    expect(await access.getAgentApproval({ data: { requestId } })).toEqual({
+      state: "gone",
+    });
+
+    const { db: db2, requestId: expired } = await pendingRequest(
+      Date.now() - 11 * 60_000,
+    );
+    enrollTotp(db2, "owner@corp.test");
+    expect(
+      await access.approveAgentRequest({ data: { requestId: expired } }),
+    ).toEqual({ ok: false, reason: "gone" });
+  });
+});
+
+describe("Connected agents", () => {
+  test("lists the grant, ends its elevation, and revoke removes it", async () => {
+    const { db, d1, ref, requestId } = await pendingRequest();
+    enrollTotp(db, "owner@corp.test");
+    await access.approveAgentRequest({ data: { requestId } });
+
+    const [agent] = await access.listConnectedAgents();
+    expect(agent).toEqual({
+      clientId: ref.clientId,
+      name: "Agent",
+      connectedAt: expect.any(Number),
+      elevatedUntil: expect.any(Number),
+    });
+
+    await access.endAgentElevation({ data: { clientId: ref.clientId } });
+    expect((await readGrant(d1, ref)).elevatedUntil).toBeNull();
+    await access.revokeConnectedAgent({ data: { clientId: ref.clientId } });
+    expect(await access.listConnectedAgents()).toEqual([]);
+    expect((await readGrant(d1, ref)).consented).toBe(false);
+  });
+});

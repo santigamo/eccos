@@ -140,7 +140,16 @@ export type SensitiveAction =
    * other funnel steps (`funnel_activated`, `funnel_paid`, `funnel_paused`) are logged
    * by the gateway in this same shape.
    */
-  | "funnel_checkout_started";
+  | "funnel_checkout_started"
+  /** An agent asked a person to approve sensitive actions; `resource.tool` is the tool that asked. */
+  | "agent_elevation_request"
+  /** A person approved (or was refused approving) an agent's sensitive actions for 24 hours. */
+  | "agent_elevation_approve"
+  /** A person ended an agent's elevation, or revoked its grant, under Connected agents. */
+  | "agent_elevation_end"
+  | "agent_grant_revoke"
+  /** A secret claim redeemed. Ids and the kind only, never the token or the secret. */
+  | "secret_claim_redeem";
 
 export interface AuditEvent {
   action: SensitiveAction;
@@ -154,6 +163,9 @@ export interface AuditEvent {
   resource?: Record<string, string | number | null>;
   outcome: "success" | "denied" | "failed";
   detail?: string;
+  /** Set when an agent acted through MCP, with its OAuth client id. */
+  via?: "mcp";
+  clientId?: string;
 }
 
 export function auditEvent(event: AuditEvent): void {

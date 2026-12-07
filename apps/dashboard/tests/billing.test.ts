@@ -401,19 +401,21 @@ describe("checkout", () => {
   test("a workspace with no subscription gets a checkout priced for its numbers", async () => {
     const { creem } = fakeCreem([]);
     const { gateway } = fakeGateway(undefined, { acc_1: 3 });
-    expect(await checkoutUrl({ config, creem, gateway }, input)).toBe("https://creem.test/checkout/acc_1/3");
+    expect(await checkoutUrl({ config, creem, gateway }, input)).toEqual({ kind: "checkout", url: "https://creem.test/checkout/acc_1/3" });
   });
 
   test("a subscription that still exists goes to the portal, an ended one to a new checkout", async () => {
     const stored = { acc_1: { billingStatus: "closed" as const, customerId: "cust_1", subscriptionId: "sub_1" } };
     const pastDue = fakeCreem([subscription({ status: "past_due" })]);
-    expect(await checkoutUrl({ config, creem: pastDue.creem, gateway: fakeGateway(stored).gateway }, input)).toBe(
-      "https://creem.test/portal/cust_1",
-    );
+    expect(await checkoutUrl({ config, creem: pastDue.creem, gateway: fakeGateway(stored).gateway }, input)).toEqual({
+      kind: "portal",
+      url: "https://creem.test/portal/cust_1",
+    });
     const ended = fakeCreem([subscription({ status: "canceled" })]);
-    expect(await checkoutUrl({ config, creem: ended.creem, gateway: fakeGateway(stored).gateway }, input)).toBe(
-      "https://creem.test/checkout/acc_1/0",
-    );
+    expect(await checkoutUrl({ config, creem: ended.creem, gateway: fakeGateway(stored).gateway }, input)).toEqual({
+      kind: "checkout",
+      url: "https://creem.test/checkout/acc_1/0",
+    });
   });
 });
 

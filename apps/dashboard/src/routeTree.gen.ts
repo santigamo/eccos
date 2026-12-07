@@ -27,6 +27,7 @@ import { Route as EventsRouteImport } from './routes/events'
 import { Route as DeliveriesRouteImport } from './routes/deliveries'
 import { Route as ConversationsRouteImport } from './routes/conversations'
 import { Route as ConnectRouteImport } from './routes/connect'
+import { Route as ClaimRouteImport } from './routes/claim'
 import { Route as BroadcastsRouteImport } from './routes/broadcasts'
 import { Route as BillingRouteImport } from './routes/billing'
 import { Route as ApiKeysRouteImport } from './routes/api-keys'
@@ -34,9 +35,12 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as WorkspacesNewRouteImport } from './routes/workspaces.new'
 import { Route as TemplatesNewRouteImport } from './routes/templates_.new'
 import { Route as TemplatesNameRouteImport } from './routes/templates_.$name'
+import { Route as OauthWorkspaceRouteImport } from './routes/oauth.workspace'
+import { Route as OauthConsentRouteImport } from './routes/oauth.consent'
 import { Route as NumbersAttachTokenRouteImport } from './routes/numbers_.attach-token'
 import { Route as BroadcastsNewRouteImport } from './routes/broadcasts_.new'
 import { Route as BroadcastsBroadcastIdRouteImport } from './routes/broadcasts_.$broadcastId'
+import { Route as AgentsApproveRouteImport } from './routes/agents.approve'
 
 const WebhooksRoute = WebhooksRouteImport.update({
   id: '/webhooks',
@@ -128,6 +132,11 @@ const ConnectRoute = ConnectRouteImport.update({
   path: '/connect',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ClaimRoute = ClaimRouteImport.update({
+  id: '/claim',
+  path: '/claim',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BroadcastsRoute = BroadcastsRouteImport.update({
   id: '/broadcasts',
   path: '/broadcasts',
@@ -163,6 +172,16 @@ const TemplatesNameRoute = TemplatesNameRouteImport.update({
   path: '/templates/$name',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OauthWorkspaceRoute = OauthWorkspaceRouteImport.update({
+  id: '/oauth/workspace',
+  path: '/oauth/workspace',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const OauthConsentRoute = OauthConsentRouteImport.update({
+  id: '/oauth/consent',
+  path: '/oauth/consent',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const NumbersAttachTokenRoute = NumbersAttachTokenRouteImport.update({
   id: '/numbers_/attach-token',
   path: '/numbers/attach-token',
@@ -178,12 +197,18 @@ const BroadcastsBroadcastIdRoute = BroadcastsBroadcastIdRouteImport.update({
   path: '/broadcasts/$broadcastId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AgentsApproveRoute = AgentsApproveRouteImport.update({
+  id: '/agents/approve',
+  path: '/agents/approve',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api-keys': typeof ApiKeysRoute
   '/billing': typeof BillingRoute
   '/broadcasts': typeof BroadcastsRoute
+  '/claim': typeof ClaimRoute
   '/connect': typeof ConnectRoute
   '/conversations': typeof ConversationsRoute
   '/deliveries': typeof DeliveriesRoute
@@ -202,9 +227,12 @@ export interface FileRoutesByFullPath {
   '/signup': typeof SignupRoute
   '/templates': typeof TemplatesRoute
   '/webhooks': typeof WebhooksRoute
+  '/agents/approve': typeof AgentsApproveRoute
   '/broadcasts/$broadcastId': typeof BroadcastsBroadcastIdRoute
   '/broadcasts/new': typeof BroadcastsNewRoute
   '/numbers/attach-token': typeof NumbersAttachTokenRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/oauth/workspace': typeof OauthWorkspaceRoute
   '/templates/$name': typeof TemplatesNameRoute
   '/templates/new': typeof TemplatesNewRoute
   '/workspaces/new': typeof WorkspacesNewRoute
@@ -214,6 +242,7 @@ export interface FileRoutesByTo {
   '/api-keys': typeof ApiKeysRoute
   '/billing': typeof BillingRoute
   '/broadcasts': typeof BroadcastsRoute
+  '/claim': typeof ClaimRoute
   '/connect': typeof ConnectRoute
   '/conversations': typeof ConversationsRoute
   '/deliveries': typeof DeliveriesRoute
@@ -232,9 +261,12 @@ export interface FileRoutesByTo {
   '/signup': typeof SignupRoute
   '/templates': typeof TemplatesRoute
   '/webhooks': typeof WebhooksRoute
+  '/agents/approve': typeof AgentsApproveRoute
   '/broadcasts/$broadcastId': typeof BroadcastsBroadcastIdRoute
   '/broadcasts/new': typeof BroadcastsNewRoute
   '/numbers/attach-token': typeof NumbersAttachTokenRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/oauth/workspace': typeof OauthWorkspaceRoute
   '/templates/$name': typeof TemplatesNameRoute
   '/templates/new': typeof TemplatesNewRoute
   '/workspaces/new': typeof WorkspacesNewRoute
@@ -245,6 +277,7 @@ export interface FileRoutesById {
   '/api-keys': typeof ApiKeysRoute
   '/billing': typeof BillingRoute
   '/broadcasts': typeof BroadcastsRoute
+  '/claim': typeof ClaimRoute
   '/connect': typeof ConnectRoute
   '/conversations': typeof ConversationsRoute
   '/deliveries': typeof DeliveriesRoute
@@ -263,9 +296,12 @@ export interface FileRoutesById {
   '/signup': typeof SignupRoute
   '/templates': typeof TemplatesRoute
   '/webhooks': typeof WebhooksRoute
+  '/agents/approve': typeof AgentsApproveRoute
   '/broadcasts_/$broadcastId': typeof BroadcastsBroadcastIdRoute
   '/broadcasts_/new': typeof BroadcastsNewRoute
   '/numbers_/attach-token': typeof NumbersAttachTokenRoute
+  '/oauth/consent': typeof OauthConsentRoute
+  '/oauth/workspace': typeof OauthWorkspaceRoute
   '/templates_/$name': typeof TemplatesNameRoute
   '/templates_/new': typeof TemplatesNewRoute
   '/workspaces/new': typeof WorkspacesNewRoute
@@ -277,6 +313,7 @@ export interface FileRouteTypes {
     | '/api-keys'
     | '/billing'
     | '/broadcasts'
+    | '/claim'
     | '/connect'
     | '/conversations'
     | '/deliveries'
@@ -295,9 +332,12 @@ export interface FileRouteTypes {
     | '/signup'
     | '/templates'
     | '/webhooks'
+    | '/agents/approve'
     | '/broadcasts/$broadcastId'
     | '/broadcasts/new'
     | '/numbers/attach-token'
+    | '/oauth/consent'
+    | '/oauth/workspace'
     | '/templates/$name'
     | '/templates/new'
     | '/workspaces/new'
@@ -307,6 +347,7 @@ export interface FileRouteTypes {
     | '/api-keys'
     | '/billing'
     | '/broadcasts'
+    | '/claim'
     | '/connect'
     | '/conversations'
     | '/deliveries'
@@ -325,9 +366,12 @@ export interface FileRouteTypes {
     | '/signup'
     | '/templates'
     | '/webhooks'
+    | '/agents/approve'
     | '/broadcasts/$broadcastId'
     | '/broadcasts/new'
     | '/numbers/attach-token'
+    | '/oauth/consent'
+    | '/oauth/workspace'
     | '/templates/$name'
     | '/templates/new'
     | '/workspaces/new'
@@ -337,6 +381,7 @@ export interface FileRouteTypes {
     | '/api-keys'
     | '/billing'
     | '/broadcasts'
+    | '/claim'
     | '/connect'
     | '/conversations'
     | '/deliveries'
@@ -355,9 +400,12 @@ export interface FileRouteTypes {
     | '/signup'
     | '/templates'
     | '/webhooks'
+    | '/agents/approve'
     | '/broadcasts_/$broadcastId'
     | '/broadcasts_/new'
     | '/numbers_/attach-token'
+    | '/oauth/consent'
+    | '/oauth/workspace'
     | '/templates_/$name'
     | '/templates_/new'
     | '/workspaces/new'
@@ -368,6 +416,7 @@ export interface RootRouteChildren {
   ApiKeysRoute: typeof ApiKeysRoute
   BillingRoute: typeof BillingRoute
   BroadcastsRoute: typeof BroadcastsRoute
+  ClaimRoute: typeof ClaimRoute
   ConnectRoute: typeof ConnectRoute
   ConversationsRoute: typeof ConversationsRoute
   DeliveriesRoute: typeof DeliveriesRoute
@@ -386,9 +435,12 @@ export interface RootRouteChildren {
   SignupRoute: typeof SignupRoute
   TemplatesRoute: typeof TemplatesRoute
   WebhooksRoute: typeof WebhooksRoute
+  AgentsApproveRoute: typeof AgentsApproveRoute
   BroadcastsBroadcastIdRoute: typeof BroadcastsBroadcastIdRoute
   BroadcastsNewRoute: typeof BroadcastsNewRoute
   NumbersAttachTokenRoute: typeof NumbersAttachTokenRoute
+  OauthConsentRoute: typeof OauthConsentRoute
+  OauthWorkspaceRoute: typeof OauthWorkspaceRoute
   TemplatesNameRoute: typeof TemplatesNameRoute
   TemplatesNewRoute: typeof TemplatesNewRoute
   WorkspacesNewRoute: typeof WorkspacesNewRoute
@@ -522,6 +574,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConnectRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/claim': {
+      id: '/claim'
+      path: '/claim'
+      fullPath: '/claim'
+      preLoaderRoute: typeof ClaimRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/broadcasts': {
       id: '/broadcasts'
       path: '/broadcasts'
@@ -571,6 +630,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TemplatesNameRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/oauth/workspace': {
+      id: '/oauth/workspace'
+      path: '/oauth/workspace'
+      fullPath: '/oauth/workspace'
+      preLoaderRoute: typeof OauthWorkspaceRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/oauth/consent': {
+      id: '/oauth/consent'
+      path: '/oauth/consent'
+      fullPath: '/oauth/consent'
+      preLoaderRoute: typeof OauthConsentRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/numbers_/attach-token': {
       id: '/numbers_/attach-token'
       path: '/numbers/attach-token'
@@ -592,6 +665,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof BroadcastsBroadcastIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/agents/approve': {
+      id: '/agents/approve'
+      path: '/agents/approve'
+      fullPath: '/agents/approve'
+      preLoaderRoute: typeof AgentsApproveRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -600,6 +680,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiKeysRoute: ApiKeysRoute,
   BillingRoute: BillingRoute,
   BroadcastsRoute: BroadcastsRoute,
+  ClaimRoute: ClaimRoute,
   ConnectRoute: ConnectRoute,
   ConversationsRoute: ConversationsRoute,
   DeliveriesRoute: DeliveriesRoute,
@@ -618,9 +699,12 @@ const rootRouteChildren: RootRouteChildren = {
   SignupRoute: SignupRoute,
   TemplatesRoute: TemplatesRoute,
   WebhooksRoute: WebhooksRoute,
+  AgentsApproveRoute: AgentsApproveRoute,
   BroadcastsBroadcastIdRoute: BroadcastsBroadcastIdRoute,
   BroadcastsNewRoute: BroadcastsNewRoute,
   NumbersAttachTokenRoute: NumbersAttachTokenRoute,
+  OauthConsentRoute: OauthConsentRoute,
+  OauthWorkspaceRoute: OauthWorkspaceRoute,
   TemplatesNameRoute: TemplatesNameRoute,
   TemplatesNewRoute: TemplatesNewRoute,
   WorkspacesNewRoute: WorkspacesNewRoute,

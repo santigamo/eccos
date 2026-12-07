@@ -72,7 +72,7 @@ export function installServerFnMocks(opts: {
   const getRequest =
     opts.getRequest ?? (() => new Request("http://localhost:3000/", { headers: new Headers() }));
 
-  mock.module("cloudflare:workers", () => ({ env: opts.env }));
+  mock.module("cloudflare:workers", () => ({ env: opts.env, WorkerEntrypoint: class {} }));
 
   mock.module("@tanstack/react-start/server", () => ({ getRequest }));
 
