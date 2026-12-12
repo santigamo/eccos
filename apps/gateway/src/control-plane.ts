@@ -2036,8 +2036,12 @@ export class EccosControlPlane extends DurableObject<Env> {
              status = excluded.status,
              provisioning_error = NULL,
              provisioning_attempts = 0,
-             provisioning_next_attempt_at = 0,
-             provisioning_lease_until = NULL,
+             -- A claim still in flight keeps its lease; a pending row's next one starts after it.
+             provisioning_next_attempt_at = CASE
+               WHEN excluded.status = 'pending' AND wabas.provisioning_lease_until > ? THEN wabas.provisioning_lease_until
+               ELSE 0
+             END,
+             provisioning_lease_until = CASE WHEN wabas.provisioning_lease_until > ? THEN wabas.provisioning_lease_until END,
              provisioning_revision = wabas.provisioning_revision + 1,
              provisioning_fingerprint = NULL,
              provisioned_at = CASE
@@ -2073,6 +2077,8 @@ export class EccosControlPlane extends DurableObject<Env> {
           // `item.createdAt` is rewritten to the row's original creation time on
           // a conflict, so the clock is read here instead of from the item.
           registrationDeadline(item.onboardingType, registeredAt),
+          registeredAt,
+          registeredAt,
         );
         for (const phone of item.phones) {
           this.sql.exec(
@@ -2205,8 +2211,11 @@ export class EccosControlPlane extends DurableObject<Env> {
              status = 'pending',
              provisioning_error = NULL,
              provisioning_attempts = 0,
-             provisioning_next_attempt_at = excluded.provisioning_next_attempt_at,
-             provisioning_lease_until = NULL,
+             -- As for a reconnect: a claim still in flight keeps its lease, the next one starts after it.
+             provisioning_next_attempt_at = MAX(excluded.provisioning_next_attempt_at, COALESCE(wabas.provisioning_lease_until, 0)),
+             provisioning_lease_until = CASE
+               WHEN wabas.provisioning_lease_until > excluded.provisioning_next_attempt_at THEN wabas.provisioning_lease_until
+             END,
              provisioning_revision = excluded.provisioning_revision,
              provisioning_fingerprint = excluded.provisioning_fingerprint,
              provisioned_at = NULL,
@@ -2574,8 +2583,9 @@ export class EccosControlPlane extends DurableObject<Env> {
    * Adopts the numbers Meta lists on an active WABA that the registry lacks: one added after
    * onboarding (`phone-reconcile.ts`). Each needs `mayAddNumber`, so a number added in WhatsApp
    * Manager cannot get round the plan or a pause; one registered to another WABA is left alone.
-   * Queues `waba_connected` with the new list when it adopted any. Returns the WABA's phones
-   * and the numbers the plan refused; null when the WABA is no longer the account's and active.
+   * Queues `waba_connected` with the new list when it adopted any, and adds them to a reconnect
+   * in flight, whose phones were read before. Returns the WABA's phones and the numbers the plan
+   * refused; null when the WABA is no longer the account's and active.
    */
   async adoptLatePhones(
     accountId: string,
@@ -2585,11 +2595,13 @@ export class EccosControlPlane extends DurableObject<Env> {
     const account = validateAccountId(accountId);
     const id = validateWabaId(wabaId, "wabaId");
     const refused: string[] = [];
-    let adopted = 0;
+    const adopted: PhoneRecord[] = [];
     let queued = false;
     const phones = this.ctx.storage.transactionSync(() => {
-      const active = this.sql.exec("SELECT 1 FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'active'", account, id);
-      if (active.toArray().length === 0) return null;
+      const active = this.sql
+        .exec("SELECT reprovision FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'active'", account, id)
+        .toArray()[0];
+      if (!active) return null;
       const status = this.billingStatusOf(account);
       let count = this.numbersOf(account);
       for (const phone of listed) {
@@ -2605,11 +2617,21 @@ export class EccosControlPlane extends DurableObject<Env> {
           phone.displayPhoneNumber,
         );
         count += 1;
-        adopted += 1;
+        adopted.push(phone);
       }
-      if (adopted > 0) {
+      if (adopted.length > 0) {
+        // A reconnect naming no phone keeps the WABA's own, these included.
+        const reprovision = parseReprovision(active.reprovision);
+        if (reprovision?.phones.length) {
+          const listed = new Set(reprovision.phones.map((phone) => phone.phoneNumberId));
+          reprovision.phones.push(...adopted.filter((phone) => !listed.has(phone.phoneNumberId)));
+        }
         // A reconnect on the same token must not match the list before this one.
-        this.sql.exec("UPDATE wabas SET provisioning_fingerprint = NULL WHERE waba_id = ?", id);
+        this.sql.exec(
+          "UPDATE wabas SET provisioning_fingerprint = NULL, reprovision = ? WHERE waba_id = ?",
+          reprovision && JSON.stringify(reprovision),
+          id,
+        );
         queued = queueConnected(this.sql, id, Date.now(), false);
       }
       return phonesOf(id, this.sql);

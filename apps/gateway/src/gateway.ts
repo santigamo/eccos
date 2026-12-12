@@ -96,7 +96,7 @@ import {
   upsertScheduled,
 } from "./scheduled";
 import { checkSendRate, sendRatePerMinute, type SendRateLimitEnv } from "./send-rate-limit";
-import { expireHeld, hasHeld, HELD_WEBHOOKS_TABLE, heldBatches, holdBatch, replaceHeld } from "./held-webhooks";
+import { expireHeld, hasHeld, HELD_WEBHOOKS_TABLE, heldBatches, heldBatchKey, holdBatch, replaceHeld } from "./held-webhooks";
 import { PHONE_ALERT_EVERY_MS, PHONE_RECONCILE_EVERY_MS, PHONE_RECONCILE_LEASE_MS } from "./phone-reconcile";
 import { deriveHealth, readHealthEvidence } from "./health";
 import { EXPORT_SECTIONS, type ExportCursor, type ExportPage, type ExportSection, readExportPage, readExportSection } from "./export-pages";
@@ -603,6 +603,9 @@ export class EccosGateway extends DurableObject<Env> {
       // per number, so they are kept verbatim for reprocessing and are outside
       // the retention sweep.
       this.sql.exec(HELD_WEBHOOKS_TABLE);
+      // Older held rows stay NULL: SQLite's unique index lets NULLs repeat.
+      ensureColumn("held_webhooks", "batch_hash");
+      this.sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_held_batch ON held_webhooks (batch_hash);");
       // The platform notices already queued, by the control plane's handoff id (`acceptNotice`).
       this.sql.exec(`CREATE TABLE IF NOT EXISTS platform_notices (
         id          INTEGER PRIMARY KEY,
@@ -951,7 +954,7 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** Holds a batch of a WABA that is not active yet (see held-webhooks.ts). */
   async hold(phoneNumberId: string | null, events: WhatsAppCallbackEvent[]): Promise<{ held: boolean; heldEvents: number }> {
-    const result = holdBatch(this.sql, phoneNumberId, events, Date.now());
+    const result = holdBatch(this.sql, await heldBatchKey(phoneNumberId, events), phoneNumberId, events, Date.now());
     if (result.held) await this.armSweep();
     return result;
   }
@@ -976,10 +979,11 @@ export class EccosGateway extends DurableObject<Env> {
     if (!running && now - Number(this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) ?? 0) < PHONE_RECONCILE_EVERY_MS) {
       return { endedAt: Number(this.getConfigValue(PHONE_RECONCILE_ENDED_KEY) ?? 0) };
     }
+    const key = await heldBatchKey(phoneNumberId, events);
     // Armed first, so a failed arm leaves neither a batch held nor a reconcile started.
     await this.armSweep();
     return this.ctx.storage.transactionSync(() => {
-      const result = holdBatch(this.sql, phoneNumberId, events, now);
+      const result = holdBatch(this.sql, key, phoneNumberId, events, now);
       if (running) return { ...result, startedAt: null };
       this.sql.exec("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)", PHONE_RECONCILE_STARTED_KEY, String(now));
       return { ...result, startedAt: now };
