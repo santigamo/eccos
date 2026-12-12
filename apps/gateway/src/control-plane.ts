@@ -145,7 +145,7 @@ export const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const STATE_MAX_LENGTH = 512;
 /** Bound on the stored OAuth redirect_uri / console return URL. */
 export const URL_MAX_LENGTH = 1024;
-const PHONE_NUMBER_ID_PATTERN = /^[A-Za-z0-9_:-]+$/;
+export const PHONE_NUMBER_ID_PATTERN = /^[A-Za-z0-9_:-]+$/;
 const MAX_NAME_LENGTH = 200;
 const PROVISIONING_MAX_ATTEMPTS = 6;
 const PROVISIONING_LEASE_MS = 60_000;
@@ -2606,7 +2606,12 @@ export class EccosControlPlane extends DurableObject<Env> {
       .toArray()[0];
     if (!row) return null;
     if (row.reference === null) {
-      this.sql.exec("UPDATE wabas SET reference = ? WHERE waba_id = ?", value, wabaIdN);
+      this.sql.exec(
+        "UPDATE wabas SET reference = ? WHERE account_id = ? AND waba_id = ? AND reference IS NULL",
+        value,
+        id,
+        wabaIdN,
+      );
     } else if (row.reference !== value) {
       return "conflict";
     }

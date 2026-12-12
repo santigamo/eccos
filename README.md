@@ -82,7 +82,7 @@ your app  ◀──forward (HMAC)────   Eccos  ◀──  Meta webhook  
   or its outcome is unknown (a `502` with `"outcome": "unknown"`: no answer or a 5xx from Meta, so it
   may have been sent). The same key with a different body gets `422 idempotency_key_reused`.
 - **Inbound:** Meta calls `POST /webhooks/meta`; Eccos verifies `X-Hub-Signature-256`,
-  normalizes the payload, and forwards `{ events: [...] }` to the subscriber URL configured for
+  normalizes the payload, and forwards `{ wabaId, events: [...] }` to the subscriber URL configured for
   that WABA, signed `X-Eccos-Signature: sha256=<hex>` when a subscriber secret is configured.
   Failed forwards retry with exponential backoff.
 - **Templates:** Workers use `GET /v1/wabas/<WABA_ID>/templates` to proxy the WABA's `message_templates`.

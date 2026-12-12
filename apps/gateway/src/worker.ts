@@ -18,7 +18,7 @@ import { getAppConfig, tenantConfig } from "./tenant-config";
 import { watchGraph } from "./token-health";
 import { withTimeout } from "./with-timeout";
 import { getControlPlaneStub as getControlPlane } from "./control-plane-stub";
-import { WABA_ID_PATTERN, type AccountWaba, type WabaAccess } from "./control-plane";
+import { PHONE_NUMBER_ID_PATTERN, WABA_ID_PATTERN, type AccountWaba, type WabaAccess } from "./control-plane";
 import { parseWabaReference } from "./waba-reference";
 import { bulkRefusal, sendBlockCode } from "./capabilities";
 import { eventCounts, messageDrops, webhookShape, webhookWabaIds, type MessageDrops } from "./webhook-diagnostics";
@@ -757,7 +757,10 @@ app.get("/v1/wabas", async (c) => {
   const referenceQuery = c.req.query("reference");
   const reference = referenceQuery === undefined ? undefined : parseWabaReference(referenceQuery);
   if (reference === null) return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
-  const phoneNumberId = c.req.query("phoneNumberId")?.trim() || undefined;
+  const phoneNumberId = c.req.query("phoneNumberId")?.trim();
+  if (phoneNumberId !== undefined && !PHONE_NUMBER_ID_PATTERN.test(phoneNumberId)) {
+    return c.json({ ok: false, error: "invalid phoneNumberId" }, 400);
+  }
   const wabas = await getControlPlane(c.env).listWabas(c.get("account").accountId, { reference, phoneNumberId });
   noStore(c);
   return c.json({ ok: true, wabas: wabas.map(wabaJson) });

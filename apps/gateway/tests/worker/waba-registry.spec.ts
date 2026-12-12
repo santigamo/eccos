@@ -91,6 +91,8 @@ describe("GET /v1/wabas", () => {
   it("refuses an invalid reference filter and a missing key", async () => {
     expect((await list("?reference=")).status).toBe(400);
     expect((await list(`?reference=${"x".repeat(129)}`)).status).toBe(400);
+    expect((await list("?phoneNumberId=")).status).toBe(400);
+    expect((await list("?phoneNumberId=%20")).status).toBe(400);
     expect((await exports.default.fetch("http://example.com/v1/wabas")).status).toBe(401);
   });
 });
