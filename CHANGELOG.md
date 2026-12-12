@@ -32,6 +32,8 @@
 - A batch held for a WABA that is not active is held once when Meta resends the webhook after a
   5xx, so the retry no longer counts toward the 5000-event cap. Held rows gain `batch_hash`, added
   on each Durable Object's next start.
+- A reconnect that finishes after a number added in WhatsApp Manager was adopted keeps that number
+  instead of dropping it.
 
 ### Template status notices, bulk pause for reputation, account suspension
 

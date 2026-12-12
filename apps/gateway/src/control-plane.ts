@@ -2564,8 +2564,9 @@ export class EccosControlPlane extends DurableObject<Env> {
    * Adopts the numbers Meta lists on an active WABA that the registry lacks: one added after
    * onboarding (`phone-reconcile.ts`). Each needs `mayAddNumber`, so a number added in WhatsApp
    * Manager cannot get round the plan or a pause; one registered to another WABA is left alone.
-   * Queues `waba_connected` with the new list when it adopted any. Returns the WABA's phones
-   * and the numbers the plan refused; null when the WABA is no longer the account's and active.
+   * Queues `waba_connected` with the new list when it adopted any, and adds them to a reconnect
+   * in flight, whose phones were read before. Returns the WABA's phones and the numbers the plan
+   * refused; null when the WABA is no longer the account's and active.
    */
   async adoptLatePhones(
     accountId: string,
@@ -2575,11 +2576,13 @@ export class EccosControlPlane extends DurableObject<Env> {
     const account = validateAccountId(accountId);
     const id = validateWabaId(wabaId, "wabaId");
     const refused: string[] = [];
-    let adopted = 0;
+    const adopted: PhoneRecord[] = [];
     let queued = false;
     const phones = this.ctx.storage.transactionSync(() => {
-      const active = this.sql.exec("SELECT 1 FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'active'", account, id);
-      if (active.toArray().length === 0) return null;
+      const active = this.sql
+        .exec("SELECT reprovision FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'active'", account, id)
+        .toArray()[0];
+      if (!active) return null;
       const status = this.billingStatusOf(account);
       let count = this.numbersOf(account);
       for (const phone of listed) {
@@ -2595,11 +2598,18 @@ export class EccosControlPlane extends DurableObject<Env> {
           phone.displayPhoneNumber,
         );
         count += 1;
-        adopted += 1;
+        adopted.push(phone);
       }
-      if (adopted > 0) {
+      if (adopted.length > 0) {
+        // A reconnect naming no phone keeps the WABA's own, these included.
+        const reprovision = parseReprovision(active.reprovision);
+        if (reprovision?.phones.length) reprovision.phones.push(...adopted);
         // A reconnect on the same token must not match the list before this one.
-        this.sql.exec("UPDATE wabas SET provisioning_fingerprint = NULL WHERE waba_id = ?", id);
+        this.sql.exec(
+          "UPDATE wabas SET provisioning_fingerprint = NULL, reprovision = ? WHERE waba_id = ?",
+          reprovision && JSON.stringify(reprovision),
+          id,
+        );
         queued = queueConnected(this.sql, id, Date.now(), false);
       }
       return phonesOf(id, this.sql);
