@@ -31,14 +31,14 @@ function lines(event: string): Record<string, unknown>[] {
     .filter((line) => line?.event === event);
 }
 
-async function post(entries: Array<{ id: string; time?: number; changes: unknown[] }>) {
+async function post(entries: Array<{ id: string; time?: number; changes: unknown[] }>, status = 200) {
   const body = JSON.stringify({ object: "whatsapp_business_account", entry: entries });
   const response = await exports.default.fetch("http://example.com/webhooks/meta", {
     method: "POST",
     headers: { "content-type": "application/json", "x-hub-signature-256": await signPayload(body, env.META_APP_SECRET) },
     body,
   });
-  expect(response.status).toBe(200);
+  expect(response.status).toBe(status);
 }
 
 function messages(phoneNumberId: string, value: Record<string, unknown>) {
@@ -81,6 +81,10 @@ describe("webhook log lines", () => {
   });
 
   it("says why each batch is ignored", async () => {
+    // An active WABA reconciles an unknown number instead (phone-reconcile.spec.ts).
+    await runInDurableObject(getControlPlaneStub(env), (i: EccosControlPlane) =>
+      i.sql.exec("UPDATE wabas SET status = 'disconnected' WHERE waba_id = ?", TEST_WABA_ID),
+    );
     await post([
       { id: "999", changes: messages("PNX", { messages: [TEXT] }) },
       { id: TEST_WABA_ID, changes: messages("PNID_OTHER", { messages: [TEXT] }) },
@@ -90,6 +94,38 @@ describe("webhook log lines", () => {
       { reason: "unknown_waba", wabaId: "999", phoneNumberId: "PNX", eventCount: 1 },
       { reason: "phone_not_registered", wabaId: TEST_WABA_ID, phoneNumberId: "PNID_OTHER", eventCount: 1 },
     ]);
+  });
+
+  it("answers 503 when a batch's control-plane lookup fails, storing no batch, so Meta's retry lands once", async () => {
+    const LOOKUP_FAILS = "777";
+    await runInDurableObject(getControlPlaneStub(env), (i: EccosControlPlane) => {
+      const proto = Object.getPrototypeOf(i) as EccosControlPlane;
+      const getWabaById = proto.getWabaById;
+      vi.spyOn(proto, "getWabaById").mockImplementation(function (this: EccosControlPlane, wabaId: string) {
+        if (wabaId === LOOKUP_FAILS) throw new Error("control plane down");
+        return getWabaById.call(this, wabaId);
+      });
+    });
+    const entries = [
+      { id: TEST_WABA_ID, changes: messages("PNID1", { messages: [TEXT] }) },
+      { id: LOOKUP_FAILS, changes: messages("PNX", { messages: [{ ...TEXT, id: "wamid.X" }] }) },
+    ];
+    await post(entries, 503);
+    expect(lines("webhook_lookup_failed")).toEqual([
+      expect.objectContaining({ status: 503, wabaId: LOOKUP_FAILS, errorType: expect.any(String) }),
+    ]);
+    expect(lines("webhook_ignored")).toEqual([]);
+    expect(lines("webhook_ingested")).toEqual([]);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/secret text|34600000000/);
+    const inbound = () => runInDurableObject(gatewayStub(), (i: EccosGateway) => i.getCounts().inbound);
+    expect(await inbound()).toBe(0);
+
+    vi.restoreAllMocks();
+    log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await post(entries);
+    expect(lines("webhook_ingested")).toEqual([expect.objectContaining({ wabaId: TEST_WABA_ID, received: 1 })]);
+    expect(lines("webhook_ignored")).toEqual([expect.objectContaining({ reason: "unknown_waba", wabaId: LOOKUP_FAILS })]);
+    expect(await inbound()).toBe(1);
   });
 
   it("logs a webhook that parses to no event as no_events, with its WABA ids", async () => {

@@ -226,3 +226,62 @@ describe("connect_status", () => {
     expect((await gatewayStub.calls()).every((entry) => entry.accountId === "acct-a")).toBe(true);
   });
 });
+
+describe("connect_session_create", () => {
+  const INPUT = { reference: "customer-42", returnUrl: "https://platform.example.test/eccos/back" };
+
+  it("makes a session for a platform's customer, as POST /v1/connect-sessions does", async () => {
+    const client = await connect(await grantToken(elevated()));
+    const result = await call(client, "connect_session_create", INPUT);
+    await client.close();
+
+    expect(result.structuredContent).toEqual({
+      sessionId: "cs_stub",
+      url: "https://gateway.example.test/connect?state=st_stub",
+      expiresAt: "2027-01-01T00:00:00.000Z",
+      detail:
+        "Give this link to the customer; it works once, until 2027-01-01T00:00:00.000Z. Once they are back, call numbers_list and look for sessionId cs_stub.",
+      nextTool: "numbers_list",
+    });
+    expect(await gatewayStub.calls()).toEqual([{ method: "startConnectSession", accountId: "acct-a", input: INPUT }]);
+    expect(infoLines.join("\n")).not.toContain("st_stub");
+  });
+
+  it.each([
+    ["platform_not_enabled", /^This workspace is not enabled as a platform, so it cannot create connect sessions/],
+    ["return_url_not_allowed", /^returnUrl must be an https URL on the workspace's return origin, as set in the console's Webhooks screen\./],
+    ["return_origin_not_set", /^This workspace has no return origin yet.*console's Webhooks screen/],
+    ["account_suspended", /^Eccos suspended this workspace, so no number can be connected\./],
+    ["invalid_reference", /^The reference must be 1 to 128 printable ASCII characters\./],
+  ] as const)("says what to do when the gateway answers %s", async (code, message) => {
+    await gatewayStub.seed("acct-a", { resources: accountResources("acct-a"), connectSession: { ok: false, code } });
+    const client = await connect(await grantToken(elevated()));
+    const result = await call(client, "connect_session_create", INPUT);
+    await client.close();
+
+    expect(result.isError).toBe(true);
+    expect((result.content as { text: string }[])[0]?.text).toMatch(message);
+  });
+
+  it("asks for approval without an elevation, and makes nothing", async () => {
+    const client = await connect(await grantToken(makeActor()));
+    const result = await call(client, "connect_session_create", INPUT);
+    await client.close();
+
+    expect(result.structuredContent).toMatchObject({ status: "approval_required", retry: { tool: "connect_session_create" } });
+    expect(await gatewayStub.calls()).toEqual([]);
+  });
+
+  it("is administer: not listed for an operator, and challenged without eccos:administer", async () => {
+    const operator = await connect(await grantToken(elevated({ role: "operator", actions: ["view", "operate", "send"] })));
+    expect(await listedTools(operator)).not.toContain("connect_session_create");
+    await operator.close();
+
+    const response = await postMcp(toolsCall("connect_session_create", INPUT), {
+      token: await grantToken(elevated({ actions: ["view", "configure"] }), ["eccos:view", "eccos:configure"]),
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("www-authenticate")).toContain('scope="eccos:administer"');
+    expect(await gatewayStub.calls()).toEqual([]);
+  });
+});

@@ -1,4 +1,5 @@
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
+import { sha256Hex } from "./encoding";
 import { getGatewayStubForWaba } from "./gateway-stub";
 
 /**
@@ -18,6 +19,12 @@ export const HELD_WEBHOOKS_TABLE = `CREATE TABLE IF NOT EXISTS held_webhooks (
   held_at         INTEGER NOT NULL
 );`;
 
+/** Same batch, same key: Meta resends a webhook answered 5xx, and a batch held before the 5xx
+ * must not be held twice (`batch_hash`, added by the gateway's schema migration). */
+export function heldBatchKey(phoneNumberId: string | null, events: WhatsAppCallbackEvent[]): Promise<string> {
+  return sha256Hex(JSON.stringify([phoneNumberId, events]));
+}
+
 export interface HeldBatch {
   id: number;
   phoneNumberId: string | null;
@@ -28,17 +35,20 @@ function heldEventCount(sql: SqlStorage): number {
   return Number(sql.exec("SELECT COALESCE(SUM(event_count), 0) AS n FROM held_webhooks").one().n);
 }
 
-/** Stores the batch unless it would push the hold past HELD_MAX_EVENTS. */
+/** Stores the batch unless it is held already or would push the hold past HELD_MAX_EVENTS. */
 export function holdBatch(
   sql: SqlStorage,
+  key: string,
   phoneNumberId: string | null,
   events: WhatsAppCallbackEvent[],
   now: number,
 ): { held: boolean; heldEvents: number } {
   const heldEvents = heldEventCount(sql);
+  if (sql.exec("SELECT 1 FROM held_webhooks WHERE batch_hash = ?", key).toArray().length > 0) return { held: true, heldEvents };
   if (heldEvents + events.length > HELD_MAX_EVENTS) return { held: false, heldEvents };
   sql.exec(
-    "INSERT INTO held_webhooks (phone_number_id, events, event_count, held_at) VALUES (?, ?, ?, ?)",
+    "INSERT INTO held_webhooks (batch_hash, phone_number_id, events, event_count, held_at) VALUES (?, ?, ?, ?, ?)",
+    key,
     phoneNumberId,
     JSON.stringify(events),
     events.length,

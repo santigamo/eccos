@@ -28,12 +28,13 @@ describe("idleRoutes", () => {
       "/webhooks",
       "/settings",
     ]);
-    expect(idleRoutes({ hasNumber: false, hasWaba: false, canAdminister: false })).toEqual(["/numbers", "/settings"]);
+    expect(idleRoutes({ hasNumber: false, hasWaba: false, canAdminister: false })).toEqual(["/numbers", "/webhooks", "/settings"]);
   });
 
   test("API keys and Members are read ahead only for a role that may administer them", () => {
     expect(idleRoutes({ hasNumber: false, hasWaba: false, canAdminister: true })).toEqual([
       "/numbers",
+      "/webhooks",
       "/api-keys",
       "/members",
       "/settings",

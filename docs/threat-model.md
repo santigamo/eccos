@@ -26,7 +26,7 @@ What an attacker would want, and where it lives:
 | `ECCOS_API_KEY` | Bun-target bearer key gating the WABA-scoped send/template routes | Secret: `.env` (Bun target only); account API keys are stored as SHA-256 hashes in the control plane |
 | `ECCOS_ADMIN_API_KEY` | Bootstrap key for account and WABA provisioning | Secret: `wrangler secret` |
 | `ECCOS_TOKEN_ENCRYPTION_KEY` | Key material for the control plane's Meta-access-token encryption at rest; holding it plus a storage dump yields every stored business token | Secret: `wrangler secret` (never in storage — that is the point of the layer) |
-| `SUBSCRIBER_SECRET` | HMAC key Eccos uses to sign forwarded events (`X-Eccos-Signature`) so the subscriber can trust them | Workers: per-WABA DO config, rotatable via the dashboard's settings action. Bun: `.env`. |
+| `SUBSCRIBER_SECRET` | HMAC key Eccos uses to sign forwarded events (`X-Eccos-Signature`) so the subscriber can trust them | Workers: the account's forwarding target lives in the control plane, its secret an AES-256-GCM `ecs1.` envelope under `ECCOS_TOKEN_ENCRYPTION_KEY` bound to the account, opened only for a drain and never copied into a WABA's object. A WABA may still carry its own `(url, secret)` pair in its DO config, which overrides the account's as a whole. Both are written from the console only. Bun: `.env`. |
 | Message content | Inbound reply/echo text, delivery/read/failed statuses, phone numbers (`from`/`to`), Meta message ids | DO SQLite (`inbound_events`, `outbound_messages`, `deliveries` in `apps/gateway/src/gateway.ts`) / `bun:sqlite` (Bun target, `src/db/client.ts`) |
 | The Embedded-Signup business token | 60-day token returned by `exchangeCodeForToken` during `/connect` | Stored only in the control-plane WABA row, encrypted with the envelope above and bound to `<accountId>:<wabaId>`, so later account-scoped sends and resubscriptions can use it; never written to the data-plane config or returned |
 | Better Auth session (operator console) | Proves which user is signed in to the dashboard; organization membership decides what they can do | Session cookie resolved server-side on every request against the auth D1 (`apps/dashboard/src/auth/`) |
@@ -106,7 +106,7 @@ knowing this surface exists and is unauthenticated, but it does not leak secrets
   WABA id remains authoritative; it cannot cross account boundaries, but it cannot be attributed to
   one phone inside that WABA either.
 
-### 3.2 `/v1/*` (outbound send, templates, erasure, export)
+### 3.2 `/v1/*` (WABA registry, outbound send, templates, erasure, export)
 
 - **Surface:** every request authenticates an account API key — a SHA-256 hash lookup in the
   control plane (revoked keys fail closed) — and the WABA must be owned by that account before
@@ -119,6 +119,17 @@ knowing this surface exists and is unauthenticated, but it does not leak secrets
   `READ_RATE_LIMITER` (120/min per key) when that binding is present.
 - **Scope:** every account key is scoped to its account; unknown/revoked keys and cross-account
   WABA, phone, retry, export, and erasure access are rejected (fail closed).
+- **WABA registry:** `GET /v1/wabas` reads only the key's account in the control plane, so a
+  `reference` or `phoneNumberId` filter can never reveal another account's WABA.
+  `PATCH /v1/wabas/<WABA_ID>` writes only the `reference` column of an owned row (another
+  account's WABA is `404`); it fills an empty reference once and refuses a different one (`409`),
+  so a leaked key cannot re-point a WABA to another of the platform's customers. The reference is
+  bounded (1-128 printable ASCII) and never logged.
+  `GET /v1/wabas/<WABA_ID>/health` reads an owned WABA only (another account's is `404`, the same
+  as an unknown one), makes no Meta call, and is checked against `READ_RATE_LIMITER` like the
+  events read. It names where the forwarding target comes from (`waba` or `account`), never its
+  URL or secret, and states a failed forward as an HTTP status or a short code, never the stored
+  error text. `reason` on the registry routes is a code, so no stored operator sentence leaves.
 
 ### 3.3 `/connect`, `/connect/exchange` (Embedded Signup OAuth)
 
@@ -136,17 +147,37 @@ knowing this surface exists and is unauthenticated, but it does not leak secrets
   (`oauthStateIsValid` in `connect.ts`) and fails closed (`400`) on a missing or mismatched
   value, clearing the cookie either way. This blocks an attacker from tricking a victim's browser
   into completing an OAuth exchange the victim didn't initiate.
-- **Console return (`return_to`) mitigation:** the callback hands the operator back to the console
-  instead of ending on the gateway's own result page (eccos-5z9). The return URL is accepted **only**
-  on the RPC entrypoint (`startConnectForAccountId`), never on the public `POST /connect/start`, so
-  it comes from the dashboard's own canonical origin — the console server entry has already rejected
-  any other `Host` before the server function runs — and never from a browser parameter. The control
-  plane validates it on write (absolute `https`, or `http` on localhost, no embedded credentials,
-  length-capped) and `connectReturnUrl` validates it again on every use; anything that fails falls
-  back to the result page rather than redirecting. A mirror cookie (`eccos_connect_return`, same
-  flags and path as the state cookie) carries the target through the paths where the single-use
-  state row is already gone (expiry, replay). Only the closed `ConnectFailureCode` vocabulary
-  travels in the return URL, so a Meta Graph error message never lands in browser history.
+- **Return (`return_to`) mitigation:** the callback hands the browser back instead of ending on
+  the gateway's own result page (eccos-5z9). A return URL is stored on the connect state from two
+  sources only, never from a browser parameter:
+  - the console's, on the RPC entrypoint (`startConnectForAccountId`) only, so it comes from the
+    dashboard's own canonical origin — the console server entry has already rejected any other
+    `Host` before the server function runs;
+  - a platform's `returnUrl`, on `POST /v1/connect-sessions` (account key), only when the operator
+    enabled the account as a platform (`accounts.platform_enabled_at`, set over the operator-only
+    `GatewayRPC.setPlatformEnabled`, never by `/v1/*`) and only when it is `https` on exactly the
+    account's return origin with no credentials. The return origin
+    (`accounts.platform_return_origin`) is set by the account's owners and admins in the console
+    (`GatewayRPC.setPlatformReturnOrigin`, refused unless the account is a platform; changing or
+    removing one takes the `return-origin` step-up), never by `/v1/*` nor by an MCP tool. A leaked
+    API key cannot move it, so it cannot send the platform's customers elsewhere.
+
+  The control plane validates it on write (absolute `https`, or `http` on localhost for the console,
+  no embedded credentials, length-capped). No cookie carries a URL: the way back is resolved from
+  the OAuth state (the `eccos_connect_state` cookie, else the callback's own `state`) through
+  `EccosControlPlane.connectReturn`, which reads the stored target of a state that has not expired,
+  used or not, and for a connect session re-checks it against the account's **current** permission
+  and return origin.
+  An unknown, forged, expired or no longer allowed state falls back to the result page, and
+  `connectReturnUrl` re-validates the URL on every use, so no path is an open redirect. A forged
+  state can at most name a target its own account was allowed. A session's id (`cs_...`) is public
+  and travels back as `?session=`; it is not the OAuth `state`, which stays in the link and never
+  reaches `returnUrl` or its history. Only the closed `ConnectFailureCode` vocabulary travels in the
+  return URL, so a Meta Graph error message never lands in browser history.
+- **Connect sessions:** a session's link is the same 2-hour, single-use state capability as
+  `POST /connect/start`'s: whoever holds it connects a number to the issuing account. Its
+  `reference` fills only a WABA's empty reference; a reconnect never overwrites one (the
+  `waba_connected` notice reports the conflict instead).
 - **Auth mitigation (`POST /connect/exchange`):** this endpoint — which takes a
   `code`/`state`/`waba_id`/`redirect_uri` body — requires an account API key and an account-bound
   OAuth state, and registers all available WABAs and phones discovered from the exchanged token
@@ -220,8 +251,8 @@ CSP with a pinned `script-src`, which is tracked separately.
   the returned, short-lived gateway `/connect?state=...` URL; the OAuth callback remains on the
   gateway's public origin and the state is bound to the organization's account.
 - **What the operator API returns:** `GatewayRPC.getSubscriberConfig()` returns only
-  `{ url, hasSecret, lastForward }` — never the `SUBSCRIBER_SECRET` value itself (`gateway.ts`
-  comment: "Never exposes the secret"). `lastForward` is delivery-queue metadata (status,
+  `{ url, hasSecret, lastForward, source }`, and `getAccountWebhook()` only `{ url, hasSecret }` —
+  never the `SUBSCRIBER_SECRET` value itself (`gateway.ts` comment: "Never exposes the secret"). `lastForward` is delivery-queue metadata (status,
   attempts, timestamps, `last_error`) about the newest row, and carries no credential. `GatewayRPC.getConfig()` and `exportData()` filter private keys before
   returning config. The data-plane config table can contain the subscriber secret for forwarding,
   but access tokens are stored only in the control plane, encrypted at the application layer, and
@@ -278,7 +309,8 @@ to 1.10 of that change build them, and this section names the file once a mitiga
 | Misattributed signed webhook without phone metadata | Registered WABA filtering in `worker.ts`; the WABA id is the authoritative routing key | The event is retained at WABA scope when `phone_number_id` is absent, so phone-level attribution is unavailable. |
 | Timing attack on webhook/API-key comparison | `constantTimeEqual` (XOR-accumulate, length-checked first) | The webhook **subscription** `hub.verify_token` check uses plain `===`, not `constantTimeEqual` — low severity (low-value, one-time setup token; Meta calls it directly), but inconsistent with the rest of the codebase. |
 | Stolen Durable Object storage / database export | Meta access tokens are stored as AES-256-GCM `ecs1.` envelopes keyed by the `ECCOS_TOKEN_ENCRYPTION_KEY` Worker secret and bound to `<accountId>:<wabaId>`, so a storage-level compromise yields no usable business token; account API keys are already SHA-256 hashes | An attacker holding *both* the storage dump and the Worker secret recovers the tokens. The key is not rotatable in place: re-keying means reconnecting every number. |
-| Stolen/leaked API key | Account-key hash lookup, revocation, WABA ownership checks, and rate limit on send | A leaked account key grants access to every WABA owned by that account until revoked; the admin bootstrap key remains deployment-wide. |
+| Stolen/leaked API key | Account-key hash lookup, revocation, WABA ownership checks, and rate limit on send. The forwarding target and WABA removal are console-only (`GatewayRPC`, admin or owner, TOTP step-up to change or remove an existing account target and to remove a WABA, audit line `subscriber_config_write`): no `/v1` route reads or writes them, so a leaked key cannot redirect the account's events | A leaked account key grants access to every WABA owned by that account until revoked; the admin bootstrap key remains deployment-wide. |
+| A removed WABA's queued events reaching the next account to connect it | Each drain asks the control plane who owns the WABA and forwards only when that is the account the WABA's object holds data for (`owner_account`, stamped by `claimOwner`); a lookup error retries in a minute without spending an attempt; the earlier account's removal row is kept until the next owner's claim wipes the object. Platform notices go through the same queue and guard: the object refuses one handed over for another account (`acceptNotice`), and removing a WABA drops its handoffs not yet handed over | An object created before `claimOwner` existed takes its owner on its first drain, only for an active WABA no other account removed; one that cannot is held until the next claim. |
 | Forged forwarded event reaching the subscriber | `X-Eccos-Signature: sha256=<hex>` via `signPayload`, using `SUBSCRIBER_SECRET` | The subscriber's own verification is out of this repo's control — if a subscriber implementation skips verification, forgery is possible from anyone who can reach its webhook URL. Document this expectation clearly for integrators. |
 | Unauthorized WABA rebind via `/connect/exchange` | Account-key gate plus single-use account-bound OAuth state and ownership-conflict checks; valid Meta OAuth code required (see §3.3) | A failed external exchange after state consumption requires a new connect attempt. |
 | Subscriber URL SSRF | Rotated subscriber URLs require HTTPS, no credentials, and reject private/special IP literals; forwarding validates the stored value too and rejects redirects | DNS rebinding after save-time validation remains possible because Workers does not expose a general DNS-resolution API to application code. |

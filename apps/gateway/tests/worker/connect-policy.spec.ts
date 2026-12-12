@@ -254,7 +254,8 @@ describe("billing status closed", () => {
     await cp(async (i) => {
       const again = await i.beginWabaProvisioning(pendingInput(TEST_WABA_ID, ["PNID1"], "fresh-token"));
       expect(again.phones.map((phone) => phone.phoneNumberId)).toEqual(["PNID1"]);
-      expect((await i.getWabaRecord(TEST_ACCOUNT_ID, TEST_WABA_ID))?.metaAccessToken).toBe("fresh-token");
+      // The active WABA is provisioned on the new token, and keeps its own until that succeeds.
+      expect((await i.claimWabaProvisioning(TEST_ACCOUNT_ID, TEST_WABA_ID))?.metaAccessToken).toBe("fresh-token");
     });
   });
 

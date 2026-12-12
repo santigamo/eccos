@@ -2,6 +2,112 @@
 
 ## Unreleased
 
+### The platform sets its own return origin
+
+- The operator now only decides which accounts are platforms: `GatewayRPC.setPlatformEnabled(accountId,
+  enabled)` (operator-only) replaces `setPlatformReturnOrigin` on the operator surface. An account
+  that already had a return origin stays a platform.
+- The platform sets its connect sessions' return origin itself, in the console's Webhooks screen
+  (owners and admins; changing or removing one takes a fresh two-factor code; audit line
+  `platform_return_origin_write`, without the origin). Never on `/v1` nor an MCP tool. The rules are
+  unchanged: exactly `https://host[:port]`, checked at creation and again on return.
+- A platform with no return origin: `POST /v1/connect-sessions` and `connect_session_create` answer
+  `400 return_origin_not_set`. Notices need only the permission, so they flow either way.
+
+### MCP platform tools
+
+- `numbers_list` gives each WABA its `reference`, `reason` code and `sessionId`, as `GET /v1/wabas`
+  does. `status_get` reports health as `GET /v1/wabas/{wabaId}/health` does: `reason`, `target`
+  (`waba`, `account` or null), `lastForward`, `held`, `sendState`, `blockCode`, `bulkPause` and
+  `quality`, next to its counters; never a URL or a secret. A WABA with no webhook is now
+  `degraded` (`no_target`).
+- New `reference_set` (configure): fills an empty reference; another one is refused, as `PATCH
+  /v1/wabas/{wabaId}` answers `409`.
+- New `connect_session_create` (administer, behind approval like `connect_link_create`): `POST
+  /v1/connect-sessions` for a workspace with the platform permission, with the same `returnUrl` and
+  suspension rules.
+- `workspace_get` and `template_send_test` no longer name a `webhook_set` tool, which never
+  shipped: they point to the console's Webhooks screen. There is no webhook or number removal tool.
+- `GatewayRPC` gains `listWabas`, `setWabaReference`, `getWabaHealth` and `startConnectSession`,
+  sharing the platform API's code.
+
+### Numbers added to a connected WABA are adopted
+
+- A number added to an active WABA after onboarding no longer loses its messages: the webhook holds
+  them, reads the WABA's numbers from Meta (at most once per 15 minutes per WABA), adopts the new
+  ones the plan allows, and delivers what it held. The platform gets `waba_connected` with the new
+  `phones` (no `sessionId`). A number Meta does not list, or past the plan, is still ignored as
+  `phone_not_registered`, and alerts ops once a day.
+
+### Held webhooks and provisioning races
+
+- A batch held for a WABA that is not active is held once when Meta resends the webhook after a
+  5xx, so the retry no longer counts toward the 5000-event cap. Held rows gain `batch_hash`, added
+  on each Durable Object's next start.
+- A reconnect that finishes after a number added in WhatsApp Manager was adopted keeps that number
+  instead of dropping it.
+- A new Embedded Signup of a WABA still provisioning keeps the lease of the attempt in flight and
+  starts after it, as a reconnect of an active WABA already did, so two attempts never overlap.
+
+### Template status notices, bulk pause for reputation, account suspension
+
+- The forwarded body can now hold a `template_status` notice (`{ at, templateId, name, language,
+  status, reason? }`) when Meta approves, rejects, pauses, disables or flags a template, from Meta's
+  `message_template_status_update` field. It never pauses anything and never activates the account.
+- The daily Meta check also reads each WABA's numbers' quality rating and messaging limit tier.
+  `GET /v1/wabas/{wabaId}/health` fills `quality` (per number `{ phoneNumberId, rating, limit,
+  updatedAt }`, null before the first read) and adds `bulkPause`, and the reasons
+  `account_suspended` and `bulk_paused`.
+- A WABA's broadcasts and scheduled sends pause on a number rated `RED` (`quality_red`, lifted by
+  the next read with none `RED`) or on Meta's error `368` (`meta_368`, lifted by the operator). New
+  ones answer `409 bulk_paused`; running ones wait instead of ending. Error `368` no longer halts a
+  broadcast nor fails a scheduled send. A delivered status never lifts a pause.
+- An operator can suspend an account (`GatewayRPC.setAccountSuspension`), independently of billing:
+  sends answer `403 account_suspended`, forwarding is held, and no number can be connected: every
+  connect path refuses before exchanging Meta's code.
+- Meta's `account_alerts` are logged with ids and enums only; `CRITICAL` and `WARNING` ones alert
+  the operator.
+
+### Connect sessions, platform notices, and reconnects that keep a number live
+
+- `POST /v1/connect-sessions { reference, returnUrl }` answers `{ url, sessionId, expiresAt }`: a
+  one-time Embedded Signup link (2 hours) for a platform's customer. The customer comes back to
+  `returnUrl?session=<sessionId>[&connectError=<code>]`. It needs the operator's platform permission
+  (`GatewayRPC.setPlatformReturnOrigin`, operator-only), and `returnUrl` must be https on exactly
+  that origin, checked again when the browser comes back. Every WABA the session connects gets its
+  `reference` unless it has one; `GET /v1/wabas` gains `sessionId`.
+- On an account with the platform permission, the forwarded body can now hold an Eccos notice, in
+  a batch of its own: `waba_connected` (`{ at, reference, sessionId?, referenceConflict?, phones }`,
+  when a WABA becomes ready) and `waba_disconnected` (`{ at, reason }`, when Meta removes access).
+  Other accounts never get them. They never count as the account's activation and are not stored
+  as events; one WABA's arrive in order.
+- Reconnecting an active WABA keeps it `active`: it keeps sending, receiving and its capabilities on
+  what it had while the new connection is provisioned, and switches once that succeeds; its session
+  and `CONNECTED_AT` change only then. A reconnect with what the WABA already has provisions nothing
+  again, and a disconnection meanwhile drops the reconnect.
+- The console's return URL no longer travels in an `eccos_connect_return` cookie: a used connect
+  state keeps it until the state expires.
+
+### WABA health by API; listing reasons are codes
+
+- `GET /v1/wabas/{wabaId}/health` answers one owned WABA's health from Eccos's own state, with no
+  call to Meta: connection `status`, forwarding `target` (`waba`, `account` or null), the newest
+  forward, `held` events, `sendState` and `blockCode`; `quality` stays null for now. It is never
+  `healthy` without a target.
+- `GET /v1/wabas` and `PATCH /v1/wabas/{wabaId}` now give `reason` as a stable code
+  (`awaiting_phone_number`, `meta_subscription_failed`, `setup_failed`...) instead of the operator
+  sentence stored for a failed setup. Meta's disconnect causes are unchanged.
+- The console's Numbers table shows each WABA's platform reference, read-only.
+
+### Forwarded webhooks carry `wabaId`; WABAs listed by API
+
+- The forwarded body is now `{ "wabaId": "...", "events": [...] }`. A receiver that rejects unknown
+  top-level keys must accept `wabaId`. `x-idempotency-key` is an opaque per-batch key (it stays the
+  hash of the stored `{ events }` batch, so it no longer equals a hash of the raw body); the
+  signature still covers the raw body.
+- `GET /v1/wabas?reference=&phoneNumberId=` lists the account's WABAs in every status, and
+  `PATCH /v1/wabas/{wabaId}` fills an empty platform `reference` (`409 reference_conflict` once set).
+
 ### Test sending reads its reply by message id (deploy the gateway first)
 
 - `GatewayRPC` gains `readOutboundMessage(org, { messageId })`: one outbound row and its trail by

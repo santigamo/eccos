@@ -253,17 +253,17 @@ describe("forward circuit breaker", () => {
     expect(await subscriberConfig()).toMatchObject({ circuitOpenUntil: null, consecutiveFailures: 0 });
   });
 
-  it("does not count, or time, a row whose target vanished before it was sent", async () => {
+  it("does not count, or time, a row whose target is invalid", async () => {
     await seedDue(1);
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       i.sql.exec(
         "INSERT INTO ops_state (key, value) VALUES ('forward_circuit', ?)",
         JSON.stringify({ failures: CIRCUIT_THRESHOLD - 1, trips: 0, openUntil: 0 }),
       );
-      i.sql.exec("DELETE FROM config WHERE key = 'SUBSCRIBER_WEBHOOK_URL'");
       const row = i.sql.exec("SELECT * FROM deliveries").toArray()[0];
       vi.spyOn(console, "warn").mockImplementation(() => {});
-      await (i as unknown as { processDelivery: (row: unknown, max: number) => Promise<void> }).processDelivery(row, 3);
+      const target = { url: "http://insecure.example/hook", secret: null };
+      await (i as unknown as { processDelivery: (row: unknown, max: number, target: unknown) => Promise<void> }).processDelivery(row, 3, target);
       expect(i.forwardCircuit().failures).toBe(CIRCUIT_THRESHOLD - 1);
     });
     expect((await deliveries())[0]).toMatchObject({ attempts: 1, last_duration_ms: null });
@@ -276,7 +276,7 @@ describe("forward circuit breaker", () => {
       vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
         if (!saved) {
           saved = true;
-          i.setSubscriberConfig({ url: "https://fixed.example/hook" });
+          i.setSubscriberConfig({ url: "https://fixed.example/hook" }, { accountId: TEST_ACCOUNT_ID, operational: true });
         }
         return new Response("down", { status: 503 });
       });

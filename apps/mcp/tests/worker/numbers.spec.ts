@@ -111,7 +111,10 @@ describe("numbers_list", () => {
     ]);
     expect(wabas[0]).toEqual({
       wabaId: "waba-1",
+      reference: null,
       status: "active",
+      reason: null,
+      sessionId: null,
       phones: [{ phoneNumberId: "111", displayPhoneNumber: "+34 600 111" }],
       createdAt: "1970-01-01T00:00:00.001Z",
       connectedAt: "1970-01-01T00:00:00.002Z",
@@ -137,6 +140,24 @@ describe("numbers_list", () => {
     expect(wabas[3]?.detail).toMatch(/no business phone number yet/);
     expect(detail).toBe("1 live number on 4 WhatsApp Business accounts. At least one needs attention: see its detail.");
     expect(nextTool).toBe("number_recheck");
+  });
+
+  it("carries each WABA's reference, reason code and connect session, as GET /v1/wabas does", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a", [
+        { ...activeWaba("waba-1", "acct-a", ["111"]), reference: "customer-42" },
+        { ...wabaIn("failed", "waba-2", "acct-a"), reference: "customer-43" },
+      ]),
+      platform: { "waba-2": { reason: "setup_failed", sessionId: "cs_8f2c" } },
+    });
+    const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]));
+    const { wabas } = (await call(client, "numbers_list")).structuredContent as { wabas: Record<string, unknown>[] };
+    await client.close();
+
+    expect(wabas.map(({ wabaId, reference, status, reason, sessionId }) => ({ wabaId, reference, status, reason, sessionId }))).toEqual([
+      { wabaId: "waba-1", reference: "customer-42", status: "active", reason: null, sessionId: null },
+      { wabaId: "waba-2", reference: "customer-43", status: "failed", reason: "setup_failed", sessionId: "cs_8f2c" },
+    ]);
   });
 
   it("points a failed coexistence onboarding at support, never at reconnecting", async () => {
@@ -306,22 +327,56 @@ describe("status_get", () => {
     counts: { inbound: 3, inboundByType: { reply: 1, delivered: 2 }, outbound: { sent: 4, failed: 1 }, deliveries: { delivered: 3 } },
   };
 
-  it("returns the health and counters of the only active WABA", async () => {
-    await gatewayStub.seed("acct-a", { resources: accountResources("acct-a", [activeWaba("waba-1", "acct-a", ["111"])]), status: { "waba-1": STATUS } });
+  it("returns the health and counters of the only active WABA, with no URL or secret", async () => {
+    const health = {
+      wabaId: "waba-1",
+      health: "unhealthy" as const,
+      reason: "batch_failed" as const,
+      status: "active" as const,
+      target: "account" as const,
+      lastForward: { status: "failed", ok: false, queuedAt: Date.UTC(2026, 11, 1), finishedAt: Date.UTC(2026, 11, 1, 0, 7), httpStatus: 503, error: "http_error" as const },
+      held: 2,
+      sendState: "verified" as const,
+      blockCode: null,
+      bulkPause: { reason: "quality_red" as const, at: Date.UTC(2026, 11, 2) },
+      quality: [{ phoneNumberId: "111", rating: "RED", limit: "TIER_250", updatedAt: Date.UTC(2026, 11, 2) }],
+    };
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a", [{ ...activeWaba("waba-1", "acct-a", ["111"]), callbackUrl: "https://gateway.example.test/webhooks/meta/waba-1" }]),
+      status: { "waba-1": STATUS },
+      subscriber: { "waba-1": { url: "https://hooks.example.test/eccos", hasSecret: true, lastForward: null } },
+      health: { "waba-1": health },
+    });
     const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]));
     const result = await call(client, "status_get");
     await client.close();
 
     expect(result.structuredContent).toEqual({
       wabaId: "waba-1",
-      health: "degraded",
-      detail:
-        "Degraded: more than 10 events are waiting to be forwarded, or a message sent to Meta failed. Check the webhook target and recent sends.",
+      health: "unhealthy",
+      reason: "batch_failed",
+      detail: "Unhealthy: an event batch could not be forwarded in the last 24 hours; lastForward says how. Check that the webhook target answers 2xx.",
+      target: "account",
+      lastForward: {
+        status: "failed",
+        ok: false,
+        queuedAt: "2026-12-01T00:00:00.000Z",
+        finishedAt: "2026-12-01T00:07:00.000Z",
+        httpStatus: 503,
+        error: "http_error",
+      },
+      held: 2,
+      sendState: "verified",
+      blockCode: null,
+      bulkPause: { reason: "quality_red", at: "2026-12-02T00:00:00.000Z" },
+      quality: [{ phoneNumberId: "111", rating: "RED", limit: "TIER_250", updatedAt: "2026-12-02T00:00:00.000Z" }],
       phoneNumberId: "111",
       displayPhoneNumber: "+34 600 111",
       connectedAt: "2026-11-20T10:00:00.000Z",
       counts: STATUS.counts,
     });
+    expect(JSON.stringify(result)).not.toMatch(/https?:|secret/i);
+    expect((await gatewayStub.calls()).map((entry) => entry.method)).not.toContain("getSubscriberConfig");
   });
 
   it("tells a viewer with no WABA who can connect one", async () => {
@@ -364,5 +419,64 @@ describe("status_get", () => {
     const response = await postMcp(toolsCall("status_get"), { token: await grantToken(makeActor({ actions: ["operate"] }), ["eccos:operate"]) });
     expect(response.status).toBe(403);
     expect(response.headers.get("www-authenticate")).toContain('scope="eccos:view"');
+  });
+});
+
+describe("reference_set", () => {
+  it("fills an empty reference, and the same one again changes nothing", async () => {
+    await seedA(activeWaba("waba-1", "acct-a", ["111"]));
+    const client = await connect(await grantToken(makeActor({ role: "admin" })));
+    const first = await call(client, "reference_set", { reference: "customer-42" });
+    const again = await call(client, "reference_set", { wabaId: "waba-1", reference: "customer-42" });
+    const listed = (await call(client, "numbers_list")).structuredContent as { wabas: { reference: unknown }[] };
+    await client.close();
+
+    const set = { wabaId: "waba-1", reference: "customer-42", detail: "WABA waba-1 carries reference customer-42." };
+    expect(first.structuredContent).toEqual(set);
+    expect(again.structuredContent).toEqual(set);
+    expect(listed.wabas[0]?.reference).toBe("customer-42");
+  });
+
+  it("keeps another reference: a conflict says which one the WABA has", async () => {
+    await seedA({ ...activeWaba("waba-1", "acct-a", ["111"]), reference: "customer-42" });
+    const client = await connect(await grantToken(owner()));
+    const text = errorOf(await call(client, "reference_set", { wabaId: "waba-1", reference: "customer-43" }));
+    await client.close();
+
+    expect(text).toBe("WABA waba-1 already has another reference (customer-42). A reference is set once and Eccos does not change it.");
+  });
+
+  it("passes the gateway's refusal of an invalid reference on", async () => {
+    await seedA(activeWaba("waba-1", "acct-a", ["111"]));
+    const client = await connect(await grantToken(owner()));
+    const text = errorOf(await call(client, "reference_set", { reference: "  " }));
+    await client.close();
+
+    expect(text).toBe("The reference must be 1 to 128 printable ASCII characters. Call reference_set again with a valid one.");
+  });
+
+  it("is configure: not listed for an operator, and challenged without eccos:configure", async () => {
+    await seedA(activeWaba("waba-1", "acct-a", ["111"]));
+    const operator = await connect(await grantToken(makeActor({ role: "operator", actions: ["view", "operate", "send"] })));
+    expect(await listedTools(operator)).not.toContain("reference_set");
+    await operator.close();
+
+    const response = await postMcp(toolsCall("reference_set", { reference: "customer-42" }), {
+      token: await grantToken(makeActor({ actions: ["view"] }), ["eccos:view"]),
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("www-authenticate")).toContain('scope="eccos:configure"');
+    expect((await gatewayStub.calls()).map((entry) => entry.method)).not.toContain("setWabaReference");
+  });
+
+  it("refuses a WABA of another account and never sets it", async () => {
+    await seedA(activeWaba("waba-a", "acct-a", ["1"]));
+    await seedB();
+    const client = await connect(await grantToken(owner()));
+    const text = errorOf(await call(client, "reference_set", { wabaId: "waba-b", reference: "customer-42" }));
+    await client.close();
+
+    expect(text).toMatch(/^WABA waba-b is not connected to this workspace\. Its WABAs are: waba-a\./);
+    expect((await gatewayStub.calls()).map((entry) => entry.method)).toEqual(["listAccountResources"]);
   });
 });

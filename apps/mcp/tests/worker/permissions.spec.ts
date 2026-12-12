@@ -44,6 +44,10 @@ describe("capabilities", () => {
       // One action at a time; the loop variable's type is the union deps.for refuses.
       const { gateway, console } = deps.for(action as never) as unknown as Record<"gateway" | "console", object>;
       expect("eraseByPhone" in gateway).toBe(false);
+      // Changing where events go or where customers return, and removing a number, stay in the console (eccos-sqtv.3).
+      for (const method of ["setSubscriberConfig", "setAccountWebhook", "setPlatformReturnOrigin", "removeAccountWaba"]) {
+        expect(method in gateway).toBe(false);
+      }
       expect("requestElevation" in console).toBe(false);
       expect("authorize" in console).toBe(false);
     }
@@ -175,6 +179,24 @@ describe("permissions table", () => {
         [consoleGateway, `/** Key metadata for the caller's account. \`administer\`, like issuing: which * keys exist is part of managing them. */`],
       ],
     },
+    // The platform API's reads and writes have no console screen of their own; each is gated as the
+    // console gates the same data: the WABA list, the status, a WABA's settings, the connection link.
+    listWabas: {
+      action: "view",
+      evidence: [[consoleGateway, `const account = await resolveOrganizationAccount(gateway); return account.resources; }, "view"),`]],
+    },
+    getWabaHealth: {
+      action: "view",
+      evidence: [[consoleGateway, `withScopedData({ action: "view", wabaId: data?.wabaId }, (gateway, org) => gateway.readStatus(org),`]],
+    },
+    setWabaReference: {
+      action: "configure",
+      evidence: [[consoleGateway, `{ action: "configure", wabaId: data.wabaId, rejectUnknown: true, scope: "any" }, async (gateway, scope) => {`]],
+    },
+    startConnectSession: {
+      action: "administer",
+      evidence: [[consoleStepUp, `"connect-link": "administer",`]],
+    },
     getSubscriberConfig: {
       action: "operate",
       evidence: [[consoleGateway, `withScopedData({ action: "operate", wabaId: data?.wabaId, scope: "any" }, (gateway, org) => gateway.readSubscriberConfig(org),`]],
@@ -208,10 +230,6 @@ describe("permissions table", () => {
       ],
     },
     reconcileWaba: { action: "configure", evidence: [[consoleGateway, `return gateway.reconcileWaba(data.wabaId, account.accountId); }, "configure"),`]] },
-    setSubscriberConfig: {
-      action: "configure",
-      evidence: [[consoleGateway, `{ action: "configure", wabaId: data.wabaId, rejectUnknown: true, scope: "any" }, (gateway, scope) => {`]],
-    },
     resubscribe: {
       action: "configure",
       evidence: [

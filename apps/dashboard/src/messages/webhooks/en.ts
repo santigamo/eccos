@@ -9,7 +9,7 @@ export const en = {
   /** The header tag, a fact about the target, never a switch. */
   tag: { forwarding: "forwarding", paused: "paused", noTarget: "no target" },
 
-  oneTarget: "One target per WhatsApp Business account · Every number on it forwards here",
+  oneTarget: "One target for the workspace · Every number forwards here unless it has its own",
 
   facts: {
     label: "Forwarding at a glance",
@@ -70,7 +70,7 @@ export const en = {
     firstEventNote: "A batch can carry several; the header names the first.",
     signatureValue: "sha256=<HMAC-SHA256 hex of the raw body>",
     signatureNote: "Sent only while a signing secret is set.",
-    idempotencyValue: "SHA-256 hex of the raw body",
+    idempotencyValue: "the batch's key, the same on every retry",
     accepted: "Accepted",
     acceptedValue: "any 2xx",
     acceptedNote: "Anything else is retried, and so is a timeout.",
@@ -110,8 +110,27 @@ export const en = {
     cancel: "Cancel",
     saved: "Saved. Forwarding target updated.",
     removed: "Removed. Events are waiting for a target.",
+    overrideTitle: "This number's own target",
+    overrideBody: "Events from this WhatsApp Business account go here instead of the workspace target.",
+    useWorkspace: "Use the workspace target",
+    confirmUseWorkspace: "Remove this number's own target and its secret? Its events go to the workspace target from now on, and wait in the queue while there is none.",
+    overrideRemoved: "Removed. This number forwards to the workspace target.",
     confirmRemove:
-      "Remove the forwarding target? Nothing is forwarded afterwards, and events wait in the queue instead of failing against a destination that is gone. The signing secret is kept.",
+      "Remove the workspace's forwarding target? Numbers without their own target forward nothing afterwards, and their events wait in the queue instead of failing against a destination that is gone. The signing secret is kept.",
+  },
+
+  /** A platform's return origin: where its connect sessions send customers back. Shown to platforms only. */
+  returnOrigin: {
+    title: "Return origin",
+    body: "Where your customers come back to after connecting WhatsApp through a connect session. One https origin, with no path: every returnUrl you send must be on it.",
+    notSet: "No return origin · Connect sessions are refused until you set one",
+    label: "Origin",
+    invalid: "Use https://host, or https://host:port, with no path.",
+    save: "Save origin",
+    saved: "Saved. Connect sessions return to this origin.",
+    remove: "Remove origin",
+    confirmRemove: "Remove the return origin? New connect sessions are refused until you set one, and customers of sessions already open stay on Eccos's page.",
+    removed: "Removed. Connect sessions are refused until you set an origin.",
   },
 
   resubscribe: {

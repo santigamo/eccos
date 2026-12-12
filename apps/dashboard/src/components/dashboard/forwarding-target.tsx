@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { setSubscriberConfig, type SubscriberConfig } from "../../server/gateway";
+import { setAccountWebhook, setSubscriberConfig, type AccountWebhook, type Result } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
+import { withStepUp } from "../../lib/step-up";
 import { useMessages } from "../../i18n/context";
 import { errors } from "../../messages/errors";
 import { webhooks } from "../../messages/webhooks";
@@ -16,7 +17,9 @@ import { Button } from "@/components/ui/button";
 import { MACHINE_CLASS } from "./plain-table";
 
 /**
- * The forwarding target: where this WhatsApp Business Account's events go.
+ * The workspace's forwarding target: where the events of every number without
+ * a target of its own go. Changing or removing it asks for a fresh second
+ * factor (`withStepUp`); the first one does not.
  *
  * ── WHY IT IS ROUTER-FREE ───────────────────────────────────────────────────
  * Re-reading the loader after a write is the ROUTE's job, because the route
@@ -35,9 +38,9 @@ import { MACHINE_CLASS } from "./plain-table";
  * refuses an empty-string secret outright, so "I did not touch it" and "I want
  * it gone" no longer share a spelling (`SetSubscriberConfigInput`).
  */
-type Notice = { ok: boolean; text: string };
+export type Notice = { ok: boolean; text: string };
 
-function NoticeBox({ notice }: { notice: Notice | null }) {
+export function NoticeBox({ notice }: { notice: Notice | null }) {
   if (!notice) return null;
   return (
     <output
@@ -68,12 +71,13 @@ function generateSecret(): string {
 
 export function ForwardingTargetPanel({
   config,
-  wabaId,
+  override,
   retentionDays,
   onSaved,
 }: {
-  config: SubscriberConfig;
-  wabaId?: string;
+  config: AccountWebhook;
+  /** The selected number's own target, which overrides the workspace's. */
+  override?: { wabaId: string; url: string } | null;
   /** The gateway's content window, when the console has read it. */
   retentionDays?: number | null;
   /** Called after a write lands, so the route can re-read its loader. */
@@ -86,17 +90,18 @@ export function ForwardingTargetPanel({
   const [reveal, setReveal] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
 
   useEffect(() => {
     setUrl(config.url ?? "");
   }, [config.url]);
 
-  async function write(input: { url: string | null; secret?: string }, done: string) {
+  async function write(save: () => Promise<Result<unknown>>, done: string) {
     setSaving(true);
     setNotice(null);
     try {
-      const res = await setSubscriberConfig({ data: { ...input, wabaId } });
+      const res = await save();
       if (res.ok) {
         // The field empties on success and stays empty: what is stored is not
         // readable, so keeping the typed value on screen would be the console
@@ -104,6 +109,7 @@ export function ForwardingTargetPanel({
         setSecret("");
         setReveal(false);
         setConfirmingRemove(false);
+        setConfirmingClear(false);
         setNotice({ ok: true, text: done });
         onSaved?.();
       } else {
@@ -120,7 +126,8 @@ export function ForwardingTargetPanel({
     // `secret` is OMITTED when untouched, never sent as "": the empty string is
     // refused by both this console's validator and the gateway, precisely so a
     // blank box cannot silently mean two things.
-    void write({ url: url.trim(), ...(trimmed ? { secret: trimmed } : {}) }, m.target.saved);
+    const input = { url: url.trim(), ...(trimmed ? { secret: trimmed } : {}) };
+    void write(() => withStepUp(() => setAccountWebhook({ data: input })), m.target.saved);
   }
 
   const hasTarget = config.url !== null;
@@ -198,8 +205,34 @@ export function ForwardingTargetPanel({
           <RemoveTargetConfirm
             busy={saving}
             onCancel={() => setConfirmingRemove(false)}
-            onConfirm={() => void write({ url: null }, m.target.removed)}
+            onConfirm={() => void write(() => withStepUp(() => setAccountWebhook({ data: { url: null } })), m.target.removed)}
           />
+        ) : null}
+
+        {override ? (
+          <div className="mt-5 border-t border-(--line) pt-4">
+            <p className={`m-0 ${MACHINE_CLASS}`}>{m.target.overrideTitle}</p>
+            <p className="m-0 mt-1.5 font-mono text-xs break-all text-foreground">{override.url}</p>
+            <p className="m-0 mt-1.5 max-w-prose text-sm text-pretty text-muted-foreground">{m.target.overrideBody}</p>
+            {confirmingClear ? (
+              <RemoveTargetConfirm
+                busy={saving}
+                message={m.target.confirmUseWorkspace}
+                action={m.target.useWorkspace}
+                onCancel={() => setConfirmingClear(false)}
+                onConfirm={() =>
+                  void write(
+                    () => withStepUp(() => setSubscriberConfig({ data: { url: null, secret: null, wabaId: override.wabaId } })),
+                    m.target.overrideRemoved,
+                  )
+                }
+              />
+            ) : (
+              <Button type="button" variant="outline" className="mt-3 w-fit" disabled={saving} onClick={() => setConfirmingClear(true)}>
+                {m.target.useWorkspace}
+              </Button>
+            )}
+          </div>
         ) : null}
 
         <NoticeBox notice={notice} />
@@ -281,20 +314,25 @@ export function SigningSecretField({
  */
 export function RemoveTargetConfirm({
   busy,
+  message,
+  action,
   onCancel,
   onConfirm,
 }: {
   busy: boolean;
+  /** What confirming does; the workspace target's removal by default. */
+  message?: string;
+  action?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
   const m = useMessages(webhooks).target;
   return (
     <div className="mt-4 border-t border-(--line) pt-4">
-      <p className="m-0 text-sm text-muted-foreground">{m.confirmRemove}</p>
+      <p className="m-0 text-sm text-muted-foreground">{message ?? m.confirmRemove}</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button type="button" variant="outline" disabled={busy} onClick={onConfirm}>
-          {busy ? m.removing : m.remove}
+          {busy ? m.removing : (action ?? m.remove)}
         </Button>
         <Button type="button" variant="ghost" disabled={busy} onClick={onCancel}>
           {m.cancel}

@@ -8,8 +8,10 @@ description: "Receive WhatsApp messages and delivery statuses on your own HTTPS 
 Set the **Forwarding URL** and **Signing secret** in the console under **Webhooks**. The URL must
 be `https`, without credentials, and not a private or local host. Until a URL is set, events are
 queued, not attempted, and go out when you save one; queued events expire with the retention
-window (30 days by default). The target is per WABA: each connected WABA has its own URL and
-secret.
+window (30 days by default). The target belongs to the workspace: every WABA you connect forwards
+to it, including ones connected after you set it. You can set it before your first number.
+Changing or removing it asks for your two-factor code. It is set in the console only; the API
+cannot read or change it.
 
 ## The request
 
@@ -22,11 +24,17 @@ accept: */*
 user-agent: Eccos-Webhooks/1.0 (+https://eccos.chat)
 x-eccos-signature: sha256=<hex>
 x-webhook-event: <type of the first event in the batch>
-x-idempotency-key: <SHA-256 hex of the raw body>
+x-idempotency-key: <the batch's key>
 
-{ "events": [ { ... }, { ... } ] }
+{ "wabaId": "<WABA id>", "events": [ { ... }, { ... } ] }
 ```
 
+- `wabaId` is the WABA the events belong to, so one URL can serve every WABA you connect (see
+  [WABAs and references](/wabas)). New top-level keys may be added: ignore the ones you do not
+  know rather than rejecting the request.
+- On an account with [connect sessions](/connect-sessions) enabled, a batch can also hold one
+  notice from Eccos: [`waba_connected` or `waba_disconnected`](/connect-sessions#notices), or
+  [`template_status`](#template-status-notices), never mixed with WhatsApp [events](/event-reference).
 - The body is a **batch** of one or more events, and batches can arrive out of order. `at` is
   Meta's timestamp (whole seconds, times 1000), so statuses often tie; do not sort by it. Handle
   statuses forward-only: `sent`, then `delivered`, then `read`, ignoring anything older; `failed`
@@ -35,11 +43,30 @@ x-idempotency-key: <SHA-256 hex of the raw body>
 - `x-eccos-signature` is only sent while a signing secret is set. It is `sha256=` followed by the
   lowercase hex **HMAC-SHA256 of the raw request body**, keyed with the signing secret you saved
   in the console (as a UTF-8 string). Verify it against the raw bytes before parsing the JSON.
-- `x-idempotency-key` is identical on every retry of the same batch, but it identifies a batch
-  only. A new batch can re-include events you already received (Meta repeats events in its
-  callbacks), and an erasure rewrites queued batches, which changes their key. Deduplicate per
-  event: by `messageId` for incoming messages and echoes, and by `(transportMessageId, type)` for
-  statuses and by `(scheduleKey, at)` for `scheduled_failed`.
+- `x-idempotency-key` is an opaque key, identical on every retry of the same batch, but it
+  identifies a batch only. A new batch can re-include events you already received (Meta repeats
+  events in its callbacks), and an erasure rewrites queued batches, which changes their key.
+  Deduplicate per event: by `messageId` for incoming messages and echoes, and by
+  `(transportMessageId, type)` for statuses, by `(scheduleKey, at)` for `scheduled_failed`, by
+  `(wabaId, type, at)` for `waba_connected` and `waba_disconnected`, and by
+  `(wabaId, templateId, language, status, at)` for `template_status`.
+
+## Template status notices
+
+When Meta approves, rejects, pauses, disables or flags one of a WABA's templates, your
+webhook receives a `template_status` notice, signed and in its own batch:
+
+```json
+{ "type": "template_status", "at": 1751247548000, "templateId": "1689556908129835",
+  "name": "abandoned_cart", "language": "en", "status": "REJECTED", "reason": "INVALID_FORMAT" }
+```
+
+`status` is Meta's event for the template, as Meta sends it: `APPROVED`, `REJECTED`, `PAUSED`,
+`DISABLED`, `FLAGGED`, `REINSTATED`, `PENDING_DELETION` and others Meta may add. `reason` is Meta's
+reason code (`INVALID_FORMAT`, `PROMOTIONAL`, `NONE`...), absent when Meta gives none. `at` is when
+Meta sent it. Meta already refuses sends of a paused or disabled template; Eccos pauses nothing on
+its own for one template. Like the other notices, `template_status` is not stored as an event:
+[`GET /v1/wabas/{wabaId}/events`](/data-endpoints#events) does not return it.
 
 ## Acknowledging and retrying
 

@@ -15,6 +15,16 @@ const EVENT_TYPES: Record<WhatsAppCallbackEvent["type"], true> = {
   scheduled_failed: true,
 };
 
+/** A stored batch made only of WhatsApp events: only forwarding one activates the account, never a platform notice. */
+export function isEventBatch(payload: string): boolean {
+  try {
+    const events = (JSON.parse(payload) as { events?: { type?: unknown }[] }).events;
+    return !!events?.length && events.every((event) => typeof event.type === "string" && Object.hasOwn(EVENT_TYPES, event.type));
+  } catch {
+    return false;
+  }
+}
+
 export type EventsQuery = { after?: number; since?: number; type?: string; limit: number };
 
 const nonNegative = (value: string) => (/^\d{1,15}$/.test(value) ? Number(value) : null);

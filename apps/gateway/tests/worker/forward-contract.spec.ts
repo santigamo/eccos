@@ -3,6 +3,7 @@ import { runInDurableObject, reset } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signPayload } from "@eccos/core/signature";
 import { EccosGateway } from "../../src/gateway";
+import { sha256Hex } from "../../src/encoding";
 import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, SUBSCRIBER_SECRET, SUBSCRIBER_URL, TEST_WABA_ID } from "./helpers";
 
 afterEach(async () => {
@@ -11,15 +12,21 @@ afterEach(async () => {
 });
 
 let forwardedBodies: string[] = [];
+let forwardedKeys: (string | null)[] = [];
+let subscriberStatus = 200;
 
 beforeEach(async () => {
   forwardedBodies = [];
+  forwardedKeys = [];
+  subscriberStatus = 200;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     if (String(input) !== SUBSCRIBER_URL) return new Response("not found", { status: 404 });
     const body = String(init?.body);
-    expect(new Headers(init?.headers).get("x-eccos-signature")).toBe(await signPayload(body, SUBSCRIBER_SECRET));
+    const headers = new Headers(init?.headers);
+    expect(headers.get("x-eccos-signature")).toBe(await signPayload(body, SUBSCRIBER_SECRET));
     forwardedBodies.push(body);
-    return new Response("ok", { status: 200 });
+    forwardedKeys.push(headers.get("x-idempotency-key"));
+    return new Response("ok", { status: subscriberStatus });
   });
   await bootstrapAccount();
   await holdAlarms();
@@ -99,6 +106,53 @@ describe("forwarded event contract", () => {
     expect(byId["wamid.BR"]).toMatchObject({ type: "reply", text: "Yes", payload: "poll_yes" });
     expect(byId["wamid.LR"]).toMatchObject({ type: "reply", text: "Nederlands", payload: "lang_nl" });
     expect(byId["wamid.TXT"]).toEqual({ type: "reply", from: "34600000000", messageId: "wamid.TXT", text: "STOP", at: 1_700_000_000_000, phoneNumberId: "PNID1", profileName: "Ana" });
+  });
+});
+
+describe("forwarded envelope", () => {
+  const STORED = JSON.stringify({
+    events: [{ type: "reply", from: "34600000000", messageId: "wamid.OLD", text: "hola", at: 1700000000000, phoneNumberId: "PNID1" }],
+  });
+
+  it("sends { wabaId, events }, signed over the sent bytes, keyed by the stored batch", async () => {
+    await postMetaWebhook({ messages: [{ from: "34600000000", id: "wamid.ENV", timestamp: "1700000000", type: "text", text: { body: "hi" } }] });
+    await runAlarm();
+    const stored = await runInDurableObject(gatewayStub(), (instance: EccosGateway) =>
+      String(instance.sql.exec("SELECT payload FROM deliveries").one().payload),
+    );
+    expect(Object.keys(JSON.parse(stored))).toEqual(["events"]);
+    expect(forwardedBodies).toEqual([JSON.stringify({ wabaId: TEST_WABA_ID, ...JSON.parse(stored) })]);
+    expect(forwardedKeys).toEqual([await sha256Hex(stored)]);
+  });
+
+  it("keeps the key of a batch stored before the envelope through failures and a manual retry", async () => {
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      instance.sql.exec(
+        `INSERT INTO deliveries (id, phone_number_id, payload, status, attempts, last_error, next_attempt_at, created_at, finished_at)
+         VALUES (1, 'PNID1', ?, 'failed', 6, 'subscriber returned 500', 0, ?, ?)`,
+        STORED,
+        Date.now() - 60_000,
+        Date.now() - 1_000,
+      );
+      expect(instance.retryFailedDeliveries(Date.now() - 120_000, Date.now())).toEqual({ requeued: 1, skippedRedacted: 0 });
+    });
+    subscriberStatus = 500;
+    await runAlarm();
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      instance.sql.exec("UPDATE deliveries SET next_attempt_at = 0 WHERE id = 1");
+    });
+    subscriberStatus = 200;
+    await runAlarm();
+
+    const key = await sha256Hex(STORED);
+    expect(forwardedKeys).toEqual([key, key]);
+    expect(forwardedBodies.map((body) => JSON.parse(body))).toEqual([
+      { wabaId: TEST_WABA_ID, ...JSON.parse(STORED) },
+      { wabaId: TEST_WABA_ID, ...JSON.parse(STORED) },
+    ]);
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      expect(instance.getDelivery(1)).toMatchObject({ status: "delivered", payload: STORED });
+    });
   });
 });
 

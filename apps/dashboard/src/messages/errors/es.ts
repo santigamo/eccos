@@ -123,6 +123,11 @@ export const es: ErrorCopy = {
         "Este espacio de trabajo no tiene una suscripción activa y el mensaje no se ha enviado.",
       action: { label: "Reactivar la suscripción", to: "billing" },
     },
+    account_suspended: {
+      title: "Espacio de trabajo suspendido",
+      detail: "Eccos ha suspendido este espacio de trabajo y el mensaje no se ha enviado.",
+      action: { label: "Contactar con el soporte", to: "support" },
+    },
     rate_limited: {
       title: "Límite de envíos alcanzado",
       detail:

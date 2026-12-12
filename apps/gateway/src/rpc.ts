@@ -1,8 +1,11 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { getGatewayStubForWaba } from "./gateway-stub";
+import { effectiveSubscriberConfig } from "./effective-target";
 import { RECIPIENT_STATUSES, type RecipientStatus } from "./broadcasts";
 import { parseScheduledRequest, SCHEDULE_KEY, SCHEDULED_STATUSES } from "./scheduled";
 import { getControlPlaneStub } from "./control-plane-stub";
+import { openConnectSession, platformWaba, setReference } from "./platform-api";
+import { readWabaHealth } from "./waba-health";
 import {
   exchangeAndRegisterAll,
   registerWabasForToken,
@@ -21,15 +24,22 @@ import { isPublicConfigKey } from "./private-config-keys";
 import { reconcileWaba, resubscribeWaba } from "./provisioning";
 import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { getMedia as getStoredMedia } from "./media-store";
-import { isIdempotencyKey, resolveRetentionDays, sendBodyHash } from "./gateway";
+import { isIdempotencyKey, resolveRetentionDays, sendBodyHash, validateSubscriberUrl, type TargetCaller } from "./gateway";
 import { checkSendRate } from "./send-rate-limit";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
+import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR } from "./account-suspension";
 import { broadcastPreflight, createConsoleBroadcast } from "./broadcast-rpc";
+import type { BulkPauseLift } from "./bulk-pause";
 import { bulkRefusal, type CapabilityEvidence, type KnownCapabilities } from "./capabilities";
 import type { CapabilityReview } from "./capability-backfill";
 import type { UsageReview } from "./usage-facts";
 import type {
   AccountKeyResource,
+  ConnectSessionResult,
+  PlatformSettings,
+  PlatformWaba,
+  SetWabaReferenceResult,
+  WabaHealthReport,
   BroadcastPreflight,
   CreateBroadcastInput,
   CreateBroadcastResult,
@@ -100,6 +110,7 @@ import type {
   SendTextResult,
   SetSubscriberConfigInput,
   SubscriberConfig,
+  AccountWebhook,
   TemplatesResult,
   OrganizationAccountContext,
   ScheduledCancelResult,
@@ -303,6 +314,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     callbackUrl: string | null;
     displayPhone: string | null;
     provisionedAt: number | null;
+    caller: TargetCaller;
   }> {
     const account = requireAccountId(accountId, "accountId is required");
     const controlPlane = getControlPlaneStub(this.env);
@@ -326,22 +338,27 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       callbackUrl: waba.callbackUrl ?? null,
       displayPhone: waba.phones[0]?.displayPhoneNumber || null,
       provisionedAt: waba.provisionedAt ?? null,
+      caller: { accountId: account, operational: waba.status === "active" || waba.status === "disconnected" },
     };
   }
 
   async getStatus(wabaId: string, accountId: string): Promise<GatewayStatus> {
     const { stub, wabaId: scopedWabaId, phoneNumberId, displayPhone, provisionedAt } = await this.scoped(wabaId, accountId);
-    return this.statusOf(stub, scopedWabaId, phoneNumberId, displayPhone, provisionedAt);
+    return this.statusOf(stub, requireAccountId(accountId, "accountId is required"), scopedWabaId, phoneNumberId, displayPhone, provisionedAt);
   }
 
   private async statusOf(
     stub: ReturnType<GatewayRPC["stubFor"]>,
+    accountId: string,
     wabaId: string,
     phoneNumberId: string | null,
     displayPhone: string | null,
     provisionedAt: number | null,
   ): Promise<GatewayStatus> {
-    const [counts, { health, signals }] = await Promise.all([stub.getCounts(), stub.getHealth()]);
+    const [counts, { health, signals }] = await Promise.all([
+      stub.getCounts(),
+      this.accountWebhook(accountId).then((webhook) => stub.getHealth(webhook.url !== null)),
+    ]);
     return {
       name: "eccos",
       version: "0.1.0",
@@ -381,6 +398,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const first = [...waba.phones].sort((a, b) => a.phoneNumberId.localeCompare(b.phoneNumberId))[0];
     return this.statusOf(
       stub,
+      waba.accountId,
       waba.wabaId,
       first?.phoneNumberId || null,
       first?.displayPhoneNumber || null,
@@ -498,8 +516,9 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const account = requireAccountId(accountId, "accountId is required");
     if (!SCHEDULE_KEY.test(input?.key ?? "")) throw new Error("invalid key");
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
-    if (waba === SUBSCRIPTION_REQUIRED) return { ok: false, code: SUBSCRIPTION_REQUIRED, detail: null };
+    if (waba === SUBSCRIPTION_REQUIRED || waba === ACCOUNT_SUSPENDED) return { ok: false, code: waba, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
+    if (waba.bulkPause) return { ok: false, code: "bulk_paused", detail: waba.bulkPause };
     const notVerified = bulkRefusal(waba.sendState);
     if (notVerified) return { ok: false, code: notVerified, detail: null };
     if (!waba.phones.some((phone) => phone.phoneNumberId === input.phoneNumberId)) {
@@ -571,8 +590,42 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   }
 
   async readSubscriberConfig(org: ScopedOrg): Promise<ScopedRead<SubscriberConfig>> {
-    const { scope, stub } = await this.selected(org);
-    return { scope, data: await stub.getSubscriberConfig() };
+    const { waba, scope, stub } = await this.selected(org);
+    const operational = waba.status === "active" || waba.status === "disconnected";
+    return { scope, data: await effectiveSubscriberConfig(this.env, stub, { accountId: scope.accountId, operational }) };
+  }
+
+  private accountWebhook(accountId: string): Promise<AccountWebhook> {
+    return getControlPlaneStub(this.env).accountWebhook(accountId);
+  }
+
+  async getAccountWebhook(accountId: string): Promise<AccountWebhook> {
+    return this.accountWebhook(requireAccountId(accountId, "accountId is required"));
+  }
+
+  /** A change wakes the account's WABAs; one that cannot be woken drains on its next alarm. */
+  async setAccountWebhook(
+    input: SetSubscriberConfigInput,
+    accountId: string,
+  ): Promise<{ ok: true; savedAt: number; changed: boolean }> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const url = input.url === null ? null : validateSubscriberUrl(input.url);
+    const { changed, wabaIds } = await getControlPlaneStub(this.env).setAccountWebhook(account, { ...input, url });
+    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).accountTargetChanged(account)));
+    const unwoken = woken.filter((result) => result.status === "rejected").length;
+    console.log(JSON.stringify({ level: "info", area: "rpc", event: "account_webhook_set", accountId: account, changed, unwoken }));
+    return { ok: true, savedAt: Date.now(), changed };
+  }
+
+  async getPlatform(accountId: string): Promise<PlatformSettings | null> {
+    return getControlPlaneStub(this.env).platform(requireAccountId(accountId, "accountId is required"));
+  }
+
+  async setPlatformReturnOrigin(accountId: string, origin: string | null): Promise<string | null> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const saved = await getControlPlaneStub(this.env).setPlatformReturnOrigin(account, origin);
+    console.log(JSON.stringify({ level: "info", area: "rpc", event: "platform_return_origin_set", accountId: account, set: saved !== null }));
+    return saved;
   }
 
   async readDashboardState(org: Pick<ScopedOrg, "organizationId" | "wabaId">) {
@@ -651,10 +704,10 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return counts.reduce((sum, c) => ({ events: sum.events + c.events, messages: sum.messages + c.messages }), { events: 0, messages: 0 });
   }
 
-  /** Refused while the account is still paused: the drain would only hold the backlog again. */
+  /** Refused while the account is still paused or suspended: the drain would only hold the backlog again. */
   async replayHeldEvents(accountId: string): Promise<ReplayHeldResult> {
-    const { held, wabaIds } = await getControlPlaneStub(this.env).forwardingScope(requireAccountId(accountId, "accountId is required"));
-    if (held) return { ok: false, code: SUBSCRIPTION_REQUIRED };
+    const { held, suspended, wabaIds } = await getControlPlaneStub(this.env).forwardingScope(requireAccountId(accountId, "accountId is required"));
+    if (held) return { ok: false, code: suspended ? ACCOUNT_SUSPENDED : SUBSCRIPTION_REQUIRED };
     let replayed = 0;
     for (const wabaId of wabaIds) replayed += await this.stubFor(wabaId).replayHeld();
     console.log(JSON.stringify({ level: "info", area: "rpc", event: "held_replayed", accountId, replayed }));
@@ -788,20 +841,19 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return { ok: true };
   }
 
-  /** Operator-visible forwarding target (DO config only). Never returns the secret.
+  /** Operator-visible forwarding target: the WABA's own, else the account's. Never returns the secret.
    * WABA-level: the forwarding target is what you set up BEFORE traffic exists.
    * Carries `lastForward` — the newest delivery row — so the console can answer
    * "is my receiver getting events?" without a second round-trip. */
   async getSubscriberConfig(wabaId: string, accountId: string): Promise<SubscriberConfig> {
-    const { stub } = await this.scoped(wabaId, accountId, { anyStatus: true });
-    return stub.getSubscriberConfig();
+    const { stub, caller } = await this.scoped(wabaId, accountId, { anyStatus: true });
+    return effectiveSubscriberConfig(this.env, stub, caller);
   }
 
   /** Whether a forwarding target is set, without the URL: the view-level read.
    * Ownership is checked exactly as {@link getSubscriberConfig} checks it. */
   async hasSubscriber(wabaId: string, accountId: string): Promise<boolean> {
-    const { stub } = await this.scoped(wabaId, accountId, { anyStatus: true });
-    return (await stub.getSubscriberConfig()).url !== null;
+    return (await this.getSubscriberConfig(wabaId, accountId)).url !== null;
   }
 
   /** Write the forwarding target. Persists to DO config; see
@@ -815,8 +867,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     wabaId: string,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number }> {
-    const { stub } = await this.scoped(wabaId, accountId, { anyStatus: true });
-    await stub.setSubscriberConfig(input);
+    const { stub, caller } = await this.scoped(wabaId, accountId, { anyStatus: true });
+    await stub.setSubscriberConfig(input, caller);
     const savedAt = Date.now();
     if (input.secret !== undefined) await getControlPlaneStub(this.env).cancelSubscriberSecretClaims(accountId, wabaId);
     return { ok: true, savedAt };
@@ -1060,7 +1112,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const account = requireAccountId(accountId, "accountId is required");
     const source = declaredSource(input.source, "mcp") ?? "console_test";
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
-    if (waba === SUBSCRIPTION_REQUIRED) return { ok: false, code: SUBSCRIPTION_REQUIRED, detail: null };
+    if (waba === SUBSCRIPTION_REQUIRED || waba === ACCOUNT_SUSPENDED) return { ok: false, code: waba, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
 
     // A result, not a throw: the account's phones genuinely change between the
@@ -1201,7 +1253,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   ): Promise<SendTextResult> {
     const account = requireAccountId(accountId, "accountId is required");
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
-    if (waba === SUBSCRIPTION_REQUIRED) return { ok: false, code: SUBSCRIPTION_REQUIRED, detail: null };
+    if (waba === SUBSCRIPTION_REQUIRED || waba === ACCOUNT_SUSPENDED) return { ok: false, code: waba, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
 
     if (!waba.phones.some((phone) => phone.phoneNumberId === input.phoneNumberId)) {
@@ -1307,6 +1359,28 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return getControlPlaneStub(this.env).listAccountResources(account);
   }
 
+  async listWabas(accountId: string): Promise<PlatformWaba[]> {
+    const account = requireAccountId(accountId, "accountId is required");
+    return (await getControlPlaneStub(this.env).listWabas(account)).map(platformWaba);
+  }
+
+  async setWabaReference(wabaId: string, reference: string, accountId: string): Promise<SetWabaReferenceResult> {
+    return setReference(this.env, requireAccountId(accountId, "accountId is required"), wabaId, reference);
+  }
+
+  async getWabaHealth(wabaId: string, accountId: string): Promise<WabaHealthReport | null> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const waba = await getControlPlaneStub(this.env).getWabaById(wabaId);
+    return waba?.accountId === account ? readWabaHealth(this.env, waba) : null;
+  }
+
+  async startConnectSession(accountId: string, input: { reference: string; returnUrl: string }): Promise<ConnectSessionResult> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const publicOrigin = this.env.GATEWAY_PUBLIC_URL?.trim();
+    if (!publicOrigin) return { ok: false, code: "connect_unconfigured", detail: "GATEWAY_PUBLIC_URL is required for connect sessions" };
+    return openConnectSession(this.env, account, publicOrigin, input);
+  }
+
   async getPublicOrigin(): Promise<string | null> {
     return this.env.GATEWAY_PUBLIC_URL?.trim() || null;
   }
@@ -1375,7 +1449,10 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const ids = { accountId: claim.accountId, claimId: claim.claimId, kind: claim.kind, wabaId: claim.wabaId };
     let written: boolean;
     try {
-      written = await this.stubFor(claim.wabaId).setSubscriberSecret(secret, spent.secretRevision);
+      const waba = await controlPlane.getWabaRecord(claim.accountId, claim.wabaId);
+      if (!waba) throw new Error("the WABA left the account");
+      const operational = waba.status === "active" || waba.status === "disconnected";
+      written = await this.stubFor(claim.wabaId).setSubscriberSecret(secret, spent.secretRevision, { accountId: claim.accountId, operational });
     } catch (error) {
       await controlPlane.markSecretClaimFailed(claim.claimId).catch(() => {});
       console.log(
@@ -1427,6 +1504,36 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return getControlPlaneStub(this.env).setEarlyAccessEnd(account, endsAt);
   }
 
+  /**
+   * Operator-only and outside `GatewayApi`: the platform permission (connect sessions and
+   * notices). Returns when it was first enabled, null once disabled. See `docs/operations.md`,
+   * "Platform permission".
+   */
+  async setPlatformEnabled(accountId: string, enabled: boolean): Promise<number | null> {
+    const account = requireAccountId(accountId, "accountId is required");
+    if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean");
+    return getControlPlaneStub(this.env).setPlatformEnabled(account, enabled);
+  }
+
+  /**
+   * Operator-only and outside `GatewayApi`: suspends the account under a snake_case reason code,
+   * or lifts the suspension with null. Billing never touches it. See `docs/operations.md`,
+   * "Suspending an account".
+   */
+  async setAccountSuspension(accountId: string, reason: string | null): Promise<{ reason: string; at: number } | null> {
+    const account = requireAccountId(accountId, "accountId is required");
+    return getControlPlaneStub(this.env).setAccountSuspension(account, reason);
+  }
+
+  /**
+   * Operator-only and outside `GatewayApi`: lifts the WABA's bulk pause, whatever its reason.
+   * Returns the reason lifted and the number's `sendState`, null when no WABA has the id.
+   * See `docs/operations.md`, "Bulk pause".
+   */
+  async liftBulkPause(wabaId: string): Promise<BulkPauseLift | null> {
+    return getControlPlaneStub(this.env).liftBulkPause(wabaId);
+  }
+
   async setAccountName(accountId: string, name: string): Promise<void> {
     const account = requireAccountId(accountId, "accountId is required");
     return getControlPlaneStub(this.env).setAccountName(account, name);
@@ -1463,7 +1570,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       owners.map(async (owner) => ({
         ...owner,
         facts: await getGatewayStubForWaba(this.env, owner.wabaId)
-          .usageFacts()
+          .usageFacts(owner.accountWebhook)
           .catch(() => null),
       })),
     );
@@ -1535,6 +1642,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     if (!publicOrigin) throw new Error("GATEWAY_PUBLIC_URL is required for dashboard Embedded Signup");
 
     const controlPlane = getControlPlaneStub(this.env);
+    if (await controlPlane.accountSuspension(id)) return { ok: false, error: ACCOUNT_SUSPENDED_ERROR, code: "failed" };
     // Single-use and account-bound. Consuming before the exchange means a
     // replayed post cannot start a second registration even if the first is
     // still in flight.

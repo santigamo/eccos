@@ -62,7 +62,8 @@ describe("checkActiveWabas", () => {
     expect(await row()).toMatchObject({ status: "active", meta_check_failures: 0 });
     expect(Number((await row()).meta_check_next_at)).toBeGreaterThan(Date.now() + DAY - 60_000);
     await checkActiveWabas(env);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The WABA read, then its numbers' quality; nothing on the second run.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("skips a WABA connected in the last day", async () => {
