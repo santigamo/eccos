@@ -106,7 +106,7 @@ knowing this surface exists and is unauthenticated, but it does not leak secrets
   WABA id remains authoritative; it cannot cross account boundaries, but it cannot be attributed to
   one phone inside that WABA either.
 
-### 3.2 `/v1/*` (outbound send, templates, erasure, export)
+### 3.2 `/v1/*` (WABA registry, outbound send, templates, erasure, export)
 
 - **Surface:** every request authenticates an account API key — a SHA-256 hash lookup in the
   control plane (revoked keys fail closed) — and the WABA must be owned by that account before
@@ -119,6 +119,12 @@ knowing this surface exists and is unauthenticated, but it does not leak secrets
   `READ_RATE_LIMITER` (120/min per key) when that binding is present.
 - **Scope:** every account key is scoped to its account; unknown/revoked keys and cross-account
   WABA, phone, retry, export, and erasure access are rejected (fail closed).
+- **WABA registry:** `GET /v1/wabas` reads only the key's account in the control plane, so a
+  `reference` or `phoneNumberId` filter can never reveal another account's WABA.
+  `PATCH /v1/wabas/<WABA_ID>` writes only the `reference` column of an owned row (another
+  account's WABA is `404`); it fills an empty reference once and refuses a different one (`409`),
+  so a leaked key cannot re-point a WABA to another of the platform's customers. The reference is
+  bounded (1-128 printable ASCII) and never logged.
 
 ### 3.3 `/connect`, `/connect/exchange` (Embedded Signup OAuth)
 

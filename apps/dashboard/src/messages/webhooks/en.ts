@@ -70,7 +70,7 @@ export const en = {
     firstEventNote: "A batch can carry several; the header names the first.",
     signatureValue: "sha256=<HMAC-SHA256 hex of the raw body>",
     signatureNote: "Sent only while a signing secret is set.",
-    idempotencyValue: "SHA-256 hex of the raw body",
+    idempotencyValue: "the batch's key, the same on every retry",
     accepted: "Accepted",
     acceptedValue: "any 2xx",
     acceptedNote: "Anything else is retried, and so is a timeout.",

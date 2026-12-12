@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Forwarded webhooks carry `wabaId`; WABAs listed by API
+
+- The forwarded body is now `{ "wabaId": "...", "events": [...] }`. A receiver that rejects unknown
+  top-level keys must accept `wabaId`. `x-idempotency-key` is an opaque per-batch key (it stays the
+  hash of the stored `{ events }` batch, so it no longer equals a hash of the raw body); the
+  signature still covers the raw body.
+- `GET /v1/wabas?reference=&phoneNumberId=` lists the account's WABAs in every status, and
+  `PATCH /v1/wabas/{wabaId}` fills an empty platform `reference` (`409 reference_conflict` once set).
+
 ### Test sending reads its reply by message id (deploy the gateway first)
 
 - `GatewayRPC` gains `readOutboundMessage(org, { messageId })`: one outbound row and its trail by

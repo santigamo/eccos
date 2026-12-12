@@ -18,7 +18,8 @@ import { getAppConfig, tenantConfig } from "./tenant-config";
 import { watchGraph } from "./token-health";
 import { withTimeout } from "./with-timeout";
 import { getControlPlaneStub as getControlPlane } from "./control-plane-stub";
-import { WABA_ID_PATTERN, type AccountWaba } from "./control-plane";
+import { PHONE_NUMBER_ID_PATTERN, WABA_ID_PATTERN, type AccountWaba, type WabaAccess } from "./control-plane";
+import { parseWabaReference } from "./waba-reference";
 import { bulkRefusal, sendBlockCode } from "./capabilities";
 import { eventCounts, messageDrops, webhookShape, webhookWabaIds, type MessageDrops } from "./webhook-diagnostics";
 import { isIdempotencyKey, sendBodyHash, validateSubscriberUrl } from "./gateway";
@@ -249,21 +250,18 @@ type BatchRoute = { action: "ingest"; phoneNumberIds: string[] } | { action: "ho
 
 /** Ingest when the WABA and phone are registered and active or disconnected (Meta may still
  * deliver: only sends stop); hold while the WABA is pending (provisioning or re-provisioning)
- * or failed (an operator can still recover it), so its messages are not lost; else ignore. */
+ * or failed (an operator can still recover it), so its messages are not lost; else ignore.
+ * Throws when the control plane cannot be read. */
 async function routeBatch(cp: ReturnType<typeof getControlPlane>, batch: MetaWebhookBatch): Promise<BatchRoute> {
   if (!WABA_ID_PATTERN.test(batch.wabaId)) return { action: "ignore", reason: "invalid_waba_id" };
-  try {
-    const waba = await cp.getWabaById(batch.wabaId);
-    if (!waba) return { action: "ignore", reason: "unknown_waba" };
-    if (waba.status !== "active" && waba.status !== "disconnected") return { action: "hold" };
-    const phoneNumberIds = waba.phones.map((p) => p.phoneNumberId);
-    if (batch.phoneNumberId !== null && !phoneNumberIds.includes(batch.phoneNumberId)) {
-      return { action: "ignore", reason: "phone_not_registered" };
-    }
-    return { action: "ingest", phoneNumberIds };
-  } catch {
-    return { action: "ignore", reason: "lookup_failed" };
+  const waba = await cp.getWabaById(batch.wabaId);
+  if (!waba) return { action: "ignore", reason: "unknown_waba" };
+  if (waba.status !== "active" && waba.status !== "disconnected") return { action: "hold" };
+  const phoneNumberIds = waba.phones.map((p) => p.phoneNumberId);
+  if (batch.phoneNumberId !== null && !phoneNumberIds.includes(batch.phoneNumberId)) {
+    return { action: "ignore", reason: "phone_not_registered" };
   }
+  return { action: "ingest", phoneNumberIds };
 }
 
 /** Alerts the operator, off the response path, when an active WABA's messages lack a
@@ -396,11 +394,25 @@ app.post("/webhooks/meta", async (c) => {
     return c.json({ ok: true, received: 0 });
   }
   // Only ingest WABAs AND phone numbers registered in the control plane;
-  // unregistered batches are ignored while the webhook still answers 200.
+  // unregistered batches are ignored while the webhook still answers 200. Every batch is
+  // routed first, so a failed lookup answers 5xx before any batch is held or ingested.
+  const routed: Array<{ batch: MetaWebhookBatch; route: BatchRoute }> = [];
+  for (const batch of batches) {
+    try {
+      routed.push({ batch, route: await routeBatch(cp, batch) });
+    } catch (error) {
+      Sentry.captureException(error);
+      logEvent("webhook_lookup_failed", cid, 503, {
+        bodyBytes: rawBody.length,
+        wabaId: batch.wabaId,
+        errorType: error instanceof Error ? error.name : "unknown",
+      });
+      return c.json({ ok: false, error: "lookup failed" }, 503);
+    }
+  }
   const known: Array<{ batch: MetaWebhookBatch; phoneNumberIds: string[] }> = [];
   const pending: MetaWebhookBatch[] = [];
-  for (const batch of batches) {
-    const route = await routeBatch(cp, batch);
+  for (const { batch, route } of routed) {
     if (route.action === "ingest") known.push({ batch, phoneNumberIds: route.phoneNumberIds });
     else if (route.action === "hold") pending.push(batch);
     else ignoreBatch(cid, batch, route.reason);
@@ -736,6 +748,53 @@ app.post("/v1/accounts/:accountId/keys", issueKeyRoute);
 app.post("/v1/accounts/:accountId/keys/:keyId/revoke", revokeKeyRoute);
 app.post("/v1/accounts/:accountId/wabas", registerWabaRoute);
 app.post("/v1/accounts/:accountId/wabas/:wabaId/reconcile", reconcileWabaRoute);
+
+// --- WABA registry -------------------------------------------------------------
+
+const INVALID_REFERENCE = "invalid reference: expected 1-128 printable ASCII characters";
+
+function wabaJson(waba: WabaAccess) {
+  const reason = waba.disconnection?.reason ?? waba.provisioningError;
+  return {
+    wabaId: waba.wabaId,
+    reference: waba.reference,
+    status: waba.status,
+    ...(reason ? { reason } : {}),
+    phones: waba.phones,
+  };
+}
+
+app.get("/v1/wabas", async (c) => {
+  const referenceQuery = c.req.query("reference");
+  const reference = referenceQuery === undefined ? undefined : parseWabaReference(referenceQuery);
+  if (reference === null) return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
+  const phoneNumberId = c.req.query("phoneNumberId")?.trim();
+  if (phoneNumberId !== undefined && !PHONE_NUMBER_ID_PATTERN.test(phoneNumberId)) {
+    return c.json({ ok: false, error: "invalid phoneNumberId" }, 400);
+  }
+  const wabas = await getControlPlane(c.env).listWabas(c.get("account").accountId, { reference, phoneNumberId });
+  noStore(c);
+  return c.json({ ok: true, wabas: wabas.map(wabaJson) });
+});
+
+app.patch("/v1/wabas/:wabaId", async (c) => {
+  const cid = correlationId(c);
+  const wabaId = requestedWabaId(c).trim();
+  const body = (await c.req.json().catch(() => null)) as { reference?: unknown } | null;
+  const reference = parseWabaReference(body?.reference);
+  if (reference === null) return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
+  const result = await getControlPlane(c.env).setWabaReference(c.get("account").accountId, wabaId, reference);
+  if (result === null) {
+    logEvent("waba_reference", cid, 404, { wabaId });
+    return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  }
+  if (result === "conflict") {
+    logEvent("waba_reference", cid, 409, { wabaId });
+    return c.json({ ok: false, error: "reference_conflict" }, 409);
+  }
+  logEvent("waba_reference", cid, 200, { wabaId });
+  return c.json({ ok: true, waba: wabaJson(result) });
+});
 
 // --- Stateful per-account routes ----------------------------------------------
 

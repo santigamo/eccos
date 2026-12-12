@@ -505,13 +505,13 @@ describe("ReceiverReference", () => {
     // `packages/core/src/signature.ts`, not out of a design document. If the
     // forwarder changes, this panel is wrong until it changes too.
     expect(html).toContain("POST · content-type: application/json");
-    expect(html).toContain('{ &quot;events&quot;: [ … ] }');
+    expect(html).toContain('{ &quot;wabaId&quot;: &quot;…&quot;, &quot;events&quot;: [ … ] }');
     expect(html).toContain("x-eccos-signature");
     expect(html).toContain("sha256=&lt;HMAC-SHA256 hex of the raw body&gt;");
     expect(html).toContain("x-webhook-event");
     expect(html).toContain("the first event&#x27;s type");
     expect(html).toContain("x-idempotency-key");
-    expect(html).toContain("SHA-256 hex of the raw body");
+    expect(html).toContain("the batch&#x27;s key, the same on every retry");
     expect(html).toContain("6 attempts · 5s to 1h, ×5 each time, ±10% jitter");
     expect(html).toContain("5s per attempt");
     expect(html).toContain("under 2s");
