@@ -726,8 +726,9 @@ export function connectRoutes() {
       // however often its handoff URL is opened.
       const stateRecord = await controlPlane.getConnectState(state);
       if (!stateRecord) {
+        // The link's own state: reopened once used, it still says where its browser goes back.
         return finish(
-          cookieState,
+          state,
           { connectError: "state" },
           { ok: false, error: "invalid or expired OAuth state", code: "state" },
           400,

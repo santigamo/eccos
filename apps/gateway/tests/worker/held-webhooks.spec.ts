@@ -121,8 +121,8 @@ describe("held webhooks", () => {
       expect.objectContaining({ wabaId: TEST_WABA_ID, released: 1, discarded: 0 }),
     ]);
     await runInDurableObject(gatewayStub(), (instance: EccosGateway) => alarmOf(instance));
-    // Beside the activation's `waba_connected` notice.
-    expect(forwarded.filter((body) => body.includes("wamid.HELD"))).toHaveLength(1);
+    expect(forwarded).toHaveLength(1);
+    expect(forwarded[0]).toContain("wamid.HELD");
     expect(JSON.stringify(log.mock.calls)).not.toContain("secret text");
   });
 
@@ -227,7 +227,7 @@ describe("held webhooks", () => {
     expect(await heldRows()).toBe(0);
     expect(await inboundCount()).toBe(1);
     await runInDurableObject(gatewayStub(), (instance: EccosGateway) => alarmOf(instance));
-    expect(forwarded.filter((body) => body.includes("wamid.FAILED_HELD"))).toHaveLength(1);
+    expect(forwarded[0]).toContain("wamid.FAILED_HELD");
   });
 
   it("releases a hold of a failed WABA that became active before the hold landed", async () => {

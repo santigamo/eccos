@@ -5,7 +5,8 @@ import { signPayload } from "@eccos/core/signature";
 import type { EccosControlPlane, RegisterWabaInput } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { EccosGateway } from "../../src/gateway";
-import { provisionWaba } from "../../src/provisioning";
+import { NOTICE_RETENTION_MS } from "../../src/platform-notices";
+import { provisionWaba, runClaim } from "../../src/provisioning";
 import { GatewayRPC } from "../../src/rpc";
 import worker from "../../src/worker";
 import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
@@ -17,6 +18,8 @@ import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, SUBSCRIBER_URL, TES
  */
 
 const SECRET = "platform-secret";
+const original = EccosGateway.prototype.acceptNotice;
+const PLATFORM = "https://platform.example";
 const PHONE_2 = { phoneNumberId: "PNID2", displayPhoneNumber: "+34600000002" };
 
 const cp = <T>(fn: (instance: EccosControlPlane) => T | Promise<T>) => runInDurableObject(getControlPlaneStub(env), fn);
@@ -37,6 +40,14 @@ const notices = () =>
       .filter((event) => event.type.startsWith("waba_")),
   );
 const handoffs = () => cp((i) => i.sql.exec("SELECT waba_id FROM waba_notice_handoffs").toArray().length);
+const wabaRow = () =>
+  cp((i) =>
+    i.sql
+      .exec("SELECT status, reprovision, provisioning_next_attempt_at, provisioning_lease_until FROM wabas WHERE waba_id = ?", TEST_WABA_ID)
+      .toArray()[0],
+  );
+const gatewayConfig = (key: string) =>
+  data((i) => (i.sql.exec("SELECT value FROM config WHERE key = ?", key).toArray()[0]?.value as string | undefined) ?? null);
 
 function reconnect(overrides: Partial<RegisterWabaInput> = {}) {
   return cp((i) =>
@@ -63,6 +74,7 @@ beforeEach(async () => {
   ({ apiKey } = await bootstrapAccount());
   await holdAlarms();
   await rpc().setAccountWebhook({ url: SUBSCRIBER_URL, secret: SECRET }, TEST_ACCOUNT_ID);
+  await rpc().setPlatformReturnOrigin(TEST_ACCOUNT_ID, PLATFORM);
   // An active WABA provisioned once, with what that proved about it.
   await cp((i) =>
     i.sql.exec("UPDATE wabas SET provisioned_at = 1000, receive_verified_at = 2000 WHERE waba_id = ?", TEST_WABA_ID),
@@ -143,13 +155,99 @@ describe("a reconnect of an active WABA", () => {
     });
   });
 
-  it("is refused removal while its provisioning holds the lease", async () => {
+  it("is refused removal while its provisioning holds the lease, even when reconnected again meanwhile", async () => {
     await reconnect();
-    await cp((i) => i.claimWabaProvisioning(TEST_ACCOUNT_ID, TEST_WABA_ID));
+    const first = await cp((i) => i.claimWabaProvisioning(TEST_ACCOUNT_ID, TEST_WABA_ID));
+    const lease = (await wabaRow())?.provisioning_lease_until;
 
+    await reconnect({ metaAccessToken: "token-v3" });
+
+    expect((await wabaRow())?.provisioning_lease_until).toBe(lease);
     expect(await cp((i) => i.removeWaba(TEST_ACCOUNT_ID, TEST_WABA_ID, { confirmActiveWabaId: TEST_WABA_ID }))).toBe(
       "provisioning",
     );
+    expect(await cp((i) => i.claimWabaProvisioning(TEST_ACCOUNT_ID, TEST_WABA_ID))).toBeNull();
+    // The earlier claim lost: it changes nothing, its gateway's configuration included.
+    expect(await runClaim(env, first!)).toMatchObject({ waba: { status: "active", metaAccessToken: "tenant-token" } });
+    expect(await gatewayConfig("META_WEBHOOK_CALLBACK_URL")).toBeNull();
+  });
+
+  it("keeps the connection's CONNECTED_AT and configures its gateway only once it succeeds", async () => {
+    await gatewayStub().saveConfig({ CONNECTED_AT: "1000", META_PHONE_NUMBER_ID: "PNID1" });
+    await reconnect({ phones: [PHONE_2] });
+
+    const claim = await cp((i) => i.claimWabaProvisioning(TEST_ACCOUNT_ID, TEST_WABA_ID));
+    expect(claim).toMatchObject({ reprovision: true, phones: [PHONE_2] });
+    await runClaim(env, claim!);
+
+    expect(await gatewayConfig("CONNECTED_AT")).toBe("1000");
+    expect(await gatewayConfig("META_PHONE_NUMBER_ID")).toBe("PNID2");
+    expect(await gatewayConfig("META_WEBHOOK_CALLBACK_URL")).toBe("https://gateway.example/webhooks/meta");
+  });
+
+  it("records its session, on GET /v1/wabas too, only once it succeeds", async () => {
+    const listed = async () =>
+      (
+        (await (
+          await exports.default.fetch("https://gateway.example/v1/wabas", { headers: { authorization: `Bearer ${apiKey}` } })
+        ).json()) as { wabas: { sessionId?: string; reference: string | null }[] }
+      ).wabas[0];
+    await reconnect({ session: { id: "cs_new", reference: "cli_7" } });
+    // Asked again before it ran: the latest session is the one that counts.
+    await reconnect({ session: { id: "cs_newer", reference: "cli_7" } });
+
+    expect(await listed()).not.toHaveProperty("sessionId");
+    expect(await listed()).toMatchObject({ reference: null });
+
+    await provisionWaba(env, TEST_ACCOUNT_ID, TEST_WABA_ID);
+    expect(await listed()).toMatchObject({ sessionId: "cs_newer", reference: "cli_7" });
+  });
+
+  it("never takes a number another WABA registered while it waited", async () => {
+    await reconnect();
+    await cp((i) =>
+      i.registerWaba({
+        accountId: TEST_ACCOUNT_ID,
+        wabaId: "WABA_OTHER",
+        metaAccessToken: "other-token",
+        provisioningStatus: "active",
+        phones: [PHONE_2],
+      }),
+    );
+
+    await provisionWaba(env, TEST_ACCOUNT_ID, TEST_WABA_ID);
+
+    expect((await cp((i) => i.getWabaRecord(TEST_ACCOUNT_ID, TEST_WABA_ID)))?.phones.map((p) => p.phoneNumberId)).toEqual(["PNID1"]);
+    expect((await cp((i) => i.getWabaRecord(TEST_ACCOUNT_ID, "WABA_OTHER")))?.phones.map((p) => p.phoneNumberId)).toEqual(["PNID2"]);
+  });
+
+  it("is dropped when the WABA disconnects meanwhile: a retry or a reinstatement uses what it had", async () => {
+    await reconnect();
+    await cp((i) => i.markWabaDisconnected(TEST_WABA_ID, "account_disabled", Date.now()));
+    expect(await wabaRow()).toMatchObject({ status: "disconnected", reprovision: null, provisioning_next_attempt_at: 0, provisioning_lease_until: null });
+
+    await cp((i) => i.reinstateDisabledWaba(TEST_WABA_ID, Date.now()));
+    expect(await wabaRow()).toMatchObject({ status: "active", reprovision: null, provisioning_next_attempt_at: 0 });
+    expect(await cp((i) => i.claimWabaProvisioning(TEST_ACCOUNT_ID, TEST_WABA_ID))).toBeNull();
+
+    await reconnect();
+    await cp((i) => i.markWabaDisconnected(TEST_WABA_ID, "partner_removed", Date.now()));
+    await cp((i) => i.retryWabaProvisioning(TEST_ACCOUNT_ID, TEST_WABA_ID));
+    expect(await cp((i) => i.claimWabaProvisioning(TEST_ACCOUNT_ID, TEST_WABA_ID))).toMatchObject({
+      metaAccessToken: "tenant-token",
+      phones: [{ phoneNumberId: "PNID1", displayPhoneNumber: "+34600000000" }],
+      reprovision: false,
+    });
+  });
+
+  it("is never read by the daily Meta check, and dropped when the check disconnects the WABA", async () => {
+    await cp((i) => i.sql.exec("UPDATE wabas SET meta_check_next_at = 0 WHERE waba_id = ?", TEST_WABA_ID));
+    await reconnect();
+    expect(await cp((i) => i.claimWabaMetaChecks(10))).toEqual([]);
+
+    await cp((i) => i.recordWabaMetaCheck(TEST_ACCOUNT_ID, TEST_WABA_ID, "token_invalid"));
+    await cp((i) => i.recordWabaMetaCheck(TEST_ACCOUNT_ID, TEST_WABA_ID, "token_invalid"));
+    expect(await wabaRow()).toMatchObject({ status: "disconnected", reprovision: null, provisioning_next_attempt_at: 0 });
   });
 
   it("never overwrites the reference: a session asking for another is reported as referenceConflict", async () => {
@@ -166,6 +264,76 @@ describe("a reconnect of an active WABA", () => {
 });
 
 describe("platform notices", () => {
+  it("go to platforms only: another account's webhook never gets one", async () => {
+    await rpc().setPlatformReturnOrigin(TEST_ACCOUNT_ID, null);
+
+    await reconnect({ session: { id: "cs_quiet", reference: "cli_1" } });
+    await provisionWaba(env, TEST_ACCOUNT_ID, TEST_WABA_ID);
+    await cp((i) => i.markWabaDisconnected(TEST_WABA_ID, "account_disabled", Date.now()));
+    await cp((i) => i.reinstateDisabledWaba(TEST_WABA_ID, Date.now()));
+
+    expect(await handoffs()).toBe(0);
+    expect(await notices()).toEqual([]);
+  });
+
+  it("of one WABA arrive in order: a disconnection waits behind a connection still backing off", async () => {
+    const accept = vi.spyOn(EccosGateway.prototype, "acceptNotice").mockRejectedValueOnce(new Error("gateway down"));
+    await reconnect();
+    await provisionWaba(env, TEST_ACCOUNT_ID, TEST_WABA_ID);
+    await cp((i) => i.markWabaDisconnected(TEST_WABA_ID, "partner_removed", Date.now()));
+
+    expect(await notices()).toEqual([]);
+    expect(await handoffs()).toBe(2);
+
+    // Both due, and the first fails again: the second still waits.
+    await cp((i) => i.sql.exec("UPDATE waba_notice_handoffs SET next_attempt_at = 0"));
+    accept.mockRejectedValueOnce(new Error("gateway down"));
+    await cp((i) => i.deliverWabaNotices());
+    expect(await notices()).toEqual([]);
+
+    await cp((i) => i.sql.exec("UPDATE waba_notice_handoffs SET next_attempt_at = 0"));
+    await cp((i) => i.deliverWabaNotices());
+    expect((await notices()).map((notice) => notice.type)).toEqual(["waba_connected", "waba_disconnected"]);
+  });
+
+  it("stuck for one WABA never hold up another's, and are dropped after the retention", async () => {
+    const stuck = await cp((i) =>
+      [1, 2, 3].map((n) =>
+        Number(
+          i.sql
+            .exec(
+              "INSERT INTO waba_notice_handoffs (account_id, waba_id, notice, created_at) VALUES (?, 'WABA_STUCK', ?, ?) RETURNING id",
+              TEST_ACCOUNT_ID,
+              JSON.stringify({ type: "waba_disconnected", at: n, reason: "not_found" }),
+              Date.now(),
+            )
+            .one().id,
+        ),
+      ),
+    );
+    let down = true;
+    vi.spyOn(EccosGateway.prototype, "acceptNotice").mockImplementation(function (this: EccosGateway, ...args) {
+      if (stuck.includes(args[0]) || down) throw new Error("gateway down");
+      return original.apply(this, args);
+    });
+    // Its handoff right after the change fails too: it is left to the cron's sweep.
+    await cp((i) => i.markWabaDisconnected(TEST_WABA_ID, "partner_removed", Date.now()));
+    down = false;
+    await cp((i) => i.sql.exec("UPDATE waba_notice_handoffs SET next_attempt_at = 0 WHERE waba_id = ?", TEST_WABA_ID));
+
+    // The first pass reaches only the stuck WABA's oldest, which backs off; the next one passes it.
+    await cp((i) => i.deliverWabaNotices(null, 2));
+    expect(await notices()).toEqual([]);
+    await cp((i) => i.deliverWabaNotices(null, 2));
+    expect(await notices()).toEqual([expect.objectContaining({ type: "waba_disconnected", reason: "partner_removed" })]);
+
+    const warn = vi.mocked(console.warn);
+    await cp((i) => i.sql.exec("UPDATE waba_notice_handoffs SET created_at = ?", Date.now() - NOTICE_RETENTION_MS));
+    await cp((i) => i.deliverWabaNotices());
+    expect(await handoffs()).toBe(0);
+    expect(warn.mock.calls.map(([line]) => JSON.parse(String(line))).filter((line) => line.event === "notice-dropped")).toHaveLength(3);
+  });
+
   it("reach the account's webhook signed, in the wabaId envelope, and never activate the account", async () => {
     await reconnect();
     await provisionWaba(env, TEST_ACCOUNT_ID, TEST_WABA_ID);
@@ -211,8 +379,13 @@ describe("platform notices", () => {
     expect(await handoffs()).toBe(1);
     expect(await notices()).toEqual([]);
     accept.mockRestore();
+    const cron = () => worker.scheduled!(createScheduledController({ scheduledTime: new Date() }), env, createExecutionContext());
 
-    await worker.scheduled!(createScheduledController({ scheduledTime: new Date() }), env, createExecutionContext());
+    // It backs off first.
+    await cron();
+    expect(await handoffs()).toBe(1);
+    await cp((i) => i.sql.exec("UPDATE waba_notice_handoffs SET next_attempt_at = ?", Date.now()));
+    await cron();
 
     expect(await handoffs()).toBe(0);
     expect(await notices()).toEqual([expect.objectContaining({ type: "waba_disconnected", reason: "partner_removed" })]);

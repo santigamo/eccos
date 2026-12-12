@@ -65,8 +65,7 @@ async function registerUnclaimed(accountId: string): Promise<void> {
   );
 }
 
-/** Registers the WABA for `accountId` and runs one provisioning attempt, as Embedded Signup does.
- * The `waba_connected` notice it queues is dropped: platform-notices.spec.ts pins it. */
+/** Registers the WABA for `accountId` and runs one provisioning attempt, as Embedded Signup does. */
 async function provision(accountId: string): Promise<void> {
   await cp((i) =>
     i.beginWabaProvisioning({
@@ -81,7 +80,6 @@ async function provision(accountId: string): Promise<void> {
     env,
     (await cp((i) => i.claimWabaProvisioning(accountId, WABA)))!,
   );
-  await data((i) => i.sql.exec("DELETE FROM deliveries"));
 }
 
 async function ingest(id: string): Promise<void> {

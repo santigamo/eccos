@@ -945,6 +945,7 @@ describe("connect-sessions.md", () => {
 
   it("documents the fields of both notices", async () => {
     mockMeta(() => json({ success: true }));
+    await cp((i) => i.setPlatformReturnOrigin(TEST_ACCOUNT_ID, "https://platform.example"));
     await cp((i) =>
       i.beginWabaProvisioning({
         accountId: TEST_ACCOUNT_ID,
