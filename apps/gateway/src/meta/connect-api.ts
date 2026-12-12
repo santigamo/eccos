@@ -93,16 +93,17 @@ export interface PhoneNumber {
 
 const MAX_PHONE_NUMBER_PAGES = 100;
 
-/** GET /<waba_id>/phone_numbers with the business token. */
-export async function listPhoneNumbers(
+/** Every page of GET /<waba_id>/phone_numbers`query`, following `paging.next` on Graph's own host. */
+async function phoneNumberRecords(
   cfg: MetaGraphConfig,
   wabaId: string,
   token: string,
-): Promise<PhoneNumber[]> {
+  query = "",
+): Promise<Record<string, unknown>[]> {
   const graphOrigin = new URL(graphBaseUrl(cfg)).origin;
-  let nextUrl: string | null = `${graphBaseUrl(cfg)}/${encodeURIComponent(wabaId)}/phone_numbers`;
+  let nextUrl: string | null = `${graphBaseUrl(cfg)}/${encodeURIComponent(wabaId)}/phone_numbers${query}`;
   const seenUrls = new Set<string>();
-  const phones: PhoneNumber[] = [];
+  const records: Record<string, unknown>[] = [];
 
   for (let page = 0; page < MAX_PHONE_NUMBER_PAGES && nextUrl; page++) {
     if (seenUrls.has(nextUrl)) throw new Error("phone_numbers pagination repeated a page");
@@ -119,14 +120,7 @@ export async function listPhoneNumbers(
     if (Array.isArray(json?.data)) {
       for (const value of json.data) {
         const record = asRecord(value);
-        if (typeof record?.id !== "string" || record.id.trim() === "") continue;
-        phones.push({
-          id: record.id,
-          ...(typeof record.display_phone_number === "string"
-            ? { display_phone_number: record.display_phone_number }
-            : {}),
-          ...(typeof record.verified_name === "string" ? { verified_name: record.verified_name } : {}),
-        });
+        if (typeof record?.id === "string" && record.id.trim() !== "") records.push(record);
       }
     }
     const rawNext = typeof json?.paging?.next === "string" ? json.paging.next : null;
@@ -143,7 +137,20 @@ export async function listPhoneNumbers(
   if (nextUrl !== null && seenUrls.size >= MAX_PHONE_NUMBER_PAGES) {
     throw new Error("phone_numbers pagination exceeded the page limit");
   }
-  return phones;
+  return records;
+}
+
+/** GET /<waba_id>/phone_numbers with the business token. */
+export async function listPhoneNumbers(
+  cfg: MetaGraphConfig,
+  wabaId: string,
+  token: string,
+): Promise<PhoneNumber[]> {
+  return (await phoneNumberRecords(cfg, wabaId, token)).map((record) => ({
+    id: record.id as string,
+    ...(typeof record.display_phone_number === "string" ? { display_phone_number: record.display_phone_number } : {}),
+    ...(typeof record.verified_name === "string" ? { verified_name: record.verified_name } : {}),
+  }));
 }
 
 /**
@@ -418,7 +425,8 @@ export async function readWaba(cfg: MetaGraphConfig, wabaId: string, token: stri
 
 /**
  * GET /<waba_id>/phone_numbers?fields=id,quality_rating,whatsapp_business_manager_messaging_limit:
- * each number's quality rating and its portfolio's messaging limit tier, first page only.
+ * each number's quality rating and its portfolio's messaging limit tier, every page, so a RED
+ * number past the first is never missed; a failed page fails the read.
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/messaging-limits
  * (read 2026-12-12): `{"whatsapp_business_manager_messaging_limit": "TIER_250", "id": "..."}`.
  */
@@ -427,18 +435,13 @@ export async function readPhoneQuality(
   wabaId: string,
   token: string,
 ): Promise<{ phoneNumberId: string; rating: string | null; limit: string | null }[]> {
-  const res = await fetch(
-    `${graphBaseUrl(cfg)}/${wabaId}/phone_numbers?fields=id,quality_rating,whatsapp_business_manager_messaging_limit`,
-    { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) },
-  );
-  const json = (await res.json().catch(() => null)) as { data?: unknown } | null;
-  if (!res.ok) throw graphError("phone_numbers", res, json);
+  const records = await phoneNumberRecords(cfg, wabaId, token, "?fields=id,quality_rating,whatsapp_business_manager_messaging_limit&limit=100");
   const enumOf = (value: unknown) => (typeof value === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(value) ? value : null);
-  return (Array.isArray(json?.data) ? json.data : []).flatMap((value) => {
-    const phone = asRecord(value);
-    if (typeof phone?.id !== "string" || phone.id === "") return [];
-    return [{ phoneNumberId: phone.id, rating: enumOf(phone.quality_rating), limit: enumOf(phone.whatsapp_business_manager_messaging_limit) }];
-  });
+  return records.map((phone) => ({
+    phoneNumberId: phone.id as string,
+    rating: enumOf(phone.quality_rating),
+    limit: enumOf(phone.whatsapp_business_manager_messaging_limit),
+  }));
 }
 
 /** DELETE /<waba_id>/subscribed_apps: removes this app's subscription so the next POST re-creates it. */

@@ -25,13 +25,13 @@ import { getMedia as getStoredMedia } from "./media-store";
 import { isIdempotencyKey, resolveRetentionDays, sendBodyHash, validateSubscriberUrl, type TargetCaller } from "./gateway";
 import { checkSendRate } from "./send-rate-limit";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
-import { ACCOUNT_SUSPENDED } from "./account-suspension";
+import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR } from "./account-suspension";
 import { broadcastPreflight, createConsoleBroadcast } from "./broadcast-rpc";
+import type { BulkPauseLift } from "./bulk-pause";
 import { bulkRefusal, type CapabilityEvidence, type KnownCapabilities } from "./capabilities";
 import type { CapabilityReview } from "./capability-backfill";
 import type { UsageReview } from "./usage-facts";
 import type {
-  BulkPauseReason,
   AccountKeyResource,
   BroadcastPreflight,
   CreateBroadcastInput,
@@ -1486,9 +1486,10 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
 
   /**
    * Operator-only and outside `GatewayApi`: lifts the WABA's bulk pause, whatever its reason.
-   * Returns the reason lifted, null when it was not paused. See `docs/operations.md`, "Bulk pause".
+   * Returns the reason lifted and the number's `sendState`, null when no WABA has the id.
+   * See `docs/operations.md`, "Bulk pause".
    */
-  async liftBulkPause(wabaId: string): Promise<BulkPauseReason | null> {
+  async liftBulkPause(wabaId: string): Promise<BulkPauseLift | null> {
     return getControlPlaneStub(this.env).liftBulkPause(wabaId);
   }
 
@@ -1600,6 +1601,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     if (!publicOrigin) throw new Error("GATEWAY_PUBLIC_URL is required for dashboard Embedded Signup");
 
     const controlPlane = getControlPlaneStub(this.env);
+    if (await controlPlane.accountSuspension(id)) return { ok: false, error: ACCOUNT_SUSPENDED_ERROR, code: "failed" };
     // Single-use and account-bound. Consuming before the exchange means a
     // replayed post cannot start a second registration even if the first is
     // still in flight.

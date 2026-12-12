@@ -94,6 +94,26 @@ describe("a suspended account", () => {
     expect((await sendOne()).status).toBe(200);
   });
 
+  it("with a billing pause too: lifting either leaves the other in force, with its own code", async () => {
+    const billing = (billingStatus: "active" | "paused") => getControlPlaneStub(env).setAccountBilling(TEST_ACCOUNT_ID, { billingStatus });
+    await billing("paused");
+    await suspend("policy_violation");
+
+    await suspend(null);
+    const paused = await sendOne();
+    expect(paused.status).toBe(402);
+    expect(await paused.json()).toMatchObject({ code: "subscription_required" });
+    expect(await rpc().replayHeldEvents(TEST_ACCOUNT_ID)).toEqual({ ok: false, code: "subscription_required" });
+
+    await suspend("policy_violation");
+    await billing("active");
+    const suspended = await sendOne();
+    expect(suspended.status).toBe(403);
+    expect(await suspended.json()).toMatchObject({ code: "account_suspended" });
+    expect(await rpc().replayHeldEvents(TEST_ACCOUNT_ID)).toEqual({ ok: false, code: "account_suspended" });
+    expect(graph.filter((url) => url.endsWith("/messages"))).toEqual([]);
+  });
+
   it("refuses a reason that is not a snake_case code", async () => {
     await expect(suspend("Breaks the rules!")).rejects.toThrow(/invalid reason/);
     expect(await cp((i) => i.accountSuspension(TEST_ACCOUNT_ID))).toBeNull();
@@ -162,5 +182,34 @@ describe("a suspended account", () => {
       ),
     ).rejects.toThrow("account suspended by the operator");
     expect(await cp((i) => i.getWabaById("WABA_NEW"))).toBeNull();
+  });
+
+  it("refuses every connect path before Meta's exchange: no state minted, no Graph call", async () => {
+    const minted = (await (await call("POST", "/connect/start")).json()) as { state: string };
+    const fromConsole = await rpc().startConnectForAccountId(TEST_ACCOUNT_ID);
+    await suspend("policy_violation");
+    graph = [];
+    const states = () => cp((i) => i.sql.exec("SELECT COUNT(*) AS n FROM connect_states").one().n);
+    const before = await states();
+
+    const start = await call("POST", "/connect/start");
+    expect(start.status).toBe(403);
+    expect(await start.json()).toEqual({ ok: false, error: "account_suspended" });
+
+    const page = await call("GET", "/connect");
+    expect(page.status).toBe(400);
+    expect(await page.text()).toContain("account suspended");
+
+    const exchange = await call("POST", "/connect/exchange", { code: "meta-code", state: minted.state });
+    expect(exchange.status).toBe(403);
+    expect(await exchange.json()).toEqual({ ok: false, error: "account_suspended" });
+
+    expect(await rpc().exchangeConnectCodeForAccountId(TEST_ACCOUNT_ID, "meta-code", fromConsole.state)).toEqual({
+      ok: false,
+      error: "account suspended by the operator",
+      code: "failed",
+    });
+    expect(await states()).toBe(before);
+    expect(graph).toEqual([]);
   });
 });

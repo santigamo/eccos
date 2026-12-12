@@ -16,7 +16,8 @@
   ones answer `409 bulk_paused`; running ones wait instead of ending. Error `368` no longer halts a
   broadcast nor fails a scheduled send. A delivered status never lifts a pause.
 - An operator can suspend an account (`GatewayRPC.setAccountSuspension`), independently of billing:
-  sends answer `403 account_suspended`, forwarding is held, and no number can be connected.
+  sends answer `403 account_suspended`, forwarding is held, and no number can be connected: every
+  connect path refuses before exchanging Meta's code.
 - Meta's `account_alerts` are logged with ids and enums only; `CRITICAL` and `WARNING` ones alert
   the operator.
 

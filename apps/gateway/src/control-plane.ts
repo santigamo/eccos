@@ -99,7 +99,7 @@ import {
 } from "./platform-notices";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR, SUSPENSION_COLUMNS, suspensionOf, validateSuspensionReason } from "./account-suspension";
-import { BULK_PAUSE_COLUMNS, applyQualityPause, bulkPauseOf, isBulkPauseReason, liftPause, pauseFor368 } from "./bulk-pause";
+import { BULK_PAUSE_COLUMNS, type BulkPauseLift, applyQualityPause, bulkPauseOf, isBulkPauseReason, liftPause, pauseFor368 } from "./bulk-pause";
 import { PHONE_QUALITY_COLUMNS, type PhoneQualityRead, qualityOf, storeQuality } from "./phone-quality";
 import {
   DISCONNECT_COLUMNS,
@@ -1448,13 +1448,13 @@ export class EccosControlPlane extends DurableObject<Env> {
     return sent === "sent" ? "sent" : "failed";
   }
 
-  /** Queues Meta's template status change as a notice to the WABA's owner, when it is a platform. False when no account holds the WABA. */
+  /** Queues Meta's template status change as a notice to the WABA's owner, when it is a platform. Returns whether it queued. */
   async queueTemplateStatus(wabaId: string, notice: Extract<PlatformNotice, { type: "template_status" }>): Promise<boolean> {
     const id = validateWabaId(wabaId, "wabaId");
     const row = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", id).toArray()[0];
-    if (!row) return false;
-    if (queueNotice(this.sql, row.account_id as string, id, notice)) await this.deliverWabaNotices(id);
-    return true;
+    const queued = row !== undefined && queueNotice(this.sql, row.account_id as string, id, notice);
+    if (queued) await this.deliverWabaNotices(id);
+    return queued;
   }
 
   /** The data plane saw Meta's error 368 on one of the WABA's own sends at `at` (`capability-evidence.ts`). */
@@ -1473,13 +1473,13 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (change) await this.reportBulkPause(id, accountId, change, "quality_red", "meta_check");
   }
 
-  /** Operator-only: lifts the WABA's bulk pause, whatever its reason. Returns the reason lifted, null when none. */
-  async liftBulkPause(wabaId: string): Promise<BulkPauseReason | null> {
+  /** Operator-only: lifts the WABA's bulk pause, whatever its reason; null when no WABA has the id. */
+  async liftBulkPause(wabaId: string): Promise<BulkPauseLift | null> {
     const id = validateWabaId(wabaId, "wabaId");
     const owner = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", id).toArray()[0]?.account_id as string | undefined;
-    const reason = liftPause(this.sql, id, Date.now());
-    if (reason && owner) await this.reportBulkPause(id, owner, "lifted", reason, "operator");
-    return reason;
+    const lift = liftPause(this.sql, id, Date.now());
+    if (lift?.lifted && owner) await this.reportBulkPause(id, owner, "lifted", lift.lifted, "operator");
+    return lift;
   }
 
   /** The WABA's bulk pause and its numbers' quality, for `GET /v1/wabas/{wabaId}/health`. */

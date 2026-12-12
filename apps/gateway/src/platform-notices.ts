@@ -45,17 +45,20 @@ export const WABA_NOTICE_HANDOFFS_SCHEMA = `CREATE TABLE IF NOT EXISTS waba_noti
 
 /** Queues the notice when the account is a platform; true when it did. */
 export function queueNotice(sql: SqlStorage, accountId: string, wabaId: string, notice: PlatformNotice): boolean {
+  // RETURNING, not rowsWritten: an INSERT ... SELECT that inserts nothing still reports a row written.
   return (
     sql
       .exec(
         `INSERT INTO waba_notice_handoffs (account_id, waba_id, notice, created_at)
-         SELECT ?, ?, ?, ? FROM accounts WHERE account_id = ? AND platform_return_origin IS NOT NULL`,
+         SELECT ?, ?, ?, ? FROM accounts WHERE account_id = ? AND platform_return_origin IS NOT NULL
+         RETURNING account_id`,
         accountId,
         wabaId,
         JSON.stringify(notice),
         Date.now(),
         accountId,
-      ).rowsWritten > 0
+      )
+      .toArray().length > 0
   );
 }
 

@@ -976,6 +976,15 @@ export class EccosGateway extends DurableObject<Env> {
     return { released, discarded };
   }
 
+  /** Keeps an account, billing or 368 refusal for the alarm to report. */
+  private noteSendBlock(errorJson: string | null, at: number): void {
+    const blockCode = storedErrorBlockCode(errorJson);
+    if (blockCode === null) return;
+    const noted368 = blockCode === META_368 && noteMeta368(this.sql, at);
+    const connectedAt = this.getConfigValue("CONNECTED_AT");
+    if (noteCapabilities(this.sql, connectedAt, { receivedAt: null, send: { state: "blocked", at, blockCode } }) || noted368) this.wakeNow();
+  }
+
   /** `waId` is the number Meta answered the send with (`contacts[0].wa_id`). It is the
    * key inbound messages use, so the send lands in the same conversation; the typed
    * `recipient` is the fallback when Meta omits it. */
@@ -1008,11 +1017,7 @@ export class EccosGateway extends DurableObject<Env> {
         source,
         now,
       );
-      const connectedAt = this.getConfigValue("CONNECTED_AT");
-      const blockCode = status === "failed" ? storedErrorBlockCode(errorJson) : null;
-      const noted368 = blockCode === META_368 && noteMeta368(this.sql, now);
-      const noted = blockCode !== null && noteCapabilities(this.sql, connectedAt, { receivedAt: null, send: { state: "blocked", at: now, blockCode } });
-      if (noted || noted368) this.wakeNow();
+      if (status === "failed") this.noteSendBlock(errorJson, now);
       if (status !== "sent" || !transportMessageId) return;
       const message = messageFromOutbound({
         id: transportMessageId,
@@ -1045,7 +1050,7 @@ export class EccosGateway extends DurableObject<Env> {
           return [];
         }
       });
-      if (noteEventCapabilities(this.sql, connectedAt, statuses, now)) this.wakeNow();
+      if (noteEventCapabilities(this.sql, this.getConfigValue("CONNECTED_AT"), statuses, now)) this.wakeNow();
     });
     // After the send, never in its way: a template's copy is read from Meta and added when it comes back.
     if (template && transportMessageId) this.ctx.waitUntil(this.recordTemplateCopy(transportMessageId, template));
@@ -2253,8 +2258,8 @@ export class EccosGateway extends DurableObject<Env> {
       return;
     }
     if (verdict === "blocked") {
-      // Waits, no attempt spent, until the bulk pause the logged refusal sets is lifted (or the send expires).
-      this.sql.exec(
+      // Waits, no attempt spent, until the bulk pause the refusal sets is lifted (or the send expires).
+      const kept = this.sql.exec(
         `UPDATE scheduled_sends SET status = 'pending', error = ?, next_attempt_at = ?, updated_at = ?
          WHERE account_id = ? AND key = ? AND status = 'sending'`,
         error,
@@ -2262,8 +2267,9 @@ export class EccosGateway extends DurableObject<Env> {
         now,
         accountId,
         key,
-      );
-      this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, source, phoneNumberId, null, { scheduleKey: key });
+      ).rowsWritten;
+      if (kept > 0) this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, source, phoneNumberId, null, { scheduleKey: key });
+      else this.noteSendBlock(error, now);
       return;
     }
     const reason = verdict === "unknown" ? "unknown" : "rejected";
@@ -2443,15 +2449,16 @@ export class EccosGateway extends DurableObject<Env> {
       return { kind: "throttled", attempts };
     }
     if (verdict === "blocked") {
-      // Back to the queue, no attempt spent: the logged refusal is what pauses bulk sends.
-      this.sql.exec(
+      // Back to the queue, no attempt spent: the refusal is what pauses bulk sends.
+      const kept = this.sql.exec(
         `UPDATE broadcast_recipients SET status = 'queued', error = ?, updated_at = ? WHERE broadcast_id = ? AND seq = ?`,
         error,
         now,
         id,
         seq,
-      );
-      this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, source, cfg.META_PHONE_NUMBER_ID, null, { broadcastId: id });
+      ).rowsWritten;
+      if (kept > 0) this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, source, cfg.META_PHONE_NUMBER_ID, null, { broadcastId: id });
+      else this.noteSendBlock(error, now);
       return { kind: "blocked" };
     }
     if (settle(verdict === "unknown" ? "unknown" : "failed", null, error)) {

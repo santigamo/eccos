@@ -22,14 +22,16 @@ const BLOCKED = { status: 400, body: { error: { code: 368, message: "Temporarily
 let apiKey = "";
 let sends: { status: number; body: unknown }[];
 let quality: { status: number; body: unknown };
+let qualityPage2: { status: number; body: unknown } | null;
 let sent: string[];
+let duringSend: ((body: string) => Promise<unknown>) | null;
 
 const cp = <T>(fn: (instance: EccosControlPlane) => T | Promise<T>) => runInDurableObject(getControlPlaneStub(env), fn);
 const data = <T>(fn: (instance: EccosGateway) => T | Promise<T>) => runInDurableObject(gatewayStub(), fn);
 const rpc = () => new GatewayRPC(createExecutionContext(), env);
 
 const pause = () =>
-  cp((i) => i.sql.exec("SELECT bulk_pause_reason, send_state, send_block_code FROM wabas WHERE waba_id = ?", TEST_WABA_ID).one());
+  cp((i) => i.sql.exec("SELECT bulk_pause_reason, bulk_pause_at, send_state, send_block_code FROM wabas WHERE waba_id = ?", TEST_WABA_ID).one());
 const setPause = (reason: string | null) =>
   cp((i) => i.sql.exec("UPDATE wabas SET bulk_pause_reason = ?, bulk_pause_at = ? WHERE waba_id = ?", reason, Date.now(), TEST_WABA_ID));
 
@@ -96,12 +98,18 @@ beforeEach(async () => {
   await holdAlarms();
   sends = [];
   sent = [];
+  duringSend = null;
   quality = { status: 200, body: { data: [] } };
+  qualityPage2 = null;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("/message_templates")) return Response.json({ data: [{ name: "promo", language: "es", status: "APPROVED", id: "1" }] });
-    if (url.includes("/phone_numbers?fields=id,quality_rating")) return Response.json(quality.body, { status: quality.status });
+    if (url.includes("/phone_numbers?fields=id")) {
+      const page = url.includes("after=2") && qualityPage2 ? qualityPage2 : quality;
+      return Response.json(page.body, { status: page.status });
+    }
     if (url.endsWith("/messages")) {
+      await duringSend?.(String(init?.body));
       const answer = sends.shift();
       if (answer) return Response.json(answer.body, { status: answer.status });
       sent.push(String(init?.body));
@@ -150,11 +158,75 @@ describe("error 368", () => {
   it("older than the operator's lift pauses nothing again", async () => {
     await sendOne();
     await setPause("meta_368");
-    await rpc().liftBulkPause(TEST_WABA_ID);
+    expect(await rpc().liftBulkPause(TEST_WABA_ID)).toEqual({ lifted: "meta_368", sendState: "verified" });
 
     await cp((i) => i.recordBulkPause368(TEST_WABA_ID, Date.now() - 60_000));
     expect((await pause()).bulk_pause_reason).toBeNull();
     await cp((i) => i.recordBulkPause368(TEST_WABA_ID, Date.now() + 1));
+    expect((await pause()).bulk_pause_reason).toBe("meta_368");
+  });
+
+  it("still pauses after quality_red was lifted later than the 368 happened", async () => {
+    await setPause("quality_red");
+    const at = Date.now() - 60_000;
+    await cp((i) => i.recordWabaQuality(TEST_ACCOUNT_ID, TEST_WABA_ID, [{ phoneNumberId: "PNID1", rating: "YELLOW", limit: null }]));
+    expect((await pause()).bulk_pause_reason).toBeNull();
+
+    await cp((i) => i.recordBulkPause368(TEST_WABA_ID, at));
+    expect(await pause()).toMatchObject({ bulk_pause_reason: "meta_368", bulk_pause_at: at });
+  });
+
+  it("older than the operator's lift never turns a later quality_red into meta_368", async () => {
+    await setPause("meta_368");
+    await rpc().liftBulkPause(TEST_WABA_ID);
+    await cp((i) => i.recordWabaQuality(TEST_ACCOUNT_ID, TEST_WABA_ID, [{ phoneNumberId: "PNID1", rating: "RED", limit: null }]));
+    const red = await pause();
+    expect(red.bulk_pause_reason).toBe("quality_red");
+
+    await cp((i) => i.recordBulkPause368(TEST_WABA_ID, Date.now() - 60_000));
+    expect(await pause()).toMatchObject({ bulk_pause_reason: "quality_red", bulk_pause_at: red.bulk_pause_at });
+    await cp((i) => i.recordBulkPause368(TEST_WABA_ID, Date.now() + 1));
+    expect((await pause()).bulk_pause_reason).toBe("meta_368");
+  });
+
+  it("mid-scheduled-send leaves it pending, waiting, until it expires with scheduled_failed", async () => {
+    await rpc().setAccountWebhook({ url: "https://account.example/hook" }, TEST_ACCOUNT_ID);
+    expect((await putScheduled("appt-1")).status).toBe(201);
+    sends.push(BLOCKED);
+
+    await tick();
+    expect(await scheduledStatus("appt-1")).toBe("pending");
+    await runAlarm();
+    expect((await pause()).bulk_pause_reason).toBe("meta_368");
+    await tick();
+    expect(sent).toEqual([]);
+    expect(await scheduledStatus("appt-1")).toBe("pending");
+
+    await data((i) => i.sql.exec("UPDATE scheduled_sends SET expires_at = ?, next_attempt_at = ?", Date.now() - 1, Date.now() - 1));
+    await runAlarm();
+    await runAlarm();
+    expect(await data((i) => i.sql.exec("SELECT status, reason FROM scheduled_sends").one())).toEqual({ status: "failed", reason: "expired" });
+    const events = vi
+      .mocked(globalThis.fetch)
+      .mock.calls.filter(([input]) => String(input) === "https://account.example/hook")
+      .flatMap(([, init]) => (JSON.parse(String(init?.body)) as { events: { type: string; reason?: string }[] }).events);
+    expect(events).toMatchObject([{ type: "scheduled_failed", reason: "expired" }]);
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    ["scheduled send", () => putScheduled("appt-1")],
+    ["broadcast", () => createBroadcast([GUEST])],
+  ])("on a %s erased in flight stores nothing of it, and still pauses", async (_, create) => {
+    expect((await create()).ok).toBe(true);
+    sends.push(BLOCKED);
+    duringSend = () => data((i) => i.eraseByPhone(GUEST));
+
+    await tick();
+    const left = (table: string) => data((i) => i.sql.exec(`SELECT COUNT(*) AS n FROM ${table}`).one().n);
+    expect([await left("outbound_messages"), await left("scheduled_sends"), await left("broadcast_recipients")]).toEqual([0, 0, 0]);
+    expect(sends).toEqual([]);
+    await runAlarm();
     expect((await pause()).bulk_pause_reason).toBe("meta_368");
   });
 
@@ -177,7 +249,7 @@ describe("error 368", () => {
     expect(await broadcastStatus(broadcast.id)).toBe("running");
 
     // Both locks: the operator's lift, and a number Meta delivers for again.
-    expect(await rpc().liftBulkPause(TEST_WABA_ID)).toBe("meta_368");
+    expect(await rpc().liftBulkPause(TEST_WABA_ID)).toEqual({ lifted: "meta_368", sendState: "blocked" });
     await tick();
     expect(await broadcastStatus(broadcast.id)).toBe("running");
     await setSendState("verified");
@@ -226,8 +298,9 @@ describe("while paused", () => {
     expect(await broadcastStatus(broadcast.id)).toBe("running");
     expect(await scheduledStatus("appt-1")).toBe("pending");
 
-    expect(await rpc().liftBulkPause(TEST_WABA_ID)).toBe("meta_368");
-    expect(await rpc().liftBulkPause(TEST_WABA_ID)).toBeNull();
+    expect(await rpc().liftBulkPause(TEST_WABA_ID)).toEqual({ lifted: "meta_368", sendState: "verified" });
+    expect(await rpc().liftBulkPause(TEST_WABA_ID)).toEqual({ lifted: null, sendState: "verified" });
+    expect(await rpc().liftBulkPause("999999999")).toBeNull();
     await tick();
     await tick();
     expect(sent).toHaveLength(2);
@@ -276,6 +349,21 @@ describe("the daily quality read", () => {
     expect((await pause()).bulk_pause_reason).toBe("meta_368");
     await read("RED");
     expect((await pause()).bulk_pause_reason).toBe("meta_368");
+  });
+
+  it("reads every page: a RED number past the first pauses, and a failed page lifts nothing", async () => {
+    const next = `https://graph.facebook.com/v25.0/${TEST_WABA_ID}/phone_numbers?fields=id&after=2`;
+    quality = { status: 200, body: { data: [{ id: "PN_OTHER", quality_rating: "GREEN" }], paging: { next } } };
+    qualityPage2 = { status: 200, body: { data: [{ id: "PNID1", quality_rating: "RED" }] } };
+    await due();
+    await checkActiveWabas(env);
+    expect((await pause()).bulk_pause_reason).toBe("quality_red");
+
+    quality = { status: 200, body: { data: [{ id: "PNID1", quality_rating: "GREEN" }], paging: { next } } };
+    qualityPage2 = { status: 500, body: { error: { code: 1, message: "unknown" } } };
+    await due();
+    await checkActiveWabas(env);
+    expect((await pause()).bulk_pause_reason).toBe("quality_red");
   });
 
   it("lifts nothing when it read none of the WABA's numbers", async () => {

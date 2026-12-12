@@ -81,6 +81,19 @@ describe("message_template_status_update", () => {
     expect(await data((i) => i.getCounts().inbound)).toBe(0);
   });
 
+  it("for an account that is not a platform queues nothing, and the log says so", async () => {
+    await new GatewayRPC(createExecutionContext(), env).setPlatformReturnOrigin(TEST_ACCOUNT_ID, null);
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+
+    expect((await exports.default.fetch(await signed(rejected.payload))).status).toBe(200);
+    await data((i) => alarmOf(i));
+
+    expect(forwarded).toEqual([]);
+    expect(await cp((i) => i.sql.exec("SELECT COUNT(*) AS n FROM waba_notice_handoffs").one().n)).toBe(0);
+    const logged = log.mock.calls.map(([line]) => String(line)).find((line) => line.includes('"webhook_template_status"'));
+    expect(JSON.parse(logged ?? "{}")).toMatchObject({ wabaId: WABA, status: 200, queued: false });
+  });
+
   it("for a WABA no account holds queues nothing and still answers 200", async () => {
     const payload = structuredClone(rejected.payload);
     payload.entry[0]!.id = "999999999";

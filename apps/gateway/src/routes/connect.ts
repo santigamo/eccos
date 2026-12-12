@@ -12,7 +12,7 @@ import type { TokenHealth } from "../token-health";
 import type { ConnectSession } from "../control-plane";
 import { kickWabaProvisioning } from "../provisioning";
 import { isSubscriptionRequired } from "../connect-policy";
-import { isAccountSuspended } from "../account-suspension";
+import { ACCOUNT_SUSPENDED, isAccountSuspended } from "../account-suspension";
 import { constantTimeEqual } from "@eccos/core/signature";
 import type {
   ConnectFailureCode,
@@ -631,6 +631,7 @@ export function connectRoutes() {
       const result = await startConnectForAccount(c.env, account.accountId, new URL(c.req.url).origin);
       return c.json({ ok: true, ...result });
     } catch (error) {
+      if (isAccountSuspended(error)) return c.json({ ok: false, error: ACCOUNT_SUSPENDED }, 403);
       const message = error instanceof Error ? error.message : "connect is not configured";
       return c.json({ ok: false, error: message }, isConnectConfigurationError(message) ? 503 : 400);
     }
@@ -753,6 +754,7 @@ export function connectRoutes() {
       if (!account) {
         return c.html(connectEntryPage(new URL("/connect/start", c.req.url).href), 401);
       }
+      if (await controlPlane.accountSuspension(account.accountId)) return suspended(null);
       state = crypto.randomUUID();
       await controlPlane.startConnectState(
         state,
@@ -802,6 +804,8 @@ export function connectRoutes() {
     if (!account) {
       return c.json({ ok: false, error: "unauthorized" }, 401);
     }
+    const controlPlane = getControlPlaneStub(c.env);
+    if (await controlPlane.accountSuspension(account.accountId)) return c.json({ ok: false, error: ACCOUNT_SUSPENDED }, 403);
     let body: ReturnType<typeof parseExchangeBody>;
     try {
       body = parseExchangeBody(await c.req.json());
@@ -816,7 +820,6 @@ export function connectRoutes() {
     } catch (error) {
       return c.json({ ok: false, error: error instanceof Error ? error.message : "connect is not configured" }, 503);
     }
-    const controlPlane = getControlPlaneStub(c.env);
     const expectedRedirectUri = new URL("/connect", c.req.url).href;
     if (redirect_uri !== undefined && redirect_uri !== expectedRedirectUri) {
       return c.json({ ok: false, error: "redirect_uri does not match the connect origin" }, 400);
