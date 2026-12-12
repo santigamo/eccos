@@ -20,6 +20,7 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `webhook_dropped` | Messages or echoes of a WABA parsed to no event | `wabaId`, `dropped` (count), `missing` (required fields absent, e.g. `from`; empty when they only carried nothing), `types` (`text+reaction`, `echo_text`), `keys` (their top-level key names) |
 | `webhook_held` | A batch of a WABA that is not active (`pending`: provisioning or a re-run Embedded Signup; or `failed`) was held in its Durable Object, to be ingested once it is active | `wabaId`, `phoneNumberId`, `eventCount`, `heldEvents` (total now held for the WABA) |
 | `webhook_ingest_failed` | The Durable Object write failed (answered 503, Meta retries) | `wabaIds`, `bodyBytes`, `errorType` |
+| `webhook_lookup_failed` | Reading a batch's WABA from the control plane failed, before any batch was stored (answered 503, Meta retries) | `wabaId`, `bodyBytes`, `errorType` |
 | `webhook_hold_failed` | Holding the batch of a WABA that is not active failed (answered 503, Meta retries) | `wabaIds`, `bodyBytes`, `errorType` |
 | `webhook_sync_captured` | A coexistence sync payload was stored | `wabaId`, `fields`, and what was stored |
 | `webhook_account_update` | One per `account_update` change, acted on or not (a webhook carrying only these logs no `webhook_ignored`) | `wabaId` (`value.waba_info.waba_id` when present, else the entry id), `metaEvent` (Meta's `value.event`, e.g. `PARTNER_REMOVED`; `?` when absent), `details` (the rest of `value`: key paths, with a value only when it looks like a Meta enum, e.g. `disconnection_info.reason=PRIMARY_INACTIVITY`; `actor` keeps its key names only), `at` (Meta's event time, ms), `action` (`disconnect`, `reinstate`, `check` for a partner event that does not name this app: Graph is read for that WABA at once, or null), `changed` (the WABA's status moved). A failed write is logged with `status` 503 and `errorType`, and Meta retries |
@@ -35,7 +36,6 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `hold_full` | The WABA is `pending` or `failed` and already holds 5000 events |
 | `phone_not_registered` | The WABA is active but the phone number id is not registered under it |
 | `invalid_waba_id` | The entry id is not a WABA id |
-| `lookup_failed` | The control plane lookup threw |
 
 ### Worker: `POST /v1/wabas/:wabaId[/phones/:phoneNumberId]/messages`
 
