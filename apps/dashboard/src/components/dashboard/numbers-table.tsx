@@ -211,7 +211,8 @@ export function NumbersTable({
                 {tag.line ? (
                   <tr>
                     <td />
-                    <td colSpan={4} className="px-3 pb-2.5 text-sm text-pretty text-muted-foreground">
+                    <td />
+                    <td colSpan={3} className="px-3 pb-2.5 text-sm text-pretty text-muted-foreground">
                       {tag.line}
                     </td>
                   </tr>

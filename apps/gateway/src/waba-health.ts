@@ -1,5 +1,6 @@
 import type { WabaAccess } from "./control-plane";
 import { effectiveSubscriberConfig } from "./effective-target";
+import { getControlPlaneStub } from "./control-plane-stub";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { wabaHealth } from "./health";
 
@@ -19,13 +20,14 @@ function forwardFailure(lastError: string | null): { httpStatus: number | null; 
 /** `GET /v1/wabas/{wabaId}/health`, from local state only: nothing here reaches Meta. */
 export async function readWabaHealth(env: Env, waba: WabaAccess) {
   const stub = getGatewayStubForWaba(env, waba.wabaId);
-  const operational = waba.status === "active" || waba.status === "disconnected";
-  const [config, held] = await Promise.all([
-    effectiveSubscriberConfig(env, stub, { accountId: waba.accountId, operational }),
-    stub.heldEvents(),
+  const caller = { accountId: waba.accountId, operational: waba.status === "active" || waba.status === "disconnected" };
+  const [config, scope] = await Promise.all([
+    effectiveSubscriberConfig(env, stub, caller),
+    getControlPlaneStub(env).forwardingScope(waba.accountId),
   ]);
   const target = config.source ?? null;
-  const { health, reason } = wabaHealth(waba.status, target !== null, await stub.getHealth(target !== null));
+  const own = await stub.healthFor(caller, target !== null);
+  const { health, reason } = wabaHealth(waba.status, target !== null, scope.held, own?.relay ?? null);
   const last = config.lastForward;
   return {
     wabaId: waba.wabaId,
@@ -40,7 +42,7 @@ export async function readWabaHealth(env: Env, waba: WabaAccess) {
       finishedAt: last.finishedAt,
       ...forwardFailure(last.lastError),
     },
-    held: held.events,
+    held: own?.held.events ?? 0,
     sendState: waba.capabilities.send.status,
     blockCode: waba.capabilities.send.blockCode,
     quality: null,

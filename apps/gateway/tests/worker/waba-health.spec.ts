@@ -130,6 +130,26 @@ describe("GET /v1/wabas/{wabaId}/health", () => {
   });
 });
 
+describe("GET /v1/wabas/{wabaId}/health, held or not yet yours", () => {
+  it("is unhealthy while the account's forwarding is held, with nothing failed yet", async () => {
+    await rpc().setAccountWebhook({ url: "https://account.example/hook" }, TEST_ACCOUNT_ID);
+    await getControlPlaneStub(env).setAccountBilling(TEST_ACCOUNT_ID, { billingStatus: "paused" });
+
+    expect((await health()).body).toMatchObject({ health: "unhealthy", reason: "forwarding_held", target: "account" });
+  });
+
+  it("shows nothing of the data a previous owner left in the object", async () => {
+    await rpc().setAccountWebhook({ url: "https://account.example/hook" }, TEST_ACCOUNT_ID);
+    await ingest("PREVIOUS_OWNER");
+    await data((i) => {
+      i.sql.exec("UPDATE deliveries SET status = 'held'");
+      i.sql.exec("INSERT OR REPLACE INTO ops_state (key, value) VALUES ('owner_account', 'previous-owner')");
+    });
+
+    expect((await health()).body).toMatchObject({ health: "degraded", reason: "setting_up", held: 0, lastForward: null });
+  });
+});
+
 describe("GET /v1/wabas reason", () => {
   it("maps every provisioning sentence to a stable code and keeps Meta's disconnect cause", () => {
     const cases: [ProvisioningFailure, string][] = [

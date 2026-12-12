@@ -99,11 +99,12 @@ failed attempt `error` says why: `http_error` (your endpoint answered `httpStatu
 | `reason` | `health` | Meaning |
 |---|---|---|
 | `not_connected` | `unhealthy` | `status` is `failed` or `disconnected`: nothing is received or sent |
-| `setting_up` | `degraded` | `status` is `pending` |
+| `setting_up` | `degraded` | `status` is `pending`, or the number is still being handed over from an account that removed it |
 | `circuit_open` | `unhealthy` | Your endpoint kept failing; Eccos paused forwarding and retries soon |
 | `batch_failed` | `unhealthy` | A batch failed for good in the last 24 hours |
 | `forwarding_delayed` | `degraded` | Batches are waiting on retries |
 | `sends_failing` | `degraded` | Several sends failed in the last hour for a transport or Meta-side reason |
+| `forwarding_held` | `unhealthy` | The account is paused or closed for billing: events are kept, not pushed, until it is resumed |
 | `no_target` | `degraded` | No webhook: events are stored and readable through the [events read](/data-endpoints), but none are pushed |
 
 Errors: `404` for an unknown WABA or another account's, and `429`

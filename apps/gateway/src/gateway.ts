@@ -1749,6 +1749,12 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** What the drain holds while the account is paused (`held` rows): every event, and the incoming messages among them. */
+  /** The relay's health and held events for `caller`, or null when this object's data is not theirs. */
+  healthFor(caller: TargetCaller, hasTarget: boolean): { relay: { health: Health; signals: HealthSignals }; held: HeldEvents } | null {
+    if (!this.targetOwnedBy(caller)) return null;
+    return { relay: this.getHealth(hasTarget), held: this.heldEvents() };
+  }
+
   heldEvents(): HeldEvents {
     const row = this.sql
       .exec(
