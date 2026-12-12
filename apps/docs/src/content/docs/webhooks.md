@@ -32,8 +32,9 @@ x-idempotency-key: <the batch's key>
 - `wabaId` is the WABA the events belong to, so one URL can serve every WABA you connect (see
   [WABAs and references](/wabas)). New top-level keys may be added: ignore the ones you do not
   know rather than rejecting the request.
-- Besides WhatsApp [events](/event-reference), a batch can hold one notice from Eccos:
-  [`waba_connected` or `waba_disconnected`](/connect-sessions#notices), never mixed with events.
+- On an account with [connect sessions](/connect-sessions) enabled, a batch can also hold one
+  notice from Eccos: [`waba_connected` or `waba_disconnected`](/connect-sessions#notices), never
+  mixed with WhatsApp [events](/event-reference).
 - The body is a **batch** of one or more events, and batches can arrive out of order. `at` is
   Meta's timestamp (whole seconds, times 1000), so statuses often tie; do not sort by it. Handle
   statuses forward-only: `sent`, then `delivered`, then `read`, ignoring anything older; `failed`

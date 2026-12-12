@@ -62,8 +62,10 @@ session expired, the browser stays on Eccos's own page instead.
 
 ## Notices
 
-Your [webhook](/webhooks) also receives two notices from Eccos, signed and in the same
-`{ "wabaId", "events" }` body as WhatsApp events, but always in a batch of their own. They are not
+While connect sessions are enabled for your account, your [webhook](/webhooks) also receives two
+notices from Eccos, for every WABA of the account, signed and in the same `{ "wabaId", "events" }`
+body as WhatsApp events, but always in a batch of their own. An account without connect sessions
+never gets them. They are not
 stored as events: [`GET /v1/wabas/{wabaId}/events`](/data-endpoints#events) does not return them,
 and `GET /v1/wabas` is the state to check against. Deduplicate by `(wabaId, type, at)`.
 
@@ -82,7 +84,8 @@ changed: when the session asked for a different one, `referenceConflict` carries
 for.
 
 Reconnecting a number that is already active keeps it sending and receiving while Eccos sets up the
-new connection; `waba_connected` arrives once that is done.
+new connection; `waba_connected` arrives once that is done, and only then does `GET /v1/wabas` show
+the new `sessionId`. If the reconnection fails, the WABA stays as it was, with neither.
 
 ### `waba_disconnected`
 

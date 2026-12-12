@@ -86,7 +86,16 @@ import { type TokenHealth, tokenFingerprint } from "./token-health";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
 import { WABA_REMOVALS_SCHEMA, cancelOwnRemoval, clearRemoval, duePurges, recordRemoval, removedOwnerOf } from "./waba-removals";
 import { parseWabaReference } from "./waba-reference";
-import { WABA_NOTICE_HANDOFFS_SCHEMA, cancelNotices, queueConnected, queueNotice, type PlatformNotice } from "./platform-notices";
+import {
+  WABA_NOTICE_HANDOFFS_SCHEMA,
+  cancelNotices,
+  dueNotices,
+  expireNotices,
+  noticeFailed,
+  noticeHandedOver,
+  queueConnected,
+  queueNotice,
+} from "./platform-notices";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import {
   DISCONNECT_COLUMNS,
@@ -337,6 +346,9 @@ export interface WabaProvisioningClaim {
   /** Coexistence obligations carried into the claim so the saga step needs no
    * extra control-plane round trip to know what is owed and by when. */
   coexistence: CoexistenceState;
+  /** An active WABA's reconnect: its gateway keeps its configuration until the claim wins
+   * (`completeWabaProvisioning` writes it then). */
+  reprovision: boolean;
 }
 
 /** Which of the two coexistence syncs a call refers to. */
@@ -387,6 +399,8 @@ interface Reprovision {
   phones: PhoneRecord[];
   tokenExpiresAt: number | null;
   tokenDataAccessExpiresAt: number | null;
+  /** The reconnect's connect session, recorded only once it succeeds. */
+  session: ConnectSession | null;
 }
 
 function parseReprovision(raw: unknown): Reprovision | null {
@@ -1929,6 +1943,7 @@ export class EccosControlPlane extends DurableObject<Env> {
              disconnect_reason = NULL,
              meta_check_next_at = 0,
              meta_check_failures = 0,
+             reprovision = NULL,
              ${CAPABILITY_RESET}`,
           item.accountId,
           item.wabaId,
@@ -1992,7 +2007,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       ),
     );
     const now = Date.now();
-    let notified = false;
+    const notify: string[] = [];
     const { kept, refused } = this.ctx.storage.transactionSync(() => {
       this.assertWabaOwnership(prepared);
       const outcome = this.refuseNewNumbers(prepared);
@@ -2009,37 +2024,47 @@ export class EccosControlPlane extends DurableObject<Env> {
           .toArray()[0];
         const revision = Number(existing?.provisioning_revision ?? 0) + 1;
         const live = existing?.status === "active";
+        const reconnecting = live && Number(existing.provisioning_next_attempt_at) > 0;
         if (existing?.provisioning_fingerprint === fingerprint && (live || existing.status === "pending")) {
-          this.recordSession(item);
-          // Already provisioned on exactly this: nothing to redo, only the platform to tell.
-          if (live && Number(existing.provisioning_next_attempt_at) === 0) {
-            queueConnected(this.sql, item.wabaId, now, true);
-            notified = true;
+          if (reconnecting) {
+            // The same reconnect again: its session is the one recorded when it succeeds.
+            this.sql.exec(
+              "UPDATE wabas SET reprovision = json_set(reprovision, '$.session', json(?)) WHERE waba_id = ?",
+              JSON.stringify(item.session),
+              item.wabaId,
+            );
+            continue;
           }
+          this.recordSession(item.wabaId, item.session);
+          // Already provisioned on exactly this: nothing to redo, only the platform to tell.
+          if (live && queueConnected(this.sql, item.wabaId, now, true)) notify.push(item.wabaId);
           continue;
         }
         if (live) {
           // A reconnect never takes an active WABA down: it keeps sending and receiving on
-          // what it has, and what changed waits aside until its provisioning succeeds.
+          // what it has, and what changed waits aside until its provisioning succeeds. A claim
+          // of an earlier reconnect still in flight keeps its lease: this one starts after it.
           const reprovision: Reprovision = {
             token: item.sealedToken,
             callbackUrl: item.callbackUrl,
             phones: item.phones,
             tokenExpiresAt: item.tokenExpiresAt,
             tokenDataAccessExpiresAt: item.tokenDataAccessExpiresAt,
+            session: item.session,
           };
           this.sql.exec(
             `UPDATE wabas SET reprovision = ?, provisioning_fingerprint = ?, provisioning_revision = ?,
-               provisioning_attempts = 0, provisioning_next_attempt_at = ?, provisioning_lease_until = NULL,
-               provisioning_error = NULL
+               provisioning_attempts = 0, provisioning_error = NULL,
+               provisioning_next_attempt_at = MAX(?, COALESCE(provisioning_lease_until, 0)),
+               provisioning_lease_until = CASE WHEN provisioning_lease_until > ? THEN provisioning_lease_until END
              WHERE waba_id = ?`,
             JSON.stringify(reprovision),
             fingerprint,
             revision,
             now,
+            now,
             item.wabaId,
           );
-          this.recordSession(item);
           continue;
         }
         this.sql.exec(
@@ -2122,11 +2147,11 @@ export class EccosControlPlane extends DurableObject<Env> {
         }
         cancelOwnRemoval(this.sql, item.accountId, item.wabaId);
         if (item.phones.length > 0) this.markConnected(item.accountId, now);
-        this.recordSession(item);
+        this.recordSession(item.wabaId, item.session);
       }
       return outcome;
     });
-    if (notified) await this.deliverWabaNotices();
+    for (const wabaId of notify) await this.deliverWabaNotices(wabaId);
     return Promise.all(kept.map(async (item) => {
       const waba = await this.getWabaRecord(item.accountId, item.wabaId);
       if (!waba) throw new Error(`WABA provisioning failed for "${item.wabaId}"`);
@@ -2137,14 +2162,14 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /** The connect session of the registration (none clears the last one), and its reference
    * when the WABA has none yet: a reference, once set, is never overwritten. */
-  private recordSession(item: PreparedWaba): void {
-    const reference = item.session?.reference ?? null;
+  private recordSession(wabaId: string, session: ConnectSession | null): void {
+    const reference = session?.reference ?? null;
     this.sql.exec(
       "UPDATE wabas SET session_id = ?, session_reference = ?, reference = COALESCE(reference, ?) WHERE waba_id = ?",
-      item.session?.id ?? null,
+      session?.id ?? null,
       reference,
       reference,
-      item.wabaId,
+      wabaId,
     );
   }
 
@@ -2241,7 +2266,7 @@ export class EccosControlPlane extends DurableObject<Env> {
            provisioning_next_attempt_at = ?, provisioning_lease_until = NULL,
            provisioning_revision = provisioning_revision + 1, provisioned_at = NULL,
            coexistence_sync_error = NULL, disconnected_at = NULL, disconnect_reason = NULL,
-           meta_check_failures = 0, meta_check_next_at = 0
+           meta_check_failures = 0, meta_check_next_at = 0, reprovision = NULL
        WHERE account_id = ? AND waba_id = ? AND status IN ('pending', 'failed', 'disconnected')
          AND substr(meta_access_token, 1, ?) = ?`,
       now,
@@ -2309,7 +2334,7 @@ export class EccosControlPlane extends DurableObject<Env> {
              AND provisioning_next_attempt_at <= ?
              AND (provisioning_lease_until IS NULL OR provisioning_lease_until <= ?)
              ${revisionClause}
-            RETURNING account_id, waba_id, meta_access_token, callback_url, provisioning_attempts,
+            RETURNING account_id, waba_id, status, meta_access_token, callback_url, provisioning_attempts,
                       provisioning_revision, reprovision, ${COEXISTENCE_COLUMNS}`,
           leaseUntil,
           leaseUntil,
@@ -2323,7 +2348,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     );
     if (!claimed) return null;
     // A reconnected active WABA is provisioned on what the reconnect brought.
-    const reprovision = parseReprovision(claimed.reprovision);
+    const reprovision = claimed.status === "active" ? parseReprovision(claimed.reprovision) : null;
     return {
       accountId: claimed.account_id as string,
       wabaId: claimed.waba_id as string,
@@ -2332,13 +2357,14 @@ export class EccosControlPlane extends DurableObject<Env> {
         claimed.waba_id as string,
         reprovision?.token ?? claimed.meta_access_token,
       ),
-      callbackUrl: reprovision ? reprovision.callbackUrl : ((claimed.callback_url as string | null) ?? null),
+      callbackUrl: reprovision?.callbackUrl ?? (claimed.callback_url as string | null) ?? null,
       phones: reprovision?.phones.length ? reprovision.phones : phonesOf(wabaId, this.sql),
       revision: claimed.provisioning_revision as number,
       attempt: claimed.provisioning_attempts as number,
       // Derived against the claim's own clock, so the saga step sees the window
       // as it stands at the moment it is about to act.
       coexistence: coexistenceOf(claimed, now),
+      reprovision: claimed.status === "active",
     };
   }
 
@@ -2555,44 +2581,51 @@ export class EccosControlPlane extends DurableObject<Env> {
   /** Meta said the WABA is gone or Eccos lost access (`waba-disconnect.ts`). Returns the owning account. */
   async markWabaDisconnected(wabaId: string, reason: WabaDisconnectReason, at: number | null): Promise<string | null> {
     const id = validateWabaId(wabaId, "wabaId");
+    let queued = false;
     const accountId = this.ctx.storage.transactionSync(() => {
       const owner = markDisconnected(this.sql, id, reason, at);
-      if (owner) queueNotice(this.sql, owner, id, { type: "waba_disconnected", at: at ?? Date.now(), reason });
+      if (owner) queued = queueNotice(this.sql, owner, id, { type: "waba_disconnected", at: at ?? Date.now(), reason });
       return owner;
     });
-    if (accountId) await this.deliverWabaNotices();
+    if (queued) await this.deliverWabaNotices(id);
     return accountId;
   }
 
   async reinstateDisabledWaba(wabaId: string, at: number | null): Promise<string | null> {
     const id = validateWabaId(wabaId, "wabaId");
+    let queued = false;
     const accountId = this.ctx.storage.transactionSync(() => {
       const owner = reinstateDisabled(this.sql, id, at);
-      if (owner) queueConnected(this.sql, id, at ?? Date.now(), false);
+      if (owner) queued = queueConnected(this.sql, id, at ?? Date.now(), false);
       return owner;
     });
-    if (accountId) await this.deliverWabaNotices();
+    if (queued) await this.deliverWabaNotices(id);
     return accountId;
   }
 
   /**
-   * Hands queued platform notices to their WABA's Durable Object, oldest first, from right after
-   * the change that queued them and from the cron. One that fails stays for the next run; the
-   * object drops a repeat, and one whose owner is no longer the WABA's (`acceptNotice`).
+   * Hands queued platform notices to their WABA's Durable Object, oldest first: those of one WABA
+   * right after the change that queued them, all of them from the cron. One that fails backs off,
+   * and the WABA's later ones wait behind it; one not handed over within `NOTICE_RETENTION_MS` is
+   * dropped. The object drops a repeat, and one whose owner is no longer the WABA's (`acceptNotice`).
    */
-  async deliverWabaNotices(limit = 50): Promise<number> {
-    const rows = this.sql
-      .exec("SELECT id, account_id, waba_id, notice FROM waba_notice_handoffs ORDER BY id LIMIT ?", limit)
-      .toArray();
+  async deliverWabaNotices(wabaId: string | null = null, limit = 50): Promise<number> {
+    const now = Date.now();
+    for (const dropped of expireNotices(this.sql, now)) {
+      console.warn(JSON.stringify({ level: "warn", area: "notices", event: "notice-dropped", ...dropped }));
+    }
+    const failed = new Set<string>();
     let delivered = 0;
-    for (const row of rows) {
+    for (const handoff of dueNotices(this.sql, wabaId, now, limit)) {
+      if (failed.has(handoff.wabaId)) continue;
       try {
-        const notice = JSON.parse(row.notice as string) as PlatformNotice;
-        await getGatewayStubForWaba(this.env, row.waba_id as string).acceptNotice(Number(row.id), row.account_id as string, notice);
-        this.sql.exec("DELETE FROM waba_notice_handoffs WHERE id = ?", row.id);
+        await getGatewayStubForWaba(this.env, handoff.wabaId).acceptNotice(handoff.id, handoff.accountId, handoff.notice);
+        noticeHandedOver(this.sql, handoff.id);
         delivered += 1;
       } catch {
-        console.warn(JSON.stringify({ level: "warn", area: "notices", event: "handoff-failed", wabaId: row.waba_id }));
+        failed.add(handoff.wabaId);
+        noticeFailed(this.sql, handoff, now);
+        console.warn(JSON.stringify({ level: "warn", area: "notices", event: "handoff-failed", wabaId: handoff.wabaId }));
       }
     }
     return delivered;
@@ -2624,14 +2657,15 @@ export class EccosControlPlane extends DurableObject<Env> {
   async recordWabaMetaCheck(accountId: string, wabaId: string, verdict: MetaCheckVerdict): Promise<number | "disconnected" | null> {
     const account = this.requireAccount(accountId);
     const id = validateWabaId(wabaId, "wabaId");
+    let queued = false;
     const result = this.ctx.storage.transactionSync(() => {
       const recorded = recordMetaCheck(this.sql, account, id, verdict);
       if (recorded === "disconnected" && verdict !== "ok" && verdict !== "transient") {
-        queueNotice(this.sql, account, id, { type: "waba_disconnected", at: Date.now(), reason: verdict });
+        queued = queueNotice(this.sql, account, id, { type: "waba_disconnected", at: Date.now(), reason: verdict });
       }
       return recorded;
     });
-    if (result === "disconnected") await this.deliverWabaNotices();
+    if (queued) await this.deliverWabaNotices(id);
     return result;
   }
 
@@ -2716,7 +2750,8 @@ export class EccosControlPlane extends DurableObject<Env> {
       throw new Error("invalid provisioning claim");
     }
     const completedAt = Date.now();
-    let notified = false;
+    let queued = false;
+    let gatewayConfig: Record<string, string> | null = null;
     this.ctx.storage.transactionSync(() => {
       const current = this.sql
         .exec(
@@ -2785,9 +2820,8 @@ export class EccosControlPlane extends DurableObject<Env> {
         );
       }
       if (input.success && live) {
-        this.applyReprovision(account, id, parseReprovision(current.reprovision));
-        queueConnected(this.sql, id, completedAt, true);
-        notified = true;
+        gatewayConfig = this.applyReprovision(account, id, parseReprovision(current.reprovision));
+        queued = queueConnected(this.sql, id, completedAt, true);
         return;
       }
       if (input.success) {
@@ -2804,8 +2838,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           input.attempt,
         ).rowsWritten;
         if (activated === 0) return;
-        queueConnected(this.sql, id, completedAt, true);
-        notified = true;
+        queued = queueConnected(this.sql, id, completedAt, true);
         const synced = this.sql
           .exec("SELECT contacts_sync_request_id, history_sync_request_id FROM wabas WHERE account_id = ? AND waba_id = ?", account, id)
           .toArray()[0];
@@ -2860,19 +2893,29 @@ export class EccosControlPlane extends DurableObject<Env> {
           : [completedAt + withProvisioningJitter(provisioningBackoffMs(input.attempt)), account, id, input.revision, input.attempt]),
       );
     });
-    if (notified) await this.deliverWabaNotices();
+    if (gatewayConfig) {
+      await getGatewayStubForWaba(this.env, id)
+        .saveConfig(gatewayConfig)
+        .catch(() => console.warn(JSON.stringify({ level: "warn", area: "provisioning", event: "reconnect-config-failed", wabaId: id })));
+    }
+    if (queued) await this.deliverWabaNotices(id);
     return this.getWabaRecord(account, id);
   }
 
-  /** A reconnect's provisioning succeeded: the WABA moves to what it brought, keeping its
-   * provisioning date, capabilities and coexistence state. Inside the caller's transaction. */
-  private applyReprovision(accountId: string, wabaId: string, reprovision: Reprovision | null): void {
+  /**
+   * A reconnect's provisioning succeeded: the WABA moves to what it brought, keeping its
+   * provisioning date, capabilities and coexistence state, and its session is recorded. A number
+   * another WABA took meanwhile stays that WABA's. Inside the caller's transaction; returns the
+   * configuration its gateway takes once that commits, with the connection's CONNECTED_AT kept.
+   */
+  private applyReprovision(accountId: string, wabaId: string, reprovision: Reprovision | null): Record<string, string> | null {
     this.sql.exec(
       `UPDATE wabas SET provisioning_error = NULL, provisioning_next_attempt_at = 0, provisioning_lease_until = NULL,
          reprovision = NULL WHERE waba_id = ?`,
       wabaId,
     );
-    if (!reprovision) return;
+    if (!reprovision) return null;
+    this.recordSession(wabaId, reprovision.session);
     this.sql.exec(
       `UPDATE wabas SET meta_access_token = ?, callback_url = COALESCE(?, callback_url), token_expires_at = ?,
          token_data_access_expires_at = ?, token_rejected_at = NULL WHERE waba_id = ?`,
@@ -2882,22 +2925,41 @@ export class EccosControlPlane extends DurableObject<Env> {
       reprovision.tokenDataAccessExpiresAt,
       wabaId,
     );
-    if (reprovision.phones.length === 0) return;
-    const kept = new Set(reprovision.phones.map((phone) => phone.phoneNumberId));
-    for (const row of this.sql.exec("SELECT phone_number_id FROM phones WHERE waba_id = ?", wabaId).toArray()) {
-      if (!kept.has(row.phone_number_id as string)) {
-        this.sql.exec("DELETE FROM phones WHERE waba_id = ? AND phone_number_id = ?", wabaId, row.phone_number_id);
+    const phones = reprovision.phones.filter((phone) => {
+      const owner = this.sql
+        .exec("SELECT waba_id FROM phones WHERE phone_number_id = ? AND waba_id != ?", phone.phoneNumberId, wabaId)
+        .toArray()[0];
+      if (owner) {
+        console.warn(JSON.stringify({ level: "warn", area: "provisioning", event: "reconnect-phone-taken", wabaId, phoneNumberId: phone.phoneNumberId }));
       }
+      return !owner;
+    });
+    if (phones.length > 0) {
+      const kept = new Set(phones.map((phone) => phone.phoneNumberId));
+      for (const row of this.sql.exec("SELECT phone_number_id FROM phones WHERE waba_id = ?", wabaId).toArray()) {
+        if (!kept.has(row.phone_number_id as string)) {
+          this.sql.exec("DELETE FROM phones WHERE waba_id = ? AND phone_number_id = ?", wabaId, row.phone_number_id);
+        }
+      }
+      for (const phone of phones) {
+        this.sql.exec(
+          "INSERT OR REPLACE INTO phones (waba_id, phone_number_id, display_phone_number) VALUES (?, ?, ?)",
+          wabaId,
+          phone.phoneNumberId,
+          phone.displayPhoneNumber,
+        );
+      }
+      this.markConnected(accountId, Date.now());
     }
-    for (const phone of reprovision.phones) {
-      this.sql.exec(
-        "INSERT OR REPLACE INTO phones (waba_id, phone_number_id, display_phone_number) VALUES (?, ?, ?)",
-        wabaId,
-        phone.phoneNumberId,
-        phone.displayPhoneNumber,
-      );
-    }
-    this.markConnected(accountId, Date.now());
+    const primary = phones[0] ?? phonesOf(wabaId, this.sql)[0];
+    const callbackUrl = this.sql.exec("SELECT callback_url FROM wabas WHERE waba_id = ?", wabaId).toArray()[0]?.callback_url;
+    if (!primary || typeof callbackUrl !== "string") return null;
+    return {
+      META_WABA_ID: wabaId,
+      META_PHONE_NUMBER_ID: primary.phoneNumberId,
+      DISPLAY_PHONE_NUMBER: primary.displayPhoneNumber,
+      META_WEBHOOK_CALLBACK_URL: callbackUrl,
+    };
   }
 
   /** Everything an account owns, with every credential stripped (no API-key

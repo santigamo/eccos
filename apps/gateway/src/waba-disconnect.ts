@@ -19,6 +19,13 @@ export const DISCONNECT_COLUMNS = {
   reinstated_at: "INTEGER",
 } as const;
 
+/**
+ * Drops a reconnect still waiting in `wabas.reprovision` (control-plane.ts): a WABA that leaves
+ * `active` must not carry it into a retry or a reinstatement. Its fingerprint goes with it.
+ */
+export const DROP_REPROVISION = `reprovision = NULL, provisioning_next_attempt_at = 0, provisioning_lease_until = NULL,
+  provisioning_fingerprint = CASE WHEN reprovision IS NULL THEN provisioning_fingerprint ELSE NULL END`;
+
 /** One row: when the daily check last alerted the operator about a mass failure. */
 export const META_CHECK_STATE_SCHEMA = `CREATE TABLE IF NOT EXISTS meta_check_state (
   id         INTEGER PRIMARY KEY CHECK (id = 1),
@@ -51,7 +58,7 @@ export function markDisconnected(
 ): string | null {
   const row = sql
     .exec(
-      `UPDATE wabas SET status = 'disconnected', disconnected_at = ?, disconnect_reason = ?
+      `UPDATE wabas SET status = 'disconnected', disconnected_at = ?, disconnect_reason = ?, ${DROP_REPROVISION}
        WHERE waba_id = ? AND status = 'active'
          AND (? IS NULL OR ((provisioned_at IS NULL OR provisioned_at <= ?) AND (reinstated_at IS NULL OR reinstated_at < ?)))
        RETURNING account_id`,
@@ -80,7 +87,8 @@ export function reinstateDisabled(sql: SqlStorage, wabaId: string, at: number | 
   );
   const row = sql
     .exec(
-      `UPDATE wabas SET status = 'active', disconnected_at = NULL, disconnect_reason = NULL, meta_check_failures = 0
+      `UPDATE wabas SET status = 'active', disconnected_at = NULL, disconnect_reason = NULL, meta_check_failures = 0,
+         ${DROP_REPROVISION}
        WHERE waba_id = ? AND status = 'disconnected' AND disconnect_reason = 'account_disabled' AND disconnected_at <= ?
        RETURNING account_id`,
       wabaId,
@@ -107,7 +115,8 @@ export function claimMassAlert(sql: SqlStorage, now = Date.now()): boolean {
 
 /**
  * Active WABAs due for their Graph read, oldest first, leased for a few minutes. One
- * provisioned in the last day is skipped: provisioning just proved the same access.
+ * provisioned in the last day is skipped: provisioning just proved the same access. So is one
+ * being reconnected: the read would use the token the reconnect replaces.
  */
 export function claimMetaChecks(sql: SqlStorage, limit: number, now = Date.now()): { accountId: string; wabaId: string }[] {
   return sql
@@ -115,7 +124,8 @@ export function claimMetaChecks(sql: SqlStorage, limit: number, now = Date.now()
       `UPDATE wabas SET meta_check_next_at = ?
        WHERE waba_id IN (
          SELECT waba_id FROM wabas
-         WHERE status = 'active' AND meta_check_next_at <= ? AND COALESCE(provisioned_at, created_at) <= ?
+         WHERE status = 'active' AND provisioning_next_attempt_at = 0 AND meta_check_next_at <= ?
+           AND COALESCE(provisioned_at, created_at) <= ?
          ORDER BY meta_check_next_at, waba_id LIMIT ?)
        RETURNING account_id, waba_id`,
       now + CHECK_LEASE_MS,
@@ -173,5 +183,7 @@ export function recordMetaCheck(
     )
     .toArray()[0];
   if (!row) return null;
-  return row.status === "disconnected" ? "disconnected" : Number(row.meta_check_failures);
+  if (row.status !== "disconnected") return Number(row.meta_check_failures);
+  sql.exec(`UPDATE wabas SET ${DROP_REPROVISION} WHERE waba_id = ?`, wabaId);
+  return "disconnected";
 }
