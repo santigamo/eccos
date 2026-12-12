@@ -98,7 +98,7 @@ cannot happen.
 | Template restated types match `packages/gateway-contract`, optional fields included | `apps/dashboard/src/lib/template-contract-drift.ts`, run by `bun run typecheck:dashboard` |
 | A hung gateway Workers test fails within a minute, naming its file | `apps/gateway/tests/stall-watchdog.ts`, a reporter in `apps/gateway/vitest.config.ts` |
 | Gateway Workers tests never reach the network | `outboundService` in `apps/gateway/vitest.config.ts` answers 503 |
-| Every field Meta documents on the messages webhook reaches the event, or is ignored on purpose with a reason and severity | `packages/core/tests/meta-coverage.test.ts` over `packages/core/tests/fixtures/meta/` (one fixture per Meta reference page) |
+| Every field Meta documents on a subscribed webhook field reaches what Eccos parses from it, or is ignored on purpose with a reason and severity | `packages/core/tests/meta-coverage.test.ts` over `packages/core/tests/fixtures/meta/` (one fixture per Meta reference page) |
 | Every message catalog carries English's keys in every locale, every string filled in | `apps/dashboard/tests/i18n-catalogs.test.ts` |
 | The console has no hard-coded user-facing text (JSX text, `title`/`placeholder`/`aria-label`…) in the console's components, routes and `ui.tsx` | `apps/dashboard/tests/i18n-hardcoded-text.test.ts` over the paths in `apps/dashboard/tests/i18n-allowlist.ts` |
 | The connect flow's copy stays within its word budget (headline ≤7 words, one line ≤12, labels ≤5, buttons ≤4, ≤4 path chips, detail ≤40) | `apps/dashboard/tests/connect-copy-locales.test.ts` |

@@ -138,7 +138,7 @@ what error) should outlive the content itself:
 | Var (`apps/gateway/wrangler.jsonc` → `vars`) | Default | Effect when a row ages past it |
 |---|---|---|
 | `CONTENT_RETENTION_DAYS` | **30**, clamped to **7–90** | `inbound_events` (by `received_at`) and `outbound_messages` (by `created_at`) rows are **deleted**; terminal (`delivered`/`failed`) `deliveries` rows are **redacted in place** — `payload` is emptied, while `id`, `status`, `attempts`, `last_error`, `next_attempt_at`, `created_at`, `finished_at`, and `last_duration_ms` survive; **`pending` `deliveries` rows are deleted** (by `created_at`) |
-| `DELIVERY_RETENTION_DAYS` | **90** | terminal `deliveries` rows are **deleted** entirely, by `created_at` |
+| `DELIVERY_RETENTION_DAYS` | **90** | terminal `deliveries` rows are **deleted** entirely, by `created_at`; so are the ids of the platform notices already queued (`platform_notices`, by `received_at`), which only drop a repeated handoff. The control plane's handoffs not yet made (`waba_notice_handoffs`) go after 7 days |
 
 Send idempotency keys (`send_keys`: account, key, a SHA-256 of the phone and Meta body, and the
 stored answer) live 24 h from their first use. The answer has no message content, but a refused
@@ -170,13 +170,15 @@ and forwarded like an active one's: only its sends stop. Webhooks of a registere
 `pending` (provisioning, or a re-run Embedded Signup) or `failed` (an operator can still recover it), are
 held in `held_webhooks` until it is active, then ingested like any other webhook. The hold is
 capped at 5000 events per WABA (beyond it a batch is ignored as `hold_full`); a batch Meta
-redelivers is held again and counts toward the cap, though the release ingests it once. A held
+redelivers after a 5xx is held once, keyed by a hash of its number and events. A held
 batch is deleted after 3 days by the retention sweep (e.g. a provisioning that stayed `failed`),
 which logs `held_expired`. Release is not ordered against live traffic:
 events ingested between activation and the release can reach the subscriber before older held
 ones. Erasure and export reach held events whatever the WABA's status: they check only that the
 account owns the WABA, so content held for a `pending` or `failed` provisioning can still be
-erased (`eraseByPhone`) or exported (`held` in `exportData`).
+erased (`eraseByPhone`) or exported (`held` in `exportData`). An active WABA also holds the batches
+of a number it does not register while Graph is asked for its numbers (operations.md, "A number
+added after onboarding"): adopted, they are ingested; otherwise deleted.
 
 Coexistence sync payloads (`sync_payloads` + `sync_payload_parts`: the raw `history` and
 `smb_app_state_sync` webhooks, split into parts under 1 MB) are **outside both windows** and are

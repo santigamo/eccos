@@ -1,7 +1,7 @@
 import type { ConnectLinkSummary } from "@eccos/gateway-contract";
 import { z } from "zod";
 import { offer } from "./next";
-import { type McpActor, type ToolDeps, defineTool } from "./registry";
+import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
 import { isoTime } from "./scope";
 
 /** The console's public connection page (apps/dashboard lib/connect-link/api.ts). */
@@ -152,6 +152,58 @@ export const connectLinkCreate = defineTool({
         `Give this link to the person who manages the business's WhatsApp; they open it in a browser and follow Meta's steps. It works once, until ${isoTime(issued.expiresAt)}.`,
         { tool: "connect_status", call: "Then call connect_status to follow their progress." },
       ),
+    };
+  },
+});
+
+/** Why the gateway refused a connect session, for an agent (`POST /v1/connect-sessions`'s codes). */
+const SESSION_REFUSED = {
+  invalid_reference: "The reference must be 1 to 128 printable ASCII characters. Call connect_session_create again with a valid one.",
+  return_url_not_allowed:
+    "returnUrl must be an https URL on the workspace's return origin, as set in the console's Webhooks screen. Ask the person which origin that is.",
+  return_origin_not_set:
+    "This workspace has no return origin yet, so connect sessions have nowhere to send customers back. The person sets it in the console's Webhooks screen (Return origin), then call connect_session_create again.",
+  platform_not_enabled:
+    "This workspace is not enabled as a platform, so it cannot create connect sessions; the person asks Eccos to enable platform access. To connect a number to this workspace itself, use connect_link_create.",
+  account_suspended: "Eccos suspended this workspace, so no number can be connected. The person should contact Eccos support.",
+  connect_unconfigured: "This Eccos deployment cannot start Meta's Embedded Signup right now. Tell the person; the Eccos operator has to fix its configuration.",
+} as const;
+
+export const connectSessionCreate = defineTool({
+  name: "connect_session_create",
+  action: "administer",
+  reads: [],
+  stepUp: true,
+  title: "Create a connect session for a platform's customer",
+  description: [
+    "For a workspace Eccos enabled as a platform: makes a one-time, short-lived link (see expiresAt) that the platform's customer opens to connect their WhatsApp number",
+    "through Meta's Embedded Signup, as POST /v1/connect-sessions does. Every WABA it connects gets reference unless it already has one, and the customer",
+    "comes back to returnUrl?session=<sessionId>, with &connectError=<code> on failure. returnUrl must be https on the workspace's return origin, set in the console's Webhooks screen.",
+    "Give the url to that customer only and treat it like a password. Then find what it connected with numbers_list (its sessionId and reference).",
+  ].join(" "),
+  inputSchema: z.object({
+    reference: z.string().describe("The platform's id for the customer: 1 to 128 printable ASCII characters."),
+    returnUrl: z.string().describe("Where the customer lands afterwards: https, on the workspace's return origin (the console's Webhooks screen)."),
+  }),
+  outputSchema: z.object({
+    sessionId: z.string(),
+    url: z.string().describe("The link for the customer to open."),
+    expiresAt: z.string(),
+    detail: z.string(),
+    nextTool: z.string().nullable(),
+  }),
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  run: async (input, actor, deps) => {
+    const result = await deps.for("administer").gateway.startConnectSession(actor.accountId, input);
+    if (!result.ok) throw new ToolError(SESSION_REFUSED[result.code], result.code);
+    return {
+      sessionId: result.sessionId,
+      url: result.url,
+      expiresAt: new Date(result.expiresAt).toISOString(),
+      ...offer(deps, actor, `Give this link to the customer; it works once, until ${isoTime(result.expiresAt)}.`, {
+        tool: "numbers_list",
+        call: `Once they are back, call numbers_list and look for sessionId ${result.sessionId}.`,
+      }),
     };
   },
 });

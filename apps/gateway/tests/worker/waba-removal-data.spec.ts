@@ -86,7 +86,7 @@ describe("a removed WABA's data", () => {
     expect(await count("messages")).toBe(0);
     expect(await count("inbound_events")).toBe(0);
     expect(await count("scheduled_sends")).toBe(0);
-    const config = await getGatewayStubForWaba(env, WABA).getSubscriberConfig();
+    const config = await getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: NEW, operational: true });
     expect(config).toMatchObject({ url: null, hasSecret: false });
     expect(await data((i) => i.sql.exec(`SELECT value FROM ops_state WHERE key = 'owner_account'`).one().value)).toBe(NEW);
     expect(await cp((i) => i.removedOwnerOfWaba(WABA))).toBeNull();
@@ -102,7 +102,7 @@ describe("a removed WABA's data", () => {
     await provision(OLD);
 
     expect(await count("messages")).toBe(1);
-    expect((await getGatewayStubForWaba(env, WABA).getSubscriberConfig()).url).toBe("https://old-owner.example/hook");
+    expect((await getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: OLD, operational: true })).url).toBe("https://old-owner.example/hook");
     expect(await cp((i) => i.removedOwnerOfWaba(WABA))).toBeNull();
     await cp((i) => i.sql.exec("INSERT INTO waba_removals (waba_id, account_id, removed_at) VALUES (?, ?, 0)", "WABA_OTHER_GONE", OLD));
     await purgeRemovedWabas(env);
@@ -120,7 +120,7 @@ describe("a removed WABA's data", () => {
     await cp((i) => i.sql.exec("UPDATE waba_removals SET removed_at = ?", Date.now() - REMOVAL_GRACE_MS - 1));
     await purgeRemovedWabas(env);
     expect(await count("messages")).toBe(0);
-    expect((await getGatewayStubForWaba(env, WABA).getSubscriberConfig()).url).toBeNull();
+    expect((await getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: OLD, operational: true })).url).toBeNull();
     expect(await cp((i) => i.removedOwnerOfWaba(WABA))).toBeNull();
   });
 });

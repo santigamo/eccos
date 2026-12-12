@@ -246,8 +246,9 @@ describe("workspace_get", () => {
 
     expect(steps.find((step) => step.id === "webhook")).toMatchObject({
       state: "todo",
-      detail: "No subscriber URL is set for WABA waba-2, so inbound events are held. Call webhook_set with each wabaId and the URL that should receive them.",
-      nextTool: "webhook_set",
+      detail:
+        "No subscriber URL is set for WABA waba-2, so inbound events are held. A workspace owner or admin sets the URL that should receive them on the console's Webhooks screen.",
+      nextTool: null,
     });
     expect(steps.find((step) => step.id === "template")).toMatchObject({
       state: "todo",
@@ -294,7 +295,15 @@ describe("workspace_get", () => {
       nextTool: "numbers_list",
       blockedBy: null,
     });
-    expect(steps.find((step) => step.id === "webhook")).toMatchObject({ state: "todo", nextTool: "webhook_set", blockedBy: null });
+    expect(steps.find((step) => step.id === "webhook")).toEqual({
+      id: "webhook",
+      state: "todo",
+      count: null,
+      detail:
+        "No subscriber URL is set for WABA waba-1, so inbound events are held. A workspace owner or admin sets the URL that should receive them on the console's Webhooks screen.",
+      nextTool: null,
+      blockedBy: null,
+    });
     expect(steps.find((step) => step.id === "template")).toEqual({
       id: "template",
       state: "unknown",

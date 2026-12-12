@@ -35,23 +35,23 @@ Eccos has not been submitted.
    | `eccos:view` | See your numbers, their health and your templates |
    | `eccos:operate` | Retry and cancel work in progress |
    | `eccos:send` | Send WhatsApp messages (they reach real people and Meta charges for them) |
-   | `eccos:configure` | Create, edit and delete templates, re-check a number, set the webhook |
-   | `eccos:administer` | Make the link that connects a number, create API keys, see billing and get the payment link |
+   | `eccos:configure` | Create, edit and delete templates, re-check a number, redo its Meta webhook subscription, tag it with your own reference |
+   | `eccos:administer` | Make the link that connects a number, start a connect session for a platform's customer, create API keys, see billing and get the payment link |
 
 The assistant acts as you. It can never do more than your role in the workspace allows: a viewer's
 assistant can only look, even if every box is ticked.
 
 ## Sensitive actions need your approval
 
-Making the link that connects a WhatsApp number, creating an API key, setting or resubscribing
-the webhook are sensitive actions. The first time the assistant tries one, it gives you an
+Making the link that connects a WhatsApp number, starting a connect session, creating or revoking
+an API key and redoing the Meta webhook subscription are sensitive actions. The first time the assistant tries one, it gives you an
 approval link instead. Open it, confirm with your authenticator app, then ask the assistant to
 try again. The approval lasts 24 hours and covers every sensitive action of that assistant. Only
 owners and admins can approve. To end it sooner, use **Settings > Connected agents**.
 
 ## Secrets never pass through the assistant
 
-When the assistant creates an API key or a webhook signing secret, it does not see it. It gets a
+When the assistant creates an API key, it does not see it. It gets a
 one-time link instead (and, if it has a terminal, a command that writes the secret to `.env`).
 Open the link and press **Reveal**: the secret shows once, then the link stops working. If the
 link says it was already claimed and you did not claim it, revoke the key in the console.
@@ -69,9 +69,13 @@ link says it was already claimed and you did not claim it, revoke the key in the
 | "Fix the rejected template and resubmit it." | `template_edit` |
 | "Send the reminder to my phone, +34 600 000 000, as a test." | `template_send_test` |
 | "Can we add a second number? Send me the payment link." | `billing_get`, `billing_checkout_link` |
-
-| "Send our events to https://example.com/whatsapp." | `webhook_set` |
+| "Where do our events go?" | `webhook_get` |
 | "Create an API key for our backend." | `api_key_create` |
+| "Tag this WhatsApp account with our customer id cus_123." | `reference_set` |
+| "Start a connect session for our customer cus_123." (platforms) | `connect_session_create` |
+
+The assistant cannot change where your events go or remove a number: a workspace owner or admin
+does that in the console, on the **Webhooks** and **Numbers** screens.
 
 Not yet available from an assistant: reading conversations and replying to customers,
 broadcasts and scheduled sends, the forwarding queue, and team members. Use the console at [app.eccos.chat](https://app.eccos.chat) for those.

@@ -198,6 +198,8 @@ record("gateway admin: register WABA 100200300", { status: registered.status });
 await call("number_recheck", { wabaId: "100200300" });
 await call("numbers_list");
 await call("templates_list", { wabaId: "100200300" });
+await call("status_get", { wabaId: "100200300" });
+await call("webhook_get", { wabaId: "100200300" });
 
 // 4. A step-up tool: approval through the console's page, then the same call again.
 const asked = (await call("connect_link_create")).result as { approvalUrl?: string };

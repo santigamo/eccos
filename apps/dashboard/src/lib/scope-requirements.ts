@@ -11,16 +11,17 @@ import { matchesRoute } from "./route-pattern";
  *   Without an active WABA there is no data plane at all, so the page has
  *   nothing to render and its loader would throw.
  * - `"waba"` — the page reads WABA-level resources: the template list needs
- *   only the WABA id and its stored Meta token, and the forwarding target is
- *   exactly what an operator prepares BEFORE any traffic arrives. Both work on
- *   a WABA that is connected but still awaiting its phone number.
+ *   only the WABA id and its stored Meta token, so it works on a WABA that is
+ *   connected but still awaiting its phone number.
  * - `"none"` — /numbers is the way out of every locked state,
  *   /invitations joins a different workspace and reads nothing of this one,
  *   /numbers/attach-token is the OTHER way out (it attaches Meta's Cloud API
  *   test number from a pasted token, eccos-up9, and that number's whole point
  *   is that the account has none yet), /workspaces/new is about the workspace
- *   rather than its numbers, and /settings carries the Workspace panel, whose
- *   account id is an account-level fact that does not wait on a number.
+ *   rather than its numbers, /settings carries the Workspace panel, whose
+ *   account id is an account-level fact that does not wait on a number, and
+ *   /webhooks sets the account's forwarding target, which a platform names
+ *   before its first number connects.
  *
  * One module, so the sidebar and the root redirect cannot drift on which pages
  * exist before a number. Type-only import, so it stays exercisable under plain
@@ -48,7 +49,7 @@ export const SCOPE_REQUIREMENTS: Record<string, ScopeRequirement> = {
   "/invitations": "none",
   "/numbers/attach-token": "none",
   "/workspaces/new": "none",
-  "/webhooks": "waba",
+  "/webhooks": "none",
   "/templates": "waba",
   "/templates/new": "waba",
   "/templates/$name": "waba",
@@ -85,7 +86,7 @@ export function hasNumberScope(state: DashboardState): boolean {
  * A WABA exists and is the account's, whatever its provisioning status.
  *
  * With ZERO WABAs this is false and the `"waba"` pages stay locked, correctly:
- * subscriber config has no home and there is no WABA whose templates to list.
+ * there is no WABA whose templates to list.
  */
 export function hasWabaScope(state: DashboardState): boolean {
   if (state.stage === "ready") return true;

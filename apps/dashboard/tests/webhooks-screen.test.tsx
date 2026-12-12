@@ -28,6 +28,7 @@ installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 const { ForwardingTargetPanel, RemoveTargetConfirm, SigningSecretField } = await import(
   "../src/components/dashboard/forwarding-target"
 );
+const { ReturnOriginPanel } = await import("../src/components/dashboard/return-origin");
 const { FromMetaPanel, ReceiverNotices, ReceiverReference, ResponseTimeCell } = await import(
   "../src/routes/webhooks"
 );
@@ -283,11 +284,41 @@ describe("ReceiverNotices", () => {
   });
 });
 
+describe("ReturnOriginPanel", () => {
+  test("is shown to platforms only", () => {
+    expect(renderToStaticMarkup(<ReturnOriginPanel platform={null} />)).toBe("");
+    expect(renderToStaticMarkup(<ReturnOriginPanel platform={{ returnOrigin: null }} />)).toContain("Return origin");
+  });
+
+  test("says connect sessions are refused until an origin is set, and offers nothing to remove", () => {
+    const unset = renderToStaticMarkup(<ReturnOriginPanel platform={{ returnOrigin: null }} />);
+    expect(unset).toContain("Connect sessions are refused until you set one");
+    expect(unset).not.toContain("Remove origin");
+  });
+
+  test("pre-fills the stored origin and offers to remove it", () => {
+    const set = renderToStaticMarkup(<ReturnOriginPanel platform={{ returnOrigin: "https://app.example.com" }} />);
+    expect(set).toContain('value="https://app.example.com"');
+    expect(set).toContain("Remove origin");
+    expect(set).not.toContain("refused until");
+  });
+});
+
 describe("ForwardingTargetPanel", () => {
   const configured = renderToStaticMarkup(
-    <ForwardingTargetPanel config={CONFIGURED} wabaId="waba-a" />,
+    <ForwardingTargetPanel config={CONFIGURED} />,
   );
   const empty = renderToStaticMarkup(<ForwardingTargetPanel config={EMPTY} />);
+  const overridden = renderToStaticMarkup(
+    <ForwardingTargetPanel config={CONFIGURED} override={{ wabaId: "waba-a", url: "https://own.example/hook" }} />,
+  );
+
+  test("shows a number's own target, and the way back to the workspace's", () => {
+    expect(overridden).toContain("This number&#x27;s own target");
+    expect(overridden).toContain("https://own.example/hook");
+    expect(overridden).toContain("Use the workspace target");
+    expect(configured).not.toContain("Use the workspace target");
+  });
 
   test("pre-fills the stored URL and offers to remove it", () => {
     expect(configured).toContain('value="https://receiver.example/hook"');
@@ -495,13 +526,13 @@ describe("ReceiverReference", () => {
     // `packages/core/src/signature.ts`, not out of a design document. If the
     // forwarder changes, this panel is wrong until it changes too.
     expect(html).toContain("POST · content-type: application/json");
-    expect(html).toContain('{ &quot;events&quot;: [ … ] }');
+    expect(html).toContain('{ &quot;wabaId&quot;: &quot;…&quot;, &quot;events&quot;: [ … ] }');
     expect(html).toContain("x-eccos-signature");
     expect(html).toContain("sha256=&lt;HMAC-SHA256 hex of the raw body&gt;");
     expect(html).toContain("x-webhook-event");
     expect(html).toContain("the first event&#x27;s type");
     expect(html).toContain("x-idempotency-key");
-    expect(html).toContain("SHA-256 hex of the raw body");
+    expect(html).toContain("the batch&#x27;s key, the same on every retry");
     expect(html).toContain("6 attempts · 5s to 1h, ×5 each time, ±10% jitter");
     expect(html).toContain("5s per attempt");
     expect(html).toContain("under 2s");

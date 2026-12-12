@@ -290,6 +290,10 @@ export interface ScheduleSendInput extends Omit<SendTemplateTestInput, "idempote
 
 export type ScheduleSendFailureCode =
   | "subscription_required"
+  /** The operator suspended the account; nothing is sent. */
+  | "account_suspended"
+  /** The WABA's bulk sends are paused; `detail` is the {@link BulkPauseReason}. */
+  | "bulk_paused"
   | "no_phone"
   /** The key is taken in any status; `existing` is that send. */
   | "key_exists"
@@ -334,7 +338,7 @@ export interface HeldEvents {
 }
 
 /** A replay of the held backlog; refused while the account is still paused. */
-export type ReplayHeldResult = { ok: true; replayed: number } | { ok: false; code: "subscription_required" };
+export type ReplayHeldResult = { ok: true; replayed: number } | { ok: false; code: "subscription_required" | "account_suspended" };
 
 export interface RetryFailedResult {
   /** Rows moved back to `pending`, attempts reset. */
@@ -514,6 +518,22 @@ export interface SubscriberConfig {
   circuitOpenUntil?: number | null;
   /** Timeouts, network errors, 5xx and 429 answers in a row since the last answer. */
   consecutiveFailures?: number;
+  /**
+   * Where `url` and `hasSecret` come from: this WABA's own target, which overrides the
+   * account's, or the account's. Null with no target. Absent from a gateway that predates it.
+   */
+  source?: "waba" | "account" | null;
+}
+
+/** An account the operator enabled as a platform. `returnOrigin` is where its connect sessions return, null until it sets one. */
+export interface PlatformSettings {
+  returnOrigin: string | null;
+}
+
+/** The account's forwarding target, used by every WABA without its own. The secret is NEVER exposed. */
+export interface AccountWebhook {
+  url: string | null;
+  hasSecret: boolean;
 }
 
 /**
@@ -766,6 +786,8 @@ export interface AccountWabaResource {
   provisionedAt: number | null;
   status: ProvisioningStatus;
   provisioningError: string | null;
+  /** The platform's own id for this WABA, set once through `PATCH /v1/wabas/{wabaId}`. */
+  reference: string | null;
   /** Unix ms of the Meta token's expiry as last read: 0 never expires, null never read. */
   tokenExpiresAt: number | null;
   phones: Omit<AccountPhoneResource, "wabaId">[];
@@ -783,6 +805,97 @@ export type SendState = "unverified" | "verified" | "blocked";
 
 /** Why a broadcast or scheduled send cannot start: bulk sending needs a `verified` number. */
 export type BulkSendRefusal = "send_not_verified" | "send_blocked";
+
+/** Why the WABA's broadcasts and scheduled sends are paused: a number Meta rates RED, or Meta's error 368. */
+export type BulkPauseReason = "quality_red" | "meta_368";
+
+/** While set, new broadcasts and scheduled sends are refused (`bulk_paused`) and running ones wait. */
+export interface BulkPause {
+  reason: BulkPauseReason;
+  /** Unix ms. */
+  at: number;
+}
+
+/** One number as the daily Meta check last read it. */
+export interface PhoneQuality {
+  phoneNumberId: string;
+  /** Meta's `quality_rating`: `GREEN`, `YELLOW`, `RED` or `UNKNOWN`; null when Meta gave none. */
+  rating: string | null;
+  /** Meta's `whatsapp_business_manager_messaging_limit`, the portfolio's tier (`TIER_250`...); null when Meta gave none. */
+  limit: string | null;
+  /** Unix ms of the read. */
+  updatedAt: number;
+}
+
+/** Why a WABA is not set up, as `GET /v1/wabas` states it. `setup_failed` covers every other cause. */
+export type ProvisioningReason =
+  | "awaiting_phone_number"
+  | "meta_subscription_failed"
+  | "coexistence_failed"
+  | "coexistence_expired"
+  | "coexistence_unconfirmed"
+  | "reconnect_required"
+  | "setup_failed";
+
+/** A WABA as `GET /v1/wabas` lists it. */
+export interface PlatformWaba {
+  wabaId: string;
+  reference: string | null;
+  status: ProvisioningStatus;
+  reason?: WabaDisconnectReason | ProvisioningReason;
+  sessionId?: string;
+  phones: Omit<AccountPhoneResource, "wabaId">[];
+}
+
+/** `PATCH /v1/wabas/{wabaId}`: a reference is set once; the same one again changes nothing. */
+export type SetWabaReferenceResult =
+  | { ok: true; waba: PlatformWaba }
+  | { ok: false; code: "invalid_reference" | "not_found" | "reference_conflict" };
+
+/** `POST /v1/connect-sessions`. `connect_unconfigured` carries the operator's configuration error. */
+export type ConnectSessionResult =
+  | { ok: true; url: string; sessionId: string; expiresAt: number }
+  | {
+      ok: false;
+      code: "invalid_reference" | "return_url_not_allowed" | "return_origin_not_set" | "platform_not_enabled" | "account_suspended";
+    }
+  | { ok: false; code: "connect_unconfigured"; detail: string };
+
+/** `GET /v1/wabas/{wabaId}/health`'s reasons: the relay's, then the connection's, the account's, the bulk pause's and the target's. */
+export type WabaHealthReason =
+  | HealthReason
+  | "setting_up"
+  | "not_connected"
+  | "account_suspended"
+  | "forwarding_held"
+  | "bulk_paused"
+  | "no_target";
+
+/** Why the newest forward failed, as a short code: the stored sentence stays internal. */
+export type ForwardError = "http_error" | "timeout" | "unreachable";
+
+/** `GET /v1/wabas/{wabaId}/health`, from stored state only. Never a URL or a secret. */
+export interface WabaHealthReport {
+  wabaId: string;
+  health: Health;
+  reason: WabaHealthReason | null;
+  status: ProvisioningStatus;
+  /** Where its events go: its own webhook, the account's, or nowhere. */
+  target: "waba" | "account" | null;
+  lastForward: {
+    status: string;
+    ok: boolean;
+    queuedAt: number;
+    finishedAt: number | null;
+    httpStatus: number | null;
+    error: ForwardError | null;
+  } | null;
+  held: number;
+  sendState: SendState;
+  blockCode: string | null;
+  bulkPause: BulkPause | null;
+  quality: PhoneQuality[] | null;
+}
 
 /** The connection status first, then whether the number may send. */
 export type WabaReadiness = "pending" | "failed" | "disconnected" | "send_blocked" | "send_unverified" | "ready";
@@ -1199,6 +1312,8 @@ export interface TemplateHeaderMedia {
 export type SendTestFailureCode =
   /** The account's billing status refuses sends (closed or paused); Meta was never called. */
   | "subscription_required"
+  /** The operator suspended the account; Meta was never called. */
+  | "account_suspended"
   /** Eccos' own limiter refused; Meta was never called. */
   | "rate_limited"
   /** The requested phone is not registered on the WABA. */
@@ -1268,6 +1383,8 @@ export interface SendReactionInput {
 export type SendTextFailureCode =
   /** The account's billing status refuses sends (closed or paused); Meta was never called. */
   | "subscription_required"
+  /** The operator suspended the account; Meta was never called. */
+  | "account_suspended"
   /** Eccos' own limiter refused; Meta was never called. */
   | "rate_limited"
   /** The requested phone is not registered on the WABA. */
@@ -1482,6 +1599,24 @@ export interface GatewayApi {
     wabaId: string,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number }>;
+  /** The account's forwarding target. Console-only: no `/v1` route reads or writes it. */
+  getAccountWebhook(accountId: string): Promise<AccountWebhook>;
+  /**
+   * Write the account's forwarding target, with {@link SetSubscriberConfigInput}'s meaning per
+   * field. `changed` is false when it already held exactly this; a change wakes the account's
+   * WABAs that forward to it.
+   */
+  setAccountWebhook(
+    input: SetSubscriberConfigInput,
+    accountId: string,
+  ): Promise<{ ok: true; savedAt: number; changed: boolean }>;
+  /** The account's platform settings; null when the operator has not enabled it as a platform. */
+  getPlatform(accountId: string): Promise<PlatformSettings | null>;
+  /**
+   * The platform's return origin, exactly `https://host[:port]`; null clears it. Console-only, like
+   * the forwarding target. Throws when the account is not a platform or the origin is invalid.
+   */
+  setPlatformReturnOrigin(accountId: string, origin: string | null): Promise<string | null>;
   resubscribe(wabaId: string, accountId: string): Promise<ResubscribeResult>;
   /**
    * Send one template message from the console ("Send test").
@@ -1594,6 +1729,14 @@ export interface GatewayApi {
   ): Promise<{ accountId: string; resources: AccountResources; status: ScopedRead<GatewayStatus> | null }>;
   /** Enumerate the durable resources owned by one account. */
   listAccountResources(accountId: string): Promise<AccountResources>;
+  /** The account's WABAs as `GET /v1/wabas` lists them. */
+  listWabas(accountId: string): Promise<PlatformWaba[]>;
+  /** `PATCH /v1/wabas/{wabaId}`'s rule. */
+  setWabaReference(wabaId: string, reference: string, accountId: string): Promise<SetWabaReferenceResult>;
+  /** `GET /v1/wabas/{wabaId}/health`; null when the account does not own the WABA. */
+  getWabaHealth(wabaId: string, accountId: string): Promise<WabaHealthReport | null>;
+  /** `POST /v1/connect-sessions`'s rules, on the gateway's public origin. */
+  startConnectSession(accountId: string, input: { reference: string; returnUrl: string }): Promise<ConnectSessionResult>;
   /** The gateway's public HTTPS origin (`GATEWAY_PUBLIC_URL`), null when unset. */
   getPublicOrigin(): Promise<string | null>;
   /** Days the deployment keeps message content (`CONTENT_RETENTION_DAYS`, clamped); held events age out with it. */

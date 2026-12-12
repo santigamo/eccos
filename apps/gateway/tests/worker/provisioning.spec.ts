@@ -195,7 +195,7 @@ describe("WABA provisioning saga", () => {
     });
   });
 
-  it("reconciles the phone snapshot without leaving removed numbers authorized", async () => {
+  it("reconciles the phone snapshot, on success, without leaving removed numbers authorized", async () => {
     const accountId = "acc-provision-phones";
     const wabaId = "WABA_PROVISION_PHONES";
     await createAccount(accountId);
@@ -211,15 +211,19 @@ describe("WABA provisioning saga", () => {
       { phoneNumberId: "PN_KEEP", displayPhoneNumber: "+34 600 000 010" },
     ]);
 
+    // The reconnect keeps the active WABA as it is until its provisioning succeeds.
     await cp(async (instance) => {
-      expect((await instance.getWabaRecord(accountId, wabaId))?.phones).toEqual([
-        { phoneNumberId: "PN_KEEP", displayPhoneNumber: "+34 600 000 010" },
-      ]);
-      expect((await instance.getWabaRecord(accountId, wabaId))?.status).toBe("pending");
+      expect((await instance.getWabaRecord(accountId, wabaId))?.phones).toHaveLength(2);
+      expect((await instance.getWabaRecord(accountId, wabaId))?.status).toBe("active");
     });
     await provisionWaba(env, accountId, wabaId);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    await cp(async (instance) => expect((await instance.getWabaRecord(accountId, wabaId))?.status).toBe("active"));
+    await cp(async (instance) => {
+      const waba = await instance.getWabaRecord(accountId, wabaId);
+      expect(waba?.status).toBe("active");
+      expect(waba?.metaAccessToken).toBe("token-v2");
+      expect(waba?.phones).toEqual([{ phoneNumberId: "PN_KEEP", displayPhoneNumber: "+34 600 000 010" }]);
+    });
   });
 
   // --- Gateway-stage failure (the core invariant) ---------------------------
@@ -477,6 +481,31 @@ describe("WABA provisioning saga", () => {
         provisioning_attempts: 0,
       });
     });
+  });
+
+  it("keeps a claim's lease when the pending WABA is registered again, and starts the next after it", async () => {
+    const accountId = "acc-provision-pending-lease";
+    const wabaId = "WABA_PROVISION_PENDING_LEASE";
+    await createAccount(accountId);
+    await begin(accountId, wabaId);
+    expect(await cp((instance) => instance.claimWabaProvisioning(accountId, wabaId))).not.toBeNull();
+    const lease = () =>
+      cp((instance) =>
+        instance.sql
+          .exec("SELECT provisioning_lease_until, provisioning_next_attempt_at FROM wabas WHERE waba_id = ?", wabaId)
+          .toArray()[0],
+      );
+    const held = (await lease())?.provisioning_lease_until as number;
+
+    await begin(accountId, wabaId, "token-v2");
+    expect(await lease()).toEqual({ provisioning_lease_until: held, provisioning_next_attempt_at: held });
+    expect(await cp((instance) => instance.claimWabaProvisioning(accountId, wabaId))).toBeNull();
+
+    await cp((instance) =>
+      instance.registerWaba({ accountId, wabaId, metaAccessToken: "token-v3", provisioningStatus: "pending", phones: [] }),
+    );
+    expect(await lease()).toEqual({ provisioning_lease_until: held, provisioning_next_attempt_at: held });
+    expect(await cp((instance) => instance.claimWabaProvisioning(accountId, wabaId))).toBeNull();
   });
 
   // --- Meta failure ⇒ no gateway write --------------------------------------

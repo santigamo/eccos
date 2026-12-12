@@ -17,7 +17,7 @@ export const apiKeysList = defineTool({
   title: "List API keys and pending claims",
   description: [
     "Lists this workspace's API keys for the /v1 API (id, label, created and revoked times) and its pending claims: secrets made by",
-    "api_key_create or webhook_set that nobody has claimed yet, with when each expires. A key's value is never shown again after it is",
+    "api_key_create, or webhook signing secrets, that nobody has claimed yet, with when each expires. A key's value is never shown again after it is",
     "issued, and a claim's link is not listed. A key you made by claim appears here once it is claimed. It changes nothing.",
   ].join(" "),
   inputSchema: z.object({}),
@@ -35,7 +35,7 @@ export const apiKeysList = defineTool({
         kind: z
           .enum(["api_key", "subscriber_secret"])
           .describe(
-            "api_key from api_key_create, subscriber_secret from webhook_set.",
+            "api_key from api_key_create; subscriber_secret, a webhook signing secret.",
           ),
         label: z.string().nullable(),
         wabaId: z.string().nullable(),
@@ -165,7 +165,7 @@ export const apiKeyCreate = defineTool({
     if (claim === "too_many_pending")
       throw tooManyPending(deps, actor, "No key and no claim was made.");
     trail.note({ claimId: claim.claimId });
-    return claimReady(deps.consoleOrigin, "api_key", claim);
+    return claimReady(deps.consoleOrigin, claim);
   },
 });
 

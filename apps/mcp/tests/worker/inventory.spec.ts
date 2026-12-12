@@ -3,16 +3,18 @@ import { connect, grantToken, makeActor, resetStubs } from "./helpers";
 
 beforeEach(resetStubs);
 
-const SETUP_TOOLS = {
+const TOOLS = {
   api_key_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   api_key_revoke: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   api_keys_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   billing_checkout_link: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   billing_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   connect_link_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  connect_session_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   connect_status: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   number_recheck: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   numbers_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  reference_set: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   status_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   template_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   template_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -21,17 +23,16 @@ const SETUP_TOOLS = {
   templates_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   webhook_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   webhook_resubscribe: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  webhook_set: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   workspace_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
 };
 
 describe("tool inventory", () => {
-  it("lists every phase 1 setup tool for an owner, with honest annotations", async () => {
+  it("lists every tool for an owner, with honest annotations", async () => {
     const client = await connect(await grantToken(makeActor()));
     const { tools } = await client.listTools();
     await client.close();
 
-    expect(Object.fromEntries(tools.map((tool) => [tool.name, tool.annotations]).sort())).toEqual(SETUP_TOOLS);
+    expect(Object.fromEntries(tools.map((tool) => [tool.name, tool.annotations]).sort())).toEqual(TOOLS);
     for (const tool of tools) {
       expect(tool.description?.length ?? 0).toBeGreaterThan(120);
       expect(tool.outputSchema).toBeDefined();
@@ -54,7 +55,7 @@ describe("tool inventory", () => {
     await client.close();
 
     const approvalShaped = tools.filter((tool) => JSON.stringify(tool.outputSchema).includes("approval_required")).map((tool) => tool.name);
-    expect(approvalShaped.sort()).toEqual(["api_key_create", "api_key_revoke", "connect_link_create", "webhook_resubscribe", "webhook_set"]);
+    expect(approvalShaped.sort()).toEqual(["api_key_create", "api_key_revoke", "connect_link_create", "connect_session_create", "webhook_resubscribe"]);
   });
 
   it("lists only the view tools for a viewer whose token carries every scope", async () => {

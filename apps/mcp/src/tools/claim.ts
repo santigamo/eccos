@@ -8,19 +8,8 @@ import { isoTime } from "./scope";
 const CLAIM_PAGE = "/claim";
 const CLAIM_API = "/api/claim";
 
-/** What a claim delivers, and the variable its command writes. */
-const SECRETS = {
-  api_key: {
-    variable: "ECCOS_API_KEY",
-    message:
-      "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
-  },
-  subscriber_secret: {
-    variable: "ECCOS_WEBHOOK_SECRET",
-    message:
-      "The signing secret has not been shown to you. Run the command to write it where your webhook receiver reads it, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no new secret exists and forwards are signed as before (or not at all, if no secret was set).",
-  },
-} as const;
+/** The variable an API key claim's command writes. */
+const VARIABLE = "ECCOS_API_KEY";
 
 /** The design § 3.6 claim result's fields besides its status. The secret is never among them. */
 export const claimFields = {
@@ -45,21 +34,18 @@ export const claimFields = {
 /** POSIX single quotes: the value cannot break out of the argument. */
 const quoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
-export function claimReady(
-  consoleOrigin: string,
-  kind: keyof typeof SECRETS,
-  claim: IssuedSecretClaim,
-) {
-  const { variable, message } = SECRETS[kind];
+/** An API key claim (design § 3.6): the only secret an agent mints. */
+export function claimReady(consoleOrigin: string, claim: IssuedSecretClaim) {
   const api = quoted(`${consoleOrigin}${CLAIM_API}`);
   const body = quoted(`token=${claim.token}`);
   return {
     status: "claim_ready" as const,
-    message,
+    message:
+      "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
     // In the fragment, so the token reaches no server log and no Referer.
     claimUrl: `${consoleOrigin}${CLAIM_PAGE}#${claim.token}`,
     // A POST with the token in the body; a refused claim writes nothing to .env.
-    command: `secret="$(curl -fsS -X POST ${api} --data-urlencode ${body})" && printf '${variable}=%s\\n' "$secret" >> .env && unset secret`,
+    command: `secret="$(curl -fsS -X POST ${api} --data-urlencode ${body})" && printf '${VARIABLE}=%s\\n' "$secret" >> .env && unset secret`,
     expiresAt: isoTime(claim.expiresAt) as string,
   };
 }

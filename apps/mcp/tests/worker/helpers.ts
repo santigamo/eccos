@@ -188,6 +188,7 @@ export function activeWaba(wabaId: string, accountId: string, phoneNumberIds: st
     provisionedAt: 2,
     status: "active",
     provisioningError: null,
+    reference: null,
     tokenExpiresAt: 0,
     phones: phoneNumberIds.map((phoneNumberId) => ({ phoneNumberId, displayPhoneNumber: `+34 600 ${phoneNumberId}` })),
     coexistence: {

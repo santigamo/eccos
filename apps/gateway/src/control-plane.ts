@@ -11,11 +11,14 @@ import type {
   ConnectLinkSummary,
   IssuedConnectLink,
   IssuedSecretClaim,
+  PlatformSettings,
   ProvisioningStatus,
   SecretClaim,
   SecretClaimCreator,
   SecretClaimRefusal,
   SecretClaimRequest,
+  SetSubscriberConfigInput,
+  AccountWebhook,
 } from "@eccos/gateway-contract";
 import {
   CONNECT_LINKS_SCHEMA,
@@ -39,6 +42,7 @@ import {
   pendingSecretClaims,
   spendSecretClaim,
 } from "./secret-claims";
+import { parseReturnOrigin } from "@eccos/core/return-origin";
 import { blocksSends, isBillingStatus, mayAddNumber, type BillingStatus } from "@eccos/gateway-contract/billing-status";
 import type { UsageOwner } from "./usage-facts";
 import { effectiveBillingStatus, SUBSCRIPTION_REQUIRED, SUBSCRIPTION_REQUIRED_ERROR } from "./connect-policy";
@@ -73,6 +77,7 @@ import {
 } from "./coexistence";
 import {
   SEALED_TOKEN_PREFIX,
+  accountWebhookAad,
   openToken,
   requireTokenEncryptionKey,
   sealToken,
@@ -82,6 +87,22 @@ import { opsAlertsEnabled, sendOpsAlert } from "./ops-alert";
 import { type TokenHealth, tokenFingerprint } from "./token-health";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
 import { WABA_REMOVALS_SCHEMA, cancelOwnRemoval, clearRemoval, duePurges, recordRemoval, removedOwnerOf } from "./waba-removals";
+import { parseWabaReference } from "./waba-reference";
+import {
+  WABA_NOTICE_HANDOFFS_SCHEMA,
+  cancelNotices,
+  dueNotices,
+  expireNotices,
+  noticeFailed,
+  noticeHandedOver,
+  queueConnected,
+  queueNotice,
+  type PlatformNotice,
+} from "./platform-notices";
+import { getGatewayStubForWaba } from "./gateway-stub";
+import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR, SUSPENSION_COLUMNS, suspensionOf, validateSuspensionReason } from "./account-suspension";
+import { BULK_PAUSE_COLUMNS, type BulkPauseLift, applyQualityPause, bulkPauseOf, isBulkPauseReason, liftPause, pauseFor368 } from "./bulk-pause";
+import { PHONE_QUALITY_COLUMNS, type PhoneQualityRead, qualityOf, storeQuality } from "./phone-quality";
 import {
   DISCONNECT_COLUMNS,
   META_CHECK_STATE_SCHEMA,
@@ -94,6 +115,9 @@ import {
   reinstateDisabled,
 } from "./waba-disconnect";
 import type {
+  BulkPause,
+  BulkPauseReason,
+  PhoneQuality,
   SendState,
   WabaCapabilities,
   WabaDisconnectReason,
@@ -144,7 +168,7 @@ export const ACCOUNT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 export const STATE_MAX_LENGTH = 512;
 /** Bound on the stored OAuth redirect_uri / console return URL. */
 export const URL_MAX_LENGTH = 1024;
-const PHONE_NUMBER_ID_PATTERN = /^[A-Za-z0-9_:-]+$/;
+export const PHONE_NUMBER_ID_PATTERN = /^[A-Za-z0-9_:-]+$/;
 const MAX_NAME_LENGTH = 200;
 const PROVISIONING_MAX_ATTEMPTS = 6;
 const PROVISIONING_LEASE_MS = 60_000;
@@ -200,6 +224,23 @@ export interface AccountWaba {
   /** Coexistence onboarding obligations and their 24-hour deadline (eccos-vss). */
   coexistence: CoexistenceState;
   sendState: SendState;
+  bulkPause: BulkPauseReason | null;
+}
+
+/** Where a WABA's events go when it has no target of its own. */
+export interface ForwardTarget {
+  url: string;
+  secret: string | null;
+}
+
+/** See `EccosControlPlane.forwardingRoute`. `owner` is null when no account has the WABA. */
+export interface ForwardingRoute {
+  owner: string | null;
+  /** Active or disconnected: Meta may still deliver, so the WABA still forwards. */
+  operational: boolean;
+  removedOwner: string | null;
+  held: boolean;
+  target: ForwardTarget | null;
 }
 
 /** Ownership metadata of a WABA — every credential is excluded. */
@@ -211,6 +252,10 @@ export interface WabaAccess {
   provisionedAt: number | null;
   status: ProvisioningStatus;
   provisioningError: string | null;
+  /** The platform's own id for this WABA, set once by `PATCH /v1/wabas/{wabaId}` or a connect session. */
+  reference: string | null;
+  /** The connect session of the WABA's last connection, when it came through one. */
+  sessionId: string | null;
   /** Unix ms of the Meta token's expiry as last read: 0 never expires, null never read. */
   tokenExpiresAt: number | null;
   tokenDataAccessExpiresAt: number | null;
@@ -256,6 +301,13 @@ export interface RegisterWabaInput {
   onboardingType?: WabaOnboardingType;
   /** What Meta said about the token at connect time; stored with it by `beginWabaProvisioningBatch`. */
   tokenHealth?: TokenHealth;
+  /** The connect session this registration completes (`POST /v1/connect-sessions`). */
+  session?: ConnectSession;
+}
+
+export interface ConnectSession {
+  id: string;
+  reference: string;
 }
 
 export interface RegisterWabaResult {
@@ -304,6 +356,9 @@ export interface WabaProvisioningClaim {
   /** Coexistence obligations carried into the claim so the saga step needs no
    * extra control-plane round trip to know what is owed and by when. */
   coexistence: CoexistenceState;
+  /** An active WABA's reconnect: its gateway keeps its configuration until the claim wins
+   * (`completeWabaProvisioning` writes it then). */
+  reprovision: boolean;
 }
 
 /** Which of the two coexistence syncs a call refers to. */
@@ -339,7 +394,31 @@ interface PreparedWaba {
   /** Stored with the token in one upsert, so a slower connect cannot leave an older token's expiry on a newer one. */
   tokenExpiresAt: number | null;
   tokenDataAccessExpiresAt: number | null;
+  session: ConnectSession | null;
 }
+
+/**
+ * What a reconnect of an active WABA changes, kept aside in `wabas.reprovision` until its
+ * provisioning succeeds, so the WABA keeps sending and receiving on what it has meanwhile.
+ */
+interface Reprovision {
+  /** `ecs1.` envelope under the same AAD as `meta_access_token`. */
+  token: string;
+  callbackUrl: string | null;
+  /** Empty when the handoff named no phone: the WABA keeps its own. */
+  phones: PhoneRecord[];
+  tokenExpiresAt: number | null;
+  tokenDataAccessExpiresAt: number | null;
+  /** The reconnect's connect session, recorded only once it succeeds. */
+  session: ConnectSession | null;
+}
+
+function parseReprovision(raw: unknown): Reprovision | null {
+  return typeof raw === "string" ? (JSON.parse(raw) as Reprovision) : null;
+}
+
+/** A row the provisioning saga works on: a pending WABA, or an active one reconnected with new credentials or phones. */
+const PROVISIONING_WORK = "(status = 'pending' OR (status = 'active' AND provisioning_next_attempt_at > 0))";
 
 interface ProvisioningRow {
   account_id: string;
@@ -350,10 +429,21 @@ interface ProvisioningRow {
 export interface ConnectStateRecord {
   accountId: string;
   redirectUri: string | null;
-  /** Console URL the gateway sends the operator back to once Meta's callback is
-   * handled. Only set by the dashboard over the RPC service binding, never by a
-   * public HTTP caller — see `startConnectForAccount`. */
+  /** Where the gateway sends the browser back once Meta's callback is handled: the
+   * console's URL, set over the RPC service binding, or a connect session's
+   * `returnUrl`, on the return origin the platform set for the account. */
   returnTo: string | null;
+  session: ConnectSession | null;
+}
+
+export const PLATFORM_NOT_ENABLED = "platform_not_enabled";
+export const RETURN_URL_NOT_ALLOWED = "return_url_not_allowed";
+export const RETURN_ORIGIN_NOT_SET = "return_origin_not_set";
+
+/** The operator's platform permission. The return origin used to be it, so an account with one stays a platform. */
+export function addPlatformPermission(sql: SqlStorage): void {
+  sql.exec("ALTER TABLE accounts ADD COLUMN platform_enabled_at INTEGER");
+  sql.exec("UPDATE accounts SET platform_enabled_at = ? WHERE platform_return_origin IS NOT NULL", Date.now());
 }
 
 export interface ApiKeySummary {
@@ -479,6 +569,12 @@ function validateAbsoluteUrl(input: string | undefined, field: string): string |
   return value;
 }
 
+/** An https URL on exactly `origin`, with no credentials. */
+function onOrigin(url: string, origin: string): boolean {
+  const parsed = URL.parse(url);
+  return parsed !== null && parsed.protocol === "https:" && parsed.origin === origin && !parsed.username && !parsed.password;
+}
+
 function validateRedirectUri(redirectUri: string | undefined): string | null {
   return validateAbsoluteUrl(redirectUri, "redirectUri");
 }
@@ -493,8 +589,11 @@ function connectStateRecord(row: Record<string, unknown>): ConnectStateRecord {
     accountId: row.account_id as string,
     redirectUri: (row.redirect_uri as string | null) ?? null,
     returnTo: (row.return_to as string | null) ?? null,
+    session: typeof row.session_id === "string" ? { id: row.session_id, reference: row.reference as string } : null,
   };
 }
+
+const CONNECT_STATE_COLUMNS = "account_id, expires_at, redirect_uri, return_to, session_id, reference";
 
 function validateProvisioningStatus(status: ProvisioningStatus | undefined): ProvisioningStatus {
   if (status === undefined) {
@@ -520,7 +619,7 @@ function validateOnboardingType(value: WabaOnboardingType | undefined): WabaOnbo
   return value;
 }
 
-function provisioningErrorMessage(failure: ProvisioningFailure): string {
+export function provisioningErrorMessage(failure: ProvisioningFailure): string {
   if (failure.kind === "meta") {
     return failure.status === undefined
       ? "subscribed_apps request failed"
@@ -585,6 +684,8 @@ const WABA_ACCESS_COLUMN_NAMES = [
   "token_data_access_expires_at",
   "disconnected_at",
   "disconnect_reason",
+  "reference",
+  "session_id",
   ...COEXISTENCE_COLUMN_NAMES,
   ...(Object.keys(CAPABILITY_COLUMNS) as (keyof typeof CAPABILITY_COLUMNS)[]),
 ];
@@ -608,6 +709,8 @@ function wabaAccessOf(row: Record<string, unknown>, phones: PhoneRecord[]): Waba
     provisionedAt: (row.provisioned_at as number | null) ?? null,
     status,
     provisioningError: (row.provisioning_error as string | null) ?? null,
+    reference: (row.reference as string | null) ?? null,
+    sessionId: (row.session_id as string | null) ?? null,
     tokenExpiresAt: (row.token_expires_at as number | null) ?? null,
     tokenDataAccessExpiresAt: (row.token_data_access_expires_at as number | null) ?? null,
     phones,
@@ -864,7 +967,11 @@ export class EccosControlPlane extends DurableObject<Env> {
         disconnect_reason TEXT,
         meta_check_next_at INTEGER NOT NULL DEFAULT 0,
         meta_check_failures INTEGER NOT NULL DEFAULT 0,
-        reinstated_at INTEGER
+        reinstated_at INTEGER,
+        reference TEXT,
+        session_id TEXT,
+        session_reference TEXT,
+        reprovision TEXT
       );`);
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_wabas_account
         ON wabas (account_id);`);
@@ -875,14 +982,22 @@ export class EccosControlPlane extends DurableObject<Env> {
       );`);
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_phones_waba
         ON phones (waba_id);`);
+      const phoneColumns = this.sql.exec("PRAGMA table_info(phones)").toArray();
+      for (const [column, type] of Object.entries(PHONE_QUALITY_COLUMNS)) {
+        if (!phoneColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE phones ADD COLUMN ${column} ${type}`);
+      }
       this.sql.exec(`CREATE TABLE IF NOT EXISTS connect_states (
         state      TEXT PRIMARY KEY,
         account_id TEXT NOT NULL,
         expires_at INTEGER NOT NULL,
         redirect_uri TEXT,
-        return_to  TEXT
+        return_to  TEXT,
+        session_id TEXT,
+        reference  TEXT,
+        consumed_at INTEGER
       );`);
       this.sql.exec(CONNECT_LINKS_SCHEMA);
+      this.sql.exec(WABA_NOTICE_HANDOFFS_SCHEMA);
       this.sql.exec(FUNNEL_MAIL_SCHEMA);
       this.sql.exec(SECRET_CLAIMS_SCHEMA);
       this.sql.exec(WABA_REMOVALS_SCHEMA);
@@ -914,7 +1029,18 @@ export class EccosControlPlane extends DurableObject<Env> {
           this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} TEXT`);
         }
       }
+      // The account's forwarding target: webhook_secret holds only an `ecs1.` envelope.
+      // platform_return_origin: the one origin the platform's connect sessions return to.
+      for (const column of ["webhook_url", "webhook_secret", "platform_return_origin"]) {
+        if (!accountColumns.some((row) => row.name === column)) {
+          this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} TEXT`);
+        }
+      }
+      if (!accountColumns.some((row) => row.name === "platform_enabled_at")) addPlatformPermission(this.sql);
       if (!accountColumns.some((row) => row.name === "connected_at")) addFunnelClock(this.sql);
+      for (const [column, type] of Object.entries(SUSPENSION_COLUMNS)) {
+        if (!accountColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
+      }
       for (const [column, type] of [
         ["activated_at", "INTEGER"],
         ["warning_due_at", "INTEGER"],
@@ -993,17 +1119,30 @@ export class EccosControlPlane extends DurableObject<Env> {
       if (!wabaColumns.some((row) => row.name === "history_sync_request_id")) {
         this.sql.exec("ALTER TABLE wabas ADD COLUMN history_sync_request_id TEXT");
       }
-      for (const [column, type] of Object.entries({ ...DISCONNECT_COLUMNS, ...CAPABILITY_COLUMNS })) {
+      for (const [column, type] of Object.entries({ ...DISCONNECT_COLUMNS, ...CAPABILITY_COLUMNS, ...BULK_PAUSE_COLUMNS })) {
         if (!wabaColumns.some((row) => row.name === column)) {
           this.sql.exec(`ALTER TABLE wabas ADD COLUMN ${column} ${type}`);
         }
       }
+      for (const column of ["reference", "session_id", "session_reference", "reprovision"]) {
+        if (!wabaColumns.some((row) => row.name === column)) {
+          this.sql.exec(`ALTER TABLE wabas ADD COLUMN ${column} TEXT`);
+        }
+      }
+      this.sql.exec("CREATE INDEX IF NOT EXISTS idx_wabas_account_reference ON wabas (account_id, reference)");
       const stateColumns = this.sql.exec("PRAGMA table_info(connect_states)").toArray();
       if (!stateColumns.some((row) => row.name === "redirect_uri")) {
         this.sql.exec("ALTER TABLE connect_states ADD COLUMN redirect_uri TEXT");
       }
-      if (!stateColumns.some((row) => row.name === "return_to")) {
-        this.sql.exec("ALTER TABLE connect_states ADD COLUMN return_to TEXT");
+      for (const [column, type] of [
+        ["return_to", "TEXT"],
+        ["session_id", "TEXT"],
+        ["reference", "TEXT"],
+        ["consumed_at", "INTEGER"],
+      ]) {
+        if (!stateColumns.some((row) => row.name === column)) {
+          this.sql.exec(`ALTER TABLE connect_states ADD COLUMN ${column} ${type}`);
+        }
       }
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_wabas_provisioning
         ON wabas (status, provisioning_next_attempt_at);`);
@@ -1133,17 +1272,22 @@ export class EccosControlPlane extends DurableObject<Env> {
   }
 
   /**
-   * As {@link getMetaAccessTokenForWaba}, for a broadcast or scheduled send: a status that
-   * blocks sends gets `subscription_required`, and a number whose sending is not verified a hold.
+   * As {@link getMetaAccessTokenForWaba}, for a broadcast or scheduled send: a suspended account,
+   * a status that blocks sends and a bulk pause each get their code, and a number whose sending
+   * is not verified a hold. Running broadcasts and scheduled sends wait on the three codes.
    */
-  async getBulkSendTokenForWaba(wabaId: string): Promise<string | typeof SUBSCRIPTION_REQUIRED | BulkHold | null> {
+  async getBulkSendTokenForWaba(
+    wabaId: string,
+  ): Promise<string | typeof ACCOUNT_SUSPENDED | typeof SUBSCRIPTION_REQUIRED | "bulk_paused" | BulkHold | null> {
     const id = validateWabaId(wabaId, "wabaId");
     const row = this.sql
-      .exec("SELECT account_id, status, send_state, send_block_code FROM wabas WHERE waba_id = ?", id)
+      .exec("SELECT account_id, status, send_state, send_block_code, bulk_pause_reason FROM wabas WHERE waba_id = ?", id)
       .toArray()[0];
     // Scheduled sends wait (and expire); a broadcast halts as "no longer connected".
     if (row?.status === "disconnected") return null;
+    if (row && suspensionOf(this.sql, row.account_id as string)) return ACCOUNT_SUSPENDED;
     if (row && blocksSends(this.billingStatusOf(row.account_id as string))) return SUBSCRIPTION_REQUIRED;
+    if (isBulkPauseReason(row?.bulk_pause_reason)) return "bulk_paused";
     const refused = row && bulkRefusal(isSendState(row.send_state) ? row.send_state : "unverified");
     if (refused) return { refused, blockCode: (row.send_block_code as string | null) ?? null };
     return this.getMetaAccessTokenForWaba(id);
@@ -1177,13 +1321,17 @@ export class EccosControlPlane extends DurableObject<Env> {
   /** Every active WABA with its account's organization and billing status, for the operator's usage read. */
   listActiveWabaOwners(): UsageOwner[] {
     return this.sql
-      .exec("SELECT account_id, waba_id FROM wabas WHERE status = 'active' ORDER BY waba_id")
+      .exec(
+        `SELECT w.account_id, w.waba_id, a.webhook_url FROM wabas w LEFT JOIN accounts a ON a.account_id = w.account_id
+         WHERE w.status = 'active' ORDER BY w.waba_id`,
+      )
       .toArray()
       .map((row) => {
         const accountId = row.account_id as string;
         return {
           accountId,
           wabaId: row.waba_id as string,
+          accountWebhook: row.webhook_url !== null,
           organizationId: this.organizationOf(accountId),
           billingStatus: this.billingStatusOf(accountId),
         };
@@ -1200,20 +1348,81 @@ export class EccosControlPlane extends DurableObject<Env> {
     });
   }
 
-  /** Whether the WABA's forwarding is held: the rule that blocks sends (`blocksSends`) holds it too. */
-  forwardingHeldForWaba(wabaId: string): boolean {
-    const row = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", validateWabaId(wabaId, "wabaId")).toArray()[0];
-    return row !== undefined && blocksSends(this.billingStatusOf(row.account_id as string));
+  /**
+   * What one drain of the WABA needs, in one read: who owns it, whether it is operational,
+   * the account a pending removal names, whether billing holds forwarding (the rule that
+   * blocks sends), and the account's forwarding target.
+   */
+  async forwardingRoute(wabaId: string): Promise<ForwardingRoute> {
+    const id = validateWabaId(wabaId, "wabaId");
+    const removedOwner = removedOwnerOf(this.sql, id);
+    const row = this.sql
+      .exec(
+        `SELECT w.account_id, w.status, a.webhook_url, a.webhook_secret
+         FROM wabas w LEFT JOIN accounts a ON a.account_id = w.account_id WHERE w.waba_id = ?`,
+        id,
+      )
+      .toArray()[0];
+    if (!row) return { owner: null, operational: false, removedOwner, held: false, target: null };
+    const owner = row.account_id as string;
+    const url = (row.webhook_url as string | null) ?? null;
+    return {
+      owner,
+      operational: row.status === "active" || row.status === "disconnected",
+      removedOwner,
+      held: this.forwardingHeld(owner),
+      target: url === null ? null : { url, secret: await this.openWebhookSecret(owner, row.webhook_secret) },
+    };
   }
 
-  /** The account's WABAs, and whether its forwarding is still held: what a replay needs. */
-  forwardingScope(accountId: string): { held: boolean; wabaIds: string[] } {
+  /** The account's forwarding target as the console sees it: the secret never leaves. */
+  accountWebhook(accountId: string): AccountWebhook {
+    const id = this.requireAccount(accountId);
+    const row = this.sql.exec("SELECT webhook_url, webhook_secret FROM accounts WHERE account_id = ?", id).one();
+    return { url: (row.webhook_url as string | null) ?? null, hasSecret: row.webhook_secret !== null };
+  }
+
+  /**
+   * Writes the account's forwarding target, with `SetSubscriberConfigInput`'s meaning per
+   * field; `url` arrives validated (`GatewayRPC.setAccountWebhook`). Returns whether anything
+   * changed, and the account's WABAs to wake when it did.
+   */
+  async setAccountWebhook(accountId: string, input: SetSubscriberConfigInput): Promise<{ changed: boolean; wabaIds: string[] }> {
+    const id = this.requireAccount(accountId);
+    if (typeof input.secret === "string" && input.secret.trim() === "") {
+      throw new Error("invalid subscriber secret: pass null to clear it, never an empty string");
+    }
+    const stored = this.sql.exec("SELECT webhook_url, webhook_secret FROM accounts WHERE account_id = ?", id).one();
+    const storedSecret = await this.openWebhookSecret(id, stored.webhook_secret);
+    const secret = input.secret === undefined ? storedSecret : input.secret;
+    if (input.url === stored.webhook_url && secret === storedSecret) return { changed: false, wabaIds: [] };
+    const sealed = secret === null ? null : await sealToken(requireTokenEncryptionKey(this.env), accountWebhookAad(id), secret);
+    this.sql.exec("UPDATE accounts SET webhook_url = ?, webhook_secret = ? WHERE account_id = ?", input.url, sealed, id);
+    const wabaIds = this.sql
+      .exec("SELECT waba_id FROM wabas WHERE account_id = ? ORDER BY waba_id", id)
+      .toArray()
+      .map((row) => row.waba_id as string);
+    return { changed: true, wabaIds };
+  }
+
+  private async openWebhookSecret(accountId: string, stored: unknown): Promise<string | null> {
+    if (typeof stored !== "string") return null;
+    return openToken(requireTokenEncryptionKey(this.env), accountWebhookAad(accountId), stored);
+  }
+
+  /** The account's WABAs, and whether its forwarding is still held (`suspended` says when by the operator): what a replay needs. */
+  forwardingScope(accountId: string): { held: boolean; suspended: boolean; wabaIds: string[] } {
     const id = this.requireAccount(accountId);
     const wabaIds = this.sql
       .exec("SELECT waba_id FROM wabas WHERE account_id = ? ORDER BY waba_id", id)
       .toArray()
       .map((row) => row.waba_id as string);
-    return { held: blocksSends(this.billingStatusOf(id)), wabaIds };
+    return { held: this.forwardingHeld(id), suspended: suspensionOf(this.sql, id) !== null, wabaIds };
+  }
+
+  /** Billing that blocks sends, or the operator's suspension, holds the account's forwarding. */
+  private forwardingHeld(accountId: string): boolean {
+    return suspensionOf(this.sql, accountId) !== null || blocksSends(this.billingStatusOf(accountId));
   }
 
   /**
@@ -1247,6 +1456,82 @@ export class EccosControlPlane extends DurableObject<Env> {
       `Eccos: Meta rejected a WABA token (Graph error 190)\nWABA ${id} · account ${row.account_id}`,
     );
     return sent === "sent" ? "sent" : "failed";
+  }
+
+  /** Queues Meta's template status change as a notice to the WABA's owner, when it is a platform. Returns whether it queued. */
+  async queueTemplateStatus(wabaId: string, notice: Extract<PlatformNotice, { type: "template_status" }>): Promise<boolean> {
+    const id = validateWabaId(wabaId, "wabaId");
+    const row = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", id).toArray()[0];
+    const queued = row !== undefined && queueNotice(this.sql, row.account_id as string, id, notice);
+    if (queued) await this.deliverWabaNotices(id);
+    return queued;
+  }
+
+  /** The data plane saw Meta's error 368 on one of the WABA's own sends at `at` (`capability-evidence.ts`). */
+  async recordBulkPause368(wabaId: string, at: number): Promise<void> {
+    const id = validateWabaId(wabaId, "wabaId");
+    const accountId = pauseFor368(this.sql, id, at);
+    if (accountId) await this.reportBulkPause(id, accountId, "paused", "meta_368", "send");
+  }
+
+  /** The daily check's Graph read of the WABA's numbers (`meta-check.ts`): stores it, and pauses or lifts `quality_red`. */
+  async recordWabaQuality(accountId: string, wabaId: string, read: PhoneQualityRead[]): Promise<void> {
+    const id = validateWabaId(wabaId, "wabaId");
+    if (!this.ownsWaba(accountId, id)) return;
+    const now = Date.now();
+    const change = this.ctx.storage.transactionSync(() => applyQualityPause(this.sql, id, storeQuality(this.sql, id, read, now), now));
+    if (change) await this.reportBulkPause(id, accountId, change, "quality_red", "meta_check");
+  }
+
+  /** Operator-only: lifts the WABA's bulk pause, whatever its reason; null when no WABA has the id. */
+  async liftBulkPause(wabaId: string): Promise<BulkPauseLift | null> {
+    const id = validateWabaId(wabaId, "wabaId");
+    const owner = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", id).toArray()[0]?.account_id as string | undefined;
+    const lift = liftPause(this.sql, id, Date.now());
+    if (lift?.lifted && owner) await this.reportBulkPause(id, owner, "lifted", lift.lifted, "operator");
+    return lift;
+  }
+
+  /** The WABA's bulk pause and its numbers' quality, for `GET /v1/wabas/{wabaId}/health`. */
+  wabaReputation(wabaId: string): { bulkPause: BulkPause | null; quality: PhoneQuality[] | null } {
+    const id = validateWabaId(wabaId, "wabaId");
+    const row = this.sql.exec("SELECT bulk_pause_reason, bulk_pause_at FROM wabas WHERE waba_id = ?", id).toArray()[0];
+    return { bulkPause: row ? bulkPauseOf(row) : null, quality: qualityOf(this.sql, id) };
+  }
+
+  /** Logs a bulk pause change and alerts the operator: ids and enums only. */
+  private async reportBulkPause(
+    wabaId: string,
+    accountId: string,
+    change: "paused" | "lifted",
+    reason: BulkPauseReason,
+    source: "send" | "meta_check" | "operator",
+  ): Promise<void> {
+    const event = change === "paused" ? "bulk_paused" : "bulk_pause_lifted";
+    console.log(JSON.stringify({ level: change === "paused" ? "warn" : "info", area: "bulk-pause", event, accountId, wabaId, reason, source }));
+    await sendOpsAlert(this.env, `Eccos: bulk sends ${change} (${reason}, by ${source})\nWABA ${wabaId} · account ${accountId}`);
+  }
+
+  /**
+   * Operator-only: suspends the account under a reason code, or lifts the suspension with null.
+   * Billing never reads or writes it (`account-suspension.ts`).
+   */
+  setAccountSuspension(accountId: string, reason: string | null): { reason: string; at: number } | null {
+    const id = this.requireAccount(accountId);
+    const code = validateSuspensionReason(reason);
+    this.sql.exec(
+      "UPDATE accounts SET suspended_reason = ?, suspended_at = ? WHERE account_id = ?",
+      code,
+      code === null ? null : Date.now(),
+      id,
+    );
+    const event = code === null ? "account_unsuspended" : "account_suspended";
+    console.log(JSON.stringify({ level: "warn", area: "suspension", event, accountId: id, reason: code }));
+    return suspensionOf(this.sql, id);
+  }
+
+  accountSuspension(accountId: string): { reason: string; at: number } | null {
+    return suspensionOf(this.sql, validateAccountId(accountId));
   }
 
   /** Stores the retention and returns it. */
@@ -1675,6 +1960,7 @@ export class EccosControlPlane extends DurableObject<Env> {
         onboardingType: validateOnboardingType(input.onboardingType),
         tokenExpiresAt: input.tokenHealth?.valid ? input.tokenHealth.expiresAt : null,
         tokenDataAccessExpiresAt: input.tokenHealth?.valid ? input.tokenHealth.dataAccessExpiresAt : null,
+        session: input.session ?? null,
       };
     }));
     const seenWabaIds = new Set<string>();
@@ -1688,6 +1974,11 @@ export class EccosControlPlane extends DurableObject<Env> {
       }
     }
     return prepared;
+  }
+
+  /** A suspended account connects nothing, whichever path registers the number. */
+  private assertNotSuspended(prepared: PreparedWaba[]): void {
+    if (prepared.some((item) => suspensionOf(this.sql, item.accountId))) throw new Error(ACCOUNT_SUSPENDED_ERROR);
   }
 
   private assertWabaOwnership(prepared: PreparedWaba[]): void {
@@ -1722,6 +2013,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (prepared.length === 0) return [];
     const registeredAt = Date.now();
     const { kept, refused } = this.ctx.storage.transactionSync(() => {
+      this.assertNotSuspended(prepared);
       this.assertWabaOwnership(prepared);
       const outcome = this.refuseNewNumbers(prepared);
       for (const item of outcome.kept) {
@@ -1744,8 +2036,12 @@ export class EccosControlPlane extends DurableObject<Env> {
              status = excluded.status,
              provisioning_error = NULL,
              provisioning_attempts = 0,
-             provisioning_next_attempt_at = 0,
-             provisioning_lease_until = NULL,
+             -- A claim still in flight keeps its lease; a pending row's next one starts after it.
+             provisioning_next_attempt_at = CASE
+               WHEN excluded.status = 'pending' AND wabas.provisioning_lease_until > ? THEN wabas.provisioning_lease_until
+               ELSE 0
+             END,
+             provisioning_lease_until = CASE WHEN wabas.provisioning_lease_until > ? THEN wabas.provisioning_lease_until END,
              provisioning_revision = wabas.provisioning_revision + 1,
              provisioning_fingerprint = NULL,
              provisioned_at = CASE
@@ -1768,6 +2064,7 @@ export class EccosControlPlane extends DurableObject<Env> {
              disconnect_reason = NULL,
              meta_check_next_at = 0,
              meta_check_failures = 0,
+             reprovision = NULL,
              ${CAPABILITY_RESET}`,
           item.accountId,
           item.wabaId,
@@ -1780,6 +2077,8 @@ export class EccosControlPlane extends DurableObject<Env> {
           // `item.createdAt` is rewritten to the row's original creation time on
           // a conflict, so the clock is read here instead of from the item.
           registrationDeadline(item.onboardingType, registeredAt),
+          registeredAt,
+          registeredAt,
         );
         for (const phone of item.phones) {
           this.sql.exec(
@@ -1831,7 +2130,9 @@ export class EccosControlPlane extends DurableObject<Env> {
       ),
     );
     const now = Date.now();
+    const notify: string[] = [];
     const { kept, refused } = this.ctx.storage.transactionSync(() => {
+      this.assertNotSuspended(prepared);
       this.assertWabaOwnership(prepared);
       const outcome = this.refuseNewNumbers(prepared);
       for (const item of outcome.kept) {
@@ -1839,17 +2140,57 @@ export class EccosControlPlane extends DurableObject<Env> {
         if (!fingerprint) throw new Error(`WABA provisioning fingerprint failed for "${item.wabaId}"`);
         const existing = this.sql
           .exec(
-            "SELECT status, provisioning_fingerprint, provisioning_revision FROM wabas WHERE waba_id = ? AND account_id = ?",
+            `SELECT status, provisioning_fingerprint, provisioning_revision, provisioning_next_attempt_at
+             FROM wabas WHERE waba_id = ? AND account_id = ?`,
             item.wabaId,
             item.accountId,
           )
           .toArray()[0];
-        if (
-          existing?.provisioning_fingerprint === fingerprint &&
-          existing.status !== "failed" &&
-          existing.status !== "disconnected"
-        ) continue;
         const revision = Number(existing?.provisioning_revision ?? 0) + 1;
+        const live = existing?.status === "active";
+        const reconnecting = live && Number(existing.provisioning_next_attempt_at) > 0;
+        if (existing?.provisioning_fingerprint === fingerprint && (live || existing.status === "pending")) {
+          if (reconnecting) {
+            // The same reconnect again: its session is the one recorded when it succeeds.
+            this.sql.exec(
+              "UPDATE wabas SET reprovision = json_set(reprovision, '$.session', json(?)) WHERE waba_id = ?",
+              JSON.stringify(item.session),
+              item.wabaId,
+            );
+            continue;
+          }
+          this.recordSession(item.wabaId, item.session);
+          // Already provisioned on exactly this: nothing to redo, only the platform to tell.
+          if (live && queueConnected(this.sql, item.wabaId, now, true)) notify.push(item.wabaId);
+          continue;
+        }
+        if (live) {
+          // A reconnect never takes an active WABA down: it keeps sending and receiving on
+          // what it has, and what changed waits aside until its provisioning succeeds. A claim
+          // of an earlier reconnect still in flight keeps its lease: this one starts after it.
+          const reprovision: Reprovision = {
+            token: item.sealedToken,
+            callbackUrl: item.callbackUrl,
+            phones: item.phones,
+            tokenExpiresAt: item.tokenExpiresAt,
+            tokenDataAccessExpiresAt: item.tokenDataAccessExpiresAt,
+            session: item.session,
+          };
+          this.sql.exec(
+            `UPDATE wabas SET reprovision = ?, provisioning_fingerprint = ?, provisioning_revision = ?,
+               provisioning_attempts = 0, provisioning_error = NULL,
+               provisioning_next_attempt_at = MAX(?, COALESCE(provisioning_lease_until, 0)),
+               provisioning_lease_until = CASE WHEN provisioning_lease_until > ? THEN provisioning_lease_until END
+             WHERE waba_id = ?`,
+            JSON.stringify(reprovision),
+            fingerprint,
+            revision,
+            now,
+            now,
+            item.wabaId,
+          );
+          continue;
+        }
         this.sql.exec(
           `INSERT INTO wabas
              (account_id, waba_id, meta_access_token, callback_url, created_at, status,
@@ -1870,8 +2211,11 @@ export class EccosControlPlane extends DurableObject<Env> {
              status = 'pending',
              provisioning_error = NULL,
              provisioning_attempts = 0,
-             provisioning_next_attempt_at = excluded.provisioning_next_attempt_at,
-             provisioning_lease_until = NULL,
+             -- As for a reconnect: a claim still in flight keeps its lease, the next one starts after it.
+             provisioning_next_attempt_at = MAX(excluded.provisioning_next_attempt_at, COALESCE(wabas.provisioning_lease_until, 0)),
+             provisioning_lease_until = CASE
+               WHEN wabas.provisioning_lease_until > excluded.provisioning_next_attempt_at THEN wabas.provisioning_lease_until
+             END,
              provisioning_revision = excluded.provisioning_revision,
              provisioning_fingerprint = excluded.provisioning_fingerprint,
              provisioned_at = NULL,
@@ -1891,6 +2235,7 @@ export class EccosControlPlane extends DurableObject<Env> {
              disconnect_reason = NULL,
              meta_check_next_at = 0,
              meta_check_failures = 0,
+             reprovision = NULL,
              ${CAPABILITY_RESET}`,
           item.accountId,
           item.wabaId,
@@ -1929,15 +2274,30 @@ export class EccosControlPlane extends DurableObject<Env> {
         }
         cancelOwnRemoval(this.sql, item.accountId, item.wabaId);
         if (item.phones.length > 0) this.markConnected(item.accountId, now);
+        this.recordSession(item.wabaId, item.session);
       }
       return outcome;
     });
+    for (const wabaId of notify) await this.deliverWabaNotices(wabaId);
     return Promise.all(kept.map(async (item) => {
       const waba = await this.getWabaRecord(item.accountId, item.wabaId);
       if (!waba) throw new Error(`WABA provisioning failed for "${item.wabaId}"`);
       const refusedPhones = refused.get(item.wabaId);
       return { waba, phones: waba.phones, ...(refusedPhones ? { refusedPhones } : {}) };
     }));
+  }
+
+  /** The connect session of the registration (none clears the last one), and its reference
+   * when the WABA has none yet: a reference, once set, is never overwritten. */
+  private recordSession(wabaId: string, session: ConnectSession | null): void {
+    const reference = session?.reference ?? null;
+    this.sql.exec(
+      "UPDATE wabas SET session_id = ?, session_reference = ?, reference = COALESCE(reference, ?) WHERE waba_id = ?",
+      session?.id ?? null,
+      reference,
+      reference,
+      wabaId,
+    );
   }
 
   /** Full registration incl. credentials + phones — only for the owning account.
@@ -1950,11 +2310,16 @@ export class EccosControlPlane extends DurableObject<Env> {
     return this.hydrateWaba(row);
   }
 
-  /** As {@link getWaba}, for a send: a disconnected WABA is refused, and a status that blocks
-   * sends gets `subscription_required`. A disconnected one still reads and receives. */
-  async getWabaForSend(accountId: string, wabaId: string): Promise<AccountWaba | typeof SUBSCRIPTION_REQUIRED | null> {
+  /** As {@link getWaba}, for a send: a disconnected WABA is refused, a suspended account gets
+   * `account_suspended` and a status that blocks sends `subscription_required`. A disconnected
+   * one still reads and receives. */
+  async getWabaForSend(
+    accountId: string,
+    wabaId: string,
+  ): Promise<AccountWaba | typeof ACCOUNT_SUSPENDED | typeof SUBSCRIPTION_REQUIRED | null> {
     const waba = await this.getWaba(accountId, wabaId);
     if (!waba || waba.status === "disconnected") return null;
+    if (suspensionOf(this.sql, waba.accountId)) return ACCOUNT_SUSPENDED;
     if (blocksSends(this.billingStatusOf(waba.accountId))) return SUBSCRIPTION_REQUIRED;
     return waba;
   }
@@ -1979,7 +2344,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const wabaIdN = validateWabaId(wabaId, "wabaId");
     const row = this.sql
       .exec(
-        `SELECT account_id, waba_id, meta_access_token, callback_url, created_at, provisioned_at, status, provisioning_error, send_state, ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ? AND account_id = ?`,
+        `SELECT account_id, waba_id, meta_access_token, callback_url, created_at, provisioned_at, status, provisioning_error, send_state, bulk_pause_reason, ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ? AND account_id = ?`,
         wabaIdN,
         id,
       )
@@ -2002,6 +2367,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       phones: phonesOf(wabaId, this.sql),
       coexistence: coexistenceOf(row),
       sendState: isSendState(row.send_state) ? row.send_state : "unverified",
+      bulkPause: isBulkPauseReason(row.bulk_pause_reason) ? row.bulk_pause_reason : null,
     };
   }
 
@@ -2033,7 +2399,7 @@ export class EccosControlPlane extends DurableObject<Env> {
            provisioning_next_attempt_at = ?, provisioning_lease_until = NULL,
            provisioning_revision = provisioning_revision + 1, provisioned_at = NULL,
            coexistence_sync_error = NULL, disconnected_at = NULL, disconnect_reason = NULL,
-           meta_check_failures = 0, meta_check_next_at = 0
+           meta_check_failures = 0, meta_check_next_at = 0, reprovision = NULL
        WHERE account_id = ? AND waba_id = ? AND status IN ('pending', 'failed', 'disconnected')
          AND substr(meta_access_token, 1, ?) = ?`,
       now,
@@ -2061,7 +2427,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       .exec(
         `SELECT account_id, waba_id, provisioning_revision
          FROM wabas
-         WHERE status = 'pending'
+         WHERE ${PROVISIONING_WORK}
            AND provisioning_next_attempt_at <= ?
            AND (provisioning_lease_until IS NULL OR provisioning_lease_until <= ?)
            AND substr(meta_access_token, 1, ?) = ?
@@ -2097,12 +2463,12 @@ export class EccosControlPlane extends DurableObject<Env> {
           `UPDATE wabas
            SET provisioning_attempts = provisioning_attempts + 1,
                provisioning_next_attempt_at = ?, provisioning_lease_until = ?
-           WHERE account_id = ? AND waba_id = ? AND status = 'pending'
+           WHERE account_id = ? AND waba_id = ? AND ${PROVISIONING_WORK}
              AND provisioning_next_attempt_at <= ?
              AND (provisioning_lease_until IS NULL OR provisioning_lease_until <= ?)
              ${revisionClause}
-            RETURNING account_id, waba_id, meta_access_token, callback_url, provisioning_attempts,
-                      provisioning_revision, ${COEXISTENCE_COLUMNS}`,
+            RETURNING account_id, waba_id, status, meta_access_token, callback_url, provisioning_attempts,
+                      provisioning_revision, reprovision, ${COEXISTENCE_COLUMNS}`,
           leaseUntil,
           leaseUntil,
           accountId,
@@ -2114,21 +2480,24 @@ export class EccosControlPlane extends DurableObject<Env> {
         .toArray()[0],
     );
     if (!claimed) return null;
+    // A reconnected active WABA is provisioned on what the reconnect brought.
+    const reprovision = claimed.status === "active" ? parseReprovision(claimed.reprovision) : null;
     return {
       accountId: claimed.account_id as string,
       wabaId: claimed.waba_id as string,
       metaAccessToken: await this.decryptStoredToken(
         claimed.account_id as string,
         claimed.waba_id as string,
-        claimed.meta_access_token,
+        reprovision?.token ?? claimed.meta_access_token,
       ),
-      callbackUrl: (claimed.callback_url as string | null) ?? null,
-      phones: phonesOf(wabaId, this.sql),
+      callbackUrl: reprovision?.callbackUrl ?? (claimed.callback_url as string | null) ?? null,
+      phones: reprovision?.phones.length ? reprovision.phones : phonesOf(wabaId, this.sql),
       revision: claimed.provisioning_revision as number,
       attempt: claimed.provisioning_attempts as number,
       // Derived against the claim's own clock, so the saga step sees the window
       // as it stands at the moment it is about to act.
       coexistence: coexistenceOf(claimed, now),
+      reprovision: claimed.status === "active",
     };
   }
 
@@ -2193,6 +2562,82 @@ export class EccosControlPlane extends DurableObject<Env> {
       if (phones.length > 0) this.markConnected(account, Date.now());
       return phones;
     });
+  }
+
+  /**
+   * The token a phone reconcile reads Meta with (`phone-reconcile.ts`): null unless the WABA is
+   * the account's and active. `reconnecting` while a reconnect waits in `reprovision`: the stored
+   * token may be the one it replaces.
+   */
+  async phoneReconcileAccess(accountId: string, wabaId: string): Promise<{ token: string; reconnecting: boolean } | null> {
+    const account = validateAccountId(accountId);
+    const id = validateWabaId(wabaId, "wabaId");
+    const row = this.sql
+      .exec("SELECT meta_access_token, reprovision FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'active'", account, id)
+      .toArray()[0];
+    if (!row) return null;
+    return { token: await this.decryptStoredToken(account, id, row.meta_access_token), reconnecting: row.reprovision !== null };
+  }
+
+  /**
+   * Adopts the numbers Meta lists on an active WABA that the registry lacks: one added after
+   * onboarding (`phone-reconcile.ts`). Each needs `mayAddNumber`, so a number added in WhatsApp
+   * Manager cannot get round the plan or a pause; one registered to another WABA is left alone.
+   * Queues `waba_connected` with the new list when it adopted any, and adds them to a reconnect
+   * in flight, whose phones were read before. Returns the WABA's phones and the numbers the plan
+   * refused; null when the WABA is no longer the account's and active.
+   */
+  async adoptLatePhones(
+    accountId: string,
+    wabaId: string,
+    listed: PhoneRecord[],
+  ): Promise<{ phones: PhoneRecord[]; refused: string[] } | null> {
+    const account = validateAccountId(accountId);
+    const id = validateWabaId(wabaId, "wabaId");
+    const refused: string[] = [];
+    const adopted: PhoneRecord[] = [];
+    let queued = false;
+    const phones = this.ctx.storage.transactionSync(() => {
+      const active = this.sql
+        .exec("SELECT reprovision FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'active'", account, id)
+        .toArray()[0];
+      if (!active) return null;
+      const status = this.billingStatusOf(account);
+      let count = this.numbersOf(account);
+      for (const phone of listed) {
+        if (this.sql.exec("SELECT 1 FROM phones WHERE phone_number_id = ?", phone.phoneNumberId).toArray().length > 0) continue;
+        if (!mayAddNumber(status, count)) {
+          refused.push(phone.phoneNumberId);
+          continue;
+        }
+        this.sql.exec(
+          "INSERT INTO phones (waba_id, phone_number_id, display_phone_number) VALUES (?, ?, ?)",
+          id,
+          phone.phoneNumberId,
+          phone.displayPhoneNumber,
+        );
+        count += 1;
+        adopted.push(phone);
+      }
+      if (adopted.length > 0) {
+        // A reconnect naming no phone keeps the WABA's own, these included.
+        const reprovision = parseReprovision(active.reprovision);
+        if (reprovision?.phones.length) {
+          const listed = new Set(reprovision.phones.map((phone) => phone.phoneNumberId));
+          reprovision.phones.push(...adopted.filter((phone) => !listed.has(phone.phoneNumberId)));
+        }
+        // A reconnect on the same token must not match the list before this one.
+        this.sql.exec(
+          "UPDATE wabas SET provisioning_fingerprint = NULL, reprovision = ? WHERE waba_id = ?",
+          reprovision && JSON.stringify(reprovision),
+          id,
+        );
+        queued = queueConnected(this.sql, id, Date.now(), false);
+      }
+      return phonesOf(id, this.sql);
+    });
+    if (queued) await this.deliverWabaNotices(id);
+    return phones && { phones, refused };
   }
 
   /**
@@ -2284,7 +2729,8 @@ export class EccosControlPlane extends DurableObject<Env> {
         .exec("SELECT status, provisioning_lease_until FROM wabas WHERE account_id = ? AND waba_id = ?", account, id)
         .toArray()[0];
       if (!row) return null;
-      if (row.status === "pending" && Number(row.provisioning_lease_until ?? 0) > Date.now()) return "provisioning";
+      // Only a provisioning attempt holds a lease, re-provisioning an active WABA included.
+      if (Number(row.provisioning_lease_until ?? 0) > Date.now()) return "provisioning";
       const phones = phonesOf(id, this.sql);
       if (row.status === "active" && phones.length > 0 && options?.confirmActiveWabaId !== id) {
         throw new Error(`WABA "${id}" is active with ${phones.length} phone(s); pass confirmActiveWabaId to remove it`);
@@ -2292,18 +2738,63 @@ export class EccosControlPlane extends DurableObject<Env> {
       this.sql.exec("DELETE FROM phones WHERE waba_id = ?", id);
       this.sql.exec("DELETE FROM wabas WHERE account_id = ? AND waba_id = ?", account, id);
       cancelSubscriberSecretClaims(this.sql, account, id);
+      cancelNotices(this.sql, id);
       recordRemoval(this.sql, account, id);
       return phones;
     });
   }
 
   /** Meta said the WABA is gone or Eccos lost access (`waba-disconnect.ts`). Returns the owning account. */
-  markWabaDisconnected(wabaId: string, reason: WabaDisconnectReason, at: number | null): string | null {
-    return markDisconnected(this.sql, validateWabaId(wabaId, "wabaId"), reason, at);
+  async markWabaDisconnected(wabaId: string, reason: WabaDisconnectReason, at: number | null): Promise<string | null> {
+    const id = validateWabaId(wabaId, "wabaId");
+    let queued = false;
+    const accountId = this.ctx.storage.transactionSync(() => {
+      const owner = markDisconnected(this.sql, id, reason, at);
+      if (owner) queued = queueNotice(this.sql, owner, id, { type: "waba_disconnected", at: at ?? Date.now(), reason });
+      return owner;
+    });
+    if (queued) await this.deliverWabaNotices(id);
+    return accountId;
   }
 
-  reinstateDisabledWaba(wabaId: string, at: number | null): string | null {
-    return reinstateDisabled(this.sql, validateWabaId(wabaId, "wabaId"), at);
+  async reinstateDisabledWaba(wabaId: string, at: number | null): Promise<string | null> {
+    const id = validateWabaId(wabaId, "wabaId");
+    let queued = false;
+    const accountId = this.ctx.storage.transactionSync(() => {
+      const owner = reinstateDisabled(this.sql, id, at);
+      if (owner) queued = queueConnected(this.sql, id, at ?? Date.now(), false);
+      return owner;
+    });
+    if (queued) await this.deliverWabaNotices(id);
+    return accountId;
+  }
+
+  /**
+   * Hands queued platform notices to their WABA's Durable Object, oldest first: those of one WABA
+   * right after the change that queued them, all of them from the cron. One that fails backs off,
+   * and the WABA's later ones wait behind it; one not handed over within `NOTICE_RETENTION_MS` is
+   * dropped. The object drops a repeat, and one whose owner is no longer the WABA's (`acceptNotice`).
+   */
+  async deliverWabaNotices(wabaId: string | null = null, limit = 50): Promise<number> {
+    const now = Date.now();
+    for (const dropped of expireNotices(this.sql, now)) {
+      console.warn(JSON.stringify({ level: "warn", area: "notices", event: "notice-dropped", ...dropped }));
+    }
+    const failed = new Set<string>();
+    let delivered = 0;
+    for (const handoff of dueNotices(this.sql, wabaId, now, limit)) {
+      if (failed.has(handoff.wabaId)) continue;
+      try {
+        await getGatewayStubForWaba(this.env, handoff.wabaId).acceptNotice(handoff.id, handoff.accountId, handoff.notice);
+        noticeHandedOver(this.sql, handoff.id);
+        delivered += 1;
+      } catch {
+        failed.add(handoff.wabaId);
+        noticeFailed(this.sql, handoff, now);
+        console.warn(JSON.stringify({ level: "warn", area: "notices", event: "handoff-failed", wabaId: handoff.wabaId }));
+      }
+    }
+    return delivered;
   }
 
   /** The account that last removed the WABA, while its data waits for the purge (`waba-removals.ts`). */
@@ -2329,8 +2820,19 @@ export class EccosControlPlane extends DurableObject<Env> {
     return claimMetaChecks(this.sql, limit);
   }
 
-  recordWabaMetaCheck(accountId: string, wabaId: string, verdict: MetaCheckVerdict): number | "disconnected" | null {
-    return recordMetaCheck(this.sql, this.requireAccount(accountId), validateWabaId(wabaId, "wabaId"), verdict);
+  async recordWabaMetaCheck(accountId: string, wabaId: string, verdict: MetaCheckVerdict): Promise<number | "disconnected" | null> {
+    const account = this.requireAccount(accountId);
+    const id = validateWabaId(wabaId, "wabaId");
+    let queued = false;
+    const result = this.ctx.storage.transactionSync(() => {
+      const recorded = recordMetaCheck(this.sql, account, id, verdict);
+      if (recorded === "disconnected" && verdict !== "ok" && verdict !== "transient") {
+        queued = queueNotice(this.sql, account, id, { type: "waba_disconnected", at: Date.now(), reason: verdict });
+      }
+      return recorded;
+    });
+    if (queued) await this.deliverWabaNotices(id);
+    return result;
   }
 
   /**
@@ -2414,22 +2916,27 @@ export class EccosControlPlane extends DurableObject<Env> {
       throw new Error("invalid provisioning claim");
     }
     const completedAt = Date.now();
+    let queued = false;
+    let gatewayConfig: Record<string, string> | null = null;
     this.ctx.storage.transactionSync(() => {
       const current = this.sql
         .exec(
-          `SELECT status, provisioning_revision, provisioning_attempts, ${COEXISTENCE_COLUMNS}
+          `SELECT status, provisioning_next_attempt_at, reprovision, provisioning_revision, provisioning_attempts,
+                  ${COEXISTENCE_COLUMNS}
            FROM wabas WHERE account_id = ? AND waba_id = ?`,
           account,
           id,
         )
         .toArray()[0];
+      const live = current?.status === "active" && Number(current.provisioning_next_attempt_at) > 0;
       if (
         !current ||
-        current.status !== "pending" ||
+        (current.status !== "pending" && !live) ||
         current.provisioning_revision !== input.revision ||
         current.provisioning_attempts !== input.attempt
       ) return;
-      if (input.coexistence) {
+      // A reprovisioned active WABA keeps the coexistence state its onboarding settled.
+      if (input.coexistence && !live) {
         const onboardingType: WabaOnboardingType = isWabaOnboardingType(current.onboarding_type)
           ? current.onboarding_type
           : "standard";
@@ -2478,6 +2985,11 @@ export class EccosControlPlane extends DurableObject<Env> {
           id,
         );
       }
+      if (input.success && live) {
+        gatewayConfig = this.applyReprovision(account, id, parseReprovision(current.reprovision));
+        queued = queueConnected(this.sql, id, completedAt, true);
+        return;
+      }
       if (input.success) {
         const activated = this.sql.exec(
           `UPDATE wabas
@@ -2492,6 +3004,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           input.attempt,
         ).rowsWritten;
         if (activated === 0) return;
+        queued = queueConnected(this.sql, id, completedAt, true);
         const synced = this.sql
           .exec("SELECT contacts_sync_request_id, history_sync_request_id FROM wabas WHERE account_id = ? AND waba_id = ?", account, id)
           .toArray()[0];
@@ -2525,25 +3038,94 @@ export class EccosControlPlane extends DurableObject<Env> {
       const capReached =
         input.attempt >= PROVISIONING_MAX_ATTEMPTS && failure.kind !== "awaiting_phone_number";
       const terminal = !failure.retryable || capReached;
+      // A reconnect that cannot be provisioned leaves the active WABA as it was, without it;
+      // the cleared fingerprint lets the same reconnect be tried again.
+      const ended = live
+        ? "reprovision = NULL, provisioning_fingerprint = NULL"
+        : "status = 'failed'";
+      const guard = `account_id = ? AND waba_id = ? AND ${PROVISIONING_WORK}
+               AND provisioning_revision = ? AND provisioning_attempts = ?`;
       this.sql.exec(
         terminal
           ? `UPDATE wabas
-             SET status = 'failed', provisioning_error = ?, provisioning_next_attempt_at = 0,
-                 provisioning_lease_until = NULL
-             WHERE account_id = ? AND waba_id = ? AND status = 'pending'
-               AND provisioning_revision = ? AND provisioning_attempts = ?`
+             SET ${ended}, provisioning_error = ?, provisioning_next_attempt_at = 0, provisioning_lease_until = NULL
+             WHERE ${guard}`
           : `UPDATE wabas
-             SET status = 'pending', provisioning_error = ?, provisioning_next_attempt_at = ?,
-                 provisioning_lease_until = NULL
-             WHERE account_id = ? AND waba_id = ? AND status = 'pending'
-               AND provisioning_revision = ? AND provisioning_attempts = ?`,
+             SET provisioning_error = ?, provisioning_next_attempt_at = ?, provisioning_lease_until = NULL
+             WHERE ${guard}`,
         provisioningErrorMessage(failure),
         ...(terminal
           ? [account, id, input.revision, input.attempt]
           : [completedAt + withProvisioningJitter(provisioningBackoffMs(input.attempt)), account, id, input.revision, input.attempt]),
       );
     });
+    if (gatewayConfig) {
+      await getGatewayStubForWaba(this.env, id)
+        .saveConfig(gatewayConfig)
+        .catch(() => console.warn(JSON.stringify({ level: "warn", area: "provisioning", event: "reconnect-config-failed", wabaId: id })));
+    }
+    if (queued) await this.deliverWabaNotices(id);
     return this.getWabaRecord(account, id);
+  }
+
+  /**
+   * A reconnect's provisioning succeeded: the WABA moves to what it brought, keeping its
+   * provisioning date, capabilities and coexistence state, and its session is recorded. A number
+   * another WABA took meanwhile stays that WABA's. Inside the caller's transaction; returns the
+   * configuration its gateway takes once that commits, with the connection's CONNECTED_AT kept.
+   */
+  private applyReprovision(accountId: string, wabaId: string, reprovision: Reprovision | null): Record<string, string> | null {
+    this.sql.exec(
+      `UPDATE wabas SET provisioning_error = NULL, provisioning_next_attempt_at = 0, provisioning_lease_until = NULL,
+         reprovision = NULL WHERE waba_id = ?`,
+      wabaId,
+    );
+    if (!reprovision) return null;
+    this.recordSession(wabaId, reprovision.session);
+    this.sql.exec(
+      `UPDATE wabas SET meta_access_token = ?, callback_url = COALESCE(?, callback_url), token_expires_at = ?,
+         token_data_access_expires_at = ?, token_rejected_at = NULL WHERE waba_id = ?`,
+      reprovision.token,
+      reprovision.callbackUrl,
+      reprovision.tokenExpiresAt,
+      reprovision.tokenDataAccessExpiresAt,
+      wabaId,
+    );
+    const phones = reprovision.phones.filter((phone) => {
+      const owner = this.sql
+        .exec("SELECT waba_id FROM phones WHERE phone_number_id = ? AND waba_id != ?", phone.phoneNumberId, wabaId)
+        .toArray()[0];
+      if (owner) {
+        console.warn(JSON.stringify({ level: "warn", area: "provisioning", event: "reconnect-phone-taken", wabaId, phoneNumberId: phone.phoneNumberId }));
+      }
+      return !owner;
+    });
+    if (phones.length > 0) {
+      const kept = new Set(phones.map((phone) => phone.phoneNumberId));
+      for (const row of this.sql.exec("SELECT phone_number_id FROM phones WHERE waba_id = ?", wabaId).toArray()) {
+        if (!kept.has(row.phone_number_id as string)) {
+          this.sql.exec("DELETE FROM phones WHERE waba_id = ? AND phone_number_id = ?", wabaId, row.phone_number_id);
+        }
+      }
+      for (const phone of phones) {
+        this.sql.exec(
+          "INSERT OR REPLACE INTO phones (waba_id, phone_number_id, display_phone_number) VALUES (?, ?, ?)",
+          wabaId,
+          phone.phoneNumberId,
+          phone.displayPhoneNumber,
+        );
+      }
+      this.markConnected(accountId, Date.now());
+    }
+    const primary = phones[0] ?? phonesOf(wabaId, this.sql)[0];
+    const callbackUrl = this.sql.exec("SELECT callback_url FROM wabas WHERE waba_id = ?", wabaId).toArray()[0]?.callback_url;
+    if (!primary || typeof callbackUrl !== "string") return null;
+    return {
+      META_WABA_ID: wabaId,
+      META_PHONE_NUMBER_ID: primary.phoneNumberId,
+      DISPLAY_PHONE_NUMBER: primary.displayPhoneNumber,
+      META_WEBHOOK_CALLBACK_URL: callbackUrl,
+    };
   }
 
   /** Everything an account owns, with every credential stripped (no API-key
@@ -2560,23 +3142,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       return { account: null, keys: [], wabas: [], phones: [] };
     }
     const keys = this.keysOf(id);
-    const wabaRows = this.sql
-      .exec(
-        `SELECT ${wabaAccessColumnsFor("w")},
-                COALESCE(json_group_array(
-                  json_object('phoneNumberId', p.phone_number_id,
-                              'displayPhoneNumber', p.display_phone_number)), '[]') AS phones
-         FROM wabas w
-         LEFT JOIN phones p ON p.waba_id = w.waba_id
-         WHERE w.account_id = ?
-         GROUP BY w.waba_id
-         ORDER BY w.waba_id`,
-        id,
-      )
-      .toArray();
-    const wabas: WabaAccess[] = wabaRows.map((row) =>
-      wabaAccessOf(row, parsePhonesJson((row.phones as string | null) ?? "[]")),
-    );
+    const wabas = this.wabasOf(id);
     return {
       account: {
         accountId: id,
@@ -2592,6 +3158,62 @@ export class EccosControlPlane extends DurableObject<Env> {
         w.phones.map((p) => ({ ...p, wabaId: w.wabaId })),
       ),
     };
+  }
+
+  /** The account's WABAs in every status, credentials stripped, optionally narrowed to one
+   * reference or to the WABA holding one phone. */
+  listWabas(accountId: string, filter: { reference?: string; phoneNumberId?: string } = {}): WabaAccess[] {
+    return this.wabasOf(this.requireAccount(accountId), filter);
+  }
+
+  /** Fills an empty reference. The same value again changes nothing; another one is a `conflict`.
+   * Null when the account does not own the WABA. */
+  setWabaReference(accountId: string, wabaId: string, reference: string): WabaAccess | "conflict" | null {
+    const id = this.requireAccount(accountId);
+    const wabaIdN = validateWabaId(wabaId, "wabaId");
+    const value = parseWabaReference(reference);
+    if (value === null) throw new Error("invalid reference");
+    const row = this.sql
+      .exec("SELECT reference FROM wabas WHERE account_id = ? AND waba_id = ?", id, wabaIdN)
+      .toArray()[0];
+    if (!row) return null;
+    if (row.reference === null) {
+      this.sql.exec(
+        "UPDATE wabas SET reference = ? WHERE account_id = ? AND waba_id = ? AND reference IS NULL",
+        value,
+        id,
+        wabaIdN,
+      );
+    } else if (row.reference !== value) {
+      return "conflict";
+    }
+    return this.getWabaById(wabaIdN);
+  }
+
+  private wabasOf(accountId: string, filter: { reference?: string; phoneNumberId?: string } = {}): WabaAccess[] {
+    const reference = filter.reference ?? null;
+    const phoneNumberId = filter.phoneNumberId ?? null;
+    return this.sql
+      .exec(
+        `SELECT ${wabaAccessColumnsFor("w")},
+                COALESCE(json_group_array(
+                  json_object('phoneNumberId', p.phone_number_id,
+                              'displayPhoneNumber', p.display_phone_number)), '[]') AS phones
+         FROM wabas w
+         LEFT JOIN phones p ON p.waba_id = w.waba_id
+         WHERE w.account_id = ?
+           AND (? IS NULL OR w.reference = ?)
+           AND (? IS NULL OR w.waba_id IN (SELECT waba_id FROM phones WHERE phone_number_id = ?))
+         GROUP BY w.waba_id
+         ORDER BY w.waba_id`,
+        accountId,
+        reference,
+        reference,
+        phoneNumberId,
+        phoneNumberId,
+      )
+      .toArray()
+      .map((row) => wabaAccessOf(row, parsePhonesJson((row.phones as string | null) ?? "[]")));
   }
 
   /**
@@ -2878,83 +3500,80 @@ export class EccosControlPlane extends DurableObject<Env> {
     this.sql.exec("DELETE FROM connect_states WHERE expires_at <= ?", now);
   }
 
-  /** Register a connect state; INSERT OR REPLACE so a retried start wins. */
+  /**
+   * Register a connect state; INSERT OR REPLACE so a retried start wins. A connect session
+   * (`POST /v1/connect-sessions`) needs the account's platform permission and a return origin,
+   * and its return URL must be https on exactly that origin.
+   */
   startConnectState(
     state: string,
     accountId: string,
     expiresAt: number,
     redirectUri?: string,
     returnTo?: string,
+    session?: ConnectSession,
   ): void {
     const s = validateState(state);
     const id = this.requireAccount(accountId);
+    if (suspensionOf(this.sql, id)) throw new Error(ACCOUNT_SUSPENDED_ERROR);
+    if (session) {
+      const platform = this.platform(id);
+      if (!platform) throw new Error(PLATFORM_NOT_ENABLED);
+      const allowed = platform.returnOrigin;
+      if (!allowed) throw new Error(RETURN_ORIGIN_NOT_SET);
+      if (!returnTo || returnTo.length > URL_MAX_LENGTH || !onOrigin(returnTo, allowed)) throw new Error(RETURN_URL_NOT_ALLOWED);
+      if (parseWabaReference(session.reference) !== session.reference) throw new Error("invalid reference");
+    }
     const redirect = validateRedirectUri(redirectUri);
     const back = validateReturnTo(returnTo);
     if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
       throw new Error("invalid expiresAt: must be a future timestamp");
     }
     this.sql.exec(
-      "INSERT OR REPLACE INTO connect_states (state, account_id, expires_at, redirect_uri, return_to) VALUES (?, ?, ?, ?, ?)",
+      `INSERT OR REPLACE INTO connect_states (state, account_id, expires_at, redirect_uri, return_to, session_id, reference)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       s,
       id,
       expiresAt,
       redirect,
       back,
+      session?.id ?? null,
+      session?.reference ?? null,
     );
   }
 
-  /** Single-use: returns the account once, then deletes the state. Expired or
-   * unknown states are consumed (deleted) and return null. */
+  /** Single-use: returns the account once. Expired or unknown states return null. */
   consumeConnectState(state: string): string | null {
     return this.consumeConnectStateRecord(state)?.accountId ?? null;
   }
 
   consumeConnectStateForAccount(state: string, accountId: string): ConnectStateRecord | null {
-    const s = state?.trim() ?? "";
-    if (!s || s.length > STATE_MAX_LENGTH) return null;
-    const id = validateAccountId(accountId);
-    const now = Date.now();
-    let result: ConnectStateRecord | null = null;
-    this.ctx.storage.transactionSync(() => {
-      const row = this.sql
-        .exec(
-          "SELECT account_id, expires_at, redirect_uri, return_to FROM connect_states WHERE state = ?",
-          s,
-        )
-        .toArray()[0];
-      if (!row) return;
-      if ((row.expires_at as number) <= now) {
-        this.sql.exec("DELETE FROM connect_states WHERE state = ?", s);
-        return;
-      }
-      if (row.account_id !== id) return;
-      result = connectStateRecord(row);
-      this.sql.exec("DELETE FROM connect_states WHERE state = ?", s);
-    });
-    return result;
+    return this.consumeState(state, validateAccountId(accountId));
   }
 
   consumeConnectStateRecord(state: string): ConnectStateRecord | null {
+    return this.consumeState(state, null);
+  }
+
+  /** Marks the state used rather than deleting it: until it expires it still says where the
+   * browser goes back to (`connectReturn`). */
+  private consumeState(state: string, accountId: string | null): ConnectStateRecord | null {
     const s = state?.trim() ?? "";
     if (!s || s.length > STATE_MAX_LENGTH) return null;
     const now = Date.now();
-    let result: ConnectStateRecord | null = null;
-    this.ctx.storage.transactionSync(() => {
-      const row = this.sql
-        .exec(
-          "SELECT account_id, expires_at, redirect_uri, return_to FROM connect_states WHERE state = ?",
-          s,
-        )
-        .toArray()[0];
-      if (!row) return;
-      if ((row.expires_at as number) <= now) {
-        this.sql.exec("DELETE FROM connect_states WHERE state = ?", s);
-        return;
-      }
-      result = connectStateRecord(row);
-      this.sql.exec("DELETE FROM connect_states WHERE state = ?", s);
-    });
-    return result;
+    this.sql.exec("DELETE FROM connect_states WHERE state = ? AND expires_at <= ?", s, now);
+    const row = this.sql
+      .exec(
+        `UPDATE connect_states SET consumed_at = ?
+         WHERE state = ? AND consumed_at IS NULL AND (? IS NULL OR account_id = ?)
+         RETURNING ${CONNECT_STATE_COLUMNS}`,
+        now,
+        s,
+        accountId,
+        accountId,
+      )
+      .toArray()[0];
+    return row ? connectStateRecord(row) : null;
   }
 
   getConnectStateAccount(state: string): string | null {
@@ -2965,14 +3584,68 @@ export class EccosControlPlane extends DurableObject<Env> {
     const s = state?.trim() ?? "";
     if (!s || s.length > STATE_MAX_LENGTH) return null;
     const row = this.sql
-      .exec("SELECT account_id, expires_at, redirect_uri, return_to FROM connect_states WHERE state = ?", s)
+      .exec(`SELECT ${CONNECT_STATE_COLUMNS}, consumed_at FROM connect_states WHERE state = ?`, s)
       .toArray()[0];
     if (!row) return null;
     if ((row.expires_at as number) <= Date.now()) {
       this.sql.exec("DELETE FROM connect_states WHERE state = ?", s);
       return null;
     }
-    return connectStateRecord(row);
+    return row.consumed_at === null ? connectStateRecord(row) : null;
+  }
+
+  /**
+   * Where the browser goes back once Meta's callback for `state` is handled, used or not, until
+   * the state expires. A connect session's return URL counts only while the account is still a
+   * platform with that return origin; otherwise, as for any unknown state, null keeps the gateway's page.
+   */
+  connectReturn(state: string): { returnTo: string; sessionId: string | null } | null {
+    const s = state?.trim() ?? "";
+    if (!s || s.length > STATE_MAX_LENGTH) return null;
+    const row = this.sql
+      .exec("SELECT account_id, return_to, session_id FROM connect_states WHERE state = ? AND expires_at > ?", s, Date.now())
+      .toArray()[0];
+    const returnTo = (row?.return_to as string | null) ?? null;
+    if (!row || !returnTo) return null;
+    const sessionId = (row.session_id as string | null) ?? null;
+    if (sessionId !== null) {
+      const allowed = this.platform(row.account_id as string)?.returnOrigin;
+      if (!allowed || !onOrigin(returnTo, allowed)) return null;
+    }
+    return { returnTo, sessionId };
+  }
+
+  /** Operator-only: the platform permission. Enabling keeps the first date; disabling keeps the return origin. */
+  setPlatformEnabled(accountId: string, enabled: boolean): number | null {
+    const id = this.requireAccount(accountId);
+    const row = this.sql
+      .exec(
+        "UPDATE accounts SET platform_enabled_at = CASE WHEN ? THEN COALESCE(platform_enabled_at, ?) END WHERE account_id = ? RETURNING platform_enabled_at",
+        enabled ? 1 : 0,
+        Date.now(),
+        id,
+      )
+      .one();
+    return (row.platform_enabled_at as number | null) ?? null;
+  }
+
+  /** The platform's own setting, from the console: refused unless the operator enabled the account. */
+  setPlatformReturnOrigin(accountId: string, origin: string | null): string | null {
+    const id = this.requireAccount(accountId);
+    if (!this.platform(id)) throw new Error(PLATFORM_NOT_ENABLED);
+    const value = origin === null ? null : parseReturnOrigin(origin);
+    if (value === null && origin !== null) throw new Error("invalid origin: expected https://host[:port], with no path");
+    this.sql.exec("UPDATE accounts SET platform_return_origin = ? WHERE account_id = ?", value, id);
+    return value;
+  }
+
+  /** Null when the account is not a platform. Creating a session and returning from one both go through here. */
+  platform(accountId: string): PlatformSettings | null {
+    const row = this.sql
+      .exec("SELECT platform_enabled_at, platform_return_origin FROM accounts WHERE account_id = ?", accountId)
+      .toArray()[0];
+    if (row?.platform_enabled_at == null) return null;
+    return { returnOrigin: (row.platform_return_origin as string | null) ?? null };
   }
 
   /** Cheap liveness probe for readiness checks — no credentials involved. */

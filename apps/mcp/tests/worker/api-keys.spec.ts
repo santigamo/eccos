@@ -188,12 +188,17 @@ describe("api_key_create", () => {
 describe("api_keys_list", () => {
   it("lists keys, and pending claims of both kinds without their tokens", async () => {
     const actor = elevated();
-    await seed("acct-a", [
-      { keyId: "key_a1", label: "console", createdAt: Date.UTC(2026, 10, 1), revokedAt: Date.UTC(2026, 10, 2) },
-      { keyId: "key_a2", label: null, createdAt: Date.UTC(2026, 10, 3), revokedAt: null },
-    ]);
+    const [webhookSecret] = pendingClaims("acct-a", 1);
+    await seed(
+      "acct-a",
+      [
+        { keyId: "key_a1", label: "console", createdAt: Date.UTC(2026, 10, 1), revokedAt: Date.UTC(2026, 10, 2) },
+        { keyId: "key_a2", label: null, createdAt: Date.UTC(2026, 10, 3), revokedAt: null },
+      ],
+      [{ ...(webhookSecret as SecretClaim), kind: "subscriber_secret", wabaId: "waba-1", creatorUserId: actor.userId }],
+    );
     const client = await connect(await grantToken(actor));
-    await structuredOf(client, "webhook_set", { url: "https://hooks.example.test/x", secret: "generate" });
+    await structuredOf(client, "api_key_create", { label: "ci" });
     const listed = await structuredOf(client, "api_keys_list");
     await client.close();
 
@@ -203,9 +208,10 @@ describe("api_keys_list", () => {
         { keyId: "key_a2", label: null, createdAt: "2026-11-03T00:00:00.000Z", revokedAt: null },
       ],
       pendingClaims: [
+        { kind: "api_key", label: "ci", wabaId: null, createdAt: expect.stringMatching(ISO), expiresAt: expect.stringMatching(ISO), createdByYou: true },
         { kind: "subscriber_secret", label: null, wabaId: "waba-1", createdAt: expect.stringMatching(ISO), expiresAt: expect.stringMatching(ISO), createdByYou: true },
       ],
-      detail: "1 active key, 1 revoked, 1 pending claim.",
+      detail: "1 active key, 1 revoked, 2 pending claims.",
       nextTool: null,
     });
     const [token] = await gatewayStub.claimTokens();

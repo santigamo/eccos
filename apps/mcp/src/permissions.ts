@@ -30,6 +30,10 @@ export const LEAST_ROLE = {
  */
 export const GATEWAY_METHODS = {
   listAccountResources: "view",
+  listWabas: "view",
+  getWabaHealth: "view",
+  setWabaReference: "configure",
+  startConnectSession: "administer",
   hasSubscriber: "view",
   getSubscriberConfig: "operate",
   listTemplates: "view",
@@ -37,7 +41,6 @@ export const GATEWAY_METHODS = {
   getConnectLink: "administer",
   issueConnectLink: "administer",
   reconcileWaba: "configure",
-  setSubscriberConfig: "configure",
   resubscribe: "configure",
   listApiKeys: "administer",
   issueApiKey: "administer",
@@ -52,15 +55,14 @@ export const GATEWAY_METHODS = {
 
 /**
  * `createSecretClaim` is gated by what the claim mints, not by the method: an API key claim is
- * administer like `issueApiKey`, a subscriber secret claim is configure like `setSubscriberConfig`
- * (design § 4, contract § 4 scopes). Each action gets a wrapper that takes only its own kinds, by
- * type and at runtime. `resolveSecretClaim` and `redeemSecretClaim` are in no table: redeeming
+ * administer like `issueApiKey` (design § 4, contract § 4 scopes). A webhook signing secret claim
+ * is bound to no action: where events go stays in the console (eccos-sqtv.3). Each action gets a
+ * wrapper that takes only its own kinds, by type and at runtime. `resolveSecretClaim` and `redeemSecretClaim` are in no table: redeeming
  * is the console's (`POST /api/claim`), never an agent's.
  */
 export const SECRET_CLAIM_KINDS = {
   api_key: "administer",
-  subscriber_secret: "configure",
-} as const satisfies Record<SecretClaimRequest["kind"], AgentAction>;
+} as const satisfies { [K in SecretClaimRequest["kind"]]?: AgentAction };
 
 /** The same for `ConsoleRPC`. `authorize` and `requestElevation` belong to the server, not a tool. */
 export const CONSOLE_METHODS = {

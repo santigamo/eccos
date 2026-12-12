@@ -185,12 +185,14 @@ export type SendVerdict =
   | "unknown"
   /** Nothing in this broadcast can succeed (token, account, template): stop it. */
   | "halt"
+  /** Meta's temporary block (368): not sent; it waits, with the rest, until the bulk pause lifts. */
+  | "blocked"
   /** This recipient failed; the rest carry on. */
   | "failed";
 
 const THROTTLE_CODES = new Set([4, 80007, 130429, 131056]);
 /** Token, permission, account, number, payment and template errors: the same for every recipient. */
-const HALT_CODES = new Set([10, 190, 200, 368, 131031, 131042, 131045, 131048, 132001, 132007, 132015, 132016, 133010]);
+const HALT_CODES = new Set([10, 190, 200, 131031, 131042, 131045, 131048, 132001, 132007, 132015, 132016, 133010]);
 /** Parameter errors: one recipient's values when it brought its own, the template defaults' otherwise. */
 const PARAMETER_CODES = new Set([132000, 132005, 132012]);
 
@@ -204,6 +206,7 @@ export function classifySendFailure(
   if (unknown) return "unknown";
   if (status === 429 || (codes.errorCode !== null && THROTTLE_CODES.has(codes.errorCode))) return "throttled";
   if (codes.errorCode === null) return "failed";
+  if (codes.errorCode === 368) return "blocked";
   if (HALT_CODES.has(codes.errorCode)) return "halt";
   if (PARAMETER_CODES.has(codes.errorCode)) return ownValues ? "failed" : "halt";
   return "failed";

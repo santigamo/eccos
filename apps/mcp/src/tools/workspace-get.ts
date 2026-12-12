@@ -120,8 +120,7 @@ function webhookStep(wabas: { wabaId: string; hasTarget: boolean }[]): Draft {
   return {
     ...base,
     state: "todo",
-    fact: `No subscriber URL is set for WABA ${ids(missing)}, so inbound events are held.`,
-    next: { tool: "webhook_set", call: `Call webhook_set with ${wabas.length > 1 ? "each wabaId and " : ""}the URL that should receive them.` },
+    fact: `No subscriber URL is set for WABA ${ids(missing)}, so inbound events are held. A workspace owner or admin sets the URL that should receive them on the console's Webhooks screen.`,
     blockedBy: null,
   };
 }

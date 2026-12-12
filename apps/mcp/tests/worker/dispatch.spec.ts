@@ -126,12 +126,14 @@ describe("effective permissions", () => {
       "billing_checkout_link",
       "billing_get",
       "connect_link_create",
+      "connect_session_create",
       "connect_status",
       "fixture_configure",
       "fixture_secret_rotate",
       "fixture_thing_revoke",
       "number_recheck",
       "numbers_list",
+      "reference_set",
       "status_get",
       "template_create",
       "template_delete",
@@ -140,7 +142,6 @@ describe("effective permissions", () => {
       "templates_list",
       "webhook_get",
       "webhook_resubscribe",
-      "webhook_set",
       "workspace_get",
     ]);
     expect(await names(viewer)).toEqual(["numbers_list", "status_get", "templates_list", "workspace_get"]);

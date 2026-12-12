@@ -148,6 +148,11 @@ export const en = {
       `A send with this key already exists${existing ? ` (${existing.status} for ${existing.when})` : ""}. Choose another key.`,
     invalidTime: "That time cannot be scheduled.",
     invalidRequest: "Eccos refused this request.",
+    accountSuspended: "Eccos suspended this workspace, so nothing can be scheduled.",
+    bulkPaused: (reason: string | null): string =>
+      reason === "meta_368"
+        ? "Meta temporarily blocked this account for a policy violation, so scheduled sends are paused until Eccos support lifts the pause. Nothing was scheduled."
+        : "Meta rates one of this account's numbers as low quality, so scheduled sends are paused until it recovers. Nothing was scheduled.",
     subscriptionRequired: "Sending is paused for this workspace, so nothing can be scheduled.",
     noPhone: "This number is no longer connected to the account.",
     tooManyPending: "This account already holds 50,000 pending sends, which is the limit.",

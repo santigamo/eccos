@@ -355,8 +355,9 @@ loses its admin scopes every day would interrupt work that has nothing to do wit
 two are separated, the way `sudo` separates a login from a privileged command:
 
 - The **grant** is long-lived and is never touched by privilege expiry.
-- **Step-up tools** are the tools behind those contract rows, and only those: `webhook_set`,
-  `webhook_resubscribe`, `api_key_create`, `api_key_revoke`, `connect_link_create`, and later
+- **Step-up tools** are the tools behind those contract rows, and only those:
+  `webhook_resubscribe`, `api_key_create`, `api_key_revoke`, `connect_link_create`,
+  `connect_session_create`, and later
   `number_set_pin`, `member_invite` and `export_start`. Templates, sends, retries and every read
   are not step-up tools, exactly as in the console.
 - A step-up tool runs only while the grant holds a live **elevation**: a row in the auth D1 for
@@ -477,8 +478,9 @@ assumes open, email-verified sign-up.
 
 ### 3.6 Secrets do not pass through the model
 
-A tool that mints a secret returns a **claim** instead of the secret. Today that is two tools:
-`api_key_create`, and `webhook_set` when it is asked to generate the signing secret.
+A tool that mints a secret returns a **claim** instead of the secret. Today that is one tool,
+`api_key_create`. The gateway also takes claims for a WABA's signing secret, but no tool creates
+one: where events go stays in the console (decision eccos-sqtv.3).
 
 **What the tool returns.**
 
@@ -507,8 +509,7 @@ A tool that mints a secret returns a **claim** instead of the secret. Today that
   write fails, the previous secret stays in force and the claim answers `write_failed`. An
   unclaimed claim therefore leaves nothing live: no key to revoke, no secret in force, no
   plaintext at rest at any point. Pending claims, at most 20 per account, are listed by
-  `listSecretClaims` next to the key list. For `webhook_set`, the URL change applies at once and
-  the previous secret stays in force until the claim is spent.
+  `listSecretClaims` next to the key list.
 - **Single use, 10 minutes.** The first redemption gets the value as `text/plain` with
   `Cache-Control: no-store`. Every later attempt gets `410`. A person or agent who gets `410`
   without having claimed knows someone else did, and revokes the key, which by then is visible in
@@ -519,7 +520,7 @@ A tool that mints a secret returns a **claim** instead of the secret. Today that
   link does; the page posts it when the person presses Reveal.
 - **It resolves only while its creator may still do the thing**: the grant is alive and the user
   is still an owner or admin, the same rule as the connection link.
-- Creating a claim is a step-up tool call and needs `eccos:administer` or `eccos:configure`.
+- Creating a claim is a step-up tool call and needs `eccos:administer`.
   Redeeming needs only the token. Both are audited, never with the token or the value.
 
 The claim page and `POST /api/claim` live on the console, beside the connection-link page and
@@ -529,11 +530,6 @@ its API, with the same per-caller limit on wrong tokens. `apps/mcp` keeps one pu
 key at once and returns it in the tool result, for agents that can neither fetch a URL nor rely
 on a person. The consent copy for `eccos:administer` says that an agent may ask for this. The
 default is always the claim.
-
-**A secret the customer already has.** `webhook_set` takes `secret: "generate" | "keep" |
-"remove"`, or `secretValue` to store a value the customer's receiver already uses. Only
-`secretValue` puts a secret in the model's context, in the inbound direction and by the caller's
-choice.
 
 **What stays inline.** The connection link is a bearer value too, but its purpose is to be handed
 to a person, so the agent must see it. It is already single-use, bound to its creator and limited
@@ -552,7 +548,7 @@ tool, which also needs a live elevation (§3.3). A tool that finds the account's
 (`listAccountResources`) also needs `eccos:view`, and is neither listed nor run without it: that is
 every tool below except `billing_get`, `billing_checkout_link`, `connect_link_create`,
 `connect_status`, `api_keys_list`, `api_key_create` and `api_key_revoke`. So `number_recheck`,
-`webhook_get`, `webhook_set`, `webhook_resubscribe`, the template tools and `template_send_test`
+`webhook_get`, `webhook_resubscribe`, the template tools and `template_send_test`
 need view next to their own scope.
 
 ### Phase 1: connect and set up
@@ -564,11 +560,13 @@ need view next to their own scope.
 | `billing_checkout_link` | The Creem checkout URL, or the portal when a subscription exists | administer | `billing/account.ts` `checkoutUrl`, `portalUrl` | `ConsoleRPC.startCheckout`, `openBillingPortal` |
 | `connect_link_create` | Mint the Embedded Signup link for a person to open; `replace` to supersede a live one | administer ⬆ | `issueConnectLink` | Nothing. The token exists only in this result, as today |
 | `connect_status` | Link state (pending, opened, connected, unconfirmed, expired) and the number it connected. Administer, because the console reads the link only at administer and an agent never sees more than its person | administer | `getConnectLink` | Nothing |
-| `numbers_list` | WABAs and phones with provisioning status and error, coexistence state, token expiry | view | `listAccountResources` | Nothing |
+| `numbers_list` | WABAs and phones with provisioning status and error, reason code, platform `reference` and `sessionId`, coexistence state, token expiry | view | `listAccountResources`, `listWabas` | Nothing |
 | `number_recheck` | Re-run provisioning for a WABA stuck in pending or failed | configure | `reconcileWaba` | Nothing |
-| `status_get` | Health and counters for a WABA | view | `getStatus` | Nothing |
-| `webhook_get` | Subscriber URL, whether a secret is set, the last forward | operate | `getSubscriberConfig` | Nothing. The secret is never returned |
-| `webhook_set` | Set the subscriber URL; generate, keep, remove or supply the signing secret. A generated secret is delivered by claim | configure ⬆ | `setSubscriberConfig` | Secret claims in the control plane (§3.6) |
+| `status_get` | Health as `GET /v1/wabas/{wabaId}/health` gives it (reason, target source, last forward, held, send state, bulk pause, quality) and counters for a WABA. Never a URL or a secret | view | `getStatus`, `getWabaHealth` | Nothing |
+| `reference_set` | Fill a WABA's empty platform `reference`; another one is a conflict | configure | `setWabaReference` | Nothing |
+| `connect_session_create` | A connect session for a platform's customer (platform permission, `returnUrl` on the return origin the platform set in the console) | administer ⬆ | `startConnectSession` | Nothing |
+| `webhook_get` | The subscriber URL in force and whether it is the WABA's own or the account's webhook (`source`), whether a secret is set, the last forward | operate | `getSubscriberConfig` | Nothing. The secret is never returned |
+| `webhook_set` | Not shipped (decision eccos-sqtv.3): the webhook is set on the console's Webhooks screen, and no tool removes a number | — | — | — |
 | `webhook_resubscribe` | Redo the Meta webhook subscription | configure ⬆ | `resubscribe` | Nothing |
 | `api_keys_list` | Key ids, labels, created and revoked times, and pending claims | administer | `listApiKeys` | Pending claims in the read |
 | `api_key_create` | Create a claim for a new key; `delivery: "inline"` returns the key instead | administer ⬆ | `issueApiKey` | Secret claims in the control plane: `createSecretClaim`, `redeemSecretClaim` |
@@ -676,13 +674,13 @@ against the account) still run on every call, as they do for the console.
 | Stale privilege after a role change or removal | Role and membership are read on every request | One request |
 | Malicious or look-alike client (open registration) | Consent is never skipped; the page shows the redirect host; sensitive actions need the separate step-up; registration is rate-limited | A person can still approve a client they should not. This is phishing, and the grant is visible and revocable |
 | Prompt injection: a WhatsApp message tells the agent to act | Message-reading tools (phase 2) and writing tools use different scopes; step-up tools need an elevation a person approved knowing which tool asked; destructive tools are annotated so clients confirm; erasure is not exposed | **Real and not removable by Eccos.** An agent holding `view` and `send` that reads hostile inbound text can be talked into sending, and during an elevation into a step-up tool. Document it; recommend separate grants for reading conversations and for administration |
-| Secrets in the model's context | Minted secrets are delivered by claim, so the value goes from Eccos to its destination (§3.6) | Inline delivery when the caller opts in; a signing secret the caller supplies; the connection link, which is meant to be handed over. None is ever logged |
+| Secrets in the model's context | Minted secrets are delivered by claim, so the value goes from Eccos to its destination (§3.6) | Inline delivery when the caller opts in; the connection link, which is meant to be handed over. None is ever logged |
 | Claim token intercepted (it is a bearer value for 10 minutes, and it does pass through the model) | Single use; POST only, so previews and scanners neither read nor spend it; token in the body or the fragment, never a path or query; nothing exists until it is spent; a per-caller limit on wrong tokens; it stops resolving when its creator loses the right | Whoever reads the agent's context inside the window and redeems first gets the secret. The rightful redeemer then gets `410`, which is the signal to revoke the key, visible by then under its label |
 | Elevation abused: an agent asks for approval the person did not expect | The approval page names the agent, the workspace and the tool that asked; it requires the grant's own user, signed in, with TOTP; requests expire in 10 minutes and one is pending per grant | Sudo semantics: once approved, every step-up tool is open to that agent for 24 hours, not only the one that asked. The person can end it early |
 | Approval link sent to the wrong person | The link is a pointer; only the grant's user, still owner or admin, can approve | None |
 | Spend and abuse through sends | `eccos:send` is its own scope; a per-user, per-client rate limit in `apps/mcp`; `GatewayRPC` sends already pass `checkSendRate` on the same `accountId:wabaId` key as `/v1` (§ 8.1) | The account's send budget is shared between the agent, the console and `/v1` |
 | SSRF through CIMD fetches | HTTPS only, strictly public fetch, no redirects, size and time caps | Weaker than the DNS pinning Better Auth's docs ask for; a Worker has no internal network to reach |
-| Subscriber URL SSRF | Unchanged: `webhook_set` goes through `setSubscriberConfig` and its existing validation | As today (DNS rebinding after save) |
+| Subscriber URL SSRF | No tool writes the subscriber URL (decision eccos-sqtv.3); the console's write keeps its existing validation | As today in the console (DNS rebinding after save) |
 | Flooding the public endpoints | Cloudflare edge; Rate Limiting binding on `/mcp`; Better Auth's rate limiter on the OAuth endpoints | `authorize` costs D1 reads per request. An unauthenticated request never reaches it: a missing or malformed bearer is refused in `apps/mcp` |
 | Content or secrets in logs | Audit lines carry ids, tool name, client id and outcome only, following `server/audit.ts`; tool inputs and results are never logged | Convention plus types, as elsewhere |
 

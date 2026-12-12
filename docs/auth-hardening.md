@@ -145,6 +145,8 @@ the session.
 | Making a connection link | `STEP_UP_ROWS["connect-link"]`: `openConnectLink` when it makes or replaces a link (reading its status needs none) |
 | Conversation retention write (it purges history) | `STEP_UP_ROWS["conversation-retention"]`: `setConversationRetention` |
 | Resubscribe (the Meta webhook handshake) | `STEP_UP_ROWS.resubscribe`: `resubscribe` |
+| Changing or removing a forwarding target | `STEP_UP_ROWS["forwarding-target"]`: `setAccountWebhook` when the workspace has a target, `setSubscriberConfig` when the number already forwards somewhere (its own target or the workspace's); the first one needs only `configure` |
+| Changing or removing a platform's return origin | `STEP_UP_ROWS["return-origin"]`: `setPlatformReturnOrigin` when the account has an origin; the first one needs only `configure` |
 | Invitations and member changes | Every write in `src/members.ts` (invite, resend, cancel, change role, remove) calls `requireStepUp` after its role check and returns the refusal's reason; resend and cancel write the invitation row through the adapter, which no hook sees. Better Auth's `organizationHooks` gate the plugin's own calls again (`stepUpOrganizationHooks`: `beforeCreateInvitation`, before the invitation rate limit spends a strike, `beforeCancelInvitation`, `beforeUpdateMemberRole`, `beforeRemoveMember`) |
 | Changing or revealing a factor | `STEP_UP_ACCOUNT_PATHS`, once the account has a second factor: `change-password`, `change-email`, `two-factor/enable`, `two-factor/disable`, `two-factor/generate-backup-codes`, `two-factor/get-totp-uri`. An account with no TOTP can still change its password, and enroll with the mailed code; `get-totp-uri` is refused for it |
 
@@ -160,11 +162,12 @@ attach (`connectWithToken`). Meta's window opens on the click, before the start
 answers, so a step-up refusal there was found only after the customer had
 already gone through Meta, and most admins never enrolled a second factor.
 
-Saving or removing the forwarding target (`setSubscriberConfig`) and issuing or
-revoking an API key (`issueApiKey`, `revokeApiKey`) have no step-up either, only
-the role: `configure` for the target, `administer` for keys. Both are the first
-step of the post-connect setup, where a step-up stopped most new customers
-before their first message.
+Setting the workspace's first forwarding target (`setAccountWebhook`) and
+issuing or revoking an API key (`issueApiKey`, `revokeApiKey`) have no step-up
+either, only the role: `configure` for the target, `administer` for keys. Both
+are the first step of the post-connect setup, where a step-up stopped most new
+customers before their first message. Changing or removing an existing target
+redirects events, so it takes the `forwarding-target` row, whichever level it is set at.
 
 Export and erasure have no console path: they are reachable only with an
 account API key, so there is nothing for a session step-up to gate. A console

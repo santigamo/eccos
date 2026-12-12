@@ -56,6 +56,10 @@ describe("capabilities", () => {
       expect("eraseByPhone" in gateway).toBe(false);
       expect("resolveSecretClaim" in gateway).toBe(false);
       expect("redeemSecretClaim" in gateway).toBe(false);
+      // Changing where events go or where customers return, and removing a number, stay in the console (eccos-sqtv.3).
+      for (const method of ["setSubscriberConfig", "setAccountWebhook", "setPlatformReturnOrigin", "removeAccountWaba"]) {
+        expect(method in gateway).toBe(false);
+      }
       expect("requestElevation" in console).toBe(false);
       expect("authorize" in console).toBe(false);
     }
@@ -93,25 +97,21 @@ describe("createSecretClaim, gated by what the claim mints", () => {
   const creator = { userId: "u", clientId: "c" };
   const deps = () => capabilities({ role: "owner", actions: [...owner.actions] }, clients);
 
-  it("hands it to administer for API keys and to configure for subscriber secrets, and to no other action", async () => {
+  it("hands it to administer for API keys, and to no other action: webhook secrets stay in the console (eccos-sqtv.3)", async () => {
     createSecretClaim.mockClear();
     await deps().for("administer").gateway.createSecretClaim("a", { kind: "api_key", label: "ci" }, creator);
-    await deps().for("configure").gateway.createSecretClaim("a", { kind: "subscriber_secret", wabaId: "w" }, creator);
 
-    expect(createSecretClaim.mock.calls).toEqual([
-      ["a", { kind: "api_key", label: "ci" }, creator],
-      ["a", { kind: "subscriber_secret", wabaId: "w" }, creator],
-    ]);
-    for (const action of ["view", "operate", "send"] as const) {
+    expect(createSecretClaim.mock.calls).toEqual([["a", { kind: "api_key", label: "ci" }, creator]]);
+    for (const action of ["view", "operate", "send", "configure"] as const) {
       expect("createSecretClaim" in (deps().for(action as never) as unknown as { gateway: object }).gateway).toBe(false);
     }
   });
 
   it("types each action to its own claim kinds", async () => {
-    // @ts-expect-error a subscriber secret claim is configure, not administer.
+    // @ts-expect-error a subscriber secret claim is bound to no action.
     await expect(deps().for("administer").gateway.createSecretClaim("a", { kind: "subscriber_secret", wabaId: "w" }, creator)).rejects.toThrow();
-    // @ts-expect-error an API key claim is administer, not configure.
-    await expect(deps().for("configure").gateway.createSecretClaim("a", { kind: "api_key" }, creator)).rejects.toThrow();
+    // @ts-expect-error configure mints no claim.
+    expect(deps().for("configure").gateway.createSecretClaim).toBeUndefined();
     // @ts-expect-error view mints no claim.
     expect(deps().for("view").gateway.createSecretClaim).toBeUndefined();
   });
@@ -119,11 +119,9 @@ describe("createSecretClaim, gated by what the claim mints", () => {
   it("refuses the other kind at runtime too, before the gateway is called", async () => {
     createSecretClaim.mockClear();
     const administer = deps().for("administer").gateway.createSecretClaim as (...args: unknown[]) => Promise<unknown>;
-    const configure = deps().for("configure").gateway.createSecretClaim as (...args: unknown[]) => Promise<unknown>;
 
     await expect(administer("a", { kind: "subscriber_secret", wabaId: "w" }, creator)).rejects.toThrow("a subscriber_secret claim is not administer");
-    await expect(configure("a", { kind: "api_key" }, creator)).rejects.toThrow("a api_key claim is not configure");
-    await expect(configure("a", null, creator)).rejects.toThrow("a undefined claim is not configure");
+    await expect(administer("a", null, creator)).rejects.toThrow("a undefined claim is not administer");
     expect(createSecretClaim).not.toHaveBeenCalled();
   });
 });
@@ -226,6 +224,24 @@ describe("permissions table", () => {
         [consoleGateway, `/** Key metadata for the caller's account. \`administer\`, like issuing: which * keys exist is part of managing them. */`],
       ],
     },
+    // The platform API's reads and writes have no console screen of their own; each is gated as the
+    // console gates the same data: the WABA list, the status, a WABA's settings, the connection link.
+    listWabas: {
+      action: "view",
+      evidence: [[consoleGateway, `const account = await resolveOrganizationAccount(gateway); return account.resources; }, "view"),`]],
+    },
+    getWabaHealth: {
+      action: "view",
+      evidence: [[consoleGateway, `withScopedData({ action: "view", wabaId: data?.wabaId }, (gateway, org) => gateway.readStatus(org),`]],
+    },
+    setWabaReference: {
+      action: "configure",
+      evidence: [[consoleGateway, `{ action: "configure", wabaId: data.wabaId, rejectUnknown: true, scope: "any" }, async (gateway, scope) => {`]],
+    },
+    startConnectSession: {
+      action: "administer",
+      evidence: [[consoleStepUp, `"connect-link": "administer",`]],
+    },
     getSubscriberConfig: {
       action: "operate",
       evidence: [[consoleGateway, `withScopedData({ action: "operate", wabaId: data?.wabaId, scope: "any" }, (gateway, org) => gateway.readSubscriberConfig(org),`]],
@@ -259,10 +275,6 @@ describe("permissions table", () => {
       ],
     },
     reconcileWaba: { action: "configure", evidence: [[consoleGateway, `return gateway.reconcileWaba(data.wabaId, account.accountId); }, "configure"),`]] },
-    setSubscriberConfig: {
-      action: "configure",
-      evidence: [[consoleGateway, `{ action: "configure", wabaId: data.wabaId, rejectUnknown: true, scope: "any" }, (gateway, scope) => {`]],
-    },
     resubscribe: {
       action: "configure",
       evidence: [
@@ -317,7 +329,7 @@ describe("permissions table", () => {
      * The secret-claim methods have no console call site yet: the claim page (task 1.4c) redeems,
      * and nothing in the console creates or lists claims. Their rows are justified from the design
      * (§ 3.6, § 4) and the contract's scope table (§ 4) instead, which is what the console's API
-     * keys and subscriber config pages will follow.
+     * keys page will follow.
      */
     listSecretClaims: {
       action: "administer",
@@ -331,13 +343,6 @@ describe("permissions table", () => {
       evidence: [
         [design, "| `api_key_create` | Create a claim for a new key; `delivery: \"inline\"` returns the key instead | administer ⬆ |"],
         [contract, "| `eccos:administer` | Connection link, API keys, billing state and checkout, export | `administer` | admin |"],
-      ],
-    },
-    "createSecretClaim:subscriber_secret": {
-      action: "configure",
-      evidence: [
-        [design, "| `webhook_set` | Set the subscriber URL; generate, keep, remove or supply the signing secret. A generated secret is delivered by claim | configure ⬆ |"],
-        [contract, "| `eccos:configure` | Templates, subscriber config write, resubscribe, re-check a number, phone settings | `configure` | admin |"],
       ],
     },
   };

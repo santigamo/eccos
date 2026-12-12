@@ -11,10 +11,15 @@ export const WABA_REMOVALS_SCHEMA = `CREATE TABLE IF NOT EXISTS waba_removals (
   removed_at INTEGER NOT NULL
 );`;
 
+/**
+ * A row still here names an account whose data the object may hold: the next owner's
+ * `claimOwner` clears it, and the same owner reconnecting cancels it. So an account
+ * removing the WABA before its claim ran leaves the earlier row as it is.
+ */
 export function recordRemoval(sql: SqlStorage, accountId: string, wabaId: string, now = Date.now()): void {
   sql.exec(
     `INSERT INTO waba_removals (waba_id, account_id, removed_at) VALUES (?, ?, ?)
-     ON CONFLICT(waba_id) DO UPDATE SET account_id = excluded.account_id, removed_at = excluded.removed_at`,
+     ON CONFLICT(waba_id) DO NOTHING`,
     wabaId,
     accountId,
     now,

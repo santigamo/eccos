@@ -146,6 +146,11 @@ export const it: ScheduledCopy = {
       `Esiste già un invio con questa chiave${existing ? ` (${existing.status} per ${existing.when})` : ""}. Scegli un'altra chiave.`,
     invalidTime: "Quell'ora non si può programmare.",
     invalidRequest: "Eccos ha rifiutato questa richiesta.",
+    accountSuspended: "Eccos ha sospeso questo spazio di lavoro, quindi non si può programmare nulla.",
+    bulkPaused: (reason: string | null) =>
+      reason === "meta_368"
+        ? "Meta ha bloccato temporaneamente questo account per una violazione delle sue regole, quindi gli invii programmati sono in pausa finché il supporto di Eccos non la toglie. Non è stato programmato nulla."
+        : "Meta valuta di bassa qualità uno dei numeri di questo account, quindi gli invii programmati sono in pausa finché non migliora. Non è stato programmato nulla.",
     subscriptionRequired: "Gli invii sono in pausa per questo spazio di lavoro, quindi non si può programmare nulla.",
     noPhone: "Questo numero non è più collegato all'account.",
     tooManyPending: "Questo account ha già 50.000 invii in attesa, che è il limite.",

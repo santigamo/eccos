@@ -11,8 +11,8 @@ import { getControlPlaneStub } from "../../src/control-plane-stub";
  * The gateway owns Meta's callback, so without a return target the flow ends on
  * the gateway's own result page and the operator is stranded outside the app.
  * These tests pin the whole round trip: the console's return URL travels on the
- * connect state, survives the paths where that state is gone, and never widens
- * into an open redirect.
+ * connect state, survives the paths where that state is used or its cookie gone,
+ * and never widens into an open redirect.
  */
 
 const CONSOLE_RETURN = "https://app.eccos.chat/numbers";
@@ -98,7 +98,7 @@ afterEach(async () => {
  * first test exists to prove the redirect did not take them with it.
  */
 describe("Embedded Signup hands off to Meta in one navigation", () => {
-  it("redirects to Meta's dialog with both cookies on the redirect response", async () => {
+  it("redirects to Meta's dialog with the state cookie on the redirect response", async () => {
     const rpc = new GatewayRPC(createExecutionContext(), env);
     const { url, state } = await rpc.startConnectForAccountId(accountId, CONSOLE_RETURN);
 
@@ -113,35 +113,30 @@ describe("Embedded Signup hands off to Meta in one navigation", () => {
     expect(location.searchParams.get("redirect_uri")).toBe("https://gateway.example/connect");
     expect(location.searchParams.get("response_type")).toBe("code");
 
-    // A redirect carries Set-Cookie like any other response. Both cookies the
-    // callback depends on have to be here, or the way home is gone.
-    const stateCookie = setCookie(res, "eccos_connect_state");
-    expect(stateCookie).toContain(`eccos_connect_state=${state}`);
-    const returnCookie = setCookie(res, "eccos_connect_return");
-    expect(returnCookie).toContain(encodeURIComponent(CONSOLE_RETURN));
-    for (const cookie of [stateCookie, returnCookie]) {
-      expect(cookie).toContain("HttpOnly");
-      expect(cookie).toContain("Secure");
-      // Lax, not Strict: Meta's callback is a cross-site top-level GET
-      // navigation, and Strict would withhold the cookie on exactly that hop.
-      expect(cookie).toContain("SameSite=Lax");
-      expect(cookie).toContain("Path=/connect");
-      expect(cookie).toContain("Max-Age=7200");
-    }
+    // A redirect carries Set-Cookie like any other response. The callback's CSRF
+    // check and its way home both depend on this one.
+    const cookie = setCookie(res, "eccos_connect_state");
+    expect(cookie).toContain(`eccos_connect_state=${state}`);
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("Secure");
+    // Lax, not Strict: Meta's callback is a cross-site top-level GET
+    // navigation, and Strict would withhold the cookie on exactly that hop.
+    expect(cookie).toContain("SameSite=Lax");
+    expect(cookie).toContain("Path=/connect");
+    expect(cookie).toContain("Max-Age=7200");
+    // The return URL never travels in a cookie: one a sibling origin could set would redirect anywhere.
+    expect(res.headers.getSetCookie()).toHaveLength(1);
     // A cached redirect would replay a spent state at Meta.
     expect(res.headers.get("cache-control")).toBe("no-store");
     // Nothing to read: the response has no body to leak the state into.
     expect(await res.text()).toBe("");
   });
 
-  it("still redirects, and clears the mirror cookie, when no console asked for a way back", async () => {
-    // No console asked for a return, so the mirror cookie is actively cleared
-    // rather than left pointing at whatever the last flow used.
+  it("still redirects when no console asked for a way back", async () => {
     const { handoff } = await startFromConsole();
 
     expect(handoff.status).toBe(302);
     expect(handoff.headers.get("location")).toContain("facebook.com");
-    expect(setCookie(handoff, "eccos_connect_return")).toContain("Max-Age=0");
   });
 });
 
@@ -235,10 +230,9 @@ describe("Embedded Signup returns the operator to the console", () => {
     expect(new URL(res.headers.get("location") ?? "").searchParams.get("connectError")).toBe("denied");
   });
 
-  it("still finds the way home when the connect state is already gone", async () => {
-    // The case the bug hit hardest: an expired or replayed callback has no state
-    // row left to read a return URL from, so the return cookie is what keeps the
-    // operator out of the gateway's result page.
+  it("still finds the way home when the connect state is already used", async () => {
+    // The case the bug hit hardest: a replayed callback cannot use its state
+    // again, but the used state still says where the console is until it expires.
     mockGraph();
     const { state, cookies } = await startFromConsole(CONSOLE_RETURN);
     const first = await callback(`code=oauth-code&state=${encodeURIComponent(state)}`, cookies);
@@ -250,16 +244,13 @@ describe("Embedded Signup returns the operator to the console", () => {
     expect(new URL(replay.headers.get("location") ?? "").searchParams.get("connectError")).toBe("state");
   });
 
-  it("finds the way home on the mirror cookie alone when the state cookie expired", async () => {
-    // The expiry case, isolated: the operator sat on Meta's dialog past the
-    // 2-hour state cookie, so only the return cookie survives to the
-    // callback. Nothing else in the request can say where the console is.
+  it("finds the way home from the callback's state when the state cookie is gone", async () => {
+    // The cookie did not survive to the callback, so the CSRF check fails; the
+    // state Meta hands back still names the console it came from.
     mockGraph();
-    const { state, handoff } = await startFromConsole(CONSOLE_RETURN);
-    const returnOnly = setCookie(handoff, "eccos_connect_return").split(";")[0] ?? "";
-    expect(returnOnly).not.toContain("eccos_connect_state");
+    const { state } = await startFromConsole(CONSOLE_RETURN);
 
-    const res = await callback(`code=oauth-code&state=${encodeURIComponent(state)}`, returnOnly);
+    const res = await callback(`code=oauth-code&state=${encodeURIComponent(state)}`, "");
 
     expect(res.status).toBe(303);
     const location = new URL(res.headers.get("location") ?? "");

@@ -35,6 +35,10 @@ export interface CreateBroadcastInput {
 
 export type CreateBroadcastFailureCode =
   | "subscription_required"
+  /** The operator suspended the account; nothing was queued. */
+  | "account_suspended"
+  /** The WABA's bulk sends are paused; `detail` is the reason. */
+  | "bulk_paused"
   | "no_phone"
   /** Some rows break the gateway's rules; `invalid` names them (up to 100). Nothing was queued. */
   | "invalid_recipients"

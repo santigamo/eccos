@@ -13,7 +13,6 @@ export const NEXT_TOOLS = [
   "template_create",
   "template_send_test",
   "templates_list",
-  "webhook_set",
 ] as const;
 
 export type NextTool = (typeof NEXT_TOOLS)[number];

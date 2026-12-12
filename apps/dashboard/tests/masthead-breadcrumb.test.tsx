@@ -76,6 +76,7 @@ function makeWaba(
     provisionedAt: null,
     status: "active",
     provisioningError: null,
+    reference: null,
     phones: phoneNumbers.map((displayPhoneNumber, index) => ({
       phoneNumberId: `${wabaId}-${index}`,
       displayPhoneNumber,

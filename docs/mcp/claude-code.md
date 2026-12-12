@@ -23,7 +23,7 @@ From a shell, `claude mcp login eccos` does the same; add `--no-browser` over SS
 To end access, revoke the agent in the console under **Settings > Connected agents**, then
 `claude mcp remove eccos`: removing the server deletes the local tokens but does not revoke them.
 
-API keys and webhook secrets come back as a one-time claim with a command that writes them to
+API keys come back as a one-time claim with a command that writes them to
 `.env`, so the secret never enters the conversation. Let Claude run the command as is.
 
 ## Use it

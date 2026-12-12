@@ -2,11 +2,11 @@ import { McpServer, type ServerContext, createRequestStateCodec } from "@modelco
 import { auditEvent } from "../audit";
 import { apiKeyCreate, apiKeyRevoke, apiKeysList } from "./api-keys";
 import { billingCheckoutLink, billingGet } from "./billing";
-import { connectLinkCreate, connectStatus } from "./connect";
-import { numberRecheck, numbersList, statusGet } from "./numbers";
+import { connectLinkCreate, connectSessionCreate, connectStatus } from "./connect";
+import { numberRecheck, numbersList, referenceSet, statusGet } from "./numbers";
 import { type Clients, type ElevationState, type McpActor, type ToolDefinition, capabilities, registerTool, toolActions } from "./registry";
 import { TEMPLATE_TOOLS } from "./templates";
-import { webhookGet, webhookResubscribe, webhookSet } from "./webhook";
+import { webhookGet, webhookResubscribe } from "./webhook";
 import { workspaceGet } from "./workspace-get";
 
 /** Every tool the server ships, one table. */
@@ -16,11 +16,12 @@ export const TOOLS: readonly ToolDefinition[] = [
   billingCheckoutLink,
   connectLinkCreate,
   connectStatus,
+  connectSessionCreate,
   numbersList,
   numberRecheck,
+  referenceSet,
   statusGet,
   webhookGet,
-  webhookSet,
   webhookResubscribe,
   apiKeysList,
   apiKeyCreate,

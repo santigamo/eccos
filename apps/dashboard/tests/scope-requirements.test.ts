@@ -33,6 +33,7 @@ function accountReady(wabaCount: number): DashboardState {
         provisionedAt: null,
         status: "pending" as const,
         provisioningError: null,
+        reference: null,
         phones: [],
         coexistence: {
           onboardingType: "standard" as const,
@@ -72,10 +73,9 @@ describe("SCOPE_REQUIREMENTS", () => {
       // would lock the one form that creates one.
       "/numbers/attach-token": "none",
       "/workspaces/new": "none",
-      // WABA-level, like /templates: the forwarding target is what an operator
-      // prepares BEFORE any traffic, so it must be reachable on a WABA that is
-      // still waiting for its phone number.
-      "/webhooks": "waba",
+      // Account-level: the workspace's forwarding target is what a platform
+      // names BEFORE its first number connects.
+      "/webhooks": "none",
       "/templates": "waba",
       // Authoring is a page of its own and needs what the list needs: the WABA.
       "/templates/new": "waba",
@@ -151,9 +151,8 @@ describe("scope predicates", () => {
     expect(requirementSatisfied("/numbers", empty)).toBe(true);
     expect(requirementSatisfied("/workspaces/new", empty)).toBe(true);
     expect(requirementSatisfied("/templates", empty)).toBe(false);
-    // Nothing to forward to yet, and nothing to configure: /webhooks is a
-    // WABA-level page and stays locked with zero WABAs.
-    expect(requirementSatisfied("/webhooks", empty)).toBe(false);
+    // The workspace's forwarding target is named before the first number connects.
+    expect(requirementSatisfied("/webhooks", empty)).toBe(true);
     // The OTHER way out, and it has to stay reachable: its token panel attaches
     // the Cloud API test number, which by definition is needed by an account
     // that has none.
