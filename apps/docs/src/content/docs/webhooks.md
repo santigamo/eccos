@@ -8,8 +8,10 @@ description: "Receive WhatsApp messages and delivery statuses on your own HTTPS 
 Set the **Forwarding URL** and **Signing secret** in the console under **Webhooks**. The URL must
 be `https`, without credentials, and not a private or local host. Until a URL is set, events are
 queued, not attempted, and go out when you save one; queued events expire with the retention
-window (30 days by default). The target is per WABA: each connected WABA has its own URL and
-secret.
+window (30 days by default). The target belongs to the workspace: every WABA you connect forwards
+to it, including ones connected after you set it. You can set it before your first number.
+Changing or removing it asks for your two-factor code. It is set in the console only; the API
+cannot read or change it.
 
 ## The request
 

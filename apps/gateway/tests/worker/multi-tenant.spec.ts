@@ -525,7 +525,7 @@ describe("account-scoped control plane", () => {
       { phoneNumberId: "PN_HTTP_B1", displayPhoneNumber: "+34 600 000 103" },
     ])).toHaveProperty("status", 202);
     await runInDurableObject(getGatewayStubForWaba(env, "WABA_HTTP_A"), async (gateway: EccosGateway) => {
-      expect(gateway.getSubscriberConfig()).toEqual({
+      expect(gateway.getSubscriberConfig({ accountId: "acc-http-a", operational: true })).toEqual({
         url: "https://tenant-a.example/webhook",
         hasSecret: true,
         lastForward: null,

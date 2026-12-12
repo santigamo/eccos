@@ -207,7 +207,8 @@ describe("secret claims", () => {
     expect(await rpc().redeemSecretClaim(issued.token)).toMatchObject({
       secret: expect.stringMatching(/^[0-9a-f]{64}$/),
     });
-    expect(await rpc().getSubscriberConfig("WABA_A", accountId)).toMatchObject({ url: null, hasSecret: true });
+    expect(await rpc().getSubscriberConfig("WABA_A", accountId)).toMatchObject({ url: null });
+    expect(await storedSecret("WABA_A")).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("fails closed when the workspace's organization link is not active", async () => {

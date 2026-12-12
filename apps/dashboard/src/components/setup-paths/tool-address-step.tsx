@@ -6,6 +6,7 @@ import { rich } from "../../lib/rich-text";
 import { errors } from "../../messages/errors";
 import { setup } from "../../messages/setup";
 import { setSubscriberConfig } from "../../server/gateway";
+import { withStepUp } from "../../lib/step-up";
 import { Callout } from "../ui/callout";
 import { Stepper } from "../connect-wizard/stepper";
 import { BackAction, PrimaryAction, Rail, WizardCard, WizardFooter, WizardHeading } from "../connect-wizard/wizard-frame";
@@ -46,7 +47,7 @@ export function ToolAddressStep({
     setError(null);
     try {
       const target = url.trim();
-      const res = await setSubscriberConfig({ data: { url: target, wabaId } });
+      const res = await withStepUp(() => setSubscriberConfig({ data: { url: target, wabaId } }));
       if (res.ok) onSaved(target, res.data.savedAt);
       else setError(friendlyFailure(res, m.address.failed, e.failure));
     } finally {

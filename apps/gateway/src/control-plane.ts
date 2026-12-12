@@ -16,6 +16,8 @@ import type {
   SecretClaimCreator,
   SecretClaimRefusal,
   SecretClaimRequest,
+  SetSubscriberConfigInput,
+  AccountWebhook,
 } from "@eccos/gateway-contract";
 import {
   CONNECT_LINKS_SCHEMA,
@@ -73,6 +75,7 @@ import {
 } from "./coexistence";
 import {
   SEALED_TOKEN_PREFIX,
+  accountWebhookAad,
   openToken,
   requireTokenEncryptionKey,
   sealToken,
@@ -201,6 +204,22 @@ export interface AccountWaba {
   /** Coexistence onboarding obligations and their 24-hour deadline (eccos-vss). */
   coexistence: CoexistenceState;
   sendState: SendState;
+}
+
+/** Where a WABA's events go when it has no target of its own. */
+export interface ForwardTarget {
+  url: string;
+  secret: string | null;
+}
+
+/** See `EccosControlPlane.forwardingRoute`. `owner` is null when no account has the WABA. */
+export interface ForwardingRoute {
+  owner: string | null;
+  /** Active or disconnected: Meta may still deliver, so the WABA still forwards. */
+  operational: boolean;
+  removedOwner: string | null;
+  held: boolean;
+  target: ForwardTarget | null;
 }
 
 /** Ownership metadata of a WABA — every credential is excluded. */
@@ -920,6 +939,12 @@ export class EccosControlPlane extends DurableObject<Env> {
           this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} TEXT`);
         }
       }
+      // The account's forwarding target: webhook_secret holds only an `ecs1.` envelope.
+      for (const column of ["webhook_url", "webhook_secret"]) {
+        if (!accountColumns.some((row) => row.name === column)) {
+          this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} TEXT`);
+        }
+      }
       if (!accountColumns.some((row) => row.name === "connected_at")) addFunnelClock(this.sql);
       for (const [column, type] of [
         ["activated_at", "INTEGER"],
@@ -1187,13 +1212,17 @@ export class EccosControlPlane extends DurableObject<Env> {
   /** Every active WABA with its account's organization and billing status, for the operator's usage read. */
   listActiveWabaOwners(): UsageOwner[] {
     return this.sql
-      .exec("SELECT account_id, waba_id FROM wabas WHERE status = 'active' ORDER BY waba_id")
+      .exec(
+        `SELECT w.account_id, w.waba_id, a.webhook_url FROM wabas w LEFT JOIN accounts a ON a.account_id = w.account_id
+         WHERE w.status = 'active' ORDER BY w.waba_id`,
+      )
       .toArray()
       .map((row) => {
         const accountId = row.account_id as string;
         return {
           accountId,
           wabaId: row.waba_id as string,
+          accountWebhook: row.webhook_url !== null,
           organizationId: this.organizationOf(accountId),
           billingStatus: this.billingStatusOf(accountId),
         };
@@ -1210,10 +1239,66 @@ export class EccosControlPlane extends DurableObject<Env> {
     });
   }
 
-  /** Whether the WABA's forwarding is held: the rule that blocks sends (`blocksSends`) holds it too. */
-  forwardingHeldForWaba(wabaId: string): boolean {
-    const row = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", validateWabaId(wabaId, "wabaId")).toArray()[0];
-    return row !== undefined && blocksSends(this.billingStatusOf(row.account_id as string));
+  /**
+   * What one drain of the WABA needs, in one read: who owns it, whether it is operational,
+   * the account a pending removal names, whether billing holds forwarding (the rule that
+   * blocks sends), and the account's forwarding target.
+   */
+  async forwardingRoute(wabaId: string): Promise<ForwardingRoute> {
+    const id = validateWabaId(wabaId, "wabaId");
+    const removedOwner = removedOwnerOf(this.sql, id);
+    const row = this.sql
+      .exec(
+        `SELECT w.account_id, w.status, a.webhook_url, a.webhook_secret
+         FROM wabas w LEFT JOIN accounts a ON a.account_id = w.account_id WHERE w.waba_id = ?`,
+        id,
+      )
+      .toArray()[0];
+    if (!row) return { owner: null, operational: false, removedOwner, held: false, target: null };
+    const owner = row.account_id as string;
+    const url = (row.webhook_url as string | null) ?? null;
+    return {
+      owner,
+      operational: row.status === "active" || row.status === "disconnected",
+      removedOwner,
+      held: blocksSends(this.billingStatusOf(owner)),
+      target: url === null ? null : { url, secret: await this.openWebhookSecret(owner, row.webhook_secret) },
+    };
+  }
+
+  /** The account's forwarding target as the console sees it: the secret never leaves. */
+  accountWebhook(accountId: string): AccountWebhook {
+    const id = this.requireAccount(accountId);
+    const row = this.sql.exec("SELECT webhook_url, webhook_secret FROM accounts WHERE account_id = ?", id).one();
+    return { url: (row.webhook_url as string | null) ?? null, hasSecret: row.webhook_secret !== null };
+  }
+
+  /**
+   * Writes the account's forwarding target, with `SetSubscriberConfigInput`'s meaning per
+   * field; `url` arrives validated (`GatewayRPC.setAccountWebhook`). Returns whether anything
+   * changed, and the account's WABAs to wake when it did.
+   */
+  async setAccountWebhook(accountId: string, input: SetSubscriberConfigInput): Promise<{ changed: boolean; wabaIds: string[] }> {
+    const id = this.requireAccount(accountId);
+    if (typeof input.secret === "string" && input.secret.trim() === "") {
+      throw new Error("invalid subscriber secret: pass null to clear it, never an empty string");
+    }
+    const stored = this.sql.exec("SELECT webhook_url, webhook_secret FROM accounts WHERE account_id = ?", id).one();
+    const storedSecret = await this.openWebhookSecret(id, stored.webhook_secret);
+    const secret = input.secret === undefined ? storedSecret : input.secret;
+    if (input.url === stored.webhook_url && secret === storedSecret) return { changed: false, wabaIds: [] };
+    const sealed = secret === null ? null : await sealToken(requireTokenEncryptionKey(this.env), accountWebhookAad(id), secret);
+    this.sql.exec("UPDATE accounts SET webhook_url = ?, webhook_secret = ? WHERE account_id = ?", input.url, sealed, id);
+    const wabaIds = this.sql
+      .exec("SELECT waba_id FROM wabas WHERE account_id = ? ORDER BY waba_id", id)
+      .toArray()
+      .map((row) => row.waba_id as string);
+    return { changed: true, wabaIds };
+  }
+
+  private async openWebhookSecret(accountId: string, stored: unknown): Promise<string | null> {
+    if (typeof stored !== "string") return null;
+    return openToken(requireTokenEncryptionKey(this.env), accountWebhookAad(accountId), stored);
   }
 
   /** The account's WABAs, and whether its forwarding is still held: what a replay needs. */

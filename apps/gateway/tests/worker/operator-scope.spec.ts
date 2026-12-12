@@ -3,6 +3,7 @@ import { createExecutionContext, runInDurableObject, reset } from "cloudflare:te
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GatewayRPC } from "../../src/rpc";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
+import { getGatewayStubForWaba } from "../../src/gateway-stub";
 
 const TEST_WABA_ID = "WABA_TEST";
 const TEST_ACCOUNT_ID = "test-account";
@@ -64,6 +65,8 @@ describe("account-scoped operator RPC", () => {
         phones: [],
       });
     });
+    // As provisioning does before it finds the WABA has no phone yet.
+    await getGatewayStubForWaba(env, "WABA_AWAITING_PHONE").claimOwner(TEST_ACCOUNT_ID, null);
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(JSON.stringify({ data: [] }), {
         status: 200,

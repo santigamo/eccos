@@ -285,9 +285,19 @@ describe("ReceiverNotices", () => {
 
 describe("ForwardingTargetPanel", () => {
   const configured = renderToStaticMarkup(
-    <ForwardingTargetPanel config={CONFIGURED} wabaId="waba-a" />,
+    <ForwardingTargetPanel config={CONFIGURED} />,
   );
   const empty = renderToStaticMarkup(<ForwardingTargetPanel config={EMPTY} />);
+  const overridden = renderToStaticMarkup(
+    <ForwardingTargetPanel config={CONFIGURED} override={{ wabaId: "waba-a", url: "https://own.example/hook" }} />,
+  );
+
+  test("shows a number's own target, and the way back to the workspace's", () => {
+    expect(overridden).toContain("This number&#x27;s own target");
+    expect(overridden).toContain("https://own.example/hook");
+    expect(overridden).toContain("Use the workspace target");
+    expect(configured).not.toContain("Use the workspace target");
+  });
 
   test("pre-fills the stored URL and offers to remove it", () => {
     expect(configured).toContain('value="https://receiver.example/hook"');

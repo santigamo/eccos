@@ -73,7 +73,7 @@ describe("alarm timings", () => {
       expect.objectContaining({
         area: "alarm",
         totalMs: 6_000,
-        billingHold: 0,
+        route: 0,
         drain: 6_000,
         sweep: 0,
         activation: 0,

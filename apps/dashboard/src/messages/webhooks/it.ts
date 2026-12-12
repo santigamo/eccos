@@ -8,7 +8,7 @@ export const it: WebhooksCopy = {
 
   tag: { forwarding: "inoltro attivo", paused: "in pausa", noTarget: "nessuna destinazione" },
 
-  oneTarget: "Una destinazione per account WhatsApp Business · Tutti i suoi numeri inoltrano qui",
+  oneTarget: "Una destinazione per lo spazio di lavoro · Tutti i numeri inoltrano qui, tranne quelli con una propria",
 
   facts: {
     label: "L'inoltro in sintesi",
@@ -109,8 +109,13 @@ export const it: WebhooksCopy = {
     cancel: "Annulla",
     saved: "Salvato. Destinazione di inoltro aggiornata.",
     removed: "Rimossa. Gli eventi aspettano una destinazione.",
+    overrideTitle: "Destinazione propria di questo numero",
+    overrideBody: "Gli eventi di questo account WhatsApp Business arrivano qui invece che alla destinazione dello spazio di lavoro.",
+    useWorkspace: "Usa la destinazione dello spazio di lavoro",
+    confirmUseWorkspace: "Rimuovere la destinazione propria di questo numero e il suo segreto? I suoi eventi andranno alla destinazione dello spazio di lavoro, e resteranno in coda finché non ce n'è una.",
+    overrideRemoved: "Rimossa. Questo numero inoltra alla destinazione dello spazio di lavoro.",
     confirmRemove:
-      "Rimuovere la destinazione di inoltro? Dopo non viene inoltrato nulla, e gli eventi restano in coda invece di fallire verso una destinazione che non c'è più. Il segreto di firma viene conservato.",
+      "Rimuovere la destinazione di inoltro dello spazio di lavoro? I numeri senza una destinazione propria non inoltrano più nulla, e i loro eventi restano in coda invece di fallire verso una destinazione che non c'è più. Il segreto di firma viene conservato.",
   },
 
   resubscribe: {

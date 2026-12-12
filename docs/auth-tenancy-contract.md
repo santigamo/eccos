@@ -118,7 +118,7 @@ defaults; `operator` and `viewer` are configured custom roles):
 | Retry delivery | operator | — | |
 | Cancel broadcast or scheduled send | operator | — | Stops sends not yet attempted; ids-only audit line |
 | Subscriber config read | operator | — | Secret value never returned |
-| Subscriber config write | admin | — | No step-up: it is the first step of the post-connect setup, and the role check stays |
+| Subscriber config write (the workspace's forwarding target, or a number's own) | admin | **Yes**, to change or remove a target the workspace or the number already forwards to | Setting the first one needs no step-up: it is the first step of the post-connect setup, and the role check stays (step-up row `forwarding-target`). Console-only, never on `/v1`; audit line `subscriber_config_write` without the URL or the secret |
 | Resubscribe webhook (Meta handshake) | admin | **Yes** | |
 | API key management (issue/revoke) | admin | — | Keys are machine credentials only. No step-up, for the same reason as the subscriber config write |
 | Embedded Signup `/connect` start, token attach | admin | — | Issues the account-bound OAuth state. No step-up: Meta's window opens on the click, before the start answers, so a refusal would only show after the customer went through Meta |

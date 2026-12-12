@@ -88,8 +88,8 @@ there. Copying blank templates does not recover a production configuration.
 The Workers target is **account-scoped by default**: there are no global tenant credentials.
 Per-WABA Meta credentials (tokens, phone ids), account API keys, and subscriber settings are
 **runtime/control-plane/WABA state** — the operator creates the account and registers WABAs through
-the bootstrap API or Embedded Signup (`docs/multi-tenancy.md`), and the dashboard rotates
-subscriber targets per WABA.
+the bootstrap API or Embedded Signup (`docs/multi-tenancy.md`), and the dashboard sets the
+account's forwarding target, which every WABA without its own uses.
 
 ### `apps/gateway` — required app-level secrets
 

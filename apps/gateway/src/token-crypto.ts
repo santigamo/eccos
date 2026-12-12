@@ -110,6 +110,11 @@ export function wabaTokenAad(accountId: string, wabaId: string): string {
   return `eccos.waba.v1:${accountId}:${wabaId}`;
 }
 
+/** Additional authenticated data binding a sealed forwarding secret to one account. */
+export function accountWebhookAad(accountId: string): string {
+  return `eccos.account-webhook.v1:${accountId}`;
+}
+
 /** True when the stored value is an `ecs1` envelope (structure only — opening
  * it is what actually proves it). */
 export function isSealedToken(value: unknown): value is string {

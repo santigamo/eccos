@@ -210,7 +210,7 @@ describe("permissions table", () => {
     reconcileWaba: { action: "configure", evidence: [[consoleGateway, `return gateway.reconcileWaba(data.wabaId, account.accountId); }, "configure"),`]] },
     setSubscriberConfig: {
       action: "configure",
-      evidence: [[consoleGateway, `{ action: "configure", wabaId: data.wabaId, rejectUnknown: true, scope: "any" }, (gateway, scope) => {`]],
+      evidence: [[consoleGateway, `{ action: "configure", wabaId: data.wabaId, rejectUnknown: true, scope: "any" }, async (gateway, scope) => {`]],
     },
     resubscribe: {
       action: "configure",

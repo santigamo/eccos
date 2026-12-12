@@ -61,6 +61,7 @@ describe("GatewayRPC with a registered account", () => {
       latency: null,
       circuitOpenUntil: null,
       consecutiveFailures: 0,
+      source: null,
     });
 
     // Another account cannot address this WABA (fail closed).
