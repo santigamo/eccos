@@ -25,6 +25,7 @@ beforeEach(async () => {
   await bootstrapAccount();
   await holdAlarms();
   await new GatewayRPC(createExecutionContext(), env).setAccountWebhook({ url: SUBSCRIBER_URL, secret: "s" }, TEST_ACCOUNT_ID);
+  await new GatewayRPC(createExecutionContext(), env).setPlatformReturnOrigin(TEST_ACCOUNT_ID, "https://platform.example");
   log = vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   forwarded = [];

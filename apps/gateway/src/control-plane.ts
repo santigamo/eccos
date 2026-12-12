@@ -2447,6 +2447,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const id = validateWabaId(wabaId, "wabaId");
     const refused: string[] = [];
     let adopted = 0;
+    let queued = false;
     const phones = this.ctx.storage.transactionSync(() => {
       const active = this.sql.exec("SELECT 1 FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'active'", account, id);
       if (active.toArray().length === 0) return phonesOf(id, this.sql);
@@ -2467,10 +2468,10 @@ export class EccosControlPlane extends DurableObject<Env> {
         count += 1;
         adopted += 1;
       }
-      if (adopted > 0) queueConnected(this.sql, id, Date.now(), false);
+      if (adopted > 0) queued = queueConnected(this.sql, id, Date.now(), false);
       return phonesOf(id, this.sql);
     });
-    if (adopted > 0) await this.deliverWabaNotices();
+    if (queued) await this.deliverWabaNotices(id);
     return { phones, refused };
   }
 
