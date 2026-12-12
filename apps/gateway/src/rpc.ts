@@ -1365,7 +1365,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   async startConnectSession(accountId: string, input: { reference: string; returnUrl: string }): Promise<ConnectSessionResult> {
     const account = requireAccountId(accountId, "accountId is required");
     const publicOrigin = this.env.GATEWAY_PUBLIC_URL?.trim();
-    if (!publicOrigin) throw new Error("GATEWAY_PUBLIC_URL is required for connect sessions");
+    if (!publicOrigin) return { ok: false, code: "connect_unconfigured", detail: "GATEWAY_PUBLIC_URL is required for connect sessions" };
     return openConnectSession(this.env, account, publicOrigin, input);
   }
 
