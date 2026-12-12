@@ -126,6 +126,7 @@ describe("GatewayRPC organization account bootstrap", () => {
         accountId,
         redirectUri: "https://gateway.example/connect",
         returnTo: null,
+        session: null,
       });
     });
   });

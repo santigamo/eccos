@@ -72,17 +72,19 @@ async function post(wabaId: string, messageId: string, phoneNumberId = "PNID1") 
   });
 }
 
-/** Re-runs Embedded Signup on the active test WABA, which sets it back to pending. */
+/** Re-runs Embedded Signup on the test WABA once it failed, which sets it back to pending.
+ * (An active WABA stays active through a reconnect: platform-notices.spec.ts.) */
 function reprovision() {
-  return cp((instance) =>
-    instance.beginWabaProvisioning({
+  return cp(async (instance) => {
+    instance.sql.exec("UPDATE wabas SET status = 'failed' WHERE waba_id = ?", TEST_WABA_ID);
+    return instance.beginWabaProvisioning({
       accountId: TEST_ACCOUNT_ID,
       wabaId: TEST_WABA_ID,
       metaAccessToken: "token-v2",
       callbackUrl: "https://gateway.example/webhooks/meta",
       phones: [{ phoneNumberId: "PNID1", displayPhoneNumber: "+34600000000" }],
-    }),
-  );
+    });
+  });
 }
 
 /** Leaves the test WABA `failed`, as a terminal provisioning failure does (with a sealed token, so it can be retried). */
@@ -126,16 +128,17 @@ describe("held webhooks", () => {
 
   it("a coexistence onboarding whose contacts sync Meta refuses (#10) activates and forwards its held events once", async () => {
     await gatewayStub().saveConfig({ SUBSCRIBER_WEBHOOK_URL: SUBSCRIBER_URL });
-    await cp((instance) =>
-      instance.beginWabaProvisioning({
+    await cp((instance) => {
+      instance.sql.exec("UPDATE wabas SET status = 'failed' WHERE waba_id = ?", TEST_WABA_ID);
+      return instance.beginWabaProvisioning({
         accountId: TEST_ACCOUNT_ID,
         wabaId: TEST_WABA_ID,
         metaAccessToken: "token-coex",
         callbackUrl: "https://gateway.example/webhooks/meta",
         phones: [{ phoneNumberId: "PNID1", displayPhoneNumber: "+34600000000" }],
         onboardingType: "coexistence",
-      }),
-    );
+      });
+    });
     await post(TEST_WABA_ID, "wamid.COEX_HELD");
     expect(await heldRows()).toBe(1);
 

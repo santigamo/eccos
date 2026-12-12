@@ -138,7 +138,7 @@ what error) should outlive the content itself:
 | Var (`apps/gateway/wrangler.jsonc` → `vars`) | Default | Effect when a row ages past it |
 |---|---|---|
 | `CONTENT_RETENTION_DAYS` | **30**, clamped to **7–90** | `inbound_events` (by `received_at`) and `outbound_messages` (by `created_at`) rows are **deleted**; terminal (`delivered`/`failed`) `deliveries` rows are **redacted in place** — `payload` is emptied, while `id`, `status`, `attempts`, `last_error`, `next_attempt_at`, `created_at`, `finished_at`, and `last_duration_ms` survive; **`pending` `deliveries` rows are deleted** (by `created_at`) |
-| `DELIVERY_RETENTION_DAYS` | **90** | terminal `deliveries` rows are **deleted** entirely, by `created_at` |
+| `DELIVERY_RETENTION_DAYS` | **90** | terminal `deliveries` rows are **deleted** entirely, by `created_at`; so are the ids of the platform notices already queued (`platform_notices`, by `received_at`), which only drop a repeated handoff. The control plane's handoffs not yet made (`waba_notice_handoffs`) go after 7 days |
 
 Send idempotency keys (`send_keys`: account, key, a SHA-256 of the phone and Meta body, and the
 stored answer) live 24 h from their first use. The answer has no message content, but a refused

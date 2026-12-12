@@ -1461,6 +1461,16 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return getControlPlaneStub(this.env).setEarlyAccessEnd(account, endsAt);
   }
 
+  /**
+   * Operator-only and outside `GatewayApi`: the platform permission. Connect sessions of the
+   * account return only to `origin` (https, no path); null withdraws it. See
+   * `docs/operations.md`, "Platform permission".
+   */
+  async setPlatformReturnOrigin(accountId: string, origin: string | null): Promise<string | null> {
+    const account = requireAccountId(accountId, "accountId is required");
+    return getControlPlaneStub(this.env).setPlatformReturnOrigin(account, origin);
+  }
+
   async setAccountName(accountId: string, name: string): Promise<void> {
     const account = requireAccountId(accountId, "accountId is required");
     return getControlPlaneStub(this.env).setAccountName(account, name);

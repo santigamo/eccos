@@ -496,6 +496,7 @@ describe("account-scoped control plane", () => {
         accountId,
         redirectUri: null,
         returnTo: null,
+        session: null,
       });
       expect(i.consumeConnectStateForAccount(state, accountId)).toBeNull();
     });

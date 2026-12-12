@@ -1,0 +1,97 @@
+---
+title: Connect sessions
+description: "Let your customers connect their WhatsApp number from your platform: a one-time Embedded Signup link that returns to your site, and the waba_connected and waba_disconnected notices."
+---
+
+A connect session lets a customer of your platform connect their WhatsApp number to your Eccos
+account without the console: you create a one-time link, send their browser to it, and they come
+back to your site once Meta's signup is done.
+
+## Permission
+
+Connect sessions are enabled per account by Eccos. Ask for them with the one `https` origin your
+customers should come back to, such as `https://app.example.com`. Until they are enabled,
+`POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
+
+## Creating a session
+
+```
+POST /v1/connect-sessions     {"reference": "customer-42", "returnUrl": "https://app.example.com/whatsapp/done"}
+```
+
+Create one when your customer clicks to connect, and send their browser to `url` straight away.
+It answers `201`:
+
+```json
+{ "ok": true, "url": "https://api.eccos.chat/connect?state=6d1f...", "sessionId": "cs_8f2c41d0a9b34e7c8d5f1a2b3c4d5e6f",
+  "expiresAt": 1767232800000 }
+```
+
+- `reference` is your id for the customer, with the rules of
+  [`PATCH /v1/wabas/{wabaId}`](/wabas#tagging-a-waba-with-your-reference). Every WABA the customer
+  connects gets it, unless that WABA already has a reference.
+- `returnUrl` must be `https` and on exactly the origin enabled for your account: same scheme, host
+  and port. Its path and query are yours.
+- `url` works once, for 2 hours (`expiresAt`, in milliseconds). Whoever holds it can connect a
+  number to your account, so do not store, log or share it.
+- `sessionId` is public: it comes back on `returnUrl`, in the notice and in
+  [`GET /v1/wabas`](/wabas#listing-wabas).
+
+Errors: `400` for a missing or invalid `reference`, or a `returnUrl` off the enabled origin
+(`return_url_not_allowed`), `401` for a missing or unknown key, and `403` when connect sessions are
+not enabled for the account.
+
+## Coming back
+
+When the signup ends, the browser lands on `returnUrl` with `session=<sessionId>` added, and
+`connectError=<code>` when no number was connected:
+
+| `connectError` | Meaning |
+|---|---|
+| `denied` | The customer cancelled, or did not grant access |
+| `state` | The link was already used, or expired |
+| `no_waba` | The customer's Meta login has no WhatsApp Business Account |
+| `owned` | Every WABA found belongs to another Eccos account |
+| `subscription_required` | Your account may not add more numbers |
+| `failed` | Anything else; create a new session and try again |
+
+The query is a hint for your page, not proof: anyone can open your `returnUrl` with any query. Rely
+on the [`waba_connected`](#waba_connected) notice, or on `GET /v1/wabas?reference=`, where each WABA
+shows the `sessionId` of its last connection. If the origin enabled for your account changes, or the
+session expired, the browser stays on Eccos's own page instead.
+
+## Notices
+
+While connect sessions are enabled for your account, your [webhook](/webhooks) also receives two
+notices from Eccos, for every WABA of the account, signed and in the same `{ "wabaId", "events" }`
+body as WhatsApp events, but always in a batch of their own. An account without connect sessions
+never gets them. They are not
+stored as events: [`GET /v1/wabas/{wabaId}/events`](/data-endpoints#events) does not return them,
+and `GET /v1/wabas` is the state to check against. Deduplicate by `(wabaId, type, at)`.
+
+### `waba_connected`
+
+```json
+{ "type": "waba_connected", "at": 1767225600000, "reference": "customer-42", "sessionId": "cs_8f2c41d0a9b34e7c8d5f1a2b3c4d5e6f",
+  "phones": [ { "phoneNumberId": "106540352242922", "displayPhoneNumber": "+34 600 00 00 00" } ] }
+```
+
+Sent when a WABA is ready to send and receive: after a connect session, a connection from the
+console, a reconnection, or when Meta lifts a ban. `reference` is the WABA's reference, `null` when
+it has none. `sessionId` is present only when a connect session connected it. A reference is never
+changed: when the session asked for a different one, `referenceConflict` carries the one it asked
+for.
+
+Reconnecting a number that is already active keeps it sending and receiving while Eccos sets up the
+new connection; `waba_connected` arrives once that is done, and only then does `GET /v1/wabas` show
+the new `sessionId`. If the reconnection fails, the WABA stays as it was, with neither.
+
+### `waba_disconnected`
+
+```json
+{ "type": "waba_disconnected", "at": 1767225600000, "reason": "partner_removed" }
+```
+
+Sent when Meta removes Eccos's access to the WABA. `reason` is `account_deleted`,
+`partner_removed`, `app_uninstalled`, `account_disabled`, `not_found`, `token_invalid` or
+`no_permission`. Removing a WABA yourself, from the console, sends nothing.

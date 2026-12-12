@@ -147,17 +147,32 @@ knowing this surface exists and is unauthenticated, but it does not leak secrets
   (`oauthStateIsValid` in `connect.ts`) and fails closed (`400`) on a missing or mismatched
   value, clearing the cookie either way. This blocks an attacker from tricking a victim's browser
   into completing an OAuth exchange the victim didn't initiate.
-- **Console return (`return_to`) mitigation:** the callback hands the operator back to the console
-  instead of ending on the gateway's own result page (eccos-5z9). The return URL is accepted **only**
-  on the RPC entrypoint (`startConnectForAccountId`), never on the public `POST /connect/start`, so
-  it comes from the dashboard's own canonical origin — the console server entry has already rejected
-  any other `Host` before the server function runs — and never from a browser parameter. The control
-  plane validates it on write (absolute `https`, or `http` on localhost, no embedded credentials,
-  length-capped) and `connectReturnUrl` validates it again on every use; anything that fails falls
-  back to the result page rather than redirecting. A mirror cookie (`eccos_connect_return`, same
-  flags and path as the state cookie) carries the target through the paths where the single-use
-  state row is already gone (expiry, replay). Only the closed `ConnectFailureCode` vocabulary
-  travels in the return URL, so a Meta Graph error message never lands in browser history.
+- **Return (`return_to`) mitigation:** the callback hands the browser back instead of ending on
+  the gateway's own result page (eccos-5z9). A return URL is stored on the connect state from two
+  sources only, never from a browser parameter:
+  - the console's, on the RPC entrypoint (`startConnectForAccountId`) only, so it comes from the
+    dashboard's own canonical origin — the console server entry has already rejected any other
+    `Host` before the server function runs;
+  - a platform's `returnUrl`, on `POST /v1/connect-sessions` (account key), only when the operator
+    gave the account its platform permission (`accounts.platform_return_origin`, set over the
+    operator-only `GatewayRPC.setPlatformReturnOrigin`, never by `/v1/*`) and only when it is
+    `https` on exactly that origin with no credentials.
+
+  The control plane validates it on write (absolute `https`, or `http` on localhost for the console,
+  no embedded credentials, length-capped). No cookie carries a URL: the way back is resolved from
+  the OAuth state (the `eccos_connect_state` cookie, else the callback's own `state`) through
+  `EccosControlPlane.connectReturn`, which reads the stored target of a state that has not expired,
+  used or not, and for a connect session re-checks it against the account's **current** permission.
+  An unknown, forged, expired or no longer allowed state falls back to the result page, and
+  `connectReturnUrl` re-validates the URL on every use, so no path is an open redirect. A forged
+  state can at most name a target its own account was allowed. A session's id (`cs_...`) is public
+  and travels back as `?session=`; it is not the OAuth `state`, which stays in the link and never
+  reaches `returnUrl` or its history. Only the closed `ConnectFailureCode` vocabulary travels in the
+  return URL, so a Meta Graph error message never lands in browser history.
+- **Connect sessions:** a session's link is the same 2-hour, single-use state capability as
+  `POST /connect/start`'s: whoever holds it connects a number to the issuing account. Its
+  `reference` fills only a WABA's empty reference; a reconnect never overwrites one (the
+  `waba_connected` notice reports the conflict instead).
 - **Auth mitigation (`POST /connect/exchange`):** this endpoint — which takes a
   `code`/`state`/`waba_id`/`redirect_uri` body — requires an account API key and an account-bound
   OAuth state, and registers all available WABAs and phones discovered from the exchanged token
@@ -290,7 +305,7 @@ to 1.10 of that change build them, and this section names the file once a mitiga
 | Timing attack on webhook/API-key comparison | `constantTimeEqual` (XOR-accumulate, length-checked first) | The webhook **subscription** `hub.verify_token` check uses plain `===`, not `constantTimeEqual` — low severity (low-value, one-time setup token; Meta calls it directly), but inconsistent with the rest of the codebase. |
 | Stolen Durable Object storage / database export | Meta access tokens are stored as AES-256-GCM `ecs1.` envelopes keyed by the `ECCOS_TOKEN_ENCRYPTION_KEY` Worker secret and bound to `<accountId>:<wabaId>`, so a storage-level compromise yields no usable business token; account API keys are already SHA-256 hashes | An attacker holding *both* the storage dump and the Worker secret recovers the tokens. The key is not rotatable in place: re-keying means reconnecting every number. |
 | Stolen/leaked API key | Account-key hash lookup, revocation, WABA ownership checks, and rate limit on send. The forwarding target and WABA removal are console-only (`GatewayRPC`, admin or owner, TOTP step-up to change or remove an existing account target and to remove a WABA, audit line `subscriber_config_write`): no `/v1` route reads or writes them, so a leaked key cannot redirect the account's events | A leaked account key grants access to every WABA owned by that account until revoked; the admin bootstrap key remains deployment-wide. |
-| A removed WABA's queued events reaching the next account to connect it | Each drain asks the control plane who owns the WABA and forwards only when that is the account the WABA's object holds data for (`owner_account`, stamped by `claimOwner`); a lookup error retries in a minute without spending an attempt; the earlier account's removal row is kept until the next owner's claim wipes the object | An object created before `claimOwner` existed takes its owner on its first drain, only for an active WABA no other account removed; one that cannot is held until the next claim. |
+| A removed WABA's queued events reaching the next account to connect it | Each drain asks the control plane who owns the WABA and forwards only when that is the account the WABA's object holds data for (`owner_account`, stamped by `claimOwner`); a lookup error retries in a minute without spending an attempt; the earlier account's removal row is kept until the next owner's claim wipes the object. Platform notices go through the same queue and guard: the object refuses one handed over for another account (`acceptNotice`), and removing a WABA drops its handoffs not yet handed over | An object created before `claimOwner` existed takes its owner on its first drain, only for an active WABA no other account removed; one that cannot is held until the next claim. |
 | Forged forwarded event reaching the subscriber | `X-Eccos-Signature: sha256=<hex>` via `signPayload`, using `SUBSCRIBER_SECRET` | The subscriber's own verification is out of this repo's control — if a subscriber implementation skips verification, forgery is possible from anyone who can reach its webhook URL. Document this expectation clearly for integrators. |
 | Unauthorized WABA rebind via `/connect/exchange` | Account-key gate plus single-use account-bound OAuth state and ownership-conflict checks; valid Meta OAuth code required (see §3.3) | A failed external exchange after state consumption requires a new connect attempt. |
 | Subscriber URL SSRF | Rotated subscriber URLs require HTTPS, no credentials, and reject private/special IP literals; forwarding validates the stored value too and rejects redirects | DNS rebinding after save-time validation remains possible because Workers does not expose a general DNS-resolution API to application code. |

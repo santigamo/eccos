@@ -9,6 +9,7 @@ import { authenticateRequest } from "../tenant-auth";
 import { getAppConfig } from "../tenant-config";
 import { getControlPlaneStub } from "../control-plane-stub";
 import type { TokenHealth } from "../token-health";
+import type { ConnectSession } from "../control-plane";
 import { kickWabaProvisioning } from "../provisioning";
 import { isSubscriptionRequired } from "../connect-policy";
 import { constantTimeEqual } from "@eccos/core/signature";
@@ -21,16 +22,12 @@ import type {
 
 type ConnectContext = Context<{ Bindings: Env }>;
 
-/** Cookie carrying the OAuth `state` for the GET /connect CSRF check (F4a). */
-const STATE_COOKIE = "eccos_connect_state";
 /**
- * Cookie carrying the console URL to return the operator to. It duplicates the
- * `return_to` on the connect state on purpose: the state row is single-use and
- * expires, and the one case that most needs a way home is precisely the one
- * where the state is gone (expired session, replayed callback). Re-validated on
- * read, so it can never widen the redirect target.
+ * Cookie carrying the OAuth `state` for the GET /connect CSRF check (F4a). It is
+ * also the way home: a used state keeps its return target until it expires
+ * (`EccosControlPlane.connectReturn`), so a replayed callback still finds it.
  */
-const RETURN_COOKIE = "eccos_connect_return";
+const STATE_COOKIE = "eccos_connect_state";
 /**
  * Lifetime of a connect state and its cookies. A coexistence onboarding can keep
  * Meta's window open well past half an hour, so this covers the longest flow we
@@ -68,23 +65,8 @@ function setOAuthStateCookie(c: ConnectContext, state: string): void {
   });
 }
 
-function setReturnCookie(c: ConnectContext, returnTo: string | null): void {
-  if (!returnTo) {
-    deleteCookie(c, RETURN_COOKIE, { path: "/connect" });
-    return;
-  }
-  setCookie(c, RETURN_COOKIE, returnTo, {
-    httpOnly: true,
-    secure: !LOCAL_HOSTNAMES.has(new URL(c.req.url).hostname.toLowerCase()),
-    sameSite: "Lax",
-    path: "/connect",
-    maxAge: CONNECT_STATE_TTL_SECONDS,
-  });
-}
-
 function clearOAuthStateCookie(c: ConnectContext): void {
   deleteCookie(c, STATE_COOKIE, { path: "/connect" });
-  deleteCookie(c, RETURN_COOKIE, { path: "/connect" });
 }
 
 function noStore(c: ConnectContext): void {
@@ -279,7 +261,7 @@ function configuredConnect(env: Env) {
   return cfg;
 }
 
-function isConnectConfigurationError(message: string): boolean {
+export function isConnectConfigurationError(message: string): boolean {
   return message.startsWith("Invalid Eccos configuration:") || message.endsWith(" is required for /connect");
 }
 
@@ -306,16 +288,36 @@ export async function startConnectForAccount(
   accountId: string,
   publicOrigin: string,
   returnTo?: string,
+  session?: ConnectSession,
 ): Promise<ConnectStartResult> {
   configuredConnect(env);
   const origin = validatePublicOrigin(publicOrigin);
   const redirectUri = new URL("/connect", origin).href;
   const state = crypto.randomUUID();
   const expiresAt = Date.now() + CONNECT_STATE_TTL_SECONDS * 1000;
-  await getControlPlaneStub(env).startConnectState(state, accountId, expiresAt, redirectUri, returnTo);
+  await getControlPlaneStub(env).startConnectState(state, accountId, expiresAt, redirectUri, returnTo, session);
   const url = new URL(redirectUri);
   url.searchParams.set("state", state);
   return { url: url.href, state, expiresAt };
+}
+
+/**
+ * `POST /v1/connect-sessions`: a connect link for a platform's customer, carrying the
+ * platform's `reference` to the WABAs it registers. Its id is public and travels back on
+ * `returnUrl`; the OAuth state stays inside the link.
+ */
+export async function startConnectSession(
+  env: Env,
+  accountId: string,
+  publicOrigin: string,
+  input: { reference: string; returnUrl: string },
+): Promise<{ url: string; sessionId: string; expiresAt: number }> {
+  const sessionId = `cs_${crypto.randomUUID().replaceAll("-", "")}`;
+  const { url, expiresAt } = await startConnectForAccount(env, accountId, publicOrigin, input.returnUrl, {
+    id: sessionId,
+    reference: input.reference,
+  });
+  return { url, sessionId, expiresAt };
 }
 
 function parseExchangeBody(value: unknown): { code: string; state?: string; waba_id?: string; redirect_uri?: string } | null {
@@ -405,6 +407,7 @@ export async function exchangeAndRegisterAll(
   /** Origin the per-WABA webhook callback URL is built from. */
   callbackOrigin: string,
   wabaSelector?: string,
+  session?: ConnectSession | null,
 ): Promise<MultiExchangeResult> {
   let businessToken: string;
   try {
@@ -417,6 +420,7 @@ export async function exchangeAndRegisterAll(
     businessToken,
     callbackOrigin,
     ...(wabaSelector ? { wabaSelector } : {}),
+    ...(session ? { session } : {}),
     // `/connect` is the path that CAN produce a WhatsApp Business app
     // (coexistence) number — whether it does is decided by the Facebook Login
     // for Business configuration behind `META_ES_CONFIG_ID`, not by anything
@@ -478,6 +482,7 @@ export async function registerWabasForToken(
     discovered?: Array<{ wabaId: string; phones: PhoneNumber[] }>;
     /** What the caller's `debug_token` call said about the token, stored with each registration. */
     health?: TokenHealth | null;
+    session?: ConnectSession;
   },
 ): Promise<MultiExchangeResult> {
   const { accountId, businessToken, callbackOrigin, onboardingType, wabaSelector } = input;
@@ -548,6 +553,7 @@ export async function registerWabasForToken(
         })),
         onboardingType,
         ...(health ? { tokenHealth: health } : {}),
+        ...(input.session ? { session: input.session } : {}),
       })),
     );
 
@@ -631,39 +637,44 @@ export function connectRoutes() {
     const url = new URL(c.req.url);
     noStore(c);
     let redirectUri = new URL("/connect", c.req.url).href;
-    // Captured before clearOAuthStateCookie(): the way home has to survive the
-    // paths where the OAuth state itself is gone.
-    const returnCookie = getCookie(c, RETURN_COOKIE);
+    const controlPlane = getControlPlaneStub(c.env);
+    // Read before clearOAuthStateCookie(): the way home has to survive the paths
+    // where the OAuth state itself is gone.
+    const cookieState = getCookie(c, STATE_COOKIE);
+    const queryState = url.searchParams.get("state")?.trim() || null;
 
-    /** Hand the operator back to the console, or fall back to the result page. */
-    const finish = (
-      returnTo: string | null | undefined,
+    /**
+     * Hand the browser back to where `state` says (the console, or a connect session's
+     * `returnUrl` with `session`), or fall back to the result page. An unknown, expired or
+     * no longer allowed target is never followed.
+     */
+    const finish = async (
+      state: string | null | undefined,
       params: Record<string, string>,
       result: MultiExchangeResult,
       status: 200 | 202 | 400 | 502 | 503,
     ) => {
-      const target = connectReturnUrl(returnTo, params);
+      const back = state ? await controlPlane.connectReturn(state) : null;
+      const target = back && connectReturnUrl(back.returnTo, { ...(back.sessionId ? { session: back.sessionId } : {}), ...params });
       noStore(c);
       return target ? c.redirect(target, 303) : c.html(resultPage(result), status);
     };
 
     const code = url.searchParams.get("code");
     if (code) {
-      const queryState = url.searchParams.get("state");
-      const cookieState = getCookie(c, STATE_COOKIE);
       clearOAuthStateCookie(c);
       if (!oauthStateIsValid(queryState, cookieState)) {
         return finish(
-          returnCookie,
+          cookieState ?? queryState,
           { connectError: "state" },
           { ok: false, error: "invalid or missing OAuth state", code: "state" },
           400,
         );
       }
-      const stateRecord = await getControlPlaneStub(c.env).consumeConnectStateRecord(queryState ?? "");
+      const stateRecord = await controlPlane.consumeConnectStateRecord(queryState ?? "");
       if (!stateRecord) {
         return finish(
-          returnCookie,
+          queryState,
           { connectError: "state" },
           { ok: false, error: "invalid or expired OAuth state", code: "state" },
           400,
@@ -677,16 +688,17 @@ export function connectRoutes() {
         stateRecord.accountId,
         exchangeRedirectUri,
         exchangeRedirectUri,
+        undefined,
+        stateRecord.session,
       );
-      const returnTo = stateRecord.returnTo ?? returnCookie;
       if (!result.ok) {
-        return finish(returnTo, { connectError: result.code }, result, 502);
+        return finish(queryState, { connectError: result.code }, result, 502);
       }
       // Success is quiet: the console shows the new numbers in its own table.
       // The only thing worth carrying is what was NOT connected.
       const skipped = result.warnings?.length ?? 0;
       return finish(
-        returnTo,
+        queryState,
         {
           ...(skipped > 0 ? { connectSkipped: String(skipped) } : {}),
           ...(result.subscriptionRequired ? { connectError: "subscription_required" } : {}),
@@ -701,30 +713,28 @@ export function connectRoutes() {
       const description = url.searchParams.get("error_description") ?? error;
       clearOAuthStateCookie(c);
       return finish(
-        returnCookie,
+        cookieState ?? queryState,
         { connectError: "denied" },
         { ok: false, error: description, code: "denied" },
         400,
       );
     }
 
-    const handoffState = url.searchParams.get("state");
-    let state = handoffState?.trim() || "";
-    let returnTo: string | null = null;
+    let state = queryState ?? "";
     if (state) {
       // Read, never extended: a state dies a fixed time after it was issued,
       // however often its handoff URL is opened.
-      const stateRecord = await getControlPlaneStub(c.env).getConnectState(state);
+      const stateRecord = await controlPlane.getConnectState(state);
       if (!stateRecord) {
+        // The link's own state: reopened once used, it still says where its browser goes back.
         return finish(
-          returnCookie,
+          state,
           { connectError: "state" },
           { ok: false, error: "invalid or expired OAuth state", code: "state" },
           400,
         );
       }
       redirectUri = stateRecord.redirectUri ?? redirectUri;
-      returnTo = stateRecord.returnTo;
     } else {
       const account = await authenticateRequest(
         c.env,
@@ -735,7 +745,7 @@ export function connectRoutes() {
         return c.html(connectEntryPage(new URL("/connect/start", c.req.url).href), 401);
       }
       state = crypto.randomUUID();
-      await getControlPlaneStub(c.env).startConnectState(
+      await controlPlane.startConnectState(
         state,
         account.accountId,
         Date.now() + CONNECT_STATE_TTL_SECONDS * 1000,
@@ -743,31 +753,30 @@ export function connectRoutes() {
       );
     }
     setOAuthStateCookie(c, state);
-    setReturnCookie(c, returnTo);
     let cfg: ReturnType<typeof connectConfig>;
     try {
       cfg = connectConfig(c);
     } catch (error) {
       const message = error instanceof Error ? error.message : "connect is not configured";
-      return finish(returnTo, { connectError: "failed" }, { ok: false, error: message, code: "failed" }, 503);
+      return finish(state, { connectError: "failed" }, { ok: false, error: message, code: "failed" }, 503);
     }
-    // Hand off to Meta in the same navigation. The cookies set just above ride
+    // Hand off to Meta in the same navigation. The cookie set just above rides
     // on this 302: `Set-Cookie` is stored from a redirect response like any
     // other, and this request is a *top-level* navigation to the gateway's own
-    // origin, so they are first-party cookies, not the third-party kind a
+    // origin, so it is a first-party cookie, not the third-party kind a
     // browser would drop (eccos-7jk).
     //
-    // Their `SameSite=Lax` still holds on Meta's way back: the callback arrives
+    // Its `SameSite=Lax` still holds on Meta's way back: the callback arrives
     // as a cross-site top-level GET navigation, which is exactly the case Lax
     // allows through. That leg is unchanged — a click on an interstitial link
-    // was also a cross-site top-level GET — so the mirror cookie keeps working
-    // on the expired and replayed paths it was built for (eccos-5z9).
+    // was also a cross-site top-level GET — so the cookie still finds the way
+    // home on the replayed path (eccos-5z9).
     //
     // What the interstitial did buy, and this does not, is a user interaction on
     // the gateway's own origin: both hops are now pure redirects, which is what
     // browser bounce-tracking mitigations look for. Harmless as long as nothing
-    // here needs to outlive the flow — these cookies are 2-hour, single-use,
-    // and the callback deletes them — so do not start storing anything durable
+    // here needs to outlive the flow — the cookie is 2-hour, single-use,
+    // and the callback deletes it — so do not start storing anything durable
     // on this origin without rechecking that.
     return c.redirect(oauthUrl(cfg, redirectUri, state), 302);
   });
@@ -823,6 +832,7 @@ export function connectRoutes() {
       exchangeRedirectUri,
       exchangeRedirectUri,
       waba_id,
+      consumedState.session,
     );
     return c.json(publicResult(result), result.ok ? 202 : 502);
   });

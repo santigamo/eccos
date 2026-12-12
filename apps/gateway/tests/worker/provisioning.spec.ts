@@ -195,7 +195,7 @@ describe("WABA provisioning saga", () => {
     });
   });
 
-  it("reconciles the phone snapshot without leaving removed numbers authorized", async () => {
+  it("reconciles the phone snapshot, on success, without leaving removed numbers authorized", async () => {
     const accountId = "acc-provision-phones";
     const wabaId = "WABA_PROVISION_PHONES";
     await createAccount(accountId);
@@ -211,15 +211,19 @@ describe("WABA provisioning saga", () => {
       { phoneNumberId: "PN_KEEP", displayPhoneNumber: "+34 600 000 010" },
     ]);
 
+    // The reconnect keeps the active WABA as it is until its provisioning succeeds.
     await cp(async (instance) => {
-      expect((await instance.getWabaRecord(accountId, wabaId))?.phones).toEqual([
-        { phoneNumberId: "PN_KEEP", displayPhoneNumber: "+34 600 000 010" },
-      ]);
-      expect((await instance.getWabaRecord(accountId, wabaId))?.status).toBe("pending");
+      expect((await instance.getWabaRecord(accountId, wabaId))?.phones).toHaveLength(2);
+      expect((await instance.getWabaRecord(accountId, wabaId))?.status).toBe("active");
     });
     await provisionWaba(env, accountId, wabaId);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    await cp(async (instance) => expect((await instance.getWabaRecord(accountId, wabaId))?.status).toBe("active"));
+    await cp(async (instance) => {
+      const waba = await instance.getWabaRecord(accountId, wabaId);
+      expect(waba?.status).toBe("active");
+      expect(waba?.metaAccessToken).toBe("token-v2");
+      expect(waba?.phones).toEqual([{ phoneNumberId: "PN_KEEP", displayPhoneNumber: "+34 600 000 010" }]);
+    });
   });
 
   // --- Gateway-stage failure (the core invariant) ---------------------------

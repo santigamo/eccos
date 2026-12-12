@@ -403,6 +403,7 @@ function makeEnv(saveConfigCalls: Record<string, string>[], accountId = "acc-tes
           state === "valid-state" ? { accountId, redirectUri: null } : null,
         consumeConnectStateRecord: async (state: string) =>
           state === "valid-state" ? { accountId, redirectUri: null } : null,
+        connectReturn: async () => null,
         beginWabaProvisioningBatch: async (inputs: unknown[]) => {
           const first = inputs[0] as { wabaId: string; phones: Array<{ phoneNumberId: string }> };
           return [{
