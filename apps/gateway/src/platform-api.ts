@@ -1,6 +1,6 @@
 import type { ConnectSessionResult, PlatformWaba, SetWabaReferenceResult } from "@eccos/gateway-contract";
 import { ACCOUNT_SUSPENDED, isAccountSuspended } from "./account-suspension";
-import { PLATFORM_NOT_ENABLED, RETURN_URL_NOT_ALLOWED, type WabaAccess } from "./control-plane";
+import { PLATFORM_NOT_ENABLED, RETURN_ORIGIN_NOT_SET, RETURN_URL_NOT_ALLOWED, type WabaAccess } from "./control-plane";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { isConnectConfigurationError, startConnectSession } from "./routes/connect";
 import { wabaReason } from "./waba-reason";
@@ -44,7 +44,9 @@ export async function openConnectSession(
   } catch (error) {
     if (isAccountSuspended(error)) return { ok: false, code: ACCOUNT_SUSPENDED };
     const message = error instanceof Error ? error.message : String(error);
-    if (message === PLATFORM_NOT_ENABLED || message === RETURN_URL_NOT_ALLOWED) return { ok: false, code: message };
+    if (message === PLATFORM_NOT_ENABLED || message === RETURN_ORIGIN_NOT_SET || message === RETURN_URL_NOT_ALLOWED) {
+      return { ok: false, code: message };
+    }
     if (isConnectConfigurationError(message)) return { ok: false, code: "connect_unconfigured", detail: message };
     throw error;
   }

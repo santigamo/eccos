@@ -118,6 +118,19 @@ export const es: WebhooksCopy = {
       "¿Quitar el destino de reenvío del espacio de trabajo? Los números sin destino propio dejan de reenviar, y sus eventos esperan en la cola en vez de fallar contra un destino que ya no existe. El secreto de firma se conserva.",
   },
 
+  returnOrigin: {
+    title: "Origen de retorno",
+    body: "Adonde vuelven tus clientes tras conectar WhatsApp con una sesión de conexión. Un origen https, sin ruta: cada returnUrl que envíes debe estar en él.",
+    notSet: "Sin origen de retorno · Las sesiones de conexión se rechazan hasta que pongas uno",
+    label: "Origen",
+    invalid: "Usa https://host o https://host:puerto, sin ruta.",
+    save: "Guardar origen",
+    saved: "Guardado. Las sesiones de conexión vuelven a este origen.",
+    remove: "Quitar origen",
+    confirmRemove: "¿Quitar el origen de retorno? Las nuevas sesiones de conexión se rechazan hasta que pongas uno, y los clientes de las sesiones ya abiertas se quedan en la página de Eccos.",
+    removed: "Quitado. Las sesiones de conexión se rechazan hasta que pongas un origen.",
+  },
+
   resubscribe: {
     description: "Vuelve a hacer la comprobación de suscripción al webhook de Meta para esta app. Úsalo tras cambiar la URL de recepción, o si Meta desactivó la suscripción.",
     action: "Volver a suscribir",

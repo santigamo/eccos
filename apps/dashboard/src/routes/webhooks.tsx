@@ -5,7 +5,7 @@ import { status as statusMessages } from "../messages/status";
 import { webhooks } from "../messages/webhooks";
 import type { ReactNode } from "react";
 import type { SubscriberLatency } from "@eccos/gateway-contract";
-import { getAccountWebhook, getSubscriberConfig } from "../server/gateway";
+import { getAccountWebhook, getPlatform, getSubscriberConfig } from "../server/gateway";
 import type { OperatorCounts, SubscriberConfig } from "../server/gateway";
 import {
   COUNT_LINK,
@@ -25,6 +25,7 @@ import { Callout } from "@/components/ui/callout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FailureView } from "../components/dashboard/failure";
 import { ForwardingTargetPanel } from "../components/dashboard/forwarding-target";
+import { ReturnOriginPanel } from "../components/dashboard/return-origin";
 import { ResubscribeAction } from "../components/dashboard/resubscribe-action";
 import { HeldNotice } from "../components/logs/held-notice";
 import {
@@ -57,7 +58,8 @@ import { hasWabaScope } from "../lib/scope-requirements";
  * `requires: "none"`: the forwarding target belongs to the workspace, and a
  * platform names it before its first number connects. With no number the page
  * is the target and the reference; the per-number facts and the Meta leg join
- * once a number exists, whatever its provisioning status.
+ * once a number exists, whatever its provisioning status. A platform also sets
+ * its connect sessions' return origin here, under its target.
  */
 export const Route = createFileRoute("/webhooks")({
   staleTime: CONFIG_STALE_MS,
@@ -68,11 +70,12 @@ export const Route = createFileRoute("/webhooks")({
   loader: async ({ deps, parentMatchPromise }) => {
     const root = (await parentMatchPromise).loaderData;
     const hasWaba = root?.ok === true && hasWabaScope(root.data);
-    const [account, waba] = await Promise.all([
+    const [account, waba, platform] = await Promise.all([
       getAccountWebhook(),
       hasWaba ? getSubscriberConfig({ data: { wabaId: deps.wabaId } }) : Promise.resolve({ ok: true as const, data: null }),
+      getPlatform(),
     ]);
-    return { account, waba, readAt: Date.now() };
+    return { account, waba, platform, readAt: Date.now() };
   },
   component: WebhooksPage,
   pendingComponent: WebhooksPending,
@@ -98,7 +101,7 @@ function WebhooksPending() {
 }
 
 function WebhooksPage() {
-  const { account, waba, readAt } = Route.useLoaderData();
+  const { account, waba, platform, readAt } = Route.useLoaderData();
   const { wabaId } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const router = useRouter();
@@ -168,6 +171,11 @@ function WebhooksPage() {
           <p className="m-0 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
             {m.oneTarget}
           </p>
+          {/* A failed read hides the panel rather than the page: it is a platform's extra setting. */}
+          <ReturnOriginPanel
+            platform={platform.ok ? platform.data : null}
+            onSaved={() => void invalidateRoutes(router, "/webhooks")}
+          />
         </div>
 
         {/* Active WABA only: for one still awaiting a phone number the webhooks

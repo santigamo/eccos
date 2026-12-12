@@ -563,7 +563,7 @@ which also needs a live elevation (§3.3).
 | `number_recheck` | Re-run provisioning for a WABA stuck in pending or failed | configure | `reconcileWaba` | Nothing |
 | `status_get` | Health as `GET /v1/wabas/{wabaId}/health` gives it (reason, target source, last forward, held, send state, bulk pause, quality) and counters for a WABA. Never a URL or a secret | view | `getStatus`, `getWabaHealth` | Nothing |
 | `reference_set` | Fill a WABA's empty platform `reference`; another one is a conflict | configure | `setWabaReference` | Nothing |
-| `connect_session_create` | A connect session for a platform's customer (platform permission, `returnUrl` on the allowed origin) | administer ⬆ | `startConnectSession` | Nothing |
+| `connect_session_create` | A connect session for a platform's customer (platform permission, `returnUrl` on the return origin the platform set in the console) | administer ⬆ | `startConnectSession` | Nothing |
 | `webhook_get` | Subscriber URL, whether a secret is set, the last forward | operate | `getSubscriberConfig` | Nothing. The secret is never returned |
 | `webhook_set` | Not shipped (decision eccos-sqtv.3): the webhook is set on the console's Webhooks screen, and no tool removes a number | — | — | — |
 | `webhook_resubscribe` | Redo the Meta webhook subscription | configure ⬆ | `resubscribe` | Nothing |

@@ -4,7 +4,7 @@ import type { WabaDisconnectReason } from "@eccos/gateway-contract";
 // changed one of its templates' status. They are not `WhatsAppCallbackEvent`s: the control plane
 // queues one in the transaction that changes the WABA (or as Meta's webhook arrives), hands it to
 // the WABA's Durable Object, and the cron retries what did not get there. The object queues it as
-// a batch of its own in `deliveries`. Only platforms get them (`accounts.platform_return_origin`):
+// a batch of its own in `deliveries`. Only platforms get them (`accounts.platform_enabled_at`):
 // another subscriber never asked.
 
 /** A notice not handed over within this long is dropped, well inside the deliveries' retention. */
@@ -50,7 +50,7 @@ export function queueNotice(sql: SqlStorage, accountId: string, wabaId: string, 
     sql
       .exec(
         `INSERT INTO waba_notice_handoffs (account_id, waba_id, notice, created_at)
-         SELECT ?, ?, ?, ? FROM accounts WHERE account_id = ? AND platform_return_origin IS NOT NULL
+         SELECT ?, ?, ?, ? FROM accounts WHERE account_id = ? AND platform_enabled_at IS NOT NULL
          RETURNING account_id`,
         accountId,
         wabaId,

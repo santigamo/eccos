@@ -39,7 +39,7 @@ beforeEach(async () => {
   await bootstrapAccount(TEST_ACCOUNT_ID, WABA, [{ phoneNumberId: "PN_ALERTS" }]);
   await holdAlarms(getGatewayStubForWaba(env, WABA));
   await new GatewayRPC(createExecutionContext(), env).setAccountWebhook({ url: HOOK }, TEST_ACCOUNT_ID);
-  await new GatewayRPC(createExecutionContext(), env).setPlatformReturnOrigin(TEST_ACCOUNT_ID, "https://platform.example");
+  await new GatewayRPC(createExecutionContext(), env).setPlatformEnabled(TEST_ACCOUNT_ID, true);
   forwarded = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
@@ -82,7 +82,7 @@ describe("message_template_status_update", () => {
   });
 
   it("for an account that is not a platform queues nothing, and the log says so", async () => {
-    await new GatewayRPC(createExecutionContext(), env).setPlatformReturnOrigin(TEST_ACCOUNT_ID, null);
+    await new GatewayRPC(createExecutionContext(), env).setPlatformEnabled(TEST_ACCOUNT_ID, false);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
     expect((await exports.default.fetch(await signed(rejected.payload))).status).toBe(200);

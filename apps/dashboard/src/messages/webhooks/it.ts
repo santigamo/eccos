@@ -118,6 +118,19 @@ export const it: WebhooksCopy = {
       "Rimuovere la destinazione di inoltro dello spazio di lavoro? I numeri senza una destinazione propria non inoltrano più nulla, e i loro eventi restano in coda invece di fallire verso una destinazione che non c'è più. Il segreto di firma viene conservato.",
   },
 
+  returnOrigin: {
+    title: "Origine di ritorno",
+    body: "Dove tornano i tuoi clienti dopo aver collegato WhatsApp con una sessione di collegamento. Un'origine https, senza percorso: ogni returnUrl che invii deve trovarsi lì.",
+    notSet: "Nessuna origine di ritorno · Le sessioni di collegamento sono rifiutate finché non ne imposti una",
+    label: "Origine",
+    invalid: "Usa https://host o https://host:porta, senza percorso.",
+    save: "Salva origine",
+    saved: "Salvato. Le sessioni di collegamento tornano a questa origine.",
+    remove: "Rimuovi origine",
+    confirmRemove: "Rimuovere l'origine di ritorno? Le nuove sessioni di collegamento sono rifiutate finché non ne imposti una, e i clienti delle sessioni già aperte restano sulla pagina di Eccos.",
+    removed: "Rimossa. Le sessioni di collegamento sono rifiutate finché non imposti un'origine.",
+  },
+
   resubscribe: {
     description: "Rifà la verifica di iscrizione al webhook di Meta per questa app. Usalo dopo aver cambiato l'URL di ricezione, o se Meta ha disattivato l'iscrizione.",
     action: "Iscrivi di nuovo",

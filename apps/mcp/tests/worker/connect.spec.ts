@@ -249,7 +249,8 @@ describe("connect_session_create", () => {
 
   it.each([
     ["platform_not_enabled", /^This workspace is not enabled as a platform, so it cannot create connect sessions/],
-    ["return_url_not_allowed", /^returnUrl must be an https URL on the return origin Eccos allowed/],
+    ["return_url_not_allowed", /^returnUrl must be an https URL on the workspace's return origin, as set in the console's Webhooks screen\./],
+    ["return_origin_not_set", /^This workspace has no return origin yet.*console's Webhooks screen/],
     ["account_suspended", /^Eccos suspended this workspace, so no number can be connected\./],
     ["invalid_reference", /^The reference must be 1 to 128 printable ASCII characters\./],
   ] as const)("says what to do when the gateway answers %s", async (code, message) => {

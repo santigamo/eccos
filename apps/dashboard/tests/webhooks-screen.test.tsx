@@ -28,6 +28,7 @@ installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 const { ForwardingTargetPanel, RemoveTargetConfirm, SigningSecretField } = await import(
   "../src/components/dashboard/forwarding-target"
 );
+const { ReturnOriginPanel } = await import("../src/components/dashboard/return-origin");
 const { FromMetaPanel, ReceiverNotices, ReceiverReference, ResponseTimeCell } = await import(
   "../src/routes/webhooks"
 );
@@ -280,6 +281,26 @@ describe("ReceiverNotices", () => {
       }),
     ).toBe(empty);
     expect(render(CONFIGURED)).toBe(empty);
+  });
+});
+
+describe("ReturnOriginPanel", () => {
+  test("is shown to platforms only", () => {
+    expect(renderToStaticMarkup(<ReturnOriginPanel platform={null} />)).toBe("");
+    expect(renderToStaticMarkup(<ReturnOriginPanel platform={{ returnOrigin: null }} />)).toContain("Return origin");
+  });
+
+  test("says connect sessions are refused until an origin is set, and offers nothing to remove", () => {
+    const unset = renderToStaticMarkup(<ReturnOriginPanel platform={{ returnOrigin: null }} />);
+    expect(unset).toContain("Connect sessions are refused until you set one");
+    expect(unset).not.toContain("Remove origin");
+  });
+
+  test("pre-fills the stored origin and offers to remove it", () => {
+    const set = renderToStaticMarkup(<ReturnOriginPanel platform={{ returnOrigin: "https://app.example.com" }} />);
+    expect(set).toContain('value="https://app.example.com"');
+    expect(set).toContain("Remove origin");
+    expect(set).not.toContain("refused until");
   });
 });
 

@@ -27,7 +27,7 @@ beforeEach(async () => {
   await bootstrapAccount();
   await holdAlarms();
   await new GatewayRPC(createExecutionContext(), env).setAccountWebhook({ url: SUBSCRIBER_URL, secret: "s" }, TEST_ACCOUNT_ID);
-  await new GatewayRPC(createExecutionContext(), env).setPlatformReturnOrigin(TEST_ACCOUNT_ID, "https://platform.example");
+  await new GatewayRPC(createExecutionContext(), env).setPlatformEnabled(TEST_ACCOUNT_ID, true);
   log = vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   forwarded = [];
@@ -187,7 +187,7 @@ describe("a number added after onboarding", () => {
   });
 
   it("is adopted for an account that is no platform, with no notice", async () => {
-    await new GatewayRPC(createExecutionContext(), env).setPlatformReturnOrigin(TEST_ACCOUNT_ID, null);
+    await new GatewayRPC(createExecutionContext(), env).setPlatformEnabled(TEST_ACCOUNT_ID, false);
     await post("PNID2", "wamid.LATE");
     await reconciled();
     expect(lines("waba_phone_reconcile")[0]).toMatchObject({ outcome: "adopted", released: 1 });

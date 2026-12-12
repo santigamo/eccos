@@ -40,6 +40,7 @@ const createSession = () => call("POST", "/v1/connect-sessions", { reference: "c
 beforeEach(async () => {
   ({ apiKey } = await bootstrapAccount());
   await holdAlarms();
+  await rpc().setPlatformEnabled(TEST_ACCOUNT_ID, true);
   await rpc().setPlatformReturnOrigin(TEST_ACCOUNT_ID, PLATFORM);
   forwarded = [];
   graph = [];

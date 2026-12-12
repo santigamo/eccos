@@ -1,14 +1,15 @@
 import { env, exports } from "cloudflare:workers";
 import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EccosControlPlane } from "../../src/control-plane";
+import { addPlatformPermission, type EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { GatewayRPC } from "../../src/rpc";
 
 /**
  * `POST /v1/connect-sessions`: a platform's customer connects through a one-time link and lands
- * back on the platform with `?session=`. The return URL is only ever followed on the origin the
- * operator allowed for the account, and only while it still is.
+ * back on the platform with `?session=`. The operator enables the platform; the platform sets its
+ * return origin in the console. The return URL is only followed on that origin, and only while it
+ * still is.
  */
 
 const ACCOUNT = "acc-platform";
@@ -61,6 +62,7 @@ function callback(query: string, cookie: string): Promise<Response> {
 
 beforeEach(async () => {
   apiKey = (await cp((i) => i.createAccount({ accountId: ACCOUNT }))).apiKey;
+  await rpc().setPlatformEnabled(ACCOUNT, true);
   await rpc().setPlatformReturnOrigin(ACCOUNT, PLATFORM);
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -94,8 +96,8 @@ describe("POST /v1/connect-sessions", () => {
     });
   });
 
-  it("is refused to an account without the platform permission", async () => {
-    await rpc().setPlatformReturnOrigin(ACCOUNT, null);
+  it("is refused to an account without the platform permission, even with a return origin", async () => {
+    await rpc().setPlatformEnabled(ACCOUNT, false);
 
     const res = await createSession({ reference: "cli_42", returnUrl: RETURN_URL });
 
@@ -103,7 +105,16 @@ describe("POST /v1/connect-sessions", () => {
     expect(await res.json()).toEqual({ ok: false, error: "platform_not_enabled" });
   });
 
-  it("refuses a returnUrl off the exact origin the operator allowed", async () => {
+  it("answers 400 return_origin_not_set to a platform that has not set its return origin", async () => {
+    await rpc().setPlatformReturnOrigin(ACCOUNT, null);
+
+    const res = await createSession({ reference: "cli_42", returnUrl: RETURN_URL });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ ok: false, error: "return_origin_not_set" });
+  });
+
+  it("refuses a returnUrl off the exact return origin", async () => {
     for (const returnUrl of [
       "https://evil.example/whatsapp/done",
       "http://platform.example/whatsapp/done",
@@ -141,6 +152,11 @@ describe("GatewayRPC.startConnectSession", () => {
     await rpc().setPlatformReturnOrigin(ACCOUNT, null);
     expect(await rpc().startConnectSession(ACCOUNT, { reference: "cli_42", returnUrl: RETURN_URL })).toEqual({
       ok: false,
+      code: "return_origin_not_set",
+    });
+    await rpc().setPlatformEnabled(ACCOUNT, false);
+    expect(await rpc().startConnectSession(ACCOUNT, { reference: "cli_42", returnUrl: RETURN_URL })).toEqual({
+      ok: false,
       code: "platform_not_enabled",
     });
   });
@@ -155,12 +171,45 @@ describe("GatewayRPC.startConnectSession", () => {
 });
 
 describe("the platform permission", () => {
-  it("is one https origin with no path, set and withdrawn by the operator", async () => {
-    for (const origin of ["http://platform.example", "https://platform.example/path", "platform.example", "https://platform.example/"]) {
+  it("is enabled and disabled by the operator, keeping the first date and the platform's return origin", async () => {
+    const enabledAt = await cp((i) => i.sql.exec("SELECT platform_enabled_at FROM accounts WHERE account_id = ?", ACCOUNT).one().platform_enabled_at);
+    expect(await rpc().setPlatformEnabled(ACCOUNT, true)).toBe(enabledAt);
+    expect(await rpc().getPlatform(ACCOUNT)).toEqual({ returnOrigin: PLATFORM });
+
+    expect(await rpc().setPlatformEnabled(ACCOUNT, false)).toBeNull();
+    expect(await rpc().getPlatform(ACCOUNT)).toBeNull();
+    await expect(rpc().setPlatformReturnOrigin(ACCOUNT, PLATFORM)).rejects.toThrow("platform_not_enabled");
+
+    expect(await rpc().setPlatformEnabled(ACCOUNT, true)).toEqual(expect.any(Number));
+    expect(await rpc().getPlatform(ACCOUNT)).toEqual({ returnOrigin: PLATFORM });
+  });
+
+  it("is what an account with a return origin had before the split", async () => {
+    await cp((i) => {
+      i.sql.exec("ALTER TABLE accounts DROP COLUMN platform_enabled_at");
+      i.sql.exec("INSERT INTO accounts (account_id, name, created_at) VALUES ('acc-plain', 'Plain', 0)");
+      addPlatformPermission(i.sql);
+    });
+    expect(await rpc().getPlatform(ACCOUNT)).toEqual({ returnOrigin: PLATFORM });
+    expect(await rpc().getPlatform("acc-plain")).toBeNull();
+  });
+});
+
+describe("the return origin", () => {
+  it("is one https origin with no path or credentials, set and cleared from the console", async () => {
+    for (const origin of [
+      "http://platform.example",
+      "https://platform.example/path",
+      "platform.example",
+      "https://platform.example/",
+      "https://user:pass@platform.example",
+    ]) {
       await expect(rpc().setPlatformReturnOrigin(ACCOUNT, origin), origin).rejects.toThrow(/invalid origin/);
     }
-    expect(await rpc().setPlatformReturnOrigin(ACCOUNT, "https://other.example:8443")).toBe("https://other.example:8443");
+    expect(await rpc().setPlatformReturnOrigin(ACCOUNT, " https://other.example:8443 ")).toBe("https://other.example:8443");
+    expect(await rpc().getPlatform(ACCOUNT)).toEqual({ returnOrigin: "https://other.example:8443" });
     expect(await rpc().setPlatformReturnOrigin(ACCOUNT, null)).toBeNull();
+    expect(await rpc().getPlatform(ACCOUNT)).toEqual({ returnOrigin: null });
   });
 });
 
@@ -231,7 +280,7 @@ describe("the connect session's way back", () => {
     expect(res.headers.get("location")).toBeNull();
   });
 
-  it("stops returning to an origin the operator changed or withdrew since the session was created", async () => {
+  it("stops returning once the origin changed or was cleared, or the platform disabled, since the session was created", async () => {
     mockGraph();
     const moved = await openSession();
     await rpc().setPlatformReturnOrigin(ACCOUNT, "https://elsewhere.example");
@@ -240,9 +289,14 @@ describe("the connect session's way back", () => {
     expect(res.headers.get("location")).toBeNull();
 
     await rpc().setPlatformReturnOrigin(ACCOUNT, PLATFORM);
-    const withdrawn = await openSession();
+    const cleared = await openSession();
     await rpc().setPlatformReturnOrigin(ACCOUNT, null);
-    const done = await callback(`code=oauth-code&state=${withdrawn.state}`, withdrawn.cookie);
+    expect((await callback(`error=access_denied&state=${cleared.state}`, cleared.cookie)).headers.get("location")).toBeNull();
+
+    await rpc().setPlatformReturnOrigin(ACCOUNT, PLATFORM);
+    const disabled = await openSession();
+    await rpc().setPlatformEnabled(ACCOUNT, false);
+    const done = await callback(`code=oauth-code&state=${disabled.state}`, disabled.cookie);
     expect(done.headers.get("location")).toBeNull();
     expect(await done.text()).toContain(WABA);
   });

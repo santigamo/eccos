@@ -156,7 +156,9 @@ export const connectLinkCreate = defineTool({
 const SESSION_REFUSED = {
   invalid_reference: "The reference must be 1 to 128 printable ASCII characters. Call connect_session_create again with a valid one.",
   return_url_not_allowed:
-    "returnUrl must be an https URL on the return origin Eccos allowed for this workspace when it enabled platform access. Ask the person which origin that is.",
+    "returnUrl must be an https URL on the workspace's return origin, as set in the console's Webhooks screen. Ask the person which origin that is.",
+  return_origin_not_set:
+    "This workspace has no return origin yet, so connect sessions have nowhere to send customers back. The person sets it in the console's Webhooks screen (Return origin), then call connect_session_create again.",
   platform_not_enabled:
     "This workspace is not enabled as a platform, so it cannot create connect sessions; the person asks Eccos to enable platform access. To connect a number to this workspace itself, use connect_link_create.",
   account_suspended: "Eccos suspended this workspace, so no number can be connected. The person should contact Eccos support.",
@@ -172,12 +174,12 @@ export const connectSessionCreate = defineTool({
   description: [
     "For a workspace Eccos enabled as a platform: makes a one-time, short-lived link (see expiresAt) that the platform's customer opens to connect their WhatsApp number",
     "through Meta's Embedded Signup, as POST /v1/connect-sessions does. Every WABA it connects gets reference unless it already has one, and the customer",
-    "comes back to returnUrl?session=<sessionId>, with &connectError=<code> on failure. returnUrl must be https on the return origin Eccos allowed.",
+    "comes back to returnUrl?session=<sessionId>, with &connectError=<code> on failure. returnUrl must be https on the workspace's return origin, set in the console's Webhooks screen.",
     "Give the url to that customer only and treat it like a password. Then find what it connected with numbers_list (its sessionId and reference).",
   ].join(" "),
   inputSchema: z.object({
     reference: z.string().describe("The platform's id for the customer: 1 to 128 printable ASCII characters."),
-    returnUrl: z.string().describe("Where the customer lands afterwards: https, on the return origin Eccos allowed for this workspace."),
+    returnUrl: z.string().describe("Where the customer lands afterwards: https, on the workspace's return origin (the console's Webhooks screen)."),
   }),
   outputSchema: z.object({
     sessionId: z.string(),

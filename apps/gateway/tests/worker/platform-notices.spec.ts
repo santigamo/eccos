@@ -19,7 +19,6 @@ import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, SUBSCRIBER_URL, TES
 
 const SECRET = "platform-secret";
 const original = EccosGateway.prototype.acceptNotice;
-const PLATFORM = "https://platform.example";
 const PHONE_2 = { phoneNumberId: "PNID2", displayPhoneNumber: "+34600000002" };
 
 const cp = <T>(fn: (instance: EccosControlPlane) => T | Promise<T>) => runInDurableObject(getControlPlaneStub(env), fn);
@@ -74,7 +73,8 @@ beforeEach(async () => {
   ({ apiKey } = await bootstrapAccount());
   await holdAlarms();
   await rpc().setAccountWebhook({ url: SUBSCRIBER_URL, secret: SECRET }, TEST_ACCOUNT_ID);
-  await rpc().setPlatformReturnOrigin(TEST_ACCOUNT_ID, PLATFORM);
+  // The permission alone: notices need no return origin.
+  await rpc().setPlatformEnabled(TEST_ACCOUNT_ID, true);
   // An active WABA provisioned once, with what that proved about it.
   await cp((i) =>
     i.sql.exec("UPDATE wabas SET provisioned_at = 1000, receive_verified_at = 2000 WHERE waba_id = ?", TEST_WABA_ID),
@@ -278,7 +278,7 @@ describe("a reconnect of an active WABA", () => {
 
 describe("platform notices", () => {
   it("go to platforms only: another account's webhook never gets one", async () => {
-    await rpc().setPlatformReturnOrigin(TEST_ACCOUNT_ID, null);
+    await rpc().setPlatformEnabled(TEST_ACCOUNT_ID, false);
 
     await reconnect({ session: { id: "cs_quiet", reference: "cli_1" } });
     await provisionWaba(env, TEST_ACCOUNT_ID, TEST_WABA_ID);

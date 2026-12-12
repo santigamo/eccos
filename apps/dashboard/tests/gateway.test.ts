@@ -249,6 +249,9 @@ const {
   getSubscriberConfig,
   setSubscriberConfig,
   setAccountWebhook,
+  getPlatform,
+  setPlatformReturnOrigin,
+  validateReturnOriginInput,
   hasForwardingTarget,
   hasAccountWebhook,
   getDeployment,
@@ -2733,6 +2736,103 @@ describe("setAccountWebhook", () => {
     expect(await hasAccountWebhook()).toBe(true);
     accountBinding(null);
     expect(await hasAccountWebhook()).toBe(false);
+  });
+});
+
+describe("setPlatformReturnOrigin", () => {
+  /** A platform holding `origin`, recording every write. */
+  function platformBinding(origin: string | null): unknown[][] {
+    const writes: unknown[][] = [];
+    withResources({
+      getPlatform: async () => ({ returnOrigin: origin }),
+      setPlatformReturnOrigin: async (...args: unknown[]) => {
+        writes.push(args);
+        return args[1];
+      },
+    });
+    return writes;
+  }
+
+  async function audited(run: () => Promise<unknown>): Promise<Record<string, unknown>[]> {
+    const emitted: string[] = [];
+    const original = console.info;
+    console.info = (line: string) => {
+      emitted.push(String(line));
+    };
+    try {
+      await run();
+    } finally {
+      console.info = original;
+    }
+    return emitted.filter((line) => line.includes('"area":"audit"')).map((line) => JSON.parse(line));
+  }
+
+  test("reads the platform settings, null for an account that is not a platform", async () => {
+    platformBinding("https://app.example.com");
+    expect(await getPlatform()).toEqual({ ok: true, data: { returnOrigin: "https://app.example.com" } });
+    withResources({ getPlatform: async () => null });
+    expect(await getPlatform()).toEqual({ ok: true, data: null });
+  });
+
+  test("the first origin needs no step-up, and its audit line does not carry it", async () => {
+    const writes = platformBinding(null);
+    fakeStepUpRefusal = "totp-required";
+    let res: unknown;
+    const lines = await audited(async () => {
+      res = await setPlatformReturnOrigin({ data: { origin: " https://app.example.com " } });
+    });
+    expect(res).toEqual({ ok: true, data: "https://app.example.com" });
+    expect(writes).toEqual([["account-a", "https://app.example.com"]]);
+    expect(lines).toEqual([
+      expect.objectContaining({
+        action: "platform_return_origin_write",
+        accountId: "account-a",
+        outcome: "success",
+        resource: { target: "set" },
+      }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("app.example.com");
+  });
+
+  for (const reason of ["totp-required", "reauth-required"] as const) {
+    test(`changing or removing an existing origin is refused for ${reason} before the gateway writes`, async () => {
+      const writes = platformBinding("https://old.example.com");
+      fakeStepUpRefusal = reason;
+      for (const origin of ["https://new.example.com", null]) {
+        expect(await setPlatformReturnOrigin({ data: { origin } })).toEqual({ ok: false, kind: "forbidden", reason, error: "step-up required" });
+      }
+      expect(writes).toEqual([]);
+    });
+  }
+
+  test("an operator is refused even for the first origin", async () => {
+    const writes = platformBinding(null);
+    fakeDeniedActions = new Set(["configure", "administer", "erase"]);
+    expect(await setPlatformReturnOrigin({ data: { origin: "https://app.example.com" } })).toMatchObject({
+      ok: false,
+      kind: "forbidden",
+      reason: "missing-permission",
+    });
+    expect(writes).toEqual([]);
+  });
+
+  test("a workspace whose platform access was turned off is refused without a write", async () => {
+    const writes: unknown[][] = [];
+    withResources({
+      getPlatform: async () => null,
+      setPlatformReturnOrigin: async (...args: unknown[]) => writes.push(args),
+    });
+    expect(await setPlatformReturnOrigin({ data: { origin: "https://app.example.com" } })).toMatchObject({ ok: false, kind: "forbidden" });
+    expect(writes).toEqual([]);
+  });
+
+  test("takes only https://host[:port], or null to remove it", () => {
+    const long = `https://${"a".repeat(300)}.example.com`;
+    for (const origin of ["http://app.example.com", "https://app.example.com/back", "https://u:p@app.example.com", "", 42, long]) {
+      expect(() => validateReturnOriginInput({ origin })).toThrow(/origin must be/);
+    }
+    expect(validateReturnOriginInput({ origin: "https://app.example.com:8443" })).toEqual({ origin: "https://app.example.com:8443" });
+    expect(validateReturnOriginInput({ origin: null })).toEqual({ origin: null });
   });
 });
 

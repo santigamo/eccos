@@ -9,9 +9,13 @@ back to your site once Meta's signup is done.
 
 ## Permission
 
-Connect sessions are enabled per account by Eccos. Ask for them with the one `https` origin your
-customers should come back to, such as `https://app.example.com`. Until they are enabled,
-`POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
+Connect sessions are enabled per account by Eccos: ask support to enable your account as a
+platform. Until then, `POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
+
+Then set your return origin in the console, under **Webhooks**: the one `https` origin your
+customers come back to, such as `https://app.example.com`, with no path. An owner or admin sets it;
+changing or removing it asks for their two-factor code. Until it is set, sessions are refused with
+`400` `{"ok":false,"error":"return_origin_not_set"}`.
 
 ## Creating a session
 
@@ -30,16 +34,17 @@ It answers `201`:
 - `reference` is your id for the customer, with the rules of
   [`PATCH /v1/wabas/{wabaId}`](/wabas#tagging-a-waba-with-your-reference). Every WABA the customer
   connects gets it, unless that WABA already has a reference.
-- `returnUrl` must be `https` and on exactly the origin enabled for your account: same scheme, host
-  and port. Its path and query are yours.
+- `returnUrl` must be `https` and on exactly your return origin: same scheme, host and port. Its
+  path and query are yours.
 - `url` works once, for 2 hours (`expiresAt`, in milliseconds). Whoever holds it can connect a
   number to your account, so do not store, log or share it.
 - `sessionId` is public: it comes back on `returnUrl`, in the notice and in
   [`GET /v1/wabas`](/wabas#listing-wabas).
 
-Errors: `400` for a missing or invalid `reference`, or a `returnUrl` off the enabled origin
-(`return_url_not_allowed`), `401` for a missing or unknown key, and `403` when connect sessions are
-not enabled for the account, or with `account_suspended` when Eccos suspended it. A link handed out
+Errors: `400` for a missing or invalid `reference`, a `returnUrl` off your return origin
+(`return_url_not_allowed`), or no return origin set (`return_origin_not_set`), `401` for a missing
+or unknown key, and `403` when connect sessions are not enabled for the account
+(`platform_not_enabled`), or with `account_suspended` when Eccos suspended it. A link handed out
 before a suspension comes back with `connectError=failed`.
 
 ## Coming back
@@ -58,12 +63,13 @@ When the signup ends, the browser lands on `returnUrl` with `session=<sessionId>
 
 The query is a hint for your page, not proof: anyone can open your `returnUrl` with any query. Rely
 on the [`waba_connected`](#waba_connected) notice, or on `GET /v1/wabas?reference=`, where each WABA
-shows the `sessionId` of its last connection. If the origin enabled for your account changes, or the
-session expired, the browser stays on Eccos's own page instead.
+shows the `sessionId` of its last connection. If your return origin changed or was removed since the
+session was created, or the session expired, the browser stays on Eccos's own page instead.
 
 ## Notices
 
-While connect sessions are enabled for your account, your [webhook](/webhooks) also receives three
+While connect sessions are enabled for your account, with or without a return origin, your
+[webhook](/webhooks) also receives three
 notices from Eccos, for every WABA of the account: `waba_connected`, `waba_disconnected` and
 [`template_status`](/webhooks#template-status-notices), signed and in the same `{ "wabaId", "events" }`
 body as WhatsApp events, but always in a batch of their own. An account without connect sessions

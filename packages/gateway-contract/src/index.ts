@@ -525,6 +525,11 @@ export interface SubscriberConfig {
   source?: "waba" | "account" | null;
 }
 
+/** An account the operator enabled as a platform. `returnOrigin` is where its connect sessions return, null until it sets one. */
+export interface PlatformSettings {
+  returnOrigin: string | null;
+}
+
 /** The account's forwarding target, used by every WABA without its own. The secret is NEVER exposed. */
 export interface AccountWebhook {
   url: string | null;
@@ -850,7 +855,10 @@ export type SetWabaReferenceResult =
 /** `POST /v1/connect-sessions`. `connect_unconfigured` carries the operator's configuration error. */
 export type ConnectSessionResult =
   | { ok: true; url: string; sessionId: string; expiresAt: number }
-  | { ok: false; code: "invalid_reference" | "return_url_not_allowed" | "platform_not_enabled" | "account_suspended" }
+  | {
+      ok: false;
+      code: "invalid_reference" | "return_url_not_allowed" | "return_origin_not_set" | "platform_not_enabled" | "account_suspended";
+    }
   | { ok: false; code: "connect_unconfigured"; detail: string };
 
 /** `GET /v1/wabas/{wabaId}/health`'s reasons: the relay's, then the connection's, the account's, the bulk pause's and the target's. */
@@ -1602,6 +1610,13 @@ export interface GatewayApi {
     input: SetSubscriberConfigInput,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number; changed: boolean }>;
+  /** The account's platform settings; null when the operator has not enabled it as a platform. */
+  getPlatform(accountId: string): Promise<PlatformSettings | null>;
+  /**
+   * The platform's return origin, exactly `https://host[:port]`; null clears it. Console-only, like
+   * the forwarding target. Throws when the account is not a platform or the origin is invalid.
+   */
+  setPlatformReturnOrigin(accountId: string, origin: string | null): Promise<string | null>;
   resubscribe(wabaId: string, accountId: string): Promise<ResubscribeResult>;
   /**
    * Send one template message from the console ("Send test").

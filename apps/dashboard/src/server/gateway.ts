@@ -37,6 +37,7 @@ import {
   validateTemplateSend,
 } from "@eccos/core/template-rules";
 import { isBsuid } from "@eccos/core/bsuid";
+import { parseReturnOrigin } from "@eccos/core/return-origin";
 import { normalizeCustomerId } from "../lib/customer-id";
 import {
   requireAuthContext,
@@ -103,6 +104,7 @@ import type {
   SetSubscriberConfigInput,
   SubscriberConfig,
   AccountWebhook,
+  PlatformSettings,
 } from "@eccos/gateway-contract";
 
 type DashboardListOpts = Omit<DeliveryListOpts, "wabaId">;
@@ -164,6 +166,7 @@ export type {
   SetSubscriberConfigInput,
   SubscriberConfig,
   AccountWebhook,
+  PlatformSettings,
   TokenWabaCandidate,
 } from "@eccos/gateway-contract";
 
@@ -2323,6 +2326,54 @@ export const setAccountWebhook = createServerFn({ method: "POST" })
           return saved;
         } catch (err) {
           audit("failed", null);
+          throw err;
+        }
+      }),
+  );
+
+/** The account's platform settings, null when it is not a platform: whether /webhooks shows the return origin. */
+export const getPlatform = createServerFn({ method: "GET" }).handler(
+  (): Promise<Result<PlatformSettings | null>> =>
+    withGateway(async (gateway) => gateway.getPlatform((await resolveOrganizationAccount(gateway)).accountId), "operate"),
+);
+
+export function validateReturnOriginInput(input: unknown): { origin: string | null } {
+  const { origin } = inputRecord(input);
+  if (origin === null) return { origin: null };
+  const parsed = typeof origin === "string" ? parseReturnOrigin(origin) : null;
+  if (parsed === null) throw new Error("origin must be https://host[:port] with no path, or null to remove it");
+  return { origin: parsed };
+}
+
+/**
+ * Write the platform's return origin. Changing or removing one that exists sends customers somewhere
+ * else, so it takes a fresh second factor (`return-origin`); the first one does not.
+ */
+export const setPlatformReturnOrigin = createServerFn({ method: "POST" })
+  .validator(validateReturnOriginInput)
+  .handler(
+    ({ data }): Promise<Result<string | null>> =>
+      withGateway(async (gateway) => {
+        const { accountId } = await resolveOrganizationAccount(gateway);
+        let actor = await requireActor("configure");
+        const platform = await gateway.getPlatform(accountId);
+        if (platform === null) throw new ForbiddenError("platform access is not enabled for this workspace");
+        if (platform.returnOrigin !== null) actor = await requireActor("return-origin");
+        const audit = (outcome: "success" | "failed") =>
+          auditEvent({
+            action: "platform_return_origin_write",
+            actorUserId: actor.session.userId,
+            organizationId: actor.organizationId,
+            accountId,
+            resource: { target: data.origin === null ? "removed" : "set" },
+            outcome,
+          });
+        try {
+          const saved = await gateway.setPlatformReturnOrigin(accountId, data.origin);
+          audit("success");
+          return saved;
+        } catch (err) {
+          audit("failed");
           throw err;
         }
       }),
