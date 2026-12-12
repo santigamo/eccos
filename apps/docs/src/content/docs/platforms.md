@@ -19,7 +19,8 @@ Business Account (WABA), and you tag each WABA with your own id for the customer
   ([health](/wabas#health-of-a-waba)).
 
 Everything else (sending, [broadcasts](/bulk-sending), [events](/event-reference)) works per WABA
-as for any other account. The same operations will also be available to AI agents over MCP.
+as for any other account. The same reads and the connect session are also MCP tools at
+`mcp.eccos.chat`, for an AI agent working on your account.
 
 ## 1. Ask for platform permission
 
@@ -93,8 +94,10 @@ On a platform account, your webhook also receives three notices from Eccos, each
 own, never mixed with WhatsApp events. They are not stored: the
 [events read](/data-endpoints#events) does not return them. Deduplicate by `(wabaId, type, at)` for
 the WABA notices and by `(wabaId, templateId, language, status, at)` for `template_status`. Batches
-can arrive out of order, so keep the `at` of the last notice you applied per WABA and ignore an
-older one. When you are unsure, `GET /v1/wabas` is the state.
+can arrive out of order. For `waba_connected` and `waba_disconnected`, keep the `at` of the last
+one you applied per WABA and ignore an older one; when unsure, `GET /v1/wabas` is the state. Track
+`template_status` per `(wabaId, templateId, language)`; when unsure,
+`GET /v1/wabas/{wabaId}/templates` is the state.
 
 ### `waba_connected`
 
@@ -110,7 +113,7 @@ upsert: link `wabaId` to the customer
 named by `reference`, store `phones`, mark them live. `reference` is `null` for a WABA with none;
 tag it. `referenceConflict` means the session asked for a reference the WABA did not take, because
 it already had another: the number is already linked to that other customer, so check before you
-move it.
+move it. `sessionId` is present only when a connect session made the connection.
 
 ### `waba_disconnected`
 
@@ -118,11 +121,13 @@ move it.
 { "type": "waba_disconnected", "at": 1767225600000, "reason": "partner_removed" }
 ```
 
-Meta removed Eccos's access: nothing is sent or received for that WABA. Stop sending from it, show
+Meta removed Eccos's access: Eccos refuses sends for that WABA (`404`), though any events Meta
+still delivers for its numbers keep arriving. Stop sending from it, show
 the customer that WhatsApp is disconnected, and offer to reconnect with a new connect session
 (same `reference`). `reason` is Meta's cause ([codes](/connect-sessions#waba_disconnected));
-`account_disabled` means Meta disabled the customer's account, and reconnecting will not help until
-Meta restores it.
+`account_disabled` means Meta disabled the customer's account: reconnecting will not help, and when
+Meta lifts the ban Eccos reactivates the WABA by itself and sends `waba_connected`. Do not ask the
+customer to reconnect meanwhile.
 
 ### `template_status`
 
@@ -149,7 +154,7 @@ GET  /v1/wabas/102290129340398/health
 { "ok": true, "wabaId": "102290129340398", "health": "degraded", "reason": "bulk_paused",
   "status": "active", "target": "account",
   "lastForward": { "status": "delivered", "ok": true, "queuedAt": 1765540000000,
-                   "finishedAt": 1765540001000, "httpStatus": 200, "error": null },
+                   "finishedAt": 1765540001000, "httpStatus": null, "error": null },
   "held": 0, "sendState": "verified", "blockCode": null,
   "bulkPause": { "reason": "quality_red", "at": 1765540000000 },
   "quality": [ { "phoneNumberId": "106540352242922", "rating": "RED", "limit": "TIER_250",
@@ -161,20 +166,22 @@ you, and what to tell the customer:
 
 | `reason` | Whose move | What to do |
 |---|---|---|
-| `not_connected` | Customer | The WABA is `failed` or `disconnected`. Ask them to reconnect through a new connect session |
+| `not_connected` | Customer | The WABA is `failed` or `disconnected`. Check `reason` in `GET /v1/wabas` first: for `account_disabled` or `account_deleted` a reconnect will not help; otherwise ask them to reconnect through a new connect session |
 | `setting_up` | Wait | Still being set up. If `GET /v1/wabas` shows `awaiting_phone_number`, they must add a number in WhatsApp Manager |
 | `circuit_open`, `batch_failed`, `forwarding_delayed` | You | Your webhook is failing or slow. Fix it, then retry failed batches from the console's **Forwarding queue** or catch up with the [events read](/data-endpoints#events). Nothing to tell the customer beyond a delay |
-| `sends_failing` | Check | Several sends failed in the last hour for a transport or Meta-side reason. Look at the `failed` status events and the console's logs before you tell the customer anything |
-| `bulk_paused` | Customer | Meta rated a number `RED`, or refused a send with error `368`. Broadcasts and scheduled sends wait; messages to one person still go out. Tell them their recipients are blocking or reporting them and to send less, and only to people who opted in. `quality_red` lifts at the next daily read with no `RED` number; `meta_368` only when Eccos support lifts it ([details](/bulk-sending#paused-for-reputation)) |
-| `account_suspended` | Eccos | Eccos suspended your whole account for a policy reason: nothing is sent for any customer, events are kept but not pushed, and no number can be connected. Contact support |
-| `forwarding_held` | You | Your Eccos account is paused or closed for billing: events are kept, not pushed, and sends answer `402`. Resume the subscription |
+| `sends_failing` | Check | Several sends failed in the last hour for a transport or Meta-side reason. Check the `502` answers to your send calls and the console's **Messages** log before you tell the customer anything |
+| `bulk_paused` | Customer | Meta rated a number `RED`, or refused a send with error `368`. New broadcasts and scheduled sends answer `409 bulk_paused`; running broadcasts and pending scheduled sends wait (a scheduled send still expires at its `expiresAt`), while messages to one person still go out. Tell them their recipients are blocking or reporting them and to send less, and only to people who opted in. `quality_red` lifts at the next daily read with no `RED` number; `meta_368` only when Eccos support clears it and a send to one person is delivered again ([details](/bulk-sending#paused-for-reputation)) |
+| `account_suspended` | Eccos | Eccos suspended your whole account for a policy reason: sends and connect sessions answer `403 account_suspended`, events are kept but not pushed, and no number can be connected. Contact support. Once lifted, replay held events from the console or catch up with the [events read](/data-endpoints#events) |
+| `forwarding_held` | You | Your Eccos account is paused or closed for billing: events are kept, not pushed, and sends answer `402`. Resume the subscription, then replay held events from the console or catch up with the [events read](/data-endpoints#events) |
 | `no_target` | You | No webhook is set. Set it in the console |
 
 Also look at `sendState`: `blocked` with a `blockCode` such as `131042` (payment) or `131031`
 (account locked) is a problem the customer fixes in Meta's WhatsApp Manager
-([send state](/sending-messages)). `quality` shows each number's rating and messaging limit tier, as
-Eccos last read them from Meta; a `YELLOW` rating is the moment to warn the customer, before a
-pause.
+([send state](/sending-messages)). `quality` is `null` until Eccos's first daily read from Meta (at least a day after connecting),
+then shows each number's rating and messaging limit tier as last read. Eccos sends no notice when
+quality drops, so read `/health` on a schedule: a `YELLOW` rating is the moment to warn the
+customer, before a pause, though a burst of complaints can still reach `RED` or error `368` between
+reads.
 
 ## What stays in the console
 
