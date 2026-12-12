@@ -82,6 +82,7 @@ import { opsAlertsEnabled, sendOpsAlert } from "./ops-alert";
 import { type TokenHealth, tokenFingerprint } from "./token-health";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
 import { WABA_REMOVALS_SCHEMA, cancelOwnRemoval, clearRemoval, duePurges, recordRemoval, removedOwnerOf } from "./waba-removals";
+import { parseWabaReference } from "./waba-reference";
 import {
   DISCONNECT_COLUMNS,
   META_CHECK_STATE_SCHEMA,
@@ -211,6 +212,8 @@ export interface WabaAccess {
   provisionedAt: number | null;
   status: ProvisioningStatus;
   provisioningError: string | null;
+  /** The platform's own id for this WABA, set once through `PATCH /v1/wabas/{wabaId}`. */
+  reference: string | null;
   /** Unix ms of the Meta token's expiry as last read: 0 never expires, null never read. */
   tokenExpiresAt: number | null;
   tokenDataAccessExpiresAt: number | null;
@@ -585,6 +588,7 @@ const WABA_ACCESS_COLUMN_NAMES = [
   "token_data_access_expires_at",
   "disconnected_at",
   "disconnect_reason",
+  "reference",
   ...COEXISTENCE_COLUMN_NAMES,
   ...(Object.keys(CAPABILITY_COLUMNS) as (keyof typeof CAPABILITY_COLUMNS)[]),
 ];
@@ -608,6 +612,7 @@ function wabaAccessOf(row: Record<string, unknown>, phones: PhoneRecord[]): Waba
     provisionedAt: (row.provisioned_at as number | null) ?? null,
     status,
     provisioningError: (row.provisioning_error as string | null) ?? null,
+    reference: (row.reference as string | null) ?? null,
     tokenExpiresAt: (row.token_expires_at as number | null) ?? null,
     tokenDataAccessExpiresAt: (row.token_data_access_expires_at as number | null) ?? null,
     phones,
@@ -864,7 +869,8 @@ export class EccosControlPlane extends DurableObject<Env> {
         disconnect_reason TEXT,
         meta_check_next_at INTEGER NOT NULL DEFAULT 0,
         meta_check_failures INTEGER NOT NULL DEFAULT 0,
-        reinstated_at INTEGER
+        reinstated_at INTEGER,
+        reference TEXT
       );`);
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_wabas_account
         ON wabas (account_id);`);
@@ -998,6 +1004,10 @@ export class EccosControlPlane extends DurableObject<Env> {
           this.sql.exec(`ALTER TABLE wabas ADD COLUMN ${column} ${type}`);
         }
       }
+      if (!wabaColumns.some((row) => row.name === "reference")) {
+        this.sql.exec("ALTER TABLE wabas ADD COLUMN reference TEXT");
+      }
+      this.sql.exec("CREATE INDEX IF NOT EXISTS idx_wabas_account_reference ON wabas (account_id, reference)");
       const stateColumns = this.sql.exec("PRAGMA table_info(connect_states)").toArray();
       if (!stateColumns.some((row) => row.name === "redirect_uri")) {
         this.sql.exec("ALTER TABLE connect_states ADD COLUMN redirect_uri TEXT");
@@ -2560,23 +2570,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       return { account: null, keys: [], wabas: [], phones: [] };
     }
     const keys = this.keysOf(id);
-    const wabaRows = this.sql
-      .exec(
-        `SELECT ${wabaAccessColumnsFor("w")},
-                COALESCE(json_group_array(
-                  json_object('phoneNumberId', p.phone_number_id,
-                              'displayPhoneNumber', p.display_phone_number)), '[]') AS phones
-         FROM wabas w
-         LEFT JOIN phones p ON p.waba_id = w.waba_id
-         WHERE w.account_id = ?
-         GROUP BY w.waba_id
-         ORDER BY w.waba_id`,
-        id,
-      )
-      .toArray();
-    const wabas: WabaAccess[] = wabaRows.map((row) =>
-      wabaAccessOf(row, parsePhonesJson((row.phones as string | null) ?? "[]")),
-    );
+    const wabas = this.wabasOf(id);
     return {
       account: {
         accountId: id,
@@ -2592,6 +2586,57 @@ export class EccosControlPlane extends DurableObject<Env> {
         w.phones.map((p) => ({ ...p, wabaId: w.wabaId })),
       ),
     };
+  }
+
+  /** The account's WABAs in every status, credentials stripped, optionally narrowed to one
+   * reference or to the WABA holding one phone. */
+  listWabas(accountId: string, filter: { reference?: string; phoneNumberId?: string } = {}): WabaAccess[] {
+    return this.wabasOf(this.requireAccount(accountId), filter);
+  }
+
+  /** Fills an empty reference. The same value again changes nothing; another one is a `conflict`.
+   * Null when the account does not own the WABA. */
+  setWabaReference(accountId: string, wabaId: string, reference: string): WabaAccess | "conflict" | null {
+    const id = this.requireAccount(accountId);
+    const wabaIdN = validateWabaId(wabaId, "wabaId");
+    const value = parseWabaReference(reference);
+    if (value === null) throw new Error("invalid reference");
+    const row = this.sql
+      .exec("SELECT reference FROM wabas WHERE account_id = ? AND waba_id = ?", id, wabaIdN)
+      .toArray()[0];
+    if (!row) return null;
+    if (row.reference === null) {
+      this.sql.exec("UPDATE wabas SET reference = ? WHERE waba_id = ?", value, wabaIdN);
+    } else if (row.reference !== value) {
+      return "conflict";
+    }
+    return this.getWabaById(wabaIdN);
+  }
+
+  private wabasOf(accountId: string, filter: { reference?: string; phoneNumberId?: string } = {}): WabaAccess[] {
+    const reference = filter.reference ?? null;
+    const phoneNumberId = filter.phoneNumberId ?? null;
+    return this.sql
+      .exec(
+        `SELECT ${wabaAccessColumnsFor("w")},
+                COALESCE(json_group_array(
+                  json_object('phoneNumberId', p.phone_number_id,
+                              'displayPhoneNumber', p.display_phone_number)), '[]') AS phones
+         FROM wabas w
+         LEFT JOIN phones p ON p.waba_id = w.waba_id
+         WHERE w.account_id = ?
+           AND (? IS NULL OR w.reference = ?)
+           AND (? IS NULL OR w.waba_id IN (SELECT waba_id FROM phones WHERE phone_number_id = ?))
+         GROUP BY w.waba_id
+         ORDER BY w.waba_id`,
+        accountId,
+        reference,
+        reference,
+        phoneNumberId,
+        phoneNumberId,
+      )
+      .toArray()
+      .map((row) => wabaAccessOf(row, parsePhonesJson((row.phones as string | null) ?? "[]")));
   }
 
   /**

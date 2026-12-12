@@ -22,11 +22,13 @@ accept: */*
 user-agent: Eccos-Webhooks/1.0 (+https://eccos.chat)
 x-eccos-signature: sha256=<hex>
 x-webhook-event: <type of the first event in the batch>
-x-idempotency-key: <SHA-256 hex of the raw body>
+x-idempotency-key: <the batch's key>
 
-{ "events": [ { ... }, { ... } ] }
+{ "wabaId": "<WABA id>", "events": [ { ... }, { ... } ] }
 ```
 
+- `wabaId` is the WABA the events belong to, so one URL can serve every WABA you connect (see
+  [WABAs and references](/wabas)).
 - The body is a **batch** of one or more events, and batches can arrive out of order. `at` is
   Meta's timestamp (whole seconds, times 1000), so statuses often tie; do not sort by it. Handle
   statuses forward-only: `sent`, then `delivered`, then `read`, ignoring anything older; `failed`
@@ -35,11 +37,11 @@ x-idempotency-key: <SHA-256 hex of the raw body>
 - `x-eccos-signature` is only sent while a signing secret is set. It is `sha256=` followed by the
   lowercase hex **HMAC-SHA256 of the raw request body**, keyed with the signing secret you saved
   in the console (as a UTF-8 string). Verify it against the raw bytes before parsing the JSON.
-- `x-idempotency-key` is identical on every retry of the same batch, but it identifies a batch
-  only. A new batch can re-include events you already received (Meta repeats events in its
-  callbacks), and an erasure rewrites queued batches, which changes their key. Deduplicate per
-  event: by `messageId` for incoming messages and echoes, and by `(transportMessageId, type)` for
-  statuses and by `(scheduleKey, at)` for `scheduled_failed`.
+- `x-idempotency-key` is an opaque key, identical on every retry of the same batch, but it
+  identifies a batch only. A new batch can re-include events you already received (Meta repeats
+  events in its callbacks), and an erasure rewrites queued batches, which changes their key.
+  Deduplicate per event: by `messageId` for incoming messages and echoes, and by
+  `(transportMessageId, type)` for statuses and by `(scheduleKey, at)` for `scheduled_failed`.
 
 ## Acknowledging and retrying
 

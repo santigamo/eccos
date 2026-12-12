@@ -18,6 +18,7 @@ import errorsMd from "../../../docs/src/content/docs/errors-and-rate-limits.md?r
 import idempotencyMd from "../../../docs/src/content/docs/idempotency.md?raw";
 import sendingMd from "../../../docs/src/content/docs/sending-messages.md?raw";
 import webhooksMd from "../../../docs/src/content/docs/webhooks.md?raw";
+import wabasMd from "../../../docs/src/content/docs/wabas.md?raw";
 import * as nodeSample from "../../../docs/src/content/docs/webhooks.md?ts-fence=0";
 import * as webCryptoSample from "../../../docs/src/content/docs/webhooks.md?ts-fence=1";
 import {
@@ -682,16 +683,7 @@ describe("webhooks.md", () => {
     expect(res.status).toBe(200);
   }
 
-  const sha256Hex = async (s: string) =>
-    [
-      ...new Uint8Array(
-        await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)),
-      ),
-    ]
-      .map((b) => b.toString(16).padStart(2, "0"))
-      .join("");
-
-  it("forwards the documented request: method, headers and { events } body", async () => {
+  it("forwards the documented request: method, headers and { wabaId, events } body", async () => {
     const requestBlock = fences(webhooksMd).find((f) =>
       f.code.startsWith("POST <your URL>"),
     )!.code;
@@ -712,9 +704,11 @@ describe("webhooks.md", () => {
     expect(headers.get("x-webhook-event")).toBe(
       JSON.parse(body).events[0].type,
     );
-    expect(headers.get("x-idempotency-key")).toBe(await sha256Hex(body));
+    expect(headers.get("x-idempotency-key")).toMatch(/^[0-9a-f]{64}$/);
+    const documentedBody = requestBlock.trim().split("\n").at(-1)!;
     const parsed = JSON.parse(body);
-    expect(Object.keys(parsed)).toEqual(["events"]);
+    expect(Object.keys(parsed)).toEqual([...documentedBody.matchAll(/"(\w+)": /g)].map((m) => m[1]));
+    expect(parsed.wabaId).toBe(TEST_WABA_ID);
     expect(parsed.events.length).toBeGreaterThan(1);
   });
 
@@ -877,6 +871,38 @@ describe("webhooks.md", () => {
         ).toMatchObject({ attempts: 1, status: "pending" });
       });
     });
+  });
+});
+
+// --- wabas.md -------------------------------------------------------------------
+
+describe("wabas.md", () => {
+  const [example] = jsonFences(wabasMd) as Array<{ wabas: Array<{ status: string }> }>;
+  const statuses = tableRows(wabasMd, "| `status`").map((row) => codeSpans(row[0]!)[0]);
+  const list = (query = "") => call({ path: `/v1/wabas${query}`, method: "GET" });
+  const patch = (wabaId: string, reference: unknown) =>
+    call({ path: `/v1/wabas/${wabaId}`, method: "PATCH", body: { reference } });
+
+  it("lists the documented shape, with every status in the table", async () => {
+    expect((await patch(TEST_WABA_ID, "customer-42")).status).toBe(200);
+    const body = (await (await list("?reference=customer-42")).json()) as typeof example;
+    expect(Object.keys(body).sort()).toEqual(Object.keys(example!).sort());
+    expect(Object.keys(body.wabas[0]!).sort()).toEqual(Object.keys(example!.wabas[0]!).sort());
+    const all = (await (await list()).json()) as typeof example;
+    expect(all.wabas.map((w) => w.status).sort()).toEqual(["active", "active", "pending"]);
+    for (const waba of all.wabas) expect(statuses).toContain(waba.status);
+  });
+
+  it("PATCH answers the documented errors and conflict body", async () => {
+    const errors = wabasMd.match(/Errors: (.*?)\n\n/s)![1]!;
+    expect([...errors.matchAll(/`(\d{3})`/g)].map((m) => m[1])).toEqual(["400", "404", "409"]);
+    expect((await patch(TEST_WABA_ID, "")).status).toBe(400);
+    expect((await patch("WABA_FOREIGN", "customer-42")).status).toBe(404);
+    expect((await patch(TEST_WABA_ID, "customer-42")).status).toBe(200);
+    expect((await patch(TEST_WABA_ID, "customer-42")).status).toBe(200);
+    const conflict = await patch(TEST_WABA_ID, "customer-43");
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toEqual(JSON.parse(wabasMd.match(/`409` `(\{.*?\})`/)![1]!));
   });
 });
 

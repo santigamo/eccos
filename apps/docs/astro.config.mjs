@@ -37,6 +37,7 @@ export default defineConfig({
         { label: "Overview", slug: "" },
         { slug: "connect-troubleshooting" },
         { slug: "authentication" },
+        { slug: "wabas" },
         { slug: "sending-messages" },
         { slug: "idempotency" },
         { slug: "errors-and-rate-limits" },

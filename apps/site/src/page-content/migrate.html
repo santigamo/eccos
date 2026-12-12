@@ -143,7 +143,7 @@
       <li><strong>Webhook challenge:</strong> <code>GET /webhooks/meta?hub.mode=subscribe&amp;hub.verify_token=&lt;token&gt;&amp;hub.challenge=…</code> echoes your challenge back; a wrong token returns <code>403</code>.</li>
       <li><strong>Signed inbound + signature verification:</strong> POST a <code>statuses</code> payload signed with <code>X-Hub-Signature-256</code> (HMAC-SHA256 with <code>META_APP_SECRET</code>) — a valid signature returns <code>200</code>, an invalid one <code>401</code>.</li>
       <li><strong>Send API:</strong> <code>POST /v1/messages</code> with a Bearer <code>ECCOS_API_KEY</code> sends a message or template; without the key it returns <code>401</code>. Templates list via <code>GET /v1/templates</code>.</li>
-      <li><strong>Forwarding:</strong> confirm your subscriber receives the <code>{ events: […] }</code> payload signed with <code>SUBSCRIBER_SECRET</code>.</li>
+      <li><strong>Forwarding:</strong> confirm your subscriber receives the <code>{ wabaId, events: […] }</code> payload signed with <code>SUBSCRIBER_SECRET</code>.</li>
     </ul>
     <p>
       The repo ships <code>scripts/smoke.sh</code>, which runs the health check, the webhook

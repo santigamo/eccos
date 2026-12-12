@@ -3805,16 +3805,14 @@ export class EccosGateway extends DurableObject<Env> {
       accept: "*/*",
       "user-agent": FORWARD_USER_AGENT,
     };
+    // The stored batch stays `{ events }`, and the key is its hash: a batch queued before
+    // the `wabaId` envelope keeps its key on every retry.
+    const batch = JSON.parse(payload) as { events?: { type?: string }[] };
+    const body = JSON.stringify({ wabaId: this.wabaIdForOps(), ...batch });
     if (secret) {
-      headers["x-eccos-signature"] = await signPayload(payload, secret);
+      headers["x-eccos-signature"] = await signPayload(body, secret);
     }
-    let firstType = "events";
-    try {
-      firstType = JSON.parse(payload).events?.[0]?.type ?? "events";
-    } catch {
-      /* noop */
-    }
-    headers["x-webhook-event"] = firstType;
+    headers["x-webhook-event"] = batch.events?.[0]?.type ?? "events";
     headers["x-idempotency-key"] = await sha256Hex(payload);
     // "manual", never "follow": validateSubscriberUrl vetted THIS url only, and
     // following a Location would let the subscriber point the gateway anywhere.
@@ -3824,7 +3822,7 @@ export class EccosGateway extends DurableObject<Env> {
     const res = await fetch(url, {
       method: "POST",
       headers,
-      body: payload,
+      body,
       redirect: "manual",
       signal: AbortSignal.timeout(FORWARD_FETCH_TIMEOUT_MS),
     });

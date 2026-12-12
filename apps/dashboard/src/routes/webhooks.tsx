@@ -432,12 +432,12 @@ export function FromMetaPanel({
  * the endpoint — and never again after that.
  *
  * Every line below is a fact about the code as it stands:
- *  - the body is `JSON.stringify({ events })` from `ingest()`;
+ *  - the body is the stored `{ events }` batch with the WABA's id first (`forwardOne()`);
  *  - the signature header is only set when a secret is stored, and
  *    `signPayload` (packages/core/src/signature.ts) prefixes `sha256=`;
  *  - `x-webhook-event` is the FIRST event's type, falling back to the literal
  *    `events` when the batch cannot be parsed;
- *  - `x-idempotency-key` is `sha256Hex` of the same raw body;
+ *  - `x-idempotency-key` is `sha256Hex` of the stored batch, so it never changes between retries;
  *  - `FORWARD_MAX_ATTEMPTS` is 6 (wrangler.jsonc, and the code's own default),
  *    `backoffMs` is `min(5s · 5^(n-1), 1h)` and `withJitter` spreads it ±10%;
  *  - `FORWARD_FETCH_TIMEOUT_MS` is 5s and the fetch is `redirect: "manual"`
@@ -460,10 +460,10 @@ export function ReceiverReference() {
         </FrameHeader>
         <dl className="my-0 -mx-(--frame-panel-px) mt-5 divide-y divide-(--line) border-y border-(--line)">
           <ReferenceRow label={m.request} value="POST · content-type: application/json" mono />
-          <ReferenceRow label={m.body} value={'{ "events": [ … ] }'} mono />
+          <ReferenceRow label={m.body} value={'{ "wabaId": "…", "events": [ … ] }'} mono />
           <ReferenceRow label="x-eccos-signature" value={m.signatureValue} mono note={m.signatureNote} />
           <ReferenceRow label="x-webhook-event" value={m.firstEvent} note={m.firstEventNote} />
-          <ReferenceRow label="x-idempotency-key" value={m.idempotencyValue} mono />
+          <ReferenceRow label="x-idempotency-key" value={m.idempotencyValue} />
           <ReferenceRow label={m.accepted} value={m.acceptedValue} note={m.acceptedNote} />
           <ReferenceRow label={m.answerTime} value={m.answerValue} note={m.answerNote} />
           <ReferenceRow label={m.retries} value={m.retriesValue} />

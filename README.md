@@ -315,6 +315,8 @@ Integrating with Eccos Cloud? See the [API guide](https://docs.eccos.chat) (auth
 | GET    | `/webhooks/meta`  | verify token (query)   | both   | Meta subscription challenge          |
 | POST   | `/webhooks/meta`  | `X-Hub-Signature-256`  | both   | Inbound messages + delivery statuses |
 | POST   | `/v1/messages`    | Bearer `ECCOS_API_KEY` | Bun    | Send a message                       |
+| GET    | `/v1/wabas`       | Bearer account key     | Workers | List the account's WABAs, by `reference` or `phoneNumberId` |
+| PATCH  | `/v1/wabas/<id>`  | Bearer account key     | Workers | Set an owned WABA's platform `reference` (once) |
 | POST   | `/v1/wabas/<id>/messages` | Bearer account key | Workers | Send through a WABA the account owns |
 | GET    | `/v1/templates`   | Bearer `ECCOS_API_KEY` | Bun    | List message templates              |
 | GET    | `/v1/wabas/<id>/templates` | Bearer account key | Workers | List templates for an owned WABA |
