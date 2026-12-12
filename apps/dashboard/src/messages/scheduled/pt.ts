@@ -146,6 +146,11 @@ export const pt: ScheduledCopy = {
       `Já existe um envio com esta chave${existing ? ` (${existing.status} para ${existing.when})` : ""}. Escolha outra chave.`,
     invalidTime: "Esse horário não pode ser agendado.",
     invalidRequest: "O Eccos recusou esta requisição.",
+    accountSuspended: "O Eccos suspendeu este espaço de trabalho, então nada pode ser agendado.",
+    bulkPaused: (reason: string | null) =>
+      reason === "meta_368"
+        ? "A Meta bloqueou temporariamente esta conta por violar as políticas dela, então os envios agendados estão pausados até o suporte do Eccos liberar. Nada foi agendado."
+        : "A Meta classifica um dos números desta conta com qualidade baixa, então os envios agendados estão pausados até ela se recuperar. Nada foi agendado.",
     subscriptionRequired: "Os envios estão em pausa neste espaço de trabalho, então nada pode ser agendado.",
     noPhone: "Este número não está mais conectado à conta.",
     tooManyPending: "Esta conta já tem 50.000 envios pendentes, que é o limite.",

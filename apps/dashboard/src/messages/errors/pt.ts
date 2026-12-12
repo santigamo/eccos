@@ -124,6 +124,11 @@ export const pt: ErrorCopy = {
         "Este espaço de trabalho não tem uma assinatura ativa e a mensagem não foi enviada.",
       action: { label: "Reativar a assinatura", to: "billing" },
     },
+    account_suspended: {
+      title: "Espaço de trabalho suspenso",
+      detail: "O Eccos suspendeu este espaço de trabalho e a mensagem não foi enviada.",
+      action: { label: "Falar com o suporte", to: "support" },
+    },
     rate_limited: {
       title: "Limite de envios atingido",
       detail:

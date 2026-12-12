@@ -49,8 +49,9 @@ The response is `{ "ok": true, "scheduled": { ... } }` (see [Follow it](#follow-
 | `201` | Scheduled. |
 | `200` | The key was pending: it was replaced. |
 | `400` | A malformed request: the key, a time, the recipient or the template. |
+| `403` | `account_suspended`: Eccos suspended your workspace. Contact support. |
 | `404` | The WhatsApp Business Account, or the phone number, is not connected to your account. |
-| `409` | `scheduled_send_not_pending` (with `status`): it was, or may have been, sent. Or `too_many_scheduled_sends`. Or `send_not_verified` / `send_blocked` (with `sendState`): the number cannot send in bulk yet, see [How it is sent](#how-it-is-sent). |
+| `409` | `scheduled_send_not_pending` (with `status`): it was, or may have been, sent. Or `too_many_scheduled_sends`. Or `send_not_verified` / `send_blocked` (with `sendState`): the number cannot send in bulk yet, see [How it is sent](#how-it-is-sent). Or `bulk_paused` (with `reason`): see [Paused for reputation](/bulk-sending#paused-for-reputation). |
 | `413` | The request body is over 64 KB. |
 | `422` | `template_not_found` or `template_not_approved` (with `templateStatus`) for that name and exact language. |
 | `502` | Eccos could not read your templates from Meta. Nothing was scheduled. |
@@ -83,10 +84,13 @@ holds. Cancel works from the list for any pending send.
 - **Never twice.** When Meta does not answer, or answers with a 5xx, the message may have been
   sent, so Eccos never retries it. It ends `unknown`: check the conversation.
 - **A refusal ends only that send.** Any other Meta error, including account-wide ones, ends this
-  send as `failed` with Meta's error. Other scheduled sends are not affected.
+  send as `failed` with Meta's error. Other scheduled sends are not affected. Error `368`, Meta's
+  temporary block, is the exception: the send stays `pending` and waits for the
+  [pause](/bulk-sending#paused-for-reputation) it starts to end.
 - **Expiry.** Past `expiresAt` the send ends `failed` with reason `expired`, with no call to Meta.
-  If the WhatsApp Business Account is disconnected, or the workspace's sending is paused, sends
-  wait and then expire.
+  If the WhatsApp Business Account is disconnected, the workspace's sending is paused or suspended,
+  or its bulk sends are [paused for reputation](/bulk-sending#paused-for-reputation), sends wait and
+  then expire.
 - **Only a number that has sent.** Scheduling needs a number whose
   [`sendState`](/sending-messages) is `verified`: Meta has delivered at least one message sent from
   it through Eccos. Otherwise `PUT` answers `409` with `send_not_verified`, or `send_blocked` while

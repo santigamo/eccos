@@ -1,9 +1,10 @@
 import type { WabaDisconnectReason } from "@eccos/gateway-contract";
 
-// Platform notices tell the account's webhook that a WABA connected or disconnected. They are
-// Eccos's own, never Meta's, so they are not `WhatsAppCallbackEvent`s: the control plane queues
-// one in the transaction that changes the WABA, hands it to the WABA's Durable Object, and the
-// cron retries what did not get there. The object queues it as a batch of its own in `deliveries`.
+// Platform notices tell the account's webhook that a WABA connected or disconnected, or that Meta
+// changed one of its templates' status. They are not `WhatsAppCallbackEvent`s: the control plane
+// queues one in the transaction that changes the WABA (or as Meta's webhook arrives), hands it to
+// the WABA's Durable Object, and the cron retries what did not get there. The object queues it as
+// a batch of its own in `deliveries`.
 
 export type PlatformNotice =
   | {
@@ -15,7 +16,17 @@ export type PlatformNotice =
       referenceConflict?: string;
       phones: { phoneNumberId: string; displayPhoneNumber: string }[];
     }
-  | { type: "waba_disconnected"; at: number; reason: WabaDisconnectReason };
+  | { type: "waba_disconnected"; at: number; reason: WabaDisconnectReason }
+  | {
+      type: "template_status";
+      at: number;
+      templateId: string;
+      name: string;
+      language: string;
+      /** Meta's event, verbatim: `APPROVED`, `REJECTED`, `PAUSED`, `DISABLED`, `FLAGGED`... */
+      status: string;
+      reason?: string;
+    };
 
 export const WABA_NOTICE_HANDOFFS_SCHEMA = `CREATE TABLE IF NOT EXISTS waba_notice_handoffs (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,

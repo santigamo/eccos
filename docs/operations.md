@@ -381,6 +381,53 @@ The origin is checked when a session is created and again when the customer's br
 after a change or a withdrawal, a session's browser stays on the gateway's own result page instead
 of returning (no open redirect). Sessions and their notices are covered in the threat model, 3.3.
 
+## Suspending an account
+
+A policy suspension stops an account whatever its billing status, and no billing update lifts it.
+Set it over the remote binding (operator-only, outside `GatewayApi`; see
+[Billing status](#billing-status) for the tool):
+
+- `GatewayRPC.setAccountSuspension(accountId, reason)`: `reason` is a snake_case code you choose
+  (`policy_violation`, `meta_request`...), never prose; `null` lifts the suspension.
+
+While suspended: every send, broadcast and scheduled send answers `403` with
+`code: account_suspended` (the console says the workspace is suspended); running broadcasts and
+scheduled sends wait; forwarding is held as for a paused account (events kept, `held` in health);
+and no number can be connected: `POST /v1/connect-sessions` answers `403 account_suspended`, a link
+already handed out lands on its return URL (or the result page) with `connectError=failed` without
+reaching Meta, and every registration path is refused. `GET /v1/wabas/{wabaId}/health` reports
+`reason: account_suspended`. Each change logs `account_suspended` or `account_unsuspended` with the
+account id and the code. After lifting it, held events go out once released from the console, as
+after a billing pause.
+
+## Bulk pause
+
+A WABA's broadcasts and scheduled sends pause, apart from its `send_state`, when Meta signals damage
+to its reputation (`bulk-pause.ts`); messages to one person still go out:
+
+- `quality_red`: the daily Meta check reads `GET /{waba_id}/phone_numbers?fields=id,quality_rating,whatsapp_business_manager_messaging_limit`
+  after its WABA read and finds a registered number rated `RED`. The next daily read that finds the
+  WABA's numbers and none `RED` lifts it. A failed read is logged as `waba_quality_read_failed` and
+  never counts toward a disconnect.
+- `meta_368`: Meta refused one of the WABA's own sends with error `368`, at once or on a `failed`
+  status. Only the operator lifts it.
+
+New broadcasts and scheduled sends answer `409 bulk_paused`; running ones wait instead of ending.
+A delivered status never lifts a pause. Each change logs `bulk_paused` or `bulk_pause_lifted` (ids,
+`reason`, `source`) and posts to the Telegram ops topic. To lift either reason over the remote
+binding, once the customer has dealt with the cause:
+
+- `GatewayRPC.liftBulkPause(wabaId)`: returns the reason lifted, or `null` when there was none.
+
+After lifting `meta_368`, broadcasts still wait while the number's `send_state` is `blocked` with
+`368`: a send Meta delivers verifies it again. A newer `368` pauses again; one older than the lift
+does not.
+
+Meta's `account_alerts` webhook (messaging limit eligibility, identity verification, official
+business account, profile photo) is logged as `webhook_account_alert` with ids and enums only; a
+`CRITICAL` or `WARNING` one also posts to the Telegram ops topic. Meta's free-text description,
+which can name the business portfolio, is never logged.
+
 ## Coexistence sync failures (eccos-vss)
 
 A number connected through `/connect` is *recorded as* a **coexistence** onboarding: it is meant to

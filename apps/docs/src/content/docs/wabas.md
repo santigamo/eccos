@@ -79,7 +79,9 @@ One WABA's health, from what Eccos already holds: it makes no call to Meta, so y
   "status": "active", "target": "account",
   "lastForward": { "status": "failed", "ok": false, "queuedAt": 1765540000000,
                    "finishedAt": 1765540420000, "httpStatus": 503, "error": "http_error" },
-  "held": 0, "sendState": "verified", "blockCode": null, "quality": null }
+  "held": 0, "sendState": "verified", "blockCode": null, "bulkPause": null,
+  "quality": [ { "phoneNumberId": "106540352242922", "rating": "GREEN", "limit": "TIER_250",
+                 "updatedAt": 1765540000000 } ] }
 ```
 
 | Field | Meaning |
@@ -92,7 +94,8 @@ One WABA's health, from what Eccos already holds: it makes no call to Meta, so y
 | `held` | Events held while the account is paused, waiting for you to release them |
 | `sendState` | `verified` once Meta delivered one of its sends, `unverified` before, `blocked` after an account or billing refusal |
 | `blockCode` | Meta's error code that blocked sending, else null |
-| `quality` | Always null for now |
+| `bulkPause` | `{ "reason", "at" }` while broadcasts and scheduled sends are [paused for reputation](/bulk-sending#paused-for-reputation), else null. `reason` is `quality_red` or `meta_368` |
+| `quality` | Each number as Eccos last read it from Meta, once a day: `rating` is Meta's quality rating (`GREEN`, `YELLOW`, `RED` or `UNKNOWN`), `limit` the business portfolio's messaging limit tier as Meta names it (`TIER_250`...), either null when Meta gave none, `updatedAt` the read in Unix ms. Null until the first read |
 
 `lastForward.status` is `pending` (queued or between retries), `delivered`, `failed` (retries
 spent) or `held`; `ok` is true only when `delivered`. `queuedAt` is when the batch arrived and
@@ -108,7 +111,9 @@ failed attempt `error` says why: `http_error` (your endpoint answered `httpStatu
 | `batch_failed` | `unhealthy` | A batch failed for good in the last 24 hours |
 | `forwarding_delayed` | `degraded` | Batches are waiting on retries |
 | `sends_failing` | `degraded` | Several sends failed in the last hour for a transport or Meta-side reason |
+| `account_suspended` | `unhealthy` | Eccos suspended the account: nothing is sent, and events are kept, not pushed |
 | `forwarding_held` | `unhealthy` | The account is paused or closed for billing: events are kept, not pushed, until it is resumed |
+| `bulk_paused` | `degraded` | Broadcasts and scheduled sends are paused (`bulkPause`); messages to one person still go out |
 | `no_target` | `degraded` | No webhook: events are stored and readable through the [events read](/data-endpoints), but none are pushed |
 
 Errors: `404` for an unknown WABA or another account's, and `429`

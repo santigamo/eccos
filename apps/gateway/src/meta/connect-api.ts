@@ -416,6 +416,31 @@ export async function readWaba(cfg: MetaGraphConfig, wabaId: string, token: stri
   if (!res.ok) throw graphError("waba", res, json);
 }
 
+/**
+ * GET /<waba_id>/phone_numbers?fields=id,quality_rating,whatsapp_business_manager_messaging_limit:
+ * each number's quality rating and its portfolio's messaging limit tier, first page only.
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/messaging-limits
+ * (read 2026-12-12): `{"whatsapp_business_manager_messaging_limit": "TIER_250", "id": "..."}`.
+ */
+export async function readPhoneQuality(
+  cfg: MetaGraphConfig,
+  wabaId: string,
+  token: string,
+): Promise<{ phoneNumberId: string; rating: string | null; limit: string | null }[]> {
+  const res = await fetch(
+    `${graphBaseUrl(cfg)}/${wabaId}/phone_numbers?fields=id,quality_rating,whatsapp_business_manager_messaging_limit`,
+    { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(10_000) },
+  );
+  const json = (await res.json().catch(() => null)) as { data?: unknown } | null;
+  if (!res.ok) throw graphError("phone_numbers", res, json);
+  const enumOf = (value: unknown) => (typeof value === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(value) ? value : null);
+  return (Array.isArray(json?.data) ? json.data : []).flatMap((value) => {
+    const phone = asRecord(value);
+    if (typeof phone?.id !== "string" || phone.id === "") return [];
+    return [{ phoneNumberId: phone.id, rating: enumOf(phone.quality_rating), limit: enumOf(phone.whatsapp_business_manager_messaging_limit) }];
+  });
+}
+
 /** DELETE /<waba_id>/subscribed_apps: removes this app's subscription so the next POST re-creates it. */
 export async function unsubscribeApp(cfg: MetaSubscriptionConfig, wabaId: string, token: string): Promise<void> {
   const res = await fetch(`${graphBaseUrl(cfg)}/${wabaId}/subscribed_apps`, {

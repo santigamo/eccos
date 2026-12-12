@@ -58,25 +58,35 @@ export function deriveHealth(e: HealthEvidence, now: number): { health: Health; 
   };
 }
 
-/** `GET /v1/wabas/{wabaId}/health`'s reasons: the relay's, then the connection's and the target's. */
-export type WabaHealthReason = HealthReason | "setting_up" | "not_connected" | "forwarding_held" | "no_target";
+/** `GET /v1/wabas/{wabaId}/health`'s reasons: the relay's, then the connection's, the account's, the bulk pause's and the target's. */
+export type WabaHealthReason =
+  | HealthReason
+  | "setting_up"
+  | "not_connected"
+  | "account_suspended"
+  | "forwarding_held"
+  | "bulk_paused"
+  | "no_target";
 
 /**
  * One WABA's health as a platform reads it: the connection first, then the relay's own signals,
- * then whether anything receives its events. Never `healthy` without a target, nor while the
- * account's forwarding is held (paused or closed billing). `relay` is null until the WABA's
- * data is the account's (`EccosGateway.healthFor`).
+ * then whether anything receives its events. Never `healthy` without a target, while the
+ * account's forwarding is held (suspended, or paused or closed billing), nor while its bulk sends
+ * are paused. `relay` is null until the WABA's data is the account's (`EccosGateway.healthFor`).
  */
 export function wabaHealth(
   status: ProvisioningStatus,
   hasTarget: boolean,
-  forwardingHeld: boolean,
+  account: { held: boolean; suspended: boolean },
+  bulkPaused: boolean,
   relay: { health: Health; signals: HealthSignals } | null,
 ): { health: Health; reason: WabaHealthReason | null } {
   if (status === "failed" || status === "disconnected") return { health: "unhealthy", reason: "not_connected" };
   if (status === "pending" || relay === null) return { health: "degraded", reason: "setting_up" };
-  if (forwardingHeld) return { health: "unhealthy", reason: "forwarding_held" };
+  if (account.suspended) return { health: "unhealthy", reason: "account_suspended" };
+  if (account.held) return { health: "unhealthy", reason: "forwarding_held" };
   if (relay.health !== "healthy") return { health: relay.health, reason: relay.signals.reason };
+  if (bulkPaused) return { health: "degraded", reason: "bulk_paused" };
   if (!hasTarget) return { health: "degraded", reason: "no_target" };
   return { health: "healthy", reason: null };
 }

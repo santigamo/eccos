@@ -17,17 +17,19 @@ function forwardFailure(lastError: string | null): { httpStatus: number | null; 
   return { httpStatus: null, error: /timeout|timed out/i.test(lastError) ? "timeout" : "unreachable" };
 }
 
-/** `GET /v1/wabas/{wabaId}/health`, from local state only: nothing here reaches Meta. */
+/** `GET /v1/wabas/{wabaId}/health`, from stored state only: nothing here reaches Meta. */
 export async function readWabaHealth(env: Env, waba: WabaAccess) {
   const stub = getGatewayStubForWaba(env, waba.wabaId);
   const caller = { accountId: waba.accountId, operational: waba.status === "active" || waba.status === "disconnected" };
-  const [config, scope] = await Promise.all([
+  const controlPlane = getControlPlaneStub(env);
+  const [config, scope, reputation] = await Promise.all([
     effectiveSubscriberConfig(env, stub, caller),
-    getControlPlaneStub(env).forwardingScope(waba.accountId),
+    controlPlane.forwardingScope(waba.accountId),
+    controlPlane.wabaReputation(waba.wabaId),
   ]);
   const target = config.source ?? null;
   const own = await stub.healthFor(caller, target !== null);
-  const { health, reason } = wabaHealth(waba.status, target !== null, scope.held, own?.relay ?? null);
+  const { health, reason } = wabaHealth(waba.status, target !== null, scope, reputation.bulkPause !== null, own?.relay ?? null);
   const last = config.lastForward;
   return {
     wabaId: waba.wabaId,
@@ -45,6 +47,7 @@ export async function readWabaHealth(env: Env, waba: WabaAccess) {
     held: own?.held.events ?? 0,
     sendState: waba.capabilities.send.status,
     blockCode: waba.capabilities.send.blockCode,
-    quality: null,
+    bulkPause: reputation.bulkPause,
+    quality: reputation.quality,
   };
 }

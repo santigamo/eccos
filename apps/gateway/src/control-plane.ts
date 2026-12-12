@@ -88,6 +88,9 @@ import { WABA_REMOVALS_SCHEMA, cancelOwnRemoval, clearRemoval, duePurges, record
 import { parseWabaReference } from "./waba-reference";
 import { WABA_NOTICE_HANDOFFS_SCHEMA, cancelNotices, queueConnected, queueNotice, type PlatformNotice } from "./platform-notices";
 import { getGatewayStubForWaba } from "./gateway-stub";
+import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR, SUSPENSION_COLUMNS, suspensionOf, validateSuspensionReason } from "./account-suspension";
+import { BULK_PAUSE_COLUMNS, applyQualityPause, bulkPauseOf, isBulkPauseReason, liftPause, pauseFor368 } from "./bulk-pause";
+import { PHONE_QUALITY_COLUMNS, type PhoneQualityRead, qualityOf, storeQuality } from "./phone-quality";
 import {
   DISCONNECT_COLUMNS,
   META_CHECK_STATE_SCHEMA,
@@ -100,6 +103,9 @@ import {
   reinstateDisabled,
 } from "./waba-disconnect";
 import type {
+  BulkPause,
+  BulkPauseReason,
+  PhoneQuality,
   SendState,
   WabaCapabilities,
   WabaDisconnectReason,
@@ -206,6 +212,7 @@ export interface AccountWaba {
   /** Coexistence onboarding obligations and their 24-hour deadline (eccos-vss). */
   coexistence: CoexistenceState;
   sendState: SendState;
+  bulkPause: BulkPauseReason | null;
 }
 
 /** Where a WABA's events go when it has no target of its own. */
@@ -951,6 +958,10 @@ export class EccosControlPlane extends DurableObject<Env> {
       );`);
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_phones_waba
         ON phones (waba_id);`);
+      const phoneColumns = this.sql.exec("PRAGMA table_info(phones)").toArray();
+      for (const [column, type] of Object.entries(PHONE_QUALITY_COLUMNS)) {
+        if (!phoneColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE phones ADD COLUMN ${column} ${type}`);
+      }
       this.sql.exec(`CREATE TABLE IF NOT EXISTS connect_states (
         state      TEXT PRIMARY KEY,
         account_id TEXT NOT NULL,
@@ -1002,6 +1013,9 @@ export class EccosControlPlane extends DurableObject<Env> {
         }
       }
       if (!accountColumns.some((row) => row.name === "connected_at")) addFunnelClock(this.sql);
+      for (const [column, type] of Object.entries(SUSPENSION_COLUMNS)) {
+        if (!accountColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
+      }
       for (const [column, type] of [
         ["activated_at", "INTEGER"],
         ["warning_due_at", "INTEGER"],
@@ -1080,7 +1094,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       if (!wabaColumns.some((row) => row.name === "history_sync_request_id")) {
         this.sql.exec("ALTER TABLE wabas ADD COLUMN history_sync_request_id TEXT");
       }
-      for (const [column, type] of Object.entries({ ...DISCONNECT_COLUMNS, ...CAPABILITY_COLUMNS })) {
+      for (const [column, type] of Object.entries({ ...DISCONNECT_COLUMNS, ...CAPABILITY_COLUMNS, ...BULK_PAUSE_COLUMNS })) {
         if (!wabaColumns.some((row) => row.name === column)) {
           this.sql.exec(`ALTER TABLE wabas ADD COLUMN ${column} ${type}`);
         }
@@ -1233,17 +1247,22 @@ export class EccosControlPlane extends DurableObject<Env> {
   }
 
   /**
-   * As {@link getMetaAccessTokenForWaba}, for a broadcast or scheduled send: a status that
-   * blocks sends gets `subscription_required`, and a number whose sending is not verified a hold.
+   * As {@link getMetaAccessTokenForWaba}, for a broadcast or scheduled send: a suspended account,
+   * a status that blocks sends and a bulk pause each get their code, and a number whose sending
+   * is not verified a hold. Running broadcasts and scheduled sends wait on the three codes.
    */
-  async getBulkSendTokenForWaba(wabaId: string): Promise<string | typeof SUBSCRIPTION_REQUIRED | BulkHold | null> {
+  async getBulkSendTokenForWaba(
+    wabaId: string,
+  ): Promise<string | typeof ACCOUNT_SUSPENDED | typeof SUBSCRIPTION_REQUIRED | "bulk_paused" | BulkHold | null> {
     const id = validateWabaId(wabaId, "wabaId");
     const row = this.sql
-      .exec("SELECT account_id, status, send_state, send_block_code FROM wabas WHERE waba_id = ?", id)
+      .exec("SELECT account_id, status, send_state, send_block_code, bulk_pause_reason FROM wabas WHERE waba_id = ?", id)
       .toArray()[0];
     // Scheduled sends wait (and expire); a broadcast halts as "no longer connected".
     if (row?.status === "disconnected") return null;
+    if (row && suspensionOf(this.sql, row.account_id as string)) return ACCOUNT_SUSPENDED;
     if (row && blocksSends(this.billingStatusOf(row.account_id as string))) return SUBSCRIPTION_REQUIRED;
+    if (isBulkPauseReason(row?.bulk_pause_reason)) return "bulk_paused";
     const refused = row && bulkRefusal(isSendState(row.send_state) ? row.send_state : "unverified");
     if (refused) return { refused, blockCode: (row.send_block_code as string | null) ?? null };
     return this.getMetaAccessTokenForWaba(id);
@@ -1326,7 +1345,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       owner,
       operational: row.status === "active" || row.status === "disconnected",
       removedOwner,
-      held: blocksSends(this.billingStatusOf(owner)),
+      held: this.forwardingHeld(owner),
       target: url === null ? null : { url, secret: await this.openWebhookSecret(owner, row.webhook_secret) },
     };
   }
@@ -1366,14 +1385,19 @@ export class EccosControlPlane extends DurableObject<Env> {
     return openToken(requireTokenEncryptionKey(this.env), accountWebhookAad(accountId), stored);
   }
 
-  /** The account's WABAs, and whether its forwarding is still held: what a replay needs. */
-  forwardingScope(accountId: string): { held: boolean; wabaIds: string[] } {
+  /** The account's WABAs, and whether its forwarding is still held (`suspended` says when by the operator): what a replay needs. */
+  forwardingScope(accountId: string): { held: boolean; suspended: boolean; wabaIds: string[] } {
     const id = this.requireAccount(accountId);
     const wabaIds = this.sql
       .exec("SELECT waba_id FROM wabas WHERE account_id = ? ORDER BY waba_id", id)
       .toArray()
       .map((row) => row.waba_id as string);
-    return { held: blocksSends(this.billingStatusOf(id)), wabaIds };
+    return { held: this.forwardingHeld(id), suspended: suspensionOf(this.sql, id) !== null, wabaIds };
+  }
+
+  /** Billing that blocks sends, or the operator's suspension, holds the account's forwarding. */
+  private forwardingHeld(accountId: string): boolean {
+    return suspensionOf(this.sql, accountId) !== null || blocksSends(this.billingStatusOf(accountId));
   }
 
   /**
@@ -1407,6 +1431,83 @@ export class EccosControlPlane extends DurableObject<Env> {
       `Eccos: Meta rejected a WABA token (Graph error 190)\nWABA ${id} · account ${row.account_id}`,
     );
     return sent === "sent" ? "sent" : "failed";
+  }
+
+  /** Queues Meta's template status change as a notice to the WABA's owner. False when no account holds the WABA. */
+  async queueTemplateStatus(wabaId: string, notice: Extract<PlatformNotice, { type: "template_status" }>): Promise<boolean> {
+    const id = validateWabaId(wabaId, "wabaId");
+    const row = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", id).toArray()[0];
+    if (!row) return false;
+    queueNotice(this.sql, row.account_id as string, id, notice);
+    await this.deliverWabaNotices();
+    return true;
+  }
+
+  /** The data plane saw Meta's error 368 on one of the WABA's own sends at `at` (`capability-evidence.ts`). */
+  async recordBulkPause368(wabaId: string, at: number): Promise<void> {
+    const id = validateWabaId(wabaId, "wabaId");
+    const accountId = pauseFor368(this.sql, id, at);
+    if (accountId) await this.reportBulkPause(id, accountId, "paused", "meta_368", "send");
+  }
+
+  /** The daily check's Graph read of the WABA's numbers (`meta-check.ts`): stores it, and pauses or lifts `quality_red`. */
+  async recordWabaQuality(accountId: string, wabaId: string, read: PhoneQualityRead[]): Promise<void> {
+    const id = validateWabaId(wabaId, "wabaId");
+    if (!this.ownsWaba(accountId, id)) return;
+    const now = Date.now();
+    const change = this.ctx.storage.transactionSync(() => applyQualityPause(this.sql, id, storeQuality(this.sql, id, read, now), now));
+    if (change) await this.reportBulkPause(id, accountId, change, "quality_red", "meta_check");
+  }
+
+  /** Operator-only: lifts the WABA's bulk pause, whatever its reason. Returns the reason lifted, null when none. */
+  async liftBulkPause(wabaId: string): Promise<BulkPauseReason | null> {
+    const id = validateWabaId(wabaId, "wabaId");
+    const owner = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", id).toArray()[0]?.account_id as string | undefined;
+    const reason = liftPause(this.sql, id, Date.now());
+    if (reason && owner) await this.reportBulkPause(id, owner, "lifted", reason, "operator");
+    return reason;
+  }
+
+  /** The WABA's bulk pause and its numbers' quality, for `GET /v1/wabas/{wabaId}/health`. */
+  wabaReputation(wabaId: string): { bulkPause: BulkPause | null; quality: PhoneQuality[] | null } {
+    const id = validateWabaId(wabaId, "wabaId");
+    const row = this.sql.exec("SELECT bulk_pause_reason, bulk_pause_at FROM wabas WHERE waba_id = ?", id).toArray()[0];
+    return { bulkPause: row ? bulkPauseOf(row) : null, quality: qualityOf(this.sql, id) };
+  }
+
+  /** Logs a bulk pause change and alerts the operator: ids and enums only. */
+  private async reportBulkPause(
+    wabaId: string,
+    accountId: string,
+    change: "paused" | "lifted",
+    reason: BulkPauseReason,
+    source: "send" | "meta_check" | "operator",
+  ): Promise<void> {
+    const event = change === "paused" ? "bulk_paused" : "bulk_pause_lifted";
+    console.log(JSON.stringify({ level: change === "paused" ? "warn" : "info", area: "bulk-pause", event, accountId, wabaId, reason, source }));
+    await sendOpsAlert(this.env, `Eccos: bulk sends ${change} (${reason}, by ${source})\nWABA ${wabaId} · account ${accountId}`);
+  }
+
+  /**
+   * Operator-only: suspends the account under a reason code, or lifts the suspension with null.
+   * Billing never reads or writes it (`account-suspension.ts`).
+   */
+  setAccountSuspension(accountId: string, reason: string | null): { reason: string; at: number } | null {
+    const id = this.requireAccount(accountId);
+    const code = validateSuspensionReason(reason);
+    this.sql.exec(
+      "UPDATE accounts SET suspended_reason = ?, suspended_at = ? WHERE account_id = ?",
+      code,
+      code === null ? null : Date.now(),
+      id,
+    );
+    const event = code === null ? "account_unsuspended" : "account_suspended";
+    console.log(JSON.stringify({ level: "warn", area: "suspension", event, accountId: id, reason: code }));
+    return suspensionOf(this.sql, id);
+  }
+
+  accountSuspension(accountId: string): { reason: string; at: number } | null {
+    return suspensionOf(this.sql, validateAccountId(accountId));
   }
 
   /** Stores the retention and returns it. */
@@ -1851,6 +1952,11 @@ export class EccosControlPlane extends DurableObject<Env> {
     return prepared;
   }
 
+  /** A suspended account connects nothing, whichever path registers the number. */
+  private assertNotSuspended(prepared: PreparedWaba[]): void {
+    if (prepared.some((item) => suspensionOf(this.sql, item.accountId))) throw new Error(ACCOUNT_SUSPENDED_ERROR);
+  }
+
   private assertWabaOwnership(prepared: PreparedWaba[]): void {
     for (const item of prepared) {
       const waba = this.sql
@@ -1883,6 +1989,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (prepared.length === 0) return [];
     const registeredAt = Date.now();
     const { kept, refused } = this.ctx.storage.transactionSync(() => {
+      this.assertNotSuspended(prepared);
       this.assertWabaOwnership(prepared);
       const outcome = this.refuseNewNumbers(prepared);
       for (const item of outcome.kept) {
@@ -1994,6 +2101,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const now = Date.now();
     let notified = false;
     const { kept, refused } = this.ctx.storage.transactionSync(() => {
+      this.assertNotSuspended(prepared);
       this.assertWabaOwnership(prepared);
       const outcome = this.refuseNewNumbers(prepared);
       for (const item of outcome.kept) {
@@ -2158,11 +2266,16 @@ export class EccosControlPlane extends DurableObject<Env> {
     return this.hydrateWaba(row);
   }
 
-  /** As {@link getWaba}, for a send: a disconnected WABA is refused, and a status that blocks
-   * sends gets `subscription_required`. A disconnected one still reads and receives. */
-  async getWabaForSend(accountId: string, wabaId: string): Promise<AccountWaba | typeof SUBSCRIPTION_REQUIRED | null> {
+  /** As {@link getWaba}, for a send: a disconnected WABA is refused, a suspended account gets
+   * `account_suspended` and a status that blocks sends `subscription_required`. A disconnected
+   * one still reads and receives. */
+  async getWabaForSend(
+    accountId: string,
+    wabaId: string,
+  ): Promise<AccountWaba | typeof ACCOUNT_SUSPENDED | typeof SUBSCRIPTION_REQUIRED | null> {
     const waba = await this.getWaba(accountId, wabaId);
     if (!waba || waba.status === "disconnected") return null;
+    if (suspensionOf(this.sql, waba.accountId)) return ACCOUNT_SUSPENDED;
     if (blocksSends(this.billingStatusOf(waba.accountId))) return SUBSCRIPTION_REQUIRED;
     return waba;
   }
@@ -2187,7 +2300,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const wabaIdN = validateWabaId(wabaId, "wabaId");
     const row = this.sql
       .exec(
-        `SELECT account_id, waba_id, meta_access_token, callback_url, created_at, provisioned_at, status, provisioning_error, send_state, ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ? AND account_id = ?`,
+        `SELECT account_id, waba_id, meta_access_token, callback_url, created_at, provisioned_at, status, provisioning_error, send_state, bulk_pause_reason, ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ? AND account_id = ?`,
         wabaIdN,
         id,
       )
@@ -2210,6 +2323,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       phones: phonesOf(wabaId, this.sql),
       coexistence: coexistenceOf(row),
       sendState: isSendState(row.send_state) ? row.send_state : "unverified",
+      bulkPause: isBulkPauseReason(row.bulk_pause_reason) ? row.bulk_pause_reason : null,
     };
   }
 
@@ -3244,6 +3358,7 @@ export class EccosControlPlane extends DurableObject<Env> {
   ): void {
     const s = validateState(state);
     const id = this.requireAccount(accountId);
+    if (suspensionOf(this.sql, id)) throw new Error(ACCOUNT_SUSPENDED_ERROR);
     if (session) {
       const allowed = this.platformReturnOrigin(id);
       if (!allowed) throw new Error(PLATFORM_NOT_ENABLED);

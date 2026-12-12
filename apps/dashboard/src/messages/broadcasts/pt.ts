@@ -222,6 +222,11 @@ export const pt: BroadcastsCopy = {
     invalidRecipients: (refused: number, capped: boolean) =>
       `O Eccos recusou ${capped ? "pelo menos 100" : n(refused)} linhas desta lista. Nada foi enviado.`,
     invalidRequest: "Não foi possível montar a transmissão. Nada foi enviado.",
+    accountSuspended: "O Eccos suspendeu este espaço de trabalho. Nada foi enviado.",
+    bulkPaused: (reason: string | null) =>
+      reason === "meta_368"
+        ? "A Meta bloqueou temporariamente esta conta por violar as políticas dela, então as transmissões estão pausadas até o suporte do Eccos liberar. Nada foi enviado."
+        : "A Meta classifica um dos números desta conta com qualidade baixa, então as transmissões estão pausadas até ela se recuperar. Mensagens para uma pessoa continuam sendo enviadas. Nada foi enviado.",
     subscriptionRequired: "Os envios estão em pausa neste espaço de trabalho. Nada foi enviado.",
     setupWindow: "As transmissões começam pelo console quando este espaço de trabalho tem uma assinatura. Nada foi enviado.",
     noPhone: (sender: string) => `${sender} não está mais conectado a esta conta. Nada foi enviado.`,
