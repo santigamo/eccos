@@ -104,7 +104,9 @@ older one. When you are unsure, `GET /v1/wabas` is the state.
 ```
 
 The WABA can send and receive. It arrives after a connect session, a connection from the console,
-a reconnection, or when Meta lifts a ban, so treat it as an upsert: link `wabaId` to the customer
+a reconnection, when Meta lifts a ban, or when the customer adds another number to the WABA in
+WhatsApp Manager (Eccos adopts it on its first message if the plan allows), so treat it as an
+upsert: link `wabaId` to the customer
 named by `reference`, store `phones`, mark them live. `reference` is `null` for a WABA with none;
 tag it. `referenceConflict` means the session asked for a reference the WABA did not take, because
 it already had another: the number is already linked to that other customer, so check before you
