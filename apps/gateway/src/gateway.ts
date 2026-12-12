@@ -942,32 +942,52 @@ export class EccosGateway extends DurableObject<Env> {
   /** Holds a batch of a WABA that is not active yet (see held-webhooks.ts). */
   async hold(phoneNumberId: string | null, events: WhatsAppCallbackEvent[]): Promise<{ held: boolean; heldEvents: number }> {
     const result = holdBatch(this.sql, phoneNumberId, events, Date.now());
-    // The sweep expires held batches; make sure an alarm comes even if nothing else arms one.
-    if (result.held && (await this.ctx.storage.getAlarm()) === null) {
-      await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
-    }
+    if (result.held) await this.armSweep();
     return result;
+  }
+
+  /** The sweep expires held batches; make sure an alarm comes even if nothing else arms one. */
+  private async armSweep(): Promise<void> {
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
   }
 
   /**
    * Holds a batch of a number the active WABA's registry lacks, while `phone-reconcile.ts` asks
-   * Meta. `reconcile` says this batch starts one, held or not (the hold is bounded). Null when
-   * one ran within the window: Meta was just asked, so the batch is not held.
+   * Meta. `startedAt` is set when this batch starts a reconcile, held or not (the hold is
+   * bounded): the token that ends it. `endedAt` alone when one ran within the window: Meta was
+   * just asked, so the batch is not held.
    */
   async holdUnknownPhone(
     phoneNumberId: string,
     events: WhatsAppCallbackEvent[],
-  ): Promise<{ held: boolean; heldEvents: number; reconcile: boolean } | null> {
+  ): Promise<{ held: boolean; heldEvents: number; startedAt: number | null } | { endedAt: number }> {
     const now = Date.now();
     const running = this.phoneReconcileRunning(now);
-    if (!running && now - Number(this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) ?? 0) < PHONE_RECONCILE_EVERY_MS) return null;
-    if (!running) this.saveConfig({ [PHONE_RECONCILE_STARTED_KEY]: String(now) });
-    return { ...(await this.hold(phoneNumberId, events)), reconcile: !running };
+    if (!running && now - Number(this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) ?? 0) < PHONE_RECONCILE_EVERY_MS) {
+      return { endedAt: Number(this.getConfigValue(PHONE_RECONCILE_ENDED_KEY) ?? 0) };
+    }
+    // Armed first, so a failed arm leaves neither a batch held nor a reconcile started.
+    await this.armSweep();
+    return this.ctx.storage.transactionSync(() => {
+      const result = holdBatch(this.sql, phoneNumberId, events, now);
+      if (running) return { ...result, startedAt: null };
+      this.sql.exec("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)", PHONE_RECONCILE_STARTED_KEY, String(now));
+      return { ...result, startedAt: now };
+    });
   }
 
-  /** Ends the reconcile and, given the WABA's phones as Meta and the plan left them, releases. */
-  endPhoneReconcile(phoneNumberIds: string[] | null): { released: number; discarded: number } {
-    this.saveConfig({ [PHONE_RECONCILE_ENDED_KEY]: String(Date.now()) });
+  /**
+   * Ends the reconcile `startedAt` began; a no-op once a newer one started. Given the WABA's
+   * phones as Meta and the plan left them, releases. `reopen` when Meta was not asked: what is
+   * held stays, and the next batch may start another.
+   */
+  endPhoneReconcile(startedAt: number, phoneNumberIds: string[] | null, reopen = false): { released: number; discarded: number } {
+    if (this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) !== String(startedAt)) return { released: 0, discarded: 0 };
+    if (reopen) {
+      this.sql.exec("DELETE FROM config WHERE key = ?", PHONE_RECONCILE_STARTED_KEY);
+      return { released: 0, discarded: 0 };
+    }
+    this.saveConfig({ [PHONE_RECONCILE_ENDED_KEY]: String(Math.max(Date.now(), startedAt)) });
     return phoneNumberIds ? this.releaseHeld(phoneNumberIds) : { released: 0, discarded: 0 };
   }
 

@@ -414,6 +414,7 @@ app.post("/webhooks/meta", async (c) => {
   // unregistered batches are ignored while the webhook still answers 200. Every batch is
   // routed first, so a failed lookup answers 5xx before any batch is held or ingested.
   const routed: Array<{ batch: MetaWebhookBatch; route: BatchRoute }> = [];
+  const routedAt = Date.now();
   for (const batch of batches) {
     try {
       routed.push({ batch, route: await routeBatch(cp, batch) });
@@ -440,14 +441,19 @@ app.post("/webhooks/meta", async (c) => {
   try {
     for (const { batch, accountId, phoneNumberId } of unknownPhones) {
       const hold = await getGatewayStubForWaba(c.env, batch.wabaId).holdUnknownPhone(phoneNumberId, batch.events);
-      if (hold?.reconcile) c.executionCtx.waitUntil(reconcileWabaPhones(c.env, accountId, batch.wabaId, phoneNumberId));
-      if (hold === null) {
-        // A reconcile may have adopted the number since this batch was routed.
-        const waba = await cp.getWabaById(batch.wabaId);
-        const phoneNumberIds = waba?.phones.map((p) => p.phoneNumberId) ?? [];
+      if ("endedAt" in hold) {
+        // A reconcile that ended since this batch was routed may have adopted the number.
+        const waba = hold.endedAt >= routedAt ? await cp.getWabaById(batch.wabaId) : null;
+        const operational = waba?.status === "active" || waba?.status === "disconnected";
+        const phoneNumberIds = operational ? waba.phones.map((p) => p.phoneNumberId) : [];
         if (phoneNumberIds.includes(phoneNumberId)) known.push({ batch, phoneNumberIds });
         else ignoreBatch(cid, batch, "phone_not_registered");
-      } else if (!hold.held) {
+        continue;
+      }
+      if (hold.startedAt !== null) {
+        c.executionCtx.waitUntil(reconcileWabaPhones(c.env, accountId, batch.wabaId, phoneNumberId, hold.startedAt));
+      }
+      if (!hold.held) {
         ignoreBatch(cid, batch, "hold_full");
       } else {
         logEvent("webhook_held", cid, 200, { wabaId: batch.wabaId, phoneNumberId, eventCount: batch.events.length, heldEvents: hold.heldEvents, reason: "phone_reconcile" });

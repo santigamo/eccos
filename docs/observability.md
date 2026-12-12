@@ -91,7 +91,7 @@ These lines carry no `area` or `status`.
 | `waba_removed` | A WABA was removed from its account, or the account did not own it (`changed: false`) | `accountId`, `wabaId`, `by` (`operator` or `console`), `changed`, `phoneNumberIds`, `unsubscribed` (Meta accepted the `DELETE subscribed_apps`), `stopped` (`{ scheduled, broadcasts }` cancelled or stopped; null when that call failed) |
 | `waba_remove_refused` | A removal changed nothing | `accountId`, `wabaId`, `by`, `error` (`provisioning`, or the operator guard's message) |
 | `waba_meta_check_suspended` | Two or more WABAs of one run were refused definitively: none was counted, and one Telegram ops alert goes out at most once a day (`level: warn`) | `refused`, `checked`, `verdicts` |
-| `waba_phone_reconcile` | An active WABA got a batch for a number it does not register, so its numbers were read from Graph (at most once per 15 minutes per WABA) | `accountId`, `wabaId`, `phoneNumberId` (the one that started it), `outcome` (`adopted`, or why not: `subscription_required` the plan allows no more numbers, `registered_elsewhere` another WABA has it, `not_listed` Meta does not list it, `failed` the read or the adoption failed), `released`, `discarded` (held events) |
+| `waba_phone_reconcile` | An active WABA got a batch for a number it does not register, so its numbers were read from Graph (at most once per 15 minutes per WABA) | `accountId`, `wabaId`, `phoneNumberId` (the one that started it), `outcome` (`adopted`, or why not: `subscription_required` the plan allows no more numbers, `registered_elsewhere` another WABA has it, `not_listed` Meta does not list it, `failed` the read or the adoption failed; or Graph's list is not used: `waba_inactive` the WABA is no longer the account's and active, `reconnecting` a reconnect waits and its token may replace the stored one, so Graph is not asked and what is held waits for the reconnect's release; in both, the next batch may start another), `released`, `discarded` (held events) |
 | `waba_phone_reconcile_failed` | Ending a phone reconcile failed; its held batches wait for the next release or expire (`level: warn`) | `accountId`, `wabaId`, `phoneNumberId`, `outcome` |
 | `waba_data_reset` | A WABA's first provisioning by another account deleted the previous owner's data, media and forwarding config | `accountId` (the new owner), `wabaId` |
 | `waba_purged` | The cron deleted the data of a WABA removed more than 30 days ago | `wabaId` |
@@ -117,7 +117,8 @@ and logs an `area = ops-alert` warning.
   run, so nothing was marked disconnected. At most once a day. Matching logs:
   `waba_meta_check_suspended`. A single WABA disconnected raises no alert.
 - **A number could not be adopted:** an active WABA gets messages for a number Eccos could not
-  adopt (any `waba_phone_reconcile` outcome but `adopted`), so they are discarded. At most once a
+  adopt (`waba_phone_reconcile` outcome `subscription_required`, `registered_elsewhere`, `not_listed`
+  or `failed`), so they are discarded. At most once a
   day per WABA. Matching logs: `waba_phone_reconcile`.
 
 ## Queries

@@ -635,9 +635,12 @@ response (`phone-reconcile.ts`). `adoptLatePhones` registers each listed number 
 while `mayAddNumber` allows one more (a `setup`, `paused`, `closed` or `cancelled` account gets
 none), never one another WABA has, and queues `waba_connected` with the new phones. The held batches
 of adopted numbers are then ingested and the rest discarded; until the next window, an unknown
-number's batches are ignored as `phone_not_registered`. Anything but an adoption alerts ops at most
-once a day per WABA. The daily billing reconcile bills the new number. A `disconnected` WABA's
-unknown numbers are ignored, as before.
+number's batches are ignored as `phone_not_registered`. A read that failed or found nothing to adopt
+alerts ops at most once a day per WABA. A WABA that left `active` meanwhile, or one with a reconnect
+waiting in `wabas.reprovision` (Graph is not asked with the token it may replace), keeps what is held
+and lets the next batch start another read: the reconnect's completion releases with its phones.
+Only the run that started a reconcile ends it. The daily billing reconcile bills the new number. A
+`disconnected` WABA's unknown numbers are ignored, as before.
 
 **Reconnecting an active WABA.** A new Embedded Signup of a WABA that is `active` leaves it `active`
 and sending on its current token and phones: the new ones wait, sealed, in `wabas.reprovision`, and
