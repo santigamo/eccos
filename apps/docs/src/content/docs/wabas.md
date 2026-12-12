@@ -1,6 +1,6 @@
 ---
-title: WABAs and references
-description: "List the WhatsApp Business Accounts your Eccos account holds, in every state, and tag each one with your own reference to find it again."
+title: WABAs, references and health
+description: "List the WhatsApp Business Accounts your Eccos account holds, in every state, tag each one with your own reference, and read each one's health."
 ---
 
 ## Listing WABAs
@@ -18,7 +18,7 @@ that reference, and `phoneNumberId` keeps the WABA that holds that number.
   "wabas": [ { "wabaId": "102290129340398", "reference": "customer-42", "status": "active",
                "phones": [ { "phoneNumberId": "106540352242922", "displayPhoneNumber": "+34 600 00 00 00" } ] },
              { "wabaId": "108340923411209", "reference": null, "status": "failed",
-               "reason": "no phone number", "phones": [] } ] }
+               "reason": "setup_failed", "phones": [] } ] }
 ```
 
 | `status` | Meaning |
@@ -28,7 +28,20 @@ that reference, and `phoneNumberId` keeps the WABA that holds that number.
 | `failed` | Setup stopped; `reason` says why. Connect the number again |
 | `disconnected` | Meta removed access; `reason` gives Meta's cause. Connect the number again |
 
-`reason` is present only when there is one.
+`reason` is present only when there is one, as a code:
+
+| `reason` | Status | Meaning |
+|---|---|---|
+| `awaiting_phone_number` | `pending` | Connected with no business phone number yet; add one in WhatsApp Manager |
+| `meta_subscription_failed` | `pending`, `failed` | Meta refused to subscribe Eccos to the WABA's webhooks |
+| `coexistence_failed` | `pending`, `failed` | The WhatsApp Business app sync could not be started |
+| `coexistence_expired` | `failed` | The 24-hour history sync window closed; onboard the customer again |
+| `coexistence_unconfirmed` | `failed` | Meta never confirmed a sync that can only be asked once; onboard the customer again |
+| `reconnect_required` | `failed` | Connect the number again |
+| `setup_failed` | `pending`, `failed` | Any other setup failure |
+| `account_deleted`, `partner_removed`, `app_uninstalled`, `account_disabled`, `not_found`, `token_invalid`, `no_permission` | `disconnected` | Meta's cause |
+
+New codes may be added; treat an unknown one as `setup_failed`.
 
 ## Tagging a WABA with your reference
 
@@ -48,3 +61,51 @@ Errors: `400` for a missing or invalid `reference`, `404` for an unknown WABA, a
 WABA already has another reference.
 
 Every [webhook](/webhooks) batch carries its `wabaId`, so one URL can serve all your WABAs.
+
+## Health of a WABA
+
+```
+GET  /v1/wabas/{wabaId}/health
+```
+
+One WABA's health, from what Eccos already holds: it makes no call to Meta, so you can poll it.
+
+```json
+{ "ok": true, "wabaId": "102290129340398", "health": "unhealthy", "reason": "batch_failed",
+  "status": "active", "target": "account",
+  "lastForward": { "status": "failed", "ok": false, "queuedAt": 1765540000000,
+                   "finishedAt": 1765540420000, "httpStatus": 503, "error": "http_error" },
+  "held": 0, "sendState": "verified", "blockCode": null, "quality": null }
+```
+
+| Field | Meaning |
+|---|---|
+| `health` | `healthy`, `degraded` or `unhealthy`. Never `healthy` without a forwarding target |
+| `reason` | Why it is not `healthy`, else null (table below) |
+| `status` | The WABA's status, as `GET /v1/wabas` gives it |
+| `target` | Where its events go: `waba` (its own webhook), `account` (the account webhook) or null |
+| `lastForward` | The newest forwarded batch, or null before the first one |
+| `held` | Events held while the account is paused, waiting for you to release them |
+| `sendState` | `verified` once Meta delivered one of its sends, `unverified` before, `blocked` after an account or billing refusal |
+| `blockCode` | Meta's error code that blocked sending, else null |
+| `quality` | Always null for now |
+
+`lastForward.status` is `pending` (queued or between retries), `delivered`, `failed` (retries
+spent) or `held`; `ok` is true only when `delivered`. `queuedAt` is when the batch arrived and
+`finishedAt` when it was delivered or failed for good (null until then), both in Unix ms. After a
+failed attempt `error` says why: `http_error` (your endpoint answered `httpStatus`), `timeout`, or
+`unreachable`. Both are null otherwise.
+
+| `reason` | `health` | Meaning |
+|---|---|---|
+| `not_connected` | `unhealthy` | `status` is `failed` or `disconnected`: nothing is received or sent |
+| `setting_up` | `degraded` | `status` is `pending` |
+| `circuit_open` | `unhealthy` | Your endpoint kept failing; Eccos paused forwarding and retries soon |
+| `batch_failed` | `unhealthy` | A batch failed for good in the last 24 hours |
+| `forwarding_delayed` | `degraded` | Batches are waiting on retries |
+| `sends_failing` | `degraded` | Several sends failed in the last hour for a transport or Meta-side reason |
+| `no_target` | `degraded` | No webhook: events are stored and readable through the [events read](/data-endpoints), but none are pushed |
+
+Errors: `404` for an unknown WABA or another account's, and `429`
+`{"ok":false,"error":"rate limited"}` when you poll too often (the limit is shared with the
+[events read](/data-endpoints)); back off and retry.

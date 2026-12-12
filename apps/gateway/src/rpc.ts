@@ -1,5 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { getGatewayStubForWaba } from "./gateway-stub";
+import { effectiveSubscriberConfig } from "./effective-target";
 import { RECIPIENT_STATUSES, type RecipientStatus } from "./broadcasts";
 import { parseScheduledRequest, SCHEDULE_KEY, SCHEDULED_STATUSES } from "./scheduled";
 import { getControlPlaneStub } from "./control-plane-stub";
@@ -581,14 +582,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   async readSubscriberConfig(org: ScopedOrg): Promise<ScopedRead<SubscriberConfig>> {
     const { waba, scope, stub } = await this.selected(org);
     const operational = waba.status === "active" || waba.status === "disconnected";
-    return { scope, data: await this.effectiveConfig(stub, { accountId: scope.accountId, operational }) };
-  }
-
-  /** The WABA's forwarding as it drains: its own target, else the account's (`EccosGateway.drainTarget`). */
-  private async effectiveConfig(stub: ReturnType<GatewayRPC["stubFor"]>, caller: TargetCaller): Promise<SubscriberConfig> {
-    const [local, account] = await Promise.all([stub.getSubscriberConfig(caller), this.accountWebhook(caller.accountId)]);
-    if (local.url !== null) return { ...local, source: "waba" };
-    return { ...local, url: account.url, hasSecret: account.hasSecret, source: account.url === null ? null : "account" };
+    return { scope, data: await effectiveSubscriberConfig(this.env, stub, { accountId: scope.accountId, operational }) };
   }
 
   private accountWebhook(accountId: string): Promise<AccountWebhook> {
@@ -832,7 +826,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
    * "is my receiver getting events?" without a second round-trip. */
   async getSubscriberConfig(wabaId: string, accountId: string): Promise<SubscriberConfig> {
     const { stub, caller } = await this.scoped(wabaId, accountId, { anyStatus: true });
-    return this.effectiveConfig(stub, caller);
+    return effectiveSubscriberConfig(this.env, stub, caller);
   }
 
   /** Whether a forwarding target is set, without the URL: the view-level read.

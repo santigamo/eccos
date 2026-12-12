@@ -777,6 +777,8 @@ export interface AccountWabaResource {
   provisionedAt: number | null;
   status: ProvisioningStatus;
   provisioningError: string | null;
+  /** The platform's own id for this WABA, set once through `PATCH /v1/wabas/{wabaId}`. */
+  reference: string | null;
   /** Unix ms of the Meta token's expiry as last read: 0 never expires, null never read. */
   tokenExpiresAt: number | null;
   phones: Omit<AccountPhoneResource, "wabaId">[];

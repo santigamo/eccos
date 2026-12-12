@@ -147,6 +147,7 @@ export function NumbersTable({
           <thead>
             <tr className="border-y border-(--line)">
               <Th>{m.table.number}</Th>
+              <Th>{m.table.reference}</Th>
               <Th>{m.table.status}</Th>
               <Th>{m.table.capabilities}</Th>
               <Th>{m.table.nextStep}</Th>
@@ -163,6 +164,11 @@ export function NumbersTable({
                     <span className="block font-mono text-xs text-muted-foreground">
                       {row.phoneNumberId} · WABA {row.wabaId}
                     </span>
+                  </td>
+                  <td className={CELL}>
+                    {row.waba.reference ? (
+                      <span className="font-mono text-xs text-muted-foreground">{row.waba.reference}</span>
+                    ) : null}
                   </td>
                   <td className={CELL}>
                     <StatusTag status={tag.label} tone={tag.tone} />
@@ -205,7 +211,7 @@ export function NumbersTable({
                 {tag.line ? (
                   <tr>
                     <td />
-                    <td colSpan={3} className="px-3 pb-2.5 text-sm text-pretty text-muted-foreground">
+                    <td colSpan={4} className="px-3 pb-2.5 text-sm text-pretty text-muted-foreground">
                       {tag.line}
                     </td>
                   </tr>

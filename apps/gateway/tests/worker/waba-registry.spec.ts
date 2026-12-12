@@ -50,7 +50,7 @@ describe("GET /v1/wabas", () => {
     expect(await res.json()).toEqual({
       ok: true,
       wabas: [
-        { wabaId: "WABA_FAILED", reference: null, status: "failed", reason: "no phone number", phones: [] },
+        { wabaId: "WABA_FAILED", reference: null, status: "failed", reason: "setup_failed", phones: [] },
         {
           wabaId: "WABA_MULTI",
           reference: null,

@@ -65,6 +65,7 @@ function resources(
     phones: number;
     coexistence?: CoexistenceSyncStatus;
     send?: Partial<WabaCapabilities["send"]>;
+    reference?: string;
   }>
 ): AccountResources {
   return {
@@ -78,6 +79,7 @@ function resources(
       provisionedAt: waba.status === "active" ? 2 : null,
       status: waba.status,
       provisioningError: waba.status === "failed" ? "subscribed_apps failed with HTTP 400" : null,
+      reference: waba.reference ?? null,
       phones: Array.from({ length: waba.phones }, (_, index) => ({
         phoneNumberId: `${waba.wabaId}-phone-${index}`,
         displayPhoneNumber: `+34 600 000 00${index}`,
@@ -99,6 +101,28 @@ function text(html: string): string {
 }
 
 describe("NumbersTable", () => {
+  test("each number shows its WABA's platform reference, read-only, in every locale", () => {
+    const state = resources(
+      { wabaId: "waba-a", status: "active", phones: 1, reference: "customer-42" },
+      { wabaId: "waba-b", status: "active", phones: 1 },
+    );
+    const html = render(state);
+    expect(text(html)).toContain("Reference");
+    expect(html.match(/<span class="font-mono text-xs text-muted-foreground">([^<]*)<\/span>/g)).toEqual([
+      '<span class="font-mono text-xs text-muted-foreground">customer-42</span>',
+    ]);
+    expect(html).not.toContain("<input");
+    const headers = { es: "Referencia", it: "Riferimento", pt: "Referência" } as const;
+    for (const [locale, header] of Object.entries(headers)) {
+      const localized = renderToStaticMarkup(
+        <LocaleProvider initial={locale as keyof typeof headers}>
+          <NumbersTable resources={state} />
+        </LocaleProvider>,
+      );
+      expect(text(localized)).toContain(header);
+    }
+  });
+
   test("a live number with no forwarding target gets a NEXT note with its three doors", () => {
     const state = resources({ wabaId: "waba-a", status: "active", phones: 1 });
     const html = renderToStaticMarkup(<NumbersTable resources={state} nextWabaId="waba-a" />);

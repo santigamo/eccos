@@ -542,7 +542,7 @@ function validateOnboardingType(value: WabaOnboardingType | undefined): WabaOnbo
   return value;
 }
 
-function provisioningErrorMessage(failure: ProvisioningFailure): string {
+export function provisioningErrorMessage(failure: ProvisioningFailure): string {
   if (failure.kind === "meta") {
     return failure.status === undefined
       ? "subscribed_apps request failed"

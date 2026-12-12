@@ -1,4 +1,4 @@
-import type { Health, HealthReason, HealthSignals } from "@eccos/gateway-contract";
+import type { Health, HealthReason, HealthSignals, ProvisioningStatus } from "@eccos/gateway-contract";
 import { isTransientSendError } from "./meta/graph-error";
 
 const MINUTE = 60_000;
@@ -56,6 +56,25 @@ export function deriveHealth(e: HealthEvidence, now: number): { health: Health; 
       retryableFailed: e.retryableFailed,
     },
   };
+}
+
+/** `GET /v1/wabas/{wabaId}/health`'s reasons: the relay's, then the connection's and the target's. */
+export type WabaHealthReason = HealthReason | "setting_up" | "not_connected" | "no_target";
+
+/**
+ * One WABA's health as a platform reads it: the connection first, then the relay's own signals,
+ * then whether anything receives its events. Never `healthy` without a target.
+ */
+export function wabaHealth(
+  status: ProvisioningStatus,
+  hasTarget: boolean,
+  relay: { health: Health; signals: HealthSignals },
+): { health: Health; reason: WabaHealthReason | null } {
+  if (status === "failed" || status === "disconnected") return { health: "unhealthy", reason: "not_connected" };
+  if (status === "pending") return { health: "degraded", reason: "setting_up" };
+  if (relay.health !== "healthy") return { health: relay.health, reason: relay.signals.reason };
+  if (!hasTarget) return { health: "degraded", reason: "no_target" };
+  return { health: "healthy", reason: null };
 }
 
 /**
