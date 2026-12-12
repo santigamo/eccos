@@ -9,6 +9,7 @@
     "./bsuid": "./src/bsuid.ts",
     "./config-schema": "./src/config-schema.ts",
     "./parser": "./src/parser.ts",
+    "./return-origin": "./src/return-origin.ts",
     "./send": "./src/send.ts",
     "./signature": "./src/signature.ts",
     "./template-copy": "./src/template-copy.ts",

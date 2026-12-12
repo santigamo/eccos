@@ -28,6 +28,8 @@ export const STEP_UP_ROWS = {
   "remove-number": "administer",
   /** Changing or removing the account's forwarding target; setting the first one is plain `configure`. */
   "forwarding-target": "configure",
+  /** Changing or removing a platform's return origin; setting the first one is plain `configure`. */
+  "return-origin": "configure",
 } as const satisfies Record<string, GatewayAction>;
 
 export type StepUpRow = keyof typeof STEP_UP_ROWS;

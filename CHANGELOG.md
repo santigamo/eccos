@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### The platform sets its own return origin
+
+- The operator now only decides which accounts are platforms: `GatewayRPC.setPlatformEnabled(accountId,
+  enabled)` (operator-only) replaces `setPlatformReturnOrigin` on the operator surface. An account
+  that already had a return origin stays a platform.
+- The platform sets its connect sessions' return origin itself, in the console's Webhooks screen
+  (owners and admins; changing or removing one takes a fresh two-factor code; audit line
+  `platform_return_origin_write`, without the origin). Never on `/v1` nor an MCP tool. The rules are
+  unchanged: exactly `https://host[:port]`, checked at creation and again on return.
+- A platform with no return origin: `POST /v1/connect-sessions` and `connect_session_create` answer
+  `400 return_origin_not_set`. Notices need only the permission, so they flow either way.
+
 ### MCP platform tools
 
 - `numbers_list` gives each WABA its `reference`, `reason` code and `sessionId`, as `GET /v1/wabas`

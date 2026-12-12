@@ -11,6 +11,7 @@ import type {
   ConnectLinkSummary,
   IssuedConnectLink,
   IssuedSecretClaim,
+  PlatformSettings,
   ProvisioningStatus,
   SecretClaim,
   SecretClaimCreator,
@@ -41,6 +42,7 @@ import {
   pendingSecretClaims,
   spendSecretClaim,
 } from "./secret-claims";
+import { parseReturnOrigin } from "@eccos/core/return-origin";
 import { blocksSends, isBillingStatus, mayAddNumber, type BillingStatus } from "@eccos/gateway-contract/billing-status";
 import type { UsageOwner } from "./usage-facts";
 import { effectiveBillingStatus, SUBSCRIPTION_REQUIRED, SUBSCRIPTION_REQUIRED_ERROR } from "./connect-policy";
@@ -429,13 +431,20 @@ export interface ConnectStateRecord {
   redirectUri: string | null;
   /** Where the gateway sends the browser back once Meta's callback is handled: the
    * console's URL, set over the RPC service binding, or a connect session's
-   * `returnUrl`, on the origin the operator allowed for the account. */
+   * `returnUrl`, on the return origin the platform set for the account. */
   returnTo: string | null;
   session: ConnectSession | null;
 }
 
 export const PLATFORM_NOT_ENABLED = "platform_not_enabled";
 export const RETURN_URL_NOT_ALLOWED = "return_url_not_allowed";
+export const RETURN_ORIGIN_NOT_SET = "return_origin_not_set";
+
+/** The operator's platform permission. The return origin used to be it, so an account with one stays a platform. */
+export function addPlatformPermission(sql: SqlStorage): void {
+  sql.exec("ALTER TABLE accounts ADD COLUMN platform_enabled_at INTEGER");
+  sql.exec("UPDATE accounts SET platform_enabled_at = ? WHERE platform_return_origin IS NOT NULL", Date.now());
+}
 
 export interface ApiKeySummary {
   keyId: string;
@@ -1021,12 +1030,13 @@ export class EccosControlPlane extends DurableObject<Env> {
         }
       }
       // The account's forwarding target: webhook_secret holds only an `ecs1.` envelope.
-      // platform_return_origin: the operator's platform permission, the one origin connect sessions return to.
+      // platform_return_origin: the one origin the platform's connect sessions return to.
       for (const column of ["webhook_url", "webhook_secret", "platform_return_origin"]) {
         if (!accountColumns.some((row) => row.name === column)) {
           this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} TEXT`);
         }
       }
+      if (!accountColumns.some((row) => row.name === "platform_enabled_at")) addPlatformPermission(this.sql);
       if (!accountColumns.some((row) => row.name === "connected_at")) addFunnelClock(this.sql);
       for (const [column, type] of Object.entries(SUSPENSION_COLUMNS)) {
         if (!accountColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
@@ -3470,8 +3480,8 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /**
    * Register a connect state; INSERT OR REPLACE so a retried start wins. A connect session
-   * (`POST /v1/connect-sessions`) needs the account's platform permission, and its return URL
-   * must be https on exactly the origin the operator allowed.
+   * (`POST /v1/connect-sessions`) needs the account's platform permission and a return origin,
+   * and its return URL must be https on exactly that origin.
    */
   startConnectState(
     state: string,
@@ -3485,8 +3495,10 @@ export class EccosControlPlane extends DurableObject<Env> {
     const id = this.requireAccount(accountId);
     if (suspensionOf(this.sql, id)) throw new Error(ACCOUNT_SUSPENDED_ERROR);
     if (session) {
-      const allowed = this.platformReturnOrigin(id);
-      if (!allowed) throw new Error(PLATFORM_NOT_ENABLED);
+      const platform = this.platform(id);
+      if (!platform) throw new Error(PLATFORM_NOT_ENABLED);
+      const allowed = platform.returnOrigin;
+      if (!allowed) throw new Error(RETURN_ORIGIN_NOT_SET);
       if (!returnTo || returnTo.length > URL_MAX_LENGTH || !onOrigin(returnTo, allowed)) throw new Error(RETURN_URL_NOT_ALLOWED);
       if (parseWabaReference(session.reference) !== session.reference) throw new Error("invalid reference");
     }
@@ -3562,8 +3574,8 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /**
    * Where the browser goes back once Meta's callback for `state` is handled, used or not, until
-   * the state expires. A connect session's return URL counts only while it is still on the
-   * account's allowed origin; otherwise, as for any unknown state, null keeps the gateway's page.
+   * the state expires. A connect session's return URL counts only while the account is still a
+   * platform with that return origin; otherwise, as for any unknown state, null keeps the gateway's page.
    */
   connectReturn(state: string): { returnTo: string; sessionId: string | null } | null {
     const s = state?.trim() ?? "";
@@ -3575,33 +3587,43 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (!row || !returnTo) return null;
     const sessionId = (row.session_id as string | null) ?? null;
     if (sessionId !== null) {
-      const allowed = this.platformReturnOrigin(row.account_id as string);
+      const allowed = this.platform(row.account_id as string)?.returnOrigin;
       if (!allowed || !onOrigin(returnTo, allowed)) return null;
     }
     return { returnTo, sessionId };
   }
 
-  /** Operator-only: the platform permission. `origin` is the one https origin the account's
-   * connect sessions may return to; null withdraws the permission. */
+  /** Operator-only: the platform permission. Enabling keeps the first date; disabling keeps the return origin. */
+  setPlatformEnabled(accountId: string, enabled: boolean): number | null {
+    const id = this.requireAccount(accountId);
+    const row = this.sql
+      .exec(
+        "UPDATE accounts SET platform_enabled_at = CASE WHEN ? THEN COALESCE(platform_enabled_at, ?) END WHERE account_id = ? RETURNING platform_enabled_at",
+        enabled ? 1 : 0,
+        Date.now(),
+        id,
+      )
+      .one();
+    return (row.platform_enabled_at as number | null) ?? null;
+  }
+
+  /** The platform's own setting, from the console: refused unless the operator enabled the account. */
   setPlatformReturnOrigin(accountId: string, origin: string | null): string | null {
     const id = this.requireAccount(accountId);
-    let value: string | null = null;
-    if (origin !== null) {
-      const parsed = URL.parse(origin.trim());
-      if (!parsed || parsed.protocol !== "https:" || parsed.origin !== origin.trim()) {
-        throw new Error("invalid origin: expected https://host[:port], with no path");
-      }
-      value = parsed.origin;
-    }
+    if (!this.platform(id)) throw new Error(PLATFORM_NOT_ENABLED);
+    const value = origin === null ? null : parseReturnOrigin(origin);
+    if (value === null && origin !== null) throw new Error("invalid origin: expected https://host[:port], with no path");
     this.sql.exec("UPDATE accounts SET platform_return_origin = ? WHERE account_id = ?", value, id);
     return value;
   }
 
-  /** The origin the account's connect sessions return to; null when it is not a platform.
-   * Creating a session and returning from one both go through here. */
-  private platformReturnOrigin(accountId: string): string | null {
-    const row = this.sql.exec("SELECT platform_return_origin FROM accounts WHERE account_id = ?", accountId).toArray()[0];
-    return (row?.platform_return_origin as string | null) ?? null;
+  /** Null when the account is not a platform. Creating a session and returning from one both go through here. */
+  platform(accountId: string): PlatformSettings | null {
+    const row = this.sql
+      .exec("SELECT platform_enabled_at, platform_return_origin FROM accounts WHERE account_id = ?", accountId)
+      .toArray()[0];
+    if (row?.platform_enabled_at == null) return null;
+    return { returnOrigin: (row.platform_return_origin as string | null) ?? null };
   }
 
   /** Cheap liveness probe for readiness checks — no credentials involved. */

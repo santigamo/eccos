@@ -24,16 +24,20 @@ as for any other account. The same reads and the connect session are also MCP to
 
 ## 1. Ask for platform permission
 
-Connect sessions and the notices are enabled per account by Eccos. Ask support for them with the
-one `https` origin your customers come back to, such as `https://app.example.com`. Until then,
-`POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
+Connect sessions and the notices are enabled per account by Eccos: ask support to enable your
+account as a platform. Until then, `POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
 
-## 2. Set your webhook once, in the console
+## 2. Set your webhook and return origin once, in the console
 
 Under **Webhooks**, set the **Forwarding URL** and **Signing secret**. The target belongs to the
 workspace: every WABA forwards to it, including those your customers connect later, so you set it
 once, before your first customer. Verify the signature on every request
 ([Webhooks](/webhooks#verifying-the-signature)).
+
+Once your account is a platform, the same screen shows **Return origin**: the one `https` origin
+your customers come back to, such as `https://app.example.com`, with no path. Until you set it,
+`POST /v1/connect-sessions` answers `400` `{"ok":false,"error":"return_origin_not_set"}`; the
+notices arrive either way.
 
 ## 3. Connect each customer
 
@@ -185,10 +189,13 @@ reads.
 
 ## What stays in the console
 
-Two operations have no API, by design:
+Three operations have no API, by design:
 
 - **Changing or removing the webhook.** It receives every customer's messages. In the console a
   change asks for the user's two-factor code, so a leaked API key cannot redirect them.
+- **Changing or removing the return origin.** It decides where your customers land after
+  connecting. A change asks for the same two-factor code, so a leaked API key cannot send them
+  elsewhere.
 - **Removing a customer's number.** **Remove number** on the Numbers page removes the whole WABA:
   Eccos stops sending and receiving for it, including scheduled sends and broadcasts, and keeps
   its conversations for 30 days in case the same WABA is connected again. It asks an owner or

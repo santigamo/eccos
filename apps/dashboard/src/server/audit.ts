@@ -127,6 +127,8 @@ export type SensitiveAction =
   | "api_key_revoke"
   /** The workspace renamed. Ids only, never the name; `detail` says when the gateway's copy did not follow. */
   | "workspace_rename"
+  /** A platform's return origin set or removed. Carries only `set` or `removed`, never the origin. */
+  | "platform_return_origin_write"
   /** The workspace's conversation retention changed. Carries the stored window
    * in days (null = keep forever); no conversation content. */
   | "conversation_retention_set"

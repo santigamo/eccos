@@ -21,6 +21,7 @@ export const ALLOWED: { file: string; text: string; why: string }[] = [
   { file: "src/routes/webhooks.tsx", text: "x-idempotency-key", why: "an HTTP header name, the same in every language" },
   { file: "src/components/dashboard/connect-token.tsx", text: "EAAG…", why: "the prefix of a Meta access token, a sample value" },
   { file: "src/components/dashboard/forwarding-target.tsx", text: "https://example.com/webhook", why: "a sample URL" },
+  { file: "src/components/dashboard/return-origin.tsx", text: "https://app.example.com", why: "a sample origin" },
   { file: "src/components/blocks/auth-13/signup-view.tsx", text: "Eccos", why: "the brand" },
   { file: "src/components/blocks/auth-13/components/two-factor-form.tsx", text: "Eccos", why: "the brand" },
   { file: "src/components/blocks/auth-13/components/workspace-form.tsx", text: "Eccos", why: "the brand" },

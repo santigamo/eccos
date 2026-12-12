@@ -44,8 +44,8 @@ describe("capabilities", () => {
       // One action at a time; the loop variable's type is the union deps.for refuses.
       const { gateway, console } = deps.for(action as never) as unknown as Record<"gateway" | "console", object>;
       expect("eraseByPhone" in gateway).toBe(false);
-      // Changing where events go and removing a number stay in the console (eccos-sqtv.3).
-      for (const method of ["setSubscriberConfig", "setAccountWebhook", "removeAccountWaba"]) {
+      // Changing where events go or where customers return, and removing a number, stay in the console (eccos-sqtv.3).
+      for (const method of ["setSubscriberConfig", "setAccountWebhook", "setPlatformReturnOrigin", "removeAccountWaba"]) {
         expect(method in gateway).toBe(false);
       }
       expect("requestElevation" in console).toBe(false);

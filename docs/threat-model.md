@@ -154,15 +154,20 @@ knowing this surface exists and is unauthenticated, but it does not leak secrets
     dashboard's own canonical origin — the console server entry has already rejected any other
     `Host` before the server function runs;
   - a platform's `returnUrl`, on `POST /v1/connect-sessions` (account key), only when the operator
-    gave the account its platform permission (`accounts.platform_return_origin`, set over the
-    operator-only `GatewayRPC.setPlatformReturnOrigin`, never by `/v1/*`) and only when it is
-    `https` on exactly that origin with no credentials.
+    enabled the account as a platform (`accounts.platform_enabled_at`, set over the operator-only
+    `GatewayRPC.setPlatformEnabled`, never by `/v1/*`) and only when it is `https` on exactly the
+    account's return origin with no credentials. The return origin
+    (`accounts.platform_return_origin`) is set by the account's owners and admins in the console
+    (`GatewayRPC.setPlatformReturnOrigin`, refused unless the account is a platform; changing or
+    removing one takes the `return-origin` step-up), never by `/v1/*` nor by an MCP tool. A leaked
+    API key cannot move it, so it cannot send the platform's customers elsewhere.
 
   The control plane validates it on write (absolute `https`, or `http` on localhost for the console,
   no embedded credentials, length-capped). No cookie carries a URL: the way back is resolved from
   the OAuth state (the `eccos_connect_state` cookie, else the callback's own `state`) through
   `EccosControlPlane.connectReturn`, which reads the stored target of a state that has not expired,
-  used or not, and for a connect session re-checks it against the account's **current** permission.
+  used or not, and for a connect session re-checks it against the account's **current** permission
+  and return origin.
   An unknown, forged, expired or no longer allowed state falls back to the result page, and
   `connectReturnUrl` re-validates the URL on every use, so no path is an open redirect. A forged
   state can at most name a target its own account was allowed. A session's id (`cs_...`) is public

@@ -146,6 +146,7 @@ the session.
 | Conversation retention write (it purges history) | `STEP_UP_ROWS["conversation-retention"]`: `setConversationRetention` |
 | Resubscribe (the Meta webhook handshake) | `STEP_UP_ROWS.resubscribe`: `resubscribe` |
 | Changing or removing a forwarding target | `STEP_UP_ROWS["forwarding-target"]`: `setAccountWebhook` when the workspace has a target, `setSubscriberConfig` when the number already forwards somewhere (its own target or the workspace's); the first one needs only `configure` |
+| Changing or removing a platform's return origin | `STEP_UP_ROWS["return-origin"]`: `setPlatformReturnOrigin` when the account has an origin; the first one needs only `configure` |
 | Invitations and member changes | Every write in `src/members.ts` (invite, resend, cancel, change role, remove) calls `requireStepUp` after its role check and returns the refusal's reason; resend and cancel write the invitation row through the adapter, which no hook sees. Better Auth's `organizationHooks` gate the plugin's own calls again (`stepUpOrganizationHooks`: `beforeCreateInvitation`, before the invitation rate limit spends a strike, `beforeCancelInvitation`, `beforeUpdateMemberRole`, `beforeRemoveMember`) |
 | Changing or revealing a factor | `STEP_UP_ACCOUNT_PATHS`, once the account has a second factor: `change-password`, `change-email`, `two-factor/enable`, `two-factor/disable`, `two-factor/generate-backup-codes`, `two-factor/get-totp-uri`. An account with no TOTP can still change its password, and enroll with the mailed code; `get-totp-uri` is refused for it |
 

@@ -36,6 +36,7 @@ import type { UsageReview } from "./usage-facts";
 import type {
   AccountKeyResource,
   ConnectSessionResult,
+  PlatformSettings,
   PlatformWaba,
   SetWabaReferenceResult,
   WabaHealthReport,
@@ -614,6 +615,17 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const unwoken = woken.filter((result) => result.status === "rejected").length;
     console.log(JSON.stringify({ level: "info", area: "rpc", event: "account_webhook_set", accountId: account, changed, unwoken }));
     return { ok: true, savedAt: Date.now(), changed };
+  }
+
+  async getPlatform(accountId: string): Promise<PlatformSettings | null> {
+    return getControlPlaneStub(this.env).platform(requireAccountId(accountId, "accountId is required"));
+  }
+
+  async setPlatformReturnOrigin(accountId: string, origin: string | null): Promise<string | null> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const saved = await getControlPlaneStub(this.env).setPlatformReturnOrigin(account, origin);
+    console.log(JSON.stringify({ level: "info", area: "rpc", event: "platform_return_origin_set", accountId: account, set: saved !== null }));
+    return saved;
   }
 
   async readDashboardState(org: Pick<ScopedOrg, "organizationId" | "wabaId">) {
@@ -1493,13 +1505,14 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   }
 
   /**
-   * Operator-only and outside `GatewayApi`: the platform permission. Connect sessions of the
-   * account return only to `origin` (https, no path); null withdraws it. See
-   * `docs/operations.md`, "Platform permission".
+   * Operator-only and outside `GatewayApi`: the platform permission (connect sessions and
+   * notices). Returns when it was first enabled, null once disabled. See `docs/operations.md`,
+   * "Platform permission".
    */
-  async setPlatformReturnOrigin(accountId: string, origin: string | null): Promise<string | null> {
+  async setPlatformEnabled(accountId: string, enabled: boolean): Promise<number | null> {
     const account = requireAccountId(accountId, "accountId is required");
-    return getControlPlaneStub(this.env).setPlatformReturnOrigin(account, origin);
+    if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean");
+    return getControlPlaneStub(this.env).setPlatformEnabled(account, enabled);
   }
 
   /**

@@ -119,6 +119,20 @@ export const en = {
       "Remove the workspace's forwarding target? Numbers without their own target forward nothing afterwards, and their events wait in the queue instead of failing against a destination that is gone. The signing secret is kept.",
   },
 
+  /** A platform's return origin: where its connect sessions send customers back. Shown to platforms only. */
+  returnOrigin: {
+    title: "Return origin",
+    body: "Where your customers come back to after connecting WhatsApp through a connect session. One https origin, with no path: every returnUrl you send must be on it.",
+    notSet: "No return origin · Connect sessions are refused until you set one",
+    label: "Origin",
+    invalid: "Use https://host, or https://host:port, with no path.",
+    save: "Save origin",
+    saved: "Saved. Connect sessions return to this origin.",
+    remove: "Remove origin",
+    confirmRemove: "Remove the return origin? New connect sessions are refused until you set one, and customers of sessions already open stay on Eccos's page.",
+    removed: "Removed. Connect sessions are refused until you set an origin.",
+  },
+
   resubscribe: {
     description: "Re-run the Meta webhook subscription handshake for this app. Use this after changing the callback URL, or if Meta disabled the subscription.",
     action: "Re-subscribe",

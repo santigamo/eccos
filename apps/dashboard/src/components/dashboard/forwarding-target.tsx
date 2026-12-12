@@ -38,9 +38,9 @@ import { MACHINE_CLASS } from "./plain-table";
  * refuses an empty-string secret outright, so "I did not touch it" and "I want
  * it gone" no longer share a spelling (`SetSubscriberConfigInput`).
  */
-type Notice = { ok: boolean; text: string };
+export type Notice = { ok: boolean; text: string };
 
-function NoticeBox({ notice }: { notice: Notice | null }) {
+export function NoticeBox({ notice }: { notice: Notice | null }) {
   if (!notice) return null;
   return (
     <output

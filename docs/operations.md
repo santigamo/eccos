@@ -370,16 +370,21 @@ schedule either way. Billing off, nothing happens. No funnel email is sent: the 
 ## Platform permission
 
 A platform connects its own customers' numbers with `POST /v1/connect-sessions`
-(`apps/docs/src/content/docs/connect-sessions.md`). The operator grants it per account, after
-reviewing the platform's use case, over the same remote binding (operator-only, outside
-`GatewayApi`; see [Billing status](#billing-status) for the tool):
+(`apps/docs/src/content/docs/connect-sessions.md`) and gets the platform notices. The operator
+decides which accounts are platforms, after reviewing the use case, with one call over the same
+remote binding (operator-only, outside `GatewayApi`; see [Billing status](#billing-status) for the
+tool):
 
-- `GatewayRPC.setPlatformReturnOrigin(accountId, origin)`: the one `https://host[:port]` origin,
-  with no path, that the account's connect sessions may return to; `null` withdraws the permission.
+- `GatewayRPC.setPlatformEnabled(accountId, enabled)`: `true` enables it and returns when it was
+  first enabled; `false` disables it and returns `null`.
 
-The origin is checked when a session is created and again when the customer's browser comes back:
-after a change or a withdrawal, a session's browser stays on the gateway's own result page instead
-of returning (no open redirect). Sessions and their notices are covered in the threat model, 3.3.
+The platform then sets its return origin itself, in the console's Webhooks screen (owners and
+admins; changing or removing one asks for their two-factor code). Until it does, notices flow but
+`POST /v1/connect-sessions` answers `400 return_origin_not_set`. The origin is checked when a
+session is created and again when the customer's browser comes back: after a change, a removal or
+a disable, a session's browser stays on the gateway's own result page instead of returning (no open
+redirect). Disabling keeps the stored origin for a later enable. Sessions and their notices are
+covered in the threat model, 3.3.
 
 ## Suspending an account
 

@@ -892,7 +892,7 @@ app.post("/v1/connect-sessions", async (c) => {
     logEvent("connect_session", cid, 503, {});
     return c.json({ ok: false, error: session.detail }, 503);
   }
-  const status = session.code === "return_url_not_allowed" ? 400 : 403;
+  const status = session.code === "return_url_not_allowed" || session.code === "return_origin_not_set" ? 400 : 403;
   logEvent("connect_session", cid, status, session.code === ACCOUNT_SUSPENDED ? { reason: ACCOUNT_SUSPENDED } : {});
   return c.json({ ok: false, error: session.code }, status);
 });

@@ -937,6 +937,10 @@ describe("connect-sessions.md", () => {
     expect(refused.status).toBe(403);
     expect(await refused.json()).toEqual(documented(403));
 
+    await cp((i) => i.setPlatformEnabled(TEST_ACCOUNT_ID, true));
+    const unset = await create({ reference: "customer-42", returnUrl });
+    expect(unset.status).toBe(400);
+    expect(await unset.json()).toEqual(documented(400));
     await cp((i) => i.setPlatformReturnOrigin(TEST_ACCOUNT_ID, new URL(returnUrl).origin));
     const res = await create({ reference: "customer-42", returnUrl });
     expect(res.status).toBe(201);
@@ -950,7 +954,7 @@ describe("connect-sessions.md", () => {
 
   it("documents the fields of both notices", async () => {
     mockMeta(() => json({ success: true }));
-    await cp((i) => i.setPlatformReturnOrigin(TEST_ACCOUNT_ID, "https://platform.example"));
+    await cp((i) => i.setPlatformEnabled(TEST_ACCOUNT_ID, true));
     await cp((i) =>
       i.beginWabaProvisioning({
         accountId: TEST_ACCOUNT_ID,
