@@ -19,6 +19,8 @@ import idempotencyMd from "../../../docs/src/content/docs/idempotency.md?raw";
 import sendingMd from "../../../docs/src/content/docs/sending-messages.md?raw";
 import webhooksMd from "../../../docs/src/content/docs/webhooks.md?raw";
 import wabasMd from "../../../docs/src/content/docs/wabas.md?raw";
+import sessionsMd from "../../../docs/src/content/docs/connect-sessions.md?raw";
+import { provisionWaba } from "../../src/provisioning";
 import * as nodeSample from "../../../docs/src/content/docs/webhooks.md?ts-fence=0";
 import * as webCryptoSample from "../../../docs/src/content/docs/webhooks.md?ts-fence=1";
 import {
@@ -903,6 +905,65 @@ describe("wabas.md", () => {
     const conflict = await patch(TEST_WABA_ID, "customer-43");
     expect(conflict.status).toBe(409);
     expect(await conflict.json()).toEqual(JSON.parse(wabasMd.match(/`409` `(\{.*?\})`/)![1]!));
+  });
+});
+
+// --- connect-sessions.md ---------------------------------------------------------
+
+describe("connect-sessions.md", () => {
+  const [created, connected, disconnected] = jsonFences(sessionsMd) as Array<Record<string, unknown>>;
+  const returnUrl = "https://app.example.com/whatsapp/done";
+  // Over https: the link is built on the gateway's own public origin.
+  const create = (body: unknown, key = apiKey) =>
+    exports.default.fetch("https://example.com/v1/connect-sessions", {
+      method: "POST",
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const cp = <T>(fn: (i: import("../../src/control-plane").EccosControlPlane) => T | Promise<T>) =>
+    runInDurableObject(getControlPlaneStub(env), fn);
+  const documented = (status: number) =>
+    JSON.parse(sessionsMd.match(new RegExp(`\`${status}\` \`(\\{.*?\\})\``))![1]!);
+
+  it("creates the documented session, and answers the documented errors", async () => {
+    const errors = sessionsMd.match(/Errors: (.*?)\n\n/s)![1]!;
+    expect([...errors.matchAll(/`(\d{3})`/g)].map((m) => m[1])).toEqual(["400", "401", "403"]);
+    const refused = await create({ reference: "customer-42", returnUrl });
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toEqual(documented(403));
+
+    await cp((i) => i.setPlatformReturnOrigin(TEST_ACCOUNT_ID, new URL(returnUrl).origin));
+    const res = await create({ reference: "customer-42", returnUrl });
+    expect(res.status).toBe(201);
+    expect(Object.keys(await res.json()).sort()).toEqual(Object.keys(created!).sort());
+    const off = await create({ reference: "customer-42", returnUrl: "https://example.com/" });
+    expect(off.status).toBe(400);
+    expect(await off.json()).toEqual({ ok: false, error: "return_url_not_allowed" });
+    expect((await create({ reference: "", returnUrl })).status).toBe(400);
+    expect((await create({ reference: "customer-42", returnUrl }, "ek_nope")).status).toBe(401);
+  });
+
+  it("documents the fields of both notices", async () => {
+    mockMeta(() => json({ success: true }));
+    await cp((i) =>
+      i.beginWabaProvisioning({
+        accountId: TEST_ACCOUNT_ID,
+        wabaId: TEST_WABA_ID,
+        metaAccessToken: "token-v2",
+        callbackUrl: "https://gateway.example/webhooks/meta",
+        phones: [{ phoneNumberId: "PNID1" }],
+        session: { id: "cs_docs", reference: "customer-42" },
+      }),
+    );
+    await provisionWaba(env, TEST_ACCOUNT_ID, TEST_WABA_ID);
+    await cp((i) => i.markWabaDisconnected(TEST_WABA_ID, "partner_removed", Date.now()));
+
+    const queued = await runInDurableObject(gatewayStub(), (i: EccosGateway) =>
+      i.sql.exec("SELECT payload FROM deliveries ORDER BY id").toArray().map((row) => JSON.parse(String(row.payload)).events[0]),
+    );
+    expect(queued.map((n: Record<string, unknown>) => Object.keys(n).sort())).toEqual(
+      [connected!, disconnected!].map((n) => Object.keys(n).sort()),
+    );
   });
 });
 

@@ -367,6 +367,20 @@ at or after `endsAt` sets the account to `paused` with that reason, unless it is
 `past_due`, `cancelled`, `open` or already `paused` (a payment before the date wins), and clears the
 schedule either way. Billing off, nothing happens. No funnel email is sent: the operator announces it.
 
+## Platform permission
+
+A platform connects its own customers' numbers with `POST /v1/connect-sessions`
+(`apps/docs/src/content/docs/connect-sessions.md`). The operator grants it per account, after
+reviewing the platform's use case, over the same remote binding (operator-only, outside
+`GatewayApi`; see [Billing status](#billing-status) for the tool):
+
+- `GatewayRPC.setPlatformReturnOrigin(accountId, origin)`: the one `https://host[:port]` origin,
+  with no path, that the account's connect sessions may return to; `null` withdraws the permission.
+
+The origin is checked when a session is created and again when the customer's browser comes back:
+after a change or a withdrawal, a session's browser stays on the gateway's own result page instead
+of returning (no open redirect). Sessions and their notices are covered in the threat model, 3.3.
+
 ## Coexistence sync failures (eccos-vss)
 
 A number connected through `/connect` is *recorded as* a **coexistence** onboarding: it is meant to
@@ -604,6 +618,18 @@ that wants a different number removes the disconnected one first, which frees th
 `disconnected` just as from `failed`: for a false positive (Meta still serves the WABA) it ends
 `active`, and if Meta refuses it ends `failed`. A new Embedded Signup of the same WABA (Reconnect)
 re-registers it as `pending` and clears the disconnection.
+
+**Notices.** Both sources, and a lifted ban, queue a platform notice (`waba_disconnected`, or
+`waba_connected` after `REINSTATE`) in the same control-plane transaction, in `waba_notice_handoffs`.
+It is handed to the WABA's Durable Object at once and, when that fails, by the five-minute cron
+(`handoff-failed` logs). Removing the WABA drops the ones not handed over and sends nothing.
+
+**Reconnecting an active WABA.** A new Embedded Signup of a WABA that is `active` leaves it `active`
+and sending on its current token and phones: the new ones wait, sealed, in `wabas.reprovision`, and
+`provisioning_next_attempt_at > 0` marks the re-provisioning work that the cron and the callback's
+kick claim like a pending one. On success the WABA switches to them and keeps `provisioned_at`, its
+capabilities and its coexistence state; on a terminal failure it keeps what it had and shows the
+error. The same token, callback and phones again provision nothing and only queue `waba_connected`.
 
 **Right after deploy.** Every active WABA is due for its first read, at 20 per run. WABAs whose
 token Meta no longer accepts (a 60-day token from before System User tokens, for example) will be

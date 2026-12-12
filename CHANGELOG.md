@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Connect sessions, platform notices, and reconnects that keep a number live
+
+- `POST /v1/connect-sessions { reference, returnUrl }` answers `{ url, sessionId, expiresAt }`: a
+  one-time Embedded Signup link (2 hours) for a platform's customer. The customer comes back to
+  `returnUrl?session=<sessionId>[&connectError=<code>]`. It needs the operator's platform permission
+  (`GatewayRPC.setPlatformReturnOrigin`, operator-only), and `returnUrl` must be https on exactly
+  that origin, checked again when the browser comes back. Every WABA the session connects gets its
+  `reference` unless it has one; `GET /v1/wabas` gains `sessionId`.
+- The forwarded body can now hold an Eccos notice, in a batch of its own: `waba_connected`
+  (`{ at, reference, sessionId?, referenceConflict?, phones }`, when a WABA becomes ready) and
+  `waba_disconnected` (`{ at, reason }`, when Meta removes access). They never count as the
+  account's activation and are not stored as events. A receiver must ignore types it does not know.
+- Reconnecting an active WABA keeps it `active`: it keeps sending, receiving and its capabilities on
+  what it had while the new connection is provisioned, and switches once that succeeds. A reconnect
+  with what the WABA already has provisions nothing again.
+- The console's return URL no longer travels in an `eccos_connect_return` cookie: a used connect
+  state keeps it until the state expires.
+
 ### Forwarded webhooks carry `wabaId`; WABAs listed by API
 
 - The forwarded body is now `{ "wabaId": "...", "events": [...] }`. A receiver that rejects unknown

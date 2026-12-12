@@ -32,6 +32,8 @@ x-idempotency-key: <the batch's key>
 - `wabaId` is the WABA the events belong to, so one URL can serve every WABA you connect (see
   [WABAs and references](/wabas)). New top-level keys may be added: ignore the ones you do not
   know rather than rejecting the request.
+- Besides WhatsApp [events](/event-reference), a batch can hold one notice from Eccos:
+  [`waba_connected` or `waba_disconnected`](/connect-sessions#notices), never mixed with events.
 - The body is a **batch** of one or more events, and batches can arrive out of order. `at` is
   Meta's timestamp (whole seconds, times 1000), so statuses often tie; do not sort by it. Handle
   statuses forward-only: `sent`, then `delivered`, then `read`, ignoring anything older; `failed`
@@ -44,7 +46,8 @@ x-idempotency-key: <the batch's key>
   identifies a batch only. A new batch can re-include events you already received (Meta repeats
   events in its callbacks), and an erasure rewrites queued batches, which changes their key.
   Deduplicate per event: by `messageId` for incoming messages and echoes, and by
-  `(transportMessageId, type)` for statuses and by `(scheduleKey, at)` for `scheduled_failed`.
+  `(transportMessageId, type)` for statuses, by `(scheduleKey, at)` for `scheduled_failed` and by
+  `(wabaId, type, at)` for the two notices.
 
 ## Acknowledging and retrying
 
