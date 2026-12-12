@@ -164,6 +164,16 @@ describe("requestElevation", () => {
     expect((await readGrant(d1, ref, until! + 1)).elevatedUntil).toBeNull();
   });
 
+  test("an approved elevation stops counting once its user is below admin", async () => {
+    const { db, d1, deps, token, ref, resource } = await connectedAgent();
+    const opened = await rpc.requestElevation(deps, ref, "api_key_create");
+    if (!opened.ok) throw new Error("refused");
+    await approveElevationRequest(d1, opened.request.requestId);
+    db.query("UPDATE member SET role = 'operator'").run();
+    const demoted = await rpc.authorize(deps, resource, token);
+    expect(demoted.ok && demoted.actor.elevatedUntil).toBeNull();
+  });
+
   test("a role below admin is forbidden, and an actor naming another account is refused", async () => {
     const { db, deps, ref } = await connectedAgent();
     expect(

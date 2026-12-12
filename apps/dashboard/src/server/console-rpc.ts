@@ -68,7 +68,8 @@ async function liveGrant(deps: ConsoleDeps, grant: GrantRef, accountId?: string)
   if (!role) return { ok: false, code: "not_a_member" };
   const link = await deps.gateway.getOrganizationAccountLink(grant.organizationId);
   if (link?.status !== "active" || (accountId !== undefined && link.accountId !== accountId)) return { ok: false, code: "no_account" };
-  return { ok: true, role, accountId: link.accountId, elevatedUntil: state.elevatedUntil };
+  // An elevation stands only while its user is still owner or admin.
+  return { ok: true, role, accountId: link.accountId, elevatedUntil: mayElevate(role) ? state.elevatedUntil : null };
 }
 
 export async function authorize(deps: ConsoleDeps, resource: string, token: string): Promise<AuthorizeResult> {
