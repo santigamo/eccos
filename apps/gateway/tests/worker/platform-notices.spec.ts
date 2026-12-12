@@ -185,6 +185,19 @@ describe("a reconnect of an active WABA", () => {
     expect(await gatewayConfig("META_WEBHOOK_CALLBACK_URL")).toBe("https://gateway.example/webhooks/meta");
   });
 
+  it("keeps a number a phone reconcile adopted while it was in flight", async () => {
+    await reconnect({ phones: [{ phoneNumberId: "PNID1", displayPhoneNumber: "+34600000000" }] });
+    const claim = await cp((i) => i.claimWabaProvisioning(TEST_ACCOUNT_ID, TEST_WABA_ID));
+    // Added in WhatsApp Manager after the reconnect read the WABA's numbers.
+    await cp((i) =>
+      i.adoptLatePhones(TEST_ACCOUNT_ID, TEST_WABA_ID, [{ phoneNumberId: "PNID1", displayPhoneNumber: "+34600000000" }, PHONE_2]),
+    );
+    await runClaim(env, claim!);
+
+    const phones = await cp((i) => i.getWabaById(TEST_WABA_ID)?.phones.map((p) => p.phoneNumberId));
+    expect(phones?.sort()).toEqual(["PNID1", "PNID2"]);
+  });
+
   it("records its session, on GET /v1/wabas too, only once it succeeds", async () => {
     const listed = async () =>
       (

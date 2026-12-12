@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signPayload } from "@eccos/core/signature";
 import { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
+import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import type { EccosGateway } from "../../src/gateway";
 import { PHONE_RECONCILE_EVERY_MS } from "../../src/phone-reconcile";
 import { GatewayRPC } from "../../src/rpc";
@@ -85,6 +86,7 @@ async function post(phoneNumberId: string, messageId: string, wabaId = TEST_WABA
 const reconciled = () => vi.waitFor(() => expect(lines("waba_phone_reconcile")).toHaveLength(1));
 const phonesOf = () => cp((i) => i.getWabaById(TEST_WABA_ID)?.phones.map((p) => p.phoneNumberId));
 const inbound = () => data((i) => i.getCounts().inbound);
+const reply = (messageId: string): WhatsAppCallbackEvent[] => [{ type: "reply", from: "34600000000", messageId, text: "hi", at: 1_700_000_000_000 }];
 const heldRows = () => data((i) => Number(i.sql.exec("SELECT COUNT(*) AS n FROM held_webhooks").one().n));
 const notices = () =>
   data((i) =>
@@ -153,13 +155,13 @@ describe("a number added after onboarding", () => {
   });
 
   it("keeps an unknown number's hold while the reconcile runs, whatever else releases", async () => {
-    const run = await data((i) => i.holdUnknownPhone("PNID2", []));
+    const run = await data((i) => i.holdUnknownPhone("PNID2", reply("wamid.1")));
     expect(run).toMatchObject({ startedAt: expect.any(Number) });
-    expect(await data((i) => i.holdUnknownPhone("PNID2", []))).toMatchObject({ held: true, startedAt: null });
+    expect(await data((i) => i.holdUnknownPhone("PNID2", reply("wamid.2")))).toMatchObject({ held: true, startedAt: null });
     expect(await data((i) => i.releaseHeld(["PNID1"]))).toEqual({ released: 0, discarded: 0 });
     expect(await heldRows()).toBe(2);
     const { startedAt } = run as { startedAt: number };
-    expect(await data((i) => i.endPhoneReconcile(startedAt, ["PNID1", "PNID2"]))).toEqual({ released: 0, discarded: 0 });
+    expect(await data((i) => i.endPhoneReconcile(startedAt, ["PNID1", "PNID2"]))).toEqual({ released: 2, discarded: 0 });
     expect(await heldRows()).toBe(0);
   });
 
@@ -245,15 +247,15 @@ describe("a number added after onboarding", () => {
   });
 
   it("ignores the end of a run a newer one replaced", async () => {
-    const first = (await data((i) => i.holdUnknownPhone("PNID2", []))) as { startedAt: number };
+    const first = (await data((i) => i.holdUnknownPhone("PNID2", reply("wamid.1")))) as { startedAt: number };
     // Its lease and window over, a newer run starts.
     await data((i) => i.saveConfig({ __phone_reconcile_started_at__: String(first.startedAt - PHONE_RECONCILE_EVERY_MS) }));
-    const second = (await data((i) => i.holdUnknownPhone("PNID2", []))) as { startedAt: number };
+    const second = (await data((i) => i.holdUnknownPhone("PNID2", reply("wamid.2")))) as { startedAt: number };
     expect(second.startedAt).toEqual(expect.any(Number));
 
     expect(await data((i) => i.endPhoneReconcile(first.startedAt, ["PNID1"]))).toEqual({ released: 0, discarded: 0 });
     expect(await heldRows()).toBe(2);
-    expect(await data((i) => i.holdUnknownPhone("PNID2", []))).toMatchObject({ held: true, startedAt: null });
+    expect(await data((i) => i.holdUnknownPhone("PNID2", reply("wamid.3")))).toMatchObject({ held: true, startedAt: null });
     await data((i) => i.endPhoneReconcile(second.startedAt, ["PNID1", "PNID2"]));
     expect(await heldRows()).toBe(0);
   });
