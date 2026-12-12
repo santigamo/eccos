@@ -10,13 +10,15 @@
   (`GatewayRPC.setPlatformReturnOrigin`, operator-only), and `returnUrl` must be https on exactly
   that origin, checked again when the browser comes back. Every WABA the session connects gets its
   `reference` unless it has one; `GET /v1/wabas` gains `sessionId`.
-- The forwarded body can now hold an Eccos notice, in a batch of its own: `waba_connected`
-  (`{ at, reference, sessionId?, referenceConflict?, phones }`, when a WABA becomes ready) and
-  `waba_disconnected` (`{ at, reason }`, when Meta removes access). They never count as the
-  account's activation and are not stored as events. A receiver must ignore types it does not know.
+- On an account with the platform permission, the forwarded body can now hold an Eccos notice, in
+  a batch of its own: `waba_connected` (`{ at, reference, sessionId?, referenceConflict?, phones }`,
+  when a WABA becomes ready) and `waba_disconnected` (`{ at, reason }`, when Meta removes access).
+  Other accounts never get them. They never count as the account's activation and are not stored
+  as events; one WABA's arrive in order.
 - Reconnecting an active WABA keeps it `active`: it keeps sending, receiving and its capabilities on
-  what it had while the new connection is provisioned, and switches once that succeeds. A reconnect
-  with what the WABA already has provisions nothing again.
+  what it had while the new connection is provisioned, and switches once that succeeds; its session
+  and `CONNECTED_AT` change only then. A reconnect with what the WABA already has provisions nothing
+  again, and a disconnection meanwhile drops the reconnect.
 - The console's return URL no longer travels in an `eccos_connect_return` cookie: a used connect
   state keeps it until the state expires.
 
