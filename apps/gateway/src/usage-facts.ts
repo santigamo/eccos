@@ -26,6 +26,8 @@ export interface UsageOwner {
   wabaId: string;
   organizationId: string | null;
   billingStatus: BillingStatus;
+  /** The account has a forwarding target, which the WABA uses unless it has its own. */
+  accountWebhook: boolean;
 }
 
 export interface UsageReview extends UsageOwner {

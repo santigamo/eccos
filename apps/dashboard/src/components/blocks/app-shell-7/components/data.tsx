@@ -98,7 +98,6 @@ export const NAV_MAIN: NavGroup[] = [
         id: "webhooks",
         href: "/webhooks",
         icon: <WebhookIcon aria-hidden="true" />,
-        requires: "waba",
       },
       {
         id: "api-keys",

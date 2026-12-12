@@ -45,7 +45,7 @@ import {
   withTemplateCopy,
 } from "./conversations";
 import { TemplateDefinitions } from "./template-definitions";
-import type { EccosControlPlane } from "./control-plane";
+import type { EccosControlPlane, ForwardTarget, ForwardingRoute } from "./control-plane";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { type HistoryMessage, type SyncItem, mapSyncItem, syncItems } from "./history";
 import {
@@ -202,6 +202,8 @@ export const MEDIA_BUDGET_MS = 8_000;
 const MEDIA_MAX_ATTEMPTS = 5;
 /** How long a failed token lookup or R2 purge waits before the alarm tries again. */
 const MEDIA_RETRY_MS = 60_000;
+/** How long the drain waits after the control plane could not say where its events go. */
+const ROUTE_RETRY_MS = 60_000;
 const MEDIA_RETRY_MESSAGE = "messages erased, but their media could not be deleted yet; retry the erasure";
 const MEDIA_PURGE_BATCH = 100;
 const DEFAULT_CONTENT_RETENTION_DAYS = 30;
@@ -419,6 +421,8 @@ export class EccosGateway extends DurableObject<Env> {
   /** Bumped when the operator resets the circuit breaker, so forwards already in flight
    * (to the old target, or before the retry) do not count against it. */
   private circuitGeneration = 0;
+  /** Bumped by every wipe, so a forward that started before one writes nothing after it. */
+  private wipes = 0;
   private templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -706,15 +710,23 @@ export class EccosGateway extends DurableObject<Env> {
    * control plane's record of the last removal, for objects stamped before this existed.
    */
   async claimOwner(accountId: string, removedOwner: string | null): Promise<{ wiped: boolean }> {
-    const stamped = this.sql.exec(`SELECT value FROM ops_state WHERE key = 'owner_account'`).toArray()[0]?.value;
-    const previous = typeof stamped === "string" ? stamped : removedOwner;
+    const previous = this.ownerAccount() ?? removedOwner;
     const wiped = previous !== null && previous !== accountId;
     if (wiped) await this.wipe();
+    this.stampOwner(accountId);
+    return { wiped };
+  }
+
+  private ownerAccount(): string | null {
+    const stamped = this.sql.exec(`SELECT value FROM ops_state WHERE key = 'owner_account'`).toArray()[0]?.value;
+    return typeof stamped === "string" ? stamped : null;
+  }
+
+  private stampOwner(accountId: string): void {
     this.sql.exec(
       "INSERT INTO ops_state (key, value) VALUES ('owner_account', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
       accountId,
     );
-    return { wiped };
   }
 
   /** Deletes everything this WABA stored, media included: the end of a removal's grace period. */
@@ -728,6 +740,7 @@ export class EccosGateway extends DurableObject<Env> {
     await this.ctx.storage.deleteAll();
     this.syncCache = null;
     this.circuitGeneration++;
+    this.wipes++;
     this.templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
     this.initSchema();
   }
@@ -1183,6 +1196,19 @@ export class EccosGateway extends DurableObject<Env> {
     if (url !== null) this.wakeNow();
   }
 
+  /** The account's target changed: a WABA without its own gets a fresh try at the new one. */
+  accountTargetChanged(): void {
+    if (this.localTarget()) return;
+    this.resetCircuit("config");
+    if (this.hasPendingDeliveries()) this.wakeNow();
+  }
+
+  /** This WABA's own `(url, secret)` pair, which overrides the account's as a whole. */
+  private localTarget(): ForwardTarget | null {
+    const url = this.getConfigValue("SUBSCRIBER_WEBHOOK_URL");
+    return url ? { url, secret: this.getConfigValue("SUBSCRIBER_SECRET") } : null;
+  }
+
   /** Replaces only the signing secret, for a redeemed secret claim: the target is left as it is.
    * False, writing nothing, when the secret was written since `expectedRevision`. */
   setSubscriberSecret(secret: string, expectedRevision: number): boolean {
@@ -1619,9 +1645,10 @@ export class EccosGateway extends DurableObject<Env> {
     };
   }
 
-  getHealth(): { health: Health; signals: HealthSignals } {
+  /** `accountTarget`: the account has a target, which this WABA uses unless it has its own. */
+  getHealth(accountTarget = false): { health: Health; signals: HealthSignals } {
     const now = Date.now();
-    const hasTarget = Boolean(this.getConfigValue("SUBSCRIBER_WEBHOOK_URL"));
+    const hasTarget = accountTarget || this.localTarget() !== null;
     return deriveHealth(readHealthEvidence(this.sql, hasTarget, this.forwardCircuit(), now), now);
   }
 
@@ -1730,22 +1757,49 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /**
-   * While the account's billing status holds forwarding (paused or closed, as for
-   * sends), moves every `pending` row to `held`: nothing is attempted and no
-   * retry is spent, and a resume does not release them (`replayHeld` does). A
-   * failed lookup forwards as usual: billing never stops the drain on a guess.
+   * Where this drain sends, from one control-plane read: this WABA's own target, else the
+   * account's; null when there is none or nothing is pending. `retry` when the read failed:
+   * nothing is attempted and the circuit is left as it is.
+   *
+   * Nothing goes out unless the registry's owner is the account this object holds data for,
+   * so a removed WABA's queue never reaches the next account to connect it.
+   *
+   * While the account's billing status holds forwarding (paused or closed, as for sends),
+   * every `pending` row moves to `held`: nothing is attempted and no retry is spent, and a
+   * resume does not release them (`replayHeld` does).
    */
-  private async holdForBilling(): Promise<boolean> {
-    if (!this.hasPendingDeliveries()) return false;
-    let held: boolean;
+  private async drainTarget(): Promise<ForwardTarget | "retry" | null> {
+    if (!this.hasPendingDeliveries()) return null;
+    let route: ForwardingRoute;
     try {
-      held = await getControlPlaneStub(this.env).forwardingHeldForWaba(this.wabaIdForOps());
+      route = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
     } catch (error) {
-      this.logWarn("forward", "billing-lookup-failed", error);
-      return false;
+      this.logWarn("forward", "route-lookup-failed", error);
+      return "retry";
     }
-    if (held) this.sql.exec(`UPDATE deliveries SET status = 'held' WHERE status = 'pending'`);
-    return held;
+    if (!this.forwardsFor(route)) {
+      this.logWarn("forward", "owner-mismatch");
+      return null;
+    }
+    if (route.held) {
+      this.sql.exec(`UPDATE deliveries SET status = 'held' WHERE status = 'pending'`);
+      return null;
+    }
+    return this.localTarget() ?? route.target;
+  }
+
+  /**
+   * Whether the registry's owner is the account this object holds data for. An object
+   * created before `claimOwner` carries no stamp: it takes the owner of an operational
+   * WABA that no other account removed, and otherwise waits for `claimOwner`.
+   */
+  private forwardsFor(route: ForwardingRoute): boolean {
+    if (route.owner === null) return false;
+    const stamped = this.ownerAccount();
+    if (stamped !== null) return stamped === route.owner;
+    if (!route.active || (route.removedOwner !== null && route.removedOwner !== route.owner)) return false;
+    this.stampOwner(route.owner);
+    return true;
   }
 
   /** The broadcast an Idempotency-Key already created, or that it was used for another body. */
@@ -2662,8 +2716,8 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** This WABA's activity over the last four weeks, for the operator's usage read. */
-  usageFacts(): UsageFacts {
-    return usageFacts(this.sql, Date.now(), Boolean(this.getConfigValue("SUBSCRIBER_WEBHOOK_URL")));
+  usageFacts(accountTarget = false): UsageFacts {
+    return usageFacts(this.sql, Date.now(), accountTarget || this.localTarget() !== null);
   }
 
   /** What this WABA's history shows about its capabilities, for the operator's backfill. */
@@ -2898,8 +2952,10 @@ export class EccosGateway extends DurableObject<Env> {
      * delivery reschedule below — the rows are already due, so rescheduling
      * against `next_attempt_at` would spin the alarm against itself. What the
      * held branch DOES re-arm is the slow retention tick; see it below.
-     * `setSubscriberConfig` sets the alarm that releases the backlog the moment
-     * a target exists.
+     * `setSubscriberConfig` and `accountTargetChanged` set the alarm that
+     * releases the backlog the moment a target exists. The same hold, with no
+     * fast re-arm, covers a WABA whose registry owner is not the account this
+     * object holds data for (`drainTarget`).
      *
      * Held is not forever. A held row is still content, so it ages out with
      * `CONTENT_RETENTION_DAYS` like everything else (`pruneExpired` deletes it,
@@ -2913,9 +2969,9 @@ export class EccosGateway extends DurableObject<Env> {
      * Nothing else is held. A configured target that refuses keeps failing
      * and turns the gateway `unhealthy`, because that is a real fault.
      */
-    const hasTarget = Boolean(this.getConfigValue("SUBSCRIBER_WEBHOOK_URL"));
-    const billingHeld = await this.holdForBilling();
-    lap("billingHold");
+    const target = await this.drainTarget();
+    const forwardTo = target === "retry" ? null : target;
+    lap("route");
 
     // While the circuit is open nothing is sent and no attempt is spent; once its pause
     // has passed, one row goes out as the probe (recordCircuit).
@@ -2925,7 +2981,7 @@ export class EccosGateway extends DurableObject<Env> {
     // alarm() may fire more than once; the drain is idempotent because it only
     // processes status='pending' rows, transitions them by id, and forwardOne()
     // sends x-idempotency-key for subscriber-side dedupe.
-    const rows = hasTarget && !billingHeld && batch > 0
+    const rows = forwardTo && batch > 0
       ? (this.sql
           .exec(
             `SELECT id, payload, attempts, next_attempt_at, phone_number_id, created_at FROM deliveries
@@ -2940,13 +2996,14 @@ export class EccosGateway extends DurableObject<Env> {
     let workerError: unknown;
     let hasWorkerError = false;
     try {
-      // No new row starts past the budget or once the circuit opens; rows in flight finish.
+      // No new row starts past the budget, once the circuit opens or after a wipe; rows in flight finish.
       const deadline = Date.now() + FORWARD_BUDGET_MS;
+      const wipes = this.wipes;
       const left = await runBoundedPool(
         rows,
         ALARM_MAX_CONCURRENCY,
-        (row) => this.processDelivery(row, maxAttempts),
-        () => Date.now() >= deadline || this.forwardCircuit().openUntil > Date.now(),
+        (row) => this.processDelivery(row, maxAttempts, forwardTo as ForwardTarget),
+        () => Date.now() >= deadline || this.forwardCircuit().openUntil > Date.now() || this.wipes !== wipes,
       );
       if (left > 0) {
         console.log(
@@ -2994,7 +3051,9 @@ export class EccosGateway extends DurableObject<Env> {
     // Only reschedule against `next_attempt_at` when there is somewhere to send.
     // Held rows are due now, so an unconditional reschedule would set an alarm
     // in the past and re-enter this method forever without ever forwarding.
-    if (hasTarget) {
+    if (target === "retry") {
+      wakes.push(Date.now() + ROUTE_RETRY_MS);
+    } else if (forwardTo) {
       const nextRows = this.sql
         .exec(`SELECT MIN(next_attempt_at) AS next FROM deliveries WHERE status='pending'`)
         .toArray();
@@ -3778,21 +3837,13 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /**
-   * Forwards one delivery. Returns the reason on failure rather than a bare
-   * boolean: "no subscriber URL configured" and "subscriber returned 502" are
-   * opposite diagnoses (missing config vs a destination that rejects), and
-   * collapsing them into one string means the delivery queue cannot tell an
-   * operator which one happened.
-   *
-   * The missing-URL branch is now a narrow race guard rather than the ordinary
-   * unconfigured path: `alarm()` holds the drain when no target is set, so this
-   * can only be reached if the target is removed between that check and this
-   * fetch. It stays because the row must still say why it did not go out.
+   * Forwards one delivery to the target `alarm()` resolved for this drain. Returns
+   * the reason on failure rather than a bare boolean: an invalid target and
+   * "subscriber returned 502" are opposite diagnoses (config vs a destination
+   * that rejects), and the delivery queue must tell an operator which one happened.
    */
-  private async forwardOne(payload: string): Promise<ForwardOutcome> {
-    const rawUrl = this.getConfigValue("SUBSCRIBER_WEBHOOK_URL");
-    const secret = this.getConfigValue("SUBSCRIBER_SECRET");
-    if (!rawUrl) return { ok: false, reason: "no subscriber URL configured" };
+  private async forwardOne(payload: string, target: ForwardTarget): Promise<ForwardOutcome> {
+    const { url: rawUrl, secret } = target;
     let url: string;
     try {
       url = validateSubscriberUrl(rawUrl);
@@ -3839,15 +3890,16 @@ export class EccosGateway extends DurableObject<Env> {
     };
   }
 
-  private async processDelivery(row: DeliveryRow, maxAttempts: number): Promise<void> {
+  private async processDelivery(row: DeliveryRow, maxAttempts: number, target: ForwardTarget): Promise<void> {
     let ok = false;
     let error: string | null = null;
     let httpStatus: number | null = null;
     let threw = false;
     const generation = this.circuitGeneration;
+    const wipes = this.wipes;
     const startedAt = Date.now();
     try {
-      const outcome = await this.forwardOne(row.payload);
+      const outcome = await this.forwardOne(row.payload, target);
       ok = outcome.ok;
       httpStatus = outcome.httpStatus ?? null;
       if (!outcome.ok) error = outcome.reason;
@@ -3855,7 +3907,9 @@ export class EccosGateway extends DurableObject<Env> {
       threw = true;
       error = e instanceof Error ? e.message : String(e);
     }
-    // No answer and no request (the target vanished mid-drain) says nothing about the subscriber.
+    // The row this answers was wiped with its owner's data; its id may name a new row now.
+    if (this.wipes !== wipes) return;
+    // No answer and no request (an invalid target) says nothing about the subscriber.
     const sent = threw || httpStatus !== null;
     const durationMs = sent ? Date.now() - startedAt : null;
     const attempts = row.attempts + 1;

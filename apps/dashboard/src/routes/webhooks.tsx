@@ -5,8 +5,8 @@ import { status as statusMessages } from "../messages/status";
 import { webhooks } from "../messages/webhooks";
 import type { ReactNode } from "react";
 import type { SubscriberLatency } from "@eccos/gateway-contract";
-import { getSubscriberConfig } from "../server/gateway";
-import type { OperatorCounts, Result, SubscriberConfig } from "../server/gateway";
+import { getAccountWebhook, getSubscriberConfig } from "../server/gateway";
+import type { OperatorCounts, SubscriberConfig } from "../server/gateway";
 import {
   COUNT_LINK,
   FactCell,
@@ -43,6 +43,7 @@ import {
   FrameTitle,
 } from "../components/reui/frame";
 import { CONFIG_STALE_MS } from "../lib/route-stale";
+import { hasWabaScope } from "../lib/scope-requirements";
 
 /**
  * Webhooks — both legs of the plumbing, on one page.
@@ -53,21 +54,26 @@ import { CONFIG_STALE_MS } from "../lib/route-stale";
  * order of ownership: the half they configure first, then the half Meta owns,
  * then the contract their receiver has to satisfy.
  *
- * `requires: "waba"` and only a WABA. `getSubscriberConfig` is `scope: "any"`,
- * and a forwarding target is what an operator prepares BEFORE any traffic — so
- * this page works on a WABA that is connected and still waiting on its phone
- * number, and it never renders with no WABA at all (the root loader bounces
- * that case to /numbers). It therefore needs no "no number yet" note.
+ * `requires: "none"`: the forwarding target belongs to the workspace, and a
+ * platform names it before its first number connects. With no number the page
+ * is the target and the reference; the per-number facts and the Meta leg join
+ * once a number exists, whatever its provisioning status.
  */
 export const Route = createFileRoute("/webhooks")({
   staleTime: CONFIG_STALE_MS,
   loaderDeps: ({ search }) => ({ wabaId: search.wabaId }),
   // `readAt` is stamped with the read so SSR and hydration compare the breaker
   // against the same instant.
-  loader: async ({ deps }) => ({
-    result: await getSubscriberConfig({ data: { wabaId: deps.wabaId } }),
-    readAt: Date.now(),
-  }),
+  // The number's own reading needs a number: the root says whether there is one.
+  loader: async ({ deps, parentMatchPromise }) => {
+    const root = (await parentMatchPromise).loaderData;
+    const hasWaba = root?.ok === true && hasWabaScope(root.data);
+    const [account, waba] = await Promise.all([
+      getAccountWebhook(),
+      hasWaba ? getSubscriberConfig({ data: { wabaId: deps.wabaId } }) : Promise.resolve({ ok: true as const, data: null }),
+    ]);
+    return { account, waba, readAt: Date.now() };
+  },
   component: WebhooksPage,
   pendingComponent: WebhooksPending,
 });
@@ -92,7 +98,7 @@ function WebhooksPending() {
 }
 
 function WebhooksPage() {
-  const { result, readAt } = Route.useLoaderData();
+  const { account, waba, readAt } = Route.useLoaderData();
   const { wabaId } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const router = useRouter();
@@ -107,15 +113,18 @@ function WebhooksPage() {
   const callbackUrl =
     wabas.find((waba) => waba.wabaId === selectedWabaId)?.callbackUrl ?? null;
 
-  if (!result.ok) {
+  if (!account.ok || !waba.ok) {
     return (
       <Page title={m.page.title} kicker={m.page.kicker}>
-        <FailureView failure={result} />
+        <FailureView failure={account.ok ? (waba as Extract<typeof waba, { ok: false }>) : account} />
       </Page>
     );
   }
 
-  const config = result.data;
+  const config = waba.data;
+  const webhook = account.data;
+  const tag = forwardingTag(config ?? { ...webhook, lastForward: null });
+  const override = config?.source === "waba" && config.url && selectedWabaId ? { wabaId: selectedWabaId, url: config.url } : null;
   const retentionDays = root.ok ? root.deployment.contentRetentionDays : null;
   return (
     <Page
@@ -123,25 +132,29 @@ function WebhooksPage() {
       kicker={m.page.kicker}
       // Data-derived, and never a control: the tag says whether a target is
       // configured and whether the gateway has paused it.
-      actions={<StatusTag status={m.tag[TAG_KEYS[forwardingTag(config)]]} tone={TAG_TONES[forwardingTag(config)]} />}
+      actions={<StatusTag status={m.tag[TAG_KEYS[tag]]} tone={TAG_TONES[tag]} />}
     >
-      <HeldNotice
-        pending={ready?.status.counts.deliveries.pending ?? 0}
-        hasForwardingTarget={config.url !== null}
-        countOnly
-      />
-      <ReceiverNotices config={config} now={readAt} retentionDays={retentionDays} />
-      <ForwardingFacts
-        config={config}
-        counts={ready?.status.counts ?? null}
-        selectedWabaId={selectedWabaId}
-      />
+      {config ? (
+        <>
+          <HeldNotice
+            pending={ready?.status.counts.deliveries.pending ?? 0}
+            hasForwardingTarget={config.url !== null}
+            countOnly
+          />
+          <ReceiverNotices config={config} now={readAt} retentionDays={retentionDays} />
+          <ForwardingFacts
+            config={config}
+            counts={ready?.status.counts ?? null}
+            selectedWabaId={selectedWabaId}
+          />
+        </>
+      ) : null}
 
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
         <div className={`flex flex-col gap-2 ${ready ? "" : "lg:col-span-2"}`}>
           <ForwardingTargetPanel
-            config={config}
-            wabaId={selectedWabaId}
+            config={webhook}
+            override={override}
             retentionDays={retentionDays}
             // The route owns the data, so re-reading it after a write is the
             // route's job — which is also what keeps the panel router-free. The root
@@ -150,8 +163,8 @@ function WebhooksPage() {
           />
           {/* The model, stated plainly and in the functional register. It is
               the question every operator asks next ("per number, or per
-              account?") and the answer is a property of the gateway: one
-              Durable Object per WABA, one target inside it. */}
+              workspace?"), and the answer is how the gateway drains: the
+              workspace's target, unless a number has its own. */}
           <p className="m-0 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
             {m.oneTarget}
           </p>

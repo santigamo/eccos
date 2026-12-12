@@ -26,6 +26,8 @@ export const STEP_UP_ROWS = {
   "conversation-retention": "administer",
   resubscribe: "configure",
   "remove-number": "administer",
+  /** Changing or removing the account's forwarding target; setting the first one is plain `configure`. */
+  "account-webhook": "configure",
 } as const satisfies Record<string, GatewayAction>;
 
 export type StepUpRow = keyof typeof STEP_UP_ROWS;

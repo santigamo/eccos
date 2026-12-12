@@ -21,7 +21,7 @@ import { ActivationDialog } from "../components/setup-paths/activation-dialog"
 import { Toaster } from "../components/ui/sonner"
 import { AnalyticsScripts, LinkVerifiedVisit, VERIFIED_PARAM } from "../components/analytics"
 import { getAnalyticsConfig } from "../server/analytics"
-import { type Deployment, type getDashboardState, getDeployment, getHeldEvents, hasForwardingTarget, type DashboardState } from "../server/gateway"
+import { type Deployment, type getDashboardState, getDeployment, getHeldEvents, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
 import { getSessionUser } from "../organizations"
 import { useRootRefresh } from "../hooks/use-root-refresh"
 import { watchUnhandledSignIn } from "../lib/follow-sign-in"
@@ -115,11 +115,13 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // data has no business deciding where an operator lands.
     const [user, forwardingTarget, analytics, deployment, heldMessages, locale] = await Promise.all([
       getSessionUser(),
-      // No WABA yet means no forwarding target, without asking the gateway.
-      // `null` is a read that failed: unknown, never "no target".
+      // Without a workspace there is no target, without asking the gateway; before the
+      // first number it is the account's. `null` is a read that failed: unknown, never "no target".
       state.ok && hasWabaScope(state.data)
         ? hasForwardingTarget({ data: { wabaId: deps.wabaId } })
-        : Promise.resolve(false),
+        : state.ok && state.data.stage === "account-ready"
+          ? hasAccountWebhook()
+          : Promise.resolve(false),
       loadAnalyticsConfig(),
       loadDeployment(),
       // Only a paused workspace's banner counts what is held; null is a read that failed.

@@ -102,6 +102,7 @@ import type {
   SendTextResult,
   SetSubscriberConfigInput,
   SubscriberConfig,
+  AccountWebhook,
 } from "@eccos/gateway-contract";
 
 type DashboardListOpts = Omit<DeliveryListOpts, "wabaId">;
@@ -162,6 +163,7 @@ export type {
   SendTextResult,
   SetSubscriberConfigInput,
   SubscriberConfig,
+  AccountWebhook,
   TokenWabaCandidate,
 } from "@eccos/gateway-contract";
 
@@ -2257,6 +2259,21 @@ export const hasForwardingTarget = createServerFn({ method: "GET" })
     return res.ok ? res.data.data.url !== null : null;
   });
 
+/** `hasForwardingTarget` before the first number, when the account's target is the only one. */
+export const hasAccountWebhook = createServerFn({ method: "GET" }).handler(async (): Promise<boolean | null> => {
+  const res = await withGateway(
+    async (gateway) => (await gateway.getAccountWebhook((await resolveOrganizationAccount(gateway)).accountId)).url !== null,
+    "view",
+  );
+  return res.ok ? res.data : null;
+});
+
+/** The account's forwarding target, which every number without its own forwards to. Readable before any number. */
+export const getAccountWebhook = createServerFn({ method: "GET" }).handler(
+  (): Promise<Result<AccountWebhook>> =>
+    withGateway(async (gateway) => gateway.getAccountWebhook((await resolveOrganizationAccount(gateway)).accountId), "operate"),
+);
+
 /** Deployment-wide facts the console quotes; each is null when unset or unread. */
 export interface Deployment {
   /** `SUPPORT_EMAIL`: where "contact Eccos support" leads. */
@@ -2277,6 +2294,45 @@ export const getDeployment = createServerFn({ method: "GET" }).handler(async ():
   };
 });
 
+/**
+ * Write the account's forwarding target. Changing or removing one that exists redirects every
+ * number's events, so it takes a fresh second factor (`account-webhook`); the first one does not.
+ */
+export const setAccountWebhook = createServerFn({ method: "POST" })
+  .validator(validateSubscriberInput)
+  .handler(
+    ({ data }): Promise<Result<{ ok: true; savedAt: number; changed: boolean }>> =>
+      withGateway(async (gateway) => {
+        const { accountId } = await resolveOrganizationAccount(gateway);
+        const existing = (await gateway.getAccountWebhook(accountId)).url !== null;
+        const actor = await requireActor(existing ? "account-webhook" : "configure");
+        const { wabaId: _wabaId, ...input } = data;
+        const audit = (outcome: "success" | "failed", changed: boolean | null) =>
+          auditEvent({
+            action: "subscriber_config_write",
+            actorUserId: actor.session.userId,
+            organizationId: actor.organizationId,
+            accountId,
+            resource: { scope: "account", target: input.url === null ? "removed" : "set", secret: secretChange(input.secret) },
+            outcome,
+            detail: changed === false ? "unchanged" : undefined,
+          });
+        try {
+          const saved = await gateway.setAccountWebhook(input, accountId);
+          audit("success", saved.changed);
+          return saved;
+        } catch (err) {
+          audit("failed", null);
+          throw err;
+        }
+      }),
+  );
+
+function secretChange(secret: string | null | undefined): string {
+  if (secret === undefined) return "kept";
+  return secret === null ? "removed" : "set";
+}
+
 /** Rotate the forwarding target. `secret` is only sent when the operator sets it. */
 export const setSubscriberConfig = createServerFn({ method: "POST" })
   .validator(validateSubscriberInput)
@@ -2287,9 +2343,19 @@ export const setSubscriberConfig = createServerFn({ method: "POST" })
         // written in the awaiting-a-phone state survives provisioning, because
         // the saga's own `saveConfig` only ever writes META_*/CONNECTED_AT keys.
         { action: "configure", wabaId: data.wabaId, rejectUnknown: true, scope: "any" },
-        (gateway, scope) => {
+        async (gateway, scope) => {
           const { wabaId: _wabaId, ...input } = data;
-          return gateway.setSubscriberConfig(input, scope.wabaId, scope.accountId);
+          const actor = await requireActor("configure");
+          const saved = await gateway.setSubscriberConfig(input, scope.wabaId, scope.accountId);
+          auditEvent({
+            action: "subscriber_config_write",
+            actorUserId: actor.session.userId,
+            organizationId: actor.organizationId,
+            accountId: scope.accountId,
+            resource: { scope: "waba", wabaId: scope.wabaId, target: input.url === null ? "removed" : "set", secret: secretChange(input.secret) },
+            outcome: "success",
+          });
+          return saved;
         },
       ),
   );

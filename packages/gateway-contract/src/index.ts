@@ -514,6 +514,17 @@ export interface SubscriberConfig {
   circuitOpenUntil?: number | null;
   /** Timeouts, network errors, 5xx and 429 answers in a row since the last answer. */
   consecutiveFailures?: number;
+  /**
+   * Where `url` and `hasSecret` come from: this WABA's own target, which overrides the
+   * account's, or the account's. Null with no target. Absent from a gateway that predates it.
+   */
+  source?: "waba" | "account" | null;
+}
+
+/** The account's forwarding target, used by every WABA without its own. The secret is NEVER exposed. */
+export interface AccountWebhook {
+  url: string | null;
+  hasSecret: boolean;
 }
 
 /**
@@ -1482,6 +1493,17 @@ export interface GatewayApi {
     wabaId: string,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number }>;
+  /** The account's forwarding target. Console-only: no `/v1` route reads or writes it. */
+  getAccountWebhook(accountId: string): Promise<AccountWebhook>;
+  /**
+   * Write the account's forwarding target, with {@link SetSubscriberConfigInput}'s meaning per
+   * field. `changed` is false when it already held exactly this; a change wakes the account's
+   * WABAs that forward to it.
+   */
+  setAccountWebhook(
+    input: SetSubscriberConfigInput,
+    accountId: string,
+  ): Promise<{ ok: true; savedAt: number; changed: boolean }>;
   resubscribe(wabaId: string, accountId: string): Promise<ResubscribeResult>;
   /**
    * Send one template message from the console ("Send test").

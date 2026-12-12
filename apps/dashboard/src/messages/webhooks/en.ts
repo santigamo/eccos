@@ -9,7 +9,7 @@ export const en = {
   /** The header tag, a fact about the target, never a switch. */
   tag: { forwarding: "forwarding", paused: "paused", noTarget: "no target" },
 
-  oneTarget: "One target per WhatsApp Business account · Every number on it forwards here",
+  oneTarget: "One target for the workspace · Every number forwards here unless it has its own",
 
   facts: {
     label: "Forwarding at a glance",
@@ -110,8 +110,13 @@ export const en = {
     cancel: "Cancel",
     saved: "Saved. Forwarding target updated.",
     removed: "Removed. Events are waiting for a target.",
+    overrideTitle: "This number's own target",
+    overrideBody: "Events from this WhatsApp Business account go here instead of the workspace target.",
+    useWorkspace: "Use the workspace target",
+    confirmUseWorkspace: "Remove this number's own target and its secret? Its events go to the workspace target from now on, and wait in the queue while there is none.",
+    overrideRemoved: "Removed. This number forwards to the workspace target.",
     confirmRemove:
-      "Remove the forwarding target? Nothing is forwarded afterwards, and events wait in the queue instead of failing against a destination that is gone. The signing secret is kept.",
+      "Remove the workspace's forwarding target? Numbers without their own target forward nothing afterwards, and their events wait in the queue instead of failing against a destination that is gone. The signing secret is kept.",
   },
 
   resubscribe: {

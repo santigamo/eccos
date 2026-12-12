@@ -8,7 +8,7 @@ export const pt: WebhooksCopy = {
 
   tag: { forwarding: "reenviando", paused: "pausado", noTarget: "sem destino" },
 
-  oneTarget: "Um destino por conta do WhatsApp Business · Todos os números dela reenviam para cá",
+  oneTarget: "Um destino para o espaço de trabalho · Todos os números reenviam para cá, exceto os que têm um próprio",
 
   facts: {
     label: "Reenvio em resumo",
@@ -109,8 +109,13 @@ export const pt: WebhooksCopy = {
     cancel: "Cancelar",
     saved: "Salvo. Destino de reenvio atualizado.",
     removed: "Removido. Os eventos esperam por um destino.",
+    overrideTitle: "Destino próprio deste número",
+    overrideBody: "Os eventos desta conta do WhatsApp Business vão para cá em vez do destino do espaço de trabalho.",
+    useWorkspace: "Usar o destino do espaço de trabalho",
+    confirmUseWorkspace: "Remover o destino próprio deste número e o segredo dele? Os eventos dele vão para o destino do espaço de trabalho, e esperam na fila enquanto não houver um.",
+    overrideRemoved: "Removido. Este número reenvia para o destino do espaço de trabalho.",
     confirmRemove:
-      "Remover o destino de reenvio? Depois disso nada é reenviado, e os eventos esperam na fila em vez de falhar contra um destino que não existe mais. O segredo de assinatura é mantido.",
+      "Remover o destino de reenvio do espaço de trabalho? Os números sem destino próprio deixam de reenviar, e os eventos deles esperam na fila em vez de falhar contra um destino que não existe mais. O segredo de assinatura é mantido.",
   },
 
   resubscribe: {

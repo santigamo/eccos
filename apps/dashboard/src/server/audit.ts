@@ -11,6 +11,11 @@
  */
 
 export type SensitiveAction =
+  /**
+   * A forwarding target written: the account's (`scope: "account"`) or one number's own
+   * (`scope: "waba"`, with its wabaId). Never the URL or the secret: `resource` says
+   * whether each was set, kept or removed.
+   */
   | "subscriber_config_write"
   | "resubscribe"
   | "connect_start"

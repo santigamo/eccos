@@ -248,7 +248,9 @@ const {
   validateRetryFailedInput,
   getSubscriberConfig,
   setSubscriberConfig,
+  setAccountWebhook,
   hasForwardingTarget,
+  hasAccountWebhook,
   getDeployment,
   resubscribe,
   recheckNumber,
@@ -2631,6 +2633,85 @@ describe("failure classification (authorization vs. transport)", () => {
     });
     const res = await getGatewayStatus();
     expect(res).toEqual(unreachable("Durable Object reset"));
+  });
+});
+
+describe("setAccountWebhook", () => {
+  /** A gateway holding `url` as the account's target, recording every write. */
+  function accountBinding(url: string | null): unknown[][] {
+    const writes: unknown[][] = [];
+    withResources({
+      getAccountWebhook: async () => ({ url, hasSecret: url !== null }),
+      setAccountWebhook: async (...args: unknown[]) => {
+        writes.push(args);
+        return { ok: true, savedAt: 1, changed: true };
+      },
+    });
+    return writes;
+  }
+
+  async function audited(run: () => Promise<unknown>): Promise<Record<string, unknown>[]> {
+    const emitted: string[] = [];
+    const original = console.info;
+    console.info = (line: string) => {
+      emitted.push(String(line));
+    };
+    try {
+      await run();
+    } finally {
+      console.info = original;
+    }
+    return emitted.filter((line) => line.includes('"area":"audit"')).map((line) => JSON.parse(line));
+  }
+
+  test("the first target needs no step-up, and its audit line carries neither the URL nor the secret", async () => {
+    const writes = accountBinding(null);
+    fakeStepUpRefusal = "totp-required";
+    let res: unknown;
+    const lines = await audited(async () => {
+      res = await setAccountWebhook({ data: { url: "https://hooks.example.com/eccos", secret: "s3cr3t" } });
+    });
+    expect(res).toEqual({ ok: true, data: { ok: true, savedAt: 1, changed: true } });
+    expect(writes).toEqual([[{ url: "https://hooks.example.com/eccos", secret: "s3cr3t" }, "account-a"]]);
+    expect(lines).toEqual([
+      expect.objectContaining({
+        action: "subscriber_config_write",
+        accountId: "account-a",
+        outcome: "success",
+        resource: { scope: "account", target: "set", secret: "set" },
+      }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("hooks.example.com");
+    expect(JSON.stringify(lines)).not.toContain("s3cr3t");
+  });
+
+  for (const reason of ["totp-required", "reauth-required"] as const) {
+    test(`changing or removing an existing target is refused for ${reason} before the gateway writes`, async () => {
+      const writes = accountBinding("https://old.example.com/hook");
+      fakeStepUpRefusal = reason;
+      for (const url of ["https://new.example.com/hook", null]) {
+        expect(await setAccountWebhook({ data: { url } })).toEqual({ ok: false, kind: "forbidden", reason, error: "step-up required" });
+      }
+      expect(writes).toEqual([]);
+    });
+  }
+
+  test("an operator is refused even for the first target", async () => {
+    const writes = accountBinding(null);
+    fakeDeniedActions = new Set(["configure", "administer", "erase"]);
+    expect(await setAccountWebhook({ data: { url: "https://new.example.com/hook" } })).toMatchObject({
+      ok: false,
+      kind: "forbidden",
+      reason: "missing-permission",
+    });
+    expect(writes).toEqual([]);
+  });
+
+  test("before the first number the checklist reads the account's target", async () => {
+    accountBinding("https://hooks.example.com/eccos");
+    expect(await hasAccountWebhook()).toBe(true);
+    accountBinding(null);
+    expect(await hasAccountWebhook()).toBe(false);
   });
 });
 

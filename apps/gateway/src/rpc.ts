@@ -21,7 +21,7 @@ import { isPublicConfigKey } from "./private-config-keys";
 import { reconcileWaba, resubscribeWaba } from "./provisioning";
 import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { getMedia as getStoredMedia } from "./media-store";
-import { isIdempotencyKey, resolveRetentionDays, sendBodyHash } from "./gateway";
+import { isIdempotencyKey, resolveRetentionDays, sendBodyHash, validateSubscriberUrl } from "./gateway";
 import { checkSendRate } from "./send-rate-limit";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { broadcastPreflight, createConsoleBroadcast } from "./broadcast-rpc";
@@ -100,6 +100,7 @@ import type {
   SendTextResult,
   SetSubscriberConfigInput,
   SubscriberConfig,
+  AccountWebhook,
   TemplatesResult,
   OrganizationAccountContext,
   ScheduledCancelResult,
@@ -331,17 +332,21 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
 
   async getStatus(wabaId: string, accountId: string): Promise<GatewayStatus> {
     const { stub, wabaId: scopedWabaId, phoneNumberId, displayPhone, provisionedAt } = await this.scoped(wabaId, accountId);
-    return this.statusOf(stub, scopedWabaId, phoneNumberId, displayPhone, provisionedAt);
+    return this.statusOf(stub, requireAccountId(accountId, "accountId is required"), scopedWabaId, phoneNumberId, displayPhone, provisionedAt);
   }
 
   private async statusOf(
     stub: ReturnType<GatewayRPC["stubFor"]>,
+    accountId: string,
     wabaId: string,
     phoneNumberId: string | null,
     displayPhone: string | null,
     provisionedAt: number | null,
   ): Promise<GatewayStatus> {
-    const [counts, { health, signals }] = await Promise.all([stub.getCounts(), stub.getHealth()]);
+    const [counts, { health, signals }] = await Promise.all([
+      stub.getCounts(),
+      this.accountWebhook(accountId).then((webhook) => stub.getHealth(webhook.url !== null)),
+    ]);
     return {
       name: "eccos",
       version: "0.1.0",
@@ -381,6 +386,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const first = [...waba.phones].sort((a, b) => a.phoneNumberId.localeCompare(b.phoneNumberId))[0];
     return this.statusOf(
       stub,
+      waba.accountId,
       waba.wabaId,
       first?.phoneNumberId || null,
       first?.displayPhoneNumber || null,
@@ -572,7 +578,36 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
 
   async readSubscriberConfig(org: ScopedOrg): Promise<ScopedRead<SubscriberConfig>> {
     const { scope, stub } = await this.selected(org);
-    return { scope, data: await stub.getSubscriberConfig() };
+    return { scope, data: await this.effectiveConfig(stub, scope.accountId) };
+  }
+
+  /** The WABA's forwarding as it drains: its own target, else the account's (`EccosGateway.drainTarget`). */
+  private async effectiveConfig(stub: ReturnType<GatewayRPC["stubFor"]>, accountId: string): Promise<SubscriberConfig> {
+    const [local, account] = await Promise.all([stub.getSubscriberConfig(), this.accountWebhook(accountId)]);
+    if (local.url !== null) return { ...local, source: "waba" };
+    return { ...local, url: account.url, hasSecret: account.hasSecret, source: account.url === null ? null : "account" };
+  }
+
+  private accountWebhook(accountId: string): Promise<AccountWebhook> {
+    return getControlPlaneStub(this.env).accountWebhook(accountId);
+  }
+
+  async getAccountWebhook(accountId: string): Promise<AccountWebhook> {
+    return this.accountWebhook(requireAccountId(accountId, "accountId is required"));
+  }
+
+  /** A change wakes the account's WABAs; one that cannot be woken drains on its next alarm. */
+  async setAccountWebhook(
+    input: SetSubscriberConfigInput,
+    accountId: string,
+  ): Promise<{ ok: true; savedAt: number; changed: boolean }> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const url = input.url === null ? null : validateSubscriberUrl(input.url);
+    const { changed, wabaIds } = await getControlPlaneStub(this.env).setAccountWebhook(account, { ...input, url });
+    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).accountTargetChanged()));
+    const unwoken = woken.filter((result) => result.status === "rejected").length;
+    console.log(JSON.stringify({ level: "info", area: "rpc", event: "account_webhook_set", accountId: account, changed, unwoken }));
+    return { ok: true, savedAt: Date.now(), changed };
   }
 
   async readDashboardState(org: Pick<ScopedOrg, "organizationId" | "wabaId">) {
@@ -788,20 +823,19 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return { ok: true };
   }
 
-  /** Operator-visible forwarding target (DO config only). Never returns the secret.
+  /** Operator-visible forwarding target: the WABA's own, else the account's. Never returns the secret.
    * WABA-level: the forwarding target is what you set up BEFORE traffic exists.
    * Carries `lastForward` — the newest delivery row — so the console can answer
    * "is my receiver getting events?" without a second round-trip. */
   async getSubscriberConfig(wabaId: string, accountId: string): Promise<SubscriberConfig> {
     const { stub } = await this.scoped(wabaId, accountId, { anyStatus: true });
-    return stub.getSubscriberConfig();
+    return this.effectiveConfig(stub, requireAccountId(accountId, "accountId is required"));
   }
 
   /** Whether a forwarding target is set, without the URL: the view-level read.
    * Ownership is checked exactly as {@link getSubscriberConfig} checks it. */
   async hasSubscriber(wabaId: string, accountId: string): Promise<boolean> {
-    const { stub } = await this.scoped(wabaId, accountId, { anyStatus: true });
-    return (await stub.getSubscriberConfig()).url !== null;
+    return (await this.getSubscriberConfig(wabaId, accountId)).url !== null;
   }
 
   /** Write the forwarding target. Persists to DO config; see
@@ -1463,7 +1497,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       owners.map(async (owner) => ({
         ...owner,
         facts: await getGatewayStubForWaba(this.env, owner.wabaId)
-          .usageFacts()
+          .usageFacts(owner.accountWebhook)
           .catch(() => null),
       })),
     );
