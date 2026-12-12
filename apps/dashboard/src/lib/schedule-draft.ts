@@ -173,6 +173,10 @@ export function scheduleFailureCopy(
       return { title, detail: f.invalidRequest, ...secondary };
     case "subscription_required":
       return { title, detail: f.subscriptionRequired };
+    case "account_suspended":
+      return { title, detail: f.accountSuspended };
+    case "bulk_paused":
+      return { title, detail: f.bulkPaused(failure.detail) };
     case "no_phone":
       return { title, detail: f.noPhone };
     case "too_many_pending":

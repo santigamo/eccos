@@ -1,10 +1,11 @@
 import type { WabaDisconnectReason } from "@eccos/gateway-contract";
 
-// Platform notices tell the account's webhook that a WABA connected or disconnected. They are
-// Eccos's own, never Meta's, so they are not `WhatsAppCallbackEvent`s: the control plane queues
-// one in the transaction that changes the WABA, hands it to the WABA's Durable Object, and the
-// cron retries what did not get there. The object queues it as a batch of its own in `deliveries`.
-// Only platforms get them (`accounts.platform_return_origin`): another subscriber never asked.
+// Platform notices tell the account's webhook that a WABA connected or disconnected, or that Meta
+// changed one of its templates' status. They are not `WhatsAppCallbackEvent`s: the control plane
+// queues one in the transaction that changes the WABA (or as Meta's webhook arrives), hands it to
+// the WABA's Durable Object, and the cron retries what did not get there. The object queues it as
+// a batch of its own in `deliveries`. Only platforms get them (`accounts.platform_return_origin`):
+// another subscriber never asked.
 
 /** A notice not handed over within this long is dropped, well inside the deliveries' retention. */
 export const NOTICE_RETENTION_MS = 7 * 24 * 3600_000;
@@ -20,7 +21,17 @@ export type PlatformNotice =
       referenceConflict?: string;
       phones: { phoneNumberId: string; displayPhoneNumber: string }[];
     }
-  | { type: "waba_disconnected"; at: number; reason: WabaDisconnectReason };
+  | { type: "waba_disconnected"; at: number; reason: WabaDisconnectReason }
+  | {
+      type: "template_status";
+      at: number;
+      templateId: string;
+      name: string;
+      language: string;
+      /** Meta's event, verbatim: `APPROVED`, `REJECTED`, `PAUSED`, `DISABLED`, `FLAGGED`... */
+      status: string;
+      reason?: string;
+    };
 
 export const WABA_NOTICE_HANDOFFS_SCHEMA = `CREATE TABLE IF NOT EXISTS waba_notice_handoffs (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -34,17 +45,20 @@ export const WABA_NOTICE_HANDOFFS_SCHEMA = `CREATE TABLE IF NOT EXISTS waba_noti
 
 /** Queues the notice when the account is a platform; true when it did. */
 export function queueNotice(sql: SqlStorage, accountId: string, wabaId: string, notice: PlatformNotice): boolean {
+  // RETURNING, not rowsWritten: an INSERT ... SELECT that inserts nothing still reports a row written.
   return (
     sql
       .exec(
         `INSERT INTO waba_notice_handoffs (account_id, waba_id, notice, created_at)
-         SELECT ?, ?, ?, ? FROM accounts WHERE account_id = ? AND platform_return_origin IS NOT NULL`,
+         SELECT ?, ?, ?, ? FROM accounts WHERE account_id = ? AND platform_return_origin IS NOT NULL
+         RETURNING account_id`,
         accountId,
         wabaId,
         JSON.stringify(notice),
         Date.now(),
         accountId,
-      ).rowsWritten > 0
+      )
+      .toArray().length > 0
   );
 }
 

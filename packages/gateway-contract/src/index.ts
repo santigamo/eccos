@@ -290,6 +290,10 @@ export interface ScheduleSendInput extends Omit<SendTemplateTestInput, "idempote
 
 export type ScheduleSendFailureCode =
   | "subscription_required"
+  /** The operator suspended the account; nothing is sent. */
+  | "account_suspended"
+  /** The WABA's bulk sends are paused; `detail` is the {@link BulkPauseReason}. */
+  | "bulk_paused"
   | "no_phone"
   /** The key is taken in any status; `existing` is that send. */
   | "key_exists"
@@ -334,7 +338,7 @@ export interface HeldEvents {
 }
 
 /** A replay of the held backlog; refused while the account is still paused. */
-export type ReplayHeldResult = { ok: true; replayed: number } | { ok: false; code: "subscription_required" };
+export type ReplayHeldResult = { ok: true; replayed: number } | { ok: false; code: "subscription_required" | "account_suspended" };
 
 export interface RetryFailedResult {
   /** Rows moved back to `pending`, attempts reset. */
@@ -797,6 +801,27 @@ export type SendState = "unverified" | "verified" | "blocked";
 /** Why a broadcast or scheduled send cannot start: bulk sending needs a `verified` number. */
 export type BulkSendRefusal = "send_not_verified" | "send_blocked";
 
+/** Why the WABA's broadcasts and scheduled sends are paused: a number Meta rates RED, or Meta's error 368. */
+export type BulkPauseReason = "quality_red" | "meta_368";
+
+/** While set, new broadcasts and scheduled sends are refused (`bulk_paused`) and running ones wait. */
+export interface BulkPause {
+  reason: BulkPauseReason;
+  /** Unix ms. */
+  at: number;
+}
+
+/** One number as the daily Meta check last read it. */
+export interface PhoneQuality {
+  phoneNumberId: string;
+  /** Meta's `quality_rating`: `GREEN`, `YELLOW`, `RED` or `UNKNOWN`; null when Meta gave none. */
+  rating: string | null;
+  /** Meta's `whatsapp_business_manager_messaging_limit`, the portfolio's tier (`TIER_250`...); null when Meta gave none. */
+  limit: string | null;
+  /** Unix ms of the read. */
+  updatedAt: number;
+}
+
 /** The connection status first, then whether the number may send. */
 export type WabaReadiness = "pending" | "failed" | "disconnected" | "send_blocked" | "send_unverified" | "ready";
 
@@ -1212,6 +1237,8 @@ export interface TemplateHeaderMedia {
 export type SendTestFailureCode =
   /** The account's billing status refuses sends (closed or paused); Meta was never called. */
   | "subscription_required"
+  /** The operator suspended the account; Meta was never called. */
+  | "account_suspended"
   /** Eccos' own limiter refused; Meta was never called. */
   | "rate_limited"
   /** The requested phone is not registered on the WABA. */
@@ -1281,6 +1308,8 @@ export interface SendReactionInput {
 export type SendTextFailureCode =
   /** The account's billing status refuses sends (closed or paused); Meta was never called. */
   | "subscription_required"
+  /** The operator suspended the account; Meta was never called. */
+  | "account_suspended"
   /** Eccos' own limiter refused; Meta was never called. */
   | "rate_limited"
   /** The requested phone is not registered on the WABA. */

@@ -71,6 +71,7 @@ describe("GET /v1/wabas/{wabaId}/health", () => {
         held: 0,
         sendState: "verified",
         blockCode: null,
+        bulkPause: null,
         quality: null,
       },
     });

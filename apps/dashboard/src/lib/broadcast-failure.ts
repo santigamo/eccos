@@ -48,6 +48,10 @@ export function broadcastFailureCopy(
       return { title: f.invalidRequest, detail: failure.detail, actions: ["edit"] };
     case "subscription_required":
       return { title: f.subscriptionRequired, detail: null, actions: [] };
+    case "account_suspended":
+      return { title: f.accountSuspended, detail: null, actions: [] };
+    case "bulk_paused":
+      return { title: f.bulkPaused(failure.detail), detail: null, actions: [] };
     case "setup_window":
       return { title: f.setupWindow, detail: null, actions: [] };
     case "no_phone":

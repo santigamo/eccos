@@ -1,11 +1,24 @@
 import { describe, expect, it } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { parseAccountAlerts } from "@eccos/core/account-alerts";
 import { parseMetaWebhook } from "@eccos/core/parser";
+import { parseTemplateStatusUpdates } from "@eccos/core/template-status";
 
-// Every leaf Meta documents for the messages webhook must reach WhatsAppCallbackEvent, or be listed below.
-// A leaf is forwarded when changing it changes the events and its value appears in them. It is consumed when
-// changing it changes the events but its value does not appear (CONSUMED). Anything else must be in IGNORED_META_FIELDS.
+// Every leaf Meta documents for a subscribed webhook field must reach what Eccos parses from it, or be listed below:
+// WhatsAppCallbackEvent for `messages`, its own parser's output for the other fields. A leaf is forwarded when
+// changing it changes that output and its value appears in it. It is consumed when changing it changes the output
+// but its value does not appear (CONSUMED). Anything else must be in IGNORED_META_FIELDS. Paths of a field other
+// than `messages` start with the field's name.
+
+/** What each webhook field is parsed into; a field Eccos does not parse yields nothing. */
+const PARSERS: Record<string, (payload: unknown) => unknown> = {
+  messages: parseMetaWebhook,
+  message_template_status_update: parseTemplateStatusUpdates,
+  account_alerts: parseAccountAlerts,
+  phone_number_quality_update: () => [],
+  message_template_quality_update: () => [],
+};
 
 type Severity = "high" | "medium" | "low";
 
@@ -28,6 +41,10 @@ const PRICING = "Per-message cost and category are invisible to subscribers and 
 const FIRST_ERROR = "Only the first error's code and one message string survive.";
 const PARENT_BSUID = "Parent BSUIDs are opt-in and not enabled.";
 const IDENTITY_CHECK = "The identity change check is opt-in and not enabled.";
+const TEMPLATE_DETAIL = "Meta's explanation of a rejection is prose for WhatsApp Manager; the notice carries the reason code.";
+const NUMBER_QUALITY =
+  "Only onboarding and throughput upgrades by display number, with no rating or phone id: quality is read from Graph daily instead.";
+const TEMPLATE_QUALITY = "Template quality scores are not parsed: template enforcement arrives as template_status.";
 
 const IGNORED_META_FIELDS: Record<string, Ignored> = {
   "metadata.display_phone_number": { severity: "low", reason: "phoneNumberId is forwarded." },
@@ -108,6 +125,28 @@ const IGNORED_META_FIELDS: Record<string, Ignored> = {
   "statuses[].errors[].title": { severity: "low", reason: FIRST_ERROR },
   "statuses[].errors[].message": { severity: "low", reason: FIRST_ERROR },
   "statuses[].errors[].href": { severity: "low", reason: FIRST_ERROR },
+
+  "message_template_status_update.message_template_category": {
+    severity: "low",
+    reason: "The notice names the template by id, name and language; its category is in the template itself.",
+  },
+  "message_template_status_update.rejection_info.reason": { severity: "low", reason: TEMPLATE_DETAIL },
+  "message_template_status_update.rejection_info.recommendation": { severity: "low", reason: TEMPLATE_DETAIL },
+
+  "account_alerts.alert_info.alert_description": {
+    severity: "low",
+    reason: "Free text that can name the business portfolio: logs and alerts keep ids and enums only.",
+  },
+
+  "phone_number_quality_update.display_phone_number": { severity: "low", reason: NUMBER_QUALITY },
+  "phone_number_quality_update.event": { severity: "low", reason: NUMBER_QUALITY },
+  "phone_number_quality_update.current_limit": { severity: "low", reason: NUMBER_QUALITY },
+
+  "message_template_quality_update.previous_quality_score": { severity: "low", reason: TEMPLATE_QUALITY },
+  "message_template_quality_update.new_quality_score": { severity: "low", reason: TEMPLATE_QUALITY },
+  "message_template_quality_update.message_template_id": { severity: "low", reason: TEMPLATE_QUALITY },
+  "message_template_quality_update.message_template_name": { severity: "low", reason: TEMPLATE_QUALITY },
+  "message_template_quality_update.message_template_language": { severity: "low", reason: TEMPLATE_QUALITY },
 };
 
 const FIXTURES_DIR = join(import.meta.dir, "fixtures", "meta");
@@ -117,7 +156,7 @@ type Path = (string | number)[];
 
 interface Fixture {
   name: string;
-  payload: { entry: { changes: { value: Record<string, unknown> }[] }[] };
+  payload: { entry: { changes: { field: string; value: Record<string, unknown> }[] }[] };
 }
 
 function leaves(node: unknown, path: Path = []): { path: Path; value: unknown }[] {
@@ -158,15 +197,19 @@ const usedConsumed = new Set<string>();
 
 function uncovered(fixture: Fixture): string[] {
   const failures: string[] = [];
-  const events = JSON.stringify(parseMetaWebhook(fixture.payload));
+  const field = fixture.payload.entry[0]?.changes[0]?.field ?? "";
+  const parse = PARSERS[field];
+  if (!parse) return [`${fixture.name}: no parser listed for the ${field} field in PARSERS.`];
+  const events = JSON.stringify(parse(fixture.payload));
   const eventValues = new Set(leaves(JSON.parse(events)).map((leaf) => String(leaf.value)));
 
   fixture.payload.entry.forEach((entry, e) => {
     entry.changes.forEach((change, c) => {
-      for (const leaf of VALUE_KEYS.flatMap((key) => leaves(change.value[key], [key]))) {
-        const path = normalize(leaf.path);
+      const valueLeaves = field === "messages" ? VALUE_KEYS.flatMap((key) => leaves(change.value[key], [key])) : leaves(change.value);
+      for (const leaf of valueLeaves) {
+        const path = field === "messages" ? normalize(leaf.path) : `${field}.${normalize(leaf.path)}`;
         const mutated = withLeaf(fixture.payload, ["entry", e, "changes", c, "value", ...leaf.path], mutate(leaf.value));
-        const changes = JSON.stringify(parseMetaWebhook(mutated)) !== events;
+        const changes = JSON.stringify(parse(mutated)) !== events;
         const appears =
           eventValues.has(String(leaf.value)) || (path.endsWith(".timestamp") && eventValues.has(String(Number(leaf.value) * 1000)));
         if (changes && appears) continue;
@@ -183,9 +226,9 @@ function uncovered(fixture: Fixture): string[] {
           ? "changes the events but its value never appears in them"
           : appears
             ? "only matches an event value by coincidence (changing it changes nothing)"
-            : "never reaches WhatsAppCallbackEvent";
+            : "never reaches what Eccos parses";
         failures.push(
-          `${fixture.name}: ${path} ${why}. Forward it in packages/core/src/parser.ts, or add it to IGNORED_META_FIELDS (or CONSUMED, if it is used without being forwarded) in packages/core/tests/meta-coverage.test.ts with a reason.`,
+          `${fixture.name}: ${path} ${why}. Forward it in its packages/core parser, or add it to IGNORED_META_FIELDS (or CONSUMED, if it is used without being forwarded) in packages/core/tests/meta-coverage.test.ts with a reason.`,
         );
       }
     });

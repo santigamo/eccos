@@ -75,7 +75,11 @@ describe("classifySendFailure", () => {
 
   test("number-wide refusals halt", () => {
     expect(classifySendFailure(400, false, codes(131048))).toBe("halt");
-    expect(classifySendFailure(400, false, codes(368))).toBe("halt");
+  });
+
+  test("Meta's temporary block waits instead of ending", () => {
+    expect(classifySendFailure(400, false, codes(368))).toBe("blocked");
+    expect(classifySendFailure(500, true, codes(368))).toBe("unknown");
   });
 
   test("throttling is retried; it was not sent", () => {

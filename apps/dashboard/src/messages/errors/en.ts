@@ -145,6 +145,11 @@ export const en = {
         "This workspace has no active subscription and the message was not sent.",
       action: { label: "Reactivate subscription", to: "billing" },
     },
+    account_suspended: {
+      title: "Workspace suspended",
+      detail: "Eccos suspended this workspace, so the message was not sent.",
+      action: { label: "Contact Eccos support", to: "support" },
+    },
     rate_limited: {
       title: "Send limit reached",
       detail:
