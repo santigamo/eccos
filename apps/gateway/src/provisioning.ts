@@ -489,13 +489,17 @@ export async function runClaim(
     if (!primaryPhone) throw new AwaitingPhoneNumberError();
 
     stage = "gateway";
-    await getGatewayStubForWaba(env, claim.wabaId).saveConfig({
-      META_WABA_ID: claim.wabaId,
-      META_PHONE_NUMBER_ID: primaryPhone.phoneNumberId,
-      DISPLAY_PHONE_NUMBER: primaryPhone.displayPhoneNumber,
-      META_WEBHOOK_CALLBACK_URL: claim.callbackUrl,
-      CONNECTED_AT: String(Date.now()),
-    });
+    // A first connection is configured before it activates; a reconnect of an active WABA keeps
+    // its gateway as it is until this claim wins (`completeWabaProvisioning`).
+    if (!claim.reprovision) {
+      await getGatewayStubForWaba(env, claim.wabaId).saveConfig({
+        META_WABA_ID: claim.wabaId,
+        META_PHONE_NUMBER_ID: primaryPhone.phoneNumberId,
+        DISPLAY_PHONE_NUMBER: primaryPhone.displayPhoneNumber,
+        META_WEBHOOK_CALLBACK_URL: claim.callbackUrl,
+        CONNECTED_AT: String(Date.now()),
+      });
+    }
     stage = "coexistence";
     await runCoexistenceSync(env, { ...claim, phones }, coexistence, spend);
     coexistence.error ??= syncUnavailableError(coexistence);

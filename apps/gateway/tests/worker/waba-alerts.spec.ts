@@ -39,6 +39,7 @@ beforeEach(async () => {
   await bootstrapAccount(TEST_ACCOUNT_ID, WABA, [{ phoneNumberId: "PN_ALERTS" }]);
   await holdAlarms(getGatewayStubForWaba(env, WABA));
   await new GatewayRPC(createExecutionContext(), env).setAccountWebhook({ url: HOOK }, TEST_ACCOUNT_ID);
+  await new GatewayRPC(createExecutionContext(), env).setPlatformReturnOrigin(TEST_ACCOUNT_ID, "https://platform.example");
   forwarded = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);

@@ -174,6 +174,9 @@ describe("the connect session's way back", () => {
     const replay = await callback(`code=oauth-code&state=${state}`, cookie);
 
     expect(replay.headers.get("location")).toBe(`${RETURN_URL}&session=${sessionId}&connectError=state`);
+    // The link itself, reopened with no state cookie left.
+    const reopened = await callback(`state=${state}`, "");
+    expect(reopened.headers.get("location")).toBe(`${RETURN_URL}&session=${sessionId}&connectError=state`);
   });
 
   it("carries a failure code, and Meta's denial, back to the platform", async () => {

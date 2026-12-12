@@ -666,17 +666,27 @@ that wants a different number removes the disconnected one first, which frees th
 `active`, and if Meta refuses it ends `failed`. A new Embedded Signup of the same WABA (Reconnect)
 re-registers it as `pending` and clears the disconnection.
 
-**Notices.** Both sources, and a lifted ban, queue a platform notice (`waba_disconnected`, or
-`waba_connected` after `REINSTATE`) in the same control-plane transaction, in `waba_notice_handoffs`.
-It is handed to the WABA's Durable Object at once and, when that fails, by the five-minute cron
-(`handoff-failed` logs). Removing the WABA drops the ones not handed over and sends nothing.
+**Notices.** On an account with the [platform permission](#platform-permission), both sources,
+and a lifted ban, queue a platform notice (`waba_disconnected`, or `waba_connected` after
+`REINSTATE`) in the same control-plane transaction, in `waba_notice_handoffs`; other accounts get
+none. It is handed to the WABA's Durable Object at once and, when that fails (`handoff-failed`
+logs), by the five-minute cron, backing off from 5 minutes up to 6 hours. A WABA's later notices
+wait behind its failing one, so they arrive in order, while other WABAs' go on. One not handed over
+within 7 days is dropped (`notice-dropped` warns, with `accountId`, `wabaId` and `type`). Removing
+the WABA drops the ones not handed over and sends nothing.
 
 **Reconnecting an active WABA.** A new Embedded Signup of a WABA that is `active` leaves it `active`
 and sending on its current token and phones: the new ones wait, sealed, in `wabas.reprovision`, and
 `provisioning_next_attempt_at > 0` marks the re-provisioning work that the cron and the callback's
 kick claim like a pending one. On success the WABA switches to them and keeps `provisioned_at`, its
 capabilities and its coexistence state; on a terminal failure it keeps what it had and shows the
-error. The same token, callback and phones again provision nothing and only queue `waba_connected`.
+error. Its gateway's configuration (primary number, callback) is written only once the switch commits,
+keeping `CONNECTED_AT` (`reconnect-config-failed` warns when that write fails), and its connect
+session is recorded then too. A number another WABA registered meanwhile stays with that WABA
+(`reconnect-phone-taken`). A second reconnect while a claim holds the lease waits for it, so removal
+stays refused. A disconnection drops the pending reconnect, and the daily Meta check skips a WABA
+being reconnected. The same token, callback and phones again provision nothing and only queue
+`waba_connected`.
 
 **Right after deploy.** Every active WABA is due for its first read, at 20 per run. WABAs whose
 token Meta no longer accepts (a 60-day token from before System User tokens, for example) will be
