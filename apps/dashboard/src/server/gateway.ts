@@ -2296,7 +2296,7 @@ export const getDeployment = createServerFn({ method: "GET" }).handler(async ():
 
 /**
  * Write the account's forwarding target. Changing or removing one that exists redirects every
- * number's events, so it takes a fresh second factor (`account-webhook`); the first one does not.
+ * number's events, so it takes a fresh second factor (`forwarding-target`); the first one does not.
  */
 export const setAccountWebhook = createServerFn({ method: "POST" })
   .validator(validateSubscriberInput)
@@ -2305,7 +2305,7 @@ export const setAccountWebhook = createServerFn({ method: "POST" })
       withGateway(async (gateway) => {
         const { accountId } = await resolveOrganizationAccount(gateway);
         const existing = (await gateway.getAccountWebhook(accountId)).url !== null;
-        const actor = await requireActor(existing ? "account-webhook" : "configure");
+        const actor = await requireActor(existing ? "forwarding-target" : "configure");
         const { wabaId: _wabaId, ...input } = data;
         const audit = (outcome: "success" | "failed", changed: boolean | null) =>
           auditEvent({
@@ -2345,17 +2345,27 @@ export const setSubscriberConfig = createServerFn({ method: "POST" })
         { action: "configure", wabaId: data.wabaId, rejectUnknown: true, scope: "any" },
         async (gateway, scope) => {
           const { wabaId: _wabaId, ...input } = data;
-          const actor = await requireActor("configure");
-          const saved = await gateway.setSubscriberConfig(input, scope.wabaId, scope.accountId);
-          auditEvent({
-            action: "subscriber_config_write",
-            actorUserId: actor.session.userId,
-            organizationId: actor.organizationId,
-            accountId: scope.accountId,
-            resource: { scope: "waba", wabaId: scope.wabaId, target: input.url === null ? "removed" : "set", secret: secretChange(input.secret) },
-            outcome: "success",
-          });
-          return saved;
+          // The number's own target overrides the workspace's, so replacing whichever one it
+          // forwards to takes the same second factor as changing the workspace target.
+          const existing = (await gateway.getSubscriberConfig(scope.wabaId, scope.accountId)).url !== null;
+          const actor = await requireActor(existing ? "forwarding-target" : "configure");
+          const audit = (outcome: "success" | "failed") =>
+            auditEvent({
+              action: "subscriber_config_write",
+              actorUserId: actor.session.userId,
+              organizationId: actor.organizationId,
+              accountId: scope.accountId,
+              resource: { scope: "waba", wabaId: scope.wabaId, target: input.url === null ? "removed" : "set", secret: secretChange(input.secret) },
+              outcome,
+            });
+          try {
+            const saved = await gateway.setSubscriberConfig(input, scope.wabaId, scope.accountId);
+            audit("success");
+            return saved;
+          } catch (err) {
+            audit("failed");
+            throw err;
+          }
         },
       ),
   );

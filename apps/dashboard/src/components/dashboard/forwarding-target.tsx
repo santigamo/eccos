@@ -222,7 +222,7 @@ export function ForwardingTargetPanel({
                 onCancel={() => setConfirmingClear(false)}
                 onConfirm={() =>
                   void write(
-                    () => setSubscriberConfig({ data: { url: null, secret: null, wabaId: override.wabaId } }),
+                    () => withStepUp(() => setSubscriberConfig({ data: { url: null, secret: null, wabaId: override.wabaId } })),
                     m.target.overrideRemoved,
                   )
                 }

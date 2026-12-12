@@ -157,6 +157,11 @@ interface ForwardCircuit {
 
 /** Result of one forward attempt. The failure branch carries why, so the reason
  * can be stored in `deliveries.last_error` and read back by an operator. */
+/** Who asks about a WABA's own target, and whether the registry has the WABA operational. */
+export type TargetCaller = { accountId: string; operational: boolean };
+
+const NOT_OWNED_YET = "this WABA is not connected to the account yet: set the workspace target instead";
+
 type ForwardOutcome = { ok: true; httpStatus: number } | { ok: false; reason: string; httpStatus?: number };
 
 const FORWARD_FETCH_TIMEOUT_MS = 5_000;
@@ -1105,7 +1110,10 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** Operator-visible forwarding target: DO config only (per-WABA runtime state).
    * Never exposes the secret — `hasSecret` is the only trace it leaves. */
-  getSubscriberConfig(): SubscriberConfig {
+  getSubscriberConfig(caller: TargetCaller): SubscriberConfig {
+    if (!this.targetOwnedBy(caller)) {
+      return { url: null, hasSecret: false, lastForward: null, latency: null, circuitOpenUntil: null, consecutiveFailures: 0 };
+    }
     const url = this.getConfigValue("SUBSCRIBER_WEBHOOK_URL") ?? null;
     const hasSecret = Boolean(this.getConfigValue("SUBSCRIBER_SECRET"));
     const circuit = this.forwardCircuit();
@@ -1169,7 +1177,8 @@ export class EccosGateway extends DurableObject<Env> {
    * An empty-string secret is refused rather than quietly read as "keep" —
    * clearing has its own spelling now, so the ambiguity has no reason to exist.
    */
-  setSubscriberConfig(input: SetSubscriberConfigInput): void {
+  setSubscriberConfig(input: SetSubscriberConfigInput, caller: TargetCaller): void {
+    if (!this.targetOwnedBy(caller)) throw new Error(NOT_OWNED_YET);
     const url = input.url === null ? null : validateSubscriberUrl(input.url);
     const secret = input.secret;
     if (typeof secret === "string" && secret.trim() === "") {
@@ -1193,14 +1202,25 @@ export class EccosGateway extends DurableObject<Env> {
     // A target now exists, so release whatever the drain was holding for want of
     // one (see `alarm()`). Without this the backlog would sit until the next
     // ingest happened to set an alarm, i.e. until the next inbound message.
-    if (url !== null) this.wakeNow();
+    if (url !== null || this.hasPendingDeliveries()) this.wakeNow();
   }
 
   /** The account's target changed: a WABA without its own gets a fresh try at the new one. */
-  accountTargetChanged(): void {
-    if (this.localTarget()) return;
+  accountTargetChanged(accountId: string): void {
+    const owner = this.ownerAccount();
+    if ((owner !== null && owner !== accountId) || this.localTarget()) return;
     this.resetCircuit("config");
     if (this.hasPendingDeliveries()) this.wakeNow();
+  }
+
+  /**
+   * Whether `caller` may see and set this WABA's own target: its stamped owner or, on an
+   * object older than `claimOwner`, the account of an operational WABA. Until a new owner's
+   * claim wipes it, the object still holds the previous owner's target and history.
+   */
+  private targetOwnedBy(caller: TargetCaller): boolean {
+    const owner = this.ownerAccount();
+    return owner === null ? caller.operational : owner === caller.accountId;
   }
 
   /** This WABA's own `(url, secret)` pair, which overrides the account's as a whole. */
@@ -1211,7 +1231,8 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** Replaces only the signing secret, for a redeemed secret claim: the target is left as it is.
    * False, writing nothing, when the secret was written since `expectedRevision`. */
-  setSubscriberSecret(secret: string, expectedRevision: number): boolean {
+  setSubscriberSecret(secret: string, expectedRevision: number, caller: TargetCaller): boolean {
+    if (!this.targetOwnedBy(caller)) throw new Error(NOT_OWNED_YET);
     if (!/^[0-9a-f]{64}$/.test(secret)) throw new Error("invalid subscriber secret: expected 32 bytes as hex");
     return this.ctx.storage.transactionSync(() => {
       if (this.subscriberSecretRevision() !== expectedRevision) return false;
@@ -1797,7 +1818,7 @@ export class EccosGateway extends DurableObject<Env> {
     if (route.owner === null) return false;
     const stamped = this.ownerAccount();
     if (stamped !== null) return stamped === route.owner;
-    if (!route.active || (route.removedOwner !== null && route.removedOwner !== route.owner)) return false;
+    if (!route.operational || (route.removedOwner !== null && route.removedOwner !== route.owner)) return false;
     this.stampOwner(route.owner);
     return true;
   }

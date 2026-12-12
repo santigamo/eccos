@@ -214,7 +214,8 @@ export interface ForwardTarget {
 /** See `EccosControlPlane.forwardingRoute`. `owner` is null when no account has the WABA. */
 export interface ForwardingRoute {
   owner: string | null;
-  active: boolean;
+  /** Active or disconnected: Meta may still deliver, so the WABA still forwards. */
+  operational: boolean;
   removedOwner: string | null;
   held: boolean;
   target: ForwardTarget | null;
@@ -1243,12 +1244,12 @@ export class EccosControlPlane extends DurableObject<Env> {
         id,
       )
       .toArray()[0];
-    if (!row) return { owner: null, active: false, removedOwner, held: false, target: null };
+    if (!row) return { owner: null, operational: false, removedOwner, held: false, target: null };
     const owner = row.account_id as string;
     const url = (row.webhook_url as string | null) ?? null;
     return {
       owner,
-      active: row.status === "active",
+      operational: row.status === "active" || row.status === "disconnected",
       removedOwner,
       held: blocksSends(this.billingStatusOf(owner)),
       target: url === null ? null : { url, secret: await this.openWebhookSecret(owner, row.webhook_secret) },

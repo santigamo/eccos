@@ -21,7 +21,7 @@ import { isPublicConfigKey } from "./private-config-keys";
 import { reconcileWaba, resubscribeWaba } from "./provisioning";
 import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { getMedia as getStoredMedia } from "./media-store";
-import { isIdempotencyKey, resolveRetentionDays, sendBodyHash, validateSubscriberUrl } from "./gateway";
+import { isIdempotencyKey, resolveRetentionDays, sendBodyHash, validateSubscriberUrl, type TargetCaller } from "./gateway";
 import { checkSendRate } from "./send-rate-limit";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { broadcastPreflight, createConsoleBroadcast } from "./broadcast-rpc";
@@ -304,6 +304,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     callbackUrl: string | null;
     displayPhone: string | null;
     provisionedAt: number | null;
+    caller: TargetCaller;
   }> {
     const account = requireAccountId(accountId, "accountId is required");
     const controlPlane = getControlPlaneStub(this.env);
@@ -327,6 +328,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       callbackUrl: waba.callbackUrl ?? null,
       displayPhone: waba.phones[0]?.displayPhoneNumber || null,
       provisionedAt: waba.provisionedAt ?? null,
+      caller: { accountId: account, operational: waba.status === "active" || waba.status === "disconnected" },
     };
   }
 
@@ -577,13 +579,14 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   }
 
   async readSubscriberConfig(org: ScopedOrg): Promise<ScopedRead<SubscriberConfig>> {
-    const { scope, stub } = await this.selected(org);
-    return { scope, data: await this.effectiveConfig(stub, scope.accountId) };
+    const { waba, scope, stub } = await this.selected(org);
+    const operational = waba.status === "active" || waba.status === "disconnected";
+    return { scope, data: await this.effectiveConfig(stub, { accountId: scope.accountId, operational }) };
   }
 
   /** The WABA's forwarding as it drains: its own target, else the account's (`EccosGateway.drainTarget`). */
-  private async effectiveConfig(stub: ReturnType<GatewayRPC["stubFor"]>, accountId: string): Promise<SubscriberConfig> {
-    const [local, account] = await Promise.all([stub.getSubscriberConfig(), this.accountWebhook(accountId)]);
+  private async effectiveConfig(stub: ReturnType<GatewayRPC["stubFor"]>, caller: TargetCaller): Promise<SubscriberConfig> {
+    const [local, account] = await Promise.all([stub.getSubscriberConfig(caller), this.accountWebhook(caller.accountId)]);
     if (local.url !== null) return { ...local, source: "waba" };
     return { ...local, url: account.url, hasSecret: account.hasSecret, source: account.url === null ? null : "account" };
   }
@@ -604,7 +607,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const account = requireAccountId(accountId, "accountId is required");
     const url = input.url === null ? null : validateSubscriberUrl(input.url);
     const { changed, wabaIds } = await getControlPlaneStub(this.env).setAccountWebhook(account, { ...input, url });
-    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).accountTargetChanged()));
+    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).accountTargetChanged(account)));
     const unwoken = woken.filter((result) => result.status === "rejected").length;
     console.log(JSON.stringify({ level: "info", area: "rpc", event: "account_webhook_set", accountId: account, changed, unwoken }));
     return { ok: true, savedAt: Date.now(), changed };
@@ -828,8 +831,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
    * Carries `lastForward` — the newest delivery row — so the console can answer
    * "is my receiver getting events?" without a second round-trip. */
   async getSubscriberConfig(wabaId: string, accountId: string): Promise<SubscriberConfig> {
-    const { stub } = await this.scoped(wabaId, accountId, { anyStatus: true });
-    return this.effectiveConfig(stub, requireAccountId(accountId, "accountId is required"));
+    const { stub, caller } = await this.scoped(wabaId, accountId, { anyStatus: true });
+    return this.effectiveConfig(stub, caller);
   }
 
   /** Whether a forwarding target is set, without the URL: the view-level read.
@@ -849,8 +852,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     wabaId: string,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number }> {
-    const { stub } = await this.scoped(wabaId, accountId, { anyStatus: true });
-    await stub.setSubscriberConfig(input);
+    const { stub, caller } = await this.scoped(wabaId, accountId, { anyStatus: true });
+    await stub.setSubscriberConfig(input, caller);
     const savedAt = Date.now();
     if (input.secret !== undefined) await getControlPlaneStub(this.env).cancelSubscriberSecretClaims(accountId, wabaId);
     return { ok: true, savedAt };
@@ -1409,7 +1412,10 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const ids = { accountId: claim.accountId, claimId: claim.claimId, kind: claim.kind, wabaId: claim.wabaId };
     let written: boolean;
     try {
-      written = await this.stubFor(claim.wabaId).setSubscriberSecret(secret, spent.secretRevision);
+      const waba = await controlPlane.getWabaRecord(claim.accountId, claim.wabaId);
+      if (!waba) throw new Error("the WABA left the account");
+      const operational = waba.status === "active" || waba.status === "disconnected";
+      written = await this.stubFor(claim.wabaId).setSubscriberSecret(secret, spent.secretRevision, { accountId: claim.accountId, operational });
     } catch (error) {
       await controlPlane.markSecretClaimFailed(claim.claimId).catch(() => {});
       console.log(

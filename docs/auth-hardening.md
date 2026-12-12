@@ -145,7 +145,7 @@ the session.
 | Making a connection link | `STEP_UP_ROWS["connect-link"]`: `openConnectLink` when it makes or replaces a link (reading its status needs none) |
 | Conversation retention write (it purges history) | `STEP_UP_ROWS["conversation-retention"]`: `setConversationRetention` |
 | Resubscribe (the Meta webhook handshake) | `STEP_UP_ROWS.resubscribe`: `resubscribe` |
-| Changing or removing the workspace's forwarding target | `STEP_UP_ROWS["account-webhook"]`: `setAccountWebhook` when a target exists (the first one needs only `configure`) |
+| Changing or removing a forwarding target | `STEP_UP_ROWS["forwarding-target"]`: `setAccountWebhook` when the workspace has a target, `setSubscriberConfig` when the number already forwards somewhere (its own target or the workspace's); the first one needs only `configure` |
 | Invitations and member changes | Every write in `src/members.ts` (invite, resend, cancel, change role, remove) calls `requireStepUp` after its role check and returns the refusal's reason; resend and cancel write the invitation row through the adapter, which no hook sees. Better Auth's `organizationHooks` gate the plugin's own calls again (`stepUpOrganizationHooks`: `beforeCreateInvitation`, before the invitation rate limit spends a strike, `beforeCancelInvitation`, `beforeUpdateMemberRole`, `beforeRemoveMember`) |
 | Changing or revealing a factor | `STEP_UP_ACCOUNT_PATHS`, once the account has a second factor: `change-password`, `change-email`, `two-factor/enable`, `two-factor/disable`, `two-factor/generate-backup-codes`, `two-factor/get-totp-uri`. An account with no TOTP can still change its password, and enroll with the mailed code; `get-totp-uri` is refused for it |
 
@@ -166,7 +166,7 @@ issuing or revoking an API key (`issueApiKey`, `revokeApiKey`) have no step-up
 either, only the role: `configure` for the target, `administer` for keys. Both
 are the first step of the post-connect setup, where a step-up stopped most new
 customers before their first message. Changing or removing an existing target
-redirects every number's events, so it takes the `account-webhook` row.
+redirects events, so it takes the `forwarding-target` row, whichever level it is set at.
 
 Export and erasure have no console path: they are reachable only with an
 account API key, so there is nothing for a session step-up to gate. A console

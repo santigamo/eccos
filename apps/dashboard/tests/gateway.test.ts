@@ -379,6 +379,8 @@ function withResources(binding: typeof gatewayBinding, options: { accountId?: st
       return { accountId, status: "active" as const };
     },
     listAccountResources: async () => resourcesFor(accountId),
+    // No forwarding target yet, unless a test says otherwise: writing one needs no step-up.
+    getSubscriberConfig: async () => ({ url: null, hasSecret: false, source: null }),
     ...binding,
   };
 }
@@ -2707,6 +2709,24 @@ describe("setAccountWebhook", () => {
     expect(writes).toEqual([]);
   });
 
+  for (const reason of ["totp-required", "reauth-required"] as const) {
+    test(`replacing the target a number forwards to is refused for ${reason} before the gateway writes`, async () => {
+      const writes: unknown[][] = [];
+      withResources({
+        getSubscriberConfig: async () => ({ url: "https://old.example.com/hook", hasSecret: false, source: "account" }),
+        setSubscriberConfig: async (...args: unknown[]) => {
+          writes.push(args);
+          return { ok: true, savedAt: 1 };
+        },
+      });
+      fakeStepUpRefusal = reason;
+      for (const url of ["https://new.example.com/hook", null]) {
+        expect(await setSubscriberConfig({ data: { url } })).toEqual({ ok: false, kind: "forbidden", reason, error: "step-up required" });
+      }
+      expect(writes).toEqual([]);
+    });
+  }
+
   test("before the first number the checklist reads the account's target", async () => {
     accountBinding("https://hooks.example.com/eccos");
     expect(await hasAccountWebhook()).toBe(true);
@@ -2771,7 +2791,7 @@ describe("step-up rows of the capability matrix", () => {
     expect(reached).toEqual(["startConnect", "connectWithToken"]);
   });
 
-  test("the forwarding target and API keys need no step-up, only the role", async () => {
+  test("the first forwarding target and API keys need no step-up, only the role", async () => {
     const reached = mutationBinding();
     fakeStepUpRefusal = "totp-required";
     await setSubscriberConfig({ data: { url: "https://new.example.com" } });

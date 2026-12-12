@@ -276,7 +276,7 @@ describe("forward circuit breaker", () => {
       vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
         if (!saved) {
           saved = true;
-          i.setSubscriberConfig({ url: "https://fixed.example/hook" });
+          i.setSubscriberConfig({ url: "https://fixed.example/hook" }, { accountId: TEST_ACCOUNT_ID, operational: true });
         }
         return new Response("down", { status: 503 });
       });
