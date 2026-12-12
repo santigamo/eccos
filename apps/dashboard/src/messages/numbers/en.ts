@@ -37,6 +37,7 @@ export const en = {
 
   table: {
     number: "Number",
+    reference: "Reference",
     status: "Status",
     capabilities: "Receive · Send · History",
     nextStep: "Next step",

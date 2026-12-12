@@ -84,6 +84,7 @@ const readyScope = {
         provisionedAt: 2,
         status: "active",
         provisioningError: null,
+        reference: null,
         phones: [
           {
             phoneNumberId: "phone-a",

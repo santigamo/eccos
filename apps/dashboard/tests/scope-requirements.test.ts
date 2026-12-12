@@ -33,6 +33,7 @@ function accountReady(wabaCount: number): DashboardState {
         provisionedAt: null,
         status: "pending" as const,
         provisioningError: null,
+        reference: null,
         phones: [],
         coexistence: {
           onboardingType: "standard" as const,

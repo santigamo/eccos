@@ -29,6 +29,7 @@ export const it: NumbersCopy = {
 
   table: {
     number: "Numero",
+    reference: "Riferimento",
     status: "Stato",
     capabilities: "Ricevi · Invia · Cronologia",
     nextStep: "Prossimo passo",

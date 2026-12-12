@@ -43,6 +43,7 @@ function resources(billingStatus: BillingStatus): AccountResources {
         provisionedAt: 2,
         status: "active",
         provisioningError: null,
+        reference: null,
         phones: [{ phoneNumberId: "PN_1", displayPhoneNumber: "+34 600 000 000" }],
         coexistence: {
           onboardingType: "standard",
