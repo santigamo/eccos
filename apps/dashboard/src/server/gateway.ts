@@ -2355,8 +2355,10 @@ export const setPlatformReturnOrigin = createServerFn({ method: "POST" })
     ({ data }): Promise<Result<string | null>> =>
       withGateway(async (gateway) => {
         const { accountId } = await resolveOrganizationAccount(gateway);
-        const existing = (await gateway.getPlatform(accountId))?.returnOrigin != null;
-        const actor = await requireActor(existing ? "return-origin" : "configure");
+        let actor = await requireActor("configure");
+        const platform = await gateway.getPlatform(accountId);
+        if (platform === null) throw new ForbiddenError("platform access is not enabled for this workspace");
+        if (platform.returnOrigin !== null) actor = await requireActor("return-origin");
         const audit = (outcome: "success" | "failed") =>
           auditEvent({
             action: "platform_return_origin_write",

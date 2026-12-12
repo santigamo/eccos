@@ -2816,8 +2816,19 @@ describe("setPlatformReturnOrigin", () => {
     expect(writes).toEqual([]);
   });
 
+  test("a workspace whose platform access was turned off is refused without a write", async () => {
+    const writes: unknown[][] = [];
+    withResources({
+      getPlatform: async () => null,
+      setPlatformReturnOrigin: async (...args: unknown[]) => writes.push(args),
+    });
+    expect(await setPlatformReturnOrigin({ data: { origin: "https://app.example.com" } })).toMatchObject({ ok: false, kind: "forbidden" });
+    expect(writes).toEqual([]);
+  });
+
   test("takes only https://host[:port], or null to remove it", () => {
-    for (const origin of ["http://app.example.com", "https://app.example.com/back", "https://u:p@app.example.com", "", 42]) {
+    const long = `https://${"a".repeat(300)}.example.com`;
+    for (const origin of ["http://app.example.com", "https://app.example.com/back", "https://u:p@app.example.com", "", 42, long]) {
       expect(() => validateReturnOriginInput({ origin })).toThrow(/origin must be/);
     }
     expect(validateReturnOriginInput({ origin: "https://app.example.com:8443" })).toEqual({ origin: "https://app.example.com:8443" });
