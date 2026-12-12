@@ -69,7 +69,7 @@ export const es: WebhooksCopy = {
     firstEventNote: "Un lote puede llevar varios; la cabecera nombra el primero.",
     signatureValue: "sha256=<HMAC-SHA256 en hex del cuerpo sin procesar>",
     signatureNote: "Solo se envía mientras hay un secreto de firma definido.",
-    idempotencyValue: "SHA-256 en hex del cuerpo sin procesar",
+    idempotencyValue: "la clave del lote, la misma en cada reintento",
     accepted: "Aceptado",
     acceptedValue: "cualquier 2xx",
     acceptedNote: "Cualquier otra respuesta se reintenta, y también si se agota el tiempo de espera.",

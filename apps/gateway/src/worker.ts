@@ -18,7 +18,8 @@ import { getAppConfig, tenantConfig } from "./tenant-config";
 import { watchGraph } from "./token-health";
 import { withTimeout } from "./with-timeout";
 import { getControlPlaneStub as getControlPlane } from "./control-plane-stub";
-import { WABA_ID_PATTERN, type AccountWaba } from "./control-plane";
+import { PHONE_NUMBER_ID_PATTERN, WABA_ID_PATTERN, type AccountWaba, type WabaAccess } from "./control-plane";
+import { parseWabaReference } from "./waba-reference";
 import { bulkRefusal, sendBlockCode } from "./capabilities";
 import { eventCounts, messageDrops, webhookShape, webhookWabaIds, type MessageDrops } from "./webhook-diagnostics";
 import { isIdempotencyKey, sendBodyHash, validateSubscriberUrl } from "./gateway";
@@ -747,6 +748,53 @@ app.post("/v1/accounts/:accountId/keys", issueKeyRoute);
 app.post("/v1/accounts/:accountId/keys/:keyId/revoke", revokeKeyRoute);
 app.post("/v1/accounts/:accountId/wabas", registerWabaRoute);
 app.post("/v1/accounts/:accountId/wabas/:wabaId/reconcile", reconcileWabaRoute);
+
+// --- WABA registry -------------------------------------------------------------
+
+const INVALID_REFERENCE = "invalid reference: expected 1-128 printable ASCII characters";
+
+function wabaJson(waba: WabaAccess) {
+  const reason = waba.disconnection?.reason ?? waba.provisioningError;
+  return {
+    wabaId: waba.wabaId,
+    reference: waba.reference,
+    status: waba.status,
+    ...(reason ? { reason } : {}),
+    phones: waba.phones,
+  };
+}
+
+app.get("/v1/wabas", async (c) => {
+  const referenceQuery = c.req.query("reference");
+  const reference = referenceQuery === undefined ? undefined : parseWabaReference(referenceQuery);
+  if (reference === null) return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
+  const phoneNumberId = c.req.query("phoneNumberId")?.trim();
+  if (phoneNumberId !== undefined && !PHONE_NUMBER_ID_PATTERN.test(phoneNumberId)) {
+    return c.json({ ok: false, error: "invalid phoneNumberId" }, 400);
+  }
+  const wabas = await getControlPlane(c.env).listWabas(c.get("account").accountId, { reference, phoneNumberId });
+  noStore(c);
+  return c.json({ ok: true, wabas: wabas.map(wabaJson) });
+});
+
+app.patch("/v1/wabas/:wabaId", async (c) => {
+  const cid = correlationId(c);
+  const wabaId = requestedWabaId(c).trim();
+  const body = (await c.req.json().catch(() => null)) as { reference?: unknown } | null;
+  const reference = parseWabaReference(body?.reference);
+  if (reference === null) return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
+  const result = await getControlPlane(c.env).setWabaReference(c.get("account").accountId, wabaId, reference);
+  if (result === null) {
+    logEvent("waba_reference", cid, 404, { wabaId });
+    return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  }
+  if (result === "conflict") {
+    logEvent("waba_reference", cid, 409, { wabaId });
+    return c.json({ ok: false, error: "reference_conflict" }, 409);
+  }
+  logEvent("waba_reference", cid, 200, { wabaId });
+  return c.json({ ok: true, waba: wabaJson(result) });
+});
 
 // --- Stateful per-account routes ----------------------------------------------
 
