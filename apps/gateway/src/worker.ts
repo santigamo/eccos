@@ -27,6 +27,8 @@ import {
   type WabaAccess,
 } from "./control-plane";
 import { parseWabaReference } from "./waba-reference";
+import { wabaReason } from "./waba-reason";
+import { readWabaHealth } from "./waba-health";
 import { bulkRefusal, sendBlockCode } from "./capabilities";
 import { eventCounts, messageDrops, webhookShape, webhookWabaIds, type MessageDrops } from "./webhook-diagnostics";
 import { isIdempotencyKey, sendBodyHash, validateSubscriberUrl } from "./gateway";
@@ -761,7 +763,7 @@ app.post("/v1/accounts/:accountId/wabas/:wabaId/reconcile", reconcileWabaRoute);
 const INVALID_REFERENCE = "invalid reference: expected 1-128 printable ASCII characters";
 
 function wabaJson(waba: WabaAccess) {
-  const reason = waba.disconnection?.reason ?? waba.provisioningError;
+  const reason = wabaReason(waba);
   return {
     wabaId: waba.wabaId,
     reference: waba.reference,
@@ -826,6 +828,26 @@ app.post("/v1/connect-sessions", async (c) => {
     logEvent("connect_session", cid, status, {});
     return c.json({ ok: false, error: message }, status);
   }
+});
+
+app.get("/v1/wabas/:wabaId/health", async (c) => {
+  const cid = correlationId(c);
+  const { accountId } = c.get("account");
+  const wabaId = requestedWabaId(c).trim();
+  const waba = await getControlPlane(c.env).getWabaById(wabaId);
+  if (waba?.accountId !== accountId) {
+    logEvent("waba_health", cid, 404, { wabaId });
+    return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  }
+  const limiter = c.env.READ_RATE_LIMITER;
+  if (limiter && !(await limiter.limit({ key: `${accountId}:${waba.wabaId}` })).success) {
+    logEvent("waba_health", cid, 429, { wabaId });
+    return c.json({ ok: false, error: "rate limited" }, 429);
+  }
+  const health = await readWabaHealth(c.env, waba);
+  logEvent("waba_health", cid, 200, { wabaId, health: health.health });
+  noStore(c);
+  return c.json({ ok: true, ...health });
 });
 
 // --- Stateful per-account routes ----------------------------------------------

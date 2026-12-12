@@ -20,6 +20,17 @@
 - The console's return URL no longer travels in an `eccos_connect_return` cookie: a used connect
   state keeps it until the state expires.
 
+### WABA health by API; listing reasons are codes
+
+- `GET /v1/wabas/{wabaId}/health` answers one owned WABA's health from Eccos's own state, with no
+  call to Meta: connection `status`, forwarding `target` (`waba`, `account` or null), the newest
+  forward, `held` events, `sendState` and `blockCode`; `quality` stays null for now. It is never
+  `healthy` without a target.
+- `GET /v1/wabas` and `PATCH /v1/wabas/{wabaId}` now give `reason` as a stable code
+  (`awaiting_phone_number`, `meta_subscription_failed`, `setup_failed`...) instead of the operator
+  sentence stored for a failed setup. Meta's disconnect causes are unchanged.
+- The console's Numbers table shows each WABA's platform reference, read-only.
+
 ### Forwarded webhooks carry `wabaId`; WABAs listed by API
 
 - The forwarded body is now `{ "wabaId": "...", "events": [...] }`. A receiver that rejects unknown

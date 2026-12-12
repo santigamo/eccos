@@ -336,6 +336,7 @@ function wabaFixture(
     provisionedAt: 1,
     status: "active",
     provisioningError: null,
+    reference: null,
     phones: [],
     coexistence: {
       onboardingType: "standard",

@@ -125,6 +125,11 @@ knowing this surface exists and is unauthenticated, but it does not leak secrets
   account's WABA is `404`); it fills an empty reference once and refuses a different one (`409`),
   so a leaked key cannot re-point a WABA to another of the platform's customers. The reference is
   bounded (1-128 printable ASCII) and never logged.
+  `GET /v1/wabas/<WABA_ID>/health` reads an owned WABA only (another account's is `404`, the same
+  as an unknown one), makes no Meta call, and is checked against `READ_RATE_LIMITER` like the
+  events read. It names where the forwarding target comes from (`waba` or `account`), never its
+  URL or secret, and states a failed forward as an HTTP status or a short code, never the stored
+  error text. `reason` on the registry routes is a code, so no stored operator sentence leaves.
 
 ### 3.3 `/connect`, `/connect/exchange` (Embedded Signup OAuth)
 
