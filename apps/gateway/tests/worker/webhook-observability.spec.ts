@@ -81,6 +81,10 @@ describe("webhook log lines", () => {
   });
 
   it("says why each batch is ignored", async () => {
+    // An active WABA reconciles an unknown number instead (phone-reconcile.spec.ts).
+    await runInDurableObject(getControlPlaneStub(env), (i: EccosControlPlane) =>
+      i.sql.exec("UPDATE wabas SET status = 'disconnected' WHERE waba_id = ?", TEST_WABA_ID),
+    );
     await post([
       { id: "999", changes: messages("PNX", { messages: [TEXT] }) },
       { id: TEST_WABA_ID, changes: messages("PNID_OTHER", { messages: [TEXT] }) },

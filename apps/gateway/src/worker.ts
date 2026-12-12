@@ -37,6 +37,7 @@ import { parseEventsQuery } from "./events-query";
 import { exportStream } from "./export-stream";
 import { exportCooldownMs } from "./export-usage";
 import { isSubscriptionRequired, SEND_REFUSED_ERROR, SUBSCRIPTION_REQUIRED } from "./connect-policy";
+import { reconcileWabaPhones } from "./phone-reconcile";
 import { reconcilePendingWabas, reconcileWaba } from "./provisioning";
 import { syncFieldsByWaba } from "./sync-capture";
 import { parseAccountUpdates } from "@eccos/core/account-update";
@@ -267,11 +268,16 @@ app.get("/webhooks/meta", (c) => {
   return c.text("Forbidden", 403);
 });
 
-type BatchRoute = { action: "ingest"; phoneNumberIds: string[] } | { action: "hold" } | { action: "ignore"; reason: string };
+type BatchRoute =
+  | { action: "ingest"; phoneNumberIds: string[] }
+  | { action: "hold" }
+  | { action: "reconcile"; accountId: string; phoneNumberId: string }
+  | { action: "ignore"; reason: string };
 
 /** Ingest when the WABA and phone are registered and active or disconnected (Meta may still
  * deliver: only sends stop); hold while the WABA is pending (provisioning or re-provisioning)
- * or failed (an operator can still recover it), so its messages are not lost; else ignore.
+ * or failed (an operator can still recover it), so its messages are not lost; reconcile a
+ * number an active WABA gained after onboarding (`phone-reconcile.ts`); else ignore.
  * Throws when the control plane cannot be read. */
 async function routeBatch(cp: ReturnType<typeof getControlPlane>, batch: MetaWebhookBatch): Promise<BatchRoute> {
   if (!WABA_ID_PATTERN.test(batch.wabaId)) return { action: "ignore", reason: "invalid_waba_id" };
@@ -280,7 +286,9 @@ async function routeBatch(cp: ReturnType<typeof getControlPlane>, batch: MetaWeb
   if (waba.status !== "active" && waba.status !== "disconnected") return { action: "hold" };
   const phoneNumberIds = waba.phones.map((p) => p.phoneNumberId);
   if (batch.phoneNumberId !== null && !phoneNumberIds.includes(batch.phoneNumberId)) {
-    return { action: "ignore", reason: "phone_not_registered" };
+    return waba.status === "active"
+      ? { action: "reconcile", accountId: waba.accountId, phoneNumberId: batch.phoneNumberId }
+      : { action: "ignore", reason: "phone_not_registered" };
   }
   return { action: "ingest", phoneNumberIds };
 }
@@ -461,6 +469,7 @@ app.post("/webhooks/meta", async (c) => {
   // unregistered batches are ignored while the webhook still answers 200. Every batch is
   // routed first, so a failed lookup answers 5xx before any batch is held or ingested.
   const routed: Array<{ batch: MetaWebhookBatch; route: BatchRoute }> = [];
+  const routedAt = Date.now();
   for (const batch of batches) {
     try {
       routed.push({ batch, route: await routeBatch(cp, batch) });
@@ -476,13 +485,35 @@ app.post("/webhooks/meta", async (c) => {
   }
   const known: Array<{ batch: MetaWebhookBatch; phoneNumberIds: string[] }> = [];
   const pending: MetaWebhookBatch[] = [];
+  const unknownPhones: Array<{ batch: MetaWebhookBatch; accountId: string; phoneNumberId: string }> = [];
   for (const { batch, route } of routed) {
     if (route.action === "ingest") known.push({ batch, phoneNumberIds: route.phoneNumberIds });
     else if (route.action === "hold") pending.push(batch);
+    else if (route.action === "reconcile") unknownPhones.push({ batch, ...route });
     else ignoreBatch(cid, batch, route.reason);
   }
   // Holding is storing: a failed hold answers 5xx so Meta retries, like a failed ingest.
   try {
+    for (const { batch, accountId, phoneNumberId } of unknownPhones) {
+      const hold = await getGatewayStubForWaba(c.env, batch.wabaId).holdUnknownPhone(phoneNumberId, batch.events);
+      if ("endedAt" in hold) {
+        // A reconcile that ended since this batch was routed may have adopted the number.
+        const waba = hold.endedAt >= routedAt ? await cp.getWabaById(batch.wabaId) : null;
+        const operational = waba?.status === "active" || waba?.status === "disconnected";
+        const phoneNumberIds = operational ? waba.phones.map((p) => p.phoneNumberId) : [];
+        if (phoneNumberIds.includes(phoneNumberId)) known.push({ batch, phoneNumberIds });
+        else ignoreBatch(cid, batch, "phone_not_registered");
+        continue;
+      }
+      if (hold.startedAt !== null) {
+        c.executionCtx.waitUntil(reconcileWabaPhones(c.env, accountId, batch.wabaId, phoneNumberId, hold.startedAt));
+      }
+      if (!hold.held) {
+        ignoreBatch(cid, batch, "hold_full");
+      } else {
+        logEvent("webhook_held", cid, 200, { wabaId: batch.wabaId, phoneNumberId, eventCount: batch.events.length, heldEvents: hold.heldEvents, reason: "phone_reconcile" });
+      }
+    }
     for (const batch of pending) {
       const { held, heldEvents } = await getGatewayStubForWaba(c.env, batch.wabaId).hold(batch.phoneNumberId, batch.events);
       if (!held) {
@@ -500,7 +531,7 @@ app.post("/webhooks/meta", async (c) => {
     Sentry.captureException(error);
     logEvent("webhook_hold_failed", cid, 503, {
       bodyBytes: rawBody.length,
-      wabaIds: pending.map((batch) => batch.wabaId).join(","),
+      wabaIds: [...pending, ...unknownPhones.map(({ batch }) => batch)].map((batch) => batch.wabaId).join(","),
       errorType: error instanceof Error ? error.name : "unknown",
     });
     return c.json({ ok: false, error: "hold failed" }, 503);

@@ -2546,6 +2546,69 @@ export class EccosControlPlane extends DurableObject<Env> {
   }
 
   /**
+   * The token a phone reconcile reads Meta with (`phone-reconcile.ts`): null unless the WABA is
+   * the account's and active. `reconnecting` while a reconnect waits in `reprovision`: the stored
+   * token may be the one it replaces.
+   */
+  async phoneReconcileAccess(accountId: string, wabaId: string): Promise<{ token: string; reconnecting: boolean } | null> {
+    const account = validateAccountId(accountId);
+    const id = validateWabaId(wabaId, "wabaId");
+    const row = this.sql
+      .exec("SELECT meta_access_token, reprovision FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'active'", account, id)
+      .toArray()[0];
+    if (!row) return null;
+    return { token: await this.decryptStoredToken(account, id, row.meta_access_token), reconnecting: row.reprovision !== null };
+  }
+
+  /**
+   * Adopts the numbers Meta lists on an active WABA that the registry lacks: one added after
+   * onboarding (`phone-reconcile.ts`). Each needs `mayAddNumber`, so a number added in WhatsApp
+   * Manager cannot get round the plan or a pause; one registered to another WABA is left alone.
+   * Queues `waba_connected` with the new list when it adopted any. Returns the WABA's phones
+   * and the numbers the plan refused; null when the WABA is no longer the account's and active.
+   */
+  async adoptLatePhones(
+    accountId: string,
+    wabaId: string,
+    listed: PhoneRecord[],
+  ): Promise<{ phones: PhoneRecord[]; refused: string[] } | null> {
+    const account = validateAccountId(accountId);
+    const id = validateWabaId(wabaId, "wabaId");
+    const refused: string[] = [];
+    let adopted = 0;
+    let queued = false;
+    const phones = this.ctx.storage.transactionSync(() => {
+      const active = this.sql.exec("SELECT 1 FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'active'", account, id);
+      if (active.toArray().length === 0) return null;
+      const status = this.billingStatusOf(account);
+      let count = this.numbersOf(account);
+      for (const phone of listed) {
+        if (this.sql.exec("SELECT 1 FROM phones WHERE phone_number_id = ?", phone.phoneNumberId).toArray().length > 0) continue;
+        if (!mayAddNumber(status, count)) {
+          refused.push(phone.phoneNumberId);
+          continue;
+        }
+        this.sql.exec(
+          "INSERT INTO phones (waba_id, phone_number_id, display_phone_number) VALUES (?, ?, ?)",
+          id,
+          phone.phoneNumberId,
+          phone.displayPhoneNumber,
+        );
+        count += 1;
+        adopted += 1;
+      }
+      if (adopted > 0) {
+        // A reconnect on the same token must not match the list before this one.
+        this.sql.exec("UPDATE wabas SET provisioning_fingerprint = NULL WHERE waba_id = ?", id);
+        queued = queueConnected(this.sql, id, Date.now(), false);
+      }
+      return phonesOf(id, this.sql);
+    });
+    if (queued) await this.deliverWabaNotices(id);
+    return phones && { phones, refused };
+  }
+
+  /**
    * Operator recovery: forget one sync recorded as issued and unconfirmed, so the
    * next re-check issues it again. Only for a failed WABA whose failure was read
    * as a refusal from Meta. The saga posts to every phone of the WABA while Meta's

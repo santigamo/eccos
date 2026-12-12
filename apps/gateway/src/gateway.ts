@@ -97,6 +97,7 @@ import {
 } from "./scheduled";
 import { checkSendRate, sendRatePerMinute, type SendRateLimitEnv } from "./send-rate-limit";
 import { expireHeld, hasHeld, HELD_WEBHOOKS_TABLE, heldBatches, holdBatch, replaceHeld } from "./held-webhooks";
+import { PHONE_ALERT_EVERY_MS, PHONE_RECONCILE_EVERY_MS, PHONE_RECONCILE_LEASE_MS } from "./phone-reconcile";
 import { deriveHealth, readHealthEvidence } from "./health";
 import { EXPORT_SECTIONS, type ExportCursor, type ExportPage, type ExportSection, readExportPage, readExportSection } from "./export-pages";
 import { claimExport, type ExportClaim } from "./export-usage";
@@ -239,6 +240,11 @@ export const OPS_ALERT_INTERVAL_MS = 60 * 60 * 1000;
  * same zero rows. */
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const LAST_SWEEP_KEY = "__last_sweep_at__";
+const PHONE_RECONCILE_STARTED_KEY = "__phone_reconcile_started_at__";
+const PHONE_RECONCILE_ENDED_KEY = "__phone_reconcile_ended_at__";
+/** Until when an unknown number's held batches wait for a reconnect that may bring it. */
+const PHONE_RECONNECT_WAIT_KEY = "__phone_reconnect_wait_until__";
+const PHONE_ALERT_KEY = "__phone_alert_at__";
 /**
  * The first activation seen for this WABA's current connection: `{at, trigger, connectedAt}`,
  * plus `reported` once the control plane has it. `connectedAt` is the provisioning saga's
@@ -946,23 +952,89 @@ export class EccosGateway extends DurableObject<Env> {
   /** Holds a batch of a WABA that is not active yet (see held-webhooks.ts). */
   async hold(phoneNumberId: string | null, events: WhatsAppCallbackEvent[]): Promise<{ held: boolean; heldEvents: number }> {
     const result = holdBatch(this.sql, phoneNumberId, events, Date.now());
-    // The sweep expires held batches; make sure an alarm comes even if nothing else arms one.
-    if (result.held && (await this.ctx.storage.getAlarm()) === null) {
-      await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
-    }
+    if (result.held) await this.armSweep();
     return result;
   }
 
+  /** The sweep expires held batches; make sure an alarm comes even if nothing else arms one. */
+  private async armSweep(): Promise<void> {
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+  }
+
+  /**
+   * Holds a batch of a number the active WABA's registry lacks, while `phone-reconcile.ts` asks
+   * Meta. `startedAt` is set when this batch starts a reconcile, held or not (the hold is
+   * bounded): the token that ends it. `endedAt` alone when one ran within the window: Meta was
+   * just asked, so the batch is not held.
+   */
+  async holdUnknownPhone(
+    phoneNumberId: string,
+    events: WhatsAppCallbackEvent[],
+  ): Promise<{ held: boolean; heldEvents: number; startedAt: number | null } | { endedAt: number }> {
+    const now = Date.now();
+    const running = this.phoneReconcileRunning(now);
+    if (!running && now - Number(this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) ?? 0) < PHONE_RECONCILE_EVERY_MS) {
+      return { endedAt: Number(this.getConfigValue(PHONE_RECONCILE_ENDED_KEY) ?? 0) };
+    }
+    // Armed first, so a failed arm leaves neither a batch held nor a reconcile started.
+    await this.armSweep();
+    return this.ctx.storage.transactionSync(() => {
+      const result = holdBatch(this.sql, phoneNumberId, events, now);
+      if (running) return { ...result, startedAt: null };
+      this.sql.exec("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)", PHONE_RECONCILE_STARTED_KEY, String(now));
+      return { ...result, startedAt: now };
+    });
+  }
+
+  /**
+   * Ends the reconcile `startedAt` began; a no-op once a newer one started. Given the WABA's
+   * phones as Meta and the plan left them, releases. `unasked` when Meta was not asked: what is
+   * held stays, and the next batch may start another; while a reconnect waits it stays through
+   * other releases too, for the reconnect's own release to deliver.
+   */
+  endPhoneReconcile(
+    startedAt: number,
+    phoneNumberIds: string[] | null,
+    unasked: "inactive" | "reconnecting" | null = null,
+  ): { released: number; discarded: number } {
+    if (this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) !== String(startedAt)) return { released: 0, discarded: 0 };
+    if (unasked) {
+      this.sql.exec("DELETE FROM config WHERE key = ?", PHONE_RECONCILE_STARTED_KEY);
+      if (unasked === "reconnecting") this.saveConfig({ [PHONE_RECONNECT_WAIT_KEY]: String(Date.now() + PHONE_RECONCILE_EVERY_MS) });
+      return { released: 0, discarded: 0 };
+    }
+    this.saveConfig({ [PHONE_RECONCILE_ENDED_KEY]: String(Math.max(Date.now(), startedAt)) });
+    return phoneNumberIds ? this.releaseHeld(phoneNumberIds) : { released: 0, discarded: 0 };
+  }
+
+  /** True at most once per PHONE_ALERT_EVERY_MS: a number that stays unknown alerts once a day. */
+  claimPhoneAlert(): boolean {
+    const now = Date.now();
+    if (now - Number(this.getConfigValue(PHONE_ALERT_KEY) ?? 0) < PHONE_ALERT_EVERY_MS) return false;
+    this.saveConfig({ [PHONE_ALERT_KEY]: String(now) });
+    return true;
+  }
+
+  private phoneReconcileRunning(now: number): boolean {
+    const started = Number(this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) ?? 0);
+    return started > Number(this.getConfigValue(PHONE_RECONCILE_ENDED_KEY) ?? 0) && now - started < PHONE_RECONCILE_LEASE_MS;
+  }
+
   /** Ingests the held batches of the WABA's registered phones, now that it is active, and
-   * discards the rest. */
+   * discards the rest; while a phone reconcile runs or a reconnect may bring it, an unknown
+   * number's wait. */
   releaseHeld(phoneNumberIds: string[]): { released: number; discarded: number } {
     const registered = new Set(phoneNumberIds);
+    const now = Date.now();
+    const reconciling = this.phoneReconcileRunning(now) || now < Number(this.getConfigValue(PHONE_RECONNECT_WAIT_KEY) ?? 0);
     let released = 0;
     let discarded = 0;
     for (const batch of heldBatches(this.sql)) {
       if (batch.phoneNumberId === null || registered.has(batch.phoneNumberId)) {
         this.ingest(batch.events);
         released += batch.events.length;
+      } else if (reconciling) {
+        continue;
       } else {
         discarded += batch.events.length;
       }

@@ -79,7 +79,8 @@ and `GET /v1/wabas` is the state to check against. Deduplicate by `(wabaId, type
 ```
 
 Sent when a WABA is ready to send and receive: after a connect session, a connection from the
-console, a reconnection, or when Meta lifts a ban. `reference` is the WABA's reference, `null` when
+console, a reconnection, when Meta lifts a ban, or when a number added to the WABA in WhatsApp
+Manager is adopted (its first messages are kept and delivered). `reference` is the WABA's reference, `null` when
 it has none. `sessionId` is present only when a connect session connected it. A reference is never
 changed: when the session asked for a different one, `referenceConflict` carries the one it asked
 for.
