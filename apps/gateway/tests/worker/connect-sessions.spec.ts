@@ -144,6 +144,14 @@ describe("GatewayRPC.startConnectSession", () => {
       code: "platform_not_enabled",
     });
   });
+
+  it("answers connect_unconfigured, not an error, when the gateway has no public origin", async () => {
+    const unconfigured = new GatewayRPC(createExecutionContext(), { ...env, GATEWAY_PUBLIC_URL: "" });
+    expect(await unconfigured.startConnectSession(ACCOUNT, { reference: "cli_42", returnUrl: RETURN_URL })).toMatchObject({
+      ok: false,
+      code: "connect_unconfigured",
+    });
+  });
 });
 
 describe("the platform permission", () => {

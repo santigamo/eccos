@@ -41,7 +41,6 @@ export const GATEWAY_METHODS = {
   getConnectLink: "administer",
   issueConnectLink: "administer",
   reconcileWaba: "configure",
-  setSubscriberConfig: "configure",
   resubscribe: "configure",
   listApiKeys: "administer",
   issueApiKey: "administer",
