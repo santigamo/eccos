@@ -102,7 +102,6 @@ function webhookStep(wabaId: string | null, hasTarget: boolean): Draft {
       ...base,
       state: "todo",
       fact: "No forwarding target can be set until a WhatsApp Business account is connected.",
-      next: { tool: "webhook_set" },
       blockedBy: "number",
     };
   }
@@ -110,8 +109,7 @@ function webhookStep(wabaId: string | null, hasTarget: boolean): Draft {
   return {
     ...base,
     state: "todo",
-    fact: `No subscriber URL is set for WABA ${wabaId}, so inbound events are held.`,
-    next: { tool: "webhook_set", call: "Call webhook_set with the URL that should receive them." },
+    fact: `No subscriber URL is set for WABA ${wabaId}, so inbound events are held. A workspace owner or admin sets the URL that should receive them on the console's Webhooks screen.`,
     blockedBy: null,
   };
 }

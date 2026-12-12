@@ -128,6 +128,24 @@ describe("POST /v1/connect-sessions", () => {
   });
 });
 
+describe("GatewayRPC.startConnectSession", () => {
+  it("applies the same rules on the gateway's public origin, for the MCP server", async () => {
+    const session = await rpc().startConnectSession(ACCOUNT, { reference: "cli_42", returnUrl: RETURN_URL });
+    expect(session).toMatchObject({ ok: true, url: expect.stringMatching(/^https:\/\/gateway\.example\/connect\?state=/), sessionId: expect.stringMatching(/^cs_/) });
+
+    expect(await rpc().startConnectSession(ACCOUNT, { reference: " ", returnUrl: RETURN_URL })).toEqual({ ok: false, code: "invalid_reference" });
+    expect(await rpc().startConnectSession(ACCOUNT, { reference: "cli_42", returnUrl: "https://elsewhere.example/" })).toEqual({
+      ok: false,
+      code: "return_url_not_allowed",
+    });
+    await rpc().setPlatformReturnOrigin(ACCOUNT, null);
+    expect(await rpc().startConnectSession(ACCOUNT, { reference: "cli_42", returnUrl: RETURN_URL })).toEqual({
+      ok: false,
+      code: "platform_not_enabled",
+    });
+  });
+});
+
 describe("the platform permission", () => {
   it("is one https origin with no path, set and withdrawn by the operator", async () => {
     for (const origin of ["http://platform.example", "https://platform.example/path", "platform.example", "https://platform.example/"]) {

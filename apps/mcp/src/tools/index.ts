@@ -1,8 +1,8 @@
 import { McpServer, type ServerContext, createRequestStateCodec } from "@modelcontextprotocol/server";
 import { auditEvent } from "../audit";
 import { billingCheckoutLink, billingGet } from "./billing";
-import { connectLinkCreate, connectStatus } from "./connect";
-import { numberRecheck, numbersList, statusGet } from "./numbers";
+import { connectLinkCreate, connectSessionCreate, connectStatus } from "./connect";
+import { numberRecheck, numbersList, referenceSet, statusGet } from "./numbers";
 import { type Clients, type ElevationState, type McpActor, type ToolDefinition, capabilities, registerTool, toolActions } from "./registry";
 import { TEMPLATE_TOOLS } from "./templates";
 import { workspaceGet } from "./workspace-get";
@@ -14,8 +14,10 @@ export const TOOLS: readonly ToolDefinition[] = [
   billingCheckoutLink,
   connectLinkCreate,
   connectStatus,
+  connectSessionCreate,
   numbersList,
   numberRecheck,
+  referenceSet,
   statusGet,
   ...TEMPLATE_TOOLS,
 ];

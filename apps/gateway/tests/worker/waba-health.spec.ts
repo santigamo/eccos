@@ -131,6 +131,15 @@ describe("GET /v1/wabas/{wabaId}/health", () => {
   });
 });
 
+describe("GatewayRPC.getWabaHealth", () => {
+  it("answers what GET /health answers, for the owning account only", async () => {
+    const { body } = await health();
+    const { ok: _ok, ...report } = body;
+    expect(await rpc().getWabaHealth(TEST_WABA_ID, TEST_ACCOUNT_ID)).toEqual(report);
+    expect(await rpc().getWabaHealth("WABA_FOREIGN", TEST_ACCOUNT_ID)).toBeNull();
+  });
+});
+
 describe("GET /v1/wabas/{wabaId}/health, held or not yet yours", () => {
   it("is unhealthy while the account's forwarding is held, with nothing failed yet", async () => {
     await rpc().setAccountWebhook({ url: "https://account.example/hook" }, TEST_ACCOUNT_ID);

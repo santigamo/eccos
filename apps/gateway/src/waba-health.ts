@@ -1,11 +1,9 @@
+import type { ForwardError, WabaHealthReport } from "@eccos/gateway-contract";
 import type { WabaAccess } from "./control-plane";
 import { effectiveSubscriberConfig } from "./effective-target";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { wabaHealth } from "./health";
-
-/** Why the newest forward failed, as a short code: the stored sentence stays internal. */
-export type ForwardError = "http_error" | "timeout" | "unreachable";
 
 /** `forwardOne`'s wording for an answer outside 2xx. */
 const HTTP_FAILURE = /^subscriber returned (\d{3})\b/;
@@ -18,7 +16,7 @@ function forwardFailure(lastError: string | null): { httpStatus: number | null; 
 }
 
 /** `GET /v1/wabas/{wabaId}/health`, from stored state only: nothing here reaches Meta. */
-export async function readWabaHealth(env: Env, waba: WabaAccess) {
+export async function readWabaHealth(env: Env, waba: WabaAccess): Promise<WabaHealthReport> {
   const stub = getGatewayStubForWaba(env, waba.wabaId);
   const caller = { accountId: waba.accountId, operational: waba.status === "active" || waba.status === "disconnected" };
   const controlPlane = getControlPlaneStub(env);
