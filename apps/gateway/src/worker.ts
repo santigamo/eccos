@@ -3,7 +3,7 @@ import * as Sentry from "@sentry/cloudflare";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { getMedia } from "./media-store";
 import { releaseHeldBatches } from "./held-webhooks";
-import { connectRoutes, isConnectConfigurationError, startConnectSession } from "./routes/connect";
+import { connectRoutes } from "./routes/connect";
 import { constantTimeEqual, verifyMetaSignature } from "@eccos/core/signature";
 import {
   parseMetaEchoesBatches,
@@ -20,14 +20,11 @@ import { withTimeout } from "./with-timeout";
 import { getControlPlaneStub as getControlPlane } from "./control-plane-stub";
 import {
   PHONE_NUMBER_ID_PATTERN,
-  PLATFORM_NOT_ENABLED,
-  RETURN_URL_NOT_ALLOWED,
   WABA_ID_PATTERN,
   type AccountWaba,
-  type WabaAccess,
 } from "./control-plane";
 import { parseWabaReference } from "./waba-reference";
-import { wabaReason } from "./waba-reason";
+import { openConnectSession, platformWaba, setReference } from "./platform-api";
 import { readWabaHealth } from "./waba-health";
 import { bulkRefusal, sendBlockCode } from "./capabilities";
 import { eventCounts, messageDrops, webhookShape, webhookWabaIds, type MessageDrops } from "./webhook-diagnostics";
@@ -818,18 +815,6 @@ app.post("/v1/accounts/:accountId/wabas/:wabaId/reconcile", reconcileWabaRoute);
 
 const INVALID_REFERENCE = "invalid reference: expected 1-128 printable ASCII characters";
 
-function wabaJson(waba: WabaAccess) {
-  const reason = wabaReason(waba);
-  return {
-    wabaId: waba.wabaId,
-    reference: waba.reference,
-    status: waba.status,
-    ...(reason ? { reason } : {}),
-    ...(waba.sessionId ? { sessionId: waba.sessionId } : {}),
-    phones: waba.phones,
-  };
-}
-
 app.get("/v1/wabas", async (c) => {
   const referenceQuery = c.req.query("reference");
   const reference = referenceQuery === undefined ? undefined : parseWabaReference(referenceQuery);
@@ -840,54 +825,45 @@ app.get("/v1/wabas", async (c) => {
   }
   const wabas = await getControlPlane(c.env).listWabas(c.get("account").accountId, { reference, phoneNumberId });
   noStore(c);
-  return c.json({ ok: true, wabas: wabas.map(wabaJson) });
+  return c.json({ ok: true, wabas: wabas.map(platformWaba) });
 });
 
 app.patch("/v1/wabas/:wabaId", async (c) => {
   const cid = correlationId(c);
   const wabaId = requestedWabaId(c).trim();
   const body = (await c.req.json().catch(() => null)) as { reference?: unknown } | null;
-  const reference = parseWabaReference(body?.reference);
-  if (reference === null) return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
-  const result = await getControlPlane(c.env).setWabaReference(c.get("account").accountId, wabaId, reference);
-  if (result === null) {
+  const result = await setReference(c.env, c.get("account").accountId, wabaId, body?.reference);
+  if (result.ok) {
+    logEvent("waba_reference", cid, 200, { wabaId });
+    return c.json(result);
+  }
+  if (result.code === "invalid_reference") return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
+  if (result.code === "not_found") {
     logEvent("waba_reference", cid, 404, { wabaId });
     return c.json({ ok: false, error: "WABA is not configured" }, 404);
   }
-  if (result === "conflict") {
-    logEvent("waba_reference", cid, 409, { wabaId });
-    return c.json({ ok: false, error: "reference_conflict" }, 409);
-  }
-  logEvent("waba_reference", cid, 200, { wabaId });
-  return c.json({ ok: true, waba: wabaJson(result) });
+  logEvent("waba_reference", cid, 409, { wabaId });
+  return c.json({ ok: false, error: result.code }, 409);
 });
 
 // A platform's customer connects through a one-time link that lands back on the platform.
 app.post("/v1/connect-sessions", async (c) => {
   const cid = correlationId(c);
   const body = (await c.req.json().catch(() => null)) as { reference?: unknown; returnUrl?: unknown } | null;
-  const reference = parseWabaReference(body?.reference);
-  if (reference === null) return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
-  if (typeof body?.returnUrl !== "string") return c.json({ ok: false, error: RETURN_URL_NOT_ALLOWED }, 400);
-  try {
-    const session = await startConnectSession(c.env, c.get("account").accountId, new URL(c.req.url).origin, {
-      reference,
-      returnUrl: body.returnUrl,
-    });
+  const session = await openConnectSession(c.env, c.get("account").accountId, new URL(c.req.url).origin, body ?? {});
+  if (session.ok) {
     logEvent("connect_session", cid, 201, { sessionId: session.sessionId });
     noStore(c);
-    return c.json({ ok: true, ...session }, 201);
-  } catch (error) {
-    if (isAccountSuspended(error)) {
-      logEvent("connect_session", cid, 403, { reason: ACCOUNT_SUSPENDED });
-      return c.json({ ok: false, error: ACCOUNT_SUSPENDED }, 403);
-    }
-    const message = errorMessage(error);
-    const status = message === PLATFORM_NOT_ENABLED ? 403 : message === RETURN_URL_NOT_ALLOWED ? 400 : 503;
-    if (status === 503 && !isConnectConfigurationError(message)) throw error;
-    logEvent("connect_session", cid, status, {});
-    return c.json({ ok: false, error: message }, status);
+    return c.json(session, 201);
   }
+  if (session.code === "invalid_reference") return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
+  if (session.code === "connect_unconfigured") {
+    logEvent("connect_session", cid, 503, {});
+    return c.json({ ok: false, error: session.detail }, 503);
+  }
+  const status = session.code === "return_url_not_allowed" ? 400 : 403;
+  logEvent("connect_session", cid, status, session.code === ACCOUNT_SUSPENDED ? { reason: ACCOUNT_SUSPENDED } : {});
+  return c.json({ ok: false, error: session.code }, status);
 });
 
 app.get("/v1/wabas/:wabaId/health", async (c) => {

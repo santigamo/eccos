@@ -630,7 +630,7 @@ export const templateSendTest = defineTool({
     "and Meta charges the business for it, so send only to a number the person gave you for testing, and confirm before sending. Check the template",
     "with templates_list first: its testSend field says how many bodyParams, which buttonParams and whether headerMedia it needs. Pass an",
     "idempotencyKey (a new UUID per message) and reuse it on a retry so a retry never sends twice. Sends share the workspace's rate limit with the",
-    "API. Success means Meta accepted the message; delivery and read receipts arrive as status events at the subscriber URL set with webhook_set.",
+    "API. Success means Meta accepted the message; delivery and read receipts arrive as status events at the subscriber URL set on the console's Webhooks screen.",
   ].join(" "),
   inputSchema: z.object({
     wabaId,

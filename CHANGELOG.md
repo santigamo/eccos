@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### MCP platform tools
+
+- `numbers_list` gives each WABA its `reference`, `reason` code and `sessionId`, as `GET /v1/wabas`
+  does. `status_get` reports health as `GET /v1/wabas/{wabaId}/health` does: `reason`, `target`
+  (`waba`, `account` or null), `lastForward`, `held`, `sendState`, `blockCode`, `bulkPause` and
+  `quality`, next to its counters; never a URL or a secret. A WABA with no webhook is now
+  `degraded` (`no_target`).
+- New `reference_set` (configure): fills an empty reference; another one is refused, as `PATCH
+  /v1/wabas/{wabaId}` answers `409`.
+- New `connect_session_create` (administer, behind approval like `connect_link_create`): `POST
+  /v1/connect-sessions` for a workspace with the platform permission, with the same `returnUrl` and
+  suspension rules.
+- `workspace_get` and `template_send_test` no longer name a `webhook_set` tool, which never
+  shipped: they point to the console's Webhooks screen. There is no webhook or number removal tool.
+- `GatewayRPC` gains `listWabas`, `setWabaReference`, `getWabaHealth` and `startConnectSession`,
+  sharing the platform API's code.
+
 ### Template status notices, bulk pause for reputation, account suspension
 
 - The forwarded body can now hold a `template_status` notice (`{ at, templateId, name, language,

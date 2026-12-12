@@ -71,7 +71,7 @@ describe("workspace_get", () => {
             id: "webhook",
             state: "todo",
             count: null,
-            detail: "No forwarding target can be set until a WhatsApp Business account is connected. This connection was not granted the eccos:configure scope that configure needs. Ask the person to connect the agent again and grant it.",
+            detail: "No forwarding target can be set until a WhatsApp Business account is connected.",
             nextTool: null,
             blockedBy: "number",
           },
@@ -231,7 +231,7 @@ describe("workspace_get", () => {
     expect(steps.map((step) => step.nextTool)).toEqual([
       "billing_checkout_link",
       "connect_link_create",
-      "webhook_set",
+      null,
       "api_key_create",
       "template_create",
     ]);
@@ -275,7 +275,15 @@ describe("workspace_get", () => {
       nextTool: "numbers_list",
       blockedBy: null,
     });
-    expect(steps.find((step) => step.id === "webhook")).toMatchObject({ state: "todo", nextTool: "webhook_set", blockedBy: null });
+    expect(steps.find((step) => step.id === "webhook")).toEqual({
+      id: "webhook",
+      state: "todo",
+      count: null,
+      detail:
+        "No subscriber URL is set for WABA waba-1, so inbound events are held. A workspace owner or admin sets the URL that should receive them on the console's Webhooks screen.",
+      nextTool: null,
+      blockedBy: null,
+    });
     expect(steps.find((step) => step.id === "template")).toEqual({
       id: "template",
       state: "unknown",

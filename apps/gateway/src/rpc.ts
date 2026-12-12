@@ -4,6 +4,8 @@ import { effectiveSubscriberConfig } from "./effective-target";
 import { RECIPIENT_STATUSES, type RecipientStatus } from "./broadcasts";
 import { parseScheduledRequest, SCHEDULE_KEY, SCHEDULED_STATUSES } from "./scheduled";
 import { getControlPlaneStub } from "./control-plane-stub";
+import { openConnectSession, platformWaba, setReference } from "./platform-api";
+import { readWabaHealth } from "./waba-health";
 import {
   exchangeAndRegisterAll,
   registerWabasForToken,
@@ -33,6 +35,10 @@ import type { CapabilityReview } from "./capability-backfill";
 import type { UsageReview } from "./usage-facts";
 import type {
   AccountKeyResource,
+  ConnectSessionResult,
+  PlatformWaba,
+  SetWabaReferenceResult,
+  WabaHealthReport,
   BroadcastPreflight,
   CreateBroadcastInput,
   CreateBroadcastResult,
@@ -1339,6 +1345,28 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   async listAccountResources(accountId: string): Promise<AccountResources> {
     const account = requireAccountId(accountId, "accountId is required");
     return getControlPlaneStub(this.env).listAccountResources(account);
+  }
+
+  async listWabas(accountId: string): Promise<PlatformWaba[]> {
+    const account = requireAccountId(accountId, "accountId is required");
+    return (await getControlPlaneStub(this.env).listWabas(account)).map(platformWaba);
+  }
+
+  async setWabaReference(wabaId: string, reference: string, accountId: string): Promise<SetWabaReferenceResult> {
+    return setReference(this.env, requireAccountId(accountId, "accountId is required"), wabaId, reference);
+  }
+
+  async getWabaHealth(wabaId: string, accountId: string): Promise<WabaHealthReport | null> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const waba = await getControlPlaneStub(this.env).getWabaById(wabaId);
+    return waba?.accountId === account ? readWabaHealth(this.env, waba) : null;
+  }
+
+  async startConnectSession(accountId: string, input: { reference: string; returnUrl: string }): Promise<ConnectSessionResult> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const publicOrigin = this.env.GATEWAY_PUBLIC_URL?.trim();
+    if (!publicOrigin) throw new Error("GATEWAY_PUBLIC_URL is required for connect sessions");
+    return openConnectSession(this.env, account, publicOrigin, input);
   }
 
   async getPublicOrigin(): Promise<string | null> {

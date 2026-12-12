@@ -13,7 +13,6 @@ const TOOL_ACTION = {
   template_create: "configure",
   template_send_test: "send",
   templates_list: "view",
-  webhook_set: "configure",
 } as const satisfies Record<string, AgentAction>;
 
 export type NextTool = keyof typeof TOOL_ACTION;

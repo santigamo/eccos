@@ -822,6 +822,73 @@ export interface PhoneQuality {
   updatedAt: number;
 }
 
+/** Why a WABA is not set up, as `GET /v1/wabas` states it. `setup_failed` covers every other cause. */
+export type ProvisioningReason =
+  | "awaiting_phone_number"
+  | "meta_subscription_failed"
+  | "coexistence_failed"
+  | "coexistence_expired"
+  | "coexistence_unconfirmed"
+  | "reconnect_required"
+  | "setup_failed";
+
+/** A WABA as `GET /v1/wabas` lists it. */
+export interface PlatformWaba {
+  wabaId: string;
+  reference: string | null;
+  status: ProvisioningStatus;
+  reason?: WabaDisconnectReason | ProvisioningReason;
+  sessionId?: string;
+  phones: Omit<AccountPhoneResource, "wabaId">[];
+}
+
+/** `PATCH /v1/wabas/{wabaId}`: a reference is set once; the same one again changes nothing. */
+export type SetWabaReferenceResult =
+  | { ok: true; waba: PlatformWaba }
+  | { ok: false; code: "invalid_reference" | "not_found" | "reference_conflict" };
+
+/** `POST /v1/connect-sessions`. `connect_unconfigured` carries the operator's configuration error. */
+export type ConnectSessionResult =
+  | { ok: true; url: string; sessionId: string; expiresAt: number }
+  | { ok: false; code: "invalid_reference" | "return_url_not_allowed" | "platform_not_enabled" | "account_suspended" }
+  | { ok: false; code: "connect_unconfigured"; detail: string };
+
+/** `GET /v1/wabas/{wabaId}/health`'s reasons: the relay's, then the connection's, the account's, the bulk pause's and the target's. */
+export type WabaHealthReason =
+  | HealthReason
+  | "setting_up"
+  | "not_connected"
+  | "account_suspended"
+  | "forwarding_held"
+  | "bulk_paused"
+  | "no_target";
+
+/** Why the newest forward failed, as a short code: the stored sentence stays internal. */
+export type ForwardError = "http_error" | "timeout" | "unreachable";
+
+/** `GET /v1/wabas/{wabaId}/health`, from stored state only. Never a URL or a secret. */
+export interface WabaHealthReport {
+  wabaId: string;
+  health: Health;
+  reason: WabaHealthReason | null;
+  status: ProvisioningStatus;
+  /** Where its events go: its own webhook, the account's, or nowhere. */
+  target: "waba" | "account" | null;
+  lastForward: {
+    status: string;
+    ok: boolean;
+    queuedAt: number;
+    finishedAt: number | null;
+    httpStatus: number | null;
+    error: ForwardError | null;
+  } | null;
+  held: number;
+  sendState: SendState;
+  blockCode: string | null;
+  bulkPause: BulkPause | null;
+  quality: PhoneQuality[] | null;
+}
+
 /** The connection status first, then whether the number may send. */
 export type WabaReadiness = "pending" | "failed" | "disconnected" | "send_blocked" | "send_unverified" | "ready";
 
@@ -1647,6 +1714,14 @@ export interface GatewayApi {
   ): Promise<{ accountId: string; resources: AccountResources; status: ScopedRead<GatewayStatus> | null }>;
   /** Enumerate the durable resources owned by one account. */
   listAccountResources(accountId: string): Promise<AccountResources>;
+  /** The account's WABAs as `GET /v1/wabas` lists them. */
+  listWabas(accountId: string): Promise<PlatformWaba[]>;
+  /** `PATCH /v1/wabas/{wabaId}`'s rule. */
+  setWabaReference(wabaId: string, reference: string, accountId: string): Promise<SetWabaReferenceResult>;
+  /** `GET /v1/wabas/{wabaId}/health`; null when the account does not own the WABA. */
+  getWabaHealth(wabaId: string, accountId: string): Promise<WabaHealthReport | null>;
+  /** `POST /v1/connect-sessions`'s rules, on the gateway's public origin. */
+  startConnectSession(accountId: string, input: { reference: string; returnUrl: string }): Promise<ConnectSessionResult>;
   /** The gateway's public HTTPS origin (`GATEWAY_PUBLIC_URL`), null when unset. */
   getPublicOrigin(): Promise<string | null>;
   /** Days the deployment keeps message content (`CONTENT_RETENTION_DAYS`, clamped); held events age out with it. */

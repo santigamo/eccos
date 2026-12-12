@@ -1,7 +1,8 @@
 import { env, exports } from "cloudflare:workers";
-import { reset, runInDurableObject } from "cloudflare:test";
+import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
+import { GatewayRPC } from "../../src/rpc";
 import { bootstrapAccount, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 let apiKey = "";
@@ -132,5 +133,22 @@ describe("PATCH /v1/wabas/{wabaId}", () => {
       expect(res.status).toBe(400);
     }
     expect((await patch(TEST_WABA_ID, { reference: "x".repeat(128) })).status).toBe(200);
+  });
+});
+
+describe("GatewayRPC, for the MCP server", () => {
+  const rpc = () => new GatewayRPC(createExecutionContext(), env);
+
+  it("lists the WABAs exactly as GET /v1/wabas does", async () => {
+    const { wabas } = (await (await list()).json()) as { wabas: unknown[] };
+    expect(await rpc().listWabas(TEST_ACCOUNT_ID)).toEqual(wabas);
+  });
+
+  it("sets a reference with PATCH's rule", async () => {
+    expect(await rpc().setWabaReference(TEST_WABA_ID, " tenant-42 ", TEST_ACCOUNT_ID)).toMatchObject({ ok: true, waba: { reference: "tenant-42" } });
+    expect(await rpc().setWabaReference(TEST_WABA_ID, "tenant-42", TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+    expect(await rpc().setWabaReference(TEST_WABA_ID, "tenant-43", TEST_ACCOUNT_ID)).toEqual({ ok: false, code: "reference_conflict" });
+    expect(await rpc().setWabaReference("WABA_FOREIGN", "tenant-42", TEST_ACCOUNT_ID)).toEqual({ ok: false, code: "not_found" });
+    expect(await rpc().setWabaReference("WABA_PENDING", "\n", TEST_ACCOUNT_ID)).toEqual({ ok: false, code: "invalid_reference" });
   });
 });

@@ -17,11 +17,15 @@ import type {
   SendTemplateTestInput,
   SendTemplateTestResult,
   ConnectLinkSummary,
+  ConnectSessionResult,
   GatewayStatus,
   IssuedConnectLink,
   ReconcileWabaResult,
+  PlatformWaba,
+  SetWabaReferenceResult,
   SubscriberConfig,
   TemplatesResult,
+  WabaHealthReport,
 } from "@eccos/gateway-contract";
 
 export interface AccountFixture {
@@ -38,6 +42,11 @@ export interface AccountFixture {
   status?: Record<string, GatewayStatus>;
   reconcile?: Record<string, ReconcileWabaResult>;
   connectLink?: ConnectLinkSummary;
+  /** What `GET /v1/wabas` adds per WABA. */
+  platform?: Record<string, Pick<PlatformWaba, "reason" | "sessionId">>;
+  health?: Record<string, WabaHealthReport>;
+  /** What `startConnectSession` answers; a session is made when unset. */
+  connectSession?: ConnectSessionResult;
 }
 
 export interface GatewayCall {
@@ -159,6 +168,54 @@ export class GatewayRPC extends WorkerEntrypoint {
     fixture.connectLink = { state: "pending", expiresAt: issued.expiresAt, connectedPhone: null, creatorUserId };
     accounts.set(accountId, fixture);
     return issued;
+  }
+
+  async listWabas(accountId: string): Promise<PlatformWaba[]> {
+    const fixture = owned("listWabas", accountId);
+    return fixture.resources.wabas.map(({ wabaId, reference, status, phones }) => ({
+      wabaId,
+      reference,
+      status,
+      ...fixture.platform?.[wabaId],
+      phones,
+    }));
+  }
+
+  /** As the control plane: an empty reference is filled, the same one changes nothing, another is a conflict. */
+  async setWabaReference(wabaId: string, reference: string, accountId: string): Promise<SetWabaReferenceResult> {
+    const fixture = owned("setWabaReference", accountId, undefined, { wabaId, reference });
+    const waba = fixture.resources.wabas.find((candidate) => candidate.wabaId === wabaId);
+    if (!waba) return { ok: false, code: "not_found" };
+    if (reference.trim() === "") return { ok: false, code: "invalid_reference" };
+    if (waba.reference !== null && waba.reference !== reference) return { ok: false, code: "reference_conflict" };
+    waba.reference = reference;
+    return { ok: true, waba: { wabaId, reference, status: waba.status, phones: waba.phones } };
+  }
+
+  async getWabaHealth(wabaId: string, accountId: string): Promise<WabaHealthReport | null> {
+    const fixture = owned("getWabaHealth", accountId);
+    const waba = fixture.resources.wabas.find((candidate) => candidate.wabaId === wabaId);
+    if (!waba) return null;
+    return (
+      fixture.health?.[wabaId] ?? {
+        wabaId,
+        health: "healthy",
+        reason: null,
+        status: waba.status,
+        target: "waba",
+        lastForward: null,
+        held: 0,
+        sendState: waba.capabilities.send.status,
+        blockCode: null,
+        bulkPause: null,
+        quality: null,
+      }
+    );
+  }
+
+  async startConnectSession(accountId: string, input: { reference: string; returnUrl: string }): Promise<ConnectSessionResult> {
+    const fixture = owned("startConnectSession", accountId, undefined, input);
+    return fixture.connectSession ?? { ok: true, url: "https://gateway.example.test/connect?state=st_stub", sessionId: "cs_stub", expiresAt: Date.UTC(2027, 0, 1) };
   }
 
   // Test controls.
