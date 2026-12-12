@@ -249,21 +249,18 @@ type BatchRoute = { action: "ingest"; phoneNumberIds: string[] } | { action: "ho
 
 /** Ingest when the WABA and phone are registered and active or disconnected (Meta may still
  * deliver: only sends stop); hold while the WABA is pending (provisioning or re-provisioning)
- * or failed (an operator can still recover it), so its messages are not lost; else ignore. */
+ * or failed (an operator can still recover it), so its messages are not lost; else ignore.
+ * Throws when the control plane cannot be read. */
 async function routeBatch(cp: ReturnType<typeof getControlPlane>, batch: MetaWebhookBatch): Promise<BatchRoute> {
   if (!WABA_ID_PATTERN.test(batch.wabaId)) return { action: "ignore", reason: "invalid_waba_id" };
-  try {
-    const waba = await cp.getWabaById(batch.wabaId);
-    if (!waba) return { action: "ignore", reason: "unknown_waba" };
-    if (waba.status !== "active" && waba.status !== "disconnected") return { action: "hold" };
-    const phoneNumberIds = waba.phones.map((p) => p.phoneNumberId);
-    if (batch.phoneNumberId !== null && !phoneNumberIds.includes(batch.phoneNumberId)) {
-      return { action: "ignore", reason: "phone_not_registered" };
-    }
-    return { action: "ingest", phoneNumberIds };
-  } catch {
-    return { action: "ignore", reason: "lookup_failed" };
+  const waba = await cp.getWabaById(batch.wabaId);
+  if (!waba) return { action: "ignore", reason: "unknown_waba" };
+  if (waba.status !== "active" && waba.status !== "disconnected") return { action: "hold" };
+  const phoneNumberIds = waba.phones.map((p) => p.phoneNumberId);
+  if (batch.phoneNumberId !== null && !phoneNumberIds.includes(batch.phoneNumberId)) {
+    return { action: "ignore", reason: "phone_not_registered" };
   }
+  return { action: "ingest", phoneNumberIds };
 }
 
 /** Alerts the operator, off the response path, when an active WABA's messages lack a
@@ -396,11 +393,25 @@ app.post("/webhooks/meta", async (c) => {
     return c.json({ ok: true, received: 0 });
   }
   // Only ingest WABAs AND phone numbers registered in the control plane;
-  // unregistered batches are ignored while the webhook still answers 200.
+  // unregistered batches are ignored while the webhook still answers 200. Every batch is
+  // routed first, so a failed lookup answers 5xx before any batch is held or ingested.
+  const routed: Array<{ batch: MetaWebhookBatch; route: BatchRoute }> = [];
+  for (const batch of batches) {
+    try {
+      routed.push({ batch, route: await routeBatch(cp, batch) });
+    } catch (error) {
+      Sentry.captureException(error);
+      logEvent("webhook_lookup_failed", cid, 503, {
+        bodyBytes: rawBody.length,
+        wabaId: batch.wabaId,
+        errorType: error instanceof Error ? error.name : "unknown",
+      });
+      return c.json({ ok: false, error: "lookup failed" }, 503);
+    }
+  }
   const known: Array<{ batch: MetaWebhookBatch; phoneNumberIds: string[] }> = [];
   const pending: MetaWebhookBatch[] = [];
-  for (const batch of batches) {
-    const route = await routeBatch(cp, batch);
+  for (const { batch, route } of routed) {
     if (route.action === "ingest") known.push({ batch, phoneNumberIds: route.phoneNumberIds });
     else if (route.action === "hold") pending.push(batch);
     else ignoreBatch(cid, batch, route.reason);
