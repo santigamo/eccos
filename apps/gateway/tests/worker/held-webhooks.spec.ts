@@ -290,6 +290,25 @@ describe("held webhooks", () => {
     expect(await heldRows()).toBe(1);
   });
 
+  it("holds a batch Meta resends after a 5xx once, so the retry does not count against the cap", async () => {
+    await reprovision();
+    expect((await post(TEST_WABA_ID, "wamid.RETRIED")).status).toBe(200);
+    expect((await post(TEST_WABA_ID, "wamid.RETRIED")).status).toBe(200);
+    expect(await heldRows()).toBe(1);
+    expect(lines("webhook_held").map((line) => line.heldEvents)).toEqual([1, 1]);
+
+    const filler: WhatsAppCallbackEvent[] = Array.from({ length: HELD_MAX_EVENTS - 1 }, (_, i) => ({
+      type: "reply",
+      from: "34600000000",
+      messageId: `wamid.FILL${i}`,
+      text: "x",
+      at: 1_700_000_000_000,
+    }));
+    expect(await gatewayStub().hold("PNID1", filler)).toEqual({ held: true, heldEvents: HELD_MAX_EVENTS });
+    expect((await post(TEST_WABA_ID, "wamid.RETRIED")).status).toBe(200);
+    expect(lines("webhook_ignored")).toEqual([]);
+  });
+
   it("expires held events past the age bound on the retention sweep", async () => {
     await reprovision();
     await post(TEST_WABA_ID, "wamid.OLD");

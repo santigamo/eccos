@@ -27,6 +27,12 @@
   `phones` (no `sessionId`). A number Meta does not list, or past the plan, is still ignored as
   `phone_not_registered`, and alerts ops once a day.
 
+### Held webhooks and provisioning races
+
+- A batch held for a WABA that is not active is held once when Meta resends the webhook after a
+  5xx, so the retry no longer counts toward the 5000-event cap. Held rows gain `batch_hash`, added
+  on each Durable Object's next start.
+
 ### Template status notices, bulk pause for reputation, account suspension
 
 - The forwarded body can now hold a `template_status` notice (`{ at, templateId, name, language,

@@ -170,7 +170,7 @@ and forwarded like an active one's: only its sends stop. Webhooks of a registere
 `pending` (provisioning, or a re-run Embedded Signup) or `failed` (an operator can still recover it), are
 held in `held_webhooks` until it is active, then ingested like any other webhook. The hold is
 capped at 5000 events per WABA (beyond it a batch is ignored as `hold_full`); a batch Meta
-redelivers is held again and counts toward the cap, though the release ingests it once. A held
+redelivers after a 5xx is held once, keyed by a hash of its number and events. A held
 batch is deleted after 3 days by the retention sweep (e.g. a provisioning that stayed `failed`),
 which logs `held_expired`. Release is not ordered against live traffic:
 events ingested between activation and the release can reach the subscriber before older held
