@@ -2612,7 +2612,10 @@ export class EccosControlPlane extends DurableObject<Env> {
       if (adopted.length > 0) {
         // A reconnect naming no phone keeps the WABA's own, these included.
         const reprovision = parseReprovision(active.reprovision);
-        if (reprovision?.phones.length) reprovision.phones.push(...adopted);
+        if (reprovision?.phones.length) {
+          const listed = new Set(reprovision.phones.map((phone) => phone.phoneNumberId));
+          reprovision.phones.push(...adopted.filter((phone) => !listed.has(phone.phoneNumberId)));
+        }
         // A reconnect on the same token must not match the list before this one.
         this.sql.exec(
           "UPDATE wabas SET provisioning_fingerprint = NULL, reprovision = ? WHERE waba_id = ?",
