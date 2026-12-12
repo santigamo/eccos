@@ -26,3 +26,6 @@ Meta WhatsApp Cloud API, so message bodies are Meta's own format
 4. **Webhooks**, **Forwarding target**: set the **Forwarding URL** (HTTPS) and a **Signing secret**
    (type one or press **Generate**), then **Save**. The secret is write-only: the console never
    shows it again, so keep your own copy. See [Webhooks](/webhooks).
+
+Building a product whose customers each connect their own WhatsApp number? See
+[Building a platform on Eccos](/platforms).
