@@ -1,4 +1,4 @@
-import type { Health, HealthReason, HealthSignals, ProvisioningStatus } from "@eccos/gateway-contract";
+import type { Health, HealthReason, HealthSignals, ProvisioningStatus, WabaHealthReason } from "@eccos/gateway-contract";
 import { isTransientSendError } from "./meta/graph-error";
 
 const MINUTE = 60_000;
@@ -57,16 +57,6 @@ export function deriveHealth(e: HealthEvidence, now: number): { health: Health; 
     },
   };
 }
-
-/** `GET /v1/wabas/{wabaId}/health`'s reasons: the relay's, then the connection's, the account's, the bulk pause's and the target's. */
-export type WabaHealthReason =
-  | HealthReason
-  | "setting_up"
-  | "not_connected"
-  | "account_suspended"
-  | "forwarding_held"
-  | "bulk_paused"
-  | "no_target";
 
 /**
  * One WABA's health as a platform reads it: the connection first, then the relay's own signals,

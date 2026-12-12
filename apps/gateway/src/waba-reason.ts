@@ -1,17 +1,7 @@
-import type { WabaDisconnectReason } from "@eccos/gateway-contract";
+import type { ProvisioningReason, WabaDisconnectReason } from "@eccos/gateway-contract";
 import { HISTORY_SYNC_EXPIRED_ERROR, SYNC_UNCONFIRMED_ERROR } from "./coexistence";
 import { UNSEALED_TOKEN_ERROR, type WabaAccess } from "./control-plane";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
-
-/** Why a WABA is not set up, as `GET /v1/wabas` states it. `setup_failed` covers every other cause. */
-export type ProvisioningReason =
-  | "awaiting_phone_number"
-  | "meta_subscription_failed"
-  | "coexistence_failed"
-  | "coexistence_expired"
-  | "coexistence_unconfirmed"
-  | "reconnect_required"
-  | "setup_failed";
 
 const EXACT: Record<string, ProvisioningReason> = {
   [AWAITING_PHONE_NUMBER_ERROR]: "awaiting_phone_number",

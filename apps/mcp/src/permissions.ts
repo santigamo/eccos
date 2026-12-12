@@ -30,6 +30,10 @@ export const LEAST_ROLE = {
  */
 export const GATEWAY_METHODS = {
   listAccountResources: "view",
+  listWabas: "view",
+  getWabaHealth: "view",
+  setWabaReference: "configure",
+  startConnectSession: "administer",
   hasSubscriber: "view",
   getSubscriberConfig: "operate",
   listTemplates: "view",

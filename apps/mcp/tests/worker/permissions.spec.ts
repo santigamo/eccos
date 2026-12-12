@@ -175,6 +175,24 @@ describe("permissions table", () => {
         [consoleGateway, `/** Key metadata for the caller's account. \`administer\`, like issuing: which * keys exist is part of managing them. */`],
       ],
     },
+    // The platform API's reads and writes have no console screen of their own; each is gated as the
+    // console gates the same data: the WABA list, the status, a WABA's settings, the connection link.
+    listWabas: {
+      action: "view",
+      evidence: [[consoleGateway, `const account = await resolveOrganizationAccount(gateway); return account.resources; }, "view"),`]],
+    },
+    getWabaHealth: {
+      action: "view",
+      evidence: [[consoleGateway, `withScopedData({ action: "view", wabaId: data?.wabaId }, (gateway, org) => gateway.readStatus(org),`]],
+    },
+    setWabaReference: {
+      action: "configure",
+      evidence: [[consoleGateway, `{ action: "configure", wabaId: data.wabaId, rejectUnknown: true, scope: "any" }, async (gateway, scope) => {`]],
+    },
+    startConnectSession: {
+      action: "administer",
+      evidence: [[consoleStepUp, `"connect-link": "administer",`]],
+    },
     getSubscriberConfig: {
       action: "operate",
       evidence: [[consoleGateway, `withScopedData({ action: "operate", wabaId: data?.wabaId, scope: "any" }, (gateway, org) => gateway.readSubscriberConfig(org),`]],
