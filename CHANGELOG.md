@@ -34,6 +34,8 @@
   on each Durable Object's next start.
 - A reconnect that finishes after a number added in WhatsApp Manager was adopted keeps that number
   instead of dropping it.
+- A new Embedded Signup of a WABA still provisioning keeps the lease of the attempt in flight and
+  starts after it, as a reconnect of an active WABA already did, so two attempts never overlap.
 
 ### Template status notices, bulk pause for reputation, account suspension
 

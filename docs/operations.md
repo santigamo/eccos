@@ -703,9 +703,9 @@ error. Its gateway's configuration (primary number, callback) is written only on
 keeping `CONNECTED_AT` (`reconnect-config-failed` warns when that write fails), and its connect
 session is recorded then too. A number another WABA registered meanwhile stays with that WABA
 (`reconnect-phone-taken`); one `adoptLatePhones` registered on this WABA after the reconnect was
-recorded joins its phones, so the switch keeps it. A second reconnect while a claim holds the lease waits for it, so removal
-stays refused. A disconnection drops the pending reconnect, and the daily Meta check skips a WABA
-being reconnected. The same token, callback and phones again provision nothing and only queue
+recorded joins its phones, so the switch keeps it. A second reconnect while a claim holds the lease
+waits for it, so removal stays refused; so does a new Embedded Signup of a `pending` WABA. A
+disconnection drops the pending reconnect, and the daily Meta check skips a WABA being reconnected. The same token, callback and phones again provision nothing and only queue
 `waba_connected`.
 
 **Right after deploy.** Every active WABA is due for its first read, at 20 per run. WABAs whose
