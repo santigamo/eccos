@@ -59,7 +59,7 @@ export async function reconcileWabaPhones(
   } catch {
     // A failed read leaves the held batches to the next release, which discards an unknown number's.
   }
-  const unasked = outcome === "waba_inactive" || outcome === "reconnecting";
+  const unasked = outcome === "waba_inactive" ? "inactive" : outcome === "reconnecting" ? "reconnecting" : null;
   try {
     const { released, discarded } = await gateway.endPhoneReconcile(startedAt, phones, unasked);
     console.log(JSON.stringify({ event: "waba_phone_reconcile", accountId, wabaId, phoneNumberId, outcome, released, discarded }));

@@ -234,6 +234,8 @@ const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const LAST_SWEEP_KEY = "__last_sweep_at__";
 const PHONE_RECONCILE_STARTED_KEY = "__phone_reconcile_started_at__";
 const PHONE_RECONCILE_ENDED_KEY = "__phone_reconcile_ended_at__";
+/** Until when an unknown number's held batches wait for a reconnect that may bring it. */
+const PHONE_RECONNECT_WAIT_KEY = "__phone_reconnect_wait_until__";
 const PHONE_ALERT_KEY = "__phone_alert_at__";
 /**
  * The first activation seen for this WABA's current connection: `{at, trigger, connectedAt}`,
@@ -978,13 +980,19 @@ export class EccosGateway extends DurableObject<Env> {
 
   /**
    * Ends the reconcile `startedAt` began; a no-op once a newer one started. Given the WABA's
-   * phones as Meta and the plan left them, releases. `reopen` when Meta was not asked: what is
-   * held stays, and the next batch may start another.
+   * phones as Meta and the plan left them, releases. `unasked` when Meta was not asked: what is
+   * held stays, and the next batch may start another; while a reconnect waits it stays through
+   * other releases too, for the reconnect's own release to deliver.
    */
-  endPhoneReconcile(startedAt: number, phoneNumberIds: string[] | null, reopen = false): { released: number; discarded: number } {
+  endPhoneReconcile(
+    startedAt: number,
+    phoneNumberIds: string[] | null,
+    unasked: "inactive" | "reconnecting" | null = null,
+  ): { released: number; discarded: number } {
     if (this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) !== String(startedAt)) return { released: 0, discarded: 0 };
-    if (reopen) {
+    if (unasked) {
       this.sql.exec("DELETE FROM config WHERE key = ?", PHONE_RECONCILE_STARTED_KEY);
+      if (unasked === "reconnecting") this.saveConfig({ [PHONE_RECONNECT_WAIT_KEY]: String(Date.now() + PHONE_RECONCILE_EVERY_MS) });
       return { released: 0, discarded: 0 };
     }
     this.saveConfig({ [PHONE_RECONCILE_ENDED_KEY]: String(Math.max(Date.now(), startedAt)) });
@@ -1005,10 +1013,12 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** Ingests the held batches of the WABA's registered phones, now that it is active, and
-   * discards the rest; while a phone reconcile runs, an unknown number's wait for its end. */
+   * discards the rest; while a phone reconcile runs or a reconnect may bring it, an unknown
+   * number's wait. */
   releaseHeld(phoneNumberIds: string[]): { released: number; discarded: number } {
     const registered = new Set(phoneNumberIds);
-    const reconciling = this.phoneReconcileRunning(Date.now());
+    const now = Date.now();
+    const reconciling = this.phoneReconcileRunning(now) || now < Number(this.getConfigValue(PHONE_RECONNECT_WAIT_KEY) ?? 0);
     let released = 0;
     let discarded = 0;
     for (const batch of heldBatches(this.sql)) {

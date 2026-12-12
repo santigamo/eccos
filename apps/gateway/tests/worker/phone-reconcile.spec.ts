@@ -236,6 +236,12 @@ describe("a number added after onboarding", () => {
     expect(lines("webhook_ignored")).toEqual([]);
     expect(await heldRows()).toBe(2);
     expect(await data((i) => i.claimPhoneAlert())).toBe(true);
+
+    // The registered number's traffic releases nothing of the number the reconnect may bring...
+    await post("PNID1", "wamid.KNOWN");
+    expect(await heldRows()).toBe(2);
+    // ...and the reconnect's own release delivers it.
+    expect(await data((i) => i.releaseHeld(["PNID1", "PNID2"]))).toMatchObject({ released: 2, discarded: 0 });
   });
 
   it("ignores the end of a run a newer one replaced", async () => {
