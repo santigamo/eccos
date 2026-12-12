@@ -12,6 +12,7 @@ import type { TokenHealth } from "../token-health";
 import type { ConnectSession } from "../control-plane";
 import { kickWabaProvisioning } from "../provisioning";
 import { isSubscriptionRequired } from "../connect-policy";
+import { ACCOUNT_SUSPENDED, isAccountSuspended } from "../account-suspension";
 import { constantTimeEqual } from "@eccos/core/signature";
 import type {
   ConnectFailureCode,
@@ -605,6 +606,8 @@ export async function registerWabasForToken(
     const message = errorMessage(e);
     // The policy refusal is thrown inside the registration transaction, so it wrote nothing.
     if (isSubscriptionRequired(e)) return { ok: false, error: message, code: "subscription_required" };
+    // Refused before anything was written, like the billing refusal.
+    if (isAccountSuspended(e)) return { ok: false, error: message, code: "failed" };
     return { ok: false, error: message, code: "failed", ...(wrote ? { partial: true as const } : {}) };
   }
 }
@@ -628,6 +631,7 @@ export function connectRoutes() {
       const result = await startConnectForAccount(c.env, account.accountId, new URL(c.req.url).origin);
       return c.json({ ok: true, ...result });
     } catch (error) {
+      if (isAccountSuspended(error)) return c.json({ ok: false, error: ACCOUNT_SUSPENDED }, 403);
       const message = error instanceof Error ? error.message : "connect is not configured";
       return c.json({ ok: false, error: message }, isConnectConfigurationError(message) ? 503 : 400);
     }
@@ -660,6 +664,10 @@ export function connectRoutes() {
       return target ? c.redirect(target, 303) : c.html(resultPage(result), status);
     };
 
+    /** A suspended account's link, pre-minted or not, never reaches Meta's exchange. */
+    const suspended = (state: string | null) =>
+      finish(state, { connectError: "failed" }, { ok: false, error: "account suspended", code: "failed" }, 400);
+
     const code = url.searchParams.get("code");
     if (code) {
       clearOAuthStateCookie(c);
@@ -680,6 +688,7 @@ export function connectRoutes() {
           400,
         );
       }
+      if (await controlPlane.accountSuspension(stateRecord.accountId)) return suspended(queryState);
       const exchangeRedirectUri = stateRecord.redirectUri ?? redirectUri;
       const result = await exchangeAndRegisterAll(
         c.env,
@@ -734,6 +743,7 @@ export function connectRoutes() {
           400,
         );
       }
+      if (await controlPlane.accountSuspension(stateRecord.accountId)) return suspended(state);
       redirectUri = stateRecord.redirectUri ?? redirectUri;
     } else {
       const account = await authenticateRequest(
@@ -744,6 +754,7 @@ export function connectRoutes() {
       if (!account) {
         return c.html(connectEntryPage(new URL("/connect/start", c.req.url).href), 401);
       }
+      if (await controlPlane.accountSuspension(account.accountId)) return suspended(null);
       state = crypto.randomUUID();
       await controlPlane.startConnectState(
         state,
@@ -793,6 +804,8 @@ export function connectRoutes() {
     if (!account) {
       return c.json({ ok: false, error: "unauthorized" }, 401);
     }
+    const controlPlane = getControlPlaneStub(c.env);
+    if (await controlPlane.accountSuspension(account.accountId)) return c.json({ ok: false, error: ACCOUNT_SUSPENDED }, 403);
     let body: ReturnType<typeof parseExchangeBody>;
     try {
       body = parseExchangeBody(await c.req.json());
@@ -807,7 +820,6 @@ export function connectRoutes() {
     } catch (error) {
       return c.json({ ok: false, error: error instanceof Error ? error.message : "connect is not configured" }, 503);
     }
-    const controlPlane = getControlPlaneStub(c.env);
     const expectedRedirectUri = new URL("/connect", c.req.url).href;
     if (redirect_uri !== undefined && redirect_uri !== expectedRedirectUri) {
       return c.json({ ok: false, error: "redirect_uri does not match the connect origin" }, 400);

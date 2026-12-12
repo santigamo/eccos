@@ -13,6 +13,9 @@ import type { ActivationTrigger } from "./funnel";
 // to send does not report every delivered status again.
 
 const STATE_KEY = "capabilities";
+/** Error 368 is kept apart: the condensed send evidence keeps only the latest status, and a delivered one would hide it. */
+const META_368_KEY = "meta_368_at";
+export const META_368 = "368";
 const RECEIVE_TYPES = new Set(["reply", "message", "echo", "message_echo"]);
 
 interface Stored {
@@ -77,13 +80,39 @@ export function noteEventCapabilities(
 ): boolean {
   const known = knownFor(read(sql), connectedAt);
   const found: CapabilityEvidence = { receivedAt: null, send: null };
+  let noted368 = false;
   for (const ev of events) {
     if (RECEIVE_TYPES.has(ev.type)) found.receivedAt ??= now;
+    if (ev.type === "failed" && String(ev.errorCode) === META_368 && ownsSend(sql, ev.transportMessageId)) {
+      noted368 = noteMeta368(sql, ev.at) || noted368;
+    }
     const status = statusEvidence(ev);
     if (!status || !isNews(status.send, known) || (found.send && found.send.at > status.send.at)) continue;
     if (ownsSend(sql, status.wamid)) found.send = status.send;
   }
-  return (found.receivedAt !== null || found.send !== null) && noteCapabilities(sql, connectedAt, found);
+  return ((found.receivedAt !== null || found.send !== null) && noteCapabilities(sql, connectedAt, found)) || noted368;
+}
+
+/** Keeps the latest error 368 on an own send for the alarm to report (`bulk-pause.ts`); true when it is new. */
+export function noteMeta368(sql: SqlStorage, at: number): boolean {
+  const pending = pendingMeta368(sql);
+  if (pending !== null && pending >= at) return false;
+  sql.exec(
+    `INSERT INTO ops_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    META_368_KEY,
+    String(at),
+  );
+  return true;
+}
+
+export function pendingMeta368(sql: SqlStorage): number | null {
+  const row = sql.exec(`SELECT value FROM ops_state WHERE key = ?`, META_368_KEY).toArray()[0];
+  return row ? Number(row.value) : null;
+}
+
+/** Drops the reported 368, unless a newer one was noted meanwhile. */
+export function settleMeta368(sql: SqlStorage, reported: number): void {
+  sql.exec(`DELETE FROM ops_state WHERE key = ? AND value = ?`, META_368_KEY, String(reported));
 }
 
 function statusEvidence(ev: WhatsAppCallbackEvent): { wamid: string; send: SendEvidence } | null {

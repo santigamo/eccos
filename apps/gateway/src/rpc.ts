@@ -25,7 +25,9 @@ import { getMedia as getStoredMedia } from "./media-store";
 import { isIdempotencyKey, resolveRetentionDays, sendBodyHash, validateSubscriberUrl, type TargetCaller } from "./gateway";
 import { checkSendRate } from "./send-rate-limit";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
+import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR } from "./account-suspension";
 import { broadcastPreflight, createConsoleBroadcast } from "./broadcast-rpc";
+import type { BulkPauseLift } from "./bulk-pause";
 import { bulkRefusal, type CapabilityEvidence, type KnownCapabilities } from "./capabilities";
 import type { CapabilityReview } from "./capability-backfill";
 import type { UsageReview } from "./usage-facts";
@@ -507,8 +509,9 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const account = requireAccountId(accountId, "accountId is required");
     if (!SCHEDULE_KEY.test(input?.key ?? "")) throw new Error("invalid key");
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
-    if (waba === SUBSCRIPTION_REQUIRED) return { ok: false, code: SUBSCRIPTION_REQUIRED, detail: null };
+    if (waba === SUBSCRIPTION_REQUIRED || waba === ACCOUNT_SUSPENDED) return { ok: false, code: waba, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
+    if (waba.bulkPause) return { ok: false, code: "bulk_paused", detail: waba.bulkPause };
     const notVerified = bulkRefusal(waba.sendState);
     if (notVerified) return { ok: false, code: notVerified, detail: null };
     if (!waba.phones.some((phone) => phone.phoneNumberId === input.phoneNumberId)) {
@@ -683,10 +686,10 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return counts.reduce((sum, c) => ({ events: sum.events + c.events, messages: sum.messages + c.messages }), { events: 0, messages: 0 });
   }
 
-  /** Refused while the account is still paused: the drain would only hold the backlog again. */
+  /** Refused while the account is still paused or suspended: the drain would only hold the backlog again. */
   async replayHeldEvents(accountId: string): Promise<ReplayHeldResult> {
-    const { held, wabaIds } = await getControlPlaneStub(this.env).forwardingScope(requireAccountId(accountId, "accountId is required"));
-    if (held) return { ok: false, code: SUBSCRIPTION_REQUIRED };
+    const { held, suspended, wabaIds } = await getControlPlaneStub(this.env).forwardingScope(requireAccountId(accountId, "accountId is required"));
+    if (held) return { ok: false, code: suspended ? ACCOUNT_SUSPENDED : SUBSCRIPTION_REQUIRED };
     let replayed = 0;
     for (const wabaId of wabaIds) replayed += await this.stubFor(wabaId).replayHeld();
     console.log(JSON.stringify({ level: "info", area: "rpc", event: "held_replayed", accountId, replayed }));
@@ -1091,7 +1094,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const account = requireAccountId(accountId, "accountId is required");
     const source = declaredSource(input.source, "mcp") ?? "console_test";
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
-    if (waba === SUBSCRIPTION_REQUIRED) return { ok: false, code: SUBSCRIPTION_REQUIRED, detail: null };
+    if (waba === SUBSCRIPTION_REQUIRED || waba === ACCOUNT_SUSPENDED) return { ok: false, code: waba, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
 
     // A result, not a throw: the account's phones genuinely change between the
@@ -1232,7 +1235,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   ): Promise<SendTextResult> {
     const account = requireAccountId(accountId, "accountId is required");
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
-    if (waba === SUBSCRIPTION_REQUIRED) return { ok: false, code: SUBSCRIPTION_REQUIRED, detail: null };
+    if (waba === SUBSCRIPTION_REQUIRED || waba === ACCOUNT_SUSPENDED) return { ok: false, code: waba, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
 
     if (!waba.phones.some((phone) => phone.phoneNumberId === input.phoneNumberId)) {
@@ -1471,6 +1474,25 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return getControlPlaneStub(this.env).setPlatformReturnOrigin(account, origin);
   }
 
+  /**
+   * Operator-only and outside `GatewayApi`: suspends the account under a snake_case reason code,
+   * or lifts the suspension with null. Billing never touches it. See `docs/operations.md`,
+   * "Suspending an account".
+   */
+  async setAccountSuspension(accountId: string, reason: string | null): Promise<{ reason: string; at: number } | null> {
+    const account = requireAccountId(accountId, "accountId is required");
+    return getControlPlaneStub(this.env).setAccountSuspension(account, reason);
+  }
+
+  /**
+   * Operator-only and outside `GatewayApi`: lifts the WABA's bulk pause, whatever its reason.
+   * Returns the reason lifted and the number's `sendState`, null when no WABA has the id.
+   * See `docs/operations.md`, "Bulk pause".
+   */
+  async liftBulkPause(wabaId: string): Promise<BulkPauseLift | null> {
+    return getControlPlaneStub(this.env).liftBulkPause(wabaId);
+  }
+
   async setAccountName(accountId: string, name: string): Promise<void> {
     const account = requireAccountId(accountId, "accountId is required");
     return getControlPlaneStub(this.env).setAccountName(account, name);
@@ -1579,6 +1601,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     if (!publicOrigin) throw new Error("GATEWAY_PUBLIC_URL is required for dashboard Embedded Signup");
 
     const controlPlane = getControlPlaneStub(this.env);
+    if (await controlPlane.accountSuspension(id)) return { ok: false, error: ACCOUNT_SUSPENDED_ERROR, code: "failed" };
     // Single-use and account-bound. Consuming before the exchange means a
     // replayed post cannot start a second registration even if the first is
     // still in flight.

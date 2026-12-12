@@ -33,8 +33,8 @@ x-idempotency-key: <the batch's key>
   [WABAs and references](/wabas)). New top-level keys may be added: ignore the ones you do not
   know rather than rejecting the request.
 - On an account with [connect sessions](/connect-sessions) enabled, a batch can also hold one
-  notice from Eccos: [`waba_connected` or `waba_disconnected`](/connect-sessions#notices), never
-  mixed with WhatsApp [events](/event-reference).
+  notice from Eccos: [`waba_connected` or `waba_disconnected`](/connect-sessions#notices), or
+  [`template_status`](#template-status-notices), never mixed with WhatsApp [events](/event-reference).
 - The body is a **batch** of one or more events, and batches can arrive out of order. `at` is
   Meta's timestamp (whole seconds, times 1000), so statuses often tie; do not sort by it. Handle
   statuses forward-only: `sent`, then `delivered`, then `read`, ignoring anything older; `failed`
@@ -47,8 +47,26 @@ x-idempotency-key: <the batch's key>
   identifies a batch only. A new batch can re-include events you already received (Meta repeats
   events in its callbacks), and an erasure rewrites queued batches, which changes their key.
   Deduplicate per event: by `messageId` for incoming messages and echoes, and by
-  `(transportMessageId, type)` for statuses, by `(scheduleKey, at)` for `scheduled_failed` and by
-  `(wabaId, type, at)` for the two notices.
+  `(transportMessageId, type)` for statuses, by `(scheduleKey, at)` for `scheduled_failed`, by
+  `(wabaId, type, at)` for `waba_connected` and `waba_disconnected`, and by
+  `(wabaId, templateId, language, status, at)` for `template_status`.
+
+## Template status notices
+
+When Meta approves, rejects, pauses, disables or flags one of a WABA's templates, your
+webhook receives a `template_status` notice, signed and in its own batch:
+
+```json
+{ "type": "template_status", "at": 1751247548000, "templateId": "1689556908129835",
+  "name": "abandoned_cart", "language": "en", "status": "REJECTED", "reason": "INVALID_FORMAT" }
+```
+
+`status` is Meta's event for the template, as Meta sends it: `APPROVED`, `REJECTED`, `PAUSED`,
+`DISABLED`, `FLAGGED`, `REINSTATED`, `PENDING_DELETION` and others Meta may add. `reason` is Meta's
+reason code (`INVALID_FORMAT`, `PROMOTIONAL`, `NONE`...), absent when Meta gives none. `at` is when
+Meta sent it. Meta already refuses sends of a paused or disabled template; Eccos pauses nothing on
+its own for one template. Like the other notices, `template_status` is not stored as an event:
+[`GET /v1/wabas/{wabaId}/events`](/data-endpoints#events) does not return it.
 
 ## Acknowledging and retrying
 

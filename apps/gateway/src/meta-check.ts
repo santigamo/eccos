@@ -1,5 +1,5 @@
 import { getControlPlaneStub } from "./control-plane-stub";
-import { MetaGraphError, readWaba } from "./meta/connect-api";
+import { MetaGraphError, readPhoneQuality, readWaba } from "./meta/connect-api";
 import { classifyGraphError } from "./meta/graph-error";
 import { sendOpsAlert } from "./ops-alert";
 import { getAppConfig } from "./tenant-config";
@@ -27,9 +27,25 @@ async function readVerdict(env: Env, accountId: string, wabaId: string): Promise
     const waba = await getControlPlaneStub(env).getWabaRecord(accountId, wabaId);
     if (!waba) return null;
     await readWaba(getAppConfig(env), wabaId, waba.metaAccessToken);
+    await readQuality(env, accountId, wabaId, waba.metaAccessToken);
     return "ok";
   } catch (error) {
     return metaCheckVerdict(error);
+  }
+}
+
+/**
+ * Once the WABA read succeeded, one best-effort read of its numbers' quality (`phone-quality.ts`),
+ * which may pause or lift bulk sends (`bulk-pause.ts`). A failure is logged and never changes the
+ * verdict: it cannot count toward a disconnect.
+ */
+async function readQuality(env: Env, accountId: string, wabaId: string, token: string): Promise<void> {
+  try {
+    const phones = await readPhoneQuality(getAppConfig(env), wabaId, token);
+    await getControlPlaneStub(env).recordWabaQuality(accountId, wabaId, phones);
+  } catch (error) {
+    const code = error instanceof MetaGraphError ? error.code : null;
+    console.warn(JSON.stringify({ level: "warn", event: "waba_quality_read_failed", accountId, wabaId, code, errorType: error instanceof Error ? error.name : "unknown" }));
   }
 }
 

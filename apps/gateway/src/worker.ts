@@ -40,6 +40,10 @@ import { isSubscriptionRequired, SEND_REFUSED_ERROR, SUBSCRIPTION_REQUIRED } fro
 import { reconcilePendingWabas, reconcileWaba } from "./provisioning";
 import { syncFieldsByWaba } from "./sync-capture";
 import { parseAccountUpdates } from "@eccos/core/account-update";
+import { parseAccountAlerts } from "@eccos/core/account-alerts";
+import { parseTemplateStatusUpdates } from "@eccos/core/template-status";
+import { ACCOUNT_SUSPENDED, SUSPENDED_SEND_ERROR, isAccountSuspended } from "./account-suspension";
+import { sendOpsAlert } from "./ops-alert";
 import { checkActiveWabas, checkWaba } from "./meta-check";
 import { purgeRemovedWabas } from "./waba-purge";
 import { EccosGateway as Gateway } from "./gateway";
@@ -104,6 +108,14 @@ async function ownedWaba(
 
 /** What a send gets, with HTTP 402, while the account's billing status blocks sends. */
 const SEND_REFUSED = { ok: false, error: SEND_REFUSED_ERROR, code: SUBSCRIPTION_REQUIRED } as const;
+
+/** What a send gets, with HTTP 403, while the operator suspends the account. */
+const SEND_SUSPENDED = { ok: false, error: SUSPENDED_SEND_ERROR, code: ACCOUNT_SUSPENDED } as const;
+
+/** New broadcasts and scheduled sends while the WABA's bulk sends are paused (`bulk-pause.ts`). */
+function bulkPaused(c: AppContext, waba: AccountWaba): Response | null {
+  return waba.bulkPause ? c.json({ ok: false, error: "bulk_paused", reason: waba.bulkPause }, 409) : null;
+}
 
 const SEND_STATE_HEADER = "X-Eccos-Send-State";
 
@@ -332,6 +344,43 @@ async function applyAccountUpdates(c: AppContext, cid: string, payload: unknown)
   return updates.length;
 }
 
+/**
+ * Queues each `message_template_status_update` as a `template_status` notice to the WABA's
+ * owner (`platform-notices.ts`): never an event, never what activates the account. Throws when
+ * one could not be stored, so Meta retries.
+ */
+async function applyTemplateStatus(c: AppContext, cid: string, payload: unknown): Promise<number> {
+  const updates = parseTemplateStatusUpdates(payload);
+  for (const { wabaId, at, ...template } of updates) {
+    const meta = { wabaId, templateId: template.templateId, templateStatus: template.status, reason: template.reason ?? null };
+    let queued: boolean;
+    try {
+      queued = await getControlPlane(c.env).queueTemplateStatus(wabaId, { type: "template_status", at: at ?? Date.now(), ...template });
+    } catch (error) {
+      logEvent("webhook_template_status", cid, 503, { ...meta, errorType: error instanceof Error ? error.name : "unknown" });
+      throw error;
+    }
+    logEvent("webhook_template_status", cid, 200, { ...meta, queued });
+  }
+  return updates.length;
+}
+
+const ALERTED_SEVERITIES: ReadonlySet<string> = new Set(["CRITICAL", "WARNING"]);
+
+/** Logs every `account_alerts` change with ids and enums only, and alerts the operator on the ones that may need action. */
+function logAccountAlerts(c: AppContext, cid: string, payload: unknown): number {
+  const alerts = parseAccountAlerts(payload);
+  for (const alert of alerts) {
+    const { wabaId, entityType, entityId, severity, status, type } = alert;
+    logEvent("webhook_account_alert", cid, 200, { wabaId, entityType, entityId, severity, alertStatus: status, alertType: type });
+    if (!ALERTED_SEVERITIES.has(severity)) continue;
+    c.executionCtx.waitUntil(
+      sendOpsAlert(c.env, `Eccos: Meta account alert ${severity} ${type} (${status})\nWABA ${wabaId ?? "?"} · ${entityType} ${entityId ?? "?"}`),
+    );
+  }
+  return alerts.length;
+}
+
 app.post("/webhooks/meta", async (c) => {
   // Note: logging happens right before each early return so the handler keeps
   // returning quickly — no extra I/O or awaits are added on this path.
@@ -382,18 +431,24 @@ app.post("/webhooks/meta", async (c) => {
     });
     return c.json({ ok: false, error: "sync capture failed" }, 503);
   }
-  let accountUpdates = 0;
+  let wabaChanges = 0;
   try {
-    accountUpdates = await applyAccountUpdates(c, cid, payload);
+    wabaChanges = await applyAccountUpdates(c, cid, payload);
   } catch {
     return c.json({ ok: false, error: "account update failed" }, 503);
   }
+  try {
+    wabaChanges += await applyTemplateStatus(c, cid, payload);
+  } catch {
+    return c.json({ ok: false, error: "template status failed" }, 503);
+  }
+  wabaChanges += logAccountAlerts(c, cid, payload);
   const batches = mergeBatches([...parseMetaWebhookBatches(payload), ...parseMetaEchoesBatches(payload)]);
   const drops = messageDrops(payload);
   for (const drop of drops) logEvent("webhook_dropped", cid, 200, { ...drop });
   alertDrops(c, drops);
   if (batches.length === 0) {
-    if (accountUpdates > 0 && !syncCaptured) return c.json({ ok: true, received: 0 });
+    if (wabaChanges > 0 && !syncCaptured) return c.json({ ok: true, received: 0 });
     logEvent("webhook_ignored", cid, 200, {
       reason: syncCaptured ? "sync_only" : "no_events",
       wabaIds: webhookWabaIds(payload),
@@ -712,6 +767,7 @@ async function registerWabaRoute(c: AppContext) {
   } catch (err) {
     const error = errorMessage(err);
     if (isSubscriptionRequired(err)) return c.json({ ok: false, error, code: "subscription_required" }, 402);
+    if (isAccountSuspended(err)) return c.json({ ok: false, error, code: ACCOUNT_SUSPENDED }, 403);
     return c.json({ ok: false, error }, /already registered to another account/.test(error) ? 409 : 400);
   }
 }
@@ -822,6 +878,10 @@ app.post("/v1/connect-sessions", async (c) => {
     noStore(c);
     return c.json({ ok: true, ...session }, 201);
   } catch (error) {
+    if (isAccountSuspended(error)) {
+      logEvent("connect_session", cid, 403, { reason: ACCOUNT_SUSPENDED });
+      return c.json({ ok: false, error: ACCOUNT_SUSPENDED }, 403);
+    }
     const message = errorMessage(error);
     const status = message === PLATFORM_NOT_ENABLED ? 403 : message === RETURN_URL_NOT_ALLOWED ? 400 : 503;
     if (status === 503 && !isConnectConfigurationError(message)) throw error;
@@ -866,9 +926,10 @@ async function tenantSendTarget(
       recipient: string;
       metaBody: Record<string, unknown>;
     }
-  | { ok: false; status: 400 | 402 | 404; error: string; code?: typeof SUBSCRIPTION_REQUIRED }
+  | { ok: false; status: 400 | 402 | 403 | 404; error: string; code?: typeof SUBSCRIPTION_REQUIRED | typeof ACCOUNT_SUSPENDED }
 > {
   const waba = await getControlPlane(c.env).getWabaForSend(c.get("account").accountId, requestedWabaId(c));
+  if (waba === ACCOUNT_SUSPENDED) return { ...SEND_SUSPENDED, status: 403 };
   if (waba === SUBSCRIPTION_REQUIRED) return { ...SEND_REFUSED, status: 402 };
   if (!waba) return { ok: false, status: 404, error: "WABA is not configured" };
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
@@ -1142,8 +1203,14 @@ async function createBroadcastRoute(c: AppContext) {
     return c.json({ ok: false, error: "Idempotency-Key must be 1-255 printable ASCII characters" }, 400);
   }
   const waba = await getControlPlane(c.env).getWabaForSend(account.accountId, requestedWabaId(c));
+  if (waba === ACCOUNT_SUSPENDED) return c.json(SEND_SUSPENDED, 403);
   if (waba === SUBSCRIPTION_REQUIRED) return c.json(SEND_REFUSED, 402);
   if (!waba) return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  const paused = bulkPaused(c, waba);
+  if (paused) {
+    logEvent("broadcast_create", cid, 409, { wabaId: waba.wabaId, reason: "bulk_paused" });
+    return paused;
+  }
   if (Number(c.req.header("content-length") ?? 0) > MAX_BROADCAST_BODY_BYTES) {
     return c.json({ ok: false, error: "request body is too large" }, 413);
   }
@@ -1281,8 +1348,14 @@ async function putScheduledRoute(c: AppContext) {
     return c.json({ ok: false, error: "key must be 1-128 characters: letters, digits, . _ : -" }, 400);
   }
   const waba = await getControlPlane(c.env).getWabaForSend(account.accountId, requestedWabaId(c));
+  if (waba === ACCOUNT_SUSPENDED) return c.json(SEND_SUSPENDED, 403);
   if (waba === SUBSCRIPTION_REQUIRED) return c.json(SEND_REFUSED, 402);
   if (!waba) return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  const paused = bulkPaused(c, waba);
+  if (paused) {
+    logEvent("scheduled_put", cid, 409, { wabaId: waba.wabaId, reason: "bulk_paused" });
+    return paused;
+  }
   const notVerified = bulkRefused(c, waba);
   if (notVerified) {
     logEvent("scheduled_put", cid, 409, { wabaId: waba.wabaId, reason: waba.sendState });

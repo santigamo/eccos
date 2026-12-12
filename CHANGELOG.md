@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Template status notices, bulk pause for reputation, account suspension
+
+- The forwarded body can now hold a `template_status` notice (`{ at, templateId, name, language,
+  status, reason? }`) when Meta approves, rejects, pauses, disables or flags a template, from Meta's
+  `message_template_status_update` field. It never pauses anything and never activates the account.
+- The daily Meta check also reads each WABA's numbers' quality rating and messaging limit tier.
+  `GET /v1/wabas/{wabaId}/health` fills `quality` (per number `{ phoneNumberId, rating, limit,
+  updatedAt }`, null before the first read) and adds `bulkPause`, and the reasons
+  `account_suspended` and `bulk_paused`.
+- A WABA's broadcasts and scheduled sends pause on a number rated `RED` (`quality_red`, lifted by
+  the next read with none `RED`) or on Meta's error `368` (`meta_368`, lifted by the operator). New
+  ones answer `409 bulk_paused`; running ones wait instead of ending. Error `368` no longer halts a
+  broadcast nor fails a scheduled send. A delivered status never lifts a pause.
+- An operator can suspend an account (`GatewayRPC.setAccountSuspension`), independently of billing:
+  sends answer `403 account_suspended`, forwarding is held, and no number can be connected: every
+  connect path refuses before exchanging Meta's code.
+- Meta's `account_alerts` are logged with ids and enums only; `CRITICAL` and `WARNING` ones alert
+  the operator.
+
 ### Connect sessions, platform notices, and reconnects that keep a number live
 
 - `POST /v1/connect-sessions { reference, returnUrl }` answers `{ url, sessionId, expiresAt }`: a

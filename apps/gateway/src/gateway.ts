@@ -105,15 +105,20 @@ import { type OpsAlertEnv, sendOpsAlert } from "./ops-alert";
 import { watchGraph } from "./token-health";
 import { isPublicConfigKey } from "./private-config-keys";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
+import { ACCOUNT_SUSPENDED } from "./account-suspension";
 import type { ActivationTrigger } from "./funnel";
 import { type BulkHold, storedErrorBlockCode } from "./capabilities";
 import {
   type CapabilityFacts,
   capabilityFacts,
+  META_368,
   noteCapabilities,
   noteEventCapabilities,
+  noteMeta368,
   pendingCapabilities,
+  pendingMeta368,
   settleCapabilities,
+  settleMeta368,
 } from "./capability-evidence";
 import { type UsageFacts, usageFacts } from "./usage-facts";
 import type { PlatformNotice } from "./platform-notices";
@@ -161,6 +166,9 @@ interface ForwardCircuit {
  * can be stored in `deliveries.last_error` and read back by an operator. */
 /** Who asks about a WABA's own target, and whether the registry has the WABA operational. */
 export type TargetCaller = { accountId: string; operational: boolean };
+
+/** What the control plane answers while running broadcasts and scheduled sends must wait, not end. */
+const BULK_WAITS: ReadonlySet<string> = new Set([SUBSCRIPTION_REQUIRED, ACCOUNT_SUSPENDED, "bulk_paused"]);
 
 const NOT_OWNED_YET = "this WABA is not connected to the account yet: set the workspace target instead";
 
@@ -968,6 +976,15 @@ export class EccosGateway extends DurableObject<Env> {
     return { released, discarded };
   }
 
+  /** Keeps an account, billing or 368 refusal for the alarm to report. */
+  private noteSendBlock(errorJson: string | null, at: number): void {
+    const blockCode = storedErrorBlockCode(errorJson);
+    if (blockCode === null) return;
+    const noted368 = blockCode === META_368 && noteMeta368(this.sql, at);
+    const connectedAt = this.getConfigValue("CONNECTED_AT");
+    if (noteCapabilities(this.sql, connectedAt, { receivedAt: null, send: { state: "blocked", at, blockCode } }) || noted368) this.wakeNow();
+  }
+
   /** `waId` is the number Meta answered the send with (`contacts[0].wa_id`). It is the
    * key inbound messages use, so the send lands in the same conversation; the typed
    * `recipient` is the fallback when Meta omits it. */
@@ -1000,11 +1017,7 @@ export class EccosGateway extends DurableObject<Env> {
         source,
         now,
       );
-      const connectedAt = this.getConfigValue("CONNECTED_AT");
-      const blockCode = status === "failed" ? storedErrorBlockCode(errorJson) : null;
-      if (blockCode && noteCapabilities(this.sql, connectedAt, { receivedAt: null, send: { state: "blocked", at: now, blockCode } })) {
-        this.wakeNow();
-      }
+      if (status === "failed") this.noteSendBlock(errorJson, now);
       if (status !== "sent" || !transportMessageId) return;
       const message = messageFromOutbound({
         id: transportMessageId,
@@ -1037,7 +1050,7 @@ export class EccosGateway extends DurableObject<Env> {
           return [];
         }
       });
-      if (noteEventCapabilities(this.sql, connectedAt, statuses, now)) this.wakeNow();
+      if (noteEventCapabilities(this.sql, this.getConfigValue("CONNECTED_AT"), statuses, now)) this.wakeNow();
     });
     // After the send, never in its way: a template's copy is read from Meta and added when it comes back.
     if (template && transportMessageId) this.ctx.waitUntil(this.recordTemplateCopy(transportMessageId, template));
@@ -2104,7 +2117,7 @@ export class EccosGateway extends DurableObject<Env> {
 
     // The token comes before the claim: a run that dies here leaves no row `sending` with nothing sent.
     const token = await this.sendToken("scheduled");
-    if (typeof token !== "string" || token === "missing" || token === "unavailable" || token === SUBSCRIPTION_REQUIRED) {
+    if (typeof token !== "string" || token === "missing" || token === "unavailable" || BULK_WAITS.has(token)) {
       // Nothing is spent: the rows wait, and expire if the WABA stays disconnected or sends stay blocked.
       // A capability hold says why, and ends early once the number is verified (reportCapabilities).
       this.sql.exec(
@@ -2244,6 +2257,21 @@ export class EccosGateway extends DurableObject<Env> {
       );
       return;
     }
+    if (verdict === "blocked") {
+      // Waits, no attempt spent, until the bulk pause the refusal sets is lifted (or the send expires).
+      const kept = this.sql.exec(
+        `UPDATE scheduled_sends SET status = 'pending', error = ?, next_attempt_at = ?, updated_at = ?
+         WHERE account_id = ? AND key = ? AND status = 'sending'`,
+        error,
+        Math.min(now + 30_000, expiresAt),
+        now,
+        accountId,
+        key,
+      ).rowsWritten;
+      if (kept > 0) this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, source, phoneNumberId, null, { scheduleKey: key });
+      else this.noteSendBlock(error, now);
+      return;
+    }
     const reason = verdict === "unknown" ? "unknown" : "rejected";
     if (settle(reason === "unknown" ? "unknown" : "failed", null, error, reason)) {
       this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, source, phoneNumberId, null, { scheduleKey: key });
@@ -2311,10 +2339,11 @@ export class EccosGateway extends DurableObject<Env> {
         continue;
       }
       token ??= await this.sendToken("broadcast");
-      if (typeof token !== "string" || token === "missing" || token === "unavailable" || token === SUBSCRIPTION_REQUIRED) {
+      if (typeof token !== "string" || token === "missing" || token === "unavailable" || BULK_WAITS.has(token)) {
         this.requeue(id, due.map((row) => Number(row.seq)), Date.now());
         if (token === "missing") this.endBroadcast(id, "halted", "the WhatsApp Business Account is no longer connected", Date.now());
-        else if (typeof token !== "string" && token.refused === "send_blocked") {
+        // A 368 block is temporary: the broadcast waits for it like for a bulk pause.
+        else if (typeof token !== "string" && token.refused === "send_blocked" && token.blockCode !== META_368) {
           this.endBroadcast(id, "halted", `Meta blocked sending from this number (error ${token.blockCode ?? "unknown"})`, Date.now());
         }
         // Blocked sends wait too: the broadcast goes on once the account may send again.
@@ -2340,6 +2369,8 @@ export class EccosGateway extends DurableObject<Env> {
       if (halt) this.endBroadcast(id, "halted", halt.reason, Date.now());
       else if (this.breakerTripped(id)) {
         this.endBroadcast(id, "halted", `the first ${FAILURE_BREAKER} sends all failed`, Date.now());
+      } else if (results.some((result) => result.kind === "blocked")) {
+        this.sql.exec(`UPDATE broadcasts SET next_send_at = ? WHERE id = ?`, Date.now() + 30_000, id);
       } else if (throttled.length > 0) {
         const attempts = Math.max(...throttled.map((result) => result.attempts));
         this.sql.exec(`UPDATE broadcasts SET next_send_at = ? WHERE id = ?`, Date.now() + throttleDelayMs(attempts), id);
@@ -2361,7 +2392,7 @@ export class EccosGateway extends DurableObject<Env> {
     row: Record<string, SqlStorageValue>,
     defaults: unknown[] | null,
     cfg: { META_GRAPH_VERSION: string; META_ACCESS_TOKEN: string; META_PHONE_NUMBER_ID: string; META_WABA_ID: string },
-  ): Promise<{ kind: "done" } | { kind: "throttled"; attempts: number } | { kind: "halt"; reason: string }> {
+  ): Promise<{ kind: "done" } | { kind: "blocked" } | { kind: "throttled"; attempts: number } | { kind: "halt"; reason: string }> {
     const id = String(broadcast.id);
     const source = broadcast.created_via === "api" ? "api" : "broadcast";
     const seq = Number(row.seq);
@@ -2416,6 +2447,19 @@ export class EccosGateway extends DurableObject<Env> {
         seq,
       );
       return { kind: "throttled", attempts };
+    }
+    if (verdict === "blocked") {
+      // Back to the queue, no attempt spent: the refusal is what pauses bulk sends.
+      const kept = this.sql.exec(
+        `UPDATE broadcast_recipients SET status = 'queued', error = ?, updated_at = ? WHERE broadcast_id = ? AND seq = ?`,
+        error,
+        now,
+        id,
+        seq,
+      ).rowsWritten;
+      if (kept > 0) this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, source, cfg.META_PHONE_NUMBER_ID, null, { broadcastId: id });
+      else this.noteSendBlock(error, now);
+      return { kind: "blocked" };
     }
     if (settle(verdict === "unknown" ? "unknown" : "failed", null, error)) {
       this.logOutbound(null, recipient, JSON.stringify(body), "failed", error, source, cfg.META_PHONE_NUMBER_ID, null, { broadcastId: id });
@@ -2772,6 +2816,20 @@ export class EccosGateway extends DurableObject<Env> {
     }
     settleCapabilities(this.sql, this.getConfigValue("CONNECTED_AT"), pending, answer?.known ?? null);
     if (answer?.verified) resumeHeldScheduled(this.sql, Date.now());
+    return true;
+  }
+
+  /** Hands a noted error 368 to the control plane, which pauses bulk sends. False when the report failed. */
+  private async reportMeta368(): Promise<boolean> {
+    const at = pendingMeta368(this.sql);
+    if (at === null) return true;
+    try {
+      await getControlPlaneStub(this.env).recordBulkPause368(this.wabaIdForOps(), at);
+    } catch (error) {
+      this.logWarn("bulk-pause", "report-failed", error);
+      return false;
+    }
+    settleMeta368(this.sql, at);
     return true;
   }
 
@@ -3148,6 +3206,7 @@ export class EccosGateway extends DurableObject<Env> {
     lap("activation");
     // Before the scheduled and broadcast steps, so a number this run verified sends in it.
     if (!(await this.reportCapabilities())) wakes.push(Date.now() + 60_000);
+    if (!(await this.reportMeta368())) wakes.push(Date.now() + 60_000);
     lap("capabilities");
 
     // After the delivery wake is known: a slow control-plane call in sync must not hold it back.
@@ -3595,8 +3654,8 @@ export class EccosGateway extends DurableObject<Env> {
     return this.readToken(area, () => getControlPlaneStub(this.env).getMetaAccessTokenForWaba(this.wabaIdForOps()));
   }
 
-  /** As {@link metaToken}, for a broadcast or scheduled send: `subscription_required` while the
-   * account's status blocks sends, a hold while the number's sending is not verified. */
+  /** As {@link metaToken}, for a broadcast or scheduled send: a code from `BULK_WAITS` while the
+   * account or the WABA may not send in bulk, a hold while the number's sending is not verified. */
   private sendToken(area: string): Promise<string | "missing" | "unavailable" | BulkHold> {
     return this.readToken<string | BulkHold>(area, async () =>
       getControlPlaneStub(this.env).getBulkSendTokenForWaba(this.wabaIdForOps()),

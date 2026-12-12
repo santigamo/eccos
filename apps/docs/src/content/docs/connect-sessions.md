@@ -39,7 +39,8 @@ It answers `201`:
 
 Errors: `400` for a missing or invalid `reference`, or a `returnUrl` off the enabled origin
 (`return_url_not_allowed`), `401` for a missing or unknown key, and `403` when connect sessions are
-not enabled for the account.
+not enabled for the account, or with `account_suspended` when Eccos suspended it. A link handed out
+before a suspension comes back with `connectError=failed`.
 
 ## Coming back
 
@@ -62,8 +63,9 @@ session expired, the browser stays on Eccos's own page instead.
 
 ## Notices
 
-While connect sessions are enabled for your account, your [webhook](/webhooks) also receives two
-notices from Eccos, for every WABA of the account, signed and in the same `{ "wabaId", "events" }`
+While connect sessions are enabled for your account, your [webhook](/webhooks) also receives three
+notices from Eccos, for every WABA of the account: `waba_connected`, `waba_disconnected` and
+[`template_status`](/webhooks#template-status-notices), signed and in the same `{ "wabaId", "events" }`
 body as WhatsApp events, but always in a batch of their own. An account without connect sessions
 never gets them. They are not
 stored as events: [`GET /v1/wabas/{wabaId}/events`](/data-endpoints#events) does not return them,
