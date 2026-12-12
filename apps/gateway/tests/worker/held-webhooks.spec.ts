@@ -72,17 +72,19 @@ async function post(wabaId: string, messageId: string, phoneNumberId = "PNID1") 
   });
 }
 
-/** Re-runs Embedded Signup on the active test WABA, which sets it back to pending. */
+/** Re-runs Embedded Signup on the test WABA once it failed, which sets it back to pending.
+ * (An active WABA stays active through a reconnect: platform-notices.spec.ts.) */
 function reprovision() {
-  return cp((instance) =>
-    instance.beginWabaProvisioning({
+  return cp(async (instance) => {
+    instance.sql.exec("UPDATE wabas SET status = 'failed' WHERE waba_id = ?", TEST_WABA_ID);
+    return instance.beginWabaProvisioning({
       accountId: TEST_ACCOUNT_ID,
       wabaId: TEST_WABA_ID,
       metaAccessToken: "token-v2",
       callbackUrl: "https://gateway.example/webhooks/meta",
       phones: [{ phoneNumberId: "PNID1", displayPhoneNumber: "+34600000000" }],
-    }),
-  );
+    });
+  });
 }
 
 /** Leaves the test WABA `failed`, as a terminal provisioning failure does (with a sealed token, so it can be retried). */
@@ -119,23 +121,24 @@ describe("held webhooks", () => {
       expect.objectContaining({ wabaId: TEST_WABA_ID, released: 1, discarded: 0 }),
     ]);
     await runInDurableObject(gatewayStub(), (instance: EccosGateway) => alarmOf(instance));
-    expect(forwarded).toHaveLength(1);
-    expect(forwarded[0]).toContain("wamid.HELD");
+    // Beside the activation's `waba_connected` notice.
+    expect(forwarded.filter((body) => body.includes("wamid.HELD"))).toHaveLength(1);
     expect(JSON.stringify(log.mock.calls)).not.toContain("secret text");
   });
 
   it("a coexistence onboarding whose contacts sync Meta refuses (#10) activates and forwards its held events once", async () => {
     await gatewayStub().saveConfig({ SUBSCRIBER_WEBHOOK_URL: SUBSCRIBER_URL });
-    await cp((instance) =>
-      instance.beginWabaProvisioning({
+    await cp((instance) => {
+      instance.sql.exec("UPDATE wabas SET status = 'failed' WHERE waba_id = ?", TEST_WABA_ID);
+      return instance.beginWabaProvisioning({
         accountId: TEST_ACCOUNT_ID,
         wabaId: TEST_WABA_ID,
         metaAccessToken: "token-coex",
         callbackUrl: "https://gateway.example/webhooks/meta",
         phones: [{ phoneNumberId: "PNID1", displayPhoneNumber: "+34600000000" }],
         onboardingType: "coexistence",
-      }),
-    );
+      });
+    });
     await post(TEST_WABA_ID, "wamid.COEX_HELD");
     expect(await heldRows()).toBe(1);
 
@@ -224,7 +227,7 @@ describe("held webhooks", () => {
     expect(await heldRows()).toBe(0);
     expect(await inboundCount()).toBe(1);
     await runInDurableObject(gatewayStub(), (instance: EccosGateway) => alarmOf(instance));
-    expect(forwarded[0]).toContain("wamid.FAILED_HELD");
+    expect(forwarded.filter((body) => body.includes("wamid.FAILED_HELD"))).toHaveLength(1);
   });
 
   it("releases a hold of a failed WABA that became active before the hold landed", async () => {

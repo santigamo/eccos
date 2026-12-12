@@ -116,6 +116,8 @@ import {
   settleCapabilities,
 } from "./capability-evidence";
 import { type UsageFacts, usageFacts } from "./usage-facts";
+import type { PlatformNotice } from "./platform-notices";
+import { isEventBatch } from "./events-query";
 
 /** OpsAlertEnv: the three optional Telegram HQ secrets (src/ops-alert.ts). */
 interface Env extends OpsAlertEnv, SendRateLimitEnv {
@@ -587,6 +589,11 @@ export class EccosGateway extends DurableObject<Env> {
       // per number, so they are kept verbatim for reprocessing and are outside
       // the retention sweep.
       this.sql.exec(HELD_WEBHOOKS_TABLE);
+      // The platform notices already queued, by the control plane's handoff id (`acceptNotice`).
+      this.sql.exec(`CREATE TABLE IF NOT EXISTS platform_notices (
+        id          INTEGER PRIMARY KEY,
+        received_at INTEGER NOT NULL
+      );`);
       this.sql.exec(`CREATE TABLE IF NOT EXISTS sync_payloads (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
         fields      TEXT NOT NULL,
@@ -813,6 +820,32 @@ export class EccosGateway extends DurableObject<Env> {
       .exec(`SELECT origin FROM outbound_messages WHERE transport_message_id = ? AND origin IS NOT NULL LIMIT 1`, wamid)
       .toArray()[0];
     return row ? { ...ev, ...(JSON.parse(String(row.origin)) as EventOrigin) } : ev;
+  }
+
+  /**
+   * Queues a platform notice the control plane hands over, as a batch of its own: never an
+   * inbound event, and never what activates the account (`isEventBatch`). A repeat of the same
+   * handoff is dropped. False, queuing nothing, when this object holds another account's data.
+   */
+  acceptNotice(handoffId: number, accountId: string, notice: PlatformNotice): boolean {
+    const owner = this.ownerAccount();
+    if (owner !== null && owner !== accountId) return false;
+    const now = Date.now();
+    this.ctx.storage.transactionSync(() => {
+      const fresh = this.sql
+        .exec(`INSERT OR IGNORE INTO platform_notices (id, received_at) VALUES (?, ?) RETURNING id`, handoffId, now)
+        .toArray().length;
+      if (!fresh) return;
+      this.sql.exec(
+        `INSERT INTO deliveries (phone_number_id, payload, status, attempts, next_attempt_at, created_at)
+         VALUES (NULL, ?, 'pending', 0, ?, ?)`,
+        JSON.stringify({ events: [notice] }),
+        now,
+        now,
+      );
+    });
+    this.wakeNow();
+    return true;
   }
 
   /** `heldPending` tells the worker that batches held while the WABA was not active still
@@ -3842,6 +3875,7 @@ export class EccosGateway extends DurableObject<Env> {
     this.sql.exec(`DELETE FROM inbound_events  WHERE received_at < ?`, contentCutoff);
     this.sql.exec(`DELETE FROM outbound_messages WHERE created_at < ?`, contentCutoff);
     this.sql.exec(`DELETE FROM deliveries WHERE status IN ('delivered','failed') AND created_at < ?`, deliveryCutoff);
+    this.sql.exec(`DELETE FROM platform_notices WHERE received_at < ?`, deliveryCutoff);
     this.sql.exec(`DELETE FROM send_keys WHERE created_at < ?`, now - SEND_KEY_TTL_MS);
     // Recipients are phone numbers and message values: content, gone with the content window.
     this.sql.exec(
@@ -3978,7 +4012,7 @@ export class EccosGateway extends DurableObject<Env> {
       this.recordCircuit(httpStatus !== null && httpStatus < 500 && httpStatus !== 429, Date.now());
     }
     if (ok) {
-      this.noteActivation("webhook_2xx", Date.now());
+      if (isEventBatch(row.payload)) this.noteActivation("webhook_2xx", Date.now());
       console.log(JSON.stringify({ level: "info", event: "delivered", ...attempt }));
       return;
     }

@@ -496,6 +496,7 @@ describe("account-scoped control plane", () => {
         accountId,
         redirectUri: null,
         returnTo: null,
+        session: null,
       });
       expect(i.consumeConnectStateForAccount(state, accountId)).toBeNull();
     });
@@ -525,11 +526,11 @@ describe("account-scoped control plane", () => {
       { phoneNumberId: "PN_HTTP_B1", displayPhoneNumber: "+34 600 000 103" },
     ])).toHaveProperty("status", 202);
     await runInDurableObject(getGatewayStubForWaba(env, "WABA_HTTP_A"), async (gateway: EccosGateway) => {
-      expect(gateway.getSubscriberConfig({ accountId: "acc-http-a", operational: true })).toEqual({
+      // Its last forward is the `waba_connected` notice of its activation.
+      expect(gateway.getSubscriberConfig({ accountId: "acc-http-a", operational: true })).toMatchObject({
         url: "https://tenant-a.example/webhook",
         hasSecret: true,
-        lastForward: null,
-        latency: null,
+        lastForward: { status: "delivered" },
         circuitOpenUntil: null,
         consecutiveFailures: 0,
       });
@@ -710,9 +711,11 @@ describe("account-scoped control plane", () => {
         "PN_HOOK_HTTP_2",
         null,
       ]);
+      // The fourth batch, with no phone, is the `waba_connected` notice of the WABA's activation.
       expect(gateway.listDeliveries().map((row) => row.phone_number_id).sort()).toEqual([
         "PN_HOOK_HTTP_1",
         "PN_HOOK_HTTP_2",
+        null,
         null,
       ]);
     });

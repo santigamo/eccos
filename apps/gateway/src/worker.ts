@@ -3,7 +3,7 @@ import * as Sentry from "@sentry/cloudflare";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { getMedia } from "./media-store";
 import { releaseHeldBatches } from "./held-webhooks";
-import { connectRoutes } from "./routes/connect";
+import { connectRoutes, isConnectConfigurationError, startConnectSession } from "./routes/connect";
 import { constantTimeEqual, verifyMetaSignature } from "@eccos/core/signature";
 import {
   parseMetaEchoesBatches,
@@ -18,7 +18,14 @@ import { getAppConfig, tenantConfig } from "./tenant-config";
 import { watchGraph } from "./token-health";
 import { withTimeout } from "./with-timeout";
 import { getControlPlaneStub as getControlPlane } from "./control-plane-stub";
-import { PHONE_NUMBER_ID_PATTERN, WABA_ID_PATTERN, type AccountWaba, type WabaAccess } from "./control-plane";
+import {
+  PHONE_NUMBER_ID_PATTERN,
+  PLATFORM_NOT_ENABLED,
+  RETURN_URL_NOT_ALLOWED,
+  WABA_ID_PATTERN,
+  type AccountWaba,
+  type WabaAccess,
+} from "./control-plane";
 import { parseWabaReference } from "./waba-reference";
 import { bulkRefusal, sendBlockCode } from "./capabilities";
 import { eventCounts, messageDrops, webhookShape, webhookWabaIds, type MessageDrops } from "./webhook-diagnostics";
@@ -760,6 +767,7 @@ function wabaJson(waba: WabaAccess) {
     reference: waba.reference,
     status: waba.status,
     ...(reason ? { reason } : {}),
+    ...(waba.sessionId ? { sessionId: waba.sessionId } : {}),
     phones: waba.phones,
   };
 }
@@ -794,6 +802,30 @@ app.patch("/v1/wabas/:wabaId", async (c) => {
   }
   logEvent("waba_reference", cid, 200, { wabaId });
   return c.json({ ok: true, waba: wabaJson(result) });
+});
+
+// A platform's customer connects through a one-time link that lands back on the platform.
+app.post("/v1/connect-sessions", async (c) => {
+  const cid = correlationId(c);
+  const body = (await c.req.json().catch(() => null)) as { reference?: unknown; returnUrl?: unknown } | null;
+  const reference = parseWabaReference(body?.reference);
+  if (reference === null) return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
+  if (typeof body?.returnUrl !== "string") return c.json({ ok: false, error: RETURN_URL_NOT_ALLOWED }, 400);
+  try {
+    const session = await startConnectSession(c.env, c.get("account").accountId, new URL(c.req.url).origin, {
+      reference,
+      returnUrl: body.returnUrl,
+    });
+    logEvent("connect_session", cid, 201, { sessionId: session.sessionId });
+    noStore(c);
+    return c.json({ ok: true, ...session }, 201);
+  } catch (error) {
+    const message = errorMessage(error);
+    const status = message === PLATFORM_NOT_ENABLED ? 403 : message === RETURN_URL_NOT_ALLOWED ? 400 : 503;
+    if (status === 503 && !isConnectConfigurationError(message)) throw error;
+    logEvent("connect_session", cid, status, {});
+    return c.json({ ok: false, error: message }, status);
+  }
 });
 
 // --- Stateful per-account routes ----------------------------------------------
@@ -1405,6 +1437,10 @@ const worker = {
   fetch: app.fetch,
   scheduled: async (_controller: ScheduledController, env: Bindings): Promise<void> => {
     await reconcilePendingWabas(env);
+    // Platform notices whose handoff right after the change failed.
+    await getControlPlane(env)
+      .deliverWabaNotices()
+      .catch(() => console.warn(JSON.stringify({ level: "warn", area: "notices", event: "handoff-error" })));
     await getControlPlane(env)
       .runFunnelTimers()
       .catch(() => console.warn(JSON.stringify({ level: "warn", area: "funnel", event: "timers-error" })));
