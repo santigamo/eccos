@@ -176,7 +176,9 @@ which logs `held_expired`. Release is not ordered against live traffic:
 events ingested between activation and the release can reach the subscriber before older held
 ones. Erasure and export reach held events whatever the WABA's status: they check only that the
 account owns the WABA, so content held for a `pending` or `failed` provisioning can still be
-erased (`eraseByPhone`) or exported (`held` in `exportData`).
+erased (`eraseByPhone`) or exported (`held` in `exportData`). An active WABA also holds the batches
+of a number it does not register while Graph is asked for its numbers (operations.md, "A number
+added after onboarding"): adopted, they are ingested; otherwise deleted.
 
 Coexistence sync payloads (`sync_payloads` + `sync_payload_parts`: the raw `history` and
 `smb_app_state_sync` webhooks, split into parts under 1 MB) are **outside both windows** and are

@@ -97,6 +97,7 @@ import {
 } from "./scheduled";
 import { checkSendRate, sendRatePerMinute, type SendRateLimitEnv } from "./send-rate-limit";
 import { expireHeld, hasHeld, HELD_WEBHOOKS_TABLE, heldBatches, holdBatch, replaceHeld } from "./held-webhooks";
+import { PHONE_ALERT_EVERY_MS, PHONE_RECONCILE_EVERY_MS, PHONE_RECONCILE_LEASE_MS } from "./phone-reconcile";
 import { deriveHealth, readHealthEvidence } from "./health";
 import { EXPORT_SECTIONS, type ExportCursor, type ExportPage, type ExportSection, readExportPage, readExportSection } from "./export-pages";
 import { claimExport, type ExportClaim } from "./export-usage";
@@ -231,6 +232,9 @@ export const OPS_ALERT_INTERVAL_MS = 60 * 60 * 1000;
  * same zero rows. */
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const LAST_SWEEP_KEY = "__last_sweep_at__";
+const PHONE_RECONCILE_STARTED_KEY = "__phone_reconcile_started_at__";
+const PHONE_RECONCILE_ENDED_KEY = "__phone_reconcile_ended_at__";
+const PHONE_ALERT_KEY = "__phone_alert_at__";
 /**
  * The first activation seen for this WABA's current connection: `{at, trigger, connectedAt}`,
  * plus `reported` once the control plane has it. `connectedAt` is the provisioning saga's
@@ -945,16 +949,54 @@ export class EccosGateway extends DurableObject<Env> {
     return result;
   }
 
+  /**
+   * Holds a batch of a number the active WABA's registry lacks, while `phone-reconcile.ts` asks
+   * Meta. `reconcile` says this batch starts one, held or not (the hold is bounded). Null when
+   * one ran within the window: Meta was just asked, so the batch is not held.
+   */
+  async holdUnknownPhone(
+    phoneNumberId: string,
+    events: WhatsAppCallbackEvent[],
+  ): Promise<{ held: boolean; heldEvents: number; reconcile: boolean } | null> {
+    const now = Date.now();
+    const running = this.phoneReconcileRunning(now);
+    if (!running && now - Number(this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) ?? 0) < PHONE_RECONCILE_EVERY_MS) return null;
+    if (!running) this.saveConfig({ [PHONE_RECONCILE_STARTED_KEY]: String(now) });
+    return { ...(await this.hold(phoneNumberId, events)), reconcile: !running };
+  }
+
+  /** Ends the reconcile and, given the WABA's phones as Meta and the plan left them, releases. */
+  endPhoneReconcile(phoneNumberIds: string[] | null): { released: number; discarded: number } {
+    this.saveConfig({ [PHONE_RECONCILE_ENDED_KEY]: String(Date.now()) });
+    return phoneNumberIds ? this.releaseHeld(phoneNumberIds) : { released: 0, discarded: 0 };
+  }
+
+  /** True at most once per PHONE_ALERT_EVERY_MS: a number that stays unknown alerts once a day. */
+  claimPhoneAlert(): boolean {
+    const now = Date.now();
+    if (now - Number(this.getConfigValue(PHONE_ALERT_KEY) ?? 0) < PHONE_ALERT_EVERY_MS) return false;
+    this.saveConfig({ [PHONE_ALERT_KEY]: String(now) });
+    return true;
+  }
+
+  private phoneReconcileRunning(now: number): boolean {
+    const started = Number(this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) ?? 0);
+    return started > Number(this.getConfigValue(PHONE_RECONCILE_ENDED_KEY) ?? 0) && now - started < PHONE_RECONCILE_LEASE_MS;
+  }
+
   /** Ingests the held batches of the WABA's registered phones, now that it is active, and
-   * discards the rest. */
+   * discards the rest; while a phone reconcile runs, an unknown number's wait for its end. */
   releaseHeld(phoneNumberIds: string[]): { released: number; discarded: number } {
     const registered = new Set(phoneNumberIds);
+    const reconciling = this.phoneReconcileRunning(Date.now());
     let released = 0;
     let discarded = 0;
     for (const batch of heldBatches(this.sql)) {
       if (batch.phoneNumberId === null || registered.has(batch.phoneNumberId)) {
         this.ingest(batch.events);
         released += batch.events.length;
+      } else if (reconciling) {
+        continue;
       } else {
         discarded += batch.events.length;
       }

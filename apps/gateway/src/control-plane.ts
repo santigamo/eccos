@@ -2406,6 +2406,49 @@ export class EccosControlPlane extends DurableObject<Env> {
   }
 
   /**
+   * Adopts the numbers Meta lists on an active WABA that the registry lacks: one added after
+   * onboarding (`phone-reconcile.ts`). Each needs `mayAddNumber`, so a number added in WhatsApp
+   * Manager cannot get round the plan or a pause; one registered to another WABA is left alone.
+   * Queues `waba_connected` with the new list when it adopted any. Returns the WABA's phones
+   * and the numbers the plan refused.
+   */
+  async adoptLatePhones(
+    accountId: string,
+    wabaId: string,
+    listed: PhoneRecord[],
+  ): Promise<{ phones: PhoneRecord[]; refused: string[] }> {
+    const account = this.requireAccount(accountId);
+    const id = validateWabaId(wabaId, "wabaId");
+    const refused: string[] = [];
+    let adopted = 0;
+    const phones = this.ctx.storage.transactionSync(() => {
+      const active = this.sql.exec("SELECT 1 FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'active'", account, id);
+      if (active.toArray().length === 0) return phonesOf(id, this.sql);
+      const status = this.billingStatusOf(account);
+      let count = this.numbersOf(account);
+      for (const phone of listed) {
+        if (this.sql.exec("SELECT 1 FROM phones WHERE phone_number_id = ?", phone.phoneNumberId).toArray().length > 0) continue;
+        if (!mayAddNumber(status, count)) {
+          refused.push(phone.phoneNumberId);
+          continue;
+        }
+        this.sql.exec(
+          "INSERT INTO phones (waba_id, phone_number_id, display_phone_number) VALUES (?, ?, ?)",
+          id,
+          phone.phoneNumberId,
+          phone.displayPhoneNumber,
+        );
+        count += 1;
+        adopted += 1;
+      }
+      if (adopted > 0) queueConnected(this.sql, id, Date.now(), false);
+      return phonesOf(id, this.sql);
+    });
+    if (adopted > 0) await this.deliverWabaNotices();
+    return { phones, refused };
+  }
+
+  /**
    * Operator recovery: forget one sync recorded as issued and unconfirmed, so the
    * next re-check issues it again. Only for a failed WABA whose failure was read
    * as a refusal from Meta. The saga posts to every phone of the WABA while Meta's

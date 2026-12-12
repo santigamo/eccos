@@ -624,6 +624,17 @@ re-registers it as `pending` and clears the disconnection.
 It is handed to the WABA's Durable Object at once and, when that fails, by the five-minute cron
 (`handoff-failed` logs). Removing the WABA drops the ones not handed over and sends nothing.
 
+**A number added after onboarding.** Meta delivers a number added in WhatsApp Manager to an active
+WABA before Eccos registers it. The webhook holds its batches in the WABA's Durable Object and, at
+most once per 15 minutes per WABA, reads `GET /<waba_id>/phone_numbers` with the WABA's token off the
+response (`phone-reconcile.ts`). `adoptLatePhones` registers each listed number the registry lacks
+while `mayAddNumber` allows one more (a `setup`, `paused`, `closed` or `cancelled` account gets
+none), never one another WABA has, and queues `waba_connected` with the new phones. The held batches
+of adopted numbers are then ingested and the rest discarded; until the next window, an unknown
+number's batches are ignored as `phone_not_registered`. Anything but an adoption alerts ops at most
+once a day per WABA. The daily billing reconcile bills the new number. A `disconnected` WABA's
+unknown numbers are ignored, as before.
+
 **Reconnecting an active WABA.** A new Embedded Signup of a WABA that is `active` leaves it `active`
 and sending on its current token and phones: the new ones wait, sealed, in `wabas.reprovision`, and
 `provisioning_next_attempt_at > 0` marks the re-provisioning work that the cron and the callback's

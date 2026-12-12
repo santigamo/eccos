@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Numbers added to a connected WABA are adopted
+
+- A number added to an active WABA after onboarding no longer loses its messages: the webhook holds
+  them, reads the WABA's numbers from Meta (at most once per 15 minutes per WABA), adopts the new
+  ones the plan allows, and delivers what it held. The platform gets `waba_connected` with the new
+  `phones` (no `sessionId`). A number Meta does not list, or past the plan, is still ignored as
+  `phone_not_registered`, and alerts ops once a day.
+
 ### Connect sessions, platform notices, and reconnects that keep a number live
 
 - `POST /v1/connect-sessions { reference, returnUrl }` answers `{ url, sessionId, expiresAt }`: a

@@ -18,10 +18,10 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `webhook_ingested` | One per stored batch (WABA + phone) | `wabaId`, `phoneNumberId`, `eventCount`, `received`, `ingestMs` (the Durable Object's `ingest` call as the worker waited for it), one `n_<type>` count per event type: `n_reply`, `n_echo`, `n_status_sent` / `_delivered` / `_read` / `_failed`, `n_message_<messageType>`, `n_message_echo_<messageType>` |
 | `webhook_ignored` | A batch was parsed but not stored, or the webhook parsed to no event | `reason`, plus `wabaId`, `phoneNumberId`, `eventCount` for a batch, or `wabaIds`, `bodyBytes`, `shape` for `no_events` and `sync_only` |
 | `webhook_dropped` | Messages or echoes of a WABA parsed to no event | `wabaId`, `dropped` (count), `missing` (required fields absent, e.g. `from`; empty when they only carried nothing), `types` (`text+reaction`, `echo_text`), `keys` (their top-level key names) |
-| `webhook_held` | A batch of a WABA that is not active (`pending`: provisioning or a re-run Embedded Signup; or `failed`) was held in its Durable Object, to be ingested once it is active | `wabaId`, `phoneNumberId`, `eventCount`, `heldEvents` (total now held for the WABA) |
+| `webhook_held` | A batch of a WABA that is not active (`pending`: provisioning or a re-run Embedded Signup; or `failed`) was held in its Durable Object, to be ingested once it is active; or, with `reason: phone_reconcile`, a batch of a number the active WABA does not register, held while Graph is asked for the WABA's numbers (see `waba_phone_reconcile`) | `wabaId`, `phoneNumberId`, `eventCount`, `heldEvents` (total now held for the WABA), `reason` |
 | `webhook_ingest_failed` | The Durable Object write failed (answered 503, Meta retries) | `wabaIds`, `bodyBytes`, `errorType` |
 | `webhook_lookup_failed` | Reading a batch's WABA from the control plane failed, before any batch was stored (answered 503, Meta retries) | `wabaId`, `bodyBytes`, `errorType` |
-| `webhook_hold_failed` | Holding the batch of a WABA that is not active failed (answered 503, Meta retries) | `wabaIds`, `bodyBytes`, `errorType` |
+| `webhook_hold_failed` | Holding a batch failed (answered 503, Meta retries) | `wabaIds`, `bodyBytes`, `errorType` |
 | `webhook_sync_captured` | A coexistence sync payload was stored | `wabaId`, `fields`, and what was stored |
 | `webhook_account_update` | One per `account_update` change, acted on or not (a webhook carrying only these logs no `webhook_ignored`) | `wabaId` (`value.waba_info.waba_id` when present, else the entry id), `metaEvent` (Meta's `value.event`, e.g. `PARTNER_REMOVED`; `?` when absent), `details` (the rest of `value`: key paths, with a value only when it looks like a Meta enum, e.g. `disconnection_info.reason=PRIMARY_INACTIVITY`; `actor` keeps its key names only), `at` (Meta's event time, ms), `action` (`disconnect`, `reinstate`, `check` for a partner event that does not name this app: Graph is read for that WABA at once, or null), `changed` (the WABA's status moved). A failed write is logged with `status` 503 and `errorType`, and Meta retries |
 | `waba_disconnected` | An active WABA became `disconnected` | `accountId`, `wabaId`, `reason`, `source` (`webhook`, or `meta_check` from the cron). Not a `logEvent` line: no `status` or `correlationId` |
@@ -33,8 +33,8 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `no_events` | Nothing in the webhook maps to an event (a field Eccos does not forward, or every message dropped: see `webhook_dropped` and `shape`) |
 | `sync_only` | A coexistence sync webhook (`history`, `smb_app_state_sync`): stored (see `webhook_sync_captured`), nothing to forward live. Expected in bulk while a number imports its history |
 | `unknown_waba` | The WABA is not registered in the control plane |
-| `hold_full` | The WABA is `pending` or `failed` and already holds 5000 events |
-| `phone_not_registered` | The WABA is active but the phone number id is not registered under it |
+| `hold_full` | The WABA already holds 5000 events (`pending`, `failed`, or an active one's unknown number) |
+| `phone_not_registered` | The phone number id is not registered under the WABA, and either the WABA is `disconnected` or Graph was asked for its numbers in the last 15 minutes (`waba_phone_reconcile`) |
 | `invalid_waba_id` | The entry id is not a WABA id |
 
 ### Worker: `POST /v1/wabas/:wabaId[/phones/:phoneNumberId]/messages`
@@ -67,7 +67,7 @@ Meta's error `message` and `error_data` are never logged: they can echo the reci
 | `drain_yielded` | `forward` | `wabaId`, `reason`, `sent`, `left`: the alarm stopped starting forwards, after its 8 s budget (`reason: "budget"`) or because the circuit opened (`"circuit"`); the rows left go out on the next wakes |
 | `circuit_open` | `forward` | `wabaId`, `failures` (timeouts, network errors, 5xx or 429 in a row), `openUntil` (epoch ms): forwarding paused until then, then one probe delivery |
 | `circuit_closed` | `forward` | `wabaId`, `failures`, `openUntil` (of the pause it ends), `reason`: `answered` (the subscriber answered anything but 5xx or 429), `config` (webhook settings saved) or `retry` (manual retry) |
-| `held_released` | `ingest` | `wabaId`, `released`, `discarded` (events of a phone the active WABA does not register). Runs when provisioning activates the WABA (from `pending`, or from `failed` through a retry or re-check), or on its next webhook if activation raced a hold |
+| `held_released` | `ingest` | `wabaId`, `released`, `discarded` (events of a phone the active WABA does not register). Runs when provisioning activates the WABA (from `pending`, or from `failed` through a retry or re-check), when a phone reconcile ends, or on its next webhook if either raced a hold. While a phone reconcile runs, an unknown number's batches stay held |
 | `held_expired` | `ingest` | `wabaId`, `eventCount`: held events older than 3 days, deleted by the retention sweep |
 | `held_release_failed` | `ingest` | `wabaId`, `errorType`: a release failed; the events stay held until the next webhook's ingest retries it, or they expire |
 | `outbound_send` | `rpc` | A console send: `source` (`send_test` for a template test, `send_text` for the composer), then the same fields as the worker's `outbound_send` (no `invalid_target`) |
@@ -91,6 +91,8 @@ These lines carry no `area` or `status`.
 | `waba_removed` | A WABA was removed from its account, or the account did not own it (`changed: false`) | `accountId`, `wabaId`, `by` (`operator` or `console`), `changed`, `phoneNumberIds`, `unsubscribed` (Meta accepted the `DELETE subscribed_apps`), `stopped` (`{ scheduled, broadcasts }` cancelled or stopped; null when that call failed) |
 | `waba_remove_refused` | A removal changed nothing | `accountId`, `wabaId`, `by`, `error` (`provisioning`, or the operator guard's message) |
 | `waba_meta_check_suspended` | Two or more WABAs of one run were refused definitively: none was counted, and one Telegram ops alert goes out at most once a day (`level: warn`) | `refused`, `checked`, `verdicts` |
+| `waba_phone_reconcile` | An active WABA got a batch for a number it does not register, so its numbers were read from Graph (at most once per 15 minutes per WABA) | `accountId`, `wabaId`, `phoneNumberId` (the one that started it), `outcome` (`adopted`, or why not: `subscription_required` the plan allows no more numbers, `registered_elsewhere` another WABA has it, `not_listed` Meta does not list it, `failed` the read or the adoption failed), `released`, `discarded` (held events) |
+| `waba_phone_reconcile_failed` | Ending a phone reconcile failed; its held batches wait for the next release or expire (`level: warn`) | `accountId`, `wabaId`, `phoneNumberId`, `outcome` |
 | `waba_data_reset` | A WABA's first provisioning by another account deleted the previous owner's data, media and forwarding config | `accountId` (the new owner), `wabaId` |
 | `waba_purged` | The cron deleted the data of a WABA removed more than 30 days ago | `wabaId` |
 | `waba_purge_failed` | That purge failed; the next run retries (`level: warn`) | `wabaId`, `errorType` |
@@ -114,6 +116,9 @@ and logs an `area = ops-alert` warning.
 - **Daily Meta check refused several WABAs at once:** two or more definitive refusals in one cron
   run, so nothing was marked disconnected. At most once a day. Matching logs:
   `waba_meta_check_suspended`. A single WABA disconnected raises no alert.
+- **A number could not be adopted:** an active WABA gets messages for a number Eccos could not
+  adopt (any `waba_phone_reconcile` outcome but `adopted`), so they are discarded. At most once a
+  day per WABA. Matching logs: `waba_phone_reconcile`.
 
 ## Queries
 
