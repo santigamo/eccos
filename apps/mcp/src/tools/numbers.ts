@@ -41,6 +41,15 @@ function syncUnavailable(coexistence: CoexistenceResource): string {
   return lines.length > 0 ? lines.join(" ") : "Some WhatsApp Business app data was not imported. The person should contact Eccos support.";
 }
 
+/** Why Meta stopped letting Eccos use a disconnected WABA, and how the person gets it back. */
+export const whyDisconnected = (waba: AccountWabaResource) =>
+  waba.disconnection ? DISCONNECT_REASON[waba.disconnection.reason] : "Meta stopped letting Eccos use it.";
+
+export const RECONNECT = {
+  tool: "connect_link_create",
+  call: "If the account still exists, the person connects it again through a new connection link (connect_link_create with replace: true). Otherwise a workspace owner or admin removes it on the console's Numbers page.",
+} as const;
+
 /**
  * What to tell the agent about one WABA, keyed on structured state exactly as the console's
  * Numbers page is (lib/provisioning-copy.ts, numbers-table.tsx), never on `provisioningError`.
@@ -48,11 +57,12 @@ function syncUnavailable(coexistence: CoexistenceResource): string {
 function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps): { detail: string; nextTool: string | null } {
   const { coexistence } = waba;
   if (waba.status === "disconnected") {
-    const why = waba.disconnection ? DISCONNECT_REASON[waba.disconnection.reason] : "Meta stopped letting Eccos use it.";
-    return offer(deps, actor, `Disconnected: ${why} Eccos can no longer send from it; messages Meta still delivers keep arriving.`, {
-      tool: "connect_link_create",
-      call: "If the account still exists, the person connects it again through a new connection link (connect_link_create with replace: true). Otherwise a workspace owner or admin removes it on the console's Numbers page.",
-    });
+    return offer(
+      deps,
+      actor,
+      `Disconnected: ${whyDisconnected(waba)} Eccos can no longer send from it; messages Meta still delivers keep arriving.`,
+      RECONNECT,
+    );
   }
   if (waba.status === "failed") {
     const subject = waba.phones.length > 0 ? "This number is" : "This WhatsApp Business account is";
@@ -291,7 +301,9 @@ const HEALTH_DETAIL: Record<WabaHealthReason | "healthy", string> = {
   forwarding_delayed: "Degraded: event batches are waiting on retries to the webhook target.",
   sends_failing: "Degraded: several sends failed in the last hour for a transport or Meta-side reason.",
   setting_up: "Degraded: the number is still being set up or handed over. Call numbers_list to follow it.",
-  not_connected: "Unhealthy: the number is not connected, so nothing is received or sent. Call numbers_list for what to do.",
+  // status_get reads this reason only for a disconnected WABA; a failed one is refused before it.
+  not_connected:
+    "Unhealthy: this WABA is disconnected, so Eccos can no longer send from it; messages Meta still delivers keep arriving. Call numbers_list for what to do.",
   account_suspended: "Unhealthy: Eccos suspended this workspace: nothing is sent, and events are kept, not forwarded. The person should contact Eccos support.",
   forwarding_held: "Unhealthy: the workspace is paused or closed for billing, so events are kept, not forwarded, until it is resumed.",
   bulk_paused:
@@ -358,13 +370,11 @@ export const statusGet = defineTool({
     ]);
     if (!health) throw new Error("the WABA's health could not be read");
     const { lastForward, bulkPause, quality } = health;
-    const disconnected =
-      waba.status === "disconnected" ? " This WABA is disconnected: Eccos can no longer send from it. Call numbers_list for what to do." : "";
     return {
       wabaId: waba.wabaId,
       health: health.health,
       reason: health.reason,
-      detail: `${HEALTH_DETAIL[health.reason ?? "healthy"]}${disconnected}`,
+      detail: HEALTH_DETAIL[health.reason ?? "healthy"],
       target: health.target,
       lastForward: lastForward && {
         ...lastForward,

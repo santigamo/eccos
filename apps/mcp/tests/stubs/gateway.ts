@@ -280,8 +280,10 @@ export class GatewayRPC extends WorkerEntrypoint {
     return (
       fixture.health?.[wabaId] ?? {
         wabaId,
-        health: "healthy",
-        reason: null,
+        // As apps/gateway/src/health.ts wabaHealth: a failed or disconnected WABA is not connected.
+        ...(waba.status === "failed" || waba.status === "disconnected"
+          ? { health: "unhealthy" as const, reason: "not_connected" as const }
+          : { health: "healthy" as const, reason: null }),
         status: waba.status,
         target: "waba",
         lastForward: null,

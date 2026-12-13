@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { offer } from "./next";
+import { RECONNECT, whyDisconnected } from "./numbers";
 import { ToolError, defineTool } from "./registry";
 import { isoTime, ownedWaba, wabaIdInput } from "./scope";
 
@@ -92,12 +93,28 @@ export const webhookResubscribe = defineTool({
     const waba = await ownedWaba(deps, actor, input.wabaId);
     trail.note({ wabaId: waba.wabaId });
     // The console resubscribes only an active WABA (withScopedGateway's default scope).
+    if (waba.status === "disconnected") {
+      throw new ToolError(
+        offer(deps, actor, `WABA ${waba.wabaId} is disconnected: ${whyDisconnected(waba)} Resubscribing cannot fix that.`, RECONNECT).detail,
+      );
+    }
     if (waba.status !== "active") {
       throw new ToolError(
         offer(deps, actor, `WABA ${waba.wabaId} is ${waba.status}, not active, so there is no subscription to redo.`, {
           tool: "number_recheck",
           call: "Call number_recheck to finish its setup, which subscribes it.",
         }).detail,
+      );
+    }
+    // The gateway refuses to subscribe a WABA without a number, before it calls Meta (provisioning.ts resubscribeWaba).
+    if (waba.phones.length === 0) {
+      throw new ToolError(
+        offer(
+          deps,
+          actor,
+          `WABA ${waba.wabaId} has no business phone number yet, so there is no subscription to redo. The person adds one in WhatsApp Manager and Eccos picks it up on its own within minutes.`,
+          { tool: "number_recheck", call: "Call number_recheck once they have added it to check now." },
+        ).detail,
       );
     }
     const result = await gateway.resubscribe(waba.wabaId, actor.accountId);
