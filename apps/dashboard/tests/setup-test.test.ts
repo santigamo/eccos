@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ConversationSummary, InboundRow, OutboundRow } from "@eccos/gateway-contract";
 import { pendingActivation, windowLeft, WINDOW_MS } from "../src/lib/activation";
 import {
+  readOwnPhone,
   arrivedMessage,
   CLOCK_SLACK_MS,
   forwardOutcome,
@@ -162,5 +163,20 @@ describe("activation seam", () => {
     expect(windowLeft(null)).toBe(WINDOW_MS);
     expect(windowLeft(activation, Date.parse("2026-11-25T10:30:00Z"))).toBe(WINDOW_MS - 30 * 60_000);
     expect(windowLeft(activation, Date.parse("2026-11-29T00:00:00Z"))).toBe(0);
+  });
+});
+
+describe("the connected step's test: the customer's own mobile", () => {
+  test("a valid number, with its + code or as one of the connected number's country", () => {
+    expect(readOwnPhone("+34 699 000 111", "+34 612 345 678")).toEqual({ ok: true, digits: "34699000111" });
+    expect(readOwnPhone("699 000 111", "+34 612 345 678")).toEqual({ ok: true, digits: "34699000111" });
+    expect(readOwnPhone("+55 11 91234 5678", "+34 612 345 678")).toEqual({ ok: true, digits: "5511912345678" });
+  });
+
+  test("never something else, a BSUID included, nor the connected number itself", () => {
+    expect(readOwnPhone("12", "+34 612 345 678")).toEqual({ ok: false, reason: "invalid" });
+    expect(readOwnPhone("US.13491208655302741918", "+34 612 345 678")).toEqual({ ok: false, reason: "invalid" });
+    expect(readOwnPhone("699 000 111", "")).toEqual({ ok: false, reason: "invalid" });
+    expect(readOwnPhone("0034 612-345-678", "+34 612 345 678")).toEqual({ ok: false, reason: "business" });
   });
 });

@@ -9,7 +9,7 @@ import { setup } from "../../messages/setup";
 import { type FailureCopy, friendlyFailure, sendTestFailureCopy } from "../../lib/failure";
 import { FailureActionLink } from "../dashboard/failure-action";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
-import { digitsOf, plusNumber, type SendOutcome, sendToOutcome, shortTime } from "../../lib/setup-test";
+import { digitsOf, HELLO_WORLD, plusNumber, type SendOutcome, sendToOutcome, shortTime } from "../../lib/setup-test";
 import { listOutbound, sendTemplateTest } from "../../server/gateway";
 import { sendSnippet, SendSnippet } from "../dashboard/api-keys";
 import { Callout } from "../ui/callout";
@@ -19,9 +19,6 @@ import type { Proof } from "./activation-paywall";
 import { CopyLink } from "./self-test-qr";
 import { CLOCK } from "./use-latest-exchange";
 import { Waiting } from "./waiting";
-
-/** Meta's sample template, there on every new WABA: the one send that needs no approval wait. */
-const HELLO_WORLD = { templateName: "hello_world", languageCode: "en_US" };
 
 /**
  * 2.C2: the key once, the operator's own phone, and a copy-paste send. Success

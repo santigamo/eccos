@@ -316,7 +316,8 @@ export function useEmbeddedSignup({
           guards.left = true;
           const phone = result.data.display_phone_number || result.data.connected[0]?.display_phone_number || "";
           const phoneNumberId = result.data.phone_number_id || result.data.connected[0]?.phone_number_id || "";
-          setLive((now) => ({ ...now, connected: { at: Date.now(), phone, phoneNumberId } }));
+          const wabaId = result.data.waba_id;
+          setLive((now) => ({ ...now, connected: { at: Date.now(), phone, phoneNumberId, wabaId } }));
           return;
         }
         // Anything short of a clean connect is explained by /numbers, a loader read.

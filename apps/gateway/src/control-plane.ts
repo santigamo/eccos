@@ -57,6 +57,7 @@ import {
   funnelMailer,
   funnelOf,
   type FunnelRow,
+  nudgeDue,
   PAUSE_NOTICE_MS,
   pendingPause,
   warningAt,
@@ -1707,6 +1708,11 @@ export class EccosControlPlane extends DurableObject<Env> {
       accountId,
     ).rowsWritten;
     if (changed === 0) return;
+    // A queued "nothing went through yet" email is no longer true: dropped unsent, as a stale one is.
+    this.sql.exec(
+      "UPDATE funnel_mail SET sent_at = 0 WHERE account_id = ? AND sent_at IS NULL AND kind IN ('activation_nudge', 'never_activated_warning')",
+      accountId,
+    );
     funnelEvent("activated", accountId, this.organizationOf(accountId), { wabaId, trigger });
     if (this.billingOn() && this.billingStatusOf(accountId) === "setup") {
       const via = trigger === "webhook_2xx" ? "webhook" : "outbound";
@@ -1767,8 +1773,9 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /**
    * The funnel timers, from the cron: an account in `setup` (stored or by default) whose clock
-   * runs is warned 24h before its 72h window ends, or on day 12 without activating, and pauses at
-   * the deadline but never sooner than 24h after that warning. Billing off, nothing is timed. Every other status, a paid
+   * runs is nudged on day 2 without activating, warned 24h before its 72h window ends or on day
+   * 12 without activating, and pauses at the deadline but never sooner than 24h after that
+   * warning. Billing off, nothing is timed. Every other status, a paid
    * one included, is never touched: the pause is one conditional UPDATE, so a payment written
    * first wins. Each step queues its funnel email; `sendFunnelMail` sends it.
    */
@@ -1784,6 +1791,10 @@ export class EccosControlPlane extends DurableObject<Env> {
       )
       .toArray() as unknown as (FunnelRow & { account_id: string })[];
     for (const row of rows) {
+      // Queued once per account: a later tick's insert is ignored.
+      if (nudgeDue(row, now)) {
+        this.queueFunnelMail(row.account_id, { kind: "activation_nudge", connectedAt: Number(row.connected_at) });
+      }
       const pause = pendingPause(row);
       const warnAt = warningAt(row);
       if (!pause || warnAt === null) continue;

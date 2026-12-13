@@ -18,13 +18,14 @@ export interface ProviderTemplate extends RenderedTemplate {
   locale: Locale;
 }
 
-/** How each email ends: the recovery note and the day-12 warning are signed with a name, the others with its title. */
+/** How each email ends: the recovery note, the day-2 nudge and the day-12 warning are signed with a name, the others with its title. */
 const SIGNOFF = {
   "funnel-recovery": { style: "plain", signoff: "santi" },
   "funnel-activated": { style: "shell", signoff: "founder" },
   "funnel-window-ending": { style: "shell", signoff: "founder" },
   "funnel-paused": { style: "shell", signoff: "founder" },
   "funnel-never-activated": { style: "shell", signoff: "santi" },
+  "funnel-activation-nudge": { style: "plain", signoff: "santi" },
 } as const satisfies Record<FunnelTemplateName, { style: "plain" | "shell"; signoff: "santi" | "founder" }>;
 
 export const FUNNEL_TEMPLATES: ProviderTemplate[] = LOCALES.flatMap((locale) =>

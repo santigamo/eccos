@@ -47,6 +47,8 @@ export function funnelDeps(env: Cloudflare.Env): FunnelDeps {
 }
 
 export const NUMBERS_PATH = "/numbers";
+/** The setup wizard (`routes/setup.tsx`), where a live test proves the number works. */
+export const SETUP_PATH = "/setup";
 /** The billing page (eccos-dbb3.7), where the subscription starts. */
 export const SUBSCRIBE_PATH = "/billing";
 
@@ -131,6 +133,11 @@ function compose(input: FunnelMailInput, phone: string | undefined, origin: stri
           };
         },
       };
+    case "activation_nudge":
+      return {
+        template: "funnel-activation-nudge",
+        variables: (locale) => ({ phone: phone ?? mailCopy[locale].yourNumber, url: new URL(SETUP_PATH, origin).href }),
+      };
     case "never_activated_warning":
       return {
         template: "funnel-never-activated",
@@ -147,6 +154,7 @@ function compose(input: FunnelMailInput, phone: string | undefined, origin: stri
 /** The status each email is still true in: once the account subscribes it is stale. `activated` already happened. */
 const ONLY_UNSUBSCRIBED: Partial<Record<FunnelKind, BillingStatus>> = {
   window_ending: "setup",
+  activation_nudge: "setup",
   never_activated_warning: "setup",
   paused: "paused",
 };
