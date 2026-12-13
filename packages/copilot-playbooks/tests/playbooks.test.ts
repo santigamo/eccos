@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { LOCALES, PLAYBOOKS, playbookSchema } from "../src";
 
+const pauses = (id: string) =>
+  PLAYBOOKS.find((entry) => entry.id === id)?.steps.flatMap((step, i) => (step.privacyPause ? [i] : [])) ?? [];
+
 describe("playbook", () => {
   test("every entry passes the schema", () => {
     for (const entry of PLAYBOOKS) expect(playbookSchema.parse(entry)).toEqual(entry);
@@ -27,5 +30,18 @@ describe("playbook", () => {
       expect(entry.unverifiedLocales).not.toContain("en");
       expect(entry.steps.some((step) => step.path)).toBe(true);
     }
+  });
+
+  test("vision pauses on the step right before a card screen, and on the password screen itself", () => {
+    const cardEntries = ["credit-line", "previous-partner-billing", "payment-method"];
+    for (const id of cardEntries) {
+      const steps = PLAYBOOKS.find((entry) => entry.id === id)?.steps ?? [];
+      const card = steps.findIndex((step) => step.path?.en[0] === "Payment methods");
+      expect([id, card > 0, pauses(id)]).toEqual([id, true, [card - 1]]);
+    }
+    // Logging in at facebook.com is the password screen.
+    expect(pauses("login")).toEqual([0]);
+    const paused = PLAYBOOKS.filter((entry) => pauses(entry.id).length).map((entry) => entry.id);
+    expect(paused.sort()).toEqual([...cardEntries, "login"].sort());
   });
 });

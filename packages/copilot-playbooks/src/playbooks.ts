@@ -2,11 +2,18 @@ import type { Playbook } from "./schema";
 
 type Step = Playbook["steps"][number];
 
+const REMOVE_WHATSAPP_FROM_PAGE = {
+  en: ["Settings", "Business tools", "Facebook & Instagram", "Remove WhatsApp"],
+  es: ["Ajustes", "Herramientas para la empresa", "Facebook e Instagram", "Quitar WhatsApp"],
+  it: ["Impostazioni", "Strumenti per l'azienda", "Facebook e Instagram", "Rimuovi WhatsApp"],
+  pt: ["Configurações", "Ferramentas comerciais", "Facebook e Instagram", "Remover a conta do WhatsApp"],
+};
+
 const ACCOUNT_BILLING = {
-  en: ["Business Settings", "Billing and payments", "Accounts", "Your WhatsApp account"],
-  es: ["Configuración del negocio", "Facturación y pagos", "Cuentas", "Tu cuenta de WhatsApp"],
-  it: ["Impostazioni aziendali", "Fatturazione e pagamenti", "Account", "Il tuo account WhatsApp"],
-  pt: ["Configurações do negócio", "Cobrança e pagamentos", "Contas", "Sua conta do WhatsApp"],
+  en: ["Business Settings", "Billing and payments", "Accounts", "your WhatsApp account"],
+  es: ["Configuración del negocio", "Facturación y pagos", "Cuentas", "tu cuenta de WhatsApp"],
+  it: ["Impostazioni aziendali", "Fatturazione e pagamenti", "Account", "il tuo account WhatsApp"],
+  pt: ["Configurações do negócio", "Cobrança e pagamentos", "Contas", "sua conta do WhatsApp"],
 };
 
 const OPEN_ACCOUNT_BILLING: Step = {
@@ -78,12 +85,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
       {
         where: "app",
         do: "Remove WhatsApp from the Facebook Page. If Meta's error shows an unlink link, that works too. The Page's WhatsApp button and ads that open WhatsApp stop working; chats stay.",
-        path: {
-          en: ["Settings", "Business tools", "Facebook & Instagram", "Remove WhatsApp"],
-          es: ["Ajustes", "Herramientas para la empresa", "Facebook e Instagram", "Quitar WhatsApp"],
-          it: ["Impostazioni", "Strumenti per l'azienda", "Facebook e Instagram", "Rimuovi WhatsApp"],
-          pt: ["Configurações", "Ferramentas comerciais", "Facebook e Instagram", "Remover a conta do WhatsApp"],
-        },
+        path: REMOVE_WHATSAPP_FROM_PAGE,
       },
     ],
     doNotTouch: [
@@ -188,7 +190,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     triggers: { codes: ["login-stuck"], cues: ["Facebook login page inside Meta's window"] },
     explanation: "Meta's window needs a Facebook session in the same browser before it can show the steps.",
     steps: [
-      { where: "computer", do: "Log in at facebook.com in this same browser." },
+      { where: "computer", do: "Log in at facebook.com in this same browser.", privacyPause: true },
       { where: "meta", do: "Come back and open Meta's window again from the console." },
     ],
     doNotTouch: [],
@@ -285,14 +287,14 @@ export const PLAYBOOKS: readonly Playbook[] = [
     phase: "after-connect",
     triggers: {
       codes: ["10", "2593184"],
-      cues: ["Application does not have permission", "credit line allocated from a previous provider"],
+      cues: ["sending fails with Application does not have permission", "credit line allocated from a previous provider"],
     },
     explanation:
-      "A previous provider's credit line is still attached to the WhatsApp account, and while it is there Meta will not use the customer's own card.",
+      "When sends fail, a previous provider's credit line is often still attached to the WhatsApp account, and while it is there Meta will not use the customer's own card.",
     steps: [
       {
         where: "computer",
-        do: "Check whether a credit line allocated from the previous provider is listed, and whether it shows as revoked. If it is not revoked, ask that provider to revoke it.",
+        do: "Find the credit line allocated from the previous provider. Go on only if it shows as revoked (Access removed); if not, the previous provider must revoke it first.",
         path: {
           en: ["Business Settings", "Billing and payments", "Credit lines"],
           es: ["Configuración del negocio", "Facturación y pagos", "Líneas de crédito"],
@@ -300,7 +302,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
           pt: ["Configurações do negócio", "Cobrança e pagamentos", "Linhas de crédito"],
         },
       },
-      OPEN_ACCOUNT_BILLING,
+      { ...OPEN_ACCOUNT_BILLING, do: `Once the line shows as revoked: ${OPEN_ACCOUNT_BILLING.do}` },
       SET_CARD_AS_DEFAULT,
     ],
     doNotTouch: [
@@ -311,6 +313,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
       "Adding another card while the line is attached: Meta ignores it.",
       "Creating a new WhatsApp account in the same portfolio: in coexistence Meta reuses the app's account.",
       "Moving to a new portfolio: sending stops being refused but deliveries still fail with code 10.",
+      "Error 10 on the coexistence syncs (contacts and history): the credit line neither causes it nor clears it.",
     ],
     verify: "send-ok",
     escalate: "The line is not revoked and the previous provider does not act, or Set as default is not offered.",
@@ -380,6 +383,28 @@ export const PLAYBOOKS: readonly Playbook[] = [
     escalate: "Every card fails.",
   },
   {
+    id: "restricted",
+    phase: "after-connect",
+    triggers: { codes: ["131031", "368"], cues: ["Account locked by Meta", "Meta restricted this WhatsApp account"] },
+    explanation: "Meta locked or restricted the WhatsApp account, usually for a policy or quality issue, and refuses its sends.",
+    steps: [
+      {
+        where: "computer",
+        do: "Read the restriction, and request a review if it is wrong.",
+        path: {
+          en: ["WhatsApp Manager", "Account quality"],
+          es: ["Administrador de WhatsApp", "Calidad de la cuenta"],
+          it: ["WhatsApp Manager", "Qualità dell'account"],
+          pt: ["Gerenciador do WhatsApp", "Qualidade da conta"],
+        },
+      },
+    ],
+    doNotTouch: ["Do not move the number to another account or provider to get around it."],
+    knownDeadEnds: [],
+    verify: "send-ok",
+    escalate: "Meta rejects the review, or Account quality shows no way to request one.",
+  },
+  {
     id: "stuck-partner",
     phase: "after-connect",
     triggers: {
@@ -394,6 +419,11 @@ export const PLAYBOOKS: readonly Playbook[] = [
     explanation:
       "Linking the number to a Facebook Page after connecting can make Meta split the account and leave Eccos's partner access stuck, so webhooks stop while everything looks subscribed.",
     steps: [
+      {
+        where: "app",
+        do: "Only if the number is still linked to the Facebook Page: remove WhatsApp from the Page first, or connecting again fails with 2655123.",
+        path: REMOVE_WHATSAPP_FROM_PAGE,
+      },
       {
         where: "computer",
         do: "Remove Eccos from the partners of your business portfolio.",

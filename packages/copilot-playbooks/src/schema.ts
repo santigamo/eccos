@@ -3,6 +3,9 @@ import { z } from "zod";
 export const LOCALES = ["en", "es", "it", "pt"] as const;
 export type Locale = (typeof LOCALES)[number];
 
+/** The console's own signals, for blockers Meta reports without a code. */
+export const SIGNAL_CODES = ["popup-blocked", "login-stuck", "closed-at-qr", "webhooks-stopped"] as const;
+
 const labels = z.array(z.string().min(1)).min(1);
 
 /** Labels to tap in order, verbatim from the interface the user sees in each language. */
@@ -27,8 +30,8 @@ export const playbookSchema = z
     phase: z.enum(["connect", "after-connect"]),
     triggers: z
       .object({
-        /** Meta error codes or subcodes, or the console's kebab-case signal when Meta gives none. */
-        codes: z.array(z.string().regex(/^(\d+|[a-z]+(-[a-z]+)*)$/)).min(1),
+        /** Meta error codes or subcodes, or the console's signal when Meta gives none. */
+        codes: z.array(z.union([z.string().regex(/^\d+$/), z.enum(SIGNAL_CODES)])).min(1),
         /** Short visual cues on screen, in English. */
         cues: z.array(z.string().min(1)),
       })
