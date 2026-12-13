@@ -136,6 +136,35 @@ describe("api_key_create", () => {
     expect(audits()[0]).toMatchObject({ outcome: "failed", detail: "too_many_pending", resource: { delivery: "claim" } });
   });
 
+  it("does not count expired claims toward the 20, and a new claim expires about 10 minutes ahead", async () => {
+    const expired = pendingClaims("acct-a", 20).map((claim) => ({ ...claim, expiresAt: Date.now() - 1_000 }));
+    await seed("acct-a", [], [...expired, ...pendingClaims("acct-a", 19)]);
+    const client = await connect(await grantToken(elevated()));
+    const before = Date.now();
+    const result = await structuredOf(client, "api_key_create");
+    await client.close();
+
+    expect(result.status).toBe("claim_ready");
+    const ahead = Date.parse(result.expiresAt as string) - before;
+    expect(ahead).toBeGreaterThan(9 * 60_000);
+    expect(ahead).toBeLessThanOrEqual(10 * 60_000 + 5_000);
+  });
+
+  it("issues no key for an inline retry before approval, and exactly one after", async () => {
+    const actor = makeActor();
+    const issued = async () => (await methods()).filter((method) => method === "issueApiKey").length;
+    const client = await connect(await grantToken(actor));
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect((await call(client, "api_key_create", { delivery: "inline" })).structuredContent).toMatchObject({ status: "approval_required" });
+    }
+    expect(await issued()).toBe(0);
+
+    await consoleStub.approve(actor, Date.now() + 86_400_000);
+    expect(await structuredOf(client, "api_key_create", { delivery: "inline" })).toMatchObject({ status: "issued" });
+    await client.close();
+    expect(await issued()).toBe(1);
+  });
+
   it("asks for approval without an elevation, and makes nothing", async () => {
     const client = await connect(await grantToken(makeActor()));
     const result = await call(client, "api_key_create", { delivery: "inline" });
@@ -218,6 +247,29 @@ describe("api_keys_list", () => {
     });
     const [token] = await gatewayStub.claimTokens();
     expect(JSON.stringify(listed)).not.toContain(token?.split(".")[1]);
+  });
+
+  it("omits expired claims", async () => {
+    const [live, stale] = pendingClaims("acct-a", 2);
+    await seed("acct-a", [], [{ ...(stale as SecretClaim), expiresAt: Date.now() - 1_000 }, live as SecretClaim]);
+    const client = await connect(await grantToken(makeActor()));
+    const listed = await structuredOf(client, "api_keys_list");
+    await client.close();
+
+    expect((listed.pendingClaims as { label: string }[]).map((claim) => claim.label)).toEqual(["label-0"]);
+  });
+
+  it("does not offer api_key_create while an API key claim waits to be redeemed", async () => {
+    await seed("acct-a", [], pendingClaims("acct-a", 1));
+    const client = await connect(await grantToken(makeActor()));
+    const listed = await structuredOf(client, "api_keys_list");
+    await client.close();
+
+    expect(listed).toMatchObject({
+      detail:
+        "0 active keys, 0 revoked, 1 pending claim. An API key claim is waiting to be redeemed: whoever holds its command or link redeems it before it expires, and the key appears here then.",
+      nextTool: null,
+    });
   });
 
   it("points at api_key_create when no key is active", async () => {

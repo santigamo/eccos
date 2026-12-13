@@ -16,8 +16,8 @@ export const apiKeysList = defineTool({
   stepUp: false,
   title: "List API keys and pending claims",
   description: [
-    "Lists this workspace's /v1 API keys (never their values) and its pending claims: secrets nobody has claimed yet, with when each expires.",
-    "A key made by claim appears once it is claimed.",
+    "Lists this workspace's /v1 API keys (never their values) and its pending claims: keys made by api_key_create that nobody has",
+    "claimed yet, with when each expires. A key made by claim appears once it is claimed.",
   ].join(" "),
   inputSchema: z.object({}),
   outputSchema: z.object({
@@ -31,7 +31,7 @@ export const apiKeysList = defineTool({
     ),
     pendingClaims: z.array(
       z.object({
-        kind: z.enum(["api_key", "subscriber_secret"]).describe("subscriber_secret: a webhook signing secret."),
+        kind: z.enum(["api_key", "subscriber_secret"]).describe("subscriber_secret: a webhook signing secret, which no tool makes."),
         label: z.string().nullable(),
         wabaId: z.string().nullable(),
         createdAt: z.string(),
@@ -55,7 +55,12 @@ export const apiKeysList = defineTool({
       gateway.listSecretClaims(actor.accountId),
     ]);
     const active = keys.filter((key) => key.revokedAt === null).length;
-    const fact = `${active} active ${active === 1 ? "key" : "keys"}, ${keys.length - active} revoked, ${claims.length} pending ${claims.length === 1 ? "claim" : "claims"}.`;
+    const keyClaimPending = claims.some((claim) => claim.kind === "api_key");
+    const counts = `${active} active ${active === 1 ? "key" : "keys"}, ${keys.length - active} revoked, ${claims.length} pending ${claims.length === 1 ? "claim" : "claims"}.`;
+    const fact =
+      active === 0 && keyClaimPending
+        ? `${counts} An API key claim is waiting to be redeemed: whoever holds its command or link redeems it before it expires, and the key appears here then.`
+        : counts;
     return {
       keys: keys.map((key) => ({
         keyId: key.keyId,
@@ -71,7 +76,12 @@ export const apiKeysList = defineTool({
         expiresAt: isoTime(claim.expiresAt) as string,
         createdByYou: claim.creatorUserId === actor.userId,
       })),
-      ...offer(deps, actor, fact, ...(active === 0 ? [{ tool: "api_key_create" as const, call: "Call api_key_create to make one for the /v1 API." }] : [])),
+      ...offer(
+        deps,
+        actor,
+        fact,
+        ...(active === 0 && !keyClaimPending ? [{ tool: "api_key_create" as const, call: "Call api_key_create to make one for the /v1 API." }] : []),
+      ),
     };
   },
 });

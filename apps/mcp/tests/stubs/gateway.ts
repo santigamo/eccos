@@ -39,6 +39,8 @@ import type {
 export interface AccountFixture {
   resources: AccountResources;
   subscriber?: Record<string, SubscriberConfig>;
+  /** Whether the account's own forwarding target is set. */
+  accountWebhook?: boolean;
   templates?: Record<string, TemplatesResult>;
   /** What each write answers; a write without one succeeds. */
   results?: {
@@ -116,6 +118,10 @@ export class GatewayRPC extends WorkerEntrypoint {
   async hasSubscriber(wabaId: string, accountId: string): Promise<boolean> {
     const fixture = owned("hasSubscriber", accountId, wabaId);
     return (fixture.subscriber?.[wabaId]?.url ?? null) !== null;
+  }
+
+  async hasAccountWebhook(accountId: string): Promise<boolean> {
+    return owned("hasAccountWebhook", accountId).accountWebhook === true;
   }
 
   async listTemplates(wabaId: string, _limit: number | undefined, accountId: string, options?: { after?: string; name?: string }): Promise<TemplatesResult> {
@@ -280,8 +286,10 @@ export class GatewayRPC extends WorkerEntrypoint {
     return (
       fixture.health?.[wabaId] ?? {
         wabaId,
-        health: "healthy",
-        reason: null,
+        // As apps/gateway/src/health.ts wabaHealth: a failed or disconnected WABA is not connected.
+        ...(waba.status === "failed" || waba.status === "disconnected"
+          ? { health: "unhealthy" as const, reason: "not_connected" as const }
+          : { health: "healthy" as const, reason: null }),
         status: waba.status,
         target: "waba",
         lastForward: null,

@@ -41,13 +41,19 @@ function syncUnavailable(coexistence: CoexistenceResource): string {
   return lines.length > 0 ? lines.join(" ") : "Some WhatsApp Business app data was not imported. The person should contact Eccos support.";
 }
 
+/** Why Meta stopped letting Eccos use a disconnected WABA. */
+export const whyDisconnected = (waba: AccountWabaResource) =>
+  waba.disconnection ? DISCONNECT_REASON[waba.disconnection.reason] : "Meta stopped letting Eccos use it.";
+
 /**
  * What to tell the agent about one WABA, keyed on structured state exactly as the console's
  * Numbers page is (lib/provisioning-copy.ts, numbers-table.tsx), never on `provisioningError`.
  */
 function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps): Guidance {
   const { coexistence } = waba;
-  if (waba.status === "disconnected") return disconnectedGuidance(waba, actor, deps);
+  if (waba.status === "disconnected") {
+    return reconnectAdvice(waba, actor, deps, `Disconnected: ${whyDisconnected(waba)} Eccos can no longer send from it; messages Meta still delivers keep arriving.`);
+  }
   if (waba.status === "failed") {
     const subject = waba.phones.length > 0 ? "This number is" : "This WhatsApp Business account is";
     // Once a once-only import was requested, connecting again would re-issue it: support only.
@@ -97,12 +103,12 @@ function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps
 }
 
 /**
- * A disconnected WABA, by Meta's reason (docs: platforms.md, `waba_disconnected`): a disabled
- * account comes back on its own when Meta lifts the ban, and a deleted one cannot come back.
+ * How a disconnected WABA comes back, after `fact`, by Meta's reason (docs: platforms.md,
+ * `waba_disconnected`): a disabled account returns on its own when Meta lifts the ban, and a
+ * deleted one cannot return.
  */
-function disconnectedGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps): Guidance {
+export function reconnectAdvice(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps, fact: string): Guidance {
   const reason = waba.disconnection?.reason;
-  const fact = `Disconnected: ${reason ? DISCONNECT_REASON[reason] : "Meta stopped letting Eccos use it."} Eccos can no longer send from it; messages Meta still delivers keep arriving.`;
   if (reason === "account_disabled") {
     return {
       detail: `${fact} Reconnecting will not help: when Meta lifts the ban, Eccos reactivates it by itself. Do not ask the person to reconnect it.`,
@@ -310,7 +316,8 @@ const HEALTH_DETAIL: Record<WabaHealthReason | "healthy", string> = {
   forwarding_delayed: "Degraded: event batches are waiting on retries to the webhook target.",
   sends_failing: "Degraded: several sends failed in the last hour for a transport or Meta-side reason.",
   setting_up: "Degraded: the number is still being set up or handed over.",
-  not_connected: "Unhealthy: the number is not connected, so nothing is received or sent.",
+  // number_health_get reads this reason only for a disconnected WABA; a failed one is refused before it.
+  not_connected: "Unhealthy: this WABA is disconnected, so Eccos can no longer send from it; messages Meta still delivers keep arriving.",
   account_suspended: "Unhealthy: Eccos suspended this workspace: nothing is sent, and events are kept, not forwarded. The person should contact Eccos support.",
   forwarding_held: "Unhealthy: the workspace is paused or closed for billing, so events are kept, not forwarded, until it is resumed.",
   bulk_paused:
@@ -379,9 +386,7 @@ export const numberHealthGet = defineTool({
     ]);
     if (!health) throw new Error("the WABA's health could not be read");
     const { lastForward, bulkPause, quality } = health;
-    const fact = `${HEALTH_DETAIL[health.reason ?? "healthy"]}${
-      waba.status === "disconnected" ? " This WABA is disconnected: Eccos can no longer send from it." : ""
-    }`;
+    const fact = HEALTH_DETAIL[health.reason ?? "healthy"];
     const follow = waba.status === "disconnected" || health.reason === "setting_up" || health.reason === "not_connected";
     return {
       wabaId: waba.wabaId,

@@ -603,6 +603,11 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return this.accountWebhook(requireAccountId(accountId, "accountId is required"));
   }
 
+  /** Whether the account's forwarding target is set, without the URL: the view-level read. */
+  async hasAccountWebhook(accountId: string): Promise<boolean> {
+    return (await this.getAccountWebhook(accountId)).url !== null;
+  }
+
   /** A change wakes the account's WABAs; one that cannot be woken drains on its next alarm. */
   async setAccountWebhook(
     input: SetSubscriberConfigInput,

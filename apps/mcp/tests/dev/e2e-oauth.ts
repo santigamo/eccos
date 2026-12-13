@@ -222,14 +222,15 @@ await call("workspace_get");
 const claim = (await call("api_key_create", { label: "e2e" })).result as { claimUrl?: string };
 const token = new URL(claim.claimUrl as string).hash.slice(1);
 const redeem = () => fetch(`${CONSOLE}/api/claim`, { method: "POST", body: new URLSearchParams({ token }) });
+// Before the first POST, so that POST's success proves a GET (a link preview) spends nothing.
+const peek = await fetch(`${CONSOLE}/api/claim?token=${token}`);
+record("GET /api/claim before redeeming", { status: peek.status });
 const first = await redeem();
 const secret = await first.text();
 secrets.push(secret);
 record("POST /api/claim", { status: first.status, type: first.headers.get("content-type"), keyPrefix: secret.slice(0, 3) });
 const again = await redeem();
 record("POST /api/claim again", { status: again.status, body: await again.json() });
-const peek = await fetch(`${CONSOLE}/api/claim?token=${token}`);
-record("GET /api/claim", { status: peek.status });
 const v1 = await fetch(`${GATEWAY}/v1/wabas/100200300/templates`, { headers: { authorization: `Bearer ${secret}` } });
 record("the claimed key on /v1", { status: v1.status });
 await call("api_keys_list");

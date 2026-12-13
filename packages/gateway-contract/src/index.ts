@@ -1607,6 +1607,9 @@ export interface GatewayApi {
   ): Promise<{ ok: true; savedAt: number }>;
   /** The account's forwarding target. Console-only: no `/v1` route reads or writes it. */
   getAccountWebhook(accountId: string): Promise<AccountWebhook>;
+  /** Whether the account has a forwarding target, and nothing else: the view-level fact behind
+   * a setup checklist before any WABA. */
+  hasAccountWebhook(accountId: string): Promise<boolean>;
   /**
    * Write the account's forwarding target, with {@link SetSubscriberConfigInput}'s meaning per
    * field. `changed` is false when it already held exactly this; a change wakes the account's

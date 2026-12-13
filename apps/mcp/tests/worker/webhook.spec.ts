@@ -138,6 +138,14 @@ describe("webhook_get", () => {
     );
     expect(await gatewayStub.calls()).toEqual([]);
   });
+
+  it("challenges a grant without eccos:view, which finding the WABA needs", async () => {
+    await seedA();
+    const response = await postMcp(toolsCall("webhook_get"), { token: await grantToken(operator(), ["eccos:operate"]) });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("www-authenticate")).toContain('scope="eccos:view"');
+    expect(await gatewayStub.calls()).toEqual([]);
+  });
 });
 
 describe("webhook_resubscribe", () => {
@@ -160,6 +168,40 @@ describe("webhook_resubscribe", () => {
 
     expect(text).toBe(
       "WABA waba-1 is pending, not active, so there is no subscription to redo. Call number_recheck to finish its setup, which subscribes it.",
+    );
+    expect(await writes("resubscribe")).toEqual([]);
+  });
+
+  it("sends a disconnected WABA to a new connection link, not to number_recheck", async () => {
+    await seedA({ ...wabaIn("disconnected", "waba-1", "acct-a", ["111"]), disconnection: { reason: "partner_removed", at: 3 } });
+    const client = await connect(await grantToken(elevated()));
+    const text = errorOf(await call(client, "webhook_resubscribe"));
+    await client.close();
+
+    expect(text).toBe(
+      "WABA waba-1 is disconnected: the business removed Eccos as a partner of the WhatsApp Business account. Resubscribing cannot fix that. If the account still exists, the person connects it again through a new connection link; otherwise a workspace owner or admin removes it on the console's Numbers page. Call connect_link_create with replace: true and give them the link.",
+    );
+    expect(await writes("resubscribe")).toEqual([]);
+  });
+
+  it("does not ask to reconnect a WABA Meta disabled", async () => {
+    await seedA({ ...wabaIn("disconnected", "waba-1", "acct-a", ["111"]), disconnection: { reason: "account_disabled", at: 3 } });
+    const client = await connect(await grantToken(elevated()));
+    const text = errorOf(await call(client, "webhook_resubscribe"));
+    await client.close();
+
+    expect(text).toMatch(/Reconnecting will not help: when Meta lifts the ban, Eccos reactivates it by itself\./);
+    expect(text).not.toMatch(/connect_link_create/);
+  });
+
+  it("tells the person to add a number to an active WABA that has none, without calling the gateway", async () => {
+    await seedA(activeWaba("waba-1", "acct-a", []));
+    const client = await connect(await grantToken(elevated()));
+    const text = errorOf(await call(client, "webhook_resubscribe"));
+    await client.close();
+
+    expect(text).toBe(
+      "WABA waba-1 has no business phone number yet, so there is no subscription to redo. The person adds one in WhatsApp Manager and Eccos picks it up on its own within minutes. Call number_recheck once they have added it to check now.",
     );
     expect(await writes("resubscribe")).toEqual([]);
   });
@@ -205,6 +247,14 @@ describe("webhook_resubscribe", () => {
     const response = await postMcp(toolsCall("webhook_resubscribe"), { token: await grantToken(elevated(), ["eccos:view"]) });
     expect(response.status).toBe(403);
     expect(response.headers.get("www-authenticate")).toContain('scope="eccos:configure"');
+  });
+
+  it("challenges a grant without eccos:view, which finding the WABA needs", async () => {
+    await seedA();
+    const response = await postMcp(toolsCall("webhook_resubscribe"), { token: await grantToken(elevated(), ["eccos:configure"]) });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("www-authenticate")).toContain('scope="eccos:view"');
+    expect(await gatewayStub.calls()).toEqual([]);
   });
 });
 

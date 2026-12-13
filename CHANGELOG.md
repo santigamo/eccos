@@ -20,7 +20,7 @@
   so a viewer is no longer sent to consent again. Audit lines carry the WABA a call resolved and
   the template id `template_create` made; `connect_session_create` is audited.
 - The server sends `instructions`; annotations match what each tool does (`workspace_get` reads
-  Meta); descriptions are shorter, and a test caps `tools/list` (49,534 to 41,623 characters).
+  Meta); descriptions are shorter, and a test caps `tools/list` (49,534 to 41,669 characters).
 - `MCP_SCOPES` in `packages/console-contract` is the one list of grantable scopes.
 
 ### MCP webhook and API key tools

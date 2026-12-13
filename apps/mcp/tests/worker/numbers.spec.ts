@@ -449,8 +449,14 @@ describe("number_health_get", () => {
     await client.close();
 
     expect(result.isError).toBeFalsy();
-    expect(result.structuredContent).toMatchObject({ wabaId: "waba-1", counts: STATUS.counts });
-    expect((result.structuredContent as { detail: string }).detail).toMatch(/This WABA is disconnected: Eccos can no longer send from it\./);
+    expect(result.structuredContent).toMatchObject({
+      wabaId: "waba-1",
+      health: "unhealthy",
+      reason: "not_connected",
+      detail:
+        "Unhealthy: this WABA is disconnected, so Eccos can no longer send from it; messages Meta still delivers keep arriving. Call numbers_list for what to do.",
+      counts: STATUS.counts,
+    });
   });
 
   it("refuses a WABA of another account and never calls the gateway for it", async () => {

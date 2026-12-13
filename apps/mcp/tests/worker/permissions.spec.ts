@@ -255,6 +255,15 @@ describe("permissions table", () => {
         ],
       ],
     },
+    hasAccountWebhook: {
+      action: "view",
+      evidence: [
+        [
+          consoleGateway,
+          `async (gateway) => (await gateway.getAccountWebhook((await resolveOrganizationAccount(gateway)).accountId)).url !== null, "view", );`,
+        ],
+      ],
+    },
     listTemplates: {
       action: "view",
       evidence: [[consoleGateway, `{ action: "view", wabaId: data?.wabaId, scope: "any" }, async (gateway, scope) => (await gateway.listTemplates(`]],

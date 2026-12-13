@@ -5,7 +5,7 @@ beforeEach(resetStubs);
 
 /**
  * tools/list is in every agent's context on every turn. Measured as JSON characters: 49,534 for
- * these 20 tools before the descriptions were trimmed, 41,623 after. Raise a ceiling only for a
+ * these 20 tools before the descriptions were trimmed, 41,669 after. Raise a ceiling only for a
  * reason a tool's caller needs.
  */
 const TOTAL_CEILING = 42_000;

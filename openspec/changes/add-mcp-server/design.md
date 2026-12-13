@@ -334,7 +334,7 @@ for the action that spends the customer's money with Meta and reaches real peopl
 | `eccos:view` | Read status, numbers, templates, logs | viewer |
 | `eccos:operate` | Retry deliveries, cancel broadcasts and scheduled sends, read the webhook config | operator |
 | `eccos:send` | Send messages: test templates, text, broadcasts, scheduled sends | operator |
-| `eccos:configure` | Templates, webhook config, resubscribe, re-check a number, phone settings | admin |
+| `eccos:configure` | Templates, resubscribe, re-check a number, phone settings | admin |
 | `eccos:administer` | Connection link, API keys, billing state and checkout, export | admin |
 | `offline_access` | A refresh token | any |
 
@@ -569,7 +569,7 @@ need view next to their own scope.
 
 | Tool | Does | Scope | Backed by | Missing |
 |---|---|---|---|---|
-| `workspace_get` | Who the agent acts as, the workspace, role, granted scopes, `elevatedUntil`, and a setup checklist: subscription (only for admin or owner, who may see billing), numbers, webhook, API key, approved template | view | `authorize` result, `listAccountResources` (without `keys`), `hasSubscriber`, `listTemplates`; `getBilling` and `listApiKeys` (count only) when the connection holds administer | Nothing. The checklist mirrors `lib/setup-checklist.ts` |
+| `workspace_get` | Who the agent acts as, the workspace, role, granted scopes, `elevatedUntil`, and a setup checklist: subscription (only for admin or owner, who may see billing), numbers, webhook, API key, approved template | view | `authorize` result, `listAccountResources` (without `keys`), `hasSubscriber` (`hasAccountWebhook` before any WABA), `listTemplates` for at most 10 WABAs; `getBilling` and `listApiKeys` (count only) when the connection holds administer | Nothing. The checklist mirrors `lib/setup-checklist.ts` |
 | `billing_get` | Whether numbers can be added, connected numbers, monthly price. Admin or owner, as in the console, so an agent never sees more than its person | administer | `billing/account.ts` `billingState` | `ConsoleRPC.getBilling` |
 | `billing_link_create` | The Creem checkout URL, or the portal when a subscription exists | administer | `billing/account.ts` `checkoutUrl`, `portalUrl` | `ConsoleRPC.startCheckout`, `openBillingPortal` |
 | `connect_link_create` | Mint the Embedded Signup link for a person to open; `replace` to supersede a live one | administer ⬆ | `issueConnectLink` | Nothing. The token exists only in this result, as today |
@@ -591,8 +591,9 @@ need view next to their own scope.
 | `template_delete` | Delete a template | configure | `deleteTemplate` | Nothing |
 | `template_send_test` | Send an approved template to one recipient | send | `sendTemplateTest` | Nothing |
 
-The only gateway change in phase 1 is the secret claim: one control-plane table and two
-`GatewayRPC` methods, modelled on connection links.
+The gateway changes in phase 1 are the secret claim (one control-plane table and two
+`GatewayRPC` methods, modelled on connection links) and `hasAccountWebhook`, the view-level fact
+the console's checklist reads before any number, without the URL.
 
 Phase 1 is everything needed for the full path with a number the customer brings through
 Embedded Signup: connect the agent, subscribe, connect the number, point the webhook, issue a key,
@@ -728,7 +729,7 @@ Each phase ships on its own and leaves the product coherent.
 | Phase | Contents | Depends on | Outcome |
 |---|---|---|---|
 | 0. Groundwork | `better-auth` 1.7.14 → 1.7.27 with the re-checks its own comments call for; merge PR #78; the spikes | — | Advisories closed; step-up enforced; the unknowns in this design answered |
-| 1. Connect and set up | Authorization server in the console, consent and workspace step, Connected agents, `ConsoleRPC`, `apps/mcp`, elevation, secret claims, the 19 phase-1 tools, contract and threat-model amendments | 0 | An agent takes a customer from nothing to a tested number, with three human links |
+| 1. Connect and set up | Authorization server in the console, consent and workspace step, Connected agents, `ConsoleRPC`, `apps/mcp`, elevation, secret claims, the 20 phase-1 tools, contract and threat-model amendments | 0 | An agent takes a customer from nothing to a tested number, with three human links |
 | 2. Observe and operate | The phase-2 tools | 1 | An agent can run day-to-day operations and debug delivery |
 | 3. Phone management | Core and gateway Graph calls, the phase-3 tools, the same actions in the console | 1 | An agent can add and register a number the customer owns, and manage its profile |
 | 4. Campaigns and team | RPC methods for broadcasts and scheduled sends, members over `ConsoleRPC`, the phase-4 tools | 2 | Parity with the console for sending and team work |

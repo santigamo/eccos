@@ -33,10 +33,10 @@ Eccos has not been submitted.
    | Permission | Lets the assistant |
    | --- | --- |
    | `eccos:view` | See your numbers, their health and your templates |
-   | `eccos:operate` | Retry and cancel work in progress |
+   | `eccos:operate` | See where your events go (retrying and cancelling work in progress come later) |
    | `eccos:send` | Send WhatsApp messages (they reach real people and Meta charges for them) |
    | `eccos:configure` | Create, edit and delete templates, re-check a number, redo its Meta webhook subscription, tag it with your own reference |
-   | `eccos:administer` | Make the link that connects a number, start a connect session for a platform's customer, create API keys, see billing and get the payment link |
+   | `eccos:administer` | Make the link that connects a number, start a connect session for a platform's customer, create and revoke API keys, see billing and get the payment link |
 
 The assistant acts as you. It can never do more than your role in the workspace allows: a viewer's
 assistant can only look, even if every box is ticked.
@@ -71,6 +71,7 @@ link says it was already claimed and you did not claim it, revoke the key in the
 | "Can we add a second number? Send me the payment link." | `billing_get`, `billing_link_create` |
 | "Where do our events go?" | `webhook_get` |
 | "Create an API key for our backend." | `api_key_create` |
+| "Revoke the API key we made for staging." | `api_keys_list`, `api_key_revoke` |
 | "Tag this WhatsApp account with our customer id cus_123." | `number_reference_set` |
 | "Start a connect session for our customer cus_123." (platforms) | `connect_session_create` |
 
