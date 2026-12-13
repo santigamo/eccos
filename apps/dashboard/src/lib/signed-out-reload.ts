@@ -15,11 +15,14 @@ export function resetOnSignedOutReload(router: Pick<AnyRouter, "navigate">): voi
   }) as AnyRouter["navigate"];
 }
 
-/** Only the path decides; the base just lets a relative href parse. */
+const RELATIVE = "http://console.invalid";
+
+/** A public auth page of this console: a relative href, or an absolute one on this origin. */
 function toPublicPage(target: string | undefined): boolean {
   if (!target) return false;
   try {
-    return PUBLIC_PATHS.has(new URL(target, "http://console.invalid").pathname);
+    const url = new URL(target, RELATIVE);
+    return (url.origin === RELATIVE || url.origin === window.location.origin) && PUBLIC_PATHS.has(url.pathname);
   } catch {
     return false;
   }

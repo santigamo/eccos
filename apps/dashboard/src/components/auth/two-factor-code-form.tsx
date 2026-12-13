@@ -70,6 +70,7 @@ export function TwoFactorCodeForm({
         </FieldLabel>
         <Input
           id={id}
+          data-avisso-mask
           autoComplete="one-time-code"
           inputMode={backup ? "text" : "numeric"}
           autoFocus

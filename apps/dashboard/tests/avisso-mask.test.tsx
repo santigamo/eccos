@@ -19,6 +19,8 @@ const { BackupCodes, VerifyStep } = await import("../src/components/dashboard/tw
 const { SigningSecretField } = await import("../src/components/dashboard/forwarding-target");
 const { ConnectLinkPanel } = await import("../src/components/dashboard/connect-link-dialog");
 const { SendTest } = await import("../src/components/setup-paths/send-test");
+const { PasswordField } = await import("../src/components/auth/password-field");
+const { TwoFactorCodeForm } = await import("../src/components/auth/two-factor-code-form");
 const { Route: claimRoute } = await import("../src/routes/claim");
 // Another file's router mock (process-global in Bun) may hand back the options themselves, without `.options`.
 const ClaimPage = ((claimRoute as { options?: { component?: () => ReactNode } }).options ?? (claimRoute as { component?: () => ReactNode })).component!;
@@ -110,6 +112,23 @@ describe("every secret on screen is masked for the widget's screenshot", () => {
       globalThis.fetch = realFetch;
       window.history.replaceState(null, "", "/");
     }
+  });
+
+  test("a revealed password", async () => {
+    const host = await mount(<PasswordField id="pw" label="Password" value="pw_secret_1" onChange={() => {}} autoComplete="current-password" />);
+    await act(async () => host.querySelector("button")?.click());
+    expect(host.querySelector("input")?.type).toBe("text");
+    expect(showings(host, "pw_secret_1")).toEqual([true]);
+  });
+
+  test("a typed code or backup code", async () => {
+    const host = await mount(<TwoFactorCodeForm verify={async () => null} onVerified={() => {}} />);
+    const input = host.querySelector("input") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "abcd-efgh");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(showings(host, "abcd-efgh")).toEqual([true]);
   });
 
   test("the TOTP QR code", async () => {

@@ -325,17 +325,26 @@ describe("the widget in the page", () => {
         throw redirect({ href: "/numbers", reloadDocument: true });
       },
     });
-    const router = createRouter({ routeTree: rootRoute.addChildren([expired, moved]), history: createMemoryHistory({ initialEntries: ["/"] }) });
+    const away = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/away",
+      loader: () => {
+        throw redirect({ href: "https://other.example/signin", reloadDocument: true });
+      },
+    });
+    const router = createRouter({ routeTree: rootRoute.addChildren([expired, moved, away]), history: createMemoryHistory({ initialEntries: ["/"] }) });
     resetOnSignedOutReload(router);
     const replace = window.location.replace;
     Object.defineProperty(window.location, "replace", { configurable: true, value: (href: string) => order.push(`load ${href}`) });
     try {
       await router.navigate({ to: "/old" });
+      await router.navigate({ to: "/away" });
       await router.navigate({ to: "/invitations" });
     } finally {
       Object.defineProperty(window.location, "replace", { configurable: true, value: replace });
     }
-    expect(order).toEqual(["load /numbers", "reset", "load /signin?redirect=%2Finvitations"]);
+    // Another site's /signin is not this console's: no reset.
+    expect(order).toEqual(["load /numbers", "load https://other.example/signin", "reset", "load /signin?redirect=%2Finvitations"]);
   });
 
   test("a workspace switch resets Avisso before the reload", async () => {
