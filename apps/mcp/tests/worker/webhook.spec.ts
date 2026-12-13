@@ -147,19 +147,26 @@ describe("webhook_get", () => {
     expect(JSON.stringify(result)).not.toContain("whsec_never");
   });
 
-  it("says no webhook is set before any WABA when the account has none", async () => {
+  it("says no webhook is set before any WABA when the account has none, and that a number needs a connection link", async () => {
     await gatewayStub.seed("acct-a", { resources: accountResources("acct-a") });
     const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
     const result = await structuredOf(client, "webhook_get");
     await client.close();
+    const owner = await connect(await grantToken(makeActor()));
+    const offered = await structuredOf(owner, "webhook_get");
+    await owner.close();
 
-    expect(result).toMatchObject({ wabaId: null, url: null, source: "account", hasSecret: false, nextTool: null });
-    expect(result.detail).toMatch(
-      /^No webhook is set and no WhatsApp Business account is connected yet\. A workspace owner or admin sets it on the console's Webhooks screen\./,
+    expect(result).toMatchObject({ wabaId: null, url: null, source: null, hasSecret: false, nextTool: null });
+    expect(result.detail).toBe(
+      "No webhook is set and no WhatsApp Business account is connected yet. A workspace owner or admin sets it on the console's Webhooks screen. Connecting a number takes a connection link. This connection acts for an operator, and administer needs an admin or above in this workspace. Ask such a person to do this in the Eccos console.",
+    );
+    expect(offered).toMatchObject({ source: null, nextTool: "connect_link_create" });
+    expect(offered.detail).toBe(
+      "No webhook is set and no WhatsApp Business account is connected yet. A workspace owner or admin sets it on the console's Webhooks screen. Call connect_link_create and give the person the link to connect a number.",
     );
   });
 
-  it("returns the account's webhook without a wabaId on several WABAs, and asks for one when the account has none", async () => {
+  it("returns the account's webhook without a wabaId on several WABAs, with or without one set", async () => {
     const wabas = [activeWaba("waba-1", "acct-a", ["111"]), activeWaba("waba-2", "acct-a", ["222"])];
     await gatewayStub.seed("acct-a", {
       resources: accountResources("acct-a", wabas),
@@ -170,14 +177,31 @@ describe("webhook_get", () => {
     await client.close();
     await gatewayStub.seed("acct-a", { resources: accountResources("acct-a", wabas) });
     const again = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
-    const refused = errorOf(await call(again, "webhook_get"));
+    const none = await structuredOf(again, "webhook_get");
     await again.close();
 
     expect(result).toMatchObject({ wabaId: null, url: "https://account.example.test/hook", source: "account", hasSecret: false, nextTool: null });
     expect(result.detail).toBe(
       "Every WABA without its own webhook forwards to the account's webhook unsigned: no signing secret is set. A workspace owner or admin sets it on the console's Webhooks screen. This workspace has 2 WABAs: waba-1, waba-2; call webhook_get with wabaId for one WABA's target in force and its last forward.",
     );
-    expect(refused).toBe("This workspace has 2 WhatsApp Business accounts: waba-1, waba-2. Call again with wabaId set to one of them. Call numbers_list to see the numbers on each.");
+    expect(none).toEqual({
+      wabaId: null,
+      url: null,
+      source: null,
+      hasSecret: false,
+      lastForward: null,
+      detail:
+        "The account has no webhook, so only a WABA's own webhook forwards its events. A workspace owner or admin sets it on the console's Webhooks screen. This workspace has 2 WABAs: waba-1, waba-2; call webhook_get with wabaId for one WABA's target in force and its last forward.",
+      nextTool: null,
+    });
+  });
+
+  it("describes wabaId the way webhook_get reads it", async () => {
+    const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
+    const { tools } = await client.listTools();
+    await client.close();
+    const wabaId = (tools.find((tool) => tool.name === "webhook_get")?.inputSchema.properties as Record<string, { description?: string }>).wabaId;
+    expect(wabaId?.description).toBe("The WABA id from numbers_list. Omit it for the only WABA, or for the account's webhook with none or several.");
   });
 
   it("is not listed for a viewer, and challenges a grant without eccos:operate", async () => {

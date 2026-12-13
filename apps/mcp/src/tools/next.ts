@@ -10,6 +10,7 @@ export const NEXT_TOOLS = [
   "billing_link_create",
   "connect_link_create",
   "connect_link_get",
+  "number_health_get",
   "number_recheck",
   "numbers_list",
   "template_create",
@@ -40,6 +41,9 @@ const lacking = (deps: ToolDeps, tool: NextTool): AgentAction | null | undefined
   return actions.find((action) => !deps.can(action));
 };
 
+/** Whether this connection holds every action `tool` needs. */
+export const callable = (deps: ToolDeps, tool: NextTool) => lacking(deps, tool) === undefined;
+
 /**
  * `fact` says where things stand; each step says how its tool moves them on. Only the steps whose
  * tool this connection may call (every action it needs, its reads included) are said, and the
@@ -47,9 +51,9 @@ const lacking = (deps: ToolDeps, tool: NextTool): AgentAction | null | undefined
  * connection lacks, so no result ever names a tool the connection cannot call.
  */
 export function offer(deps: ToolDeps, actor: McpActor, fact: string, ...steps: Step[]): Guidance {
-  const callable = steps.filter((step) => lacking(deps, step.tool) === undefined);
-  const [first] = callable;
-  if (first) return { detail: [fact, ...callable.map((step) => step.call)].join(" "), nextTool: first.tool };
+  const allowed = steps.filter((step) => callable(deps, step.tool));
+  const [first] = allowed;
+  if (first) return { detail: [fact, ...allowed.map((step) => step.call)].join(" "), nextTool: first.tool };
   const missing = steps[0] ? lacking(deps, steps[0].tool) : null;
   return { detail: missing ? `${fact} ${forbiddenMessage(missing, actor)}` : fact, nextTool: null };
 }

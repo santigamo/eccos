@@ -3,7 +3,7 @@ import type { AccountWabaResource, TemplatesResult } from "@eccos/gateway-contra
 import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { z } from "zod";
 import { forbiddenMessage } from "../permissions";
-import { type Step, offer } from "./next";
+import { type NextTool, type Step, callable, offer } from "./next";
 import { type McpActor, type ToolDeps, actorRef, defineTool, isElevated } from "./registry";
 
 const STEP_IDS = ["subscription", "number", "webhook", "api_key", "template"] as const;
@@ -108,7 +108,7 @@ function numberStep(wabas: AccountWabaResource[], subscription: Draft): Draft {
 /**
  * Every WABA the checklist follows has a forwarding target, or the step names the ones without.
  * Before any WABA, the account's webhook (which owners and admins may set first) decides it.
- * `rest` checks the WABAs past the cap.
+ * `rest` checks the WABAs past the cap; a todo step leaves it out, as only the console sets a webhook.
  */
 function webhookStep(wabas: { wabaId: string; hasTarget: boolean }[], accountWebhook: boolean, note: string, rest: Step[]): Draft {
   const base = { id: "webhook", count: null, blockedBy: null } as const;
@@ -130,7 +130,6 @@ function webhookStep(wabas: { wabaId: string; hasTarget: boolean }[], accountWeb
     ...base,
     state: "todo",
     fact: `No subscriber URL is set for WABA ${ids(missing)}, so inbound events are held. A workspace owner or admin sets the URL that should receive them on the console's Webhooks screen.${note}`,
-    next: rest,
   };
 }
 
@@ -168,7 +167,8 @@ function approvedTemplates(result: TemplatesResult): number | null {
 
 /**
  * Every WABA the checklist follows has an approved template; `approved` is null where Meta's list
- * could not be read. `rest` checks the WABAs past the cap.
+ * could not be read. `rest` checks the WABAs past the cap; a todo step offers only template_create, so a
+ * connection that cannot create one is told why.
  */
 function templateStep(wabas: { wabaId: string; approved: number | null }[], note: string, rest: Step[]): Draft {
   const base = { id: "template" } as const;
@@ -193,7 +193,7 @@ function templateStep(wabas: { wabaId: string; approved: number | null }[], note
       state: "todo",
       count,
       fact: `No approved message template on WABA ${ids(missing)}.${unread}${note}`,
-      next: [{ tool: "template_create", call: "Call template_create; Meta reviews a template before it can be sent." }, ...rest],
+      next: [{ tool: "template_create", call: "Call template_create; Meta reviews a template before it can be sent." }],
       blockedBy: null,
     };
   }
@@ -240,13 +240,18 @@ export const workspaceGet = defineTool({
     const probed = followed.slice(0, MAX_PROBED_WABAS);
     const unchecked = followed.length - probed.length;
     const note = unchecked > 0 ? ` Only the first ${probed.length} of ${followed.length} active WABAs were checked.` : "";
-    const rest = (tool: "webhook_get" | "templates_list", what: string): Step[] =>
-      unchecked > 0
+    // numbers_list only lists the ids, so it comes along only with a tool this connection may call.
+    const rest = (tool: NextTool, what: string): Step[] =>
+      unchecked > 0 && callable(deps, tool)
         ? [
             { tool, call: `Call ${tool} with wabaId set to each WABA not checked to ${what}.` },
             { tool: "numbers_list", call: "Call numbers_list for every WABA id." },
           ]
         : [];
+    // webhook_get is operate; a view-only connection reads whose webhook receives a WABA's events from number_health_get.
+    const webhookRest = callable(deps, "webhook_get")
+      ? rest("webhook_get", "see its target")
+      : rest("number_health_get", "see whose webhook receives its events (target)");
     // Before any WABA the account's webhook is the only target; once one exists, hasSubscriber reads it as the fallback.
     const accountWebhook = followed.length === 0 && (await gateway.hasAccountWebhook(actor.accountId));
     const checked = await Promise.all(
@@ -263,7 +268,7 @@ export const workspaceGet = defineTool({
     const steps = [
       subscription,
       numberStep(resources.wabas, subscription),
-      webhookStep(checked, accountWebhook, note, rest("webhook_get", "see its target")),
+      webhookStep(checked, accountWebhook, note, webhookRest),
       apiKeyStep(keys ? keys.filter((key) => key.revokedAt === null).length : null, actor),
       templateStep(checked, note, rest("templates_list", "see its approved templates")),
     ].map((draft) => toStep(draft, actor, deps));
