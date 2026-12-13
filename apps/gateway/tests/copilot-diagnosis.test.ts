@@ -115,7 +115,7 @@ const input = (overrides: Partial<CopilotDiagnosisInput> = {}): CopilotDiagnosis
     error: "sync free text",
   },
   recentErrors: Promise.resolve([]),
-  lastAcceptedAt: Promise.resolve(null),
+  lastDeliveredAt: Promise.resolve(null),
   ...overrides,
 });
 
@@ -165,7 +165,7 @@ test("projects every sensitive field away in one request per node", async () => 
     state: "blocked",
     blockCode: "131042",
     recentErrors: [{ code: 131026, subcode: 2494010, createdAt: 1_700_000_000_000, fbtraceId: "AbC123" }],
-    lastAcceptedAt: null,
+    lastDeliveredAt: null,
   });
   expect(result.coexistence).toMatchObject({ status: "unavailable", contacts: "accepted", history: "history_sharing_off" });
 

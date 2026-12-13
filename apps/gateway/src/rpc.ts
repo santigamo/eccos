@@ -1401,7 +1401,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
         sendBlockCode: waba.sendBlockCode,
         coexistence: waba.coexistence,
         recentErrors: this.stubFor(waba.wabaId).recentSendErrors(),
-        lastAcceptedAt: this.stubFor(waba.wabaId).lastAcceptedSendAt(),
+        lastDeliveredAt: this.stubFor(waba.wabaId).lastDeliveredSendAt(),
       },
     );
   }

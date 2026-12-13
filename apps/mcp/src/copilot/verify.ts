@@ -11,6 +11,9 @@ type Check = z.infer<typeof playbookSchema.shape.verify>;
 const OK: Verdict = { ok: true };
 const no = (code: string): Verdict => ({ ok: false, code });
 
+/** When its last successful connection finished, a reconnect of an active WABA included (provisionedAt from an older gateway). */
+const connectedAt = (waba: AccountWabaResource) => waba.lastConnectedAt ?? waba.provisionedAt ?? 0;
+
 /** Meta's code for a restriction that never blocks the send state, so a verified number can still be under it. */
 const ACCESS_DENIED = 131005;
 
@@ -35,7 +38,7 @@ const CHECKS: Record<Check, (waba: AccountWabaResource, call: CopilotCall) => Pr
     ]);
     if (!("value" in subscribedApps)) throw new CopilotError("upstream_error");
     if (!subscribedApps.value.eccosSubscribed) return no("not_subscribed");
-    const since = Math.max(Date.now() - DAY_MS, waba.provisionedAt ?? 0);
+    const since = Math.max(Date.now() - DAY_MS, connectedAt(waba));
     return latest && latest.received_at > since ? OK : no("no_recent_event");
   },
 };
@@ -59,7 +62,7 @@ async function wholeAccount(check: Check, wabas: AccountWabaResource[], call: Co
 }
 
 const newestConnection = (wabas: AccountWabaResource[]) =>
-  wabas.reduce((newest, waba) => ((waba.provisionedAt ?? 0) > (newest.provisionedAt ?? 0) ? waba : newest));
+  wabas.reduce((newest, waba) => (connectedAt(waba) > connectedAt(newest) ? waba : newest));
 
 export const copilotVerify = defineCopilotTool({
   name: "copilot_verify",

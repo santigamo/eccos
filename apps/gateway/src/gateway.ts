@@ -1488,9 +1488,17 @@ export class EccosGateway extends DurableObject<Env> {
     return this.withTrails(rows);
   }
 
-  /** When Meta last accepted a send, read back along the `created_at` index. */
-  lastAcceptedSendAt(): number | null {
-    const [row] = this.sql.exec("SELECT created_at FROM outbound_messages WHERE status = 'sent' ORDER BY created_at DESC LIMIT 1").toArray();
+  /**
+   * When the newest send that Meta later reported delivered or read went out: its status callback
+   * moves the message in `messages`, never the `outbound_messages` row, so accepted alone is not enough.
+   */
+  lastDeliveredSendAt(): number | null {
+    const [row] = this.sql
+      .exec(
+        `SELECT o.created_at FROM outbound_messages o JOIN messages m ON m.id = o.transport_message_id
+         WHERE m.status IN ('delivered', 'read') ORDER BY o.created_at DESC LIMIT 1`,
+      )
+      .toArray();
     return row ? Number(row.created_at) : null;
   }
 

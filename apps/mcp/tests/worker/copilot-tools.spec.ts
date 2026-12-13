@@ -62,15 +62,15 @@ describe("copilot_context_get", () => {
     await seed([blocked, wabaIn("pending", "waba-b", "acct-a"), verified], {
       diagnosis: {
         "waba-a": diagnosis({
-          send: { state: "blocked", blockCode: "131042", recentErrors: [sendError(131005, MINUTE), sendError(368, 3 * DAY)], lastAcceptedAt: null },
+          send: { state: "blocked", blockCode: "131042", recentErrors: [sendError(131005, MINUTE), sendError(368, 3 * DAY)], lastDeliveredAt: null },
           coexistence: { ...diagnosis().coexistence, contacts: "already_synced", history: "accepted" },
         }),
         "waba-b": diagnosis({
-          send: { state: "unverified", blockCode: null, recentErrors: [sendError(131026, MINUTE)], lastAcceptedAt: null },
+          send: { state: "unverified", blockCode: null, recentErrors: [sendError(131026, MINUTE)], lastDeliveredAt: null },
           waba: { ...diagnosis().waba, health: { value: [{ entityType: "WABA", canSendMessage: "BLOCKED", errors: [{ code: 141006, subcode: 2593184 }] }] } },
         }),
         // Meta accepted a send after it.
-        "waba-c": diagnosis({ send: { state: "verified", blockCode: null, recentErrors: [sendError(131047, 20 * MINUTE)], lastAcceptedAt: Date.now() - 10 * MINUTE } }),
+        "waba-c": diagnosis({ send: { state: "verified", blockCode: null, recentErrors: [sendError(131047, 20 * MINUTE)], lastDeliveredAt: Date.now() - 10 * MINUTE } }),
       },
       templates: {
         "waba-a": {
@@ -129,20 +129,24 @@ describe("copilot_verify", () => {
   it("answers each check for one WABA from Eccos's own state", async () => {
     const blocked = activeWaba("waba-c", "acct-a", ["113"]);
     blocked.capabilities.send = { status: "blocked", changedAt: 3, blockCode: "131042", suspect: false };
-    const reconnected = { ...activeWaba("waba-d", "acct-a", ["114"]), provisionedAt: Date.now() - MINUTE };
-    await seed([activeWaba("waba-a", "acct-a", ["111"]), wabaIn("pending", "waba-b", "acct-a"), blocked, reconnected, activeWaba("waba-e", "acct-a", ["115"])], {
+    // Active WABAs reconnected: provisionedAt keeps their first connection.
+    const reconnected = { ...activeWaba("waba-d", "acct-a", ["114"]), lastConnectedAt: Date.now() - MINUTE };
+    const reconnectedHeard = { ...activeWaba("waba-f", "acct-a", ["116"]), lastConnectedAt: Date.now() - 10 * MINUTE };
+    await seed([activeWaba("waba-a", "acct-a", ["111"]), wabaIn("pending", "waba-b", "acct-a"), blocked, reconnected, activeWaba("waba-e", "acct-a", ["115"]), reconnectedHeard], {
       diagnosis: {
         "waba-a": diagnosis(),
         "waba-c": diagnosis({ subscribedApps: { value: { eccosSubscribed: false, otherApps: 1 } } }),
         "waba-d": diagnosis(),
+        "waba-f": diagnosis(),
         // Verified long ago (changedAt 3), then Meta denied access a minute ago.
-        "waba-e": diagnosis({ send: { state: "verified", blockCode: null, recentErrors: [sendError(131005, MINUTE)], lastAcceptedAt: Date.now() - DAY } }),
+        "waba-e": diagnosis({ send: { state: "verified", blockCode: null, recentErrors: [sendError(131005, MINUTE)], lastDeliveredAt: Date.now() - DAY } }),
       },
       inbound: {
         "waba-a": [eventAt(1, Date.now() - 5 * MINUTE)],
-        // Before its new connection: webhooks have not arrived since.
+        // Before its reconnect: webhooks have not arrived since.
         "waba-d": [eventAt(2, Date.now() - 5 * MINUTE)],
         "waba-e": [eventAt(3, Date.now() - 2 * DAY)],
+        "waba-f": [eventAt(4, Date.now() - MINUTE)],
       },
     });
     expect(await verify("waba-connected", "waba-a")).toEqual({ ok: true });
@@ -154,24 +158,26 @@ describe("copilot_verify", () => {
     expect(await verify("webhook-ok", "waba-c")).toEqual({ ok: false, code: "not_subscribed" });
     expect(await verify("webhook-ok", "waba-d")).toEqual({ ok: false, code: "no_recent_event" });
     expect(await verify("webhook-ok", "waba-e")).toEqual({ ok: false, code: "no_recent_event" });
+    expect(await verify("webhook-ok", "waba-f")).toEqual({ ok: true });
   });
 
-  it("drops 131005 from send-ok and the signals once Meta accepts a send after it", async () => {
+  it("keeps 131005 until a later send is delivered, then drops it from send-ok and the signals", async () => {
     const verified = activeWaba("waba-a", "acct-a", ["111"]);
     verified.capabilities.send = { status: "verified", changedAt: Date.now() - 2 * DAY, blockCode: null, suspect: false };
-    const denied = { state: "verified" as const, blockCode: null, recentErrors: [sendError(131005, 10 * MINUTE)], lastAcceptedAt: Date.now() - 2 * DAY };
+    const denied = { state: "verified" as const, blockCode: null, recentErrors: [sendError(131005, 10 * MINUTE)], lastDeliveredAt: Date.now() - 2 * DAY };
     await seed([verified], { diagnosis: { "waba-a": diagnosis({ send: denied }) } });
     expect(await verify("send-ok")).toEqual({ ok: false, code: "131005" });
     expect((await run(copilotActor(), "copilot_context_get")).structuredContent).toMatchObject({ signals: ["131005"] });
 
-    await seed([verified], { diagnosis: { "waba-a": diagnosis({ send: { ...denied, lastAcceptedAt: Date.now() - MINUTE } }) } });
+    await seed([verified], { diagnosis: { "waba-a": diagnosis({ send: { ...denied, lastDeliveredAt: Date.now() - MINUTE } }) } });
     expect(await verify("send-ok")).toEqual({ ok: true });
     expect((await run(copilotActor(), "copilot_context_get")).structuredContent).toMatchObject({ signals: [] });
   });
 
-  it("without a target, webhook-ok checks the newest connection only, so a quiet older number does not fail it", async () => {
-    const quiet = activeWaba("waba-a", "acct-a", ["111"]);
-    const reconnected = { ...activeWaba("waba-b", "acct-a", ["112"]), provisionedAt: Date.now() - 30 * MINUTE };
+  it("without a target, webhook-ok checks the newest (re)connection only, so a quiet number does not fail it", async () => {
+    // Connected after waba-b first was, but waba-b was reconnected since.
+    const quiet = { ...activeWaba("waba-a", "acct-a", ["111"]), provisionedAt: Date.now() - 2 * DAY, lastConnectedAt: Date.now() - 2 * DAY };
+    const reconnected = { ...activeWaba("waba-b", "acct-a", ["112"]), provisionedAt: 2, lastConnectedAt: Date.now() - 30 * MINUTE };
     await seed([quiet, reconnected], {
       diagnosis: { "waba-a": diagnosis(), "waba-b": diagnosis() },
       inbound: { "waba-b": [eventAt(1, Date.now() - MINUTE)] },

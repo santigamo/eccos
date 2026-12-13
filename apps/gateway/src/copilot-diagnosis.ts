@@ -134,19 +134,19 @@ export interface CopilotDiagnosisInput {
   sendBlockCode: string | null;
   coexistence: CoexistenceState;
   recentErrors: Promise<CopilotSendError[]>;
-  lastAcceptedAt: Promise<number | null>;
+  lastDeliveredAt: Promise<number | null>;
 }
 
 /** `cfg.fetch` carries the customer token's reads (the token watcher); `debug_token` runs on the app token, outside it. */
 export async function copilotDiagnosis(cfg: Cfg, input: CopilotDiagnosisInput): Promise<CopilotDiagnosis> {
   const { wabaId, phoneNumberId, token, coexistence } = input;
-  const [debug, waba, apps, phone, recentErrors, lastAcceptedAt] = await Promise.all([
+  const [debug, waba, apps, phone, recentErrors, lastDeliveredAt] = await Promise.all([
     safeRead({ ...cfg, fetch: undefined }, `debug_token?input_token=${encodeURIComponent(token)}`, `${cfg.META_APP_ID}|${cfg.META_APP_SECRET}`),
     readNode(cfg, wabaId, WABA_FIELDS, token),
     safeRead(cfg, `${wabaId}/subscribed_apps`, token),
     phoneNumberId ? readNode(cfg, phoneNumberId, PHONE_FIELDS, token) : null,
     input.recentErrors,
-    input.lastAcceptedAt,
+    input.lastDeliveredAt,
   ]);
   const field = (node: Node, name: string) => project(node(name), code);
 
@@ -175,7 +175,7 @@ export async function copilotDiagnosis(cfg: Cfg, input: CopilotDiagnosisInput): 
       messagingLimitTier: field(phone, "messaging_limit_tier"),
       health: project(phone("health_status"), (value) => healthOf(value, cfg.META_APP_ID)),
     },
-    send: { state: input.sendState, blockCode: input.sendBlockCode, recentErrors, lastAcceptedAt },
+    send: { state: input.sendState, blockCode: input.sendBlockCode, recentErrors, lastDeliveredAt },
     coexistence: {
       onboardingType: coexistence.onboardingType,
       verifiedOnboardingType: coexistence.verifiedOnboardingType,

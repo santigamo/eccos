@@ -58,7 +58,8 @@ it("returns the owner's last 10 failed sends as codes and refuses another accoun
   expect(diagnosis.send.recentErrors[0]).toEqual({ code: 131011, subcode: null, createdAt: 10, fbtraceId: "Trace11" });
   expect(diagnosis.send.recentErrors.map((error) => error.code)).not.toContain(131000);
   expect(diagnosis.send.recentErrors.map((error) => error.code)).not.toContain(131001);
-  expect(diagnosis.send.lastAcceptedAt).toBe(99);
+  // Accepted, but no callback said delivered.
+  expect(diagnosis.send.lastDeliveredAt).toBeNull();
   expect(diagnosis.subscribedApps).toEqual({ value: { eccosSubscribed: true, otherApps: 0 } });
   const json = JSON.stringify(diagnosis);
   for (const leak of [RECIPIENT, "secret body", "Re-engagement", "USER_1", "tenant-token"]) expect(json).not.toContain(leak);
@@ -67,6 +68,39 @@ it("returns the owner's last 10 failed sends as codes and refuses another accoun
   await expect(rpc().getCopilotDiagnosis("WABA_OTHER", TEST_ACCOUNT_ID)).rejects.toThrow(/not owned/);
   await expect(rpc().getCopilotDiagnosis(TEST_WABA_ID, "")).rejects.toThrow(/accountId is required/);
   expect(graph).not.toHaveBeenCalled();
+});
+
+/** A send Meta accepted, and the status its callback left on the message. */
+async function sendWithStatus(wamid: string, createdAt: number, status: string) {
+  await runInDurableObject(gatewayStub(), (gateway: EccosGateway) => {
+    gateway.sql.exec(
+      "INSERT INTO outbound_messages (recipient, request, status, transport_message_id, created_at) VALUES (?, '{}', 'sent', ?, ?)",
+      RECIPIENT,
+      wamid,
+      createdAt,
+    );
+    gateway.sql.exec(
+      "INSERT INTO messages (id, wa_id, direction, origin, type, at, status, created_at) VALUES (?, ?, 'out', 'api', 'text', ?, ?, ?)",
+      wamid,
+      RECIPIENT,
+      createdAt,
+      status,
+      createdAt,
+    );
+  });
+}
+
+it("dates the last delivered send only from a delivered or read callback, never an accepted or failed one", async () => {
+  await bootstrapAccount();
+  await holdAlarms();
+  mockGraph();
+  await sendWithStatus("wamid.FAILED", 300, "failed");
+  await sendWithStatus("wamid.ACCEPTED", 400, "sent");
+  expect((await rpc().getCopilotDiagnosis(TEST_WABA_ID, TEST_ACCOUNT_ID)).send.lastDeliveredAt).toBeNull();
+
+  await sendWithStatus("wamid.DELIVERED", 100, "delivered");
+  await sendWithStatus("wamid.READ", 200, "read");
+  expect((await rpc().getCopilotDiagnosis(TEST_WABA_ID, TEST_ACCOUNT_ID)).send.lastDeliveredAt).toBe(200);
 });
 
 it("gives the active block code, and none for an old #10 once sends are verified", async () => {
@@ -96,5 +130,5 @@ it("diagnoses a WABA still pending its number", async () => {
 
   expect(graph).toHaveBeenCalledTimes(3);
   expect(diagnosis.phone).toBeNull();
-  expect(diagnosis.send).toEqual({ state: "unverified", blockCode: null, recentErrors: [], lastAcceptedAt: null });
+  expect(diagnosis.send).toEqual({ state: "unverified", blockCode: null, recentErrors: [], lastDeliveredAt: null });
 });

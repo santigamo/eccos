@@ -12,11 +12,11 @@ const readValue = <T>(read: CopilotRead<T> | undefined): T | null => (read && "v
 
 /**
  * Meta's send errors that still stand: on an active WABA, from the last 24 hours, and with no send
- * Meta accepted since. Older ones stay in the context with their time.
+ * since that Meta reported delivered. Older ones stay in the context with their time.
  */
 export function liveSendErrors(waba: AccountWabaResource, diagnosis: CopilotDiagnosis | null, now: number): CopilotSendError[] {
   if (waba.status !== "active" || !diagnosis) return [];
-  const since = Math.max(now - DAY_MS, diagnosis.send.lastAcceptedAt ?? 0);
+  const since = Math.max(now - DAY_MS, diagnosis.send.lastDeliveredAt ?? 0);
   return diagnosis.send.recentErrors.filter((error) => error.createdAt > since);
 }
 
