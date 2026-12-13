@@ -57,6 +57,7 @@ export const SCOPE_REQUIREMENTS: Record<string, ScopeRequirement> = {
   "/members": "none",
   "/billing": "none",
   "/api-keys": "none",
+  "/agents/approve": "none",
   "/": "number",
   "/deliveries": "number",
   "/events": "number",

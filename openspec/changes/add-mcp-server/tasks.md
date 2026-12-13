@@ -57,25 +57,28 @@ Each numbered item is one pull request, sized for review on its own. Tests come 
       JWKS and metadata endpoints; the refused client-administration endpoints. Tests: metadata
       contents and issuer, a session JWT is refused, blocked endpoints, CIMD refusals (HTTP,
       private literals, redirects), resuming after sign-in, TOTP and email verification.
-- [ ] 1.3 Workspace step and consent page: pick or create the workspace, bind it to the grant,
+- [x] 1.3 Workspace step and consent page: pick or create the workspace, bind it to the grant,
       show client name, redirect host, workspace and scopes, each scope untickable; English copy,
       following `docs/DASHBOARD-DESIGN.md`. Tests: the claim callback refuses a non-member.
-- [ ] 1.4 Connected agents in Settings: list grants on the workspace, revoke, audit lines.
+- [x] 1.4 Connected agents in Settings: list grants on the workspace, revoke, audit lines.
       Revoke deletes the consent row and revokes the grant's refresh tokens. Tests: refresh after
-      revoke is refused.
+      revoke is refused. The list shows the signed-in user's own grants; an admin seeing and
+      revoking everyone's is a follow-up.
 - [ ] 1.4a Elevation in the console (after PR #78): the table and migration, the approval page,
       "allow sensitive actions for 24 hours" on the consent page, End elevated access. Tests:
       only the grant's user with TOTP and a recent sign-in can approve; expiry; one pending
       request per grant; revoke ends it.
+  - [x] Everything but the consent-page option: elevation is asked for on demand only, which
+        the structured approval result already covers on every client.
 - [x] 1.4b Secret claims in the gateway: the control-plane table, `createSecretClaim` and
       `redeemSecretClaim` on `GatewayRPC`, mint-on-redeem for API keys (one control-plane call)
       and the subscriber secret (a spend, then a write to the WABA's object), pending claims from
       `listSecretClaims`. Worker tests: single use, expiry leaves nothing, concurrency. The
       hardening follow-up adds cancellation by a newer secret or claim, a bound of 20 pending
       claims per account, and `write_failed`.
-- [ ] 1.4c Claim page and `POST /api/claim` in the console: POST-only redemption, token in body
+- [x] 1.4c Claim page and `POST /api/claim` in the console: POST-only redemption, token in body
       or fragment, wrong-token limit, creator re-check. Tests: a GET spends nothing.
-- [ ] 1.5 `packages/console-contract`, `ConsoleRPC.authorize` and `requestElevation`. `authorize`
+- [x] 1.5 `packages/console-contract`, `ConsoleRPC.authorize` and `requestElevation`. `authorize`
       verifies with `auth.api.getJwks()` and `jose`. Tests: every refusal in the spec's
       "re-derived on every request" requirement, against a real D1 and a control-plane stub; a
       CI check that the built `dist/server` still exports `ConsoleRPC`.

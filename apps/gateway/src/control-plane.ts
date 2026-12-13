@@ -3423,9 +3423,12 @@ export class EccosControlPlane extends DurableObject<Env> {
     markSecretClaim(this.sql, claimId, "failed_at");
   }
 
-  async resolveSecretClaim(token: string): Promise<SecretClaim | null> {
+  async resolveSecretClaim(token: string): Promise<SecretClaim | SecretClaimRefusal | null> {
     const row = await findSecretClaim(this.sql, token);
-    return row && isPendingSecretClaim(row) ? this.secretClaimOf(row) : null;
+    if (!row) return null;
+    if (row.failed_at != null) return "write_failed";
+    if (row.cancelled_at != null) return "cancelled";
+    return (isPendingSecretClaim(row) && this.secretClaimOf(row)) || "gone";
   }
 
   /**

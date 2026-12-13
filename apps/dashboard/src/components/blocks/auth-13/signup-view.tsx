@@ -10,7 +10,7 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { signInHref } from "@/auth/redirect-target";
-import { pendingAuthorizationURL } from "@/auth/pending-authorization";
+import { pendingAuthorizationURL, withPendingAuthorization } from "@/auth/pending-authorization";
 import {
   AddressReadback,
   AUTH_ERROR_BANNER_CLASS,
@@ -39,7 +39,9 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
   // A console landing is marked, so its first page can link the visit (LinkVerifiedVisit); an
   // authorization's signed URL is left as it is.
   const callbackURL = () => pendingAuthorizationURL(window.location.search) ?? markVerified(redirectTo ?? "/");
-  const signIn = signInHref(redirectTo);
+  // Read after mount: the server render has no query of its own to carry.
+  const [search, setSearch] = useState("");
+  const signIn = withPendingAuthorization(signInHref(redirectTo), search);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -53,6 +55,7 @@ export function SignUpView({ redirectTo }: { redirectTo?: string }) {
 
   useEffect(() => {
     document.title = m.signUp.tab;
+    setSearch(window.location.search);
   }, [m]);
 
   // Move focus and announce the swap for assistive tech.
