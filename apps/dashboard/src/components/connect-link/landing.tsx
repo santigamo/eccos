@@ -57,6 +57,8 @@ export function ConnectLinkLanding({
   const reported = useRef<SessionEvent | null>(null);
   /** The attempt whose window closed with no code and no error yet: Meta's error can land just after. */
   const cancelledAt = useRef(0);
+  /** The attempt's `start` while it is in flight: an error Meta reports first waits for it. */
+  const pendingStart = useRef<Promise<unknown> | null>(null);
 
   // The first request that carries the token, and the one that marks the link opened: a
   // link preview fetches the page but never runs this.
@@ -101,7 +103,10 @@ export function ConnectLinkLanding({
       if (!parsed) return;
       if (parsed.errorCode) reported.current = parsed;
       else if (parsed.event !== "CANCEL") reported.current = null;
-      if (token.current) api.event(token.current, parsed);
+      const link = token.current;
+      // Meta can report an error before `start` stored the attempt the gateway charges it to.
+      if (link && parsed.errorCode && pendingStart.current) void pendingStart.current.catch(() => null).then(() => api.event(link, parsed));
+      else if (link) api.event(link, parsed);
       if (parsed.errorCode && cancelledAt.current === attempt.current) {
         setNote((now) => (now?.tone === "notice" ? { tone: "meta", event: parsed } : now));
       }
@@ -252,6 +257,7 @@ export function ConnectLinkLanding({
       }
       return handoff;
     });
+    pendingStart.current = started;
   }
 
   const blocked = view.closed

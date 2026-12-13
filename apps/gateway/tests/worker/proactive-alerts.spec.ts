@@ -5,7 +5,7 @@ import type { FunnelMailInput } from "@eccos/gateway-contract/funnel-mail";
 import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts";
 import type { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
-import type { EccosGateway } from "../../src/gateway";
+import { addRetryCycle, type EccosGateway } from "../../src/gateway";
 import { scanProactiveAlerts } from "../../src/proactive-alert-scan";
 import { CONNECT_FAILURES_MAX, ECHO_BURST_MIN, hasBurst } from "../../src/proactive-alerts";
 import worker from "../../src/worker";
@@ -322,6 +322,55 @@ describe("sustained webhook failure", () => {
     expect(await cycle()).toEqual({ attempts: 2, retry_started_at: T0 });
   });
 
+  it("a batch already retrying with no cycle recorded gets one at its next failure", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async () => new Response("down", { status: 500 }));
+    await dp((i) => {
+      i.sql.exec("INSERT INTO deliveries (payload, status, attempts, next_attempt_at, created_at) VALUES ('{\"events\":[]}', 'pending', 1, ?, ?)", T0, T0 - 3 * DAY);
+    });
+    await runAlarm();
+    expect(await dp((i) => i.sql.exec("SELECT attempts, retry_started_at FROM deliveries").one())).toEqual({ attempts: 2, retry_started_at: T0 });
+  });
+
+  it("the migration starts the cycle of batches already retrying now, not at their arrival", async () => {
+    const rows = await dp((i) => {
+      i.sql.exec("ALTER TABLE deliveries DROP COLUMN retry_started_at");
+      i.sql.exec("INSERT INTO deliveries (payload, status, attempts, next_attempt_at, created_at) VALUES ('{}', 'pending', 2, 0, ?)", T0 - 3 * DAY);
+      i.sql.exec("INSERT INTO deliveries (payload, status, attempts, next_attempt_at, created_at) VALUES ('{}', 'pending', 0, 0, ?)", T0 - 3 * DAY);
+      addRetryCycle(i.sql, T0);
+      return i.sql.exec("SELECT attempts, retry_started_at FROM deliveries ORDER BY id").toArray();
+    });
+    expect(rows).toEqual([
+      { attempts: 2, retry_started_at: T0 },
+      { attempts: 0, retry_started_at: null },
+    ]);
+  });
+
+  it("a new target, or a requeue, starts the cycle afresh: days failing against the old one do not count", async () => {
+    await retrying(T0 - 3 * DAY, T0 - 3 * DAY);
+    const cycle = () => dp((i) => i.sql.exec("SELECT retry_started_at FROM deliveries").one().retry_started_at);
+    const caller = { accountId: TEST_ACCOUNT_ID, operational: true };
+    await dp((i) => i.setSubscriberConfig({ url: "https://new.example.com/hook" }, caller));
+    expect(await cycle()).toBeNull();
+    await scan();
+    expect(await alerts()).toEqual([]);
+
+    await dp((i) => i.sql.exec("UPDATE deliveries SET retry_started_at = ?", T0 - 3 * DAY));
+    await dp((i) => i.setSubscriberConfig({ url: "https://new.example.com/hook" }, caller));
+    expect(await cycle()).toBe(T0 - 3 * DAY);
+
+    const id = await dp((i) => Number(i.sql.exec("SELECT id FROM deliveries").one().id));
+    await dp((i) => i.sql.exec("UPDATE deliveries SET status = 'failed'"));
+    await dp((i) => i.retryDelivery(id));
+    expect(await cycle()).toBeNull();
+  });
+
+  it("the account's target changing starts the cycle afresh for a WABA without its own", async () => {
+    await dp((i) => i.setSubscriberConfig({ url: null }, { accountId: TEST_ACCOUNT_ID, operational: true }));
+    await retrying(T0 - 3 * DAY, T0 - 3 * DAY);
+    await dp((i) => i.accountTargetChanged(TEST_ACCOUNT_ID));
+    expect(await dp((i) => i.sql.exec("SELECT retry_started_at FROM deliveries").one().retry_started_at)).toBeNull();
+  });
+
   it("a batch held for days that failed once after its release does not", async () => {
     await retrying(T0 - 3 * DAY, T0 - 10 * MINUTE);
     await scan();
@@ -485,6 +534,18 @@ describe("the email", () => {
     await cp((i) => i.sendFunnelMail());
     expect(alertMails()).toEqual([]);
     flags.PROACTIVE_ALERTS_ENABLED = "true";
+    await cp((i) => i.sendFunnelMail());
+    expect(alertMails()).toHaveLength(1);
+  });
+
+  it("goes out only from the cron's full pass, never from one account's send right after an activation", async () => {
+    mail.mockRejectedValue(new Error("console down"));
+    await setSendState("blocked", "10");
+    await scan();
+    mail.mockReset();
+    mail.mockResolvedValue({ status: "sent", recipients: 1 });
+    await cp((i) => i.sendFunnelMail(TEST_ACCOUNT_ID));
+    expect(alertMails()).toEqual([]);
     await cp((i) => i.sendFunnelMail());
     expect(alertMails()).toHaveLength(1);
   });

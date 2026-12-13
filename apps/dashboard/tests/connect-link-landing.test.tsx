@@ -474,6 +474,40 @@ describe("the landing", () => {
     expect((await mount()).textContent).toContain(en.unreachable);
   });
 
+  test("an error Meta reports before the start answered is recorded after it, so the gateway can charge it to that attempt", async () => {
+    let answerStart: (value: LinkStart) => void = () => {};
+    const slowStart = {
+      ...api,
+      start: () => {
+        calls.push("start");
+        return new Promise<LinkStart>((resolve) => {
+          answerStart = resolve;
+        });
+      },
+    };
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    await act(async () =>
+      root.render(<ConnectLinkLanding copy={en} api={slowStart} readToken={() => "tok"} forgetToken={() => {}} loadSdk={async () => sdk} />),
+    );
+    unmount = () => root.unmount();
+    await settle();
+    await click(host);
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.facebook.com",
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "3441067", session_id: "f34b51d" } }),
+        }),
+      );
+    });
+    expect(events).toEqual([]);
+    await act(async () => answerStart(start));
+    await settle();
+    expect(events).toMatchObject([{ event: "ERROR", errorCode: "3441067", sessionId: "f34b51d" }]);
+  });
+
   test("Meta's session events are recorded; anything else posted to the page is not", async () => {
     await mount();
     const post = (origin: string) =>

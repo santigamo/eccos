@@ -1774,9 +1774,10 @@ export class EccosControlPlane extends DurableObject<Env> {
     }
     const rows = this.sql
       .exec(
-        // With proactive alerts off, their queued emails wait: the flag is also the email's kill switch.
+        // Alert emails go only from the cron's full pass, right after its scan reconciled them, and
+        // never while the flag is off: it is also their kill switch.
         `SELECT account_id, kind, input FROM funnel_mail WHERE sent_at IS NULL ${accountId ? "AND account_id = ?" : ""}
-          ${proactiveAlertsOn(this.env) ? "" : "AND kind NOT LIKE 'proactive_alert:%'"}`,
+          ${accountId || !proactiveAlertsOn(this.env) ? "AND kind NOT LIKE 'proactive_alert:%'" : ""}`,
         ...(accountId ? [accountId] : []),
       )
       .toArray();

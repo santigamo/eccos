@@ -177,6 +177,8 @@ export function useEmbeddedSignup({
   const preparing = useRef<Promise<Prepared> | null>(null);
   /** Each attempt's session, keyed by the window it opened, so a message counts for the attempt that posted it. */
   const sessions = useRef(new WeakMap<object, Session>());
+  /** The attempt's `startConnect` while it is in flight: an error Meta reports first waits for it. */
+  const pendingStart = useRef<Promise<unknown> | null>(null);
   /** Why Connect cannot start at all, found on mount. */
   const [unavailable, setUnavailable] = useState<Said | null>(null);
 
@@ -218,8 +220,11 @@ export function useEmbeddedSignup({
         }
       }
       trackSessionEvent(parsed);
-      // Telemetry must never break the flow the operator is in the middle of.
-      void recordConnectSessionEvent({ data: parsed }).catch(() => {});
+      // Telemetry must never break the flow the operator is in the middle of. Meta can report an
+      // error before `startConnect` stored the attempt the gateway charges it to.
+      const record = () => void recordConnectSessionEvent({ data: parsed }).catch(() => {});
+      if (parsed.errorCode && pendingStart.current) void pendingStart.current.catch(() => null).then(record);
+      else record();
     }
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -429,6 +434,7 @@ export function useEmbeddedSignup({
         return null;
       },
     );
+    pendingStart.current = started;
     const hint = () => {
       track("connect_outcome", { result: "popup_slow" });
       setFeedback({ text: (m) => m.connect.popupHint(host), tone: "slow" });
