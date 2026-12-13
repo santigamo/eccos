@@ -1,6 +1,6 @@
 import type { ConnectLinkSummary } from "@eccos/gateway-contract";
 import { z } from "zod";
-import { type Guidance, offer } from "./next";
+import { type Step, offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
 import { isoTime } from "./scope";
 
@@ -9,31 +9,31 @@ const CONNECT_LINK_PATH = "/connect";
 
 const linkState = z.enum(["pending", "opened", "connected", "unconfirmed", "expired"]);
 
-/** Where a link stands and what the agent does next; the console's `linkStatusLine`, for an agent. */
-function linkGuidance(link: ConnectLinkSummary, actor: McpActor, deps: ToolDeps): Guidance {
+/** Where a link stands and the steps that move it on; the console's `linkStatusLine`, for an agent. */
+function linkPlan(link: ConnectLinkSummary): { fact: string; steps: Step[] } {
   switch (link.state) {
     case "pending":
-      return offer(deps, actor, `The link has not been opened yet. It works until ${isoTime(link.expiresAt)}.`, {
-        tool: "connect_link_get",
-        call: "Make sure the person has it, then call connect_link_get again later.",
-      });
+      return {
+        fact: `The link has not been opened yet. It works until ${isoTime(link.expiresAt)}.`,
+        steps: [{ tool: "connect_link_get", call: "Make sure the person has it, then call connect_link_get again later." }],
+      };
     case "opened":
-      return offer(deps, actor, "The person opened the link and has not finished connecting a number.", {
-        tool: "connect_link_get",
-        call: "Call connect_link_get again in a minute or two.",
-      });
+      return {
+        fact: "The person opened the link and has not finished connecting a number.",
+        steps: [{ tool: "connect_link_get", call: "Call connect_link_get again in a minute or two." }],
+      };
     case "connected":
-      return offer(deps, actor, link.connectedPhone ? `The link connected ${link.connectedPhone}.` : "The link connected a WhatsApp Business account.", {
-        tool: "numbers_list",
-        call: "Call numbers_list to follow its setup.",
-      });
+      return {
+        fact: link.connectedPhone ? `The link connected ${link.connectedPhone}.` : "The link connected a WhatsApp Business account.",
+        steps: [{ tool: "numbers_list", call: "Call numbers_list to follow its setup." }],
+      };
     case "unconfirmed":
-      return offer(deps, actor, "The link was used, but the result was not confirmed: something may already be connected.", {
-        tool: "numbers_list",
-        call: "Call numbers_list before making a new link.",
-      });
+      return {
+        fact: "The link was used, but the result was not confirmed: something may already be connected.",
+        steps: [{ tool: "numbers_list", call: "Call numbers_list before making a new link." }],
+      };
     case "expired":
-      return offer(deps, actor, "The link expired unused.", { tool: "connect_link_create", call: "Call connect_link_create to make a new one." });
+      return { fact: "The link expired unused.", steps: [{ tool: "connect_link_create", call: "Call connect_link_create to make a new one." }] };
   }
 }
 
@@ -46,13 +46,20 @@ const ANOTHER_LINK: Record<ConnectLinkSummary["state"], string> = {
   expired: "Call connect_link_create with replace: true to make a new one.",
 };
 
-const linkView = (link: ConnectLinkSummary, actor: McpActor, deps: ToolDeps) => ({
-  state: link.state,
-  expiresAt: isoTime(link.expiresAt),
-  connectedPhone: link.connectedPhone,
-  createdByYou: link.creatorUserId === actor.userId,
-  ...linkGuidance(link, actor, deps),
-});
+/** `replacing` adds the step that makes another link in place of the plan's own connect_link_create. */
+const linkView = (link: ConnectLinkSummary, actor: McpActor, deps: ToolDeps, replacing = false) => {
+  const { fact, steps } = linkPlan(link);
+  const offered = replacing
+    ? [...steps.filter((step) => step.tool !== "connect_link_create"), { tool: "connect_link_create" as const, call: ANOTHER_LINK[link.state] }]
+    : steps;
+  return {
+    state: link.state,
+    expiresAt: isoTime(link.expiresAt),
+    connectedPhone: link.connectedPhone,
+    createdByYou: link.creatorUserId === actor.userId,
+    ...offer(deps, actor, fact, ...offered),
+  };
+};
 
 export const connectLinkGet = defineTool({
   name: "connect_link_get",
@@ -126,8 +133,7 @@ export const connectLinkCreate = defineTool({
     const { gateway } = deps.for("administer");
     const exists = (link: ConnectLinkSummary) => {
       trail.detail("exists");
-      const view = linkView(link, actor, deps);
-      return { status: "exists" as const, url: null, ...view, detail: `${view.detail} ${ANOTHER_LINK[link.state]}` };
+      return { status: "exists" as const, url: null, ...linkView(link, actor, deps, true) };
     };
     const current = input.replace ? null : await gateway.getConnectLink(actor.accountId);
     if (current && current.state !== "expired") return exists(current);

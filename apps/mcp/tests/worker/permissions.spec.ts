@@ -255,6 +255,10 @@ describe("permissions table", () => {
         ],
       ],
     },
+    getAccountWebhook: {
+      action: "operate",
+      evidence: [[consoleGateway, `withGateway(async (gateway) => gateway.getAccountWebhook((await resolveOrganizationAccount(gateway)).accountId), "operate"),`]],
+    },
     hasAccountWebhook: {
       action: "view",
       evidence: [

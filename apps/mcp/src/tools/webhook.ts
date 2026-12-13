@@ -1,11 +1,14 @@
 import { z } from "zod";
 import { offer } from "./next";
-import { reconnectAdvice, whyDisconnected } from "./numbers";
+import { reconnectAdvice, whyDisconnected } from "./disconnect";
 import { ToolError, defineTool } from "./registry";
 import { isoTime, ownedWaba, wabaIdInput } from "./scope";
 
 /** Where events go stays console-only (eccos-sqtv.3), so every missing target points there. */
 const SET_IN_CONSOLE = "A workspace owner or admin sets it on the console's Webhooks screen.";
+
+const signing = (hasSecret: boolean) =>
+  hasSecret ? ", signed in the x-eccos-signature header." : ` unsigned: no signing secret is set. ${SET_IN_CONSOLE}`;
 
 export const webhookGet = defineTool({
   name: "webhook_get",
@@ -14,11 +17,12 @@ export const webhookGet = defineTool({
   title: "Get the webhook target",
   description: [
     "Returns where Eccos forwards a WABA's incoming events (the URL in force and whose it is), whether forwards are signed, and the last",
-    "forward. Use it to see why events are not arriving. Only an owner or admin changes the webhook, on the console's Webhooks screen.",
+    "forward; before any WABA, or without wabaId on several, the account's webhook. Use it to see why events are not arriving. Only an",
+    "owner or admin changes the webhook, on the console's Webhooks screen.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput }),
   outputSchema: z.object({
-    wabaId: z.string(),
+    wabaId: z.string().nullable().describe("null: this is the account's webhook."),
     url: z.string().nullable(),
     source: z.enum(["waba", "account"]).nullable().describe("account: the account's webhook, used by every WABA without its own."),
     hasSecret: z.boolean().describe("Whether forwards carry an x-eccos-signature header."),
@@ -37,17 +41,37 @@ export const webhookGet = defineTool({
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   run: async (input, actor, deps) => {
     const { gateway } = deps.for("operate");
-    const waba = await ownedWaba(deps, actor, input.wabaId);
+    const { wabas } = await deps.for("view").gateway.listAccountResources(actor.accountId);
+    // Before any WABA, or with no WABA named among several, the account's webhook is the answer (the console's Webhooks screen).
+    if (input.wabaId === undefined && wabas.length !== 1) {
+      const account = await gateway.getAccountWebhook(actor.accountId);
+      if (wabas.length === 0 || account.url !== null) {
+        const fact =
+          account.url === null
+            ? `No webhook is set and no WhatsApp Business account is connected yet. ${SET_IN_CONSOLE}`
+            : wabas.length === 0
+              ? `The account's webhook is set, so every number connected later forwards its events there${signing(account.hasSecret)}`
+              : `Every WABA without its own webhook forwards to the account's webhook${signing(account.hasSecret)} This workspace has ${wabas.length} WABAs: ${wabas
+                  .map((waba) => waba.wabaId)
+                  .sort()
+                  .join(", ")}; call webhook_get with wabaId for one WABA's target in force and its last forward.`;
+        return {
+          wabaId: null,
+          url: account.url,
+          source: "account" as const,
+          hasSecret: account.hasSecret,
+          lastForward: null,
+          ...(wabas.length === 0
+            ? offer(deps, actor, fact, { tool: "connect_link_create", call: "Call connect_link_create and give the person the link to connect a number." })
+            : { detail: fact, nextTool: null }),
+        };
+      }
+    }
+    const waba = await ownedWaba(deps, actor, input.wabaId, { listed: wabas });
     // The effective target: the WABA's own, else the account's (the console's Webhooks read).
     const config = await gateway.getSubscriberConfig(waba.wabaId, actor.accountId);
     const source = config.url === null ? null : (config.source ?? null);
     const where = source === "account" ? "the account's webhook URL (this WABA has none of its own)" : "this URL";
-    const detail =
-      config.url === null
-        ? `No webhook target is set, so incoming events wait in the queue. ${SET_IN_CONSOLE}`
-        : config.hasSecret
-          ? `Events are forwarded to ${where}, signed in the x-eccos-signature header.`
-          : `Events are forwarded to ${where} unsigned: no signing secret is set. ${SET_IN_CONSOLE}`;
     const last = config.lastForward;
     return {
       wabaId: waba.wabaId,
@@ -61,7 +85,10 @@ export const webhookGet = defineTool({
         finishedAt: isoTime(last.finishedAt),
         lastError: last.lastError,
       },
-      detail,
+      detail:
+        config.url === null
+          ? `No webhook target is set, so incoming events wait in the queue. ${SET_IN_CONSOLE}`
+          : `Events are forwarded to ${where}${signing(config.hasSecret)}`,
       nextTool: null,
     };
   },

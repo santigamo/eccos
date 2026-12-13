@@ -154,8 +154,8 @@ flowchart LR
 **`packages/console-contract` (new).** The `ConsoleApi` interface and its types, mirroring
 `packages/gateway-contract`.
 
-**`apps/gateway`.** Gains secret claims in phase 1 (§3.6) and is otherwise unchanged until
-phase 3. `apps/mcp` becomes its second trusted caller.
+**`apps/gateway`.** Gains secret claims (§3.6), `hasAccountWebhook` and paging on
+`listTemplates` in phase 1, and is otherwise unchanged until phase 3. `apps/mcp` becomes its second trusted caller.
 
 ### 2.2 `ConsoleApi`
 
@@ -340,12 +340,13 @@ for the action that spends the customer's money with Meta and reaches real peopl
 
 There is no scope for `erase`. The server advertises all of them, so one consent covers
 everything the person's role allows (`MCP_SCOPES` in `packages/console-contract`, one list for
-the console and `apps/mcp`). `offline_access` is the authorization server's to advertise: the
-resource's metadata and `401` challenge carry the agent scopes only, since
-`@cloudflare/workers-oauth-provider` drops `offline_access` from a resource's scopes, and the
-console's authorization server metadata lists it. A client that wants the refresh token asks for
-it there, and the consent page lets the person untick what they do not
-want to delegate. A grant is long-lived: access tokens last 10 minutes and the refresh token
+the console and `apps/mcp`). The resource does not advertise `offline_access`: the MCP
+specification says a protected resource should not, and `@cloudflare/workers-oauth-provider`
+filters it from a resource's scopes, so its metadata and `401` challenge carry the agent scopes
+only. Instead the console's authorization server adds `offline_access` to every authorization
+request for the MCP resource and keeps it through partial consent, so every client gets a
+refresh token whether it asked for one or not. The consent page lets the person untick the agent
+scopes they do not want to delegate. A grant is long-lived: access tokens last 10 minutes and the refresh token
 slides for 30 days. Nothing in a grant expires early.
 
 A scope says what a grant may *ever* do. It is not what protects the sensitive actions; elevation
@@ -579,7 +580,7 @@ need view next to their own scope.
 | `number_health_get` | Health as `GET /v1/wabas/{wabaId}/health` gives it (reason, target source, last forward, held, send state, bulk pause, quality) and counters for a WABA. Never a URL or a secret | view | `getStatus`, `getWabaHealth` | Nothing |
 | `number_reference_set` | Fill a WABA's empty platform `reference`; another one is a conflict | configure | `setWabaReference` | Nothing |
 | `connect_session_create` | A connect session for a platform's customer (platform permission, `returnUrl` on the return origin the platform set in the console) | administer ⬆ | `startConnectSession` | Nothing |
-| `webhook_get` | The subscriber URL in force and whether it is the WABA's own or the account's webhook (`source`), whether a secret is set, the last forward | operate | `getSubscriberConfig` | Nothing. The secret is never returned |
+| `webhook_get` | The subscriber URL in force and whether it is the WABA's own or the account's webhook (`source`), whether a secret is set, the last forward; before any WABA, or without `wabaId` on several, the account's webhook (`wabaId: null`) | operate | `getSubscriberConfig`, `getAccountWebhook` | Nothing. The secret is never returned |
 | `webhook_set` | Not shipped (decision eccos-sqtv.3): the webhook is set on the console's Webhooks screen, and no tool removes a number | — | — | — |
 | `webhook_resubscribe` | Redo the Meta webhook subscription | configure ⬆ | `resubscribe` | Nothing |
 | `api_keys_list` | Key ids, labels, created and revoked times, and pending claims | administer | `listApiKeys` | Pending claims in the read |
@@ -592,11 +593,12 @@ need view next to their own scope.
 | `template_send_test` | Send an approved template to one recipient | send | `sendTemplateTest` | Nothing |
 
 The gateway changes in phase 1 are the secret claim (one control-plane table and two
-`GatewayRPC` methods, modelled on connection links) and `hasAccountWebhook`, the view-level fact
-the console's checklist reads before any number, without the URL.
+`GatewayRPC` methods, modelled on connection links), `hasAccountWebhook`, the view-level fact
+the console's checklist reads before any number, without the URL, and paging on `listTemplates`
+(Meta's `after` cursor and name filter).
 
 Phase 1 is everything needed for the full path with a number the customer brings through
-Embedded Signup: connect the agent, subscribe, connect the number, point the webhook, issue a key,
+Embedded Signup: connect the agent, subscribe, connect the number, issue a key,
 get a template approved, send a test.
 
 ### Phase 2: observe and operate (no gateway change)
@@ -736,7 +738,8 @@ Each phase ships on its own and leaves the product coherent.
 | 5. Obtaining numbers | Per the owner's decision | 3 | See number-purchase.md |
 
 **Recommended first delivery: phases 0 and 1.** It is the smallest thing that meets the stated
-goal. Its only gateway change is the secret claim, and nearly all of its risk is in the
+goal. Its only gateway changes are the secret claim, `hasAccountWebhook` and paging on
+`listTemplates`, and nearly all of its risk is in the
 authorization work, which every later phase reuses unchanged. Step-up tools ship only once PR #78
 is merged; if it slips, phase 1 can ship without them and add them behind it.
 

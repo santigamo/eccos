@@ -533,16 +533,29 @@ describe("GatewayRPC.listTemplates", () => {
     expect(fields.split(",")).toEqual(expect.arrayContaining(["rejected_reason", "quality_score", "last_updated_time"]));
   });
 
-  it("passes the page cursor and the name filter to Meta, on the fallback too", async () => {
+  it("passes the page cursor and the name filter to Meta", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ data: [] }));
+    await makeRpc().listTemplates(TEST_WABA_ID, 100, TEST_ACCOUNT_ID, { after: "CURSOR", name: "order" });
+    const params = new URL(String(fetchSpy.mock.calls[0]![0])).searchParams;
+    expect([params.get("after"), params.get("name")]).toEqual(["CURSOR", "order"]);
+  });
+
+  it("keeps the name filter on the fallback", async () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(Response.json({ error: { code: 100, message: "Unknown field" } }, { status: 400 }))
       .mockResolvedValueOnce(Response.json({ data: [] }));
-    await makeRpc().listTemplates(TEST_WABA_ID, 100, TEST_ACCOUNT_ID, { after: "CURSOR", name: "order" });
-    for (const [url] of fetchSpy.mock.calls) {
-      const params = new URL(String(url)).searchParams;
-      expect([params.get("after"), params.get("name")]).toEqual(["CURSOR", "order"]);
-    }
+    await makeRpc().listTemplates(TEST_WABA_ID, 100, TEST_ACCOUNT_ID, { name: "order" });
+    expect(fetchSpy.mock.calls.map(([url]) => new URL(String(url)).searchParams.get("name"))).toEqual(["order", "order"]);
+  });
+
+  it("does not retry a 100 that came with a page cursor, which a retry would only repeat", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(Response.json({ error: { code: 100, message: "Invalid cursor" } }, { status: 400 }));
+    const result = await makeRpc().listTemplates(TEST_WABA_ID, 100, TEST_ACCOUNT_ID, { after: "STALE" });
+    expect(result.ok).toBe(false);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
   it("falls back to Meta's default fields when it refuses one of them", async () => {

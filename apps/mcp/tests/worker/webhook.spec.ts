@@ -125,6 +125,61 @@ describe("webhook_get", () => {
     });
   });
 
+  it("returns the account's webhook before any WABA, without its secret", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a"),
+      accountWebhook: { url: "https://account.example.test/hook", hasSecret: true, secret: "whsec_never" } as never,
+    });
+    const client = await connect(await grantToken(makeActor()));
+    const result = await structuredOf(client, "webhook_get");
+    await client.close();
+
+    expect(result).toEqual({
+      wabaId: null,
+      url: "https://account.example.test/hook",
+      source: "account",
+      hasSecret: true,
+      lastForward: null,
+      detail:
+        "The account's webhook is set, so every number connected later forwards its events there, signed in the x-eccos-signature header. Call connect_link_create and give the person the link to connect a number.",
+      nextTool: "connect_link_create",
+    });
+    expect(JSON.stringify(result)).not.toContain("whsec_never");
+  });
+
+  it("says no webhook is set before any WABA when the account has none", async () => {
+    await gatewayStub.seed("acct-a", { resources: accountResources("acct-a") });
+    const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
+    const result = await structuredOf(client, "webhook_get");
+    await client.close();
+
+    expect(result).toMatchObject({ wabaId: null, url: null, source: "account", hasSecret: false, nextTool: null });
+    expect(result.detail).toMatch(
+      /^No webhook is set and no WhatsApp Business account is connected yet\. A workspace owner or admin sets it on the console's Webhooks screen\./,
+    );
+  });
+
+  it("returns the account's webhook without a wabaId on several WABAs, and asks for one when the account has none", async () => {
+    const wabas = [activeWaba("waba-1", "acct-a", ["111"]), activeWaba("waba-2", "acct-a", ["222"])];
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a", wabas),
+      accountWebhook: { url: "https://account.example.test/hook", hasSecret: false },
+    });
+    const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
+    const result = await structuredOf(client, "webhook_get");
+    await client.close();
+    await gatewayStub.seed("acct-a", { resources: accountResources("acct-a", wabas) });
+    const again = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
+    const refused = errorOf(await call(again, "webhook_get"));
+    await again.close();
+
+    expect(result).toMatchObject({ wabaId: null, url: "https://account.example.test/hook", source: "account", hasSecret: false, nextTool: null });
+    expect(result.detail).toBe(
+      "Every WABA without its own webhook forwards to the account's webhook unsigned: no signing secret is set. A workspace owner or admin sets it on the console's Webhooks screen. This workspace has 2 WABAs: waba-1, waba-2; call webhook_get with wabaId for one WABA's target in force and its last forward.",
+    );
+    expect(refused).toBe("This workspace has 2 WhatsApp Business accounts: waba-1, waba-2. Call again with wabaId set to one of them. Call numbers_list to see the numbers on each.");
+  });
+
   it("is not listed for a viewer, and challenges a grant without eccos:operate", async () => {
     await seedA();
     const viewer = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] })));
@@ -259,6 +314,21 @@ describe("webhook_resubscribe", () => {
 });
 
 describe("webhook tools: two accounts", () => {
+  it("reads the actor's own account webhook only, never another account's", async () => {
+    await gatewayStub.seed("acct-a", { resources: accountResources("acct-a") });
+    await gatewayStub.seed("acct-b", { resources: accountResources("acct-b"), accountWebhook: { url: "https://b.example.test/hook", hasSecret: true } });
+    const client = await connect(await grantToken(makeActor()));
+    const result = await structuredOf(client, "webhook_get");
+    await client.close();
+
+    expect(result).toMatchObject({ wabaId: null, url: null, hasSecret: false });
+    expect(JSON.stringify(result)).not.toContain("b.example.test");
+    const calls = await gatewayStub.calls();
+    expect(calls.map((entry) => entry.method)).toEqual(["listAccountResources", "getAccountWebhook"]);
+    expect(calls.every((entry) => entry.accountId === "acct-a")).toBe(true);
+  });
+
+
   it.each([
     ["webhook_get", { wabaId: "waba-b" }],
     ["webhook_resubscribe", { wabaId: "waba-b" }],

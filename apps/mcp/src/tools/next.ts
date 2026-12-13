@@ -16,6 +16,7 @@ export const NEXT_TOOLS = [
   "template_edit",
   "template_send_test",
   "templates_list",
+  "webhook_get",
   "workspace_get",
 ] as const;
 

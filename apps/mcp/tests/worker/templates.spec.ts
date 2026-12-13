@@ -190,6 +190,15 @@ describe("templates_list", () => {
     expect((approved.structuredContent as { templates: { name: string }[] }).templates.map((row) => row.name)).toEqual(["order_update"]);
   });
 
+  it("matches the name filter whatever the case of Meta's row", async () => {
+    await seedA({ templates: { "waba-a": templatesOf({ ...ORDER_UPDATE, name: "Order_Update" }, PROMO) } });
+    const client = await as(["view"]);
+    const listed = await call(client, "templates_list", { name: "order" });
+    await client.close();
+
+    expect((listed.structuredContent as { templates: { name: string }[] }).templates.map((row) => row.name)).toEqual(["Order_Update"]);
+  });
+
   it("says what to do when Meta refuses the read", async () => {
     await seedA({ templates: { "waba-a": { ok: false, error: { error: { message: "Error validating access token", code: 190 } } } } });
     const client = await as(["view"]);
@@ -338,7 +347,7 @@ describe("template_create", () => {
   it.each([
     [
       { ok: false, code: "name_taken", detail: "dup" },
-      'A template named "order_ready" already exists in en_US on WABA "waba-a", or was deleted less than 30 days ago (Meta locks the name). Pick another name. To change the existing one, call templates_list with name "order_ready" to find it. Then change it with template_edit.',
+      'A template named "order_ready" already exists in en_US on WABA "waba-a", or was deleted less than 30 days ago (Meta locks the name). Pick another name. Call templates_list with name "order_ready" to find the existing one. To change the existing one instead, call template_edit with its id.',
     ],
     [{ ok: false, code: "invalid", detail: "Param text has too many variables" }, 'Meta refused the template\'s content. Meta said: "Param text has too many variables" Fix it and call template_create again.'],
     [
@@ -474,6 +483,41 @@ describe("template_send_test", () => {
     expect((await writes("listTemplates")).map((entry) => entry.input)).toEqual([{ name: "order_update" }]);
   });
 
+  it("sends when the template is not on the first page of Meta's name lookup, leaving the check to the gateway", async () => {
+    await seedA({ templates: { "waba-a": { ok: true, data: { data: [], paging: { next: "https://graph.example/next", cursors: { after: "C2" } } } } } });
+    const client = await as();
+    const result = await call(client, "template_send_test", SEND);
+    await client.close();
+
+    expect(result.structuredContent).toMatchObject({ status: "accepted", messageId: "wamid.STUB1" });
+    expect(await writes("sendTemplateTest")).toHaveLength(1);
+  });
+
+  it("sends a disconnected WABA to a new connection link, not to number_recheck", async () => {
+    await seedA({
+      resources: account("acct-a", [{ ...activeWaba("waba-a", "acct-a", ["111"]), status: "disconnected", disconnection: { reason: "partner_removed", at: 1 } }]),
+    });
+    const client = await as();
+    const result = await call(client, "template_send_test", SEND);
+    await client.close();
+
+    expect(result.text).toBe(
+      "WABA waba-a is disconnected: the business removed Eccos as a partner of the WhatsApp Business account. Nothing can be sent from it. If the account still exists, the person connects it again through a new connection link; otherwise a workspace owner or admin removes it on the console's Numbers page. Call connect_link_create with replace: true and give them the link.",
+    );
+    expect(await writes("sendTemplateTest")).toEqual([]);
+  });
+
+  it("gives a connection that cannot retry a failed WABA a step that stands alone", async () => {
+    await seedA({ resources: account("acct-a", [{ ...activeWaba("waba-a", "acct-a", ["111"]), status: "failed" }]) });
+    const client = await as(["view", "send"], ["eccos:view", "eccos:send"]);
+    const result = await call(client, "template_send_test", SEND);
+    await client.close();
+
+    expect(result.text).toBe(
+      "WABA waba-a failed provisioning, so nothing can be sent from it. Call numbers_list to see whether a retry has finished its setup.",
+    );
+  });
+
   it("challenges a send-only grant for eccos:view, which finding the account's WABA needs, as in the console", async () => {
     await seedA();
     const token = await grantToken(makeActor({ actions: ["send"] }), ["eccos:send"]);
@@ -560,7 +604,15 @@ describe("template_send_test", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toEqual(message);
-    expect(auditLines()).toEqual([expect.objectContaining({ action: "template_send_test", outcome: "failed", detail: code })]);
+    // The target is resolved before the send, so even an unsettled send records which WABA and phone it left from.
+    expect(auditLines()).toEqual([
+      expect.objectContaining({
+        action: "template_send_test",
+        resource: { wabaId: "waba-a", phoneNumberId: "111", template: "order_update", language: "en_US" },
+        outcome: "failed",
+        detail: code,
+      }),
+    ]);
   });
 
   it("warns against a blind retry of an unconfirmed send without a key", async () => {
