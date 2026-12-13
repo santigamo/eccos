@@ -159,7 +159,7 @@ grant carries `eccos:administer` can only view.
 | `eccos:operate` | Retry deliveries, cancel broadcasts and scheduled sends, read the subscriber config | `operate` | operator |
 | `eccos:send` | Send messages: test templates, text, broadcasts, scheduled sends | `operate` | operator |
 | `eccos:configure` | Templates, subscriber config write, resubscribe, re-check a number, phone settings | `configure` | admin |
-| `eccos:administer` | Connection link, API keys, billing state and checkout, export | `administer` | admin |
+| `eccos:administer` | Connection link, API keys, billing state and checkout, releasing held events, export | `administer` | admin |
 | `offline_access` | A refresh token. Every MCP grant carries it: the authorization server adds it to a request for the MCP resource and keeps it when the person unticks a scope, so the agent stays connected until revoked | — | any |
 
 No scope allows `erase`. No agent path deletes an organization, transfers ownership, or changes a

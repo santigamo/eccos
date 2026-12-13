@@ -35,11 +35,11 @@ export const it: AgentsCopy = {
       },
       "eccos:configure": {
         title: "Configurare lo spazio di lavoro",
-        detail: "Modelli, la configurazione del webhook, la nuova iscrizione, il ricontrollo di un numero e le impostazioni del telefono.",
+        detail: "Modelli, la nuova iscrizione di un numero ai webhook di Meta, il ricontrollo di un numero e le impostazioni del telefono.",
       },
       "eccos:administer": {
         title: "Amministrare lo spazio di lavoro",
-        detail: "Il link di collegamento, le chiavi API, il pagamento e lo stato della fatturazione. Un agente può chiedere che una chiave API gli venga mostrata.",
+        detail: "Il link di collegamento, le chiavi API, il pagamento, lo stato della fatturazione e il rilascio degli eventi trattenuti mentre l'inoltro era in pausa. Un agente può chiedere che una chiave API gli venga mostrata.",
       },
     },
   },

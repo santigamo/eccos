@@ -34,11 +34,11 @@ export const en = {
       },
       "eccos:configure": {
         title: "Configure the workspace",
-        detail: "Templates, the webhook configuration, resubscribing, re-checking a number and phone settings.",
+        detail: "Templates, resubscribing a number to Meta's webhooks, re-checking a number and phone settings.",
       },
       "eccos:administer": {
         title: "Administer the workspace",
-        detail: "The connection link, API keys, checkout and billing state. An agent may ask for an API key to be shown to it inline.",
+        detail: "The connection link, API keys, checkout and billing state, and releasing events held while forwarding was paused. An agent may ask for an API key to be shown to it inline.",
       },
     } as Record<string, { title: string; detail: string }>,
   },

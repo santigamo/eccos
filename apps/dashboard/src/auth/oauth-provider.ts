@@ -329,7 +329,7 @@ function authorizeRequestPolicy(mcpResource: string) {
             if (!prompt.includes("none") && !prompt.includes("consent")) changed.prompt = [...prompt, "consent"].join(" ");
             const scope = withOfflineAccess(params.scope);
             if (scope && namesResource(params.resource, mcpResource)) changed.scope = scope;
-            return { context: { [key]: changed } };
+            if (Object.keys(changed).length > 0) return { context: { [key]: changed } };
           }),
         },
         {
