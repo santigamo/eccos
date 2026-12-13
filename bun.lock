@@ -61,6 +61,7 @@
       },
       "devDependencies": {
         "@cloudflare/vite-plugin": "^1.42.4",
+        "@eccos/copilot-playbooks": "workspace:*",
         "@happy-dom/global-registrator": "^21.0.4",
         "@types/react": "^19.2.17",
         "@types/react-dom": "^19.2.3",
@@ -136,6 +137,13 @@
       "dependencies": {
         "@eccos/auth-baseline": "workspace:*",
         "@eccos/gateway-contract": "workspace:*",
+      },
+    },
+    "packages/copilot-playbooks": {
+      "name": "@eccos/copilot-playbooks",
+      "version": "0.1.0",
+      "dependencies": {
+        "zod": "^3.24.1",
       },
     },
     "packages/core": {
@@ -376,6 +384,8 @@
     "@eccos/auth-baseline": ["@eccos/auth-baseline@workspace:packages/auth-baseline"],
 
     "@eccos/console-contract": ["@eccos/console-contract@workspace:packages/console-contract"],
+
+    "@eccos/copilot-playbooks": ["@eccos/copilot-playbooks@workspace:packages/copilot-playbooks"],
 
     "@eccos/core": ["@eccos/core@workspace:packages/core"],
 
