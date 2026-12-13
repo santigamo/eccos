@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { ReactNode } from "react";
+import { type ReactNode, StrictMode } from "react";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
 /**
@@ -554,9 +554,11 @@ describe("connected: a test WhatsApp to the customer's own mobile", () => {
     expect(host.textContent).toContain("Meta error 10");
     expect(host.textContent).not.toContain("Application does not have permission");
     expect(outcomes()).toEqual([{ result: "graph" }]);
+    expect(host.querySelector('input[type="tel"]')).toBeNull();
+    expect(host.textContent).not.toContain("Send the test");
     await press(host, "I fixed it, test again");
     expect(host.textContent).not.toContain("Meta won't let this number send yet");
-    expect(host.querySelector<HTMLInputElement>('input[type="tel"]')?.disabled).toBe(false);
+    expect(host.querySelector<HTMLInputElement>('input[type="tel"]')?.value).toBe("+34 699 000 111");
   });
 
   test("one press sends once, however fast the second comes", async () => {
@@ -606,11 +608,7 @@ describe("connected: a test WhatsApp to the customer's own mobile", () => {
       sends += 1;
       return { ok: true, data: { ok: true, messageId: `wamid.T${sends}` } };
     };
-    const host = await mount(
-      <LocaleProvider initial="en">
-        <SelfTest wabaId="100" phoneNumberId="200" business="+34 612 345 678" onDelivered={() => {}} waitMs={20} />
-      </LocaleProvider>,
-    );
+    const host = await mount(selfTest({ waitMs: 20 }));
     await type(host, "+34 699 000 111");
     await press(host, "Send the test");
     await settle();
@@ -621,6 +619,50 @@ describe("connected: a test WhatsApp to the customer's own mobile", () => {
     await type(host, "+34 699 000 112");
     await press(host, "Send the test");
     expect(sends).toBe(2);
+  });
+
+  const selfTest = (props: { waitMs?: number; onDelivered?: () => void } = {}) => (
+    <LocaleProvider initial="en">
+      <SelfTest wabaId="100" phoneNumberId="200" business="+34 612 345 678" onDelivered={props.onDelivered ?? (() => {})} waitMs={props.waitMs} />
+    </LocaleProvider>
+  );
+
+  test("completes a send under StrictMode's double effects", async () => {
+    const delivered = mock(() => {});
+    const host = await mount(<StrictMode>{selfTest({ onDelivered: delivered })}</StrictMode>);
+    await type(host, "+34 699 000 111");
+    await press(host, "Send the test");
+    await settle();
+    expect(host.textContent).toContain("Delivered. Your number works.");
+    expect(delivered).toHaveBeenCalledTimes(1);
+  });
+
+  test("a late answer about an earlier send never changes the one awaited now", async () => {
+    let answerFirst: (value: unknown) => void = () => {};
+    stubs.getOutboundMessage = (input) =>
+      (input as { data: { messageId: string } }).data.messageId === "wamid.T1"
+        ? new Promise((resolve) => {
+            answerFirst = resolve;
+          })
+        : Promise.resolve({ ok: true, data: outbound([]) });
+    let sends = 0;
+    stubs.sendTemplateTest = async () => {
+      sends += 1;
+      return { ok: true, data: { ok: true, messageId: `wamid.T${sends}` } };
+    };
+    const delivered = mock(() => {});
+    const host = await mount(selfTest({ waitMs: 20, onDelivered: delivered }));
+    await type(host, "+34 699 000 111");
+    await press(host, "Send the test");
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 40))));
+    expect(host.textContent).toContain("Meta hasn't confirmed it yet.");
+    await press(host, "Send the test");
+    await settle();
+    await act(async () => answerFirst({ ok: true, data: outbound([{ type: "delivered", at: Date.now(), errorCode: null }]) }));
+    await settle();
+    expect(host.textContent).toContain("Sent. Waiting for it to reach your phone.");
+    expect(delivered).not.toHaveBeenCalled();
+    expect(outcomes()).toEqual([]);
   });
 
   test("the gateway's send limit uses the console's wording", async () => {

@@ -64,28 +64,35 @@ export function SelfTest({
   const gate = useRef<SendGate>({ phase: "idle" });
   const busy = useRef(false);
   const mounted = useRef(true);
+  /** The send whose receipt is awaited: an answer about any other is dropped. */
+  const awaited = useRef<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const id = useId();
   const locked = state.step === "sending" || state.step === "sent" || state.step === "delivered";
 
-  useEffect(
-    () => () => {
-      mounted.current = false;
-    },
-    [],
-  );
-
   useEffect(() => {
-    if (state.step !== "sent") return;
-    const timer = setTimeout(() => setState({ step: "stalled" }), waitMs);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const sentId = state.step === "sent" ? state.messageId : null;
+  useEffect(() => {
+    if (!sentId) return;
+    const timer = setTimeout(() => {
+      awaited.current = null;
+      setState((now) => (now.step === "sent" && now.messageId === sentId ? { step: "stalled" } : now));
+    }, waitMs);
     return () => clearTimeout(timer);
-  }, [state, waitMs]);
+  }, [sentId, waitMs]);
 
   usePoll(async () => {
-    if (state.step !== "sent") return;
-    const res = await getOutboundMessage({ data: { wabaId, messageId: state.messageId } });
-    if (!res.ok || !mounted.current) return;
+    if (!sentId) return;
+    const res = await getOutboundMessage({ data: { wabaId, messageId: sentId } });
+    if (!res.ok || !mounted.current || awaited.current !== sentId) return;
     const read = replyOutcome(res.data, e.meta);
+    if (read.state !== "waiting") awaited.current = null;
     if (read.state === "delivered") {
       setState({ step: "delivered" });
       outcome("delivered");
@@ -94,7 +101,7 @@ export function SelfTest({
       setState(read.code && BLOCK_CODES.has(read.code) ? { step: "blocked", code: read.code } : { step: "undelivered", code: read.code });
       outcome("undelivered");
     }
-  }, state.step === "sent");
+  }, sentId !== null);
 
   /** Meta's code for a send it refused at once: such a send is only in the outbound log. */
   async function refusalCode(digits: string, since: number): Promise<string | null> {
@@ -116,6 +123,7 @@ export function SelfTest({
       return;
     }
     setProblem(null);
+    awaited.current = null;
     setState({ step: "sending" });
     busy.current = true;
     const since = Date.now();
@@ -136,7 +144,9 @@ export function SelfTest({
       busy.current = false;
     }
     if (next.step === "error") outcome("error");
-    if (mounted.current) setState(next);
+    if (!mounted.current) return;
+    if (next.step === "sent") awaited.current = next.messageId;
+    setState(next);
   }
 
   let status = null;
@@ -155,8 +165,6 @@ export function SelfTest({
   if (state.step === "stalled") trouble = <Callout tone="warning">{t.stalled.line}</Callout>;
   else if (state.step === "undelivered") {
     trouble = <Callout tone="error">{t.undelivered(knownMetaError(state.code, e.meta)?.title ?? null)}</Callout>;
-  } else if (state.step === "blocked") {
-    trouble = <BlockedResult code={state.code} onRetest={() => setState({ step: "idle" })} />;
   } else if (state.step === "refused" && state.code === "template_not_found") {
     trouble = <Callout tone="error">{t.noSample.line}</Callout>;
   } else if (state.step === "refused") {
@@ -170,6 +178,9 @@ export function SelfTest({
   } else if (state.step === "error") {
     trouble = <Callout tone="error">{state.failure ? friendlyFailure(state.failure, t.failed.line, e.failure) : t.failed.line}</Callout>;
   }
+
+  // Meta refused the number itself: its fix replaces the form until the customer says it is fixed.
+  if (state.step === "blocked") return <BlockedResult code={state.code} onRetest={() => setState({ step: "idle" })} />;
 
   return (
     <form onSubmit={(event) => void submit(event)} noValidate aria-labelledby={`${id}-title`} className="flex flex-col">
