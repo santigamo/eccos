@@ -106,6 +106,24 @@ describe("scope challenge", () => {
     expect(response.headers.get("www-authenticate")).toContain('scope="eccos:view"');
   });
 
+  it("does not challenge for a scope the person's role could never use: it says what the role lacks, audited", async () => {
+    const lines: string[] = [];
+    vi.spyOn(console, "info").mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    const actor = makeActor({ role: "viewer", actions: ["view"] });
+    const token = await grantToken(actor, ["eccos:view"]);
+    const response = await postMcp(toolsCall("fixture_configure", { wabaId: "waba-1" }), { token, target: fixtureApp });
+    vi.restoreAllMocks();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("www-authenticate")).toBeNull();
+    const { result } = (await response.json()) as { result: { isError: boolean; content: { text: string }[] } };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("acts for a viewer, and configure needs an admin or above");
+    expect(lines.map((line) => JSON.parse(line))).toMatchObject([{ action: "fixture_configure", outcome: "denied", detail: "forbidden" }]);
+  });
+
   it("leaves an unknown tool to the MCP server", async () => {
     const token = await grantToken(makeActor());
     const response = await postMcp(toolsCall("no_such_tool"), { token, target: fixtureApp });

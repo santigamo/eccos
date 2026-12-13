@@ -148,15 +148,18 @@ const ROLE_RANK: Record<MemberRole, number> = { viewer: 0, operator: 1, admin: 2
 
 const withArticle = (role: MemberRole) => `${role === "viewer" ? "a" : "an"} ${role}`;
 
+/** Whether `role` can ever hold `action`, whatever a grant carries. */
+export const roleHolds = (role: MemberRole, action: AgentAction) =>
+  Object.hasOwn(LEAST_ROLE, action) && ROLE_RANK[role] >= ROLE_RANK[LEAST_ROLE[action]];
+
 /**
  * What an agent is told when its connection lacks an action: the role, when the person's role
  * falls short; otherwise the scope the grant left out.
  */
 export function forbiddenMessage(action: AgentAction, actor: { role: MemberRole }): string {
   if (!Object.hasOwn(LEAST_ROLE, action)) return `This connection cannot "${String(action)}": Eccos has no such action.`;
-  const least = LEAST_ROLE[action];
-  if (ROLE_RANK[actor.role] < ROLE_RANK[least]) {
-    return `This connection acts for ${withArticle(actor.role)}, and ${action} needs ${withArticle(least)} or above in this workspace. Ask such a person to do this in the Eccos console.`;
+  if (!roleHolds(actor.role, action)) {
+    return `This connection acts for ${withArticle(actor.role)}, and ${action} needs ${withArticle(LEAST_ROLE[action])} or above in this workspace. Ask such a person to do this in the Eccos console.`;
   }
   return `This connection was not granted the ${SCOPE_OF[action]} scope that ${action} needs. Ask the person to connect the agent again and grant it.`;
 }
