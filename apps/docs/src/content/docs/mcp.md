@@ -121,7 +121,7 @@ Everything a tool returns goes to the assistant and to its model provider (Anthr
 on), under your agreement with them. Eccos keeps it to what the job needs:
 
 - **Message and forwarding tools return metadata, never content:** ids, direction, type, status and
-  Meta's status trail, Meta's error code and title, timestamps, which of your numbers, and the
+  Meta's status trail, Meta's error code with a fixed title (never Meta's error text), timestamps, which of your numbers, and the
   customer's phone number or WhatsApp user id. No message text, captions, media, buttons, template
   parameters or webhook payloads.
 - **Templates are returned in full:** `templates_list` returns each template's text, header, footer,
@@ -189,7 +189,7 @@ tools.
 | `messages_list` | view | No | Messages sent or received, metadata only, filtered by status, type, number, customer and time |
 | `deliveries_list` | view | No | The webhook forwarding queue: what was forwarded, what failed and why, what is held |
 | `delivery_get` | view | No | One forward, with attempts, last HTTP status and error class |
-| `delivery_retry` | operate + view | No | Queues one forward again |
+| `delivery_retry` | operate + view | No | Queues one forward again; held ones go through `held_events_replay` |
 | `deliveries_retry_failed` | operate + view | No | Queues again every failed forward of one WhatsApp account in a time window |
 | `held_events_replay` | administer | No | Forwards the events held while the workspace was paused |
 | `webhook_get` | operate + view | No | Where events go (the number's own webhook or the workspace's), never the secret |
