@@ -11,6 +11,7 @@ import { getMigrations } from "better-auth/db/migration";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 import { withD1Statements } from "./helpers/d1-statements";
 import { enrollTotp } from "./helpers/step-up";
+import { applyAgentElevation } from "./helpers/migrations";
 
 // Each test builds a real auth instance and signs several users in.
 setDefaultTimeout(30_000);
@@ -49,6 +50,7 @@ async function workspace() {
   fakeEnv.BETTER_AUTH_SECRET = SECRET;
   const auth = createAuth(authConfigFromEnv(fakeEnv as never));
   await (await getMigrations(auth.options)).runMigrations();
+  applyAgentElevation(db);
 
   const cookies = new Map<string, string>();
   async function user(email: string): Promise<string> {
@@ -167,6 +169,32 @@ describe("the role matrix", () => {
       expect(ws.db.query("SELECT id FROM member WHERE id = ?").get(ws.memberOf("viewer"))).toBeNull();
     });
   }
+
+  test("demoting an admin below admin, or removing them, drops their agents' elevations, so a re-promotion revives none", async () => {
+    const ws = await workspace();
+    ws.as("owner");
+    const userOf = (email: string) => (ws.db.query("SELECT id FROM user WHERE email = ?").get(email) as { id: string }).id;
+    const elevate = (email: string) =>
+      ws.db
+        .query(
+          `INSERT INTO "agentElevation" ("id", "userId", "clientId", "organizationId", "tool", "createdAt", "expiresAt", "elevatedUntil")
+           VALUES (?, ?, 'agent', ?, 'api_key_create', 0, 1, ?)`,
+        )
+        .run(crypto.randomUUID(), userOf(email), ws.org.id, Date.now() + 3600_000);
+    const held = (email: string) => ws.db.query(`SELECT 1 FROM "agentElevation" WHERE "userId" = ?`).all(userOf(email)).length;
+
+    elevate("admin@example.test");
+    expect(await updateMemberRole({ data: { memberId: ws.memberOf("admin"), role: "admin" } })).toEqual({ ok: true });
+    expect(held("admin@example.test")).toBe(1);
+    expect(await updateMemberRole({ data: { memberId: ws.memberOf("admin"), role: "operator" } })).toEqual({ ok: true });
+    expect(held("admin@example.test")).toBe(0);
+    expect(await updateMemberRole({ data: { memberId: ws.memberOf("admin"), role: "admin" } })).toEqual({ ok: true });
+    expect(held("admin@example.test")).toBe(0);
+
+    elevate("admin@example.test");
+    expect(await removeMember({ data: { memberId: ws.memberOf("admin") } })).toEqual({ ok: true });
+    expect(held("admin@example.test")).toBe(0);
+  });
 
   test("signed out reads as a session to renew", async () => {
     const ws = await workspace();

@@ -11,7 +11,7 @@
  *
  * This is the one definition. The cleanup (oauth-client-cleanup.ts) deletes a
  * consent dead for 24 hours, the consent step caps live grants per person and
- * workspace, and revoking a grant (deleting the consent and revoking its
+ * workspace, and revoking a grant (deleting the consent and its
  * refresh tokens) makes it dead by the same rule.
  */
 
@@ -64,7 +64,8 @@ const COUNT_OTHER_LIVE_GRANTS = `SELECT count(*) AS n FROM "oauthConsent"
   WHERE "oauthConsent"."userId" = ?2 AND "oauthConsent"."referenceId" = ?3 AND "oauthConsent"."clientId" != ?4
     AND ${GRANT_IS_LIVE}`;
 
-const DELETE_CODES = `DELETE FROM "verification" WHERE "id" IN (
+/** Deletes a grant's unexchanged codes: `?1` user, `?2` workspace, `?3` client. */
+export const DELETE_CODES = `DELETE FROM "verification" WHERE "id" IN (
   SELECT v."id" FROM "verification" AS v WHERE ${codeField("$.query.client_id")} = ?3
     AND ${codeField("$.userId")} = ?1 AND ${codeField("$.referenceId")} IS ?2)`;
 

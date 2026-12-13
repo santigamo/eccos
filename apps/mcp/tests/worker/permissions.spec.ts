@@ -355,7 +355,7 @@ describe("permissions table", () => {
       action: "administer",
       evidence: [
         [design, "| `api_key_create` | Create a claim for a new key; `delivery: \"inline\"` returns the key instead | administer ⬆ |"],
-        [contract, "| `eccos:administer` | Connection link, API keys, billing state and checkout, export | `administer` | admin |"],
+        [contract, "| `eccos:administer` | Connection link, API keys, billing state and checkout, releasing held events, export | `administer` | admin |"],
       ],
     },
   };
