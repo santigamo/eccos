@@ -16,8 +16,8 @@ export const apiKeysList = defineTool({
   stepUp: false,
   title: "List API keys and pending claims",
   description: [
-    "Lists this workspace's API keys for the /v1 API (id, label, created and revoked times) and its pending claims: secrets made by",
-    "api_key_create, or webhook signing secrets, that nobody has claimed yet, with when each expires. A key's value is never shown again after it is",
+    "Lists this workspace's API keys for the /v1 API (id, label, created and revoked times) and its pending claims: keys made by",
+    "api_key_create that nobody has claimed yet, with when each expires. A key's value is never shown again after it is",
     "issued, and a claim's link is not listed. A key you made by claim appears here once it is claimed. It changes nothing.",
   ].join(" "),
   inputSchema: z.object({}),
@@ -35,7 +35,7 @@ export const apiKeysList = defineTool({
         kind: z
           .enum(["api_key", "subscriber_secret"])
           .describe(
-            "api_key from api_key_create; subscriber_secret, a webhook signing secret.",
+            "api_key, from api_key_create. subscriber_secret is a webhook signing secret, which no tool makes.",
           ),
         label: z.string().nullable(),
         wabaId: z.string().nullable(),
@@ -64,7 +64,12 @@ export const apiKeysList = defineTool({
       gateway.listSecretClaims(actor.accountId),
     ]);
     const active = keys.filter((key) => key.revokedAt === null).length;
-    const fact = `${active} active ${active === 1 ? "key" : "keys"}, ${keys.length - active} revoked, ${claims.length} pending ${claims.length === 1 ? "claim" : "claims"}.`;
+    const keyClaimPending = claims.some((claim) => claim.kind === "api_key");
+    const counts = `${active} active ${active === 1 ? "key" : "keys"}, ${keys.length - active} revoked, ${claims.length} pending ${claims.length === 1 ? "claim" : "claims"}.`;
+    const fact =
+      active === 0 && keyClaimPending
+        ? `${counts} An API key claim is waiting to be redeemed: whoever holds its command or link redeems it before it expires, and the key appears here then.`
+        : counts;
     return {
       keys: keys.map((key) => ({
         keyId: key.keyId,
@@ -84,7 +89,7 @@ export const apiKeysList = defineTool({
         deps,
         actor,
         fact,
-        active === 0
+        active === 0 && !keyClaimPending
           ? {
               tool: "api_key_create",
               call: "Call api_key_create to make one for the /v1 API.",

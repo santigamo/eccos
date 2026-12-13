@@ -16,7 +16,7 @@ export const claimFields = {
   message: z
     .string()
     .describe(
-      "What to do with the claim. The secret itself is never in this result.",
+      "What to do next. With a claim, the secret is never in this result; with delivery inline, how to store the key in apiKey.",
     ),
   claimUrl: z
     .string()
