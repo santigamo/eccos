@@ -249,7 +249,7 @@ describe("api_keys_list", () => {
 
   it("omits expired claims", async () => {
     const [live, stale] = pendingClaims("acct-a", 2);
-    await seed("acct-a", [], [{ ...(stale as SecretClaim), label: "stale", expiresAt: Date.now() - 1_000 }, live as SecretClaim]);
+    await seed("acct-a", [], [{ ...(stale as SecretClaim), expiresAt: Date.now() - 1_000 }, live as SecretClaim]);
     const client = await connect(await grantToken(makeActor()));
     const listed = await structuredOf(client, "api_keys_list");
     await client.close();
