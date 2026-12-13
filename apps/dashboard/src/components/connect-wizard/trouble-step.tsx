@@ -22,6 +22,7 @@ export function TroubleStep({
   onOtherNumber,
   onPick,
   onShow,
+  checking = false,
 }: {
   trouble: Trouble;
   feedback: Feedback | null;
@@ -33,6 +34,8 @@ export function TroubleStep({
   onPick: (picked: PickedBlocker) => void;
   /** Show another blocker's card. */
   onShow: (blocker: ExclusiveBlocker) => void;
+  /** Reached from the start screen's checklist: the card explains, and Back returns to it. */
+  checking?: boolean;
 }) {
   const t = useConnectCopy();
   const e = useMessages(errors);
@@ -85,7 +88,7 @@ export function TroubleStep({
           key={trouble}
           fix={trouble}
           refs={onBack ? undefined : meta?.error.refs}
-          onDone={() => onRetry(trouble === "regular-app")}
+          onDone={checking ? undefined : () => onRetry(trouble === "regular-app")}
           onBack={onBack}
           onOtherNumber={onOtherNumber}
           onSeeAlso={onShow}

@@ -53,9 +53,9 @@ export function WizardHeading({ title, children }: { title: ReactNode; children?
 }
 
 /** The 11px machine-voice label over a list. */
-export function SectionLabel({ children }: { children: ReactNode }) {
+export function SectionLabel({ id, children }: { id?: string; children: ReactNode }) {
   return (
-    <p className="m-0 pb-3 text-[11px] leading-3.5 font-medium tracking-wider text-muted-foreground uppercase">
+    <p id={id} className="m-0 pb-3 text-[11px] leading-3.5 font-medium tracking-wider text-muted-foreground uppercase">
       {children}
     </p>
   );
