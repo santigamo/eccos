@@ -716,12 +716,18 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
 
   /** WABA-level read: the Graph call needs only the WABA id and its token, so a
    * connected-but-unprovisioned WABA can list its templates. */
-  async listTemplates(wabaId: string, limit: number | undefined, accountId: string): Promise<TemplatesResult> {
+  async listTemplates(
+    wabaId: string,
+    limit: number | undefined,
+    accountId: string,
+    options: { after?: string; name?: string } = {},
+  ): Promise<TemplatesResult> {
     const { config: cfg } = await this.scoped(wabaId, accountId, { anyStatus: true });
-    const result = await listTemplates(cfg, limit, { fields: TEMPLATE_LIST_FIELDS });
+    const page = { ...(options.after ? { after: options.after } : {}), ...(options.name ? { name: options.name } : {}) };
+    const result = await listTemplates(cfg, limit, { fields: TEMPLATE_LIST_FIELDS, ...page });
     // The review fields are extras: if Meta ever refuses one of them, the list
     // still loads with its default fields rather than not at all.
-    if (!result.ok && graphError(result.error).code === 100) return listTemplates(cfg, limit);
+    if (!result.ok && graphError(result.error).code === 100) return listTemplates(cfg, limit, page);
     return result;
   }
 

@@ -533,6 +533,18 @@ describe("GatewayRPC.listTemplates", () => {
     expect(fields.split(",")).toEqual(expect.arrayContaining(["rejected_reason", "quality_score", "last_updated_time"]));
   });
 
+  it("passes the page cursor and the name filter to Meta, on the fallback too", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ error: { code: 100, message: "Unknown field" } }, { status: 400 }))
+      .mockResolvedValueOnce(Response.json({ data: [] }));
+    await makeRpc().listTemplates(TEST_WABA_ID, 100, TEST_ACCOUNT_ID, { after: "CURSOR", name: "order" });
+    for (const [url] of fetchSpy.mock.calls) {
+      const params = new URL(String(url)).searchParams;
+      expect([params.get("after"), params.get("name")]).toEqual(["CURSOR", "order"]);
+    }
+  });
+
   it("falls back to Meta's default fields when it refuses one of them", async () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
