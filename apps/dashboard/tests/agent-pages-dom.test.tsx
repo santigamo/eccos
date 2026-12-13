@@ -18,8 +18,12 @@ installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { renderToStaticMarkup } = await import("react-dom/server");
-const { Route: ClaimRoute } = await import("../src/routes/claim");
-const { Route: ApproveRoute, ApproveView } = await import("../src/routes/agents.approve");
+const { Route: claimRoute } = await import("../src/routes/claim");
+const { Route: approveRoute, ApproveView } = await import("../src/routes/agents.approve");
+// Another file's router mock (process-global in Bun) may hand back the options themselves, without `.options`.
+const optionsOf = <T,>(route: { options?: T }) => route.options ?? (route as T);
+const claimOptions = optionsOf(claimRoute);
+const approveOptions = optionsOf(approveRoute);
 const { ConnectedAgentsPanel, revokeDialogChange } = await import("../src/components/dashboard/connected-agents");
 
 const UNTIL = Date.UTC(2026, 11, 14, 10, 42);
@@ -53,11 +57,11 @@ const buttonIn = (scope: ParentNode, label: string) => {
 };
 
 describe("the claim page", () => {
-  const ClaimPage = ClaimRoute.options.component!;
+  const ClaimPage = claimOptions.component!;
   const TOKEN = `${"a".repeat(11)}.${"b".repeat(43)}`;
 
   test("is not indexed and sends no referrer", () => {
-    const meta = (ClaimRoute.options.head as () => { meta: Array<Record<string, string>> })().meta;
+    const meta = (claimOptions.head as () => { meta: Array<Record<string, string>> })().meta;
     expect(meta).toContainEqual({ name: "robots", content: "noindex" });
     expect(meta).toContainEqual({ name: "referrer", content: "no-referrer" });
   });
@@ -88,7 +92,7 @@ describe("the claim page", () => {
 
 describe("the approval page", () => {
   test("has a pending state while the request loads", () => {
-    expect(ApproveRoute.options.pendingComponent).toBeDefined();
+    expect(approveOptions.pendingComponent).toBeDefined();
   });
 
   test("says until when in UTC once approved", async () => {
