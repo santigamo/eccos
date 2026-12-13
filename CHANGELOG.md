@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### MCP documentation and deploy
+
+- docs.eccos.chat has an **AI agents (MCP)** section: what an agent can and cannot do, the scopes
+  and what each covers today, approving sensitive actions, claiming an API key, what reaches the
+  model provider, revoking, rate limits, and the tool catalog. `apps/mcp/tests/worker/docs-catalog.spec.ts`
+  fails when the catalog and the shipped tools differ.
+- The client guides (Claude, ChatGPT, Claude Code, Codex) moved from `docs/mcp/` into that section.
+- `scripts/deploy-mcp.sh` (`bun run deploy` in `apps/mcp`) deploys the MCP server from a gitignored
+  `apps/mcp/wrangler.production.jsonc`. `scripts/check-production-config.ts --mcp` checks it against
+  the console's `MCP_RESOURCE` and origin, the service bindings, its route and its rate limit
+  namespace. `docs/deployment.md` has its section and the deploy order.
+
 ### MCP message and delivery tools
 
 - New `messages_list` (view): one WABA's inbound events or outbound sends, newest first, filtered
@@ -56,7 +68,7 @@
 - `workspace_get` checks the webhook and template steps on every active WABA and names the ones
   missing; a blocked step names no tool. `number_health_get` serves a disconnected WABA and says it can no
   longer send. A rate-limited `/mcp` request gets a JSON-RPC error.
-- Client guides in `docs/mcp/`.
+- Client guides (now at docs.eccos.chat/mcp).
 
 ### The platform sets its own return origin
 
