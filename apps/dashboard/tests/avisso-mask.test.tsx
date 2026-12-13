@@ -18,6 +18,10 @@ const { IssuedKeyNotice, SendSnippet } = await import("../src/components/dashboa
 const { BackupCodes, VerifyStep } = await import("../src/components/dashboard/two-factor");
 const { SigningSecretField } = await import("../src/components/dashboard/forwarding-target");
 const { ConnectLinkPanel } = await import("../src/components/dashboard/connect-link-dialog");
+const { SendTest } = await import("../src/components/setup-paths/send-test");
+const { Route: claimRoute } = await import("../src/routes/claim");
+// Another file's router mock (process-global in Bun) may hand back the options themselves, without `.options`.
+const ClaimPage = ((claimRoute as { options?: { component?: () => ReactNode } }).options ?? (claimRoute as { component?: () => ReactNode })).component!;
 
 let unmount: (() => void) | null = null;
 afterEach(() => {
@@ -56,6 +60,11 @@ type Load = NonNullable<Parameters<typeof ConnectLinkPanel>[0]["load"]>;
 const SECRETS: [string, string, () => ReactNode][] = [
   ["a new API key", "ek_secret_123", () => <IssuedKeyNotice issued={{ keyId: "key_new", apiKey: "ek_secret_123" }} onDone={() => {}} />],
   ["the send snippet carrying it", "ek_secret_123", () => <SendSnippet wabaId="waba-a" gatewayOrigin="https://gw.example" apiKey="ek_secret_123" />],
+  [
+    "the key on /setup's send test",
+    "ek_setup_456",
+    () => <SendTest wabaId="waba-a" phoneNumberId="pn-1" apiKey="ek_setup_456" gatewayOrigin={null} onBack={() => {}} onSuccess={() => {}} />,
+  ],
   ["the backup codes", "abcd-efgh", () => <BackupCodes codes={["abcd-efgh", "ijkl-mnop"]} onDone={() => {}} />],
   ["the TOTP secret", "JBSWY3DPEHPK3PXP", () => <VerifyStep totpURI="otpauth://totp/Eccos:a?secret=JBSWY3DPEHPK3PXP" onVerified={() => {}} />],
   [
@@ -84,6 +93,23 @@ describe("every secret on screen is masked for the widget's screenshot", () => {
     const found = showings(await mount(node()), secret);
     expect(found.length).toBeGreaterThan(0);
     expect(found.every(Boolean)).toBe(true);
+  });
+
+  test("a secret revealed on /claim", async () => {
+    window.history.replaceState(null, "", `/claim#${"a".repeat(11)}.${"b".repeat(43)}`);
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response("sk_claimed_789")) as unknown as typeof fetch;
+    try {
+      const host = await mount(<ClaimPage />);
+      const reveal = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Reveal");
+      await act(async () => reveal?.click());
+      const found = showings(host, "sk_claimed_789");
+      expect(found.length).toBeGreaterThan(0);
+      expect(found.every(Boolean)).toBe(true);
+    } finally {
+      globalThis.fetch = realFetch;
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   test("the TOTP QR code", async () => {

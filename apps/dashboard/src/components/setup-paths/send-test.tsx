@@ -95,7 +95,7 @@ export function SendTest({
             note: m.send.onlyOnce,
             extra: (
               <div className="flex h-11 items-center justify-between gap-3 border border-(--line-strong) px-3.5">
-                <span className="min-w-0 truncate font-mono text-[13px] text-foreground">{apiKey}</span>
+                <span data-avisso-mask className="min-w-0 truncate font-mono text-[13px] text-foreground">{apiKey}</span>
                 <CopyLink value={apiKey} />
               </div>
             ),

@@ -1,4 +1,4 @@
-import { onClientReset } from "../hooks/client-state";
+import { clientGeneration, onClientReset } from "../hooks/client-state";
 import type { Locale } from "../i18n/locales";
 import { type CopilotWidget, getCopilotWidget } from "../server/copilot-widget";
 
@@ -113,9 +113,11 @@ export function startCopilot(widget: CopilotWidget, next: Locale): void {
   script.src = widget.scriptUrl;
   script.async = true;
   script.dataset.websiteToken = widget.websiteToken;
+  // A reset while the loader downloads (sign-out, a switch) means this user is no longer the one to identify.
+  const generation = clientGeneration();
   script.addEventListener("load", () => {
     const api = avisso();
-    if (!api) return;
+    if (!api || clientGeneration() !== generation) return;
     loaded = true;
     setOptions();
     api.identify(widget.identify);

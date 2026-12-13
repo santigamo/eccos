@@ -1,4 +1,5 @@
 import { createRouter } from "@tanstack/react-router";
+import { resetOnSignedOutReload } from "./lib/signed-out-reload";
 import { getDashboardState } from "./server/gateway";
 import { createBootstrap } from "./lib/bootstrap";
 import { routeTree } from "./routeTree.gen";
@@ -44,6 +45,7 @@ export function getRouter() {
     defaultPreloadStaleTime: 30_000,
   });
 
+  if (typeof window !== "undefined") resetOnSignedOutReload(router);
   return router;
 }
 

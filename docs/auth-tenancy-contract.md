@@ -466,7 +466,8 @@ anfitrión" v2.
   else `failed`). "Ask the copilot" shows only while `onReady` last reported `copilot: true`, and
   opens `Avisso.open({ copilot: true })`. `Avisso.reset()` runs with `resetClientState`: every full load into another principal
   or workspace goes through `leaveScope` (sign-out, an expired session, a workspace switch or
-  creation, an accepted invitation), and an authoritative denial resets too. It mounts in the workspace chrome only, so a bearer-link or OAuth page
+  creation, an accepted invitation), the router's own `reloadDocument` loads to a public auth
+  page reset first (`lib/signed-out-reload.ts`), and an authoritative denial resets too. It mounts in the workspace chrome only, so a bearer-link or OAuth page
   opened directly never loads it.
 - **Quota.** A session start is a `copilotSession` row (D1, `0010`); every mint for the same
   `sid` within 25 minutes of its first counts once (panel, picture-in-picture, reconnects). An

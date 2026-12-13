@@ -41,6 +41,8 @@ const { StuckStep } = await import("../src/components/connect-wizard/stuck-step"
 const { TroubleStep } = await import("../src/components/connect-wizard/trouble-step");
 const { BlockedResult } = await import("../src/components/numbers/check-result");
 const { OpenWorkspace } = await import("../src/components/dashboard/open-workspace");
+const { resetOnSignedOutReload } = await import("../src/lib/signed-out-reload");
+const { createMemoryHistory, createRootRoute, createRoute, createRouter, redirect } = await import("@tanstack/react-router");
 
 const env = (over: Record<string, string | undefined> = {}) => ({ ...ON, ...over }) as unknown as Cloudflare.Env;
 const ORIGIN = "https://widget.avisso.test";
@@ -76,8 +78,8 @@ afterAll(() => {
   return GlobalRegistrator.unregister();
 });
 
-/** Loads the widget as a browser would: the loader script arrives and fires `load`; `copilot` is what `onReady` reports, if anything. */
-function loadWidget(locale: "en" | "es" | "pt" = "en", copilot: boolean | null = true) {
+/** Runs `fn` with `document.head.appendChild` recording instead of attaching, and returns what it got. */
+function appendedBy(fn: () => void): HTMLScriptElement[] {
   const appended: HTMLScriptElement[] = [];
   const append = document.head.appendChild;
   document.head.appendChild = ((node: HTMLScriptElement) => {
@@ -85,10 +87,18 @@ function loadWidget(locale: "en" | "es" | "pt" = "en", copilot: boolean | null =
     return node;
   }) as unknown as typeof document.head.appendChild;
   try {
-    startCopilot({ scriptUrl: `${ORIGIN}/widget.js`, websiteToken: "wt_test", identify: { id: "user_3f9a2c", hash: HASH } }, locale);
+    fn();
   } finally {
     document.head.appendChild = append;
   }
+  return appended;
+}
+
+const WIDGET = { scriptUrl: `${ORIGIN}/widget.js`, websiteToken: "wt_test", identify: { id: "user_3f9a2c", hash: HASH } };
+
+/** Loads the widget as a browser would: the loader script arrives and fires `load`; `copilot` is what `onReady` reports, if anything. */
+function loadWidget(locale: "en" | "es" | "pt" = "en", copilot: boolean | null = true) {
+  const appended = appendedBy(() => startCopilot(WIDGET, locale));
   window.Avisso = avisso;
   act(() => void appended[0]?.dispatchEvent(new Event("load")));
   if (copilot !== null) reportReady(copilot);
@@ -221,7 +231,7 @@ describe("the widget in the page", () => {
     expect(avisso.copilot.mock.invocationCallOrder[0]).toBeLessThan(avisso.identify.mock.invocationCallOrder[0] ?? 0);
     expect(copilotReady()).toBe(false);
 
-    startCopilot({ scriptUrl: `${ORIGIN}/widget.js`, websiteToken: "wt_test", identify: { id: "user_3f9a2c", hash: HASH } }, "pt");
+    expect(appendedBy(() => startCopilot(WIDGET, "pt"))).toEqual([]);
     expect(avisso.copilot.mock.calls[1]?.[0]).toMatchObject({ locale: "pt-BR" });
 
     const options = avisso.copilot.mock.calls[0]?.[0] as { getHostToken: () => Promise<string> };
@@ -232,6 +242,14 @@ describe("the widget in the page", () => {
     } finally {
       globalThis.fetch = realFetch;
     }
+  });
+
+  test("a reset while the loader downloads leaves it unidentified", () => {
+    const [script] = appendedBy(() => startCopilot(WIDGET, "en"));
+    window.Avisso = avisso;
+    resetClientState();
+    act(() => void script?.dispatchEvent(new Event("load")));
+    expect([avisso.identify.mock.calls.length, avisso.copilot.mock.calls.length]).toEqual([0, 0]);
   });
 
   test.each(entryPoints)("%s offers no copilot before the widget is ready", (_name, node) => {
@@ -286,6 +304,38 @@ describe("the widget in the page", () => {
       Object.defineProperty(window.location, "assign", { configurable: true, value: assign });
     }
     expect(order).toEqual(["reset", "assign /signin"]);
+  });
+
+  test("a loader's sign-in redirect on an expired session resets Avisso before the router's full load", async () => {
+    loadWidget();
+    const order: string[] = [];
+    avisso.reset.mockImplementation(() => order.push("reset"));
+    const rootRoute = createRootRoute();
+    const expired = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/invitations",
+      loader: () => {
+        throw redirect({ href: "/signin?redirect=%2Finvitations", reloadDocument: true });
+      },
+    });
+    const moved = createRoute({
+      getParentRoute: () => rootRoute,
+      path: "/old",
+      loader: () => {
+        throw redirect({ href: "/numbers", reloadDocument: true });
+      },
+    });
+    const router = createRouter({ routeTree: rootRoute.addChildren([expired, moved]), history: createMemoryHistory({ initialEntries: ["/"] }) });
+    resetOnSignedOutReload(router);
+    const replace = window.location.replace;
+    Object.defineProperty(window.location, "replace", { configurable: true, value: (href: string) => order.push(`load ${href}`) });
+    try {
+      await router.navigate({ to: "/old" });
+      await router.navigate({ to: "/invitations" });
+    } finally {
+      Object.defineProperty(window.location, "replace", { configurable: true, value: replace });
+    }
+    expect(order).toEqual(["load /numbers", "reset", "load /signin?redirect=%2Finvitations"]);
   });
 
   test("a workspace switch resets Avisso before the reload", async () => {
