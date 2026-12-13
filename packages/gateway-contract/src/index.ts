@@ -1765,11 +1765,12 @@ export interface GatewayApi {
     creator: SecretClaimCreator,
   ): Promise<IssuedSecretClaim | "too_many_pending">;
   /**
-   * The pending claim a token opens, or null when it is unknown, spent,
-   * expired, its account has no active organization, or its WABA is no longer
-   * the account's. Changes nothing.
+   * The pending claim a token opens; null for a token that opens no claim; for
+   * a known one that cannot be redeemed, the refusal redeeming it would give:
+   * `write_failed`, `cancelled`, or `gone` (spent, expired, its account has no
+   * active organization, or its WABA is no longer the account's). Changes nothing.
    */
-  resolveSecretClaim(token: string): Promise<SecretClaim | null>;
+  resolveSecretClaim(token: string): Promise<SecretClaim | SecretClaimRefusal | null>;
   /**
    * Spends the claim and mints its secret, once. Null for a wrong token, which
    * counts toward the wrong-token limit; a {@link SecretClaimRefusal} for a

@@ -23,6 +23,7 @@ import { billingFor } from "./billing/context";
 import { reconcileBilling } from "./billing/reconcile";
 import { deleteUnusedOAuthClients, OAUTH_CLIENT_CLEANUP_CRON } from "./auth/oauth-client-cleanup";
 import { billingWebhook } from "./billing/webhook";
+import { claimApi } from "./server/claim-api";
 import { connectLinkApi } from "./server/connect-link-api";
 import { oauthCrossOriginApi } from "./server/oauth-cross-origin";
 import { oauthRequestWithinLimits } from "./server/oauth-request-limits";
@@ -79,6 +80,8 @@ const handleFetch: ServerEntry["fetch"] = async (incoming, opts) => {
   if (billingResponse) return billingResponse;
   const linkResponse = connectLinkApi(request, pathname, env, waitUntil);
   if (linkResponse) return linkResponse;
+  const claimResponse = claimApi(request, pathname, env);
+  if (claimResponse) return claimResponse;
   // Refused BEFORE the auth instance is even built: endpoints the console does
   // not serve, among them the slug-bearing organization ones and the OAuth
   // administration surface (auth/blocked-endpoints.ts). The console's own
@@ -132,6 +135,7 @@ async function scheduled(controller: ScheduledController): Promise<void> {
 }
 
 export { FunnelMailRPC } from "./server/funnel-rpc";
+export { ConsoleRPC } from "./server/console-rpc";
 
 export default Sentry.withSentry(() => sentryOptions, {
   ...createServerEntry({ fetch: handleFetch }),

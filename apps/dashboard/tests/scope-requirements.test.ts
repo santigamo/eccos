@@ -90,6 +90,8 @@ describe("SCOPE_REQUIREMENTS", () => {
       "/billing": "none",
       // Account keys do not wait on a number either.
       "/api-keys": "none",
+      // Unlisted: an agent's approval link, which a workspace may need before its first number.
+      "/agents/approve": "none",
       "/": "number",
       // Named but UNLISTED, the second route in that shape after
       // /numbers/attach-token: the forwarding queue is the destination of every

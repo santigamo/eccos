@@ -3,7 +3,7 @@
  * enums and Meta codes only; the one identifier Umami sees is a hashed user id.
  */
 
-import { CONNECT_LINK_PATH } from "./connect-link/api";
+import { BEARER_LINK_PATHS } from "../auth/redirect-target";
 import type { ConnectFailureCode } from "@eccos/gateway-contract";
 import type { PickedBlocker } from "./connect-trouble";
 import { isFinishEvent, type ConnectPath, type SessionEvent } from "./embedded-signup";
@@ -173,10 +173,10 @@ export function whenUmamiReady(timeoutMs = 10_000): Promise<UmamiTracker | undef
 }
 
 /**
- * The tracker a document may load. None on the connection-link page: its URL
+ * The tracker a document may load. None on a bearer-link page (connection link, secret claim): its URL
  * fragment is a credential, and the tracker reads the URL before any page code
  * can take the fragment out.
  */
 export function analyticsFor(pathname: string, analytics: AnalyticsConfig | null): AnalyticsConfig | null {
-  return pathname === CONNECT_LINK_PATH ? null : analytics;
+  return BEARER_LINK_PATHS.has(pathname) ? null : analytics;
 }
