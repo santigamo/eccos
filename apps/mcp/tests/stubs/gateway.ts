@@ -21,6 +21,18 @@ import type {
   SendTemplateTestResult,
   ConnectLinkSummary,
   ConnectSessionResult,
+  DeliveryListOpts,
+  DeliveryRecord,
+  InboundListOpts,
+  InboundRow,
+  OutboundListOpts,
+  OutboundRow,
+  ReplayHeldResult,
+  RetryDeliveryResult,
+  RetryFailedResult,
+  RetryFailedWindow,
+  ScopedOrg,
+  ScopedRead,
   GatewayStatus,
   IssuedApiKey,
   IssuedConnectLink,
@@ -61,6 +73,12 @@ export interface AccountFixture {
   health?: Record<string, WabaHealthReport>;
   /** What `startConnectSession` answers; a session is made when unset. */
   connectSession?: ConnectSessionResult;
+  /** Each WABA's stored rows, in any order; reads return them newest (highest id) first. */
+  inbound?: Record<string, InboundRow[]>;
+  outbound?: Record<string, OutboundRow[]>;
+  deliveries?: Record<string, DeliveryRecord[]>;
+  /** What `replayHeldEvents` answers; the held events across the WABAs are replayed when unset. */
+  replayHeld?: ReplayHeldResult;
 }
 
 export interface GatewayCall {
@@ -97,6 +115,17 @@ function owned(method: string, accountId: string, wabaId?: string, input?: unkno
   }
   return fixture;
 }
+
+/** As the gateway's DO reads: ids below `before`, newest first, at most `limit` (default 50, capped at 200). */
+function page<R extends { id: number }>(rows: R[] | undefined, opts: { before?: number; limit?: number }, keep: (row: R) => boolean = () => true): R[] {
+  const limit = Math.min(opts.limit && opts.limit > 0 ? Math.floor(opts.limit) : 50, 200);
+  return (rows ?? [])
+    .filter((row) => row.id < (opts.before ?? Number.MAX_SAFE_INTEGER) && keep(row))
+    .sort((a, b) => b.id - a.id)
+    .slice(0, limit);
+}
+
+const eventCount = (row: DeliveryRecord) => (row.payload ? ((JSON.parse(row.payload) as { events?: unknown[] }).events?.length ?? 0) : 0);
 
 const isLive = (link: ConnectLinkSummary | undefined) => link?.state === "pending" || link?.state === "opened";
 
@@ -310,6 +339,62 @@ export class GatewayRPC extends WorkerEntrypoint {
   async startConnectSession(accountId: string, input: { reference: string; returnUrl: string }): Promise<ConnectSessionResult> {
     const fixture = owned("startConnectSession", accountId, undefined, input);
     return fixture.connectSession ?? { ok: true, url: "https://gateway.example.test/connect?state=st_stub", sessionId: "cs_stub", expiresAt: Date.UTC(2027, 0, 1) };
+  }
+
+  async listInbound(opts: InboundListOpts, accountId: string): Promise<InboundRow[]> {
+    const fixture = owned("listInbound", accountId, opts.wabaId, opts);
+    return page(fixture.inbound?.[opts.wabaId], opts, (row) => (!opts.type || row.type === opts.type) && (!opts.deliveryStatus || row.delivery_status === opts.deliveryStatus));
+  }
+
+  async listOutbound(opts: OutboundListOpts, accountId: string): Promise<OutboundRow[]> {
+    const fixture = owned("listOutbound", accountId, opts.wabaId, opts);
+    return page(fixture.outbound?.[opts.wabaId], opts, (row) => !opts.status || row.status === opts.status);
+  }
+
+  /** As the real one: the organization resolves to its account (`org-x` is `acct-x`'s here), then the WABA must be its own. */
+  async readOutboundMessage(org: ScopedOrg & { wabaId: string }, opts: { messageId: string }): Promise<ScopedRead<OutboundRow | null>> {
+    const accountId = org.organizationId.replace(/^org-/, "acct-");
+    const fixture = owned("readOutboundMessage", accountId, org.wabaId, opts);
+    return {
+      scope: { accountId, wabaId: org.wabaId, resources: fixture.resources },
+      data: fixture.outbound?.[org.wabaId]?.find((row) => row.transport_message_id === opts.messageId) ?? null,
+    };
+  }
+
+  async listDeliveries(opts: DeliveryListOpts, accountId: string): Promise<DeliveryRecord[]> {
+    const fixture = owned("listDeliveries", accountId, opts.wabaId, opts);
+    return page(fixture.deliveries?.[opts.wabaId], opts, (row) => !opts.status || row.status === opts.status);
+  }
+
+  async getDelivery(id: number, wabaId: string, accountId: string): Promise<DeliveryRecord | null> {
+    return owned("getDelivery", accountId, wabaId, { id }).deliveries?.[wabaId]?.find((row) => row.id === id) ?? null;
+  }
+
+  /** As the DO: a missing row has no previous status, a held one waits for replayHeldEvents, a redacted one cannot be replayed. */
+  async retryDelivery(id: number, wabaId: string, accountId: string): Promise<RetryDeliveryResult> {
+    const row = owned("retryDelivery", accountId, wabaId, { id }).deliveries?.[wabaId]?.find((candidate) => candidate.id === id);
+    if (!row) return { ok: false, previousStatus: null };
+    if (row.status === "held") return { ok: false, previousStatus: "held", code: "held" };
+    if (row.payload === "") return { ok: false, previousStatus: row.status };
+    const previousStatus = row.status;
+    Object.assign(row, { status: "pending", attempts: 0, last_error: null, finished_at: null });
+    return { ok: true, previousStatus };
+  }
+
+  async retryFailedDeliveries(window: RetryFailedWindow, wabaId: string, accountId: string): Promise<RetryFailedResult> {
+    const rows = owned("retryFailedDeliveries", accountId, wabaId, window).deliveries?.[wabaId] ?? [];
+    const failed = rows.filter((row) => row.status === "failed" && row.created_at >= window.from && row.created_at <= window.to);
+    const requeued = failed.filter((row) => row.payload !== "");
+    for (const row of requeued) Object.assign(row, { status: "pending", attempts: 0, last_error: null, finished_at: null });
+    return { requeued: requeued.length, skippedRedacted: failed.length - requeued.length };
+  }
+
+  async replayHeldEvents(accountId: string): Promise<ReplayHeldResult> {
+    const fixture = owned("replayHeldEvents", accountId);
+    if (fixture.replayHeld) return fixture.replayHeld;
+    const held = Object.values(fixture.deliveries ?? {}).flat().filter((row) => row.status === "held");
+    for (const row of held) row.status = "pending";
+    return { ok: true, replayed: held.reduce((sum, row) => sum + eventCount(row), 0) };
   }
 
   // Test controls.

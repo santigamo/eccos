@@ -463,8 +463,9 @@ describe("template_send_test", () => {
       phoneNumberId: "111",
       name: "order_update",
       language: "en_US",
-      detail: "Meta accepted the message. Delivery and read receipts arrive as status events at the workspace's webhook.",
-      nextTool: null,
+      detail:
+        "Meta accepted the message. Delivery and read receipts arrive as status events at the workspace's webhook. Call messages_list with direction outbound and messageId wamid.STUB1 to follow its delivery.",
+      nextTool: "messages_list",
     });
     expect((await writes("sendTemplateTest")).map((entry) => entry.input)).toEqual([
       { wabaId: "waba-a", phoneNumberId: "111", to: "34600000011", templateName: "order_update", languageCode: "en_US", bodyParams: ["Ana", "A-1"], idempotencyKey: KEY, source: "mcp" },

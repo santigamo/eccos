@@ -13,6 +13,12 @@ const TOOLS = {
   connect_link_create: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   connect_session_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   connect_link_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  deliveries_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  deliveries_retry_failed: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  delivery_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  delivery_retry: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  held_events_replay: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  messages_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   number_recheck: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   numbers_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   number_reference_set: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
@@ -101,6 +107,6 @@ describe("tool inventory", () => {
     const names = (await client.listTools()).tools.map((tool) => tool.name).sort();
     await client.close();
 
-    expect(names).toEqual(["number_health_get", "numbers_list", "templates_list", "workspace_get"]);
+    expect(names).toEqual(["deliveries_list", "delivery_get", "messages_list", "number_health_get", "numbers_list", "templates_list", "workspace_get"]);
   });
 });

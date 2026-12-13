@@ -53,6 +53,14 @@ export const GATEWAY_METHODS = {
   editTemplate: "configure",
   deleteTemplate: "configure",
   sendTemplateTest: "send",
+  listInbound: "view",
+  listOutbound: "view",
+  readOutboundMessage: "view",
+  listDeliveries: "view",
+  getDelivery: "view",
+  retryDelivery: "operate",
+  retryFailedDeliveries: "operate",
+  replayHeldEvents: "administer",
 } as const satisfies { [K in keyof GatewayApi]?: AgentAction };
 
 /**

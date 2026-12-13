@@ -99,6 +99,7 @@ import type {
   ReconcileWabaResult,
   RemoveWabaResult,
   ResubscribeResult,
+  RetryDeliveryResult,
   RetryFailedResult,
   RetryFailedWindow,
   SendTemplateTestInput,
@@ -684,11 +685,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   }
 
   /** Retry a failed delivery (or replay a delivered one) — re-enqueues + wakes the alarm. */
-  async retryDelivery(
-    id: number,
-    wabaId: string,
-    accountId: string,
-  ): Promise<{ ok: boolean; previousStatus: string | null }> {
+  async retryDelivery(id: number, wabaId: string, accountId: string): Promise<RetryDeliveryResult> {
     const { stub } = await this.scoped(wabaId, accountId);
     return stub.retryDelivery(id);
   }

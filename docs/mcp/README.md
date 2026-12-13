@@ -32,11 +32,11 @@ Eccos has not been submitted.
 
    | Permission | Lets the assistant |
    | --- | --- |
-   | `eccos:view` | See your numbers, their health and your templates |
-   | `eccos:operate` | See where your events go (retrying and cancelling work in progress come later) |
+   | `eccos:view` | See your numbers, their health, your templates, and what happened to your messages and webhook forwards |
+   | `eccos:operate` | See where your events go and retry webhook forwards that failed (cancelling broadcasts and scheduled sends comes later) |
    | `eccos:send` | Send WhatsApp messages (they reach real people and Meta charges for them) |
    | `eccos:configure` | Create, edit and delete templates, re-check a number, redo its Meta webhook subscription, tag it with your own reference |
-   | `eccos:administer` | Make the link that connects a number, start a connect session for a platform's customer, create and revoke API keys, see billing and get the payment link |
+   | `eccos:administer` | Make the link that connects a number, start a connect session for a platform's customer, create and revoke API keys, see billing and get the payment link, forward the events held while the workspace was paused |
 
 The assistant acts as you. It can never do more than your role in the workspace allows: a viewer's
 assistant can only look, even if every box is ticked.
@@ -68,6 +68,10 @@ link says it was already claimed and you did not claim it, revoke the key in the
 | "Was the reminder approved by Meta?" | `templates_list` |
 | "Fix the rejected template and resubmit it." | `template_edit` |
 | "Send the reminder to my phone, +34 600 000 000, as a test." | `template_send_test` |
+| "Did the test message arrive?" | `messages_list` |
+| "Why aren't events reaching our webhook?" | `number_health_get`, `deliveries_list`, `delivery_get` |
+| "Our server is back up. Resend the events that failed this morning." | `deliveries_retry_failed` (or `delivery_retry` for one) |
+| "We paid. Send the events that waited while we were paused." | `held_events_replay` |
 | "Can we add a second number? Send me the payment link." | `billing_get`, `billing_link_create` |
 | "Where do our events go?" | `webhook_get` |
 | "Create an API key for our backend." | `api_key_create` |
@@ -78,8 +82,11 @@ link says it was already claimed and you did not claim it, revoke the key in the
 The assistant cannot change where your events go or remove a number: a workspace owner or admin
 does that in the console, on the **Webhooks** and **Numbers** screens.
 
+The message and forwarding tools show what happened, never what was said: who, when, which
+template, the status Meta reported and its error, but no message text, media or event payloads.
+
 Not yet available from an assistant: reading conversations and replying to customers,
-broadcasts and scheduled sends, the forwarding queue, and team members. Use the console at [app.eccos.chat](https://app.eccos.chat) for those.
+broadcasts and scheduled sends, and team members. Use the console at [app.eccos.chat](https://app.eccos.chat) for those.
 
 ## Good to know
 

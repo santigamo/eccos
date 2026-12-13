@@ -393,7 +393,8 @@ describe("number_health_get", () => {
       wabaId: "waba-1",
       health: "unhealthy",
       reason: "batch_failed",
-      detail: "Unhealthy: an event batch could not be forwarded in the last 24 hours; lastForward says how. Check that the webhook target answers 2xx.",
+      detail:
+        "Unhealthy: an event batch could not be forwarded in the last 24 hours; lastForward says how. Check that the webhook target answers 2xx. Call deliveries_list with status failed to see each failed forward.",
       target: "account",
       lastForward: {
         status: "failed",
@@ -412,10 +413,43 @@ describe("number_health_get", () => {
       displayPhoneNumber: "+34 600 111",
       connectedAt: "2026-11-20T10:00:00.000Z",
       counts: STATUS.counts,
-      nextTool: null,
+      nextTool: "deliveries_list",
     });
     expect(JSON.stringify(result)).not.toMatch(/https?:|secret/i);
     expect((await gatewayStub.calls()).map((entry) => entry.method)).not.toContain("getSubscriberConfig");
+  });
+
+  it.each([
+    ["batch_failed", "deliveries_list", "Call deliveries_list with status failed to see each failed forward."],
+    ["circuit_open", "deliveries_list", "Call deliveries_list to see the forwards waiting on retries and their last error."],
+    ["forwarding_delayed", "deliveries_list", "Call deliveries_list to see the forwards waiting on retries and their last error."],
+    ["sends_failing", "messages_list", "Call messages_list with direction outbound and status failed to see Meta's errors."],
+  ] as const)("points %s at where its evidence lives", async (reason, nextTool, call_) => {
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a", [activeWaba("waba-1", "acct-a", ["111"])]),
+      status: { "waba-1": STATUS },
+      health: {
+        "waba-1": {
+          wabaId: "waba-1",
+          health: "unhealthy",
+          reason,
+          status: "active",
+          target: "waba",
+          lastForward: null,
+          held: 0,
+          sendState: "verified",
+          blockCode: null,
+          bulkPause: null,
+          quality: null,
+        },
+      },
+    });
+    const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]));
+    const result = (await call(client, "number_health_get")).structuredContent as { detail: string; nextTool: string | null };
+    await client.close();
+
+    expect(result.nextTool).toBe(nextTool);
+    expect(result.detail.endsWith(` ${call_}`)).toBe(true);
   });
 
   it("tells a viewer with no WABA who can connect one", async () => {

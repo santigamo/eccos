@@ -3,6 +3,8 @@ import { auditEvent } from "../audit";
 import { apiKeyCreate, apiKeyRevoke, apiKeysList } from "./api-keys";
 import { billingLinkCreate, billingGet } from "./billing";
 import { connectLinkCreate, connectSessionCreate, connectLinkGet } from "./connect";
+import { DELIVERY_TOOLS } from "./deliveries";
+import { messagesList } from "./messages";
 import { numberRecheck, numbersList, numberReferenceSet, numberHealthGet } from "./numbers";
 import { type Clients, type ElevationState, type McpActor, type ToolDefinition, capabilities, registerTool, toolActions } from "./registry";
 import { TEMPLATE_TOOLS } from "./templates";
@@ -27,6 +29,8 @@ export const TOOLS: readonly ToolDefinition[] = [
   apiKeyCreate,
   apiKeyRevoke,
   ...TEMPLATE_TOOLS,
+  messagesList,
+  ...DELIVERY_TOOLS,
 ];
 
 /** What every client is told on connecting, before it picks a tool; workspace_get is named only when it is listed. */

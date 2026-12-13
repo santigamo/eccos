@@ -88,7 +88,7 @@ const testSend = z.union([
     ready: z.literal(true),
     bodyParamCount: z.number().int(),
     buttonParams: z.array(z.object({ index: z.number().int(), urlPrefix: z.string() })).describe("One entry per dynamic URL button."),
-    headerMedia: z.enum(["image", "video", "document"]).nullable().describe("When set, headerMedia with this format is needed."),
+    headerMedia: z.enum(["image", "video", "document"]).nullable(),
   }),
   z.object({ ready: z.literal(false), reason: z.string() }),
 ]);
@@ -606,8 +606,10 @@ export const templateSendTest = defineTool({
         phoneNumberId,
         name: input.name,
         language: input.language,
-        detail: "Meta accepted the message. Delivery and read receipts arrive as status events at the workspace's webhook.",
-        nextTool: null,
+        ...offer(deps, actor, "Meta accepted the message. Delivery and read receipts arrive as status events at the workspace's webhook.", {
+          tool: "messages_list",
+          call: `Call messages_list with direction outbound and messageId ${result.messageId} to follow its delivery.`,
+        }),
       };
     }
     const retrySafely = input.idempotencyKey

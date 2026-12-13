@@ -23,6 +23,7 @@ import type {
   OutboundRow,
   OutboundSource,
   OutboundTrailEvent,
+  RetryDeliveryResult,
   ScheduledCancelResult,
   SetSubscriberConfigInput,
   SubscriberConfig,
@@ -1797,10 +1798,12 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** Re-enqueue a delivery — retry a failed one or replay a delivered one.
    * Redacted rows (payload emptied by content retention or erasure) are metadata-only
-   * and cannot be replayed. */
-  retryDelivery(id: number): { ok: boolean; previousStatus: string | null } {
+   * and cannot be replayed. A held row is refused: only replayHeldEvents, an owner's or
+   * admin's act, releases what a paused account held. */
+  retryDelivery(id: number): RetryDeliveryResult {
     const row = this.sql.exec("SELECT status, payload FROM deliveries WHERE id = ?", id).toArray()[0];
     if (!row) return { ok: false, previousStatus: null };
+    if (row.status === "held") return { ok: false, previousStatus: "held", code: "held" };
     if ((row.payload as string) === REDACTED_PAYLOAD) {
       return { ok: false, previousStatus: row.status as string };
     }
@@ -1809,7 +1812,7 @@ export class EccosGateway extends DurableObject<Env> {
     // row is queued again, and a pending row that claims a completion moment
     // would be lying to every reader of that column.
     this.sql.exec(
-      "UPDATE deliveries SET status='pending', attempts=0, last_error=NULL, finished_at=NULL, last_duration_ms=NULL, next_attempt_at=? WHERE id=?",
+      "UPDATE deliveries SET status='pending', attempts=0, last_error=NULL, finished_at=NULL, last_duration_ms=NULL, next_attempt_at=? WHERE id=? AND status != 'held'",
       now,
       id,
     );

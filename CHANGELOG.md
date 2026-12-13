@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+### MCP message and delivery tools
+
+- New `messages_list` (view): one WABA's inbound events or outbound sends, newest first, filtered
+  by direction, wamid, status, type, phone, customer and time, with a cursor. Outbound rows carry
+  Meta's status trail and error code with a static title, never Meta's free text; inbound rows the
+  forward that carried them.
+- New `deliveries_list` and `delivery_get` (view): the webhook forwarding queue, with attempts, the
+  last HTTP status, an error class (`http_error`, `timeout`, `unreachable`) and the event types per
+  batch. New `delivery_retry` and `deliveries_retry_failed` (operate) and `held_events_replay`
+  (administer), each audited. The gateway's `retryDelivery` refuses a held delivery (`code: "held"`),
+  so only `held_events_replay` releases what a paused workspace held; `deliveries_retry_failed`
+  takes at most 30 days.
+- Metadata only: no message text, captions, media links, template parameters or payloads reach the
+  agent.
+- `template_send_test` points to `messages_list`; `number_health_get` points a failed batch to
+  `deliveries_list` with `status: failed`, forwards waiting on retries to `deliveries_list`, and
+  failing sends to `messages_list`.
+- `forwardFailure` moved to `@eccos/gateway-contract/forward-failure`, shared by the health report
+  and the delivery tools.
+
 ### MCP tool surface, before any client integrates
 
 - Renamed, noun first: `billing_link_create`, `connect_link_get`, `number_health_get`,

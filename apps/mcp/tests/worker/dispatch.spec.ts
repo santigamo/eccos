@@ -146,9 +146,15 @@ describe("effective permissions", () => {
       "connect_link_create",
       "connect_link_get",
       "connect_session_create",
+      "deliveries_list",
+      "deliveries_retry_failed",
+      "delivery_get",
+      "delivery_retry",
       "fixture_configure",
       "fixture_secret_rotate",
       "fixture_thing_revoke",
+      "held_events_replay",
+      "messages_list",
       "number_health_get",
       "number_recheck",
       "number_reference_set",
@@ -162,7 +168,7 @@ describe("effective permissions", () => {
       "webhook_resubscribe",
       "workspace_get",
     ]);
-    expect(await names(viewer)).toEqual(["number_health_get", "numbers_list", "templates_list", "workspace_get"]);
+    expect(await names(viewer)).toEqual(["deliveries_list", "delivery_get", "messages_list", "number_health_get", "numbers_list", "templates_list", "workspace_get"]);
   });
 
   it.each<[string, Mode]>([

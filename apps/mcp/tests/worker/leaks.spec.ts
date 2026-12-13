@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { TOOLS } from "../../src/tools";
 import type { AccountFixture } from "../stubs/gateway";
 import { ALL_SCOPES, accountResources, activeWaba, connect, consoleStub, gatewayStub, grantToken, makeActor, resetStubs, wabaIn } from "./helpers";
+import { T0, trafficFixture } from "./traffic";
 
 beforeEach(resetStubs);
 
@@ -20,6 +21,8 @@ const ORDER_UPDATE = {
   category: "UTILITY",
   components: [{ type: "BODY", text: "Hi {{1}}, order {{2}}." }],
 };
+
+const { inbound, outbound, deliveries } = trafficFixture("acct-a", "w-live");
 
 const disconnected = (wabaId: string, reason: "partner_removed" | "account_disabled"): AccountWabaResource => ({
   ...wabaIn("disconnected", wabaId, "acct-a", ["9"]),
@@ -41,6 +44,10 @@ const FIXTURES: Record<string, AccountFixture> = {
     templates: { "w-live": { ok: true, data: { data: [ORDER_UPDATE] } } },
     connectLink: { state: "connected", expiresAt: Date.UTC(2027, 0, 1), connectedPhone: "+34 600", creatorUserId: "someone" },
     connectSession: { ok: false, code: "platform_not_enabled" },
+    inbound,
+    outbound,
+    deliveries,
+    replayHeld: { ok: false, code: "subscription_required" },
     results: {
       createTemplate: { ok: false, code: "name_taken", detail: null },
       editTemplate: { ok: false, code: "not_found", detail: null },
@@ -70,6 +77,10 @@ const ARGS: Record<string, Record<string, unknown>[]> = {
   connect_link_create: [{}, { replace: true }],
   billing_link_create: [{}, { purpose: "manage" }],
   api_key_revoke: [{ keyId: "key_missing" }],
+  messages_list: [{ direction: "inbound" }, { direction: "outbound" }, { direction: "outbound", messageId: "wamid.OUT1" }],
+  delivery_get: [{ deliveryId: 11 }, { deliveryId: 13 }, { deliveryId: 14 }, { deliveryId: 99 }],
+  delivery_retry: [{ deliveryId: 11 }, { deliveryId: 13 }, { deliveryId: 99 }],
+  deliveries_retry_failed: [{ from: new Date(T0).toISOString(), to: new Date(T0 + 3_600_000).toISOString() }],
 };
 
 const CONNECTIONS: [string, Partial<Actor>, string[]][] = [
@@ -81,6 +92,7 @@ const CONNECTIONS: [string, Partial<Actor>, string[]][] = [
 ];
 
 const NAMES = TOOLS.map((tool) => tool.name);
+const CALLS_PER_ACTOR = 20;
 
 describe("tool names in results", () => {
   it.each(CONNECTIONS)("never names a tool %s cannot call", async (_label, overrides, scope) => {
@@ -88,7 +100,7 @@ describe("tool names in results", () => {
       await resetStubs();
       await gatewayStub.seed("acct-a", fixture);
       await consoleStub.setBilling("acct-a", CLOSED);
-      // One actor per tool, so the calls stay under the per-agent rate limit.
+      // A new actor every CALLS_PER_ACTOR calls, so they stay under the per-agent rate limit.
       const as = async () => connect(await grantToken(makeActor({ ...overrides, elevatedUntil: Date.now() + 600_000 }), scope));
       const lister = await as();
       const callable = new Set((await lister.listTools()).tools.map((tool) => tool.name));
@@ -96,13 +108,15 @@ describe("tool names in results", () => {
       const wabaIds = fixture.resources.wabas.map((waba) => ({ wabaId: waba.wabaId }));
       const texts: string[] = [];
       for (const name of callable) {
-        const client = await as();
         const variants = [{}, ...(ARGS[name] ?? [])].flatMap((args) => [args, ...wabaIds.map((waba) => ({ ...args, ...waba }))]);
-        for (const args of variants) {
-          const result = await client.callTool({ name, arguments: args });
-          texts.push(...(result.content as { text?: string }[]).map((block) => block.text ?? ""));
+        for (let start = 0; start < variants.length; start += CALLS_PER_ACTOR) {
+          const client = await as();
+          for (const args of variants.slice(start, start + CALLS_PER_ACTOR)) {
+            const result = await client.callTool({ name, arguments: args });
+            texts.push(...(result.content as { text?: string }[]).map((block) => block.text ?? ""));
+          }
+          await client.close();
         }
-        await client.close();
       }
 
       const named = NAMES.filter((name) => !callable.has(name)).filter((name) => texts.some((text) => new RegExp(`\\b${name}\\b`).test(text)));
