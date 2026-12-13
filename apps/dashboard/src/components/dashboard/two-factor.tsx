@@ -153,6 +153,7 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
           </FieldLabel>
           <Input
             id={`${id}-email-code`}
+            data-avisso-mask
             value={emailCode}
             onChange={(event) => setEmailCode(event.target.value)}
             autoComplete="one-time-code"
