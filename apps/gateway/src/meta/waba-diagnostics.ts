@@ -21,7 +21,7 @@ const DEBUG_TOKEN_FIELDS = [
 type Read = { value: unknown } | { status: number; code: unknown; subcode: unknown; message: unknown };
 
 /** Graph GET reduced to its answer or its error. `paging` is dropped: its URLs can carry tokens. */
-async function read(cfg: Cfg, path: string, auth: string): Promise<Read> {
+export async function read(cfg: Cfg, path: string, auth: string): Promise<Read> {
   const res = await fetch(`${graphBaseUrl(cfg)}/${path}`, {
     headers: { authorization: `Bearer ${auth}` },
     signal: AbortSignal.timeout(15_000),
