@@ -43,7 +43,11 @@
   // ANALYTICS_EXCLUDE_USER_IDS is a secret, never a var.
   "vars": {
     // Must match the gateway (docs/deployment.md#meta-graph-api-version).
-    "META_GRAPH_VERSION": "v25.0"
+    "META_GRAPH_VERSION": "v25.0",
+    // The support copilot's host tokens (docs/auth-tenancy-contract.md, "Support copilot").
+    // "true" also needs the COPILOT_TOKEN_SECRET secret (at least 32 bytes); optional
+    // COPILOT_QUOTA_SETUP / COPILOT_QUOTA_PAID vars cap sessions per account per 30 days (3 / 10).
+    "COPILOT_ENABLED": "false"
     // The MCP resource the console issues access tokens for (the apps/mcp URL,
     // e.g. https://mcp.example.com/mcp). Required when BETTER_AUTH_URL is https:
     // the console fails closed without it. Unset in development means

@@ -2,9 +2,11 @@ import type { Actor, AgentAction } from "@eccos/console-contract";
 import { type OAuthResourceContext, OAuthResourceServer, insufficientScope } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import { Hono } from "hono";
-import { MCP_SCOPES } from "@eccos/console-contract";
+import { COPILOT_PATH, MCP_SCOPES } from "@eccos/console-contract";
 import { auditEvent } from "./audit";
+import { copilotRoute } from "./copilot/route";
 import type { Env } from "./env";
+import { JWT_SHAPE, jsonRpcError } from "./http";
 import { SCOPE_OF, forbiddenMessage, roleHolds } from "./permissions";
 import { TOOLS, createServer } from "./tools";
 import { type McpActor, type ToolDefinition, logFailure, toolActions } from "./tools/registry";
@@ -13,16 +15,10 @@ interface Props {
   actor: Actor;
 }
 
-/** Access tokens are JWTs; anything else is refused here, before it costs the console a lookup. */
-const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-
 const RATE_LIMIT_PERIOD_SECONDS = 60;
 
 /** The MCP SDK's own request cap, enforced here before this Worker parses anything. */
 export const MAX_BODY_BYTES = 4 * 1024 * 1024;
-
-const jsonRpcError = (status: number, code: number, message: string) =>
-  Response.json({ jsonrpc: "2.0", error: { code, message }, id: null }, { status });
 
 /** The body as text, or null when it is larger than the cap, by Content-Length or by reading it. */
 async function cappedText(request: Request): Promise<string | null> {
@@ -185,6 +181,7 @@ function resourceServer(env: Env, registry: readonly ToolDefinition[]) {
 export function createApp(registry: readonly ToolDefinition[] = TOOLS) {
   let server: OAuthResourceServer<Env, Props> | undefined;
   const app = new Hono<{ Bindings: Env }>();
+  app.all(COPILOT_PATH, copilotRoute);
   app.all("*", (c) => {
     server ??= resourceServer(c.env, registry);
     return server.fetch(c.req.raw, c.env, c.executionCtx as ExecutionContext);

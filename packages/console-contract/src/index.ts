@@ -143,7 +143,38 @@ export type BillingLink =
   | { ok: true; kind: "checkout" | "portal"; url: string }
   | { ok: false; code: BillingRefusalCode | "no_billing_account" };
 
+/** The support copilot's route on the MCP Worker, next to the public `/mcp`. */
+export const COPILOT_PATH = "/copilot-mcp";
+
+/** The copilot's resource, a host token's audience: `/copilot-mcp` on the MCP resource's origin. */
+export const copilotResource = (mcpResource: string): string => new URL(COPILOT_PATH, mcpResource).href;
+
+/** Who a copilot request acts as, re-derived by `authorizeCopilot` on that request. */
+export interface CopilotActor {
+  userId: string;
+  organizationId: string;
+  /** Resolved through an `active` organization-to-account link on this request. */
+  accountId: string;
+  /** The live role, read on this request. */
+  role: MemberRole;
+  /** The Better Auth session the console minted the token for. */
+  sessionId: string;
+  /** Epoch ms until which that session's step-up stands, or null when it is not fresh now. */
+  stepUpUntil: number | null;
+}
+
+export type CopilotAuthorizeResult =
+  | { ok: true; actor: CopilotActor; /** The token's `exp`, seconds since the epoch. */ expiresAt: number }
+  | { ok: false; code: "invalid_token" | "not_a_member" | "no_account" };
+
 export interface ConsoleApi {
+  /**
+   * Verify a `copilot+jwt` host token for the copilot resource and re-derive the rest: the
+   * session it names still stands, the live membership and role, an `active` account link, and
+   * that session's step-up freshness. Called on every copilot request.
+   */
+  authorizeCopilot(resource: string, token: string): Promise<CopilotAuthorizeResult>;
+
   /**
    * Verify the token for this resource and re-derive everything else (design § 2.2): signature,
    * issuer, audience, expiry; the grant still exists; the current membership and role; an

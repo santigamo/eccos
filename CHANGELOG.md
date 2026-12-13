@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Support copilot route
+
+- `apps/mcp` serves `/copilot-mcp` for the support copilot's host: a closed tool list
+  (`copilot_context_get`, `copilot_playbook_get`, `copilot_verify`, `number_recheck`,
+  `webhook_resubscribe`, `deliveries_retry_failed`, `held_events_replay`, `template_send_test`),
+  results as codes only, no CORS. The console mints its `copilot+jwt` host token at
+  `POST /api/copilot/token` behind `COPILOT_ENABLED` and a per-account quota, and verifies it in
+  `ConsoleRPC.authorizeCopilot` (docs/auth-tenancy-contract.md, "Support copilot"). Apply
+  `0010_copilot_session.sql` before deploying the console.
+
 ### MCP documentation and deploy
 
 - docs.eccos.chat has an **AI agents (MCP)** section: what an agent can and cannot do, the scopes
