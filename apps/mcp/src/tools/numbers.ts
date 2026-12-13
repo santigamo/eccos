@@ -327,6 +327,8 @@ const HEALTH_DETAIL: Record<WabaHealthReason | "healthy", string> = {
 
 const counter = z.record(z.string(), z.number());
 
+const FORWARDING_FAILING: string[] = ["circuit_open", "batch_failed", "forwarding_delayed"] satisfies WabaHealthReason[];
+
 export const numberHealthGet = defineTool({
   name: "number_health_get",
   action: "view",
@@ -412,7 +414,13 @@ export const numberHealthGet = defineTool({
         outbound: status.counts.outbound,
         deliveries: status.counts.deliveries,
       },
-      ...(follow ? offer(deps, actor, fact, { tool: "numbers_list", call: "Call numbers_list for what to do." }) : { detail: fact, nextTool: null }),
+      ...(follow
+        ? offer(deps, actor, fact, { tool: "numbers_list", call: "Call numbers_list for what to do." })
+        : FORWARDING_FAILING.includes(health.reason ?? "")
+          ? offer(deps, actor, fact, { tool: "deliveries_list", call: "Call deliveries_list with status failed to see each failed forward." })
+          : health.reason === "sends_failing"
+            ? offer(deps, actor, fact, { tool: "messages_list", call: "Call messages_list with direction outbound and status failed to see Meta's errors." })
+            : { detail: fact, nextTool: null }),
     };
   },
 });

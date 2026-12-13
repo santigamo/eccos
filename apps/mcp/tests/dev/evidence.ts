@@ -452,6 +452,7 @@ if (VERIFY_ECCOS) {
       bodyExamples: ["Ana", "A-1"],
     }),
     await call("template_send_test", { ...order, bodyParams: ["Ana", "A-1"], idempotencyKey: crypto.randomUUID() }),
+    await call("messages_list", { direction: "outbound", messageId: "wamid.FAKE1" }),
     await call("template_send_test", { ...order, bodyParams: ["Ana"] }),
     await call("template_send_test", { ...order, to: "34600000999", bodyParams: ["Ana", "A-1"] }),
     await call("templates_list", { wabaId: "700800900" }),
@@ -477,6 +478,7 @@ if (VERIFY_ECCOS) {
     await intruder.callTool({ name: "templates_list", arguments: { wabaId: "100200300" } }),
     await intruder.callTool({ name: "template_delete", arguments: { wabaId: "100200300", templateId: "900100", name: "order_update" } }),
     await intruder.callTool({ name: "template_send_test", arguments: { phoneNumberId: "555001", ...order, bodyParams: ["Ana", "A-1"] } }),
+    await intruder.callTool({ name: "messages_list", arguments: { wabaId: "100200300", direction: "outbound", messageId: "wamid.FAKE1" } }),
   ];
   await intruder.close();
   save("10-template-two-accounts.json", { ownerAccount: accountId, otherAccount: otherAccountId, results: foreign });

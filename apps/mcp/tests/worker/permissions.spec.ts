@@ -322,6 +322,45 @@ describe("permissions table", () => {
       action: "operate",
       evidence: [[consoleGateway, `requireActor("operate"); const scope = await resolveScope(gateway, data.wabaId, true); const result = await gateway.sendTemplateTest(`]],
     },
+    // The console reads messages and forwards through its organization-scoped twins (readInbound…); the data is the same.
+    listInbound: {
+      action: "view",
+      evidence: [[consoleGateway, `withScopedData({ action: "view", wabaId: data?.wabaId }, (gateway, org) => gateway.readInbound(org, withoutWaba(data)),`]],
+    },
+    listOutbound: {
+      action: "view",
+      evidence: [[consoleGateway, `withScopedData({ action: "view", wabaId: data?.wabaId }, (gateway, org) => gateway.readOutbound(org, withoutWaba(data)),`]],
+    },
+    readOutboundMessage: {
+      action: "view",
+      evidence: [
+        [
+          consoleGateway,
+          `withScopedData({ action: "view", wabaId: data.wabaId, rejectUnknown: true }, (gateway, org) => gateway.readOutboundMessage({ ...org, wabaId: data.wabaId }, { messageId: data.messageId }),`,
+        ],
+      ],
+    },
+    listDeliveries: {
+      action: "view",
+      evidence: [[consoleGateway, `withScopedData({ action: "view", wabaId: data?.wabaId }, (gateway, org) => gateway.readDeliveries(org, withoutWaba(data)),`]],
+    },
+    // One row of the same list; the console has no call site of its own for it.
+    getDelivery: {
+      action: "view",
+      evidence: [[consoleGateway, `withScopedData({ action: "view", wabaId: data?.wabaId }, (gateway, org) => gateway.readDeliveries(org, withoutWaba(data)),`]],
+    },
+    retryDelivery: {
+      action: "operate",
+      evidence: [[consoleGateway, `{ action: "operate", wabaId: data.wabaId, rejectUnknown: true }, (gateway, scope) => gateway.retryDelivery(data.id, scope.wabaId, scope.accountId),`]],
+    },
+    retryFailedDeliveries: {
+      action: "operate",
+      evidence: [[consoleGateway, `{ action: "operate", wabaId: data.wabaId, rejectUnknown: true }, (gateway, scope) => gateway.retryFailedDeliveries(`]],
+    },
+    replayHeldEvents: {
+      action: "administer",
+      evidence: [[consoleGateway, `const { actor, accountId } = await adminActorAccount(gateway); const result = await gateway.replayHeldEvents(accountId);`]],
+    },
     getBilling: {
       action: "administer",
       evidence: [[consoleGateway, `if (!billingEnabled(env)) return null; const { accountId } = await adminActorAccount(gateway); return billingState(gateway, accountId);`]],

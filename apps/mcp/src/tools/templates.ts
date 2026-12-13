@@ -601,8 +601,10 @@ export const templateSendTest = defineTool({
         phoneNumberId,
         name: input.name,
         language: input.language,
-        detail: "Meta accepted the message. Delivery and read receipts arrive as status events at the workspace's webhook.",
-        nextTool: null,
+        ...offer(deps, actor, "Meta accepted the message. Delivery and read receipts arrive as status events at the workspace's webhook.", {
+          tool: "messages_list",
+          call: `Call messages_list with direction outbound and messageId ${result.messageId} to follow its delivery.`,
+        }),
       };
     }
     const retrySafely = input.idempotencyKey

@@ -145,3 +145,25 @@ export function ownedPhone(
     `WABA ${waba.wabaId} has ${ids.length} phone numbers: ${ids.join(", ")}. Call again with phoneNumberId set to one of them.`,
   );
 }
+
+/** A WABA with stored traffic: active, or disconnected, which keeps its history and still receives. */
+export async function trafficWaba(deps: ToolDeps, actor: McpActor, wabaId: string | undefined): Promise<AccountWabaResource> {
+  const waba = await ownedWaba(deps, actor, wabaId);
+  if (waba.status === "active" || waba.status === "disconnected") return waba;
+  throw refusal(deps, actor)(`WABA ${waba.wabaId} is ${waba.status}, not active, so it has no messages or forwards yet.`, {
+    tool: "numbers_list",
+    call: "Call numbers_list to see why and what to do.",
+  });
+}
+
+/** A cursor this server handed out: a row id, as a string. */
+export const cursorInput = z.string().regex(/^\d{1,15}$/).optional().describe("nextCursor from the previous page.");
+
+export const cursorOf = (cursor: string | undefined) => (cursor === undefined ? undefined : Number(cursor));
+
+/** An ISO 8601 time. Checked with `Date.parse`, not zod's date-time pattern, which would add 400 characters to tools/list. */
+export const timeInput = z
+  .string()
+  .max(40)
+  .refine((value) => !Number.isNaN(Date.parse(value)), "an ISO 8601 time, e.g. 2026-12-01T00:00:00Z")
+  .describe("ISO 8601.");

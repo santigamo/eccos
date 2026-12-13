@@ -393,7 +393,8 @@ describe("number_health_get", () => {
       wabaId: "waba-1",
       health: "unhealthy",
       reason: "batch_failed",
-      detail: "Unhealthy: an event batch could not be forwarded in the last 24 hours; lastForward says how. Check that the webhook target answers 2xx.",
+      detail:
+        "Unhealthy: an event batch could not be forwarded in the last 24 hours; lastForward says how. Check that the webhook target answers 2xx. Call deliveries_list with status failed to see each failed forward.",
       target: "account",
       lastForward: {
         status: "failed",
@@ -412,7 +413,7 @@ describe("number_health_get", () => {
       displayPhoneNumber: "+34 600 111",
       connectedAt: "2026-11-20T10:00:00.000Z",
       counts: STATUS.counts,
-      nextTool: null,
+      nextTool: "deliveries_list",
     });
     expect(JSON.stringify(result)).not.toMatch(/https?:|secret/i);
     expect((await gatewayStub.calls()).map((entry) => entry.method)).not.toContain("getSubscriberConfig");

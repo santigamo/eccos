@@ -105,7 +105,8 @@ Each numbered item is one pull request, sized for review on its own. Tests come 
 
 ## Phase 2: observe and operate
 
-- [ ] 2.1 Message, delivery and retry tools.
+- [x] 2.1 Message, delivery and retry tools: `messages_list`, `deliveries_list`, `delivery_get`,
+      `delivery_retry`, `deliveries_retry_failed`, `held_events_replay`; metadata only, no content.
 - [ ] 2.2 Conversation tools and `message_send_text`; consent copy and `docs/privacy.md` for
       message content reaching the customer's model provider.
 - [ ] 2.3 Broadcast and scheduled read and cancel tools.

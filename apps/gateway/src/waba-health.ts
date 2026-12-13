@@ -1,19 +1,10 @@
-import type { ForwardError, WabaHealthReport } from "@eccos/gateway-contract";
+import type { WabaHealthReport } from "@eccos/gateway-contract";
+import { forwardFailure } from "@eccos/gateway-contract/forward-failure";
 import type { WabaAccess } from "./control-plane";
 import { effectiveSubscriberConfig } from "./effective-target";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { wabaHealth } from "./health";
-
-/** `forwardOne`'s wording for an answer outside 2xx. */
-const HTTP_FAILURE = /^subscriber returned (\d{3})\b/;
-
-function forwardFailure(lastError: string | null): { httpStatus: number | null; error: ForwardError | null } {
-  if (lastError === null) return { httpStatus: null, error: null };
-  const http = HTTP_FAILURE.exec(lastError);
-  if (http) return { httpStatus: Number(http[1]), error: "http_error" };
-  return { httpStatus: null, error: /timeout|timed out/i.test(lastError) ? "timeout" : "unreachable" };
-}
 
 /** `GET /v1/wabas/{wabaId}/health`, from stored state only: nothing here reaches Meta. */
 export async function readWabaHealth(env: Env, waba: WabaAccess): Promise<WabaHealthReport> {

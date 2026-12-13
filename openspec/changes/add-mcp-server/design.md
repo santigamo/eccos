@@ -603,9 +603,10 @@ get a template approved, send a test.
 
 | Tool | Does | Scope | Backed by | Missing |
 |---|---|---|---|---|
-| `messages_list` | Inbound events and outbound messages, filtered and paged | view | `readInbound`, `readOutbound` | Nothing |
-| `deliveries_list`, `delivery_get` | The forwarding queue | view | `listDeliveries`, `getDelivery` | Nothing |
-| `delivery_retry`, `deliveries_retry_failed` | Retry one, or a window of failed forwards | operate | `retryDelivery`, `retryFailedDeliveries` | Nothing |
+| `messages_list` ✅ | Inbound events and outbound messages, filtered and paged; metadata only | view | `listInbound`, `listOutbound`, `readOutboundMessage` | Nothing |
+| `deliveries_list`, `delivery_get` ✅ | The forwarding queue; metadata only | view | `listDeliveries`, `getDelivery` | Nothing |
+| `delivery_retry`, `deliveries_retry_failed` ✅ | Retry one, or a window of failed forwards | operate | `retryDelivery`, `retryFailedDeliveries` | Nothing |
+| `held_events_replay` ✅ | Forward the events held while the workspace was paused | administer | `replayHeldEvents` | Nothing |
 | `conversations_list`, `conversation_get` | Conversations and their messages | view | `readConversations`, `readThreadView` | Nothing |
 | `message_send_text` | Free-form text inside the 24-hour window | send | `sendText` | Nothing |
 | `broadcasts_list`, `broadcast_get`, `broadcast_cancel` | Read and stop broadcasts | view, operate | `readBroadcasts`, `readBroadcast`, `cancelBroadcast` | Nothing |
@@ -614,6 +615,19 @@ get a template approved, send a test.
 These tools return message content and phone numbers to the agent, and through it to the model
 provider the customer chose. That is the customer's decision to make at consent, and the consent
 page says so for `eccos:view`.
+
+**2.1 shipped without content.** `messages_list`, `deliveries_list` and `delivery_get` return
+metadata only: ids and wamids, direction, type, status and Meta's status trail, Meta's error code
+and title, times, phone number ids, the customer's number or BSUID, and a forward's attempts, HTTP
+status, error class and event types. No text, caption, media link, interactive payload, template
+parameter or forwarded payload leaves the gateway's rows, so customer text never reaches the
+model's context (prompt injection) before 2.2 brings its consent copy and `docs/privacy.md`. Held
+events are read with `deliveries_list` (`status: held`); `number_health_get` already counts them.
+`messages_list` filters type and forward status at the gateway and the rest (wamid, phone,
+contact, until) in the MCP server, reading at most five pages of 100 rows per call and handing
+back a cursor to go on. Results point onwards: `template_send_test` to `messages_list`,
+`number_health_get` with failing forwards to `deliveries_list` (failing sends to `messages_list`),
+a failed forward to `delivery_retry`, a held one to `held_events_replay`.
 
 ### Phase 3: phone-number management at Meta (new gateway capability)
 
