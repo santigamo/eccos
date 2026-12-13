@@ -1,16 +1,18 @@
 import { isRedirect } from "@tanstack/react-router";
+import { leaveScope } from "../hooks/client-state";
 
 type Assign = (href: string) => void;
 
 /**
  * A server function called from an event handler on an expired session throws
  * the gate's sign-in redirect (auth/page-gate.ts) instead of returning. A
- * catch block calls this first: it follows the redirect with a full load and
- * returns true, so the handler stops instead of showing it as an error.
+ * catch block calls this first: it follows the redirect with a full load (the
+ * session is gone, so client state goes too) and returns true, so the handler
+ * stops instead of showing it as an error.
  */
 export function followSignIn(
   err: unknown,
-  assign: Assign = (href) => window.location.assign(href),
+  assign: Assign = (href) => leaveScope(href),
 ): boolean {
   if (!isRedirect(err)) return false;
   assign(err.options.href ?? "/signin");

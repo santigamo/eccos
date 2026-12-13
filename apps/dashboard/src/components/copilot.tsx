@@ -1,4 +1,5 @@
-import { type ReactNode, useEffect, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
+import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "../i18n/context";
 import { copilotReady, onCopilotReady, openCopilot, startCopilot } from "../lib/copilot";
 import { copilot } from "../messages/copilot";
@@ -11,15 +12,15 @@ export function CopilotWidget({ widget }: { widget: Widget }) {
   return null;
 }
 
-/** Opens the copilot where a Meta blocker stops the user; nothing until the widget is ready. */
-export function CopilotEntry({ className, before }: { className: string; before?: ReactNode }) {
+/** Opens the copilot where a Meta blocker stops the user; nothing until the widget is ready. `before` is decorative. */
+export function CopilotEntry({ className, before }: { className: string; before?: string }) {
   const ready = useSyncExternalStore(onCopilotReady, copilotReady, () => false);
   const m = useMessages(copilot);
   if (!ready) return null;
   return (
     <>
-      {before}
-      <button type="button" onClick={openCopilot} className={className}>
+      {before ? <span aria-hidden="true">{before}</span> : null}
+      <button type="button" onClick={openCopilot} className={cn("cursor-pointer", className)}>
         {m.ask}
       </button>
     </>

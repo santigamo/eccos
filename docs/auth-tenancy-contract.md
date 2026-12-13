@@ -462,8 +462,9 @@ anfitrión" v2.
   loader gets `Avisso.identify`'s payload from the server: the user id and its HMAC-SHA256 (hex)
   under `AVISSO_HMAC_SECRET`, nothing else, so Avisso's `hmacMandatory` holds and no email or name
   leaves the console. `Avisso.copilot({ getHostToken })` posts to the mint above; a refusal rejects
-  with its code. `Avisso.reset()` runs with `resetClientState` (sign-out, workspace switch, an
-  authoritative denial). It mounts in the workspace chrome only, so a bearer-link or OAuth page
+  with its code. `Avisso.reset()` runs with `resetClientState`: every full load into another principal
+  or workspace goes through `leaveScope` (sign-out, an expired session, a workspace switch or
+  creation, an accepted invitation), and an authoritative denial resets too. It mounts in the workspace chrome only, so a bearer-link or OAuth page
   opened directly never loads it.
 - **Quota.** A session start is a `copilotSession` row (D1, `0010`); every mint for the same
   `sid` within 25 minutes of its first counts once (panel, picture-in-picture, reconnects). An

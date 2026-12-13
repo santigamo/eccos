@@ -25,8 +25,6 @@ import { deleteUnusedOAuthClients, OAUTH_CLIENT_CLEANUP_CRON } from "./auth/oaut
 import { billingWebhook } from "./billing/webhook";
 import { claimApi } from "./server/claim-api";
 import { copilotTokenApi } from "./server/copilot-token";
-import { withCopilotHeaders } from "./server/copilot-headers";
-import { avissoConfig } from "./server/copilot-widget";
 import { connectLinkApi } from "./server/connect-link-api";
 import { oauthCrossOriginApi } from "./server/oauth-cross-origin";
 import { oauthRequestWithinLimits } from "./server/oauth-request-limits";
@@ -118,7 +116,6 @@ const handleFetch: ServerEntry["fetch"] = async (incoming, opts) => {
   if (request.method === "POST" || !pathname.startsWith("/assets/")) {
     const headers = new Headers(response.headers);
     headers.set("Cache-Control", "private, no-store");
-    withCopilotHeaders(headers, avissoConfig(env)?.origin ?? null);
     if (report) {
       headers.set("Server-Timing", report.header);
       if (pathname.startsWith("/_serverFn/")) logPerf(pathname, response.status, report);

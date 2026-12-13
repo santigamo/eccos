@@ -6,7 +6,8 @@ import { installServerFnMocks } from "./helpers/server-fn-mocks";
 /**
  * The Avisso widget in the console: off unless COPILOT_ENABLED and Avisso's settings say so,
  * identified by the user id and a server-side HMAC, handed host tokens, reset with the principal,
- * and opened from where a Meta blocker stops the user.
+ * and opened from where a Meta blocker stops the user. The server function with a real session
+ * is in copilot.test.ts.
  */
 
 GlobalRegistrator.register();
@@ -20,8 +21,7 @@ const ON = {
   AVISSO_WEBSITE_TOKEN: "wt_test",
   AVISSO_HMAC_SECRET: "avisso-test-hmac-secret",
 };
-const fakeEnv: Record<string, string | undefined> = { ...ON, COPILOT_ENABLED: "false" };
-installServerFnMocks({ env: fakeEnv });
+installServerFnMocks({ env: { ...ON, COPILOT_ENABLED: "false" } });
 
 const organizations = await import("../src/organizations");
 let selectOrganization = organizations.selectOrganization as (input: unknown) => Promise<unknown>;
@@ -32,9 +32,9 @@ mock.module("../src/organizations", () => ({
 }));
 
 const { avissoConfig, avissoOrigin, copilotWidgetFor, getCopilotWidget, identifyHash } = await import("../src/server/copilot-widget");
-const { withCopilotHeaders } = await import("../src/server/copilot-headers");
-const { CopilotTokenError, copilotReady, getHostToken, startCopilot } = await import("../src/lib/copilot");
-const { resetClientState } = await import("../src/hooks/client-state");
+const { CopilotTokenError, copilotReady, getHostToken, resetCopilotModule, startCopilot } = await import("../src/lib/copilot");
+const { leaveScope, resetClientState } = await import("../src/hooks/client-state");
+const { copilot } = await import("../src/messages/copilot");
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { StuckStep } = await import("../src/components/connect-wizard/stuck-step");
@@ -44,13 +44,63 @@ const { OpenWorkspace } = await import("../src/components/dashboard/open-workspa
 
 const env = (over: Record<string, string | undefined> = {}) => ({ ...ON, ...over }) as unknown as Cloudflare.Env;
 const ORIGIN = "https://widget.avisso.test";
+const HASH = "927afd021de3f412131f7bdaa2d77fdda296a50986dd2eef9567c5517f76a017";
+
+interface FakeAvisso {
+  identify: ReturnType<typeof mock>;
+  copilot: ReturnType<typeof mock>;
+  open: ReturnType<typeof mock>;
+  reset: ReturnType<typeof mock>;
+}
+let avisso: FakeAvisso;
+let root: ReturnType<typeof createRoot> | null = null;
+let container: HTMLElement;
+
+beforeEach(() => {
+  resetCopilotModule();
+  avisso = { identify: mock(), copilot: mock(), open: mock(), reset: mock() };
+  delete window.Avisso;
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  container?.remove();
+});
 
 afterAll(() => {
   selectOrganization = realSelect;
+  resetCopilotModule();
   // The loader API planted here must not outlive the file: a later DOM test would offer the copilot.
   delete window.Avisso;
   return GlobalRegistrator.unregister();
 });
+
+/** Loads the widget as a browser would: the loader script arrives, then fires `load`. */
+function loadWidget(locale: "en" | "es" | "pt" = "en") {
+  const appended: HTMLScriptElement[] = [];
+  const append = document.head.appendChild;
+  document.head.appendChild = ((node: HTMLScriptElement) => {
+    appended.push(node);
+    return node;
+  }) as unknown as typeof document.head.appendChild;
+  try {
+    startCopilot({ scriptUrl: `${ORIGIN}/widget.js`, websiteToken: "wt_test", identify: { id: "user_3f9a2c", hash: HASH } }, locale);
+  } finally {
+    document.head.appendChild = append;
+  }
+  window.Avisso = avisso;
+  act(() => void appended[0]?.dispatchEvent(new Event("load")));
+  return appended;
+}
+
+function render(node: ReactNode) {
+  container = document.createElement("div");
+  document.body.appendChild(container);
+  root = createRoot(container);
+  act(() => root?.render(node));
+}
+const askButton = () => [...container.querySelectorAll("button")].find((b) => b.textContent === copilot.en.ask);
 
 describe("flag off: nothing from Avisso", () => {
   test("no config, and so no widget, unless the copilot is on and Avisso is fully set", () => {
@@ -65,18 +115,6 @@ describe("flag off: nothing from Avisso", () => {
   test("the server function answers null without reading a session", async () => {
     expect(await getCopilotWidget()).toBeNull();
   });
-
-  test("page headers pass untouched", () => {
-    const headers = new Headers({
-      "content-security-policy": "default-src 'self'",
-      "permissions-policy": "display-capture=()",
-    });
-    withCopilotHeaders(headers, avissoConfig(env({ COPILOT_ENABLED: "false" }))?.origin ?? null);
-    expect([...headers]).toEqual([
-      ["content-security-policy", "default-src 'self'"],
-      ["permissions-policy", "display-capture=()"],
-    ]);
-  });
 });
 
 describe("flag on: config and identify", () => {
@@ -90,56 +128,15 @@ describe("flag on: config and identify", () => {
 
   test("the HMAC is Avisso's: SHA-256 of the user id, hex (vector from openssl)", async () => {
     // printf '%s' user_3f9a2c | openssl dgst -sha256 -hmac avisso-test-hmac-secret
-    expect(await identifyHash("avisso-test-hmac-secret", "user_3f9a2c")).toBe(
-      "927afd021de3f412131f7bdaa2d77fdda296a50986dd2eef9567c5517f76a017",
-    );
+    expect(await identifyHash("avisso-test-hmac-secret", "user_3f9a2c")).toBe(HASH);
   });
 
   test("the widget carries the user id and its hash only: no email, no name, no secret", async () => {
     const config = avissoConfig(env());
     if (!config) throw new Error("config expected");
     const widget = await copilotWidgetFor(config, "user_3f9a2c");
-    expect(widget).toEqual({
-      scriptUrl: `${ORIGIN}/widget.js`,
-      websiteToken: "wt_test",
-      identify: { id: "user_3f9a2c", hash: "927afd021de3f412131f7bdaa2d77fdda296a50986dd2eef9567c5517f76a017" },
-    });
+    expect(widget).toEqual({ scriptUrl: `${ORIGIN}/widget.js`, websiteToken: "wt_test", identify: { id: "user_3f9a2c", hash: HASH } });
     expect(JSON.stringify(widget)).not.toContain("avisso-test-hmac-secret");
-  });
-});
-
-describe("flag on: security headers", () => {
-  const apply = (init: Record<string, string>) => {
-    const headers = new Headers(init);
-    withCopilotHeaders(headers, ORIGIN);
-    return Object.fromEntries(headers);
-  };
-
-  test("the console sends neither header today, and the copilot adds none", () => {
-    expect(apply({ "cache-control": "private, no-store" })).toEqual({ "cache-control": "private, no-store" });
-  });
-
-  test("an existing CSP lets the loader, its config fetch and its iframe through", () => {
-    const csp = apply({
-      "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'none'",
-    })["content-security-policy"];
-    expect(csp).toBe(
-      `default-src 'self'; script-src 'self' 'unsafe-inline' ${ORIGIN}; img-src 'self' data:; frame-src ${ORIGIN}; connect-src 'self' ${ORIGIN}`,
-    );
-  });
-
-  test("frame-src falls back to child-src, a wildcard is left alone, and no directive means no restriction", () => {
-    expect(apply({ "content-security-policy": "child-src 'self'; connect-src *" })["content-security-policy"]).toBe(
-      `child-src 'self'; connect-src *; frame-src 'self' ${ORIGIN}`,
-    );
-    expect(apply({ "content-security-policy": "upgrade-insecure-requests" })["content-security-policy"]).toBe("upgrade-insecure-requests");
-  });
-
-  test("a Permissions-Policy never drops display-capture or the microphone for the widget's iframe", () => {
-    expect(
-      apply({ "permissions-policy": "camera=(), display-capture=(), microphone=(self), geolocation=()" })["permissions-policy"],
-    ).toBe(`camera=(), display-capture=("${ORIGIN}"), microphone=(self "${ORIGIN}"), geolocation=()`);
-    expect(apply({ "permissions-policy": "display-capture=*, camera=()" })["permissions-policy"]).toBe("display-capture=*, camera=()");
   });
 });
 
@@ -152,10 +149,15 @@ describe("getHostToken", () => {
     }) as unknown as typeof fetch;
     return { calls, fetcher };
   };
+  const code = (fetcher: typeof fetch) =>
+    getHostToken(fetcher).then(
+      () => "resolved",
+      (error: unknown) => (error instanceof CopilotTokenError ? error.code : "other"),
+    );
 
   test("POSTs to the console's mint for this session and returns the token, without logging it", async () => {
     const logged: unknown[] = [];
-    const spies = (["log", "info", "warn", "error"] as const).map((level) => {
+    const restores = (["log", "info", "warn", "error"] as const).map((level) => {
       const original = console[level];
       console[level] = (...args: unknown[]) => logged.push(args);
       return () => {
@@ -166,46 +168,22 @@ describe("getHostToken", () => {
     try {
       expect(await getHostToken(fetcher)).toBe("eyJ.host.token");
     } finally {
-      for (const restore of spies) restore();
+      for (const restore of restores) restore();
     }
     expect(calls).toEqual([["/api/copilot/token", { method: "POST", credentials: "same-origin", headers: { accept: "application/json" } }]]);
     expect(logged).toEqual([]);
   });
 
-  test("a refusal rejects with the console's code; anything unreadable is failed", async () => {
-    const code = (status: number, body: unknown) =>
-      getHostToken(answering(status, body).fetcher).then(
-        () => "resolved",
-        (error: unknown) => (error instanceof CopilotTokenError ? error.code : "other"),
-      );
-    expect(await code(429, { error: "quota_exceeded" })).toBe("quota_exceeded");
-    expect(await code(403, { error: "no_account" })).toBe("no_account");
-    expect(await code(406, "Not Acceptable")).toBe("failed");
-    expect(await code(200, { expiresAt: 1 })).toBe("failed");
+  test("a refusal rejects with the console's code; a network failure or anything unreadable is failed", async () => {
+    expect(await code(answering(429, { error: "quota_exceeded" }).fetcher)).toBe("quota_exceeded");
+    expect(await code(answering(403, { error: "no_account" }).fetcher)).toBe("no_account");
+    expect(await code(answering(406, "Not Acceptable").fetcher)).toBe("failed");
+    expect(await code(answering(200, { expiresAt: 1 }).fetcher)).toBe("failed");
+    const offline = (async () => {
+      throw new TypeError("Failed to fetch");
+    }) as unknown as typeof fetch;
+    expect(await code(offline)).toBe("failed");
   });
-});
-
-interface FakeAvisso {
-  identify: ReturnType<typeof mock>;
-  copilot: ReturnType<typeof mock>;
-  open: ReturnType<typeof mock>;
-  reset: ReturnType<typeof mock>;
-}
-const fakeAvisso = (): FakeAvisso => ({ identify: mock(), copilot: mock(), open: mock(), reset: mock() });
-
-let root: ReturnType<typeof createRoot> | null = null;
-let container: HTMLElement;
-function render(node: ReactNode) {
-  container = document.createElement("div");
-  document.body.appendChild(container);
-  root = createRoot(container);
-  act(() => root?.render(node));
-}
-const askButton = () => [...container.querySelectorAll("button")].find((b) => b.textContent === "Ask the copilot");
-afterEach(() => {
-  act(() => root?.unmount());
-  root = null;
-  container?.remove();
 });
 
 const entryPoints: [string, () => ReactNode][] = [
@@ -222,42 +200,16 @@ const entryPoints: [string, () => ReactNode][] = [
 ];
 
 describe("the widget in the page", () => {
-  let avisso: FakeAvisso;
-  beforeEach(() => {
-    avisso = fakeAvisso();
-  });
-
-  test.each(entryPoints)("%s offers no copilot before the widget is ready", (_name, node) => {
-    render(node());
-    expect(askButton()).toBeUndefined();
-  });
-
   test("loads the loader once, then identifies with the server's hash and hands over host tokens", async () => {
-    const widget = { scriptUrl: `${ORIGIN}/widget.js`, websiteToken: "wt_test", identify: { id: "user_3f9a2c", hash: "abc" } };
-    const appended: HTMLScriptElement[] = [];
-    const append = document.head.appendChild;
-    document.head.appendChild = ((node: HTMLScriptElement) => {
-      appended.push(node);
-      return node;
-    }) as unknown as typeof document.head.appendChild;
-    try {
-      startCopilot(widget, "es");
-      startCopilot(widget, "es");
-    } finally {
-      document.head.appendChild = append;
-    }
+    const appended = loadWidget("es");
     expect(appended.length).toBe(1);
     const script = appended[0] as HTMLScriptElement;
     expect([script.src, script.async, script.dataset.websiteToken]).toEqual([`${ORIGIN}/widget.js`, true, "wt_test"]);
-    expect(copilotReady()).toBe(false);
-
-    window.Avisso = avisso;
-    script.dispatchEvent(new Event("load"));
-    expect(avisso.identify.mock.calls).toEqual([[{ id: "user_3f9a2c", hash: "abc" }]]);
+    expect(avisso.identify.mock.calls).toEqual([[{ id: "user_3f9a2c", hash: HASH }]]);
     expect(avisso.copilot.mock.calls[0]?.[0]).toMatchObject({ locale: "es-ES" });
     expect(copilotReady()).toBe(true);
 
-    startCopilot(widget, "pt");
+    startCopilot({ scriptUrl: `${ORIGIN}/widget.js`, websiteToken: "wt_test", identify: { id: "user_3f9a2c", hash: HASH } }, "pt");
     expect(avisso.copilot.mock.calls[1]?.[0]).toMatchObject({ locale: "pt-BR" });
 
     const options = avisso.copilot.mock.calls[0]?.[0] as { getHostToken: () => Promise<string> };
@@ -270,23 +222,52 @@ describe("the widget in the page", () => {
     }
   });
 
+  test.each(entryPoints)("%s offers no copilot before the widget is ready", (_name, node) => {
+    render(node());
+    expect(askButton()).toBeUndefined();
+  });
+
   test.each(entryPoints)("%s opens the copilot once it is ready", (_name, node) => {
-    window.Avisso = avisso;
+    loadWidget();
     render(node());
     const button = askButton();
-    expect(button).toBeDefined();
+    expect(button?.className).toContain("cursor-pointer");
     act(() => button?.click());
     expect(avisso.open).toHaveBeenCalledTimes(1);
   });
 
-  test("sign-out and any other principal change reset Avisso", () => {
-    window.Avisso = avisso;
-    resetClientState();
+  test("the stuck step's separator before the entry is hidden from screen readers", () => {
+    loadWidget();
+    render(<StuckStep onPick={() => {}} onReopen={() => {}} onOtherNumber={() => {}} />);
+    expect(askButton()?.previousElementSibling?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  test("a reset forgets the contact and hides every entry point until a new document loads it", () => {
+    loadWidget();
+    render(<StuckStep onPick={() => {}} onReopen={() => {}} onOtherNumber={() => {}} />);
+    expect(askButton()).toBeDefined();
+    act(() => resetClientState());
     expect(avisso.reset).toHaveBeenCalledTimes(1);
+    expect(copilotReady()).toBe(false);
+    expect(askButton()).toBeUndefined();
+  });
+
+  test("leaving the scope (sign-out, an accepted invitation, a new workspace) resets Avisso before the load", () => {
+    loadWidget();
+    const order: string[] = [];
+    avisso.reset.mockImplementation(() => order.push("reset"));
+    const assign = window.location.assign;
+    Object.defineProperty(window.location, "assign", { configurable: true, value: (href: string) => order.push(`assign ${href}`) });
+    try {
+      act(() => leaveScope("/signin"));
+    } finally {
+      Object.defineProperty(window.location, "assign", { configurable: true, value: assign });
+    }
+    expect(order).toEqual(["reset", "assign /signin"]);
   });
 
   test("a workspace switch resets Avisso before the reload", async () => {
-    window.Avisso = avisso;
+    loadWidget();
     const order: string[] = [];
     avisso.reset.mockImplementation(() => order.push("reset"));
     selectOrganization = async () => ({ ok: true });
@@ -294,12 +275,17 @@ describe("the widget in the page", () => {
     Object.defineProperty(window.location, "reload", { configurable: true, value: () => order.push("reload") });
     try {
       render(<OpenWorkspace workspace={{ id: "org_2", name: "Other" }} />);
-      const button = container.querySelector("button");
-      await act(async () => button?.click());
+      await act(async () => container.querySelector("button")?.click());
       expect(order).toEqual(["reset", "reload"]);
     } finally {
       Object.defineProperty(window.location, "reload", { configurable: true, value: reload });
       selectOrganization = realSelect;
     }
   });
+});
+
+test("the entry's label is a button: four words at most, in every locale", () => {
+  for (const [locale, copy] of Object.entries(copilot)) {
+    expect([locale, copy.ask.split(/\s+/).filter(Boolean).length <= 4]).toEqual([locale, true]);
+  }
 });

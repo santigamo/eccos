@@ -22,7 +22,7 @@ import { Toaster } from "../components/ui/sonner"
 import { AnalyticsScripts, LinkVerifiedVisit, VERIFIED_PARAM } from "../components/analytics"
 import { getAnalyticsConfig } from "../server/analytics"
 import { CopilotWidget } from "../components/copilot"
-import { type CopilotWidget as CopilotWidgetConfig, getCopilotWidget } from "../server/copilot-widget"
+import { loadCopilotWidget } from "../lib/copilot"
 import { type Deployment, type getDashboardState, getDeployment, getHeldEvents, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
 import { getSessionUser } from "../organizations"
 import { useRootRefresh } from "../hooks/use-root-refresh"
@@ -58,18 +58,6 @@ function loadAnalyticsConfig(): Promise<AnalyticsConfig | null> {
     return null
   })
   return documentAnalytics
-}
-
-let documentCopilot: Promise<CopilotWidgetConfig | null> | undefined
-
-/** Once per document, like the analytics config; only a workspace's chrome asks. */
-function loadCopilotWidget(): Promise<CopilotWidgetConfig | null> {
-  if (typeof window === "undefined") return getCopilotWidget().catch(() => null)
-  documentCopilot ??= getCopilotWidget().catch(() => {
-    documentCopilot = undefined
-    return null
-  })
-  return documentCopilot
 }
 
 const NO_DEPLOYMENT: Deployment = { supportEmail: null, contentRetentionDays: null }
@@ -115,7 +103,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     if (held) return redirectFor(location, held)
     return context.bootstrap.read(search.wabaId).then((state) => redirectFor(location, state))
   },
-  loader: async ({ deps, context }) => {
+  loader: async ({ deps, context, location }) => {
     const state = await context.bootstrap.take(deps.wabaId)
     // Display identity for the sidebar's account section, and the one setup
     // fact the state above does not carry (whether a forwarding target is
@@ -144,8 +132,8 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
         : Promise.resolve(null),
       // Read from the request on the server so the first paint is in it; the browser has the same cookie.
       typeof window === "undefined" ? getRequestLocale().catch(() => "en" as const) : browserLocale(),
-      // The support widget, behind COPILOT_ENABLED; null for anyone without a workspace.
-      state.ok && state.data.stage !== "no-organization" ? loadCopilotWidget() : Promise.resolve(null),
+      // The support widget, behind COPILOT_ENABLED, only where it mounts: the workspace chrome.
+      rootChrome(state, location.pathname) === "tenant" ? loadCopilotWidget() : Promise.resolve(null),
     ])
     return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale, copilot }
   },

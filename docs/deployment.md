@@ -210,9 +210,24 @@ Any Avisso value missing means no widget, even with the flag on. In Avisso's pan
 organization needs the copilot on, `hmac_mandatory` on (the copilot requires it), the console's
 host in `allowed_domains`, and `copilot_host_mcp_url` pointing at the MCP Worker's `/copilot-mcp`.
 The widget loads for signed-in users inside a workspace, identified by their user id only (no
-email or name). The console sends no CSP or Permissions-Policy today; if one is added,
-`src/server/copilot-headers.ts` adds the Avisso origin to `script-src`, `connect-src` and
-`frame-src`, and keeps `display-capture` and `microphone` delegable to its iframe.
+email or name). With the flag on, `scripts/check-production-config.ts` requires an https
+`AVISSO_ORIGIN` and an `AVISSO_WEBSITE_TOKEN` in the production config.
+
+The console sends no Content-Security-Policy or Permissions-Policy today, and neither does the
+fallback proxy. Whoever adds one must allow, for the Avisso origin:
+
+- `script-src` (the loader and its screenshot module), `connect-src` (the loader fetches the
+  widget's config from the page), `frame-src` (the widget's iframe at `<origin>/frame/`) and
+  `img-src`;
+- `display-capture` and `microphone` delegated to that iframe (`display-capture=(self "<origin>")`
+  and the same for `microphone`), or the copilot cannot share a screen or, later, talk;
+- inline styles: the loader styles its button and iframe, and draws the screenshot masks, with
+  inline styles set from script. Keep `style-src` (or `style-src-attr`) at `'unsafe-inline'`, as
+  Avisso's integration guide advises, and test a capture after any change.
+
+Secrets the console shows (a new API key and the send snippet carrying it, backup codes, the TOTP
+QR and secret, a revealed signing secret, a connection link) carry `data-avisso-mask`, which the
+widget's screenshot covers; password inputs are covered by default.
 
 ### Billing
 
