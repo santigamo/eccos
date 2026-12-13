@@ -1,7 +1,8 @@
 import { graphBaseUrl } from "@eccos/core/config-schema";
 import type { inspectToken } from "./connect-api";
 
-type Cfg = Parameters<typeof inspectToken>[0];
+/** `fetch` replaces the global one, as in `MetaAppConfig` (`@eccos/core/config-schema`). */
+export type Cfg = Parameters<typeof inspectToken>[0] & { fetch?: typeof fetch };
 
 const PHONE_FIELDS = [
   "display_phone_number", "verified_name", "status", "is_on_biz_app", "platform_type",
@@ -22,7 +23,7 @@ type Read = { value: unknown } | { status: number; code: unknown; subcode: unkno
 
 /** Graph GET reduced to its answer or its error. `paging` is dropped: its URLs can carry tokens. */
 export async function read(cfg: Cfg, path: string, auth: string): Promise<Read> {
-  const res = await fetch(`${graphBaseUrl(cfg)}/${path}`, {
+  const res = await (cfg.fetch ?? fetch)(`${graphBaseUrl(cfg)}/${path}`, {
     headers: { authorization: `Bearer ${auth}` },
     signal: AbortSignal.timeout(15_000),
   });

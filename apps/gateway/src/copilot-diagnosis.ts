@@ -1,30 +1,29 @@
 import type {
   CopilotDiagnosis,
-  CopilotHealth,
+  CopilotHealthEntity,
   CopilotRead,
   CopilotSendError,
   CopilotSyncCode,
   SendState,
 } from "@eccos/gateway-contract";
-import { metaErrorCodes } from "@eccos/core/send";
+import { GRAPH_CODE_OAUTH, metaErrorCodes } from "@eccos/core/send";
 import { type CoexistenceState, syncUnavailableReason } from "./coexistence";
-import { extractTokenTargetIds, healthFromDebugData, type inspectToken } from "./meta/connect-api";
-import { read } from "./meta/waba-diagnostics";
+import { extractTokenTargetIds, healthFromDebugData } from "./meta/connect-api";
+import { type Cfg, read } from "./meta/waba-diagnostics";
 
-type Cfg = Parameters<typeof inspectToken>[0];
 type Raw = Record<string, unknown>;
 
 const WABA_FIELDS = [
   "account_review_status", "business_verification_status", "ownership_type", "country", "currency",
-  "timezone_id", "primary_funding_id", "owner_business_info", "on_behalf_of_business_info", "health_status",
+  "timezone_id", "owner_business_info", "on_behalf_of_business_info", "health_status",
 ];
 const PHONE_FIELDS = [
   "status", "is_on_biz_app", "platform_type", "code_verification_status", "name_status", "account_mode",
   "quality_rating", "messaging_limit_tier", "health_status",
 ];
 const HEALTH_ENTITIES = new Set(["WABA", "PHONE_NUMBER", "BUSINESS", "APP"]);
-const META_INVALID_TOKEN = 190;
-const META_PERMISSION = 10;
+/** A refusal that is not about one field: retrying field by field would only repeat it. */
+const NODE_WIDE_CODES = new Set([GRAPH_CODE_OAUTH, 4, 17, 613, 80008]);
 
 const record = (value: unknown): Raw | null =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Raw) : null;
@@ -34,6 +33,10 @@ const code = (value: unknown) => (typeof value === "string" && /^[\w.-]{1,64}$/.
 const bool = (value: unknown) => (typeof value === "boolean" ? value : null);
 
 type Answer = Awaited<ReturnType<typeof read>>;
+
+/** A failed request (network, timeout) reads as status 0: its exception text can carry the URL's token. */
+const safeRead = (cfg: Cfg, path: string, auth: string): Promise<Answer> =>
+  read(cfg, path, auth).catch(() => ({ status: 0, code: null, subcode: null, message: null }));
 
 /** A Graph answer with Meta's error message dropped. */
 function sanitized(answer: Answer): CopilotRead<unknown> {
@@ -47,19 +50,19 @@ function project<T>(answer: CopilotRead<unknown>, fn: (value: unknown) => T): Co
 
 type Node = (field: string) => CopilotRead<unknown>;
 
-/** One request per node; per-field reads only when it fails, so one rejected field cannot hide the rest. */
+/** One request per node; per-field reads only after a 400 about the fields, so one cannot hide the rest. */
 async function readNode(cfg: Cfg, node: string, fields: string[], token: string): Promise<Node> {
   const pick = (answer: Answer, field: string) => project(sanitized(answer), (value) => (value as Raw)[field] ?? null);
-  const all = await read(cfg, `${node}?fields=${fields.join(",")}`, token);
-  if ("value" in all || num(all.code) === META_INVALID_TOKEN) return (field) => pick(all, field);
+  const all = await safeRead(cfg, `${node}?fields=${fields.join(",")}`, token);
+  if ("value" in all || all.status !== 400 || NODE_WIDE_CODES.has(num(all.code) ?? -1)) return (field) => pick(all, field);
   const answers = new Map(
-    await Promise.all(fields.map(async (field) => [field, pick(await read(cfg, `${node}?fields=${field}`, token), field)] as const)),
+    await Promise.all(fields.map(async (field) => [field, pick(await safeRead(cfg, `${node}?fields=${field}`, token), field)] as const)),
   );
   return (field) => answers.get(field) ?? { value: null };
 }
 
 /** Only this deployment's app among `APP` entities, and no ids or Meta sentences. */
-function healthOf(raw: unknown, appId: string | undefined): CopilotHealth | null {
+function healthOf(raw: unknown, appId: string | undefined): CopilotHealthEntity[] | null {
   const health = record(raw);
   if (!health) return null;
   const entities = (Array.isArray(health.entities) ? health.entities : []).map(record).filter(
@@ -68,17 +71,21 @@ function healthOf(raw: unknown, appId: string | undefined): CopilotHealth | null
       HEALTH_ENTITIES.has(entity.entity_type as string) &&
       (entity.entity_type !== "APP" || (!!appId && String(entity.id) === appId)),
   );
-  return {
-    canSendMessage: code(health.can_send_message),
-    entities: entities.map((entity) => ({
-      entityType: entity.entity_type as string,
-      canSendMessage: code(entity.can_send_message),
-      errors: (Array.isArray(entity.errors) ? entity.errors : []).map((error) => ({
-        code: num(record(error)?.error_code),
-        subcode: num(record(error)?.error_subcode),
-      })),
-    })),
-  };
+  return entities.map((entity) => ({
+    entityType: entity.entity_type as string,
+    canSendMessage: code(entity.can_send_message),
+    errors: (Array.isArray(entity.errors) ? entity.errors : [])
+      .map(record)
+      .filter((error): error is Raw => error !== null)
+      .map((error) => ({ code: num(error.error_code), subcode: num(error.error_subcode) })),
+  }));
+}
+
+function ownerOf(value: unknown) {
+  const owner = record(value);
+  if (typeof owner?.id !== "string" || !/^\d{1,32}$/.test(owner.id)) return null;
+  const name = typeof owner.name === "string" ? owner.name.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim().slice(0, 80) : "";
+  return { id: owner.id, name: name || null };
 }
 
 /** A stored failed send (`outbound_messages.error`) as codes; the recipient, request and Meta message stay behind. */
@@ -124,23 +131,21 @@ export interface CopilotDiagnosisInput {
   phoneNumberId: string | null;
   token: string;
   sendState: SendState;
+  sendBlockCode: string | null;
   coexistence: CoexistenceState;
-  recentErrors: CopilotSendError[];
+  recentErrors: Promise<CopilotSendError[]>;
 }
 
+/** `cfg.fetch` carries the customer token's reads (the token watcher); `debug_token` runs on the app token, outside it. */
 export async function copilotDiagnosis(cfg: Cfg, input: CopilotDiagnosisInput): Promise<CopilotDiagnosis> {
   const { wabaId, phoneNumberId, token, coexistence } = input;
-  const [debug, waba, apps, phone] = await Promise.all([
-    read(cfg, `debug_token?input_token=${encodeURIComponent(token)}`, `${cfg.META_APP_ID}|${cfg.META_APP_SECRET}`),
+  const [debug, waba, apps, phone, recentErrors] = await Promise.all([
+    safeRead({ ...cfg, fetch: undefined }, `debug_token?input_token=${encodeURIComponent(token)}`, `${cfg.META_APP_ID}|${cfg.META_APP_SECRET}`),
     readNode(cfg, wabaId, WABA_FIELDS, token),
-    read(cfg, `${wabaId}/subscribed_apps`, token),
+    safeRead(cfg, `${wabaId}/subscribed_apps`, token),
     phoneNumberId ? readNode(cfg, phoneNumberId, PHONE_FIELDS, token) : null,
+    input.recentErrors,
   ]);
-
-  const fundingPresent = project(waba("primary_funding_id"), (value) => value != null && value !== "");
-  const refusedForPermission =
-    input.recentErrors.some((error) => error.code === META_PERMISSION) ||
-    [coexistence.contactsRequestId, coexistence.historyRequestId].some((id) => syncUnavailableReason(id) === "not_permitted");
   const field = (node: Node, name: string) => project(node(name), code);
 
   return {
@@ -152,12 +157,7 @@ export async function copilotDiagnosis(cfg: Cfg, input: CopilotDiagnosisInput): 
       country: field(waba, "country"),
       currency: field(waba, "currency"),
       timezoneId: field(waba, "timezone_id"),
-      fundingPresent,
-      creditLineSuspect: "value" in fundingPresent && !fundingPresent.value && refusedForPermission,
-      owner: project(waba("owner_business_info"), (value) => {
-        const owner = record(value);
-        return owner && typeof owner.id === "string" ? { id: owner.id, name: typeof owner.name === "string" ? owner.name : null } : null;
-      }),
+      owner: project(waba("owner_business_info"), ownerOf),
       onBehalfOf: project(waba("on_behalf_of_business_info"), (value) => record(value) !== null),
       health: project(waba("health_status"), (value) => healthOf(value, cfg.META_APP_ID)),
     },
@@ -173,7 +173,7 @@ export async function copilotDiagnosis(cfg: Cfg, input: CopilotDiagnosisInput): 
       messagingLimitTier: field(phone, "messaging_limit_tier"),
       health: project(phone("health_status"), (value) => healthOf(value, cfg.META_APP_ID)),
     },
-    send: { state: input.sendState, recentErrors: input.recentErrors },
+    send: { state: input.sendState, blockCode: input.sendBlockCode, recentErrors },
     coexistence: {
       onboardingType: coexistence.onboardingType,
       verifiedOnboardingType: coexistence.verifiedOnboardingType,

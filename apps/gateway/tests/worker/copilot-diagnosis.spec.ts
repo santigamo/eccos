@@ -1,9 +1,10 @@
 import { env } from "cloudflare:workers";
 import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, expect, it, vi } from "vitest";
+import { getControlPlaneStub } from "../../src/control-plane-stub";
 import type { EccosGateway } from "../../src/gateway";
 import { GatewayRPC } from "../../src/rpc";
-import { bootstrapAccount, gatewayStub, holdAlarms, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { bootstrapAccount, gatewayStub, holdAlarms, setSendState, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 const RECIPIENT = "34600000001";
 
@@ -12,45 +13,87 @@ afterEach(async () => {
   await reset();
 });
 
-it("returns the owner's failed sends as codes and refuses another account", async () => {
-  await bootstrapAccount();
-  await bootstrapAccount("other-account", "WABA_OTHER", [{ phoneNumberId: "PN_OTHER" }]);
-  await holdAlarms();
-  await runInDurableObject(gatewayStub(), (gateway: EccosGateway) => {
-    const failed = (at: number, error: unknown) =>
-      gateway.sql.exec(
-        "INSERT INTO outbound_messages (recipient, request, status, error, created_at) VALUES (?, ?, 'failed', ?, ?)",
-        RECIPIENT,
-        JSON.stringify({ to: RECIPIENT, text: { body: "secret body" } }),
-        JSON.stringify(error),
-        at,
-      );
-    failed(1, { error: { code: 131047, message: `Re-engagement for ${RECIPIENT}`, fbtrace_id: "Trace1" } });
-    failed(2, { error: { code: 10, error_subcode: 2494100, message: "Application does not have permission" } });
-    gateway.sql.exec("INSERT INTO outbound_messages (recipient, request, status, created_at) VALUES (?, '{}', 'sent', 3)", RECIPIENT);
-  });
-  const graph = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+const rpc = () => new GatewayRPC(createExecutionContext(), env);
+
+function mockGraph() {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = String(input);
     if (url.includes("/debug_token")) return Response.json({ data: { is_valid: true, user_id: "USER_1" } });
     if (url.includes("/subscribed_apps")) return Response.json({ data: [{ whatsapp_business_api_data: { id: env.META_APP_ID } }] });
     return Response.json({ id: "N", status: "CONNECTED", account_review_status: "APPROVED" });
   });
-  const rpc = new GatewayRPC(createExecutionContext(), env);
+}
 
-  const diagnosis = await rpc.getCopilotDiagnosis(TEST_WABA_ID, TEST_ACCOUNT_ID);
+/** Failed sends at `at`, as every send path logs them. */
+async function failedSends(count: number, at: (i: number) => number, error: (i: number) => unknown) {
+  await runInDurableObject(gatewayStub(), (gateway: EccosGateway) => {
+    for (let i = 0; i < count; i++) {
+      gateway.sql.exec(
+        "INSERT INTO outbound_messages (recipient, request, status, error, created_at) VALUES (?, ?, 'failed', ?, ?)",
+        RECIPIENT,
+        JSON.stringify({ to: RECIPIENT, text: { body: "secret body" } }),
+        JSON.stringify(error(i)),
+        at(i),
+      );
+    }
+    gateway.sql.exec("INSERT INTO outbound_messages (recipient, request, status, created_at) VALUES (?, '{}', 'sent', 99)", RECIPIENT);
+  });
+}
+
+it("returns the owner's last 10 failed sends as codes and refuses another account", async () => {
+  await bootstrapAccount();
+  await bootstrapAccount("other-account", "WABA_OTHER", [{ phoneNumberId: "PN_OTHER" }]);
+  await holdAlarms();
+  await failedSends(
+    12,
+    (i) => (i < 2 ? i : 10),
+    (i) => ({ error: { code: 131000 + i, message: `Re-engagement for ${RECIPIENT}`, fbtrace_id: `Trace${i}` } }),
+  );
+  const graph = mockGraph();
+
+  const diagnosis = await rpc().getCopilotDiagnosis(TEST_WABA_ID, TEST_ACCOUNT_ID);
 
   expect(graph).toHaveBeenCalledTimes(4);
-  expect(diagnosis.send.recentErrors).toEqual([
-    { code: 10, subcode: 2494100, createdAt: 2, fbtraceId: null },
-    { code: 131047, subcode: null, createdAt: 1, fbtraceId: "Trace1" },
-  ]);
-  expect(diagnosis.waba.creditLineSuspect).toBe(true);
+  expect(diagnosis.send.recentErrors).toHaveLength(10);
+  expect(diagnosis.send.recentErrors[0]).toEqual({ code: 131011, subcode: null, createdAt: 10, fbtraceId: "Trace11" });
+  expect(diagnosis.send.recentErrors.map((error) => error.code)).not.toContain(131000);
+  expect(diagnosis.send.recentErrors.map((error) => error.code)).not.toContain(131001);
   expect(diagnosis.subscribedApps).toEqual({ value: { eccosSubscribed: true, otherApps: 0 } });
   const json = JSON.stringify(diagnosis);
-  for (const leak of [RECIPIENT, "secret body", "permission", "USER_1", "tenant-token"]) expect(json).not.toContain(leak);
+  for (const leak of [RECIPIENT, "secret body", "Re-engagement", "USER_1", "tenant-token"]) expect(json).not.toContain(leak);
 
   graph.mockClear();
-  await expect(rpc.getCopilotDiagnosis("WABA_OTHER", TEST_ACCOUNT_ID)).rejects.toThrow(/not owned/);
-  await expect(rpc.getCopilotDiagnosis(TEST_WABA_ID, "")).rejects.toThrow(/accountId is required/);
+  await expect(rpc().getCopilotDiagnosis("WABA_OTHER", TEST_ACCOUNT_ID)).rejects.toThrow(/not owned/);
+  await expect(rpc().getCopilotDiagnosis(TEST_WABA_ID, "")).rejects.toThrow(/accountId is required/);
   expect(graph).not.toHaveBeenCalled();
+});
+
+it("gives the active block code, and none for an old #10 once sends are verified", async () => {
+  await bootstrapAccount();
+  await holdAlarms();
+  await failedSends(1, () => 1, () => ({ error: { code: 10 } }));
+  mockGraph();
+
+  expect((await rpc().getCopilotDiagnosis(TEST_WABA_ID, TEST_ACCOUNT_ID)).send).toMatchObject({
+    state: "verified",
+    blockCode: null,
+    recentErrors: [{ code: 10 }],
+  });
+
+  await setSendState("blocked", "2593184");
+  expect((await rpc().getCopilotDiagnosis(TEST_WABA_ID, TEST_ACCOUNT_ID)).send).toMatchObject({ state: "blocked", blockCode: "2593184" });
+});
+
+it("diagnoses a WABA still pending its number", async () => {
+  await runInDurableObject(getControlPlaneStub(env), async (cp) => {
+    await cp.createAccount({ accountId: TEST_ACCOUNT_ID });
+    await cp.registerWaba({ accountId: TEST_ACCOUNT_ID, wabaId: TEST_WABA_ID, metaAccessToken: "tenant-token", provisioningStatus: "pending", phones: [] });
+  });
+  const graph = mockGraph();
+
+  const diagnosis = await rpc().getCopilotDiagnosis(TEST_WABA_ID, TEST_ACCOUNT_ID);
+
+  expect(graph).toHaveBeenCalledTimes(3);
+  expect(diagnosis.phone).toBeNull();
+  expect(diagnosis.send).toEqual({ state: "unverified", blockCode: null, recentErrors: [] });
 });

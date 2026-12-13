@@ -9,16 +9,14 @@ export interface CopilotErrorCode {
 /** A field Meta returned, or the codes of its refusal. */
 export type CopilotRead<T> = { value: T } | { error: CopilotErrorCode & { status: number } };
 
-/** One `health_status` entity: the WABA, the number, the business or this deployment's app. */
+/**
+ * One `health_status` entity: the WABA, the number, the business or this deployment's app. Meta's
+ * root `can_send_message` is left out: it also counts other apps on the WABA.
+ */
 export interface CopilotHealthEntity {
   entityType: string;
   canSendMessage: string | null;
   errors: CopilotErrorCode[];
-}
-
-export interface CopilotHealth {
-  canSendMessage: string | null;
-  entities: CopilotHealthEntity[];
 }
 
 export interface CopilotSendError extends CopilotErrorCode {
@@ -33,7 +31,9 @@ export type CopilotSyncCode = "not_started" | "accepted" | "unconfirmed" | "alre
 /**
  * What Eccos and Meta know about one WABA, reduced to codes and booleans so it can be handed to a
  * support model: no Meta free text, no Facebook user or asset ids, no phone number, no recipients.
- * A Meta enum that does not look like a code reads as null.
+ * A Meta enum that does not look like a code reads as null. The one deliberate free-text field is
+ * `waba.owner.name`, the customer's business portfolio, so the copilot can say which one to open:
+ * one line, control characters stripped, at most 80 characters.
  */
 export interface CopilotDiagnosis {
   token: CopilotRead<{
@@ -52,13 +52,10 @@ export interface CopilotDiagnosis {
     country: CopilotRead<string | null>;
     currency: CopilotRead<string | null>;
     timezoneId: CopilotRead<string | null>;
-    fundingPresent: CopilotRead<boolean>;
-    /** No funding on the WABA and a `#10` refusal seen: Meta's credit line is the expected cause. */
-    creditLineSuspect: boolean;
     owner: CopilotRead<{ id: string; name: string | null } | null>;
     /** Managed on behalf of another business rather than owned by the customer. */
     onBehalfOf: CopilotRead<boolean>;
-    health: CopilotRead<CopilotHealth | null>;
+    health: CopilotRead<CopilotHealthEntity[] | null>;
   };
   subscribedApps: CopilotRead<{ eccosSubscribed: boolean; otherApps: number }>;
   phone: {
@@ -70,9 +67,14 @@ export interface CopilotDiagnosis {
     accountMode: CopilotRead<string | null>;
     qualityRating: CopilotRead<string | null>;
     messagingLimitTier: CopilotRead<string | null>;
-    health: CopilotRead<CopilotHealth | null>;
+    health: CopilotRead<CopilotHealthEntity[] | null>;
   } | null;
-  send: { state: SendState; recentErrors: CopilotSendError[] };
+  send: {
+    state: SendState;
+    /** Meta's code that blocked sending (`10`, `2593184`, `131042`, `131031` or `368`), null otherwise. */
+    blockCode: string | null;
+    recentErrors: CopilotSendError[];
+  };
   coexistence: {
     onboardingType: WabaOnboardingType;
     verifiedOnboardingType: WabaOnboardingType | null;

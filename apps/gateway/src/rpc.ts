@@ -1390,14 +1390,19 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const account = requireAccountId(accountId, "accountId is required");
     const waba = await getControlPlaneStub(this.env).getWabaRecord(account, wabaId);
     if (!waba) throw new Error(`WABA "${wabaId}" is not owned by account "${account}"`);
-    return copilotDiagnosis(getAppConfig(this.env), {
-      wabaId: waba.wabaId,
-      phoneNumberId: waba.phones[0]?.phoneNumberId ?? null,
-      token: waba.metaAccessToken,
-      sendState: waba.sendState,
-      coexistence: waba.coexistence,
-      recentErrors: await this.stubFor(waba.wabaId).recentSendErrors(),
-    });
+    logScope(account, waba.wabaId);
+    return copilotDiagnosis(
+      { ...getAppConfig(this.env), fetch: this.watchedFetch(waba.wabaId) },
+      {
+        wabaId: waba.wabaId,
+        phoneNumberId: waba.phones[0]?.phoneNumberId ?? null,
+        token: waba.metaAccessToken,
+        sendState: waba.sendState,
+        sendBlockCode: waba.sendBlockCode,
+        coexistence: waba.coexistence,
+        recentErrors: this.stubFor(waba.wabaId).recentSendErrors(),
+      },
+    );
   }
 
   async startConnectSession(accountId: string, input: { reference: string; returnUrl: string }): Promise<ConnectSessionResult> {

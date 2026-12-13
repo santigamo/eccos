@@ -1491,7 +1491,7 @@ export class EccosGateway extends DurableObject<Env> {
   /** The latest failed sends as codes only, through `idx_outbound_failed`. */
   recentSendErrors(limit = 10): CopilotSendError[] {
     return this.sql
-      .exec("SELECT error, created_at FROM outbound_messages WHERE status = 'failed' ORDER BY created_at DESC LIMIT ?", limit)
+      .exec("SELECT error, created_at FROM outbound_messages WHERE status = 'failed' ORDER BY created_at DESC, id DESC LIMIT ?", limit)
       .toArray()
       .map((row) => sendErrorOf(row.error as string | null, Number(row.created_at)));
   }
