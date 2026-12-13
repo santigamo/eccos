@@ -21,12 +21,14 @@ import type { GatewayApi } from "@eccos/gateway-contract";
 import { createLocalJWKSet, type JSONWebKeySet, jwtVerify } from "jose";
 import { createAuth } from "../auth/auth";
 import { authConfigFromEnv } from "../auth/config";
-import { roleAllows } from "../auth/identity";
+import { highestRole, roleAllows } from "../auth/identity";
 import { WORKSPACE_CLAIM } from "../auth/oauth-provider";
 import { billingReturnUrl, billingState, checkoutUrl, portalUrl } from "../billing/account";
 import { type Billing, billingFor } from "../billing/context";
 import { type GrantRef, mayElevate, openElevationRequest, readGrant } from "./agent-grants";
 import { auditEvent } from "./audit";
+import { authorizeCopilot } from "./copilot-authorize";
+import { copilotKey } from "./copilot-jwt";
 
 export interface ConsoleDeps {
   db: D1Database;
@@ -41,14 +43,7 @@ export interface ConsoleDeps {
   now?: () => number;
 }
 
-const ROLES: MemberRole[] = ["owner", "admin", "operator", "viewer"];
 const TOOL_NAME = /^[a-z][a-z_]{0,63}$/;
-
-/** The highest of a member's roles (Better Auth stores several comma-separated). */
-const highestRole = (role: string): MemberRole | null => {
-  const held = role.split(",").map((name) => name.trim());
-  return ROLES.find((name) => held.includes(name)) ?? null;
-};
 
 /** Role actions ∩ scope actions; `send` takes operator+ and `eccos:send`. */
 function actionsOf(role: string, scope: string[]): AgentAction[] {
@@ -190,6 +185,9 @@ function consoleDeps(env: Cloudflare.Env): ConsoleDeps {
 
 /** The `CONSOLE` binding of `apps/mcp` (entrypoint `ConsoleRPC`). */
 export class ConsoleRPC extends WorkerEntrypoint<Cloudflare.Env> implements ConsoleApi {
+  authorizeCopilot(resource: string, token: string) {
+    return authorizeCopilot({ db: this.env.DB, gateway: this.env.GATEWAY, key: copilotKey(this.env) }, resource, token);
+  }
   authorize(resource: string, token: string) {
     return authorize(consoleDeps(this.env), resource, token);
   }

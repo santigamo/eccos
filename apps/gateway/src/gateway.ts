@@ -1488,6 +1488,20 @@ export class EccosGateway extends DurableObject<Env> {
     return this.withTrails(rows);
   }
 
+  /**
+   * When the newest send that Meta later reported delivered or read went out: its status callback
+   * moves the message in `messages`, never the `outbound_messages` row, so accepted alone is not enough.
+   */
+  lastDeliveredSendAt(): number | null {
+    const [row] = this.sql
+      .exec(
+        `SELECT o.created_at FROM outbound_messages o JOIN messages m ON m.id = o.transport_message_id
+         WHERE m.status IN ('delivered', 'read') ORDER BY o.created_at DESC LIMIT 1`,
+      )
+      .toArray();
+    return row ? Number(row.created_at) : null;
+  }
+
   /** The latest failed sends as codes only, through `idx_outbound_failed`. */
   recentSendErrors(limit = 10): CopilotSendError[] {
     return this.sql

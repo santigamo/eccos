@@ -43,6 +43,10 @@ if (dashboard) {
   if (!(dashboard.triggers.crons ?? []).includes(OAUTH_CLIENT_CLEANUP_CRON)) {
     errors.push(`dashboard triggers.crons must include "${OAUTH_CLIENT_CLEANUP_CRON}": unused OAuth clients would never be deleted`);
   }
+  // keep_vars keeps a var deleted from this file live: a removed "true" would go on minting copilot host tokens.
+  if (dashboard.vars.COPILOT_ENABLED === undefined) {
+    errors.push('dashboard vars has no COPILOT_ENABLED: set "false" (or "true"), since keep_vars keeps a deleted value live');
+  }
   const id = dashboard.d1_databases.find((db) => db.binding === "DB")?.database_id ?? "";
   if (!id || /^[0-]+$/.test(id)) errors.push("dashboard DB database_id is missing or the template placeholder");
 }

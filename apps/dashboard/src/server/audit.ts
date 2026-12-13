@@ -158,7 +158,9 @@ export type SensitiveAction =
   | "agent_elevation_end"
   | "agent_grant_revoke"
   /** A secret claim redeemed. Ids and the kind only, never the token or the secret. */
-  | "secret_claim_redeem";
+  | "secret_claim_redeem"
+  /** A support copilot host token minted, which starts one session of the account's quota. */
+  | "copilot_session_start";
 
 export interface AuditEvent {
   action: SensitiveAction;

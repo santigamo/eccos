@@ -21,6 +21,7 @@ import type {
   SendTemplateTestResult,
   ConnectLinkSummary,
   ConnectSessionResult,
+  CopilotDiagnosis,
   DeliveryListOpts,
   DeliveryRecord,
   InboundListOpts,
@@ -71,6 +72,8 @@ export interface AccountFixture {
   /** What `GET /v1/wabas` adds per WABA. */
   platform?: Record<string, Pick<PlatformWaba, "reason" | "sessionId">>;
   health?: Record<string, WabaHealthReport>;
+  /** What `getCopilotDiagnosis` answers per WABA; it fails for a WABA without one. */
+  diagnosis?: Record<string, CopilotDiagnosis>;
   /** What `startConnectSession` answers; a session is made when unset. */
   connectSession?: ConnectSessionResult;
   /** Each WABA's stored rows, in any order; reads return them newest (highest id) first. */
@@ -206,6 +209,12 @@ export class GatewayRPC extends WorkerEntrypoint {
   }
 
   /** As the real one: an unowned WABA is a refusal value, not a throw. */
+  async getCopilotDiagnosis(wabaId: string, accountId: string): Promise<CopilotDiagnosis> {
+    const diagnosis = owned("getCopilotDiagnosis", accountId, wabaId).diagnosis?.[wabaId];
+    if (!diagnosis) throw new Error(`no diagnosis seeded for WABA "${wabaId}"`);
+    return diagnosis;
+  }
+
   async reconcileWaba(wabaId: string, accountId: string): Promise<ReconcileWabaResult> {
     const fixture = owned("reconcileWaba", accountId);
     if (!fixture.resources.wabas.some((waba) => waba.wabaId === wabaId)) {

@@ -796,6 +796,8 @@ export interface AccountWabaResource {
   callbackUrl: string | null;
   createdAt: number;
   provisionedAt: number | null;
+  /** When its last successful connection finished, a reconnect of an active WABA included. Absent from an older gateway. */
+  lastConnectedAt?: number | null;
   status: ProvisioningStatus;
   provisioningError: string | null;
   /** The platform's own id for this WABA, set once through `PATCH /v1/wabas/{wabaId}`. */

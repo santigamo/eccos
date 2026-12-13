@@ -74,6 +74,8 @@ export interface CopilotDiagnosis {
     /** Meta's code that blocked sending (`10`, `2593184`, `131042`, `131031` or `368`), null otherwise. */
     blockCode: string | null;
     recentErrors: CopilotSendError[];
+    /** When the newest send Meta reported delivered or read went out (Unix ms), null for none: an error before it no longer stands. */
+    lastDeliveredAt: number | null;
   };
   coexistence: {
     onboardingType: WabaOnboardingType;

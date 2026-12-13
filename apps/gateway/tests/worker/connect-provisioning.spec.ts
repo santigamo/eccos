@@ -180,6 +180,8 @@ describe("the connect callback provisions before handing the operator back", () 
     expect(subscribeCalls(retryGraph)).toHaveLength(1);
     await cp(async (instance) => {
       expect((await instance.getWabaRecord(accountId, WABA_ID))?.status).toBe("active");
+      const access = await instance.getWabaById(WABA_ID);
+      expect(access?.lastConnectedAt).toBe(access?.provisionedAt);
     });
   });
 
