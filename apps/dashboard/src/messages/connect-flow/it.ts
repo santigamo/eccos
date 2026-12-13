@@ -90,8 +90,21 @@ export const it: ConnectCopy = {
     title: "Il tuo numero è collegato",
     yourNumber: { label: "Il tuo numero" },
     continue: { action: "Continua" },
-    suspect: { line: "Meta ha rifiutato l'importazione della cronologia. Prova l'invio prima di usarlo." },
-    test: { action: "Prova l'invio" },
+    suspect: { line: "Meta ha rifiutato l'importazione della cronologia. Invia una prova prima di usarlo." },
+    selfTest: {
+      title: "Mandami un WhatsApp di prova",
+      line: "Arriva al tuo cellulare personale e dimostra che il numero funziona.",
+      phone: { label: "Il tuo cellulare personale", sample: "+39 312 345 6789" },
+      send: { action: "Invia la prova" },
+      sending: { label: "Invio in corso" },
+      sent: { line: "Inviato. In attesa che arrivi al tuo telefono." },
+      delivered: { line: "Consegnato. Il tuo numero funziona." },
+      invalid: { line: "Scrivilo con il prefisso internazionale, iniziando con +." },
+      business: { line: "È il numero che hai appena collegato. Usa il tuo personale." },
+      noSample: { line: "Meta non ha creato il messaggio di esempio. Continua per un'altra prova." },
+      failed: { line: "Non siamo riusciti a inviare la prova. Riprova tra un momento." },
+      undelivered: (reason: string | null) => `Meta non l'ha consegnato${reason ? `: ${reason}` : ""}. Controlla il numero e riprova.`,
+    },
   },
 
   stuck: {

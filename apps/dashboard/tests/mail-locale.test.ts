@@ -43,6 +43,7 @@ const LIVE_ENGLISH: Record<string, string> = {
   "funnel-window-ending": "3554c41c7195326f70c960527115f06198689ed2981d927d273b1fb800990298",
   "funnel-paused": "554126015318bf62c5d599c473bb45caa6862a6d25e12f83636224fda955f1f9",
   "funnel-never-activated": "1cc50649848acdbf3eb72821fffab7b35787d47bc4d64f55f5007bd51ee96782",
+  "funnel-activation-nudge": "082d8f49b787be46b62da22b94cdb770e839e2eccb1a9e3fc28bfd5c0df7b480",
 };
 
 describe("the English templates are the live ones", () => {
@@ -56,7 +57,7 @@ const placeholders = (text: string) => [...new Set([...text.matchAll(/\{\{(\w+)\
 
 describe("every template, in every language", () => {
   test("there is one per template and language", () => {
-    expect(ALL).toHaveLength(10 * LOCALES.length);
+    expect(ALL).toHaveLength(11 * LOCALES.length);
     expect(new Set(ALL.map((t) => t.id)).size).toBe(ALL.length);
   });
 

@@ -126,6 +126,18 @@ describe("templates", () => {
     });
     expect(mail.sent[0].variables).toMatchObject({ connected_on: "13 Nov", pauses_on: "Fri 27 Nov", url: "https://console.eccos.chat/numbers" });
   });
+
+  test("the day-2 nudge names the number and links to the setup's live test, until the account subscribes", async () => {
+    const nudge = { kind: "activation_nudge", organizationId: "org_1", accountId: "acc_1", connectedAt: NOW - 2 * 24 * HOUR } as const;
+    await sendFunnelEmail(deps(), nudge);
+    const sent = mail.sent[0];
+    expect(sent).toMatchObject({ template: "funnel-activation-nudge", variables: { phone: "+34 612 345 678", url: "https://console.eccos.chat/setup" } });
+    const template = FUNNEL_TEMPLATES.find((t) => t.template === sent.template && t.locale === "en")!;
+    expect(render(template.body_text, sent.variables)).toContain("Your number +34 612 345 678 is connected to Eccos");
+    expect(render(template.body_html, sent.variables)).toContain('<a href="https://console.eccos.chat/setup"');
+    billingStatus = "active";
+    expect(await sendFunnelEmail(deps(), nudge)).toEqual({ status: "skipped", reason: "subscribed" });
+  });
 });
 
 describe("recipients", () => {

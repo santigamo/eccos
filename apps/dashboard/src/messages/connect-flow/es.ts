@@ -90,8 +90,21 @@ export const es: ConnectCopy = {
     title: "Tu número está conectado",
     yourNumber: { label: "Tu número" },
     continue: { action: "Continuar" },
-    suspect: { line: "Meta rechazó importar el historial. Prueba el envío antes de usarlo." },
-    test: { action: "Probar el envío" },
+    suspect: { line: "Meta rechazó importar el historial. Envía una prueba antes de usarlo." },
+    selfTest: {
+      title: "Mándame un WhatsApp de prueba",
+      line: "Llega a tu móvil personal y demuestra que tu número funciona.",
+      phone: { label: "Tu móvil personal", sample: "+34 600 111 222" },
+      send: { action: "Enviar la prueba" },
+      sending: { label: "Enviando" },
+      sent: { line: "Enviado. Esperando a que llegue a tu móvil." },
+      delivered: { line: "Entregado. Tu número funciona." },
+      invalid: { line: "Escríbelo con su prefijo, empezando por +." },
+      business: { line: "Ese es el número que acabas de conectar. Usa tu móvil personal." },
+      noSample: { line: "Meta no ha creado su mensaje de ejemplo. Continúa para otra prueba." },
+      failed: { line: "No hemos podido enviar la prueba. Vuelve a intentarlo en un momento." },
+      undelivered: (reason: string | null) => `Meta no lo entregó${reason ? `: ${reason}` : ""}. Revisa el número y vuelve a probar.`,
+    },
   },
 
   stuck: {

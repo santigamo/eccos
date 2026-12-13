@@ -108,8 +108,22 @@ export const en = {
     title: "Your number is connected",
     yourNumber: { label: "Your number" },
     continue: { action: "Continue" },
-    suspect: { line: "Meta refused the history import. Test sending before relying on it." },
-    test: { action: "Test sending" },
+    suspect: { line: "Meta refused the history import. Send a test before relying on it." },
+    selfTest: {
+      title: "Send me a test WhatsApp",
+      line: "It goes to your personal mobile and proves your number works.",
+      phone: { label: "Your personal mobile", sample: "+34 600 111 222" },
+      send: { action: "Send the test" },
+      sending: { label: "Sending" },
+      sent: { line: "Sent. Waiting for it to reach your phone." },
+      delivered: { line: "Delivered. Your number works." },
+      invalid: { line: "Write it with its country code, starting with +." },
+      business: { line: "That is the number you just connected. Use your personal one." },
+      noSample: { line: "Meta's sample message is missing. Continue to test another way." },
+      failed: { line: "We couldn't send the test. Try again in a moment." },
+      /** `reason` is the console's words for Meta's code, when it has them. */
+      undelivered: (reason: string | null) => `Meta did not deliver it${reason ? `: ${reason}` : ""}. Check the number and try again.`,
+    },
   },
 
   stuck: {

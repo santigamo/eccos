@@ -9,6 +9,8 @@ export const ACTIVATION_WINDOW_MS = 72 * HOUR_MS;
 /** A never-activated account gets its warning here and pauses at the next mark. */
 export const WARNING_AFTER_MS = 12 * DAY_MS;
 export const UNACTIVATED_PAUSE_MS = 14 * DAY_MS;
+/** A never-activated account is nudged this long after it connected, within the day that follows. */
+export const NUDGE_AFTER_MS = 2 * DAY_MS;
 /** The "24h left" email goes out this long after activation. */
 export const WINDOW_ENDING_AFTER_MS = 48 * HOUR_MS;
 
@@ -47,6 +49,13 @@ export function pendingPause(row: FunnelRow): { at: number; reason: TimerReason 
 export function warningAt(row: FunnelRow): number | null {
   if (!row.connected_at) return null;
   return row.activated_at ? row.activated_at + WINDOW_ENDING_AFTER_MS : row.connected_at + WARNING_AFTER_MS;
+}
+
+/** The day-2 nudge is due: connected two days ago, still not activated. */
+export function nudgeDue(row: FunnelRow, now: number): boolean {
+  if (!row.connected_at || row.activated_at) return false;
+  const at = Number(row.connected_at) + NUDGE_AFTER_MS;
+  return now >= at && now < at + DAY_MS;
 }
 
 /**
@@ -111,6 +120,7 @@ export const FUNNEL_MAIL_SCHEMA = `CREATE TABLE IF NOT EXISTS funnel_mail (
  */
 export const FUNNEL_MAIL_MAX_AGE_MS: Record<FunnelMailKind, number> = {
   activated: DAY_MS,
+  activation_nudge: DAY_MS,
   window_ending: DAY_MS,
   never_activated_warning: 2 * DAY_MS,
   paused: 3 * DAY_MS,

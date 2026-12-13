@@ -17,7 +17,8 @@ import { getAccountResources } from "../../server/gateway";
 import { Button } from "@/components/ui/button";
 import { Chip } from "./chips";
 import { useConnectCopy } from "./copy";
-import { PrimaryAction, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
+import { SelfTest } from "./self-test";
+import { PrimaryAction, TextAction, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
 
 const KICKER = "m-0 flex items-center gap-2 text-[11px] leading-3.5 font-semibold tracking-wider text-foreground uppercase";
 
@@ -133,21 +134,14 @@ function useSendSuspect(phoneNumberId: string | undefined): boolean | null {
 }
 
 /**
- * The number is registered. `onContinue` goes on to setting it up (/setup); a number
- * Meta may refuse to send from goes to Test sending first.
+ * The number is registered. A test WhatsApp to the customer's own mobile can
+ * activate it on the spot; `onContinue` goes on to setting it up (/setup).
  */
-export function ConnectedStep({
-  live,
-  onContinue,
-  onTest,
-}: {
-  live: ConnectLive;
-  onContinue: () => void;
-  onTest: (phoneNumberId: string) => void;
-}) {
+export function ConnectedStep({ live, onContinue }: { live: ConnectLive; onContinue: () => void }) {
   const { connected: t } = useConnectCopy();
-  const phoneNumberId = live.connected?.phoneNumberId;
-  const suspect = useSendSuspect(phoneNumberId);
+  const connected = live.connected;
+  const suspect = useSendSuspect(connected?.phoneNumberId);
+  const [delivered, setDelivered] = useState(false);
   return (
     <WizardCard>
       <div className="flex flex-col gap-2">
@@ -155,24 +149,27 @@ export function ConnectedStep({
           <CheckIcon aria-hidden="true" strokeWidth={2.5} className="size-3.5 text-ink" />
         </p>
         <WizardHeading title={t.title}>
-          <span className="font-mono text-[13px] text-foreground">{live.connected?.phone || t.yourNumber.label}</span>
+          <span className="font-mono text-[13px] text-foreground">{connected?.phone || t.yourNumber.label}</span>
         </WizardHeading>
         {suspect ? <p className="m-0 text-sm text-warning-foreground">{t.suspect.line}</p> : null}
       </div>
+      {connected?.phoneNumberId && connected.wabaId ? (
+        <SelfTest
+          wabaId={connected.wabaId}
+          phoneNumberId={connected.phoneNumberId}
+          business={connected.phone}
+          onDelivered={() => setDelivered(true)}
+        />
+      ) : null}
       {suspect === null ? null : (
         <WizardFooter>
-          {suspect && phoneNumberId ? (
-            <>
-              <button type="button" onClick={onContinue} className="self-start text-sm font-medium text-muted-foreground hover:text-foreground">
-                {t.continue.action}
-              </button>
-              <PrimaryAction onClick={() => onTest(phoneNumberId)}>{t.test.action}</PrimaryAction>
-            </>
-          ) : (
+          {delivered || !connected?.phoneNumberId ? (
             <>
               <span />
               <PrimaryAction onClick={onContinue}>{t.continue.action}</PrimaryAction>
             </>
+          ) : (
+            <TextAction onClick={onContinue}>{t.continue.action}</TextAction>
           )}
         </WizardFooter>
       )}

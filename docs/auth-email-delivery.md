@@ -346,9 +346,10 @@ holder's. Migration `0008_user_locale.sql` adds the column.
 
 ## Funnel emails (eccos-dbb3.4)
 
-Five emails from Santi to a workspace's **owners and admins with a verified
+Six emails from Santi to a workspace's **owners and admins with a verified
 address**: `funnel-recovery`, `funnel-activated`, `funnel-window-ending`,
-`funnel-paused`, `funnel-never-activated`. Copy is from Paper "4 · Emails"; the
+`funnel-paused`, `funnel-activation-nudge`, `funnel-never-activated`. Copy is from Paper "4 · Emails"
+(the day-2 nudge from eccos-vocc.16); the
 provider templates (subject, text and HTML) live in
 `apps/dashboard/src/server/funnel-templates.ts` and their variable sets in
 `src/auth/mail.ts`, like the others.
@@ -363,7 +364,7 @@ wrangler secret put FUNNEL_RECCADO_ENDPOINT   # same shape as RECCADO_ENDPOINT
 
 Real mail goes out only when `BETTER_AUTH_URL` is https **and** the key is set.
 Anywhere else (local, tests, a preview without the key) the console sender only
-logs. Before enabling: sync the five templates to the mailbox (operator session,
+logs. Before enabling: sync the six templates to the mailbox (operator session,
 `PUT …/transactional/templates`), put them on the key's allowlist, and apply
 `migrations/0007_funnel_mail.sql`.
 
@@ -383,6 +384,7 @@ counts as already sent.
 | `funnel-activated` | gateway (dbb3.2) | at activation: first 2xx webhook delivery or first outbound delivered |
 | `funnel-window-ending` | gateway (dbb3.2) | 48 h after activation (24 h left). Skipped unless the account is still `setup` |
 | `funnel-paused` | gateway (dbb3.2) | when it pauses the account: window ended, or day 14 never activated, and never sooner than 24 h after the warning (an account whose deadline passed unwarned gets the warning first, with a date a day out). Skipped unless the account is still `paused` |
+| `funnel-activation-nudge` | gateway (vocc.16) | day 2 after the first number connected, never activated; queued only within the day after, so an older account never gets it late. Links to `/setup`. Skipped unless `setup` |
 | `funnel-never-activated` | gateway (dbb3.2) | day 12 after the first number connected, never activated. Skipped unless `setup` |
 
 **What dbb3.2 calls.** A service binding from the gateway to the dashboard's
@@ -411,7 +413,7 @@ activation report; every cron tick (5 min) tries every unsent row, each call
 bounded to 5 s, after the timers have run. A row is marked `sent_at` once the
 RPC returns (any result) and is never tried again; a throw or a timeout leaves
 it for the next tick, until it is too old to be true (`FUNNEL_MAIL_MAX_AGE_MS`:
-a day for `activated` and `window_ending`, two for the warning, three for
+a day for `activated`, `activation_nudge` and `window_ending`, two for the warning, three for
 `paused`) and is dropped with `sent_at = 0`. Billing off, nothing is queued or sent. Legacy accounts
 (`connected_at` 0 or null) never get a clock, so never get a row.
 
@@ -419,6 +421,7 @@ a day for `activated` and `window_ending`, two for the warning, three for
 await env.FUNNEL_MAIL.sendFunnelEmail({ kind: "activated", organizationId, accountId, activatedAt, via: "webhook", windowEndsAt });
 await env.FUNNEL_MAIL.sendFunnelEmail({ kind: "window_ending", organizationId, accountId, windowEndsAt });
 await env.FUNNEL_MAIL.sendFunnelEmail({ kind: "paused", organizationId, accountId, pausedAt, reason: "window_ended" | "never_activated" });
+await env.FUNNEL_MAIL.sendFunnelEmail({ kind: "activation_nudge", organizationId, accountId, connectedAt });
 await env.FUNNEL_MAIL.sendFunnelEmail({ kind: "never_activated_warning", organizationId, accountId, connectedAt, pausesAt });
 ```
 

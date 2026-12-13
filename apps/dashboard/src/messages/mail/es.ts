@@ -227,6 +227,18 @@ Eccos: la API oficial de WhatsApp Cloud, en infraestructura que es tuya.
         { p: "Cualquier duda, responde a este email." },
       ],
     },
+    "funnel-activation-nudge": {
+      subject: "Tu número ya está conectado. ¿Lo vemos funcionar?",
+      blocks: [
+        { p: "Hola {{name}}," },
+        { p: "Tu número {{phone}} ya está conectado a Eccos, pero todavía no ha pasado ningún mensaje por él." },
+        {
+          p: "La prueba más rápida lleva un minuto: [escribe un WhatsApp a tu número y contéstalo desde Eccos]({{url}}). Cuando te llegue la respuesta, ya funciona.",
+          text: "La prueba más rápida lleva un minuto: escribe un WhatsApp a tu número y contéstalo desde Eccos. Cuando te llegue la respuesta, ya funciona: {{url}}",
+        },
+        { p: "¿Te has atascado? Responde a este email y te ayudo yo mismo." },
+      ],
+    },
     "funnel-never-activated": {
       subject: "Tu número se pausa en 2 días. ¿Te ayudo?",
       preheader: "Normalmente falta un paso pequeño.",

@@ -34,6 +34,13 @@ export type FunnelMailInput =
       reason: "window_ended" | "never_activated";
     }
   | {
+      /** Day 2 after the first number connected, never activated: a test message is a minute away. Skipped once the account has subscribed. */
+      kind: "activation_nudge";
+      organizationId: string;
+      accountId: string;
+      connectedAt: number;
+    }
+  | {
       /** Day 12 after the first number connected, never activated. Skipped once the account has subscribed. */
       kind: "never_activated_warning";
       organizationId: string;

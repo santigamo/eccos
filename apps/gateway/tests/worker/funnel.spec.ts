@@ -392,6 +392,26 @@ describe("funnel emails", () => {
     expect(mail.mock.calls[0]?.[0]).toMatchObject({ kind: "activated", via: "outbound" });
   });
 
+  it("nudges a never-activated account once on day 2, and an activated one never", async () => {
+    billingOn();
+    await tick(T0 + 2 * DAY - 1);
+    expect(mail).not.toHaveBeenCalled();
+    await tick(T0 + 2 * DAY);
+    await tick(T0 + 2 * DAY + HOUR);
+    expect(mail.mock.calls).toEqual([[{ kind: "activation_nudge", ...ids, connectedAt: T0 }]]);
+
+    await cp((i) => i.sql.exec("DELETE FROM funnel_mail"));
+    await cp((i) => i.recordActivation(TEST_WABA_ID, T0 + 2 * DAY + 2 * HOUR, "outbound_delivered"));
+    await tick(T0 + 2 * DAY + 3 * HOUR);
+    expect(kinds()).toEqual(["activation_nudge", "activated"]);
+  });
+
+  it("does not nudge an account first seen past its day 2", async () => {
+    billingOn();
+    await tick(T0 + 3 * DAY);
+    expect(mail).not.toHaveBeenCalled();
+  });
+
   it("sends the day-12 warning and the day-14 pause to a never-activated account", async () => {
     billingOn();
     await tick(T0 + 12 * DAY);

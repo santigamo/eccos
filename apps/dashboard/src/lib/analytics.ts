@@ -4,7 +4,7 @@
  */
 
 import { BEARER_LINK_PATHS } from "../auth/redirect-target";
-import type { ConnectFailureCode } from "@eccos/gateway-contract";
+import type { ConnectFailureCode, SendTestFailureCode } from "@eccos/gateway-contract";
 import type { Answer, Check } from "./connect-checklist";
 import type { PickedBlocker } from "./connect-trouble";
 import { isFinishEvent, type ConnectPath, type SessionEvent } from "./embedded-signup";
@@ -83,6 +83,8 @@ export interface AnalyticsEventMap {
   connect_outcome: {
     result: "ok" | "skipped" | "cancelled" | "popup_blocked" | "popup_slow" | "unknown" | "no_number" | "provisioning_failed" | ConnectFailureCode;
   };
+  /** The connected step's test WhatsApp to the customer's own phone: Meta's receipt, or why it never went. */
+  connect_test_outcome: { result: "delivered" | "undelivered" | "error" | SendTestFailureCode };
 }
 
 /** A no-op without a tracker (self-host, `?nostats`, ad blocker); never throws. */
