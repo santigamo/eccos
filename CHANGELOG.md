@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### MCP webhook and API key tools
+
+- New `webhook_get` (operate): the webhook URL in force for a WABA and whether it is the WABA's own
+  or the account's (`source`), whether a signing secret is set, and the last forward; never the
+  secret. New `webhook_resubscribe` (configure, behind approval): redoes the Meta subscription.
+- New `api_keys_list`, `api_key_create` and `api_key_revoke` (administer; create and revoke behind
+  approval). A new key comes back as a one-time claim (`claimUrl`, and a command that writes
+  `ECCOS_API_KEY` to `.env`); `delivery: "inline"` returns it in the result instead.
+- No tool sets the webhook or its signing secret (decision eccos-sqtv.3): agents are pointed to the
+  console's Webhooks screen. No agent action may create a signing-secret claim.
+- `workspace_get` checks the webhook and template steps on every active WABA and names the ones
+  missing; a blocked step names no tool. `status_get` serves a disconnected WABA and says it can no
+  longer send. A rate-limited `/mcp` request gets a JSON-RPC error.
+- Client guides in `docs/mcp/`.
+
 ### The platform sets its own return origin
 
 - The operator now only decides which accounts are platforms: `GatewayRPC.setPlatformEnabled(accountId,

@@ -138,13 +138,9 @@ function resourceServer(env: Env, registry: readonly ToolDefinition[]) {
         const { actor } = ctx.props;
         const { success } = await bindings.MCP_RATE_LIMITER.limit({ key: `${actor.userId}:${actor.clientId}` });
         if (!success) {
-          return Response.json(
-            {
-              error: "rate_limited",
-              error_description: `Too many requests from this agent. Wait ${RATE_LIMIT_PERIOD_SECONDS} seconds, then retry.`,
-            },
-            { status: 429, headers: { "Retry-After": String(RATE_LIMIT_PERIOD_SECONDS) } },
-          );
+          const limited = jsonRpcError(429, -32000, `Too many requests from this agent. Wait ${RATE_LIMIT_PERIOD_SECONDS} seconds, then retry.`);
+          limited.headers.set("Retry-After", String(RATE_LIMIT_PERIOD_SECONDS));
+          return limited;
         }
 
         const caller = { ...actor, scope: ctx.auth.scope };

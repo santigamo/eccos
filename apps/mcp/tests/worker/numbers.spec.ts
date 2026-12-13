@@ -400,6 +400,26 @@ describe("status_get", () => {
     expect((await gatewayStub.calls()).map((entry) => entry.method)).toEqual(["listAccountResources"]);
   });
 
+  it("reads a disconnected WABA, which still receives, and says it can no longer send", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a", [wabaIn("disconnected", "waba-1", "acct-a", ["111"])]),
+      status: { "waba-1": STATUS },
+    });
+    const client = await connect(await grantToken(owner()));
+    const result = await call(client, "status_get", { wabaId: "waba-1" });
+    await client.close();
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({
+      wabaId: "waba-1",
+      health: "unhealthy",
+      reason: "not_connected",
+      detail:
+        "Unhealthy: this WABA is disconnected, so Eccos can no longer send from it; messages Meta still delivers keep arriving. Call numbers_list for what to do.",
+      counts: STATUS.counts,
+    });
+  });
+
   it("refuses a WABA of another account and never calls the gateway for it", async () => {
     await seedA(activeWaba("waba-a", "acct-a", ["1"]));
     await gatewayStub.seed("acct-b", { resources: accountResources("acct-b", [activeWaba("waba-b", "acct-b", ["2"])]) });

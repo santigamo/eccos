@@ -62,18 +62,18 @@ describe("workspace_get", () => {
             id: "number",
             state: "todo",
             count: 0,
-            detail:
-              "No WhatsApp number is connected. Call connect_link_create and give the person the link; they connect a number through Embedded Signup.",
-            nextTool: "connect_link_create",
+            detail: "No WhatsApp number is connected. It waits on the subscription step.",
+            nextTool: null,
             blockedBy: "subscription",
           },
           {
             id: "webhook",
             state: "todo",
             count: null,
-            detail: "No forwarding target can be set until a WhatsApp Business account is connected.",
+            detail:
+              "No webhook is set. A workspace owner or admin can set the account's webhook on the console's Webhooks screen now, before any number is connected.",
             nextTool: null,
-            blockedBy: "number",
+            blockedBy: null,
           },
           {
             id: "api_key",
@@ -87,7 +87,7 @@ describe("workspace_get", () => {
             id: "template",
             state: "todo",
             count: 0,
-            detail: "No message template can be created until a WhatsApp Business account is connected. This connection was not granted the eccos:configure scope that configure needs. Ask the person to connect the agent again and grant it.",
+            detail: "No message template can be created until a WhatsApp Business account is connected. It waits on the number step.",
             nextTool: null,
             blockedBy: "number",
           },
@@ -221,20 +221,41 @@ describe("workspace_get", () => {
     });
   });
 
-  it("names every next tool for an owner holding every scope", async () => {
+  it("names the next tool of every step that is not blocked, for an owner holding every scope", async () => {
     await gatewayStub.seed("acct-a", { resources: account("acct-a") });
-    await consoleStub.setBilling("acct-a", CLOSED);
+    await consoleStub.setBilling("acct-a", OPEN);
     const client = await connect(await grantToken(makeActor()));
     const steps = ((await workspaceGet(client)).structuredContent as { setup: { steps: { nextTool: unknown }[] } }).setup.steps;
     await client.close();
 
-    expect(steps.map((step) => step.nextTool)).toEqual([
-      "billing_checkout_link",
-      "connect_link_create",
-      null,
-      "api_key_create",
-      "template_create",
-    ]);
+    expect(steps.map((step) => step.nextTool)).toEqual([null, "connect_link_create", null, "api_key_create", null]);
+  });
+
+  it("follows every active WABA, naming the ones without a webhook or an approved template", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: account("acct-a", { wabas: [activeWaba("waba-1", "acct-a", ["111"]), activeWaba("waba-2", "acct-a", ["222"])] }),
+      subscriber: { "waba-1": { url: "https://hooks.acme.example/wa", hasSecret: true, lastForward: null } },
+      templates: {
+        "waba-1": { ok: true, data: { data: [{ name: "hello", status: "APPROVED" }] } },
+        "waba-2": { ok: true, data: { data: [] } },
+      },
+    });
+    await consoleStub.setBilling("acct-a", OPEN);
+    const client = await connect(await grantToken(makeActor()));
+    const steps = ((await workspaceGet(client)).structuredContent as { setup: { steps: { id: string }[] } }).setup.steps;
+    await client.close();
+
+    expect(steps.find((step) => step.id === "webhook")).toMatchObject({
+      state: "todo",
+      detail:
+        "No subscriber URL is set for WABA waba-2, so inbound events are held. A workspace owner or admin sets the URL that should receive them on the console's Webhooks screen.",
+      nextTool: null,
+    });
+    expect(steps.find((step) => step.id === "template")).toMatchObject({
+      state: "todo",
+      count: 1,
+      detail: "No approved message template on WABA waba-2. Call template_create; Meta reviews a template before it can be sent.",
+    });
   });
 
   it("names no tool an operator cannot call, and says who can", async () => {
@@ -267,6 +288,7 @@ describe("workspace_get", () => {
     const steps = ((await workspaceGet(client)).structuredContent as { setup: { steps: { id: string }[] } }).setup.steps;
     await client.close();
 
+    expect((await gatewayStub.calls()).map((call) => call.method)).not.toContain("hasAccountWebhook");
     expect(steps.find((step) => step.id === "number")).toEqual({
       id: "number",
       state: "in_progress",
@@ -288,7 +310,69 @@ describe("workspace_get", () => {
       id: "template",
       state: "unknown",
       count: null,
-      detail: "Templates could not be read from Meta just now. Call workspace_get again later.",
+      detail: "Templates of WABA waba-1 could not be read from Meta just now; call workspace_get again later.",
+      nextTool: null,
+      blockedBy: null,
+    });
+  });
+
+  it("marks the webhook done before any number when the account's webhook is set, from a view-level read", async () => {
+    await gatewayStub.seed("acct-a", { resources: account("acct-a"), accountWebhook: true });
+    const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]));
+    const steps = ((await workspaceGet(client)).structuredContent as { setup: { steps: { id: string }[] } }).setup.steps;
+    await client.close();
+
+    expect(steps.find((step) => step.id === "webhook")).toEqual({
+      id: "webhook",
+      state: "done",
+      count: null,
+      detail: "The account's webhook is set, so every number connected later forwards its events there.",
+      nextTool: null,
+      blockedBy: null,
+    });
+    expect((await gatewayStub.calls()).map((call) => call.method)).toEqual(["listAccountResources", "hasAccountWebhook"]);
+  });
+
+  it("probes at most 10 active WABAs and says so", async () => {
+    const wabas = Array.from({ length: 12 }, (_, i) => activeWaba(`waba-${i + 1}`, "acct-a", [String(i + 1)]));
+    await gatewayStub.seed("acct-a", {
+      resources: account("acct-a", { wabas }),
+      templates: Object.fromEntries(wabas.map((waba) => [waba.wabaId, { ok: true, data: { data: [{ name: "hi", status: "APPROVED" }] } }])),
+      subscriber: Object.fromEntries(wabas.map((waba) => [waba.wabaId, { url: "https://hooks.acme.example/wa", hasSecret: true, lastForward: null }])),
+    });
+    await consoleStub.setBilling("acct-a", OPEN);
+    const client = await connect(await grantToken(makeActor()));
+    const steps = ((await workspaceGet(client)).structuredContent as { setup: { steps: { id: string; detail: string }[] } }).setup.steps;
+    await client.close();
+
+    const calls = (await gatewayStub.calls()).map((call) => call.method);
+    expect(calls.filter((method) => method === "listTemplates")).toHaveLength(10);
+    expect(calls.filter((method) => method === "hasSubscriber")).toHaveLength(10);
+    const note = " Only the first 10 of 12 active WABAs were checked.";
+    expect(steps.find((step) => step.id === "webhook")?.detail).toMatch(new RegExp(`${note}$`));
+    expect(steps.find((step) => step.id === "template")).toMatchObject({ state: "done", count: 10 });
+    expect(steps.find((step) => step.id === "template")?.detail).toMatch(new RegExp(`${note}$`));
+  });
+
+  it("names the WABA whose template read failed and still counts the others", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: account("acct-a", { wabas: [activeWaba("waba-1", "acct-a", ["111"]), activeWaba("waba-2", "acct-a", ["222"])] }),
+      templates: {
+        "waba-1": { ok: true, data: { data: [{ name: "hello", status: "APPROVED" }] } },
+        "waba-2": { ok: false, error: { message: "Meta is down" } },
+      },
+    });
+    await consoleStub.setBilling("acct-a", OPEN);
+    const client = await connect(await grantToken(makeActor()));
+    const steps = ((await workspaceGet(client)).structuredContent as { setup: { steps: { id: string }[] } }).setup.steps;
+    await client.close();
+
+    expect(steps.find((step) => step.id === "template")).toEqual({
+      id: "template",
+      state: "unknown",
+      count: 1,
+      detail:
+        "1 approved template on WABA waba-1. Templates of WABA waba-2 could not be read from Meta just now; call workspace_get again later.",
       nextTool: null,
       blockedBy: null,
     });

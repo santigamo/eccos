@@ -41,6 +41,15 @@ function syncUnavailable(coexistence: CoexistenceResource): string {
   return lines.length > 0 ? lines.join(" ") : "Some WhatsApp Business app data was not imported. The person should contact Eccos support.";
 }
 
+/** Why Meta stopped letting Eccos use a disconnected WABA, and how the person gets it back. */
+export const whyDisconnected = (waba: AccountWabaResource) =>
+  waba.disconnection ? DISCONNECT_REASON[waba.disconnection.reason] : "Meta stopped letting Eccos use it.";
+
+export const RECONNECT = {
+  tool: "connect_link_create",
+  call: "If the account still exists, the person connects it again through a new connection link (connect_link_create with replace: true). Otherwise a workspace owner or admin removes it on the console's Numbers page.",
+} as const;
+
 /**
  * What to tell the agent about one WABA, keyed on structured state exactly as the console's
  * Numbers page is (lib/provisioning-copy.ts, numbers-table.tsx), never on `provisioningError`.
@@ -48,11 +57,12 @@ function syncUnavailable(coexistence: CoexistenceResource): string {
 function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps): { detail: string; nextTool: string | null } {
   const { coexistence } = waba;
   if (waba.status === "disconnected") {
-    const why = waba.disconnection ? DISCONNECT_REASON[waba.disconnection.reason] : "Meta stopped letting Eccos use it.";
-    return offer(deps, actor, `Disconnected: ${why} Eccos can no longer send from it; messages Meta still delivers keep arriving.`, {
-      tool: "connect_link_create",
-      call: "If the account still exists, the person connects it again through a new connection link (connect_link_create with replace: true). Otherwise a workspace owner or admin removes it on the console's Numbers page.",
-    });
+    return offer(
+      deps,
+      actor,
+      `Disconnected: ${whyDisconnected(waba)} Eccos can no longer send from it; messages Meta still delivers keep arriving.`,
+      RECONNECT,
+    );
   }
   if (waba.status === "failed") {
     const subject = waba.phones.length > 0 ? "This number is" : "This WhatsApp Business account is";
@@ -291,7 +301,9 @@ const HEALTH_DETAIL: Record<WabaHealthReason | "healthy", string> = {
   forwarding_delayed: "Degraded: event batches are waiting on retries to the webhook target.",
   sends_failing: "Degraded: several sends failed in the last hour for a transport or Meta-side reason.",
   setting_up: "Degraded: the number is still being set up or handed over. Call numbers_list to follow it.",
-  not_connected: "Unhealthy: the number is not connected, so nothing is received or sent. Call numbers_list for what to do.",
+  // status_get reads this reason only for a disconnected WABA; a failed one is refused before it.
+  not_connected:
+    "Unhealthy: this WABA is disconnected, so Eccos can no longer send from it; messages Meta still delivers keep arriving. Call numbers_list for what to do.",
   account_suspended: "Unhealthy: Eccos suspended this workspace: nothing is sent, and events are kept, not forwarded. The person should contact Eccos support.",
   forwarding_held: "Unhealthy: the workspace is paused or closed for billing, so events are kept, not forwarded, until it is resumed.",
   bulk_paused:
@@ -307,11 +319,11 @@ export const statusGet = defineTool({
   stepUp: false,
   title: "Get a WhatsApp number's health and counters",
   description: [
-    "Returns the health (healthy, degraded or unhealthy) of one active WhatsApp Business account (WABA) as GET /v1/wabas/{wabaId}/health gives it:",
+    "Returns the health (healthy, degraded or unhealthy) of one active or disconnected WhatsApp Business account (WABA) as GET /v1/wabas/{wabaId}/health gives it:",
     "the reason when it is not healthy, where its events go (target: waba, account or null), the last forward, events held, whether it may send",
     "(sendState, blockCode), a bulk pause and each number's Meta quality rating and messaging limit. Also its counters: inbound events by type,",
     "outbound messages by status and forwards by status. Use it to confirm a number works after setup, or to see why events are not arriving.",
-    "A WABA that is not active yet has no status: call numbers_list instead. It changes nothing and never returns a URL or a secret.",
+    "A WABA that is pending or failed has no status: call numbers_list instead. It changes nothing and never returns a URL or a secret.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput }),
   outputSchema: z.object({
@@ -346,7 +358,8 @@ export const statusGet = defineTool({
   run: async (input, actor, deps) => {
     const { gateway } = deps.for("view");
     const waba = await ownedWaba(deps, actor, input.wabaId);
-    if (waba.status !== "active") {
+    // A disconnected WABA was active and still receives what Meta delivers, so it has counters.
+    if (waba.status !== "active" && waba.status !== "disconnected") {
       throw new ToolError(
         `WABA ${waba.wabaId} is ${waba.status}, not active, so it has no status yet. Call numbers_list to see why and what to do.`,
       );
