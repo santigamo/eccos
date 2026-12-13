@@ -8,6 +8,7 @@ import { findTemplate } from "@eccos/core/templates";
 import type { EventOrigin, WhatsAppCallbackEvent } from "@eccos/core/types";
 import type {
   ConversationSummary,
+  CopilotSendError,
   CursorPage,
   DeliveryRecord,
   EraseByPhoneResult,
@@ -110,6 +111,7 @@ import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { ACCOUNT_SUSPENDED } from "./account-suspension";
 import type { ActivationTrigger } from "./funnel";
 import { type BulkHold, storedErrorBlockCode } from "./capabilities";
+import { sendErrorOf } from "./copilot-diagnosis";
 import {
   type CapabilityFacts,
   capabilityFacts,
@@ -1484,6 +1486,14 @@ export class EccosGateway extends DurableObject<Env> {
       )
       .toArray() as unknown as OutboundRow[];
     return this.withTrails(rows);
+  }
+
+  /** The latest failed sends as codes only, through `idx_outbound_failed`. */
+  recentSendErrors(limit = 10): CopilotSendError[] {
+    return this.sql
+      .exec("SELECT error, created_at FROM outbound_messages WHERE status = 'failed' ORDER BY created_at DESC, id DESC LIMIT ?", limit)
+      .toArray()
+      .map((row) => sendErrorOf(row.error as string | null, Number(row.created_at)));
   }
 
   /** One outbound row by the id Meta returned for it, through `idx_outbound_transport`. */

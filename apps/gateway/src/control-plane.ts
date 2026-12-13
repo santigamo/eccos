@@ -224,6 +224,8 @@ export interface AccountWaba {
   /** Coexistence onboarding obligations and their 24-hour deadline (eccos-vss). */
   coexistence: CoexistenceState;
   sendState: SendState;
+  /** Meta's code that blocked sending, null unless `sendState` is `blocked`. */
+  sendBlockCode: string | null;
   bulkPause: BulkPauseReason | null;
 }
 
@@ -2344,7 +2346,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const wabaIdN = validateWabaId(wabaId, "wabaId");
     const row = this.sql
       .exec(
-        `SELECT account_id, waba_id, meta_access_token, callback_url, created_at, provisioned_at, status, provisioning_error, send_state, bulk_pause_reason, ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ? AND account_id = ?`,
+        `SELECT account_id, waba_id, meta_access_token, callback_url, created_at, provisioned_at, status, provisioning_error, send_state, send_block_code, bulk_pause_reason, ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ? AND account_id = ?`,
         wabaIdN,
         id,
       )
@@ -2367,6 +2369,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       phones: phonesOf(wabaId, this.sql),
       coexistence: coexistenceOf(row),
       sendState: isSendState(row.send_state) ? row.send_state : "unverified",
+      sendBlockCode: (row.send_block_code as string | null) ?? null,
       bulkPause: isBulkPauseReason(row.bulk_pause_reason) ? row.bulk_pause_reason : null,
     };
   }
