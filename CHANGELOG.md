@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Support copilot in the console
+
+- Behind `COPILOT_ENABLED`, the console loads the Avisso widget for signed-in users in a workspace,
+  identifies them by user id with a server-side HMAC, hands the copilot host tokens from
+  `POST /api/copilot/token`, and resets it on sign-out and workspace switch. "Ask the copilot" opens
+  it from the connect wizard's stuck step, its fix cards and Meta's unknown codes, and from the
+  blocked number notice. Set `AVISSO_ORIGIN`, `AVISSO_WEBSITE_TOKEN` and the `AVISSO_HMAC_SECRET`
+  secret before turning it on (docs/deployment.md, "Support copilot"). With the flag off nothing
+  changes.
+
 ### Support copilot route
 
 - `apps/mcp` serves `/copilot-mcp` for the support copilot's host: a closed tool list

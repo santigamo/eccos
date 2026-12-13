@@ -6,6 +6,7 @@ import { resolveSession } from "../auth/session";
 import { ForbiddenError, requirePermission } from "../auth/tenant";
 import { type AttemptLimiter, attemptLimiter } from "./attempt-limit";
 import { auditEvent } from "./audit";
+import { COPILOT_TOKEN_API } from "../lib/copilot";
 import { type CopilotKey, copilotKey, signCopilotToken } from "./copilot-jwt";
 
 /**
@@ -14,8 +15,6 @@ import { type CopilotKey, copilotKey, signCopilotToken } from "./copilot-jwt";
  * mint starts one copilot session and counts against the account's quota. Refusals are JSON
  * `{ error: code }`; with the copilot off the path does not exist.
  */
-
-export const COPILOT_TOKEN_API = "/api/copilot/token";
 
 const QUOTA_WINDOW_MS = 30 * 24 * 60 * 60_000;
 /** One copilot session's span (its 20-minute cap and some slack), fixed from its first mint. */

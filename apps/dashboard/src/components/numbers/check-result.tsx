@@ -3,6 +3,7 @@ import type { AccountWabaResource } from "@eccos/gateway-contract";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { BILLING_GUIDE, blockFix, blockKind } from "../../lib/capabilities";
+import { CopilotEntry } from "../copilot";
 import { CapabilityLine } from "./capability-line";
 import { useMessages } from "../../i18n/context";
 import { capabilities } from "../../messages/capabilities";
@@ -108,6 +109,7 @@ export function BlockedResult({ code, onRetest }: { code: string | null; onRetes
             {m.guide} ↗
           </a>
         ) : null}
+        <CopilotEntry className={TEXT_ACTION} />
       </div>
     </div>
   );

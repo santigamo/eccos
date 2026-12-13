@@ -457,6 +457,14 @@ anfitrión" v2.
   never `/mcp`'s), `jti`. `COPILOT_TOKEN_SECRET` (a console secret, at least 32 bytes) signs it and
   never leaves the console. The path exists only while `COPILOT_ENABLED` is `"true"`; the
   production config must state the var (`keep_vars`).
+- **Widget.** With the copilot on and `AVISSO_ORIGIN`, `AVISSO_WEBSITE_TOKEN` and
+  `AVISSO_HMAC_SECRET` set, a signed-in user inside a workspace loads Avisso's `widget.js`. The root
+  loader gets `Avisso.identify`'s payload from the server: the user id and its HMAC-SHA256 (hex)
+  under `AVISSO_HMAC_SECRET`, nothing else, so Avisso's `hmacMandatory` holds and no email or name
+  leaves the console. `Avisso.copilot({ getHostToken })` posts to the mint above; a refusal rejects
+  with its code. `Avisso.reset()` runs with `resetClientState` (sign-out, workspace switch, an
+  authoritative denial). It mounts in the workspace chrome only, so a bearer-link or OAuth page
+  opened directly never loads it.
 - **Quota.** A session start is a `copilotSession` row (D1, `0010`); every mint for the same
   `sid` within 25 minutes of its first counts once (panel, picture-in-picture, reconnects). An
   account in `setup`, `paused` or `closed` gets `COPILOT_QUOTA_SETUP` (default 3) per 30 days, a

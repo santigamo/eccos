@@ -192,6 +192,28 @@ browser-supplied selector.
 > the dashboard deploy helper. Keep actual secrets out of the repository and set gateway secrets
 > with `wrangler secret put`.
 
+### Support copilot
+
+Off by default (`COPILOT_ENABLED: "false"`), and it stays off on Eccos Cloud until the DPA v1.1
+lands. With it off, the console loads nothing from Avisso, `POST /api/copilot/token` does not
+exist, and its headers do not change. Before setting `COPILOT_ENABLED` to `"true"`, set:
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `COPILOT_TOKEN_SECRET` | secret | Signs the copilot's host tokens, at least 32 bytes (`openssl rand -base64 48`). Without it the copilot stays off |
+| `COPILOT_QUOTA_SETUP` / `COPILOT_QUOTA_PAID` | var | Optional. Copilot sessions per account per 30 days (default 3 / 10) |
+| `AVISSO_ORIGIN` | var | The Avisso API origin that serves `widget.js`, e.g. `https://api.avisso.example`. https only (http on localhost for development) |
+| `AVISSO_WEBSITE_TOKEN` | var | The widget's public `website_token` from Avisso's panel |
+| `AVISSO_HMAC_SECRET` | secret | The widget's `hmac_token` from Avisso's panel. The console signs `Avisso.identify` with it; it never reaches the browser |
+
+Any Avisso value missing means no widget, even with the flag on. In Avisso's panel, the widget's
+organization needs the copilot on, `hmac_mandatory` on (the copilot requires it), the console's
+host in `allowed_domains`, and `copilot_host_mcp_url` pointing at the MCP Worker's `/copilot-mcp`.
+The widget loads for signed-in users inside a workspace, identified by their user id only (no
+email or name). The console sends no CSP or Permissions-Policy today; if one is added,
+`src/server/copilot-headers.ts` adds the Avisso origin to `script-src`, `connect-src` and
+`frame-src`, and keeps `display-capture` and `microphone` delegable to its iframe.
+
 ### Billing
 
 Off by default, and a self-hosted deployment never needs it. Eccos Cloud charges per connected

@@ -21,6 +21,8 @@ import { ActivationDialog } from "../components/setup-paths/activation-dialog"
 import { Toaster } from "../components/ui/sonner"
 import { AnalyticsScripts, LinkVerifiedVisit, VERIFIED_PARAM } from "../components/analytics"
 import { getAnalyticsConfig } from "../server/analytics"
+import { CopilotWidget } from "../components/copilot"
+import { type CopilotWidget as CopilotWidgetConfig, getCopilotWidget } from "../server/copilot-widget"
 import { type Deployment, type getDashboardState, getDeployment, getHeldEvents, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
 import { getSessionUser } from "../organizations"
 import { useRootRefresh } from "../hooks/use-root-refresh"
@@ -56,6 +58,18 @@ function loadAnalyticsConfig(): Promise<AnalyticsConfig | null> {
     return null
   })
   return documentAnalytics
+}
+
+let documentCopilot: Promise<CopilotWidgetConfig | null> | undefined
+
+/** Once per document, like the analytics config; only a workspace's chrome asks. */
+function loadCopilotWidget(): Promise<CopilotWidgetConfig | null> {
+  if (typeof window === "undefined") return getCopilotWidget().catch(() => null)
+  documentCopilot ??= getCopilotWidget().catch(() => {
+    documentCopilot = undefined
+    return null
+  })
+  return documentCopilot
 }
 
 const NO_DEPLOYMENT: Deployment = { supportEmail: null, contentRetentionDays: null }
@@ -113,7 +127,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // The checklist read is deliberately NOT folded into `getDashboardState`:
     // that shape drives the root redirect and the stage machine, and display
     // data has no business deciding where an operator lands.
-    const [user, forwardingTarget, analytics, deployment, heldMessages, locale] = await Promise.all([
+    const [user, forwardingTarget, analytics, deployment, heldMessages, locale, copilot] = await Promise.all([
       getSessionUser(),
       // Without a workspace there is no target, without asking the gateway; before the
       // first number it is the account's. `null` is a read that failed: unknown, never "no target".
@@ -130,8 +144,10 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
         : Promise.resolve(null),
       // Read from the request on the server so the first paint is in it; the browser has the same cookie.
       typeof window === "undefined" ? getRequestLocale().catch(() => "en" as const) : browserLocale(),
+      // The support widget, behind COPILOT_ENABLED; null for anyone without a workspace.
+      state.ok && state.data.stage !== "no-organization" ? loadCopilotWidget() : Promise.resolve(null),
     ])
-    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale }
+    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale, copilot }
   },
   head: () => ({
     meta: [
@@ -310,6 +326,7 @@ function RootComponent() {
           <StepUpSheet />
           <BackupCodesSheet />
           <ActivationDialog />
+          {state.copilot ? <CopilotWidget widget={state.copilot} /> : null}
         </>
       ) : (
         // Unauthenticated (or gateway-unreachable) root load: bare outlet so
