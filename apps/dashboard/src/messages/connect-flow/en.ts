@@ -61,6 +61,22 @@ export const en = {
     open: { action: "Open Meta" },
     ready: { line: "Ready. Click again to open Meta." },
     computer: { label: "Better on a computer", action: "Copy link" },
+    check: {
+      label: "Before you open Meta",
+      line: "Meta reports one problem per try. Check all five first.",
+      answers: { yes: "Yes", no: "No", unsure: "Not sure" },
+      how: { action: "How do I check?" },
+      items: {
+        admin: {
+          line: "My Facebook is admin of the business portfolio",
+          detail: "In Business Settings, under People, your access must be full control. No portfolio yet? Meta creates one with you as admin.",
+        },
+        app: { line: "WhatsApp Business is up to date", detail: "Update it from the App Store or Google Play." },
+        "meta-ai": { line: "Meta Business Agent is off in the app" },
+        page: { line: "The number is not linked to a Facebook Page" },
+        provider: { line: "The number is not with another provider" },
+      },
+    },
   },
 
   live: {

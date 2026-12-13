@@ -4,9 +4,11 @@ import { useLocale, useMessages } from "../../i18n/context";
 import { errors } from "../../messages/errors";
 import type { ConnectPath } from "../../lib/embedded-signup";
 import type { ConnectBlock } from "../../server/connect-block";
+import { type Answers, checklistEvent } from "../../lib/connect-checklist";
 import { type PickedBlocker, type Trouble, helpContext, troubleFor } from "../../lib/connect-trouble";
 import { useEmbeddedSignup } from "../dashboard/use-embedded-signup";
 import { Callout } from "../ui/callout";
+import { Checklist } from "./checklist";
 import { useConnectCopy } from "./copy";
 import { LanguageSwitch } from "./language-switch";
 import { ConnectedStep, LiveStep } from "./live-step";
@@ -76,6 +78,7 @@ export function ConnectWizard({
   /** Meta was opened from this wizard, so its feedback opens a troubleshooting screen. */
   const [launched, setLaunched] = useState(false);
   const [writing, setWriting] = useState(false);
+  const [answers, setAnswers] = useState<Answers>({});
   /** Screens the customer opened from another one, newest last: Back pops it. */
   const [opened, setOpened] = useState<Trouble[]>([]);
 
@@ -114,6 +117,8 @@ export function ConnectWizard({
       setLaunched(false);
       return;
     }
+    // The checklist is answered before the first launch of an attempt, so it is counted then.
+    if (!launched && next === "business-app") track("es_checklist", checklistEvent(answers));
     setLaunched(true);
     if (awaiting === next) signup.begin(next);
     else signup.start(next);
@@ -188,6 +193,7 @@ export function ConnectWizard({
           onRegular={() => show("regular-app")}
           awaiting={awaiting === path}
           disabled={!canOpen}
+          checklist={<Checklist answers={answers} onAnswer={(check, answer) => setAnswers((now) => ({ ...now, [check]: answer }))} onShow={show} />}
           notice={
             <>
               {signup.block === "missing-permission" ? (

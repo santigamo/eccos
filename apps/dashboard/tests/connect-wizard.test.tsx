@@ -235,6 +235,67 @@ describe("start", () => {
   });
 });
 
+describe("the checklist before Meta", () => {
+  const checks = (host: HTMLElement) => [...host.querySelectorAll('[role="radiogroup"]')];
+  const answer = (host: HTMLElement, row: number, value: string) =>
+    act(async () => checks(host)[row]?.querySelector<HTMLInputElement>(`input[value="${value}"]`)?.click());
+
+  test("five checks on the Business app path, none on a new number, and Open Meta never waits for them", async () => {
+    const host = await wizard();
+    const groups = checks(host);
+    expect(groups.map((group) => document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent)).toEqual([
+      "My Facebook is admin of the business portfolio",
+      "WhatsApp Business is up to date",
+      "Meta Business Agent is off in the app",
+      "The number is not linked to a Facebook Page",
+      "The number is not with another provider",
+    ]);
+    expect(groups.every((group) => group.querySelectorAll('input[type="radio"]').length === 3)).toBe(true);
+    expect((control(host, "Open Meta") as HTMLButtonElement).disabled).toBe(false);
+    await press(host, "It's a new number");
+    expect(checks(host)).toHaveLength(0);
+  });
+
+  test("the answers go out as one event when Meta opens, unanswered ones as skipped", async () => {
+    const host = await wizard();
+    await answer(host, 0, "yes");
+    await answer(host, 2, "no");
+    await answer(host, 3, "unsure");
+    await openMeta(host);
+    expect(tracked.filter(([name]) => name === "es_checklist")).toEqual([
+      ["es_checklist", { admin: "yes", app: "skipped", "meta-ai": "no", page: "unsure", provider: "skipped" }],
+    ]);
+  });
+
+  test("How do I check? opens the blocker's own card, and Back keeps the answers", async () => {
+    const host = await wizard();
+    await answer(host, 2, "unsure");
+    const how = [...host.querySelectorAll("button")].filter((el) => el.textContent === "How do I check?");
+    expect(how).toHaveLength(3);
+    await act(async () => how[0]?.click());
+    expect(heading(host)).toBe("Disconnect Meta's AI");
+    await press(host, "Back");
+    expect(checks(host)[2]?.querySelector<HTMLInputElement>('input[value="unsure"]')?.checked).toBe(true);
+  });
+
+  test("a check with no card explains itself in place", async () => {
+    const host = await wizard();
+    const summaries = [...host.querySelectorAll("summary")];
+    expect(summaries.map((el) => el.textContent)).toEqual(["How do I check?", "How do I check?"]);
+    expect(host.textContent).toContain("Update it from the App Store or Google Play.");
+  });
+
+  test("every locale asks the same five", async () => {
+    for (const locale of ["es", "it", "pt"] as const) {
+      const host = await wizard({ locale });
+      expect(checks(host)).toHaveLength(5);
+      expect(host.textContent).toContain(connectFlow[locale].start.check.items["meta-ai"].line);
+      act(() => unmount?.());
+      unmount = null;
+    }
+  });
+});
+
 describe("while Meta's window is open", () => {
   test("a map of Meta's screens with no current step, and the two ways out Meta shows small", async () => {
     const host = await wizard();
