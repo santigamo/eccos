@@ -339,7 +339,12 @@ for the action that spends the customer's money with Meta and reaches real peopl
 | `offline_access` | A refresh token | any |
 
 There is no scope for `erase`. The server advertises all of them, so one consent covers
-everything the person's role allows, and the consent page lets the person untick what they do not
+everything the person's role allows (`MCP_SCOPES` in `packages/console-contract`, one list for
+the console and `apps/mcp`). `offline_access` is the authorization server's to advertise: the
+resource's metadata and `401` challenge carry the agent scopes only, since
+`@cloudflare/workers-oauth-provider` drops `offline_access` from a resource's scopes, and the
+console's authorization server metadata lists it. A client that wants the refresh token asks for
+it there, and the consent page lets the person untick what they do not
 want to delegate. A grant is long-lived: access tokens last 10 minutes and the refresh token
 slides for 30 days. Nothing in a grant expires early.
 
@@ -487,10 +492,11 @@ one: where events go stays in the console (decision eccos-sqtv.3).
 ```json
 {
   "status": "claim_ready",
-  "message": "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
   "claimUrl": "https://app.eccos.chat/claim#<token>",
   "command": "printf 'ECCOS_API_KEY=%s\\n' \"$(curl -fsS -X POST https://app.eccos.chat/api/claim -d token=<token>)\" >> .env",
-  "expiresAt": "2026-11-23T12:10:00Z"
+  "expiresAt": "2026-11-23T12:10:00Z",
+  "detail": "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
+  "nextTool": null
 }
 ```
 
@@ -537,9 +543,17 @@ to adding a number.
 
 ## 4. Tool inventory
 
-Conventions: `snake_case`, noun first. Every tool declares an input and an output schema and
-returns `structuredContent`. Read tools carry `readOnlyHint`; `template_delete`,
-`api_key_revoke` and the cancels carry `destructiveHint`. Where an account has several WABAs or
+Conventions: `snake_case`, noun first, then the verb (`number_health_get`, `billing_link_create`).
+Every tool declares an input and an output schema and returns `structuredContent`, and every
+success result carries `detail` (what the state means) and `nextTool` (the tool to call next, or
+null). A result names a tool only when the connection may call it, every action its calls need
+included; otherwise it says which action the connection lacks. Read tools carry `readOnlyHint`;
+`template_delete`, `template_edit`, `api_key_revoke`, `connect_link_create` (with `replace`) and
+the cancels carry `destructiveHint`; a tool that calls Meta or the payment provider carries
+`openWorldHint`. Descriptions say what the tool does, when to use it and the one constraint that
+matters; a ceiling test keeps `tools/list` small, since every agent carries it on every turn. The
+server's `instructions` say to call `workspace_get` first and follow `nextTool`, that URLs in
+results are for a person to open, and that sends reach real phones and cost money. Where an account has several WABAs or
 phones, tools take `wabaId` and `phoneNumberId` and refuse ids the account does not own; with
 exactly one, they default to it, as the console does. No tool takes an account or organization id.
 
@@ -560,7 +574,7 @@ need view next to their own scope.
 | `billing_link_create` | The Creem checkout URL, or the portal when a subscription exists | administer | `billing/account.ts` `checkoutUrl`, `portalUrl` | `ConsoleRPC.startCheckout`, `openBillingPortal` |
 | `connect_link_create` | Mint the Embedded Signup link for a person to open; `replace` to supersede a live one | administer ⬆ | `issueConnectLink` | Nothing. The token exists only in this result, as today |
 | `connect_link_get` | Link state (pending, opened, connected, unconfirmed, expired) and the number it connected. Administer, because the console reads the link only at administer and an agent never sees more than its person | administer | `getConnectLink` | Nothing |
-| `numbers_list` | WABAs and phones with provisioning status and error, reason code, platform `reference` and `sessionId`, coexistence state, token expiry | view | `listAccountResources`, `listWabas` | Nothing |
+| `numbers_list` | WABAs and phones with provisioning status and error, reason code, platform `reference` and `sessionId`, coexistence state, token expiry; filters by `reference` and `status` | view | `listAccountResources`, `listWabas` | Nothing |
 | `number_recheck` | Re-run provisioning for a WABA stuck in pending or failed | configure | `reconcileWaba` | Nothing |
 | `number_health_get` | Health as `GET /v1/wabas/{wabaId}/health` gives it (reason, target source, last forward, held, send state, bulk pause, quality) and counters for a WABA. Never a URL or a secret | view | `getStatus`, `getWabaHealth` | Nothing |
 | `number_reference_set` | Fill a WABA's empty platform `reference`; another one is a conflict | configure | `setWabaReference` | Nothing |
@@ -571,7 +585,7 @@ need view next to their own scope.
 | `api_keys_list` | Key ids, labels, created and revoked times, and pending claims | administer | `listApiKeys` | Pending claims in the read |
 | `api_key_create` | Create a claim for a new key; `delivery: "inline"` returns the key instead | administer ⬆ | `issueApiKey` | Secret claims in the control plane: `createSecretClaim`, `redeemSecretClaim` |
 | `api_key_revoke` | Revoke a key | administer ⬆ | `revokeApiKey` | Nothing |
-| `templates_list` | Templates with status, category, components | view | `listTemplates` | Nothing |
+| `templates_list` | Templates with status, category, components, a page at a time (`after`, `nextCursor`) | view | `listTemplates` | Nothing |
 | `template_create` | Submit a template to Meta | configure | `createTemplate` | Nothing |
 | `template_edit` | Edit a template | configure | `editTemplate` | Nothing |
 | `template_delete` | Delete a template | configure | `deleteTemplate` | Nothing |

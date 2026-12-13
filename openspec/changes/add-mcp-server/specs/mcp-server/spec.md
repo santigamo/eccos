@@ -30,7 +30,7 @@ state, which still cannot run a tool, because elevation is re-read from `authori
 The server SHALL publish OAuth Protected Resource Metadata (RFC 9728) naming the console's
 Better Auth issuer as its only authorization server, and SHALL answer a request without a usable
 token with `401` and a `WWW-Authenticate` challenge carrying `resource_metadata` and the
-default scopes.
+default scopes: every agent scope. `offline_access` is advertised by the authorization server.
 
 #### Scenario: Unauthenticated request
 - **WHEN** a client posts to `/mcp` with no `Authorization` header
@@ -112,7 +112,9 @@ authorization SHALL be cached across requests in `apps/mcp`.
 
 A tool SHALL run only when both the user's current role and the token's scopes allow its action,
 following the role matrix in `docs/auth-tenancy-contract.md` §4. A token lacking a tool's scope
-SHALL receive the scope challenge so the client can ask for it.
+SHALL receive the scope challenge so the client can ask for it, unless the user's role can never
+hold the action: then the call is refused as an audited tool error that names the role, since
+consenting again would not help.
 
 #### Scenario: Scope beyond the role
 - **WHEN** a viewer's token carries `eccos:administer`
@@ -121,6 +123,10 @@ SHALL receive the scope challenge so the client can ask for it.
 #### Scenario: Role beyond the scope
 - **WHEN** an owner unticked everything but `eccos:view` at consent and the agent calls `webhook_resubscribe`
 - **THEN** the server answers `403` with `insufficient_scope` naming `eccos:configure`
+
+#### Scenario: Neither role nor scope
+- **WHEN** a viewer granted only `eccos:view` calls `webhook_resubscribe`
+- **THEN** the server answers a tool error saying a viewer cannot configure, not `403`, and writes a denied audit line
 
 #### Scenario: Erasure is not reachable
 - **WHEN** the tool list is inspected for any role and scope
@@ -244,7 +250,12 @@ using the existing connection-link mechanism unchanged.
 
 The server SHALL expose the phase 1 tools listed in design § 4, each with an input schema, an
 output schema and structured content, backed by existing `GatewayApi` methods, the secret-claim methods
-and the `ConsoleApi` methods this change adds.
+and the `ConsoleApi` methods this change adds. Every success result SHALL carry `detail` and
+`nextTool`, and no result SHALL name a tool the connection cannot call.
+
+#### Scenario: Guidance within the connection's reach
+- **WHEN** a connection that cannot configure reads a WABA whose setup failed
+- **THEN** the result does not name `number_recheck` or `connect_link_create`, and says which action the connection lacks
 
 #### Scenario: From nothing to a tested number
 - **GIVEN** a new customer and an agent, in a test deployment with two accounts

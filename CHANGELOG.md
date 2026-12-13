@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### MCP tool surface, before any client integrates
+
+- Renamed, noun first: `billing_link_create`, `connect_link_get`, `number_health_get`,
+  `number_reference_set`. `template_send_test` takes `name` and `language`, like every other
+  template tool.
+- Every success result carries `detail` and `nextTool`, and names only tools the connection may
+  call, every action they need included. `template_create` and `template_edit` say it in `detail`
+  (was `next`); `webhook_resubscribe`, `api_key_create` and `api_key_revoke` too (was `message`).
+- `numbers_list` advises by disconnection reason: an `account_disabled` WABA comes back on its own
+  when Meta lifts the ban, an `account_deleted` one cannot be reconnected. It filters by
+  `reference` and `status`.
+- `templates_list` pages through Meta's list (`after`, `nextCursor`; `truncated` is gone) and
+  filters by name at Meta; `template_send_test` finds its template by name past the first 100.
+  `GatewayRPC.listTemplates` takes an optional `{ after, name }`.
+- A tool beyond the person's role is refused as an audited tool error before any scope challenge,
+  so a viewer is no longer sent to consent again. Audit lines carry the WABA a call resolved and
+  the template id `template_create` made; `connect_session_create` is audited.
+- The server sends `instructions`; annotations match what each tool does (`workspace_get` reads
+  Meta); descriptions are shorter, and a test caps `tools/list` (49,534 to 41,623 characters).
+- `MCP_SCOPES` in `packages/console-contract` is the one list of grantable scopes.
+
 ### MCP webhook and API key tools
 
 - New `webhook_get` (operate): the webhook URL in force for a WABA and whether it is the WABA's own
