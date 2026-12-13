@@ -45,6 +45,8 @@ Bun workspace (`packages/*` + `apps/*`); the Bun self-host target lives at `src/
 - `packages/gateway-contract/` — the `GatewayRPC` types shared by the gateway and the dashboard.
 - `packages/auth-baseline/` — reusable Better Auth organization conventions extracted from the
   dashboard's customer auth.
+- `packages/copilot-playbooks/` — the Meta blockers playbook the support copilot follows, as Zod-validated
+  data (paths in en/es/it/pt, what not to touch, how Eccos verifies the fix).
 - `apps/site/` — the public site at eccos.chat (Astro on Workers): landing and the legal pages.
 - `src/` — the **Bun** self-host target (kept aside, retaken post-v1): Hono app, `bun:sqlite`
   storage, in-process delivery loop, `loadConfig(process.env)` adding `PORT` / `DATABASE_PATH`.
@@ -105,6 +107,7 @@ cannot happen.
 | Every email exists in every language with the same variables and links, and the funnel notes keep Santi's voice (no em dashes, no angle quotes) | `apps/dashboard/tests/mail-locale.test.ts` |
 | An email is written in the request's language, else the user's stored one, else English | `apps/dashboard/tests/mail-locale.test.ts` |
 | The link duration the screens and the emails quote is one table | `apps/dashboard/tests/mail-locale.test.ts` |
+| The copilot's playbook keeps the console's fix card ids and Meta codes | `apps/dashboard/tests/copilot-playbook-ids.test.ts` |
 | The site's four languages keep the same sections, prices, links and hreflang set | `apps/gateway/tests/site-i18n.test.ts`, `scripts/check-site-links.sh` |
 | No timer pauses an account sooner than 24 h after its warning | `apps/gateway/tests/worker/funnel.spec.ts` |
 | A var deleted from `wrangler.production.jsonc` stays live (`keep_vars`), so billing states `FUNNEL_PAUSES` | `scripts/check-production-config.ts`, run by `bun run deploy` |
