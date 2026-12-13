@@ -18,11 +18,12 @@ describe("historical cases", () => {
     expect(first("2655122", "connect").steps.map((step) => step.where)).toEqual(["computer", "meta"]);
   });
 
-  test("case-stuck-partner-after-page-link: unlink the Page, remove the partner, wait, reconnect", () => {
+  test("case-stuck-partner-after-page-link: unlink the Page, remove the partner, wait, reconnect, send a test message", () => {
     const stuck = first("webhooks-stopped", "after-connect");
     expect(stuck.id).toBe("stuck-partner");
-    expect(lastLabels("webhooks-stopped", "after-connect")).toEqual(["Remove WhatsApp", "Eccos", undefined, undefined]);
-    expect(stuck.steps.at(-1)?.where).toBe("meta");
+    expect(lastLabels("webhooks-stopped", "after-connect")).toEqual(["Remove WhatsApp", "Eccos", undefined, undefined, undefined]);
+    // webhook-ok needs an event since the new connection, so the reconnect is followed by a message.
+    expect(stuck.steps.slice(-2).map((step) => [step.where, step.path])).toEqual([["meta", undefined], ["app", undefined]]);
     expect(stuck.verify).toBe("webhook-ok");
     expect(stuck.doNotTouch.some((rule) => rule.includes("subscribed_apps"))).toBe(true);
     expect(ids("closed-at-qr", "connect")).toEqual(["qr"]);

@@ -62,15 +62,15 @@ describe("copilot_context_get", () => {
     await seed([blocked, wabaIn("pending", "waba-b", "acct-a"), verified], {
       diagnosis: {
         "waba-a": diagnosis({
-          send: { state: "blocked", blockCode: "131042", recentErrors: [sendError(131005, MINUTE), sendError(368, 3 * DAY)] },
+          send: { state: "blocked", blockCode: "131042", recentErrors: [sendError(131005, MINUTE), sendError(368, 3 * DAY)], lastAcceptedAt: null },
           coexistence: { ...diagnosis().coexistence, contacts: "already_synced", history: "accepted" },
         }),
         "waba-b": diagnosis({
-          send: { state: "unverified", blockCode: null, recentErrors: [sendError(131026, MINUTE)] },
+          send: { state: "unverified", blockCode: null, recentErrors: [sendError(131026, MINUTE)], lastAcceptedAt: null },
           waba: { ...diagnosis().waba, health: { value: [{ entityType: "WABA", canSendMessage: "BLOCKED", errors: [{ code: 141006, subcode: 2593184 }] }] } },
         }),
-        // Answered by a verified send since.
-        "waba-c": diagnosis({ send: { state: "verified", blockCode: null, recentErrors: [sendError(131047, 20 * MINUTE)] } }),
+        // Meta accepted a send after it.
+        "waba-c": diagnosis({ send: { state: "verified", blockCode: null, recentErrors: [sendError(131047, 20 * MINUTE)], lastAcceptedAt: Date.now() - 10 * MINUTE } }),
       },
       templates: {
         "waba-a": {
@@ -136,7 +136,7 @@ describe("copilot_verify", () => {
         "waba-c": diagnosis({ subscribedApps: { value: { eccosSubscribed: false, otherApps: 1 } } }),
         "waba-d": diagnosis(),
         // Verified long ago (changedAt 3), then Meta denied access a minute ago.
-        "waba-e": diagnosis({ send: { state: "verified", blockCode: null, recentErrors: [sendError(131005, MINUTE)] } }),
+        "waba-e": diagnosis({ send: { state: "verified", blockCode: null, recentErrors: [sendError(131005, MINUTE)], lastAcceptedAt: Date.now() - DAY } }),
       },
       inbound: {
         "waba-a": [eventAt(1, Date.now() - 5 * MINUTE)],
@@ -154,6 +154,30 @@ describe("copilot_verify", () => {
     expect(await verify("webhook-ok", "waba-c")).toEqual({ ok: false, code: "not_subscribed" });
     expect(await verify("webhook-ok", "waba-d")).toEqual({ ok: false, code: "no_recent_event" });
     expect(await verify("webhook-ok", "waba-e")).toEqual({ ok: false, code: "no_recent_event" });
+  });
+
+  it("drops 131005 from send-ok and the signals once Meta accepts a send after it", async () => {
+    const verified = activeWaba("waba-a", "acct-a", ["111"]);
+    verified.capabilities.send = { status: "verified", changedAt: Date.now() - 2 * DAY, blockCode: null, suspect: false };
+    const denied = { state: "verified" as const, blockCode: null, recentErrors: [sendError(131005, 10 * MINUTE)], lastAcceptedAt: Date.now() - 2 * DAY };
+    await seed([verified], { diagnosis: { "waba-a": diagnosis({ send: denied }) } });
+    expect(await verify("send-ok")).toEqual({ ok: false, code: "131005" });
+    expect((await run(copilotActor(), "copilot_context_get")).structuredContent).toMatchObject({ signals: ["131005"] });
+
+    await seed([verified], { diagnosis: { "waba-a": diagnosis({ send: { ...denied, lastAcceptedAt: Date.now() - MINUTE } }) } });
+    expect(await verify("send-ok")).toEqual({ ok: true });
+    expect((await run(copilotActor(), "copilot_context_get")).structuredContent).toMatchObject({ signals: [] });
+  });
+
+  it("without a target, webhook-ok checks the newest connection only, so a quiet older number does not fail it", async () => {
+    const quiet = activeWaba("waba-a", "acct-a", ["111"]);
+    const reconnected = { ...activeWaba("waba-b", "acct-a", ["112"]), provisionedAt: Date.now() - 30 * MINUTE };
+    await seed([quiet, reconnected], {
+      diagnosis: { "waba-a": diagnosis(), "waba-b": diagnosis() },
+      inbound: { "waba-b": [eventAt(1, Date.now() - MINUTE)] },
+    });
+    expect(await verify("webhook-ok")).toEqual({ ok: true });
+    expect(await verify("webhook-ok", "waba-a")).toEqual({ ok: false, code: "no_recent_event" });
   });
 
   it("without a target, checks every WABA of the account and answers its first failure", async () => {

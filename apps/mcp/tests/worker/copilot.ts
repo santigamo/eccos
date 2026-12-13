@@ -89,7 +89,7 @@ export function diagnosis(overrides: Partial<CopilotDiagnosis> = {}): CopilotDia
       messagingLimitTier: none,
       health: { value: [] },
     },
-    send: { state: "verified", blockCode: null, recentErrors: [] },
+    send: { state: "verified", blockCode: null, recentErrors: [], lastAcceptedAt: null },
     coexistence: {
       onboardingType: "standard",
       verifiedOnboardingType: null,

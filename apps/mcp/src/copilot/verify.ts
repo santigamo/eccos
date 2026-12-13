@@ -42,7 +42,8 @@ const CHECKS: Record<Check, (waba: AccountWabaResource, call: CopilotCall) => Pr
 
 /**
  * Without a target, the whole account: for `waba-connected` none still pending or failed, then
- * every active WABA passes the check, in wabaId order; the first failure is the answer.
+ * every active WABA passes the check, in wabaId order; the first failure is the answer. A quiet
+ * number says nothing about webhooks, so `webhook-ok` checks only the newest connection.
  */
 async function wholeAccount(check: Check, wabas: AccountWabaResource[], call: CopilotCall): Promise<Verdict> {
   const sorted = [...wabas].sort((a, b) => a.wabaId.localeCompare(b.wabaId));
@@ -50,12 +51,15 @@ async function wholeAccount(check: Check, wabas: AccountWabaResource[], call: Co
   if (unsettled) return no(unsettled.status);
   const active = sorted.filter((waba) => waba.status === "active");
   if (active.length === 0) return no(sorted[0]?.status ?? "no_waba");
-  for (const waba of active) {
+  for (const waba of check === "webhook-ok" ? [newestConnection(active)] : active) {
     const verdict = await CHECKS[check](waba, call);
     if (!verdict.ok) return verdict;
   }
   return OK;
 }
+
+const newestConnection = (wabas: AccountWabaResource[]) =>
+  wabas.reduce((newest, waba) => ((waba.provisionedAt ?? 0) > (newest.provisionedAt ?? 0) ? waba : newest));
 
 export const copilotVerify = defineCopilotTool({
   name: "copilot_verify",

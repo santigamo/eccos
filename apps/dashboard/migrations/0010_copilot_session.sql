@@ -1,6 +1,7 @@
--- Support copilot sessions: one row per host token the console mints, which is one session
--- start counted against the account's quota (docs/auth-tenancy-contract.md, "Support copilot").
--- "id" is the token's jti. Times are epoch milliseconds. The console's own table, not Better Auth's.
+-- Support copilot sessions: one row per session start counted against the account's quota; the
+-- host tokens minted for one console session within 25 minutes share it
+-- (docs/auth-tenancy-contract.md, "Support copilot"). "id" is the jti of the session's first token.
+-- Times are epoch milliseconds. The console's own table, not Better Auth's.
 -- Apply BEFORE deploying the code that reads it.
 
 create table "copilotSession" (

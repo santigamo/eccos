@@ -11,15 +11,13 @@ export const DAY_MS = 86_400_000;
 const readValue = <T>(read: CopilotRead<T> | undefined): T | null => (read && "value" in read ? read.value : null);
 
 /**
- * Meta's send errors that still stand: on an active WABA, from the last 24 hours, and not
- * answered by a verified send since. Older ones stay in the context with their time.
+ * Meta's send errors that still stand: on an active WABA, from the last 24 hours, and with no send
+ * Meta accepted since. Older ones stay in the context with their time.
  */
 export function liveSendErrors(waba: AccountWabaResource, diagnosis: CopilotDiagnosis | null, now: number): CopilotSendError[] {
   if (waba.status !== "active" || !diagnosis) return [];
-  const { send } = waba.capabilities;
-  return diagnosis.send.recentErrors.filter(
-    (error) => error.createdAt > now - DAY_MS && (send.status !== "verified" || error.createdAt > (send.changedAt ?? 0)),
-  );
+  const since = Math.max(now - DAY_MS, diagnosis.send.lastAcceptedAt ?? 0);
+  return diagnosis.send.recentErrors.filter((error) => error.createdAt > since);
 }
 
 /**

@@ -436,6 +436,8 @@ export const PLAYBOOKS: readonly Playbook[] = [
       },
       { where: "computer", do: "Wait about five minutes." },
       { where: "meta", do: "Connect again from the Eccos console, through Meta's window." },
+      // Eccos verifies with an event received since the new connection; a quiet number has none.
+      { where: "app", do: "Send a WhatsApp message to your business number from another phone, then press Done." },
     ],
     doNotTouch: [
       "Do not reset subscribed_apps: it already looks right and does not bring webhooks back.",

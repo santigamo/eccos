@@ -58,6 +58,7 @@ it("returns the owner's last 10 failed sends as codes and refuses another accoun
   expect(diagnosis.send.recentErrors[0]).toEqual({ code: 131011, subcode: null, createdAt: 10, fbtraceId: "Trace11" });
   expect(diagnosis.send.recentErrors.map((error) => error.code)).not.toContain(131000);
   expect(diagnosis.send.recentErrors.map((error) => error.code)).not.toContain(131001);
+  expect(diagnosis.send.lastAcceptedAt).toBe(99);
   expect(diagnosis.subscribedApps).toEqual({ value: { eccosSubscribed: true, otherApps: 0 } });
   const json = JSON.stringify(diagnosis);
   for (const leak of [RECIPIENT, "secret body", "Re-engagement", "USER_1", "tenant-token"]) expect(json).not.toContain(leak);
@@ -95,5 +96,5 @@ it("diagnoses a WABA still pending its number", async () => {
 
   expect(graph).toHaveBeenCalledTimes(3);
   expect(diagnosis.phone).toBeNull();
-  expect(diagnosis.send).toEqual({ state: "unverified", blockCode: null, recentErrors: [] });
+  expect(diagnosis.send).toEqual({ state: "unverified", blockCode: null, recentErrors: [], lastAcceptedAt: null });
 });

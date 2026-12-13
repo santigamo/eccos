@@ -1488,6 +1488,12 @@ export class EccosGateway extends DurableObject<Env> {
     return this.withTrails(rows);
   }
 
+  /** When Meta last accepted a send, read back along the `created_at` index. */
+  lastAcceptedSendAt(): number | null {
+    const [row] = this.sql.exec("SELECT created_at FROM outbound_messages WHERE status = 'sent' ORDER BY created_at DESC LIMIT 1").toArray();
+    return row ? Number(row.created_at) : null;
+  }
+
   /** The latest failed sends as codes only, through `idx_outbound_failed`. */
   recentSendErrors(limit = 10): CopilotSendError[] {
     return this.sql
