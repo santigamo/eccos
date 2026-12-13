@@ -29,6 +29,13 @@ export const TOOLS: readonly ToolDefinition[] = [
   ...TEMPLATE_TOOLS,
 ];
 
+/** What every client is told on connecting, before it picks a tool. */
+export const INSTRUCTIONS = [
+  "Call workspace_get first and follow its nextTool; every result's detail and nextTool say what to do next.",
+  "URLs in results are for a person to open in a browser; never fetch them yourself.",
+  "Sends reach real phones and Meta charges the business for them, so confirm with the person before sending.",
+].join(" ");
+
 const REQUEST_STATE_TTL_SECONDS = 600;
 const MIN_KEY_BYTES = 32;
 
@@ -102,7 +109,7 @@ export function createServer(
       throw error;
     }
   };
-  const server = new McpServer({ name: "eccos", version: "0.1.0" }, codec ? { requestState: { verify } } : {});
+  const server = new McpServer({ name: "eccos", version: "0.1.0" }, { instructions: INSTRUCTIONS, ...(codec ? { requestState: { verify } } : {}) });
   const deps = {
     ...capabilities(actor, clients),
     consoleOrigin,

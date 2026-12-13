@@ -72,6 +72,44 @@ describe("numbers_list", () => {
     });
   });
 
+  it.each([
+    [
+      "account_disabled",
+      "Disconnected: Meta disabled the WhatsApp Business account. Eccos can no longer send from it; messages Meta still delivers keep arriving. Reconnecting will not help: when Meta lifts the ban, Eccos reactivates it by itself. Do not ask the person to reconnect it.",
+    ],
+    [
+      "account_deleted",
+      "Disconnected: Meta reports the WhatsApp Business account was deleted. Eccos can no longer send from it; messages Meta still delivers keep arriving. It cannot be reconnected; a workspace owner or admin removes it on the console's Numbers page.",
+    ],
+  ] as const)("does not ask to reconnect a WABA disconnected for %s", async (reason, detail) => {
+    await seedA({ ...wabaIn("disconnected", "waba-1", "acct-a", ["111"]), disconnection: { reason, at: 1 } });
+    const client = await connect(await grantToken(owner()));
+    const result = (await call(client, "numbers_list")).structuredContent as { wabas: Record<string, unknown>[]; nextTool: unknown };
+    await client.close();
+
+    expect(result.wabas[0]).toMatchObject({ nextTool: null, detail });
+    expect(result.nextTool).toBeNull();
+  });
+
+  it("filters by reference and by status", async () => {
+    await seedA(
+      { ...activeWaba("waba-1", "acct-a", ["111"]), reference: "customer-1" },
+      { ...wabaIn("pending", "waba-2", "acct-a", ["222"]), reference: "customer-2" },
+      activeWaba("waba-3", "acct-a", ["333"]),
+    );
+    const client = await connect(await grantToken(owner()));
+    const ids = async (args: Record<string, unknown>) =>
+      ((await call(client, "numbers_list", args)).structuredContent as { wabas: { wabaId: string }[] }).wabas.map((waba) => waba.wabaId);
+    const byReference = await ids({ reference: "customer-2" });
+    const byStatus = await ids({ status: "active" });
+    const none = (await call(client, "numbers_list", { reference: "nobody" })).structuredContent;
+    await client.close();
+
+    expect(byReference).toEqual(["waba-2"]);
+    expect(byStatus).toEqual(["waba-1", "waba-3"]);
+    expect(none).toEqual({ wabas: [], detail: "None of the workspace's 3 WhatsApp Business accounts matches the filter.", nextTool: null });
+  });
+
   it("names only tools a viewer may call", async () => {
     await seedA(wabaIn("pending", "waba-1", "acct-a", ["111"]));
     const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]));
@@ -135,7 +173,7 @@ describe("numbers_list", () => {
     expect(wabas[2]).toMatchObject({
       tokenExpiry: "unknown",
       provisioningError: "subscribed_apps: (#200) Permissions error",
-      detail: expect.stringMatching(/^This number is not connected: Eccos could not finish the setup\. Call number_recheck/),
+      detail: expect.stringMatching(/^This number is not connected: Eccos could not finish the setup\..* Call number_recheck to retry it\./),
     });
     expect(wabas[3]?.detail).toMatch(/no business phone number yet/);
     expect(detail).toBe("1 live number on 4 WhatsApp Business accounts. At least one needs attention: see its detail.");
@@ -374,6 +412,7 @@ describe("number_health_get", () => {
       displayPhoneNumber: "+34 600 111",
       connectedAt: "2026-11-20T10:00:00.000Z",
       counts: STATUS.counts,
+      nextTool: null,
     });
     expect(JSON.stringify(result)).not.toMatch(/https?:|secret/i);
     expect((await gatewayStub.calls()).map((entry) => entry.method)).not.toContain("getSubscriberConfig");
@@ -396,7 +435,7 @@ describe("number_health_get", () => {
     const text = errorOf(await call(client, "number_health_get", { wabaId: "waba-1" }));
     await client.close();
 
-    expect(text).toBe("WABA waba-1 is pending, not active, so it has no status yet. Call numbers_list to see why and what to do.");
+    expect(text).toBe("WABA waba-1 is pending, not active, so it has no health yet. Call numbers_list to see why and what to do.");
     expect((await gatewayStub.calls()).map((entry) => entry.method)).toEqual(["listAccountResources"]);
   });
 
@@ -445,7 +484,7 @@ describe("number_reference_set", () => {
     const listed = (await call(client, "numbers_list")).structuredContent as { wabas: { reference: unknown }[] };
     await client.close();
 
-    const set = { wabaId: "waba-1", reference: "customer-42", detail: "WABA waba-1 carries reference customer-42." };
+    const set = { wabaId: "waba-1", reference: "customer-42", detail: "WABA waba-1 carries reference customer-42.", nextTool: null };
     expect(first.structuredContent).toEqual(set);
     expect(again.structuredContent).toEqual(set);
     expect(listed.wabas[0]?.reference).toBe("customer-42");

@@ -13,22 +13,9 @@ const VARIABLE = "ECCOS_API_KEY";
 
 /** The design § 3.6 claim result's fields besides its status. The secret is never among them. */
 export const claimFields = {
-  message: z
-    .string()
-    .describe(
-      "What to do with the claim. The secret itself is never in this result.",
-    ),
-  claimUrl: z
-    .string()
-    .describe(
-      "A page where a person reveals the secret once. Give it to a person; a link preview does not spend it.",
-    ),
-  command: z
-    .string()
-    .describe(
-      "A shell command that redeems the claim and appends the secret to .env, so the secret never passes through you. Run it as is.",
-    ),
-  expiresAt: z.string().describe("When the claim stops working, ISO time."),
+  claimUrl: z.string().describe("For a person to reveal the secret once; a link preview does not spend it."),
+  command: z.string().describe("Redeems the claim and appends the secret to .env. Run it as is."),
+  expiresAt: z.string(),
 };
 
 /** POSIX single quotes: the value cannot break out of the argument. */
@@ -40,13 +27,14 @@ export function claimReady(consoleOrigin: string, claim: IssuedSecretClaim) {
   const body = quoted(`token=${claim.token}`);
   return {
     status: "claim_ready" as const,
-    message:
-      "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
     // In the fragment, so the token reaches no server log and no Referer.
     claimUrl: `${consoleOrigin}${CLAIM_PAGE}#${claim.token}`,
     // A POST with the token in the body; a refused claim writes nothing to .env.
     command: `secret="$(curl -fsS -X POST ${api} --data-urlencode ${body})" && printf '${VARIABLE}=%s\\n' "$secret" >> .env && unset secret`,
     expiresAt: isoTime(claim.expiresAt) as string,
+    detail:
+      "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
+    nextTool: null,
   };
 }
 

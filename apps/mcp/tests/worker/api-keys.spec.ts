@@ -81,11 +81,12 @@ describe("api_key_create", () => {
     const [token] = await gatewayStub.claimTokens();
     expect(result).toEqual({
       status: "claim_ready",
-      message:
-        "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
       claimUrl: `http://localhost:3000/claim#${token}`,
       command: `secret="$(curl -fsS -X POST 'http://localhost:3000/api/claim' --data-urlencode 'token=${token}')" && printf 'ECCOS_API_KEY=%s\\n' "$secret" >> .env && unset secret`,
       expiresAt: expect.stringMatching(ISO),
+      detail:
+        "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
+      nextTool: null,
     });
     expect((await gatewayStub.calls()).filter((entry) => entry.method === "createSecretClaim").map((entry) => entry.input)).toEqual([
       { request: { kind: "api_key", label: "ci runner" }, creator: { userId: actor.userId, clientId: "client-1" } },
@@ -110,10 +111,11 @@ describe("api_key_create", () => {
 
     expect(result).toEqual({
       status: "issued",
-      message:
-        "This is the only time the key is shown. Store it where the /v1 client reads it (for example ECCOS_API_KEY in .env), send it as Authorization: Bearer <key>, and do not repeat it in the conversation.",
       keyId: expect.stringMatching(/^key_[0-9a-f]{32}$/),
       apiKey: expect.stringMatching(/^ek_/),
+      detail:
+        "This is the only time the key is shown. Store it where the /v1 client reads it (for example ECCOS_API_KEY in .env), send it as Authorization: Bearer <key>, and do not repeat it in the conversation.",
+      nextTool: null,
     });
     expect((await gatewayStub.calls()).filter((entry) => entry.method === "issueApiKey").map((entry) => entry.input)).toEqual([{ label: "edge" }]);
     expect(await methods()).not.toContain("createSecretClaim");
@@ -236,7 +238,7 @@ describe("api_key_revoke", () => {
     const again = errorOf(await call(client, "api_key_revoke", { keyId: "key_a1" }));
     await client.close();
 
-    expect(result).toEqual({ status: "revoked", keyId: "key_a1", message: "Key key_a1 is revoked: the /v1 API refuses it from now on." });
+    expect(result).toEqual({ status: "revoked", keyId: "key_a1", detail: "Key key_a1 is revoked: the /v1 API refuses it from now on.", nextTool: null });
     expect(again).toBe("This workspace has no active key key_a1: it may be revoked already. Call api_keys_list to see its keys.");
     expect(audits()).toEqual([
       expect.objectContaining({ action: "api_key_revoke", outcome: "success", resource: { keyId: "key_a1" }, accountId: "acct-a", clientId: "client-1" }),

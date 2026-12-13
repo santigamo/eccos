@@ -87,6 +87,7 @@ describe("webhook_get", () => {
         lastError: "HTTP 500",
       },
       detail: "Events are forwarded to this URL, signed in the x-eccos-signature header.",
+      nextTool: null,
     });
     expect(JSON.stringify(result)).not.toMatch(/secret"\s*:\s*"/i);
   });
@@ -146,7 +147,7 @@ describe("webhook_resubscribe", () => {
     const result = await structuredOf(client, "webhook_resubscribe");
     await client.close();
 
-    expect(result).toEqual({ status: "resubscribed", wabaId: "waba-1", message: "Meta confirmed that WABA waba-1 sends its events to Eccos." });
+    expect(result).toEqual({ status: "resubscribed", wabaId: "waba-1", detail: "Meta confirmed that WABA waba-1 sends its events to Eccos.", nextTool: null });
     expect((await gatewayStub.calls()).map((entry) => entry.method)).toEqual(["listAccountResources", "resubscribe"]);
     expect(audits()[0]).toMatchObject({ action: "webhook_resubscribe", outcome: "success", resource: { wabaId: "waba-1" } });
   });

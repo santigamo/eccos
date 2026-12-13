@@ -1,6 +1,6 @@
 import type { ConnectLinkSummary } from "@eccos/gateway-contract";
 import { z } from "zod";
-import { offer } from "./next";
+import { type Guidance, offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
 import { isoTime } from "./scope";
 
@@ -10,7 +10,7 @@ const CONNECT_LINK_PATH = "/connect";
 const linkState = z.enum(["pending", "opened", "connected", "unconfirmed", "expired"]);
 
 /** Where a link stands and what the agent does next; the console's `linkStatusLine`, for an agent. */
-function linkGuidance(link: ConnectLinkSummary, actor: McpActor, deps: ToolDeps): { detail: string; nextTool: string | null } {
+function linkGuidance(link: ConnectLinkSummary, actor: McpActor, deps: ToolDeps): Guidance {
   switch (link.state) {
     case "pending":
       return offer(deps, actor, `The link has not been opened yet. It works until ${isoTime(link.expiresAt)}.`, {
@@ -37,6 +37,15 @@ function linkGuidance(link: ConnectLinkSummary, actor: McpActor, deps: ToolDeps)
   }
 }
 
+/** What an existing link the agent cannot see means for making another: lost, in use or spent. */
+const ANOTHER_LINK: Record<ConnectLinkSummary["state"], string> = {
+  pending: "Its URL was shown only to whoever made it. If the person does not have it, call connect_link_create with replace: true.",
+  opened: "Its URL was shown only to whoever made it. If the person lost it, call connect_link_create with replace: true; that stops the one they opened.",
+  connected: "That link is spent. To connect another number, call connect_link_create with replace: true.",
+  unconfirmed: "Make a new one (connect_link_create with replace: true) only once nothing was connected.",
+  expired: "Call connect_link_create with replace: true to make a new one.",
+};
+
 const linkView = (link: ConnectLinkSummary, actor: McpActor, deps: ToolDeps) => ({
   state: link.state,
   expiresAt: isoTime(link.expiresAt),
@@ -52,16 +61,15 @@ export const connectLinkGet = defineTool({
   stepUp: false,
   title: "Get the connection link's status",
   description: [
-    "Reports where this workspace's connection link stands: none (never made), pending (not opened yet), opened (a person is connecting a number),",
-    "connected (with the number it connected), unconfirmed (used, result not confirmed) or expired. createdByYou says whether the person this agent acts for made it.",
-    "Use it after connect_link_create to follow the person's progress; nextTool names what to call next. It changes nothing and never returns the link itself.",
+    "Says where this workspace's connection link stands (none, pending, opened, connected with its number, unconfirmed or expired) and who",
+    "made it. Use it after connect_link_create to follow the person's progress. It never returns the link itself.",
   ].join(" "),
   inputSchema: z.object({}),
   outputSchema: z.object({
     state: z.enum(["none", ...linkState.options]),
     expiresAt: z.string().nullable(),
     connectedPhone: z.string().nullable(),
-    createdByYou: z.boolean().nullable(),
+    createdByYou: z.boolean().nullable().describe("Whether the person this agent acts for made it."),
     detail: z.string(),
     nextTool: z.string().nullable(),
   }),
@@ -92,21 +100,16 @@ export const connectLinkCreate = defineTool({
   stepUp: true,
   title: "Create the link to connect a WhatsApp number",
   description: [
-    "Makes this workspace's connection link: a single-use URL, valid for 7 days, that a person opens in a browser to connect a WhatsApp number",
-    "through Meta's Embedded Signup. You cannot complete it yourself: give the url to the person who manages the business's WhatsApp, and treat it",
-    "like a password, since whoever opens it can add a number to this workspace. The url is returned only by the call that makes it.",
-    "When a link already exists and replace is false, nothing new is made and status is exists, with no url. Pass replace: true to make a new link",
-    "and stop the old one, for example when the person lost it or it was already used. Then follow progress with connect_link_get.",
+    "Makes this workspace's single-use connection link, valid 7 days, that a person opens in a browser to connect a WhatsApp number through",
+    "Meta's Embedded Signup; you cannot complete it yourself. Give the url to whoever manages the business's WhatsApp and treat it like a",
+    "password. Only the call that makes it returns the url: when a link exists, nothing is made (status exists) unless replace is true.",
   ].join(" "),
   inputSchema: z.object({
-    replace: z
-      .boolean()
-      .default(false)
-      .describe("Make a new link even if one exists, and stop the old one. Default false: keep a link that exists."),
+    replace: z.boolean().default(false).describe("Make a new link even if one exists, and stop the old one."),
   }),
   outputSchema: z.object({
     status: z.enum(["created", "exists"]),
-    url: z.string().nullable().describe("The link for a person to open. Only set when status is created."),
+    url: z.string().nullable().describe("For a person to open; set only when status is created."),
     state: linkState,
     expiresAt: z.string().nullable(),
     connectedPhone: z.string().nullable(),
@@ -114,7 +117,8 @@ export const connectLinkCreate = defineTool({
     detail: z.string(),
     nextTool: z.string().nullable(),
   }),
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  // replace: true stops the link that exists.
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   audit: (input) => ({ replace: String(input.replace) }),
   // The console's openConnectLink (apps/dashboard src/server/gateway.ts): keep a link that has
   // not expired unless asked to replace it, and let the gateway keep a live one on a race.
@@ -122,12 +126,8 @@ export const connectLinkCreate = defineTool({
     const { gateway } = deps.for("administer");
     const exists = (link: ConnectLinkSummary) => {
       trail.detail("exists");
-      return {
-        status: "exists" as const,
-        url: null,
-        ...linkView(link, actor, deps),
-        detail: `A connection link already exists (${link.state}); its URL was shown only to whoever made it. ${linkGuidance(link, actor, deps).detail} If the person does not have the link, call connect_link_create with replace: true.`,
-      };
+      const view = linkView(link, actor, deps);
+      return { status: "exists" as const, url: null, ...view, detail: `${view.detail} ${ANOTHER_LINK[link.state]}` };
     };
     const current = input.replace ? null : await gateway.getConnectLink(actor.accountId);
     if (current && current.state !== "expired") return exists(current);
@@ -164,7 +164,7 @@ const SESSION_REFUSED = {
   return_origin_not_set:
     "This workspace has no return origin yet, so connect sessions have nowhere to send customers back. The person sets it in the console's Webhooks screen (Return origin), then call connect_session_create again.",
   platform_not_enabled:
-    "This workspace is not enabled as a platform, so it cannot create connect sessions; the person asks Eccos to enable platform access. To connect a number to this workspace itself, use connect_link_create.",
+    "This workspace is not enabled as a platform, so it cannot create connect sessions; the person asks Eccos to enable platform access.",
   account_suspended: "Eccos suspended this workspace, so no number can be connected. The person should contact Eccos support.",
   connect_unconfigured: "This Eccos deployment cannot start Meta's Embedded Signup right now. Tell the person; the Eccos operator has to fix its configuration.",
 } as const;
@@ -176,26 +176,34 @@ export const connectSessionCreate = defineTool({
   stepUp: true,
   title: "Create a connect session for a platform's customer",
   description: [
-    "For a workspace Eccos enabled as a platform: makes a one-time, short-lived link (see expiresAt) that the platform's customer opens to connect their WhatsApp number",
-    "through Meta's Embedded Signup, as POST /v1/connect-sessions does. Every WABA it connects gets reference unless it already has one, and the customer",
-    "comes back to returnUrl?session=<sessionId>, with &connectError=<code> on failure. returnUrl must be https on the workspace's return origin, set in the console's Webhooks screen.",
-    "Give the url to that customer only and treat it like a password. Then find what it connected with numbers_list (its sessionId and reference).",
+    "For a workspace Eccos enabled as a platform: makes a one-time, short-lived link the platform's customer opens to connect their WhatsApp",
+    "number. Every WABA it connects gets reference unless it has one, and the customer comes back to returnUrl?session=<sessionId>, with",
+    "&connectError=<code> on failure. Give the url to that customer only and treat it like a password.",
   ].join(" "),
   inputSchema: z.object({
     reference: z.string().describe("The platform's id for the customer: 1 to 128 printable ASCII characters."),
-    returnUrl: z.string().describe("Where the customer lands afterwards: https, on the workspace's return origin (the console's Webhooks screen)."),
+    returnUrl: z.string().describe("Where the customer lands afterwards: https, on the return origin set in the console's Webhooks screen."),
   }),
   outputSchema: z.object({
     sessionId: z.string(),
-    url: z.string().describe("The link for the customer to open."),
+    url: z.string().describe("For the customer to open."),
     expiresAt: z.string(),
     detail: z.string(),
     nextTool: z.string().nullable(),
   }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  audit: (_input, output) => ({ sessionId: output?.sessionId ?? null }),
   run: async (input, actor, deps) => {
     const result = await deps.for("administer").gateway.startConnectSession(actor.accountId, input);
-    if (!result.ok) throw new ToolError(SESSION_REFUSED[result.code], result.code);
+    if (!result.ok) {
+      const refused = SESSION_REFUSED[result.code];
+      throw new ToolError(
+        result.code === "platform_not_enabled"
+          ? offer(deps, actor, refused, { tool: "connect_link_create", call: "To connect a number to this workspace itself, call connect_link_create." }).detail
+          : refused,
+        result.code,
+      );
+    }
     return {
       sessionId: result.sessionId,
       url: result.url,

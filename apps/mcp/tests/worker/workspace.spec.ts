@@ -92,6 +92,8 @@ describe("workspace_get", () => {
           },
         ],
       },
+      detail: "Setup steps left: subscription, number, webhook, api_key, template. Next: the subscription step.",
+      nextTool: "billing_link_create",
     });
   });
 
@@ -120,7 +122,7 @@ describe("workspace_get", () => {
     const result = await workspaceGet(client);
     await client.close();
 
-    expect(result.structuredContent).toMatchObject({ elevatedUntil: new Date(until).toISOString() });
+    expect(result.structuredContent).toMatchObject({ elevatedUntil: new Date(until).toISOString(), detail: "Setup is complete.", nextTool: null });
     expect((result.structuredContent as { setup: unknown }).setup).toEqual({
       complete: true,
       steps: [

@@ -118,8 +118,8 @@ export class GatewayRPC extends WorkerEntrypoint {
     return (fixture.subscriber?.[wabaId]?.url ?? null) !== null;
   }
 
-  async listTemplates(wabaId: string, _limit: number | undefined, accountId: string): Promise<TemplatesResult> {
-    const fixture = owned("listTemplates", accountId, wabaId);
+  async listTemplates(wabaId: string, _limit: number | undefined, accountId: string, options?: { after?: string; name?: string }): Promise<TemplatesResult> {
+    const fixture = owned("listTemplates", accountId, wabaId, options);
     return fixture.templates?.[wabaId] ?? { ok: true, data: { data: [] } };
   }
 

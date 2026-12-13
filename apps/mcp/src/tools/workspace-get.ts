@@ -3,14 +3,13 @@ import type { AccountWabaResource, TemplatesResult } from "@eccos/gateway-contra
 import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { z } from "zod";
 import { forbiddenMessage } from "../permissions";
-import { type NextTool, offer } from "./next";
+import { type Step, offer } from "./next";
 import { type McpActor, type ToolDeps, actorRef, defineTool, isElevated } from "./registry";
 
 const STEP_IDS = ["subscription", "number", "webhook", "api_key", "template"] as const;
 const step = z.object({
   id: z.enum(STEP_IDS),
   state: z.enum(["done", "in_progress", "todo", "not_applicable", "unknown"]),
-  /** Numbers on active WABAs, active API keys, approved templates; null where nothing is counted. */
   count: z.number().int().nullable(),
   detail: z.string(),
   /** The tool that makes progress on this step, when this connection may call it; else null. */
@@ -19,18 +18,18 @@ const step = z.object({
   blockedBy: z.enum(STEP_IDS).nullable(),
 });
 
-type Step = z.infer<typeof step>;
+type SetupStep = z.infer<typeof step>;
 
 /** A step before it is told who may act on it: `fact` says where it stands, `call` how `nextTool` moves it. */
-type Draft = Omit<Step, "detail" | "nextTool"> & { fact: string; next?: { tool: NextTool; call?: string } };
+type Draft = Omit<SetupStep, "detail" | "nextTool"> & { fact: string; next?: Step };
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** A blocked step names no tool: what moves it is the step it waits on. */
-const toStep = ({ fact, next, ...rest }: Draft, actor: McpActor, deps: ToolDeps): Step =>
+const toStep = ({ fact, next, ...rest }: Draft, actor: McpActor, deps: ToolDeps): SetupStep =>
   rest.blockedBy
     ? { ...rest, detail: `${fact} It waits on the ${rest.blockedBy} step.`, nextTool: null }
-    : { ...rest, ...offer(deps, actor, fact, next) };
+    : { ...rest, ...offer(deps, actor, fact, ...(next ? [next] : [])) };
 
 const ids = (wabas: { wabaId: string }[]) => wabas.map((waba) => waba.wabaId).join(", ");
 
@@ -199,11 +198,9 @@ export const workspaceGet = defineTool({
   stepUp: false,
   title: "Get the workspace and its setup checklist",
   description: [
-    "Returns who you act as in Eccos (user and role), the workspace this connection is bound to, the scopes and actions this connection allows,",
-    "whether sensitive actions are approved (elevatedUntil, ISO time or null) and a setup checklist: subscription, WhatsApp number, webhook,",
-    "API key and an approved message template. Each missing step names the tool to call next (nextTool) when this connection may call it,",
-    "says who can do it otherwise, and names any step it waits on (blockedBy).",
-    "Call this first, and again after each setup step to see what is left. It changes nothing.",
+    "Call this first. Returns who you act as (user, role), the actions this connection allows, whether sensitive actions are approved",
+    "(elevatedUntil) and the setup checklist: subscription, number, webhook, API key, approved template. nextTool is the next step's tool;",
+    "call it again after each step.",
   ].join(" "),
   inputSchema: z.object({}),
   outputSchema: z.object({
@@ -213,8 +210,11 @@ export const workspaceGet = defineTool({
     actions: z.array(z.enum(["view", "operate", "send", "configure", "administer"])),
     elevatedUntil: z.string().nullable(),
     setup: z.object({ complete: z.boolean(), steps: z.array(step) }),
+    detail: z.string(),
+    nextTool: z.string().nullable(),
   }),
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  // The template step reads Meta's template list.
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   run: async (_input, actor, deps) => {
     const { gateway } = deps.for("view");
     const administer = deps.can("administer") ? deps.for("administer") : null;
@@ -247,13 +247,20 @@ export const workspaceGet = defineTool({
       apiKeyStep(keys ? keys.filter((key) => key.revokedAt === null).length : null, actor),
       templateStep(checked),
     ].map((draft) => toStep(draft, actor, deps));
+    const complete = steps.every((s) => s.state === "done" || s.state === "not_applicable");
+    const pending = steps.filter((s) => s.state !== "done" && s.state !== "not_applicable");
+    const next = pending.find((s) => s.nextTool !== null);
     return {
       actingAs: { userId: actor.userId, role: actor.role },
       workspace: { organizationId: actor.organizationId },
       scopes: actor.scope,
       actions: actor.actions,
       elevatedUntil: actor.elevatedUntil !== null && isElevated(actor) ? new Date(actor.elevatedUntil).toISOString() : null,
-      setup: { complete: steps.every((s) => s.state === "done" || s.state === "not_applicable"), steps },
+      setup: { complete, steps },
+      detail: complete
+        ? "Setup is complete."
+        : `Setup steps left: ${pending.map((s) => s.id).join(", ")}.${next ? ` Next: the ${next.id} step.` : " See each step's detail for who can do it."}`,
+      nextTool: next?.nextTool ?? null,
     };
   },
 });

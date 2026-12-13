@@ -12,30 +12,26 @@ export const webhookGet = defineTool({
   stepUp: false,
   title: "Get the webhook target",
   description: [
-    "Returns where Eccos forwards a WhatsApp Business account's (WABA) incoming events: the URL in force, whether it is the WABA's own",
-    "or the account's webhook (source), whether a signing secret is set, and the last forward (its status, attempts, times and last error).",
-    "The signing secret itself is never returned, to anyone. Use it to see why events are not arriving. It changes nothing;",
-    "a workspace owner or admin changes the webhook on the console's Webhooks screen.",
+    "Returns where Eccos forwards a WABA's incoming events (the URL in force and whose it is), whether forwards are signed, and the last",
+    "forward. Use it to see why events are not arriving. Only an owner or admin changes the webhook, on the console's Webhooks screen.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput }),
   outputSchema: z.object({
     wabaId: z.string(),
-    url: z.string().nullable().describe("Where events are forwarded; null when no target is set and events wait in the queue."),
-    source: z
-      .enum(["waba", "account"])
-      .nullable()
-      .describe("waba: this WABA's own webhook; account: the account's, which every WABA without its own uses; null: none."),
+    url: z.string().nullable(),
+    source: z.enum(["waba", "account"]).nullable().describe("account: the account's webhook, used by every WABA without its own."),
     hasSecret: z.boolean().describe("Whether forwards carry an x-eccos-signature header."),
     lastForward: z
       .object({
         status: z.string(),
         attempts: z.number(),
-        createdAt: z.string().describe("When the event arrived."),
-        finishedAt: z.string().nullable().describe("When the forward finished; null while it is queued or retrying."),
+        createdAt: z.string(),
+        finishedAt: z.string().nullable(),
         lastError: z.string().nullable(),
       })
       .nullable(),
     detail: z.string(),
+    nextTool: z.string().nullable(),
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   run: async (input, actor, deps) => {
@@ -65,6 +61,7 @@ export const webhookGet = defineTool({
         lastError: last.lastError,
       },
       detail,
+      nextTool: null,
     };
   },
 });
@@ -75,18 +72,18 @@ export const webhookResubscribe = defineTool({
   stepUp: true,
   title: "Redo the Meta webhook subscription",
   description: [
-    "Asks Meta again to send this WhatsApp Business account's (WABA) events to Eccos. Use it when number_health_get or the person reports that",
-    "messages stopped arriving at Eccos itself; it does not change where Eccos forwards them (webhook_get shows that). Works on an active WABA;",
-    "for one still being set up, call number_recheck instead. Safe to repeat.",
+    "Asks Meta again to send an active WABA's events to Eccos, when messages stopped reaching Eccos itself; it does not change where Eccos",
+    "forwards them. Safe to repeat.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput }),
   outputSchema: z.object({
     status: z.literal("resubscribed"),
     wabaId: z.string(),
-    message: z.string(),
+    detail: z.string(),
+    nextTool: z.string().nullable(),
   }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  audit: (input) => ({ wabaId: input.wabaId ?? null }),
+  audit: (input, output) => ({ wabaId: output?.wabaId ?? input.wabaId ?? null }),
   run: async (input, actor, deps, trail) => {
     const { gateway } = deps.for("configure");
     const waba = await ownedWaba(deps, actor, input.wabaId);
@@ -110,7 +107,8 @@ export const webhookResubscribe = defineTool({
     return {
       status: "resubscribed" as const,
       wabaId: waba.wabaId,
-      message: `Meta confirmed that WABA ${waba.wabaId} sends its events to Eccos.`,
+      detail: `Meta confirmed that WABA ${waba.wabaId} sends its events to Eccos.`,
+      nextTool: null,
     };
   },
 });

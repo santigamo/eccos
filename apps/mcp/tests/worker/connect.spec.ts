@@ -76,7 +76,7 @@ describe("connect_link_create", () => {
     await client.close();
 
     expect(link).toMatchObject({ status: "exists", url: null, state: "opened", createdByYou: false, nextTool: "connect_link_get" });
-    expect(link.detail).toMatch(/its URL was shown only to whoever made it\..*call connect_link_create with replace: true\.$/);
+    expect(link.detail).toMatch(/Its URL was shown only to whoever made it\. If the person lost it, call connect_link_create with replace: true; that stops the one they opened\.$/);
     expect(await gatewayStub.connectLinkIssues()).toEqual([]);
   });
 
@@ -87,7 +87,11 @@ describe("connect_link_create", () => {
     });
     const actor = elevated();
     const client = await connect(await grantToken(actor));
-    expect(await create(client)).toMatchObject({ status: "exists", state: "connected", connectedPhone: "+34 600 111" });
+    const used = await create(client);
+    expect(used).toMatchObject({ status: "exists", state: "connected", connectedPhone: "+34 600 111" });
+    expect(used.detail).toBe(
+      "The link connected +34 600 111. Call numbers_list to follow its setup. That link is spent. To connect another number, call connect_link_create with replace: true.",
+    );
     const replaced = await create(client, { replace: true });
     await client.close();
 

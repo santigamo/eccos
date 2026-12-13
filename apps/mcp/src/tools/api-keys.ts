@@ -16,9 +16,8 @@ export const apiKeysList = defineTool({
   stepUp: false,
   title: "List API keys and pending claims",
   description: [
-    "Lists this workspace's API keys for the /v1 API (id, label, created and revoked times) and its pending claims: secrets made by",
-    "api_key_create, or webhook signing secrets, that nobody has claimed yet, with when each expires. A key's value is never shown again after it is",
-    "issued, and a claim's link is not listed. A key you made by claim appears here once it is claimed. It changes nothing.",
+    "Lists this workspace's /v1 API keys (never their values) and its pending claims: secrets nobody has claimed yet, with when each expires.",
+    "A key made by claim appears once it is claimed.",
   ].join(" "),
   inputSchema: z.object({}),
   outputSchema: z.object({
@@ -32,20 +31,12 @@ export const apiKeysList = defineTool({
     ),
     pendingClaims: z.array(
       z.object({
-        kind: z
-          .enum(["api_key", "subscriber_secret"])
-          .describe(
-            "api_key from api_key_create; subscriber_secret, a webhook signing secret.",
-          ),
+        kind: z.enum(["api_key", "subscriber_secret"]).describe("subscriber_secret: a webhook signing secret."),
         label: z.string().nullable(),
         wabaId: z.string().nullable(),
         createdAt: z.string(),
         expiresAt: z.string(),
-        createdByYou: z
-          .boolean()
-          .describe(
-            "Whether the person this agent acts for made it, through any agent.",
-          ),
+        createdByYou: z.boolean().describe("Whether the person this agent acts for made it."),
       }),
     ),
     detail: z.string(),
@@ -80,17 +71,7 @@ export const apiKeysList = defineTool({
         expiresAt: isoTime(claim.expiresAt) as string,
         createdByYou: claim.creatorUserId === actor.userId,
       })),
-      ...offer(
-        deps,
-        actor,
-        fact,
-        active === 0
-          ? {
-              tool: "api_key_create",
-              call: "Call api_key_create to make one for the /v1 API.",
-            }
-          : undefined,
-      ),
+      ...offer(deps, actor, fact, ...(active === 0 ? [{ tool: "api_key_create" as const, call: "Call api_key_create to make one for the /v1 API." }] : [])),
     };
   },
 });
@@ -102,39 +83,23 @@ export const apiKeyCreate = defineTool({
   stepUp: true,
   title: "Create an API key",
   description: [
-    "Makes an API key for this workspace's /v1 API. By default it is delivered by a one-time claim: the result has status claim_ready,",
-    "a command that writes ECCOS_API_KEY to .env and a link for a person, so the key never passes through you. Run the command (or give the",
-    "link to a person); the claim works once and expires in 10 minutes, and until it is claimed no key exists.",
-    'delivery: "inline" issues the key at once and returns it in this result instead: the key then sits in your context and is sent to your',
-    "model provider. Prefer the claim; use inline only when you can neither run a command nor hand a link to a person.",
+    "Makes a /v1 API key, delivered by a one-time claim so it never passes through you: run the returned command (it writes ECCOS_API_KEY",
+    "to .env) or give the link to a person, within 10 minutes. No key exists until it is claimed. Use delivery inline only when you can do",
+    "neither: the key then enters your context.",
   ].join(" "),
   inputSchema: z.object({
-    label: z
-      .string()
-      .trim()
-      .max(MAX_LABEL_LENGTH)
-      .optional()
-      .describe(
-        'A name for the key, shown in api_keys_list, e.g. "production server".',
-      ),
-    delivery: z
-      .enum(["claim", "inline"])
-      .default("claim")
-      .describe(
-        '"claim" (the default) keeps the key out of your context; "inline" returns it to you.',
-      ),
+    label: z.string().trim().max(MAX_LABEL_LENGTH).optional().describe('e.g. "production server".'),
+    delivery: z.enum(["claim", "inline"]).default("claim"),
   }),
   outputSchema: z.object({
     status: z.enum(["claim_ready", "issued"]),
-    message: claimFields.message,
     claimUrl: claimFields.claimUrl.optional(),
     command: claimFields.command.optional(),
     expiresAt: claimFields.expiresAt.optional(),
-    keyId: z.string().optional().describe("Only with delivery inline."),
-    apiKey: z
-      .string()
-      .optional()
-      .describe("Only with delivery inline: the key, shown this once."),
+    keyId: z.string().optional(),
+    apiKey: z.string().optional().describe("Only with delivery inline: the key, shown this once."),
+    detail: z.string(),
+    nextTool: z.string().nullable(),
   }),
   annotations: {
     readOnlyHint: false,
@@ -151,10 +116,11 @@ export const apiKeyCreate = defineTool({
       trail.note({ keyId: issued.keyId });
       return {
         status: "issued" as const,
-        message:
-          "This is the only time the key is shown. Store it where the /v1 client reads it (for example ECCOS_API_KEY in .env), send it as Authorization: Bearer <key>, and do not repeat it in the conversation.",
         keyId: issued.keyId,
         apiKey: issued.apiKey,
+        detail:
+          "This is the only time the key is shown. Store it where the /v1 client reads it (for example ECCOS_API_KEY in .env), send it as Authorization: Bearer <key>, and do not repeat it in the conversation.",
+        nextTool: null,
       };
     }
     const claim = await gateway.createSecretClaim(
@@ -176,22 +142,21 @@ export const apiKeyRevoke = defineTool({
   stepUp: true,
   title: "Revoke an API key",
   description: [
-    "Revokes one of this workspace's API keys at once: every /v1 call with it is refused from then on, and it cannot be restored.",
-    "Take keyId from api_keys_list. Revoke a key when it leaked, or when a claim you made answered that it was already claimed by someone else.",
+    "Revokes one API key at once and for good: every /v1 call with it is refused. Use it when a key leaked, or when a claim you made was",
+    "already claimed by someone else.",
   ].join(" "),
   inputSchema: z.object({
     keyId: z
       .string()
       .trim()
       .regex(KEY_ID_PATTERN, "a key id from api_keys_list, like key_…")
-      .describe(
-        "The key's id from api_keys_list (key_…), never the key itself.",
-      ),
+      .describe("The key's id from api_keys_list (key_…), never the key itself."),
   }),
   outputSchema: z.object({
     status: z.literal("revoked"),
     keyId: z.string(),
-    message: z.string(),
+    detail: z.string(),
+    nextTool: z.string().nullable(),
   }),
   annotations: {
     readOnlyHint: false,
@@ -219,7 +184,8 @@ export const apiKeyRevoke = defineTool({
     return {
       status: "revoked" as const,
       keyId: input.keyId,
-      message: `Key ${input.keyId} is revoked: the /v1 API refuses it from now on.`,
+      detail: `Key ${input.keyId} is revoked: the /v1 API refuses it from now on.`,
+      nextTool: null,
     };
   },
 });
