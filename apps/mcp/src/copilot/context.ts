@@ -1,44 +1,57 @@
-import { templateRowsOf } from "@eccos/core/template-rules";
-import type { AccountWabaResource, CopilotDiagnosis, CopilotErrorCode as MetaCode, CopilotRead } from "@eccos/gateway-contract";
+import { canSendTemplate, templateRowsOf } from "@eccos/core/template-rules";
+import type { AccountWabaResource, CopilotDiagnosis, CopilotErrorCode as MetaCode, CopilotRead, CopilotSendError } from "@eccos/gateway-contract";
 import { z } from "zod";
 import { logFailure } from "../tools/registry";
 import { accountWabas } from "./waba";
 import { type CopilotCall, defineCopilotTool } from "./tool";
 
 const TEMPLATE_PAGE = 100;
-/** The coexistence sync codes that say Meta refused the import. */
-const SYNC_REFUSALS = new Set(["already_synced", "history_sharing_off", "not_permitted"]);
+export const DAY_MS = 86_400_000;
 
 const readValue = <T>(read: CopilotRead<T> | undefined): T | null => (read && "value" in read ? read.value : null);
 
 /**
- * Codes present now, for the host to match against the playbook's `triggers.codes` without
- * understanding them: Meta's send block, its recent send errors and health errors (codes and
- * subcodes), and the coexistence syncs Meta refused.
+ * Meta's send errors that still stand: on an active WABA, from the last 24 hours, and not
+ * answered by a verified send since. Older ones stay in the context with their time.
  */
-export function signalsOf(wabas: AccountWabaResource[], diagnoses: (CopilotDiagnosis | null)[]): string[] {
+export function liveSendErrors(waba: AccountWabaResource, diagnosis: CopilotDiagnosis | null, now: number): CopilotSendError[] {
+  if (waba.status !== "active" || !diagnosis) return [];
+  const { send } = waba.capabilities;
+  return diagnosis.send.recentErrors.filter(
+    (error) => error.createdAt > now - DAY_MS && (send.status !== "verified" || error.createdAt > (send.changedAt ?? 0)),
+  );
+}
+
+/**
+ * Codes present now, for the host to match against the playbook's `triggers.codes` without
+ * understanding them: Meta's send block, its live send errors and its health errors (codes and
+ * subcodes).
+ */
+export function signalsOf(rows: { waba: AccountWabaResource; diagnosis: CopilotDiagnosis | null }[], now: number): string[] {
   const codes = new Set<string>();
   const add = ({ code, subcode }: MetaCode) => {
     if (code !== null) codes.add(String(code));
     if (subcode !== null) codes.add(String(subcode));
   };
-  for (const waba of wabas) if (waba.capabilities.send.blockCode) codes.add(waba.capabilities.send.blockCode);
-  for (const diagnosis of diagnoses) {
+  for (const { waba, diagnosis } of rows) {
+    if (waba.capabilities.send.blockCode) codes.add(waba.capabilities.send.blockCode);
     if (!diagnosis) continue;
     if (diagnosis.send.blockCode) codes.add(diagnosis.send.blockCode);
-    diagnosis.send.recentErrors.forEach(add);
+    liveSendErrors(waba, diagnosis, now).forEach(add);
     for (const entity of [...(readValue(diagnosis.waba.health) ?? []), ...(readValue(diagnosis.phone?.health) ?? [])]) entity.errors.forEach(add);
-    for (const sync of [diagnosis.coexistence.contacts, diagnosis.coexistence.history]) if (SYNC_REFUSALS.has(sync)) codes.add(sync);
   }
   return [...codes].sort();
 }
 
-/** The WABA's approved templates as name, language and category: never their bodies. Null when Meta did not answer. */
+/** The WABA's sendable templates as name, language and category: never their bodies. Null when Meta did not answer. */
 async function approvedTemplates({ actor, clients }: CopilotCall, wabaId: string) {
-  const listed = await clients.gateway.listTemplates(wabaId, TEMPLATE_PAGE, actor.accountId);
-  if (!listed.ok) return null;
+  const listed = await clients.gateway.listTemplates(wabaId, TEMPLATE_PAGE, actor.accountId).catch((error: unknown) => {
+    logFailure("copilot_templates_failure", "copilot_context_get", error);
+    return null;
+  });
+  if (!listed?.ok) return null;
   return templateRowsOf(listed.data)
-    .filter((row) => row.status === "APPROVED")
+    .filter((row) => canSendTemplate(row.status))
     .map((row) => ({ name: String(row.name ?? ""), language: String(row.language ?? ""), category: String(row.category ?? "") }));
 }
 
@@ -57,22 +70,27 @@ export const copilotContextGet = defineCopilotTool({
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   run: async (_input, call) => {
     const wabas = await accountWabas(call);
-    const rows = await Promise.all(
+    const read = await Promise.all(
       wabas.map(async (waba) => {
         const [diagnosis, templates] = await Promise.all([
           diagnosisOf(call, waba.wabaId),
           waba.status === "active" ? approvedTemplates(call, waba.wabaId) : [],
         ]);
-        return {
+        return { waba, diagnosis, templates };
+      }),
+    );
+    return {
+      signals: signalsOf(read, Date.now()),
+      context: {
+        wabas: read.map(({ waba, diagnosis, templates }) => ({
           wabaId: waba.wabaId,
           status: waba.status,
           readiness: waba.readiness,
           phones: waba.phones.map(({ phoneNumberId }) => ({ phoneNumberId })),
           diagnosis,
           templates,
-        };
-      }),
-    );
-    return { signals: signalsOf(wabas, rows.map((row) => row.diagnosis)), context: { wabas: rows } };
+        })),
+      },
+    };
   },
 });

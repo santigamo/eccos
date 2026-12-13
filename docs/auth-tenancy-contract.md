@@ -457,9 +457,11 @@ anfitrión" v2.
   never `/mcp`'s), `jti`. `COPILOT_TOKEN_SECRET` (a console secret, at least 32 bytes) signs it and
   never leaves the console. The path exists only while `COPILOT_ENABLED` is `"true"`; the
   production config must state the var (`keep_vars`).
-- **Quota.** Each mint is one session start, a `copilotSession` row (D1, `0010`): an account in
-  `setup`, `paused` or `closed` gets `COPILOT_QUOTA_SETUP` (default 3) per 30 days, a paying one
-  `COPILOT_QUOTA_PAID` (default 10). Over it, `429 { error: "quota_exceeded" }`.
+- **Quota.** A session start is a `copilotSession` row (D1, `0010`); every mint for the same
+  `sid` within 25 minutes of its first counts once (panel, picture-in-picture, reconnects). An
+  account in `setup`, `paused` or `closed` gets `COPILOT_QUOTA_SETUP` (default 3) per 30 days, a
+  paying one `COPILOT_QUOTA_PAID` (default 10). Over it, `429 { error: "quota_exceeded" }`; over 30
+  mint requests per user in 10 minutes, `429 { error: "too_many" }`.
 - **Every request.** `ConsoleRPC.authorizeCopilot` verifies the token, then re-reads that the
   session `sid` still stands (sign-out ends the copilot), the membership and role, and an `active`
   `organization_accounts` link, which gives the account: the host never names one. It also returns

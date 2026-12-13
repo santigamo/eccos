@@ -1,45 +1,74 @@
 import { playbookSchema } from "@eccos/copilot-playbooks";
 import type { AccountWabaResource } from "@eccos/gateway-contract";
 import { z } from "zod";
+import { DAY_MS, liveSendErrors } from "./context";
 import { type CopilotCall, CopilotError, defineCopilotTool } from "./tool";
 import { accountWabas, chooseWaba } from "./waba";
 
 type Verdict = { ok: true } | { ok: false; code: string };
+type Check = z.infer<typeof playbookSchema.shape.verify>;
 
 const OK: Verdict = { ok: true };
 const no = (code: string): Verdict => ({ ok: false, code });
 
-/** The checks a playbook entry names in `verify`, each answered from Eccos's own state. */
-const CHECKS: Record<z.infer<typeof playbookSchema.shape.verify>, (waba: AccountWabaResource, call: CopilotCall) => Promise<Verdict>> = {
+/** Meta's code for a restriction that never blocks the send state, so a verified number can still be under it. */
+const ACCESS_DENIED = 131005;
+
+/** Each playbook `verify` check for one WABA, answered from Eccos's own state. */
+const CHECKS: Record<Check, (waba: AccountWabaResource, call: CopilotCall) => Promise<Verdict>> = {
   "waba-connected": async (waba) => (waba.status !== "active" ? no(waba.status) : waba.phones.length === 0 ? no("no_phone") : OK),
-  "send-ok": async (waba) => {
+  "send-ok": async (waba, { actor, clients }) => {
     if (waba.status !== "active") return no(waba.status);
     const { send } = waba.capabilities;
     if (send.status === "blocked") return no(send.blockCode ?? "send_blocked");
-    return send.status === "verified" ? OK : no("send_unverified");
+    if (send.status !== "verified") return no("send_unverified");
+    const diagnosis = await clients.gateway.getCopilotDiagnosis(waba.wabaId, actor.accountId);
+    return liveSendErrors(waba, diagnosis, Date.now()).some((error) => error.code === ACCESS_DENIED) ? no(String(ACCESS_DENIED)) : OK;
   },
-  // Meta lists Eccos among the WABA's subscribed apps, and Eccos has received from the number.
+  // Eccos stays subscribed and an event came in since the last connection, within a day: receive is
+  // proven once per connection, so only fresh traffic says webhooks still arrive.
   "webhook-ok": async (waba, { actor, clients }) => {
     if (waba.status !== "active") return no(waba.status);
-    const { subscribedApps } = await clients.gateway.getCopilotDiagnosis(waba.wabaId, actor.accountId);
+    const [{ subscribedApps }, [latest]] = await Promise.all([
+      clients.gateway.getCopilotDiagnosis(waba.wabaId, actor.accountId),
+      clients.gateway.listInbound({ wabaId: waba.wabaId, limit: 1 }, actor.accountId),
+    ]);
     if (!("value" in subscribedApps)) throw new CopilotError("upstream_error");
     if (!subscribedApps.value.eccosSubscribed) return no("not_subscribed");
-    return waba.capabilities.receive.status === "verified" ? OK : no("receive_unverified");
+    const since = Math.max(Date.now() - DAY_MS, waba.provisionedAt ?? 0);
+    return latest && latest.received_at > since ? OK : no("no_recent_event");
   },
 };
+
+/**
+ * Without a target, the whole account: for `waba-connected` none still pending or failed, then
+ * every active WABA passes the check, in wabaId order; the first failure is the answer.
+ */
+async function wholeAccount(check: Check, wabas: AccountWabaResource[], call: CopilotCall): Promise<Verdict> {
+  const sorted = [...wabas].sort((a, b) => a.wabaId.localeCompare(b.wabaId));
+  const unsettled = check === "waba-connected" ? sorted.find((waba) => waba.status === "pending" || waba.status === "failed") : undefined;
+  if (unsettled) return no(unsettled.status);
+  const active = sorted.filter((waba) => waba.status === "active");
+  if (active.length === 0) return no(sorted[0]?.status ?? "no_waba");
+  for (const waba of active) {
+    const verdict = await CHECKS[check](waba, call);
+    if (!verdict.ok) return verdict;
+  }
+  return OK;
+}
 
 export const copilotVerify = defineCopilotTool({
   name: "copilot_verify",
   title: "Copilot check",
-  description: "Runs one playbook check against Eccos's state. For the host, not the model.",
+  description: "Runs one playbook check against Eccos's state, for one WABA or the whole account. For the host, not the model.",
   inputSchema: z.object({
     check: playbookSchema.shape.verify,
-    target: z.string().trim().min(1).max(64).optional().describe("The wabaId, when the account has several."),
+    target: z.string().trim().min(1).max(64).optional().describe("One wabaId; omitted, every WABA of the account."),
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   run: async ({ check, target }, call) => {
     const wabas = await accountWabas(call);
     if (wabas.length === 0) return no("no_waba");
-    return CHECKS[check](chooseWaba(wabas, target), call);
+    return target === undefined ? wholeAccount(check, wabas, call) : CHECKS[check](chooseWaba(wabas, target), call);
   },
 });

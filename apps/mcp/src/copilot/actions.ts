@@ -6,19 +6,24 @@ import { type AuditTrail, ForbiddenError, type McpActor, ToolError, type ToolDef
 import { templateSendTest } from "../tools/templates";
 import { webhookResubscribe } from "../tools/webhook";
 import { CopilotError, type CopilotErrorCode, type CopilotTool } from "./tool";
-import { accountWabas, chooseWaba, wabaIdInput } from "./waba";
+import { accountWabas, choosePhone, chooseWaba, phoneNumberIdInput, wabaIdInput } from "./waba";
 
 /** The client id the copilot's audit lines carry, where an agent's OAuth client id would be. */
 export const COPILOT_CLIENT = "copilot";
 
 /** An existing tool's failure codes that are not a precondition, as the copilot's closed codes. */
 const CODE_OF: Partial<Record<string, CopilotErrorCode>> = {
+  rule_broken: "invalid_arguments",
+  invalid_recipient: "invalid_arguments",
   invalid_window: "invalid_arguments",
   window_too_long: "invalid_arguments",
   parameter_mismatch: "invalid_arguments",
   key_reused: "invalid_arguments",
   not_found: "not_found",
   template_not_found: "not_found",
+  no_phone: "not_found",
+  // Eccos's own send rate limit: worth retrying in a minute, as an upstream failure is.
+  rate_limited: "upstream_error",
   recheck_failed: "upstream_error",
   resubscribe_failed: "upstream_error",
   graph: "upstream_error",
@@ -52,19 +57,21 @@ interface ActionSpec {
  */
 function action(tool: ToolDefinition, spec: ActionSpec): CopilotTool {
   const takesWaba = "wabaId" in tool.inputSchema.shape;
+  const takesPhone = "phoneNumberId" in tool.inputSchema.shape;
   return {
     name: tool.name,
     title: tool.title,
     description: spec.description,
-    inputSchema: takesWaba ? tool.inputSchema.extend({ wabaId: wabaIdInput }) : tool.inputSchema,
+    inputSchema: tool.inputSchema.extend({ ...(takesWaba ? { wabaId: wabaIdInput } : {}), ...(takesPhone ? { phoneNumberId: phoneNumberIdInput } : {}) }),
     annotations: tool.annotations,
     confirm: spec.confirm,
     run: async (input, call) => {
       if (!roleHolds(call.actor.role, tool.action)) throw new CopilotError("forbidden");
       if (spec.stepUp && !(call.actor.stepUpUntil !== null && call.actor.stepUpUntil > Date.now())) throw new CopilotError("step_up_required");
-      const args = takesWaba
-        ? { ...input, wabaId: chooseWaba(await accountWabas(call), input.wabaId as string | undefined, input.phoneNumberId as string | undefined).wabaId }
-        : input;
+      const phoneNumberId = input.phoneNumberId as string | undefined;
+      const waba = takesWaba ? chooseWaba(await accountWabas(call), input.wabaId as string | undefined, phoneNumberId) : null;
+      if (waba && takesPhone) choosePhone(waba, phoneNumberId);
+      const args = waba ? { ...input, wabaId: waba.wabaId } : input;
       const actor = actorOf(call.actor);
       const deps = { ...capabilities(actor, call.clients), consoleOrigin: call.consoleOrigin, toolActions: {} };
       const trail: AuditTrail = { note: (ids) => Object.assign(call.trail, ids), detail: () => {} };

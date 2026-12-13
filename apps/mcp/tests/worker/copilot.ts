@@ -52,9 +52,9 @@ export function postCopilot(body: unknown, { token, headers = {}, method = "POST
   });
 }
 
-/** The MCP SDK client Avisso uses, connected to /copilot-mcp. */
+/** The MCP SDK client Avisso uses, negotiating the protocol as it does, connected to /copilot-mcp. */
 export async function connectCopilot(token: string): Promise<Client> {
-  const client = new Client({ name: "avisso-test", version: "0" }, { versionNegotiation: { mode: { pin: "2026-07-28" } } });
+  const client = new Client({ name: "avisso-test", version: "0" }, { versionNegotiation: { mode: "auto" } });
   await client.connect(
     new StreamableHTTPClientTransport(new URL(COPILOT_URL), { authProvider: { token: async () => token }, fetch: fetcher(undefined, env) } as never),
   );

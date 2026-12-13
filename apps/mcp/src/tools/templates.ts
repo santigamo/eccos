@@ -33,7 +33,7 @@ function checked<T>(rule: () => T, tool: string): T {
     return rule();
   } catch (error) {
     const reason = (error as Error).message.replace(/\.$/, "");
-    throw new ToolError(`Refused before reaching Meta: ${reason}. Fix it and call ${tool} again.`);
+    throw new ToolError(`Refused before reaching Meta: ${reason}. Fix it and call ${tool} again.`, "rule_broken");
   }
 }
 
@@ -464,6 +464,7 @@ function recipient(value: string): string {
   if (!RECIPIENT_PATTERN.test(to)) {
     throw new ToolError(
       'to must be a phone number in international format, 5 to 15 digits with the country code, e.g. "+34 600 000 011", or a BSUID such as "US.13491208655302741918".',
+      "invalid_recipient",
     );
   }
   return to;
@@ -573,15 +574,19 @@ export const templateSendTest = defineTool({
             tool: "templates_list",
             call: "Call templates_list to see its templates and languages.",
           }).detail,
+          "template_not_found",
         );
       }
       if (row) {
         const ready = testSendOf(row);
-        if (!ready.ready) throw new ToolError(`Template "${input.name}" (${input.language}) cannot be sent from here: ${ready.reason} Nothing was sent.`);
+        if (!ready.ready) {
+          throw new ToolError(`Template "${input.name}" (${input.language}) cannot be sent from here: ${ready.reason} Nothing was sent.`, "template_not_sendable");
+        }
         const wrong = mismatch(ready, bodyParams, buttonParams, send.headerMedia);
         if (wrong) {
           throw new ToolError(
             `Template "${input.name}" (${input.language}) does not match: ${wrong}. Nothing was sent; fix the arguments and call template_send_test again.`,
+            "parameter_mismatch",
           );
         }
       }

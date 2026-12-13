@@ -15,6 +15,7 @@ installServerFnMocks({ env: fakeEnv, getRequest: () => new Request(`${BASE_URL}/
 
 const { mintCopilotToken } = await import("../src/server/copilot-token");
 const { authorizeCopilot } = await import("../src/server/copilot-authorize");
+const { attemptLimiter } = await import("../src/server/attempt-limit");
 
 const RESOURCE = "http://localhost:8788/copilot-mcp";
 const key = { secret: new TextEncoder().encode("copilot-test-secret-0123456789abcdef"), issuer: BASE_URL, resource: RESOURCE };
@@ -48,19 +49,20 @@ afterEach(() => {
 });
 
 const d1 = () => flow.db as unknown as D1Database;
-const mintDeps = () => ({
+const mintDeps = (mints = 100) => ({
   auth: flow.auth,
   db: d1(),
   gateway: gateway as never,
   key,
   trustedOrigins: [BASE_URL],
   quota: { setup: 2, paid: 3 },
+  mints: attemptLimiter(d1(), "copilot-token", mints, 10 * MINUTE, () => now),
   now: () => now,
 });
 const authDeps = (overrides = {}) => ({ db: d1(), gateway: gateway as never, key, now: () => now, ...overrides });
 
-function mint(headers: Record<string, string> = { cookie: flow.cookie, origin: BASE_URL }, method = "POST") {
-  return mintCopilotToken(new Request(`${BASE_URL}/api/copilot/token`, { method, headers }), mintDeps());
+function mint(headers: Record<string, string> = { cookie: flow.cookie, origin: BASE_URL }, method = "POST", deps = mintDeps()) {
+  return mintCopilotToken(new Request(`${BASE_URL}/api/copilot/token`, { method, headers }), deps);
 }
 
 async function minted(): Promise<string> {
@@ -96,21 +98,46 @@ describe("POST /api/copilot/token", () => {
     });
   });
 
-  test("counts each mint against the account's quota: setup, then paid, over a 30-day window", async () => {
+  const sessions = () => flow.db.query(`SELECT COUNT(*) AS n FROM "copilotSession"`).get();
+
+  test("counts the mints of one console session within 25 minutes once: panel, picture-in-picture, reconnects", async () => {
+    for (let i = 0; i < 5; i++) {
+      await minted();
+      now += 4 * MINUTE;
+    }
+    expect(sessions()).toEqual({ n: 1 });
+    // The window is fixed from the first mint: reconnects do not stretch it.
+    now += 6 * MINUTE;
     await minted();
+    expect(sessions()).toEqual({ n: 2 });
+  });
+
+  test("counts session starts against the account's quota: setup, then paid, over a 30-day window", async () => {
     await minted();
+    now += 26 * MINUTE;
+    await minted();
+    now += 26 * MINUTE;
     const over = await mint();
     expect(over.status).toBe(429);
     expect(await over.json()).toEqual({ error: "quota_exceeded" });
 
     billingStatus = "active";
     await minted();
+    now += 26 * MINUTE;
     expect((await mint()).status).toBe(429);
 
     now += 30 * 24 * 60 * MINUTE + 1;
     billingStatus = "setup";
     await minted();
-    expect(flow.db.query(`SELECT COUNT(*) AS n FROM "copilotSession"`).get()).toEqual({ n: 1 });
+    expect(sessions()).toEqual({ n: 1 });
+  });
+
+  test("limits mint requests per user, quota aside", async () => {
+    const deps = mintDeps(1);
+    expect((await mint(undefined, "POST", deps)).status).toBe(200);
+    const limited = await mint(undefined, "POST", deps);
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).toEqual({ error: "too_many" });
   });
 
   test("refuses another origin, no session, an inactive account link and anything but POST", async () => {

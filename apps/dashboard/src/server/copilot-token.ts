@@ -4,6 +4,7 @@ import { authConfigFromEnv } from "../auth/config";
 import { getAuthForRequest } from "../auth/request-auth";
 import { resolveSession } from "../auth/session";
 import { ForbiddenError, requirePermission } from "../auth/tenant";
+import { type AttemptLimiter, attemptLimiter } from "./attempt-limit";
 import { auditEvent } from "./audit";
 import { type CopilotKey, copilotKey, signCopilotToken } from "./copilot-jwt";
 
@@ -17,6 +18,8 @@ import { type CopilotKey, copilotKey, signCopilotToken } from "./copilot-jwt";
 export const COPILOT_TOKEN_API = "/api/copilot/token";
 
 const QUOTA_WINDOW_MS = 30 * 24 * 60 * 60_000;
+/** One copilot session's span (its 20-minute cap and some slack), fixed from its first mint. */
+const SESSION_REUSE_MS = 25 * 60_000;
 const DEFAULT_QUOTA = { setup: 3, paid: 10 };
 /** A paying account gets the paid quota; setup, and a paused or closed one, the setup quota. */
 const PAID: readonly BillingStatus[] = ["active", "past_due", "cancelled", "open"];
@@ -29,25 +32,35 @@ export interface CopilotMintDeps {
   /** The console's own origins: a mint is a same-origin POST. */
   trustedOrigins: string[];
   quota: { setup: number; paid: number };
+  /** Mint requests per user, quota aside. */
+  mints: AttemptLimiter;
   now?: () => number;
 }
 
 const NO_STORE = { "cache-control": "private, no-store" };
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: NO_STORE });
 
-/** Counts this session start unless the account already used its quota in the window; false when it had. */
+/**
+ * Counts this session start unless the account used its quota in the window; false when it had.
+ * Every socket of one console session (panel, picture-in-picture, reconnects, reloads) mints again,
+ * so mints for the same `sid` within a fixed window from its first one count once.
+ */
 async function countSession(deps: CopilotMintDeps, row: { id: string; accountId: string; organizationId: string; userId: string; sessionId: string }, limit: number, now: number) {
   const since = now - QUOTA_WINDOW_MS;
-  const [, inserted] = await deps.db.batch([
+  const sameSession = `SELECT 1 FROM "copilotSession" WHERE "accountId" = ? AND "sessionId" = ? AND "createdAt" > ?`;
+  const reuseSince = now - SESSION_REUSE_MS;
+  const [, , counted] = await deps.db.batch([
     deps.db.prepare(`DELETE FROM "copilotSession" WHERE "accountId" = ? AND "createdAt" <= ?`).bind(row.accountId, since),
     deps.db
       .prepare(
         `INSERT INTO "copilotSession" ("id", "accountId", "organizationId", "userId", "sessionId", "createdAt")
-         SELECT ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM "copilotSession" WHERE "accountId" = ? AND "createdAt" > ?) < ?`,
+         SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (${sameSession})
+           AND (SELECT COUNT(*) FROM "copilotSession" WHERE "accountId" = ? AND "createdAt" > ?) < ?`,
       )
-      .bind(row.id, row.accountId, row.organizationId, row.userId, row.sessionId, now, row.accountId, since, limit),
+      .bind(row.id, row.accountId, row.organizationId, row.userId, row.sessionId, now, row.accountId, row.sessionId, reuseSince, row.accountId, since, limit),
+    deps.db.prepare(`${sameSession} LIMIT 1`).bind(row.accountId, row.sessionId, reuseSince),
   ]);
-  return inserted?.meta.changes === 1;
+  return (counted?.results.length ?? 0) > 0;
 }
 
 export async function mintCopilotToken(request: Request, deps: CopilotMintDeps): Promise<Response> {
@@ -55,6 +68,7 @@ export async function mintCopilotToken(request: Request, deps: CopilotMintDeps):
   if (!deps.trustedOrigins.includes(request.headers.get("origin") ?? "")) return json({ error: "forbidden" }, 403);
   const session = await resolveSession(deps.auth, request);
   if (!session) return json({ error: "unauthorized" }, 401);
+  if (await deps.mints.strike(session.userId)) return json({ error: "too_many" }, 429);
   let organizationId: string;
   try {
     organizationId = await requirePermission(deps.auth, request.headers, undefined, "view");
@@ -96,5 +110,6 @@ export function copilotTokenApi(request: Request, pathname: string, env: Cloudfl
     key,
     trustedOrigins: authConfigFromEnv(env).trustedOrigins,
     quota: { setup: quotaOf(env.COPILOT_QUOTA_SETUP, DEFAULT_QUOTA.setup), paid: quotaOf(env.COPILOT_QUOTA_PAID, DEFAULT_QUOTA.paid) },
+    mints: attemptLimiter(env.DB, "copilot-token", 30, 10 * 60_000),
   });
 }

@@ -1,6 +1,6 @@
 import { PLAYBOOKS } from "@eccos/copilot-playbooks";
 import type { CopilotActor } from "@eccos/console-contract";
-import type { AccountWabaResource } from "@eccos/gateway-contract";
+import type { AccountWabaResource, InboundRow } from "@eccos/gateway-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountFixture } from "../stubs/gateway";
 import { connectCopilot, copilotActor, copilotToken, diagnosis } from "./copilot";
@@ -47,19 +47,30 @@ function codeOf(result: Awaited<ReturnType<typeof run>>): string {
 const fresh = () => copilotActor({ stepUpUntil: Date.now() + 600_000 });
 const writes = async (method: string) => (await gatewayStub.calls()).filter((entry) => entry.method === method);
 
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const sendError = (code: number, ago: number) => ({ code, subcode: null, createdAt: Date.now() - ago, fbtraceId: "trace" });
+/** One stored event, as the webhook left it; only its time matters here. */
+const eventAt = (id: number, receivedAt: number) => ({ id, received_at: receivedAt }) as unknown as InboundRow;
+
 describe("copilot_context_get", () => {
-  it("gives the account's numbers, diagnosis, approved templates and signals, and no personal data", async () => {
+  it("gives the account's numbers, diagnosis, approved templates and live signals, and no personal data", async () => {
     const blocked = activeWaba("waba-a", "acct-a", ["111"]);
     blocked.capabilities.send = { status: "blocked", changedAt: 3, blockCode: "131042", suspect: false };
-    await seed([blocked, wabaIn("pending", "waba-b", "acct-a")], {
+    const verified = activeWaba("waba-c", "acct-a", ["113"]);
+    verified.capabilities.send = { status: "verified", changedAt: Date.now() - 10 * MINUTE, blockCode: null, suspect: false };
+    await seed([blocked, wabaIn("pending", "waba-b", "acct-a"), verified], {
       diagnosis: {
         "waba-a": diagnosis({
-          send: { state: "blocked", blockCode: "131042", recentErrors: [{ code: 131005, subcode: null, createdAt: 1, fbtraceId: "trace" }] },
+          send: { state: "blocked", blockCode: "131042", recentErrors: [sendError(131005, MINUTE), sendError(368, 3 * DAY)] },
           coexistence: { ...diagnosis().coexistence, contacts: "already_synced", history: "accepted" },
         }),
         "waba-b": diagnosis({
+          send: { state: "unverified", blockCode: null, recentErrors: [sendError(131026, MINUTE)] },
           waba: { ...diagnosis().waba, health: { value: [{ entityType: "WABA", canSendMessage: "BLOCKED", errors: [{ code: 141006, subcode: 2593184 }] }] } },
         }),
+        // Answered by a verified send since.
+        "waba-c": diagnosis({ send: { state: "verified", blockCode: null, recentErrors: [sendError(131047, 20 * MINUTE)] } }),
       },
       templates: {
         "waba-a": {
@@ -76,7 +87,7 @@ describe("copilot_context_get", () => {
     const result = await run(copilotActor({ role: "viewer" }), "copilot_context_get");
 
     expect(result.structuredContent).toEqual({
-      signals: ["131005", "131042", "141006", "2593184", "already_synced"],
+      signals: ["131005", "131042", "141006", "2593184"],
       context: {
         wabas: [
           {
@@ -84,10 +95,11 @@ describe("copilot_context_get", () => {
             status: "active",
             readiness: "ready",
             phones: [{ phoneNumberId: "111" }],
-            diagnosis: expect.objectContaining({ send: expect.objectContaining({ blockCode: "131042" }) }),
+            diagnosis: expect.objectContaining({ send: expect.objectContaining({ blockCode: "131042", recentErrors: expect.arrayContaining([expect.objectContaining({ code: 368 })]) }) }),
             templates: [{ name: "order_update", language: "es", category: "UTILITY" }],
           },
           expect.objectContaining({ wabaId: "waba-b", status: "pending", templates: [] }),
+          expect.objectContaining({ wabaId: "waba-c", templates: [] }),
         ],
       },
     });
@@ -95,10 +107,11 @@ describe("copilot_context_get", () => {
     for (const leak of ["+34 600", "SECRET_BODY", "REJECTED_BODY", "displayPhoneNumber", "keys"]) expect(text).not.toContain(leak);
   });
 
-  it("keeps going with a null diagnosis when the gateway cannot read one", async () => {
+  it("keeps going with a null diagnosis or null templates when the gateway cannot read them", async () => {
     await seed([activeWaba("waba-a", "acct-a", ["111"])]);
+    await gatewayStub.fail("listTemplates", "Meta is down");
     const result = await run(copilotActor(), "copilot_context_get");
-    expect(result.structuredContent).toMatchObject({ signals: [], context: { wabas: [{ wabaId: "waba-a", diagnosis: null }] } });
+    expect(result.structuredContent).toMatchObject({ signals: [], context: { wabas: [{ wabaId: "waba-a", diagnosis: null, templates: null }] } });
   });
 });
 
@@ -110,41 +123,55 @@ describe("copilot_playbook_get", () => {
 });
 
 describe("copilot_verify", () => {
-  it("answers each check from Eccos's own state", async () => {
+  const verify = async (check: string, target?: string) =>
+    (await run(copilotActor(), "copilot_verify", { check, ...(target ? { target } : {}) })).structuredContent;
+
+  it("answers each check for one WABA from Eccos's own state", async () => {
     const blocked = activeWaba("waba-c", "acct-a", ["113"]);
     blocked.capabilities.send = { status: "blocked", changedAt: 3, blockCode: "131042", suspect: false };
-    await seed([activeWaba("waba-a", "acct-a", ["111"]), wabaIn("pending", "waba-b", "acct-a"), blocked], {
+    const reconnected = { ...activeWaba("waba-d", "acct-a", ["114"]), provisionedAt: Date.now() - MINUTE };
+    await seed([activeWaba("waba-a", "acct-a", ["111"]), wabaIn("pending", "waba-b", "acct-a"), blocked, reconnected, activeWaba("waba-e", "acct-a", ["115"])], {
       diagnosis: {
         "waba-a": diagnosis(),
         "waba-c": diagnosis({ subscribedApps: { value: { eccosSubscribed: false, otherApps: 1 } } }),
+        "waba-d": diagnosis(),
+        // Verified long ago (changedAt 3), then Meta denied access a minute ago.
+        "waba-e": diagnosis({ send: { state: "verified", blockCode: null, recentErrors: [sendError(131005, MINUTE)] } }),
+      },
+      inbound: {
+        "waba-a": [eventAt(1, Date.now() - 5 * MINUTE)],
+        // Before its new connection: webhooks have not arrived since.
+        "waba-d": [eventAt(2, Date.now() - 5 * MINUTE)],
+        "waba-e": [eventAt(3, Date.now() - 2 * DAY)],
       },
     });
-    const actor = copilotActor();
-    const verdicts = await Promise.all(
-      [
-        ["waba-connected", "waba-a"],
-        ["waba-connected", "waba-b"],
-        ["send-ok", "waba-a"],
-        ["send-ok", "waba-c"],
-        ["webhook-ok", "waba-a"],
-        ["webhook-ok", "waba-c"],
-      ].map(async ([check, target]) => (await run(actor, "copilot_verify", { check, target })).structuredContent),
-    );
-    expect(verdicts).toEqual([
-      { ok: true },
-      { ok: false, code: "pending" },
-      { ok: true },
-      { ok: false, code: "131042" },
-      { ok: true },
-      { ok: false, code: "not_subscribed" },
-    ]);
+    expect(await verify("waba-connected", "waba-a")).toEqual({ ok: true });
+    expect(await verify("waba-connected", "waba-b")).toEqual({ ok: false, code: "pending" });
+    expect(await verify("send-ok", "waba-a")).toEqual({ ok: true });
+    expect(await verify("send-ok", "waba-c")).toEqual({ ok: false, code: "131042" });
+    expect(await verify("send-ok", "waba-e")).toEqual({ ok: false, code: "131005" });
+    expect(await verify("webhook-ok", "waba-a")).toEqual({ ok: true });
+    expect(await verify("webhook-ok", "waba-c")).toEqual({ ok: false, code: "not_subscribed" });
+    expect(await verify("webhook-ok", "waba-d")).toEqual({ ok: false, code: "no_recent_event" });
+    expect(await verify("webhook-ok", "waba-e")).toEqual({ ok: false, code: "no_recent_event" });
   });
 
-  it("needs a target among several WABAs, refuses another account's, and says when there is none", async () => {
+  it("without a target, checks every WABA of the account and answers its first failure", async () => {
+    const blocked = activeWaba("waba-b", "acct-a", ["112"]);
+    blocked.capabilities.send = { status: "blocked", changedAt: 3, blockCode: "131042", suspect: false };
+    await seed([activeWaba("waba-a", "acct-a", ["111"]), blocked], { diagnosis: { "waba-a": diagnosis(), "waba-b": diagnosis() } });
+    expect(await verify("waba-connected")).toEqual({ ok: true });
+    expect(await verify("send-ok")).toEqual({ ok: false, code: "131042" });
+
+    await seed([activeWaba("waba-a", "acct-a", ["111"]), wabaIn("failed", "waba-b", "acct-a")], { diagnosis: { "waba-a": diagnosis() } });
+    expect(await verify("waba-connected")).toEqual({ ok: false, code: "failed" });
+    expect(await verify("send-ok")).toEqual({ ok: true });
+  });
+
+  it("refuses another account's WABA and an unknown check, and says when there is none", async () => {
     await seed([]);
-    expect((await run(copilotActor(), "copilot_verify", { check: "waba-connected" })).structuredContent).toEqual({ ok: false, code: "no_waba" });
-    await seed([activeWaba("waba-a", "acct-a", ["111"]), activeWaba("waba-b", "acct-a", ["112"])]);
-    expect(codeOf(await run(copilotActor(), "copilot_verify", { check: "send-ok" }))).toBe("invalid_arguments");
+    expect(await verify("waba-connected")).toEqual({ ok: false, code: "no_waba" });
+    await seed([activeWaba("waba-a", "acct-a", ["111"])]);
     expect(codeOf(await run(copilotActor(), "copilot_verify", { check: "send-ok", target: "waba-other" }))).toBe("not_found");
     expect(codeOf(await run(copilotActor(), "copilot_verify", { check: "anything" }))).toBe("invalid_arguments");
   });
@@ -210,6 +237,22 @@ describe("action tools", () => {
     expect(codeOf(refused)).toBe("upstream_error");
     expect(JSON.stringify(refused)).not.toContain("undeliverable");
     expect(codeOf(await run(copilotActor({ role: "viewer" }), "template_send_test", args))).toBe("forbidden");
+  });
+
+  it("template_send_test answers each refusal with its closed code", async () => {
+    const templates = {
+      "waba-a": { ok: true as const, data: { data: [{ name: "order_update", language: "en_US", status: "APPROVED", category: "UTILITY", components: [{ type: "BODY", text: "Hi {{1}}" }] }] } },
+    };
+    await seed([activeWaba("waba-a", "acct-a", ["111", "112"])], { templates });
+    const args = { to: "34600000011", name: "order_update", language: "en_US", phoneNumberId: "111", bodyParams: ["Ana"] };
+    const code = async (change: Record<string, unknown>) => codeOf(await run(copilotActor(), "template_send_test", { ...args, ...change }));
+    expect(await code({ to: "12" })).toBe("invalid_arguments");
+    expect(await code({ bodyParams: [] })).toBe("invalid_arguments");
+    expect(await code({ name: "missing_one" })).toBe("not_found");
+    expect(await code({ phoneNumberId: "999" })).toBe("not_found");
+    expect(await code({ wabaId: "waba-a", phoneNumberId: undefined })).toBe("invalid_arguments");
+    await seed([activeWaba("waba-a", "acct-a", ["111"])], { templates, results: { sendTemplateTest: { ok: false, code: "rate_limited", detail: null } } });
+    expect(await code({})).toBe("upstream_error");
   });
 
   it("deliveries_retry_failed refuses a reversed window, held_events_replay needs an admin", async () => {
