@@ -552,7 +552,10 @@ included; otherwise it says which action the connection lacks. Read tools carry 
 `template_delete`, `template_edit`, `api_key_revoke`, `connect_link_create` (with `replace`) and
 the cancels carry `destructiveHint`; a tool that calls Meta or the payment provider carries
 `openWorldHint`. Descriptions say what the tool does, when to use it and the one constraint that
-matters; a ceiling test keeps `tools/list` small, since every agent carries it on every turn. The
+matters. Two ceiling tests keep `tools/list` small: a strict one over what an LLM host puts in the
+model's context on every turn (each tool's name, title, description, input schema and
+annotations), and a looser one over the whole list, output schemas included, which stay on the
+wire for typed and code-mode clients. The
 server's `instructions` say to call `workspace_get` first and follow `nextTool`, that URLs in
 results are for a person to open, and that sends reach real phones and cost money. Where an account has several WABAs or
 phones, tools take `wabaId` and `phoneNumberId` and refuse ids the account does not own; with
@@ -620,14 +623,18 @@ page says so for `eccos:view`.
 
 **2.1 shipped without content.** `messages_list`, `deliveries_list` and `delivery_get` return
 metadata only: ids and wamids, direction, type, status and Meta's status trail, Meta's error code
-and title, times, phone number ids, the customer's number or BSUID, and a forward's attempts, HTTP
+and a static title for it (Meta's `error_user_title`, or Eccos's own for a known code, never Meta's
+message or `error_data.details`, which can echo what was sent), times, phone number ids, the customer's number or BSUID, and a forward's attempts, HTTP
 status, error class and event types. No text, caption, media link, interactive payload, template
 parameter or forwarded payload leaves the gateway's rows, so customer text never reaches the
 model's context (prompt injection) before 2.2 brings its consent copy and `docs/privacy.md`. Held
 events are read with `deliveries_list` (`status: held`); `number_health_get` already counts them.
 `messages_list` filters type and forward status at the gateway and the rest (wamid, phone,
 contact, until) in the MCP server, reading at most five pages of 100 rows per call and handing
-back a cursor to go on. Results point onwards: `template_send_test` to `messages_list`,
+back a cursor to go on; a wamid read of one send still applies the other filters. Times are ISO
+8601 with `Z` or an offset. `delivery_retry` refuses a held forward at the gateway (`held`): what
+a paused workspace held is released only by `held_events_replay`, which is administer, and
+`deliveries_retry_failed` moves `failed` rows only, at most 30 days of them per call. Results point onwards: `template_send_test` to `messages_list`,
 `number_health_get` with failing forwards to `deliveries_list` (failing sends to `messages_list`),
 a failed forward to `delivery_retry`, a held one to `held_events_replay`.
 

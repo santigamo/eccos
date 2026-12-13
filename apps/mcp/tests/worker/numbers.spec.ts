@@ -419,6 +419,39 @@ describe("number_health_get", () => {
     expect((await gatewayStub.calls()).map((entry) => entry.method)).not.toContain("getSubscriberConfig");
   });
 
+  it.each([
+    ["batch_failed", "deliveries_list", "Call deliveries_list with status failed to see each failed forward."],
+    ["circuit_open", "deliveries_list", "Call deliveries_list to see the forwards waiting on retries and their last error."],
+    ["forwarding_delayed", "deliveries_list", "Call deliveries_list to see the forwards waiting on retries and their last error."],
+    ["sends_failing", "messages_list", "Call messages_list with direction outbound and status failed to see Meta's errors."],
+  ] as const)("points %s at where its evidence lives", async (reason, nextTool, call_) => {
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a", [activeWaba("waba-1", "acct-a", ["111"])]),
+      status: { "waba-1": STATUS },
+      health: {
+        "waba-1": {
+          wabaId: "waba-1",
+          health: "unhealthy",
+          reason,
+          status: "active",
+          target: "waba",
+          lastForward: null,
+          held: 0,
+          sendState: "verified",
+          blockCode: null,
+          bulkPause: null,
+          quality: null,
+        },
+      },
+    });
+    const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]));
+    const result = (await call(client, "number_health_get")).structuredContent as { detail: string; nextTool: string | null };
+    await client.close();
+
+    expect(result.nextTool).toBe(nextTool);
+    expect(result.detail.endsWith(` ${call_}`)).toBe(true);
+  });
+
   it("tells a viewer with no WABA who can connect one", async () => {
     await seedA();
     const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]));

@@ -131,6 +131,18 @@ describe("delivery_get", () => {
     expect(JSON.stringify([held, redacted])).not.toContain(CONTENT);
   });
 
+  it("names each wamid once when a batch carries several statuses of one send", async () => {
+    const fixture = trafficFixture();
+    const row = fixture.deliveries?.["waba-1"]?.find((candidate) => candidate.id === 11);
+    if (row) row.payload = JSON.stringify({ events: [{ type: "delivered", transportMessageId: "wamid.OUT1" }, { type: "read", transportMessageId: "wamid.OUT1" }] });
+    await gatewayStub.seed("acct-a", fixture);
+    const client = await connect(await grantToken(viewer()));
+    const result = await structuredOf(client, "delivery_get", { deliveryId: 11 });
+    await client.close();
+
+    expect(result).toMatchObject({ delivery: { messageIds: ["wamid.OUT1"], events: { delivered: 1, read: 1 } } });
+  });
+
   it("refuses an id the WABA does not have", async () => {
     await gatewayStub.seed("acct-a", trafficFixture());
     const client = await connect(await grantToken(viewer()));
@@ -196,11 +208,39 @@ describe("delivery_retry", () => {
   });
 });
 
+describe("delivery_retry on a held forward", () => {
+  it("is refused for an operator, who cannot release what a paused workspace held, and the forward stays held", async () => {
+    await gatewayStub.seed("acct-a", trafficFixture());
+    const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
+    const text = errorOf(await call(client, "delivery_retry", { deliveryId: 14 }));
+    const after = await structuredOf(client, "delivery_get", { deliveryId: 14 });
+    await client.close();
+
+    expect(text).toBe(
+      "Forward 14 is held while the workspace is paused for billing, so it cannot be retried on its own. This connection acts for an operator, and administer needs an admin or above in this workspace. Ask such a person to do this in the Eccos console.",
+    );
+    expect(after).toMatchObject({ delivery: { status: "held" } });
+    expect(audits().map((line) => [line.outcome, line.detail, line.resource])).toEqual([["failed", "held", { wabaId: "waba-1", deliveryId: 14 }]]);
+  });
+
+  it("points an owner at held_events_replay", async () => {
+    await gatewayStub.seed("acct-a", trafficFixture());
+    const client = await connect(await grantToken(makeActor()));
+    const text = errorOf(await call(client, "delivery_retry", { deliveryId: 14 }));
+    await client.close();
+
+    expect(text).toBe(
+      "Forward 14 is held while the workspace is paused for billing, so it cannot be retried on its own. Once the workspace is resumed, call held_events_replay to forward what it held.",
+    );
+  });
+});
+
 describe("deliveries_retry_failed", () => {
   it("queues the failures inside the window and counts the redacted ones", async () => {
     await gatewayStub.seed("acct-a", trafficFixture());
     const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
     const result = await structuredOf(client, "deliveries_retry_failed", { from: iso(0), to: iso(10) });
+    const held = await structuredOf(client, "delivery_get", { deliveryId: 14 });
     await client.close();
 
     expect(result).toEqual({
@@ -212,6 +252,8 @@ describe("deliveries_retry_failed", () => {
       nextTool: "deliveries_list",
     });
     expect((await callsOf("retryFailedDeliveries"))[0]?.input).toEqual({ from: T0, to: T0 + 600_000 });
+    // Only failed forwards move: the held one inside the window stays held.
+    expect(held).toMatchObject({ delivery: { status: "held" } });
     expect(audits()).toEqual([
       expect.objectContaining({
         action: "deliveries_retry_failed",
@@ -221,16 +263,30 @@ describe("deliveries_retry_failed", () => {
     ]);
   });
 
-  it("refuses a window that ends before it starts, and a time that is not one", async () => {
+  it("refuses a window that ends before it starts or spans more than 30 days, and a time that is not one", async () => {
     await gatewayStub.seed("acct-a", trafficFixture());
     const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
     const backwards = errorOf(await call(client, "deliveries_retry_failed", { from: iso(10), to: iso(0) }));
+    const tooLong = errorOf(await call(client, "deliveries_retry_failed", { from: iso(0), to: iso(30 * 24 * 60 + 1) }));
     const garbage = await call(client, "deliveries_retry_failed", { from: "yesterday", to: iso(0) });
+    const local = await call(client, "deliveries_retry_failed", { from: "2026-12-01T09:00:00", to: iso(10) });
     await client.close();
 
     expect(backwards).toBe("from is after to. Call again with from before to.");
+    expect(tooLong).toBe("The window spans more than 30 days. Call again with at most 30 days between from and to, one window at a time.");
     expect(garbage.isError).toBe(true);
+    expect(local.isError).toBe(true);
     expect(await callsOf("retryFailedDeliveries")).toEqual([]);
+    expect(audits().map((line) => line.detail)).toEqual(["invalid_window", "window_too_long"]);
+  });
+
+  it("audits the window in one ISO form, whatever offset the call used", async () => {
+    await gatewayStub.seed("acct-a", trafficFixture());
+    const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
+    await structuredOf(client, "deliveries_retry_failed", { from: "2026-12-01T10:00:00+01:00", to: "2026-12-02" });
+    await client.close();
+
+    expect(audits()[0]).toMatchObject({ resource: { wabaId: "waba-1", from: iso(0), to: "2026-12-02T00:00:00.000Z" } });
   });
 });
 
@@ -255,6 +311,18 @@ describe("held_events_replay", () => {
       "The workspace is still paused for billing, so held events would only be held again. Call billing_link_create and give an owner or admin the link.",
     );
     expect(audits()).toEqual([expect.objectContaining({ outcome: "failed", detail: "subscription_required", resource: { replayed: null } })]);
+  });
+});
+
+describe("held_events_replay on a suspended workspace", () => {
+  it("says only Eccos support can lift it, audited with the code", async () => {
+    await gatewayStub.seed("acct-a", { ...trafficFixture(), replayHeld: { ok: false, code: "account_suspended" } });
+    const client = await connect(await grantToken(makeActor()));
+    const text = errorOf(await call(client, "held_events_replay"));
+    await client.close();
+
+    expect(text).toBe("Eccos suspended this workspace, so nothing is forwarded. The person should contact Eccos support.");
+    expect(audits()).toEqual([expect.objectContaining({ outcome: "failed", detail: "account_suspended" })]);
   });
 });
 
@@ -308,6 +376,17 @@ describe("delivery tools across workspaces", () => {
     expect(ownGet).toBe("WABA waba-b has no forward 11. Call deliveries_list to see its ids.");
     expect(ownRetry).toBe("WABA waba-b has no forward 11. Call deliveries_list to see its ids.");
     expect(replay).toMatchObject({ replayed: 0, detail: "Nothing was held." });
+    expect((await gatewayStub.calls()).filter((entry) => entry.accountId === "acct-a")).toEqual([]);
+  });
+
+  it("read nothing foreign through a cursor taken from another workspace", async () => {
+    await gatewayStub.seed("acct-a", trafficFixture());
+    await gatewayStub.seed("acct-b", { resources: accountResources("acct-b", [activeWaba("waba-b", "acct-b", ["900"])]), deliveries: { "waba-b": [] } });
+    const client = await connect(await grantToken(makeActor({ organizationId: "org-b", accountId: "acct-b" })));
+    const result = await structuredOf(client, "deliveries_list", { cursor: "15" });
+    await client.close();
+
+    expect(result).toMatchObject({ wabaId: "waba-b", deliveries: [], nextCursor: null });
     expect((await gatewayStub.calls()).filter((entry) => entry.accountId === "acct-a")).toEqual([]);
   });
 });

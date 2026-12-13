@@ -1,7 +1,7 @@
 import type { AccountWabaResource, CoexistenceResource, WabaHealthReason } from "@eccos/gateway-contract";
 import { z } from "zod";
 import { reconnectAdvice, whyDisconnected } from "./disconnect";
-import { type Guidance, offer } from "./next";
+import { type Guidance, type Step, offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
 import { isoTime, ownedWaba, wabaIdInput } from "./scope";
 
@@ -107,7 +107,7 @@ const wabaOutput = z.object({
   reference: z.string().nullable().describe("The platform's own id for this WABA."),
   status: provisioningStatus,
   reason: z.string().nullable().describe("Why it is not set up or was disconnected, as the API's code."),
-  sessionId: z.string().nullable().describe("The connect session that last connected it."),
+  sessionId: z.string().nullable(),
   phones: z.array(z.object({ phoneNumberId: z.string(), displayPhoneNumber: z.string() })),
   createdAt: z.string(),
   /** When provisioning last completed; null until it has. */
@@ -290,7 +290,16 @@ const HEALTH_DETAIL: Record<WabaHealthReason | "healthy", string> = {
 
 const counter = z.record(z.string(), z.number());
 
-const FORWARDING_FAILING: string[] = ["circuit_open", "batch_failed", "forwarding_delayed"] satisfies WabaHealthReason[];
+/** While retries are pending, every forward says why, not only the failed ones. */
+const RETRYING: Step = { tool: "deliveries_list", call: "Call deliveries_list to see the forwards waiting on retries and their last error." };
+
+/** Where a reason's evidence lives. */
+const HEALTH_NEXT: Partial<Record<WabaHealthReason, Step>> = {
+  batch_failed: { tool: "deliveries_list", call: "Call deliveries_list with status failed to see each failed forward." },
+  circuit_open: RETRYING,
+  forwarding_delayed: RETRYING,
+  sends_failing: { tool: "messages_list", call: "Call messages_list with direction outbound and status failed to see Meta's errors." },
+};
 
 export const numberHealthGet = defineTool({
   name: "number_health_get",
@@ -318,7 +327,7 @@ export const numberHealthGet = defineTool({
         error: z.enum(["http_error", "timeout", "unreachable"]).nullable(),
       })
       .nullable(),
-    held: z.number().describe("Events kept, not forwarded."),
+    held: z.number(),
     sendState: z.enum(["unverified", "verified", "blocked"]),
     blockCode: z.string().nullable(),
     bulkPause: z.object({ reason: z.enum(["quality_red", "meta_368"]), at: z.string() }).nullable(),
@@ -353,6 +362,7 @@ export const numberHealthGet = defineTool({
     const { lastForward, bulkPause, quality } = health;
     const fact = HEALTH_DETAIL[health.reason ?? "healthy"];
     const follow = waba.status === "disconnected" || health.reason === "setting_up" || health.reason === "not_connected";
+    const step: Step | undefined = follow ? { tool: "numbers_list", call: "Call numbers_list for what to do." } : health.reason ? HEALTH_NEXT[health.reason] : undefined;
     return {
       wabaId: waba.wabaId,
       health: health.health,
@@ -377,13 +387,7 @@ export const numberHealthGet = defineTool({
         outbound: status.counts.outbound,
         deliveries: status.counts.deliveries,
       },
-      ...(follow
-        ? offer(deps, actor, fact, { tool: "numbers_list", call: "Call numbers_list for what to do." })
-        : FORWARDING_FAILING.includes(health.reason ?? "")
-          ? offer(deps, actor, fact, { tool: "deliveries_list", call: "Call deliveries_list with status failed to see each failed forward." })
-          : health.reason === "sends_failing"
-            ? offer(deps, actor, fact, { tool: "messages_list", call: "Call messages_list with direction outbound and status failed to see Meta's errors." })
-            : { detail: fact, nextTool: null }),
+      ...(step ? offer(deps, actor, fact, step) : { detail: fact, nextTool: null }),
     };
   },
 });
