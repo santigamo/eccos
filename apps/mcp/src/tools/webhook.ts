@@ -50,10 +50,11 @@ export const webhookGet = defineTool({
       const view = { wabaId: null, url: account.url, source: account.url === null ? null : ("account" as const), hasSecret: account.hasSecret, lastForward: null };
       if (wabas.length === 0) {
         const connect = { tool: "connect_link_create", call: "Call connect_link_create and give the person the link to connect a number." } as const;
-        const fact =
+        const set =
           account.url === null
-            ? `No webhook is set and no WhatsApp Business account is connected yet. ${SET_IN_CONSOLE}${callable(deps, connect.tool) ? "" : " Connecting a number takes a connection link."}`
+            ? `No webhook is set and no WhatsApp Business account is connected yet. ${SET_IN_CONSOLE}`
             : `The account's webhook is set, so every number connected later forwards its events there${signing(account.hasSecret)}`;
+        const fact = `${set}${callable(deps, connect.tool) ? "" : " Connecting a number takes a connection link."}`;
         return { ...view, ...offer(deps, actor, fact, connect) };
       }
       const ids = wabas.map((waba) => waba.wabaId).sort();
