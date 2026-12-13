@@ -34,6 +34,12 @@ export const AGENT_SCOPES = {
 
 export type AgentScope = keyof typeof AGENT_SCOPES;
 
+/**
+ * Every scope the MCP resource advertises and a grant may carry: the agent scopes plus
+ * `offline_access`, so one consent also gets the refresh token that slides for 30 days (design § 3.2).
+ */
+export const MCP_SCOPES: readonly string[] = [...Object.keys(AGENT_SCOPES), "offline_access"];
+
 /** The organization roles, named by the auth baseline. */
 export type MemberRole = keyof typeof roles;
 

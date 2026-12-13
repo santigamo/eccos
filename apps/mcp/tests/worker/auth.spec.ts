@@ -1,3 +1,4 @@
+import { MCP_SCOPES } from "@eccos/console-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   ALL_SCOPES,
@@ -13,7 +14,8 @@ import {
   toolsList,
 } from "./helpers";
 
-const AGENT_SCOPES = ALL_SCOPES.filter((scope) => scope !== "offline_access");
+/** What the resource advertises: every grantable scope but offline_access, which the authorization server advertises. */
+const RESOURCE_SCOPES = MCP_SCOPES.filter((scope) => scope !== "offline_access");
 
 beforeEach(resetStubs);
 
@@ -28,7 +30,7 @@ describe("unauthenticated requests", () => {
     expect(response.status).toBe(401);
     const challenge = response.headers.get("www-authenticate") ?? "";
     expect(challenge).toContain(`resource_metadata="${METADATA_URL}"`);
-    expect(challenge).toContain(`scope="${AGENT_SCOPES.join(" ")}"`);
+    expect(challenge).toContain(`scope="${RESOURCE_SCOPES.join(" ")}"`);
     expect(await consoleStub.authorizeCalls()).toEqual([]);
   });
 
@@ -39,7 +41,7 @@ describe("unauthenticated requests", () => {
     expect(await response.json()).toEqual({
       resource: RESOURCE,
       authorization_servers: ["https://console.example.test"],
-      scopes_supported: AGENT_SCOPES,
+      scopes_supported: RESOURCE_SCOPES,
       bearer_methods_supported: ["header"],
     });
   });
@@ -82,7 +84,7 @@ describe("authorization on every request", () => {
     expect(responses[0]?.status).toBe(401);
     expect(responses[0]?.headers).toContainEqual([
       "www-authenticate",
-      `Bearer realm="OAuth", resource_metadata="${METADATA_URL}", error="invalid_token", scope="${AGENT_SCOPES.join(" ")}"`,
+      `Bearer realm="OAuth", resource_metadata="${METADATA_URL}", error="invalid_token", scope="${RESOURCE_SCOPES.join(" ")}"`,
     ]);
     for (const response of [...responses.slice(1), unknown]) expect(response).toEqual(responses[0]);
   });
