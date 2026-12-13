@@ -61,6 +61,7 @@
       },
       "devDependencies": {
         "@cloudflare/vite-plugin": "^1.42.4",
+        "@eccos/copilot-playbooks": "workspace:*",
         "@happy-dom/global-registrator": "^21.0.4",
         "@types/react": "^19.2.17",
         "@types/react-dom": "^19.2.3",
@@ -136,6 +137,13 @@
       "dependencies": {
         "@eccos/auth-baseline": "workspace:*",
         "@eccos/gateway-contract": "workspace:*",
+      },
+    },
+    "packages/copilot-playbooks": {
+      "name": "@eccos/copilot-playbooks",
+      "version": "0.1.0",
+      "dependencies": {
+        "zod": "4.5.1",
       },
     },
     "packages/core": {
@@ -376,6 +384,8 @@
     "@eccos/auth-baseline": ["@eccos/auth-baseline@workspace:packages/auth-baseline"],
 
     "@eccos/console-contract": ["@eccos/console-contract@workspace:packages/console-contract"],
+
+    "@eccos/copilot-playbooks": ["@eccos/copilot-playbooks@workspace:packages/copilot-playbooks"],
 
     "@eccos/core": ["@eccos/core@workspace:packages/core"],
 
@@ -2058,6 +2068,8 @@
     "@dotenvx/dotenvx/open": ["open@8.4.2", "", { "dependencies": { "define-lazy-prop": "^2.0.0", "is-docker": "^2.1.1", "is-wsl": "^2.2.0" } }, "sha512-7x81NCL719oNbsq/3mh+hVrAWmFuEYUqrq/Iw3kUzH8ReypT9QQ0BLoJS7/G9k6N81XjW4qHWtjWwe/9eLy1EQ=="],
 
     "@eccos/auth-baseline/@types/bun": ["@types/bun@1.4.5", "", { "dependencies": { "bun-types": "1.4.5" } }, "sha512-DpgwNI9z0L1S0gtb45QLCWgwCUcMLnsHYMJHQvpNj7erGiCGBvpggltAIeARrtobNMKMuy0UP7i56tKKgwFs/Q=="],
+
+    "@eccos/copilot-playbooks/zod": ["zod@4.5.1", "", {}, "sha512-P3GqeAEOEDqKvafVGLezbg+39YW/ze4xrD4qdS0adOY8eoI3zfjv1PQM4UwQzgT8mZKXEbqtVt8K+ZKGqkMFKg=="],
 
     "@eccos/dashboard/wrangler": ["wrangler@4.106.0", "", { "dependencies": { "@cloudflare/kv-asset-handler": "0.5.0", "@cloudflare/unenv-preset": "2.16.1", "blake3-wasm": "2.1.5", "esbuild": "0.28.1", "miniflare": "4.20260630.0", "path-to-regexp": "6.3.0", "unenv": "2.0.0-rc.24", "workerd": "1.20260630.1" }, "optionalDependencies": { "fsevents": "2.3.3" }, "peerDependencies": { "@cloudflare/workers-types": "^4.20260630.1" }, "optionalPeers": ["@cloudflare/workers-types"], "bin": { "cf-wrangler": "bin/cf-wrangler.js", "wrangler": "bin/wrangler.js", "wrangler2": "bin/wrangler.js" } }, "sha512-b6EVbsvbmAUY4bUQXT3+f8oFP8x+J5rEa5z3Akeh+6vyKiN4x8+PyZ53DPpnqdxhIihhq/a00Yq5chGJ19QXBQ=="],
 
