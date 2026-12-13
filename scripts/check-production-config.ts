@@ -23,6 +23,7 @@ function read(app: string, file: string) {
 const gateway = read("gateway", "wrangler.production.jsonc");
 const dashboard = read("dashboard", "wrangler.production.jsonc");
 const gatewayTemplate = read("gateway", "wrangler.jsonc");
+const dashboardTemplate = read("dashboard", "wrangler.jsonc");
 // apps/mcp is optional: checked when its file exists, required by scripts/deploy-mcp.sh (--mcp).
 const mcpPath = join(root, "apps", "mcp", "wrangler.production.jsonc");
 const mcp = process.argv.includes("--mcp") || existsSync(mcpPath) ? read("mcp", "wrangler.production.jsonc") : null;
@@ -120,6 +121,13 @@ if (mcp && dashboard && gateway) {
   const taken = new Set((gateway.ratelimits ?? []).map((limit) => limit.namespace_id));
   for (const limit of mcp.ratelimits ?? []) {
     if (taken.has(limit.namespace_id)) errors.push(`mcp rate limit namespace_id ${limit.namespace_id} is the gateway's too: they would share counters`);
+  }
+}
+
+// The template's flags are behaviour the code relies on (global_fetch_strictly_public is the CIMD fetch's SSRF boundary).
+if (dashboard && dashboardTemplate) {
+  for (const flag of dashboardTemplate.compatibility_flags) {
+    if (!dashboard.compatibility_flags.includes(flag)) errors.push(`dashboard compatibility_flags lacks "${flag}", which wrangler.jsonc sets`);
   }
 }
 

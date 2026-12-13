@@ -108,6 +108,7 @@ cannot happen.
 | The site's four languages keep the same sections, prices, links and hreflang set | `apps/gateway/tests/site-i18n.test.ts`, `scripts/check-site-links.sh` |
 | No timer pauses an account sooner than 24 h after its warning | `apps/gateway/tests/worker/funnel.spec.ts` |
 | A var deleted from `wrangler.production.jsonc` stays live (`keep_vars`), so billing states `FUNNEL_PAUSES` | `scripts/check-production-config.ts`, run by `bun run deploy` |
+| The production console keeps every compatibility flag its template sets (`global_fetch_strictly_public` bounds the CIMD fetch) | `scripts/check-production-config.ts`, run by `bun run deploy` and the deploy scripts |
 | The public MCP tool catalog lists every tool `apps/mcp` ships, with its scopes and approval | `apps/mcp/tests/worker/docs-catalog.spec.ts` over `apps/docs/src/content/docs/mcp.md` |
 | An `apps/mcp` deploy matches the console's `MCP_RESOURCE` and origin, binds both Workers and serves its own host | `scripts/check-production-config.ts --mcp`, run by `scripts/deploy-mcp.sh` |
 | `packages/core` stays free of HTTP and DB code | Prose only (see Rules) |
