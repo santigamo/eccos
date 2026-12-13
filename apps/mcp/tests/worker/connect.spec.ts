@@ -100,6 +100,22 @@ describe("connect_link_create", () => {
     expect((await gatewayStub.calls()).filter((entry) => entry.method === "getConnectLink")).toHaveLength(1);
   });
 
+  it("offers the replacement as nextTool to a connection that cannot follow the link's setup", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a"),
+      connectLink: { state: "connected", expiresAt: Date.UTC(2026, 10, 30), connectedPhone: "+34 600 111", creatorUserId: "u" },
+    });
+    const client = await connect(await grantToken(elevated({ actions: ["administer"] }), ["eccos:administer"]));
+    const used = await create(client);
+    await client.close();
+
+    expect(used).toMatchObject({
+      status: "exists",
+      detail: "The link connected +34 600 111. That link is spent. To connect another number, call connect_link_create with replace: true.",
+      nextTool: "connect_link_create",
+    });
+  });
+
   it("says in the audit line whether the link was created, replaced or already existed", async () => {
     await gatewayStub.seed("acct-a", {
       resources: accountResources("acct-a"),
@@ -265,6 +281,9 @@ describe("connect_session_create", () => {
     });
     expect(await gatewayStub.calls()).toEqual([{ method: "startConnectSession", accountId: "acct-a", input: INPUT }]);
     expect(infoLines.join("\n")).not.toContain("st_stub");
+    expect(infoLines.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ area: "audit", action: "connect_session_create", resource: { sessionId: "cs_stub" }, outcome: "success", detail: null }),
+    ]);
   });
 
   it.each([

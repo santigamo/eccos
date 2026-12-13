@@ -220,7 +220,7 @@ export const templatesList = defineTool({
     const templates = rows
       .map(rowOf)
       .filter((row) => (input.status ? row.status === input.status : true))
-      .filter((row) => (name ? row.name.includes(name) : true));
+      .filter((row) => (name ? row.name.toLowerCase().includes(name) : true));
     const count = `${templates.length} ${templates.length === 1 ? "template" : "templates"}`;
     return {
       wabaId: waba.wabaId,
@@ -274,10 +274,11 @@ export const templateCreate = defineTool({
     language: input.language,
     category: input.category,
   }),
-  run: async (input, actor, deps) => {
+  run: async (input, actor, deps, trail) => {
     const { gateway } = deps.for("configure");
     const draft = checked(() => validateTemplateDraft(input), "template_create");
     const waba = await ownedWaba(deps, actor, input.wabaId);
+    trail.note({ wabaId: waba.wabaId });
     const result = await gateway.createTemplate({ wabaId: waba.wabaId, ...draft }, actor.accountId);
     if (!result.ok) {
       switch (result.code) {
@@ -287,8 +288,8 @@ export const templateCreate = defineTool({
               deps,
               actor,
               `A template named "${input.name}" already exists in ${input.language} on WABA "${waba.wabaId}", or was deleted less than 30 days ago (Meta locks the name). Pick another name.`,
-              { tool: "templates_list", call: `To change the existing one, call templates_list with name "${input.name}" to find it.` },
-              { tool: "template_edit", call: "Then change it with template_edit." },
+              { tool: "templates_list", call: `Call templates_list with name "${input.name}" to find the existing one.` },
+              { tool: "template_edit", call: "To change the existing one instead, call template_edit with its id." },
             ).detail,
             result.code,
           );
@@ -356,10 +357,11 @@ export const templateEdit = defineTool({
     language: input.language,
     templateId: input.templateId,
   }),
-  run: async (input, actor, deps) => {
+  run: async (input, actor, deps, trail) => {
     const { gateway } = deps.for("configure");
     const edit = checked(() => validateTemplateEdit(input), "template_edit");
     const waba = await ownedWaba(deps, actor, input.wabaId);
+    trail.note({ wabaId: waba.wabaId });
     const result = await gateway.editTemplate({ wabaId: waba.wabaId, ...edit }, actor.accountId);
     if (!result.ok) {
       switch (result.code) {
@@ -428,9 +430,10 @@ export const templateDelete = defineTool({
     template: input.name,
     templateId: input.templateId,
   }),
-  run: async (input, actor, deps) => {
+  run: async (input, actor, deps, trail) => {
     const { gateway } = deps.for("configure");
     const waba = await ownedWaba(deps, actor, input.wabaId);
+    trail.note({ wabaId: waba.wabaId });
     const result = await gateway.deleteTemplate({ wabaId: waba.wabaId, name: input.name, templateId: input.templateId }, actor.accountId);
     if (!result.ok) {
       throw new ToolError(
@@ -545,7 +548,7 @@ export const templateSendTest = defineTool({
     template: input.name,
     language: input.language,
   }),
-  run: async (input, actor, deps) => {
+  run: async (input, actor, deps, trail) => {
     const { gateway } = deps.for("send");
     const to = recipient(input.to);
     const send = checked(
@@ -555,7 +558,9 @@ export const templateSendTest = defineTool({
     const bodyParams = send.bodyParams ?? [];
     const buttonParams = send.buttonParams ?? [];
     const waba = await ownedWaba(deps, actor, input.wabaId, { phoneNumberId: input.phoneNumberId, active: true });
+    trail.note({ wabaId: waba.wabaId });
     const phoneNumberId = ownedPhone(deps, actor, waba, input.phoneNumberId);
+    trail.note({ phoneNumberId });
 
     // Meta's name filter matches substrings, so the translation is on this page unless Meta has more.
     const listed = await deps.for("view").gateway.listTemplates(waba.wabaId, LIST_LIMIT, actor.accountId, { name: input.name });

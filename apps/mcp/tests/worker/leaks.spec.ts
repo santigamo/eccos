@@ -55,6 +55,11 @@ const FIXTURES: Record<string, AccountFixture> = {
       sendTemplateTest: { ok: false, code: "subscription_required", detail: null },
     },
   },
+  // Every write succeeds, so their success-path details are said too.
+  succeeding: {
+    resources: accountResources("acct-a", [activeWaba("w-live", "acct-a", ["4"])]),
+    templates: { "w-live": { ok: true, data: { data: [ORDER_UPDATE] } } },
+  },
 };
 
 const SEND = { to: "34600000011", name: "order_update", language: "en_US", bodyParams: ["a", "b"] };

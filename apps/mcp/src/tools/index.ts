@@ -33,9 +33,11 @@ export const TOOLS: readonly ToolDefinition[] = [
   ...DELIVERY_TOOLS,
 ];
 
-/** What every client is told on connecting, before it picks a tool. */
-export const INSTRUCTIONS = [
-  "Call workspace_get first and follow its nextTool; every result's detail and nextTool say what to do next.",
+/** What every client is told on connecting, before it picks a tool; workspace_get is named only when it is listed. */
+export const instructions = (workspaceGet: boolean) => [
+  workspaceGet
+    ? "Call workspace_get first and follow its nextTool; every result's detail and nextTool say what to do next."
+    : "Every result's detail and nextTool say what to do next.",
   "URLs in results are for a person to open in a browser; never fetch them yourself.",
   "Sends reach real phones and Meta charges the business for them, so confirm with the person before sending.",
 ].join(" ");
@@ -113,15 +115,17 @@ export function createServer(
       throw error;
     }
   };
-  const server = new McpServer({ name: "eccos", version: "0.1.0" }, { instructions: INSTRUCTIONS, ...(codec ? { requestState: { verify } } : {}) });
+  const listed = registry.filter((tool) => toolActions(tool).every((action) => actor.actions.includes(action)));
+  const server = new McpServer(
+    { name: "eccos", version: "0.1.0" },
+    { instructions: instructions(listed.some((tool) => tool.name === workspaceGet.name)), ...(codec ? { requestState: { verify } } : {}) },
+  );
   const deps = {
     ...capabilities(actor, clients),
     consoleOrigin,
     toolActions: Object.fromEntries(registry.map((tool) => [tool.name, toolActions(tool)])),
   };
   const step = { codec, console: clients.console };
-  for (const tool of registry) {
-    if (toolActions(tool).every((action) => actor.actions.includes(action))) registerTool(server, tool, actor, deps, step);
-  }
+  for (const tool of listed) registerTool(server, tool, actor, deps, step);
   return server;
 }

@@ -1,5 +1,6 @@
-import type { AccountWabaResource, CoexistenceResource, WabaDisconnectReason, WabaHealthReason } from "@eccos/gateway-contract";
+import type { AccountWabaResource, CoexistenceResource, WabaHealthReason } from "@eccos/gateway-contract";
 import { z } from "zod";
+import { reconnectAdvice, whyDisconnected } from "./disconnect";
 import { type Guidance, offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
 import { isoTime, ownedWaba, wabaIdInput } from "./scope";
@@ -20,17 +21,6 @@ const REASON_COPY = {
   not_permitted: REFUSED,
 } as const;
 
-/** The console's `disconnectedCopy` (lib/provisioning-copy.ts), for an agent. */
-const DISCONNECT_REASON: Record<WabaDisconnectReason, string> = {
-  account_deleted: "Meta reports the WhatsApp Business account was deleted.",
-  partner_removed: "the business removed Eccos as a partner of the WhatsApp Business account.",
-  app_uninstalled: "the business removed the Eccos app's access in Meta.",
-  account_disabled: "Meta disabled the WhatsApp Business account.",
-  not_found: "Meta no longer finds the WhatsApp Business account, or Eccos may not see it.",
-  token_invalid: "Meta no longer accepts the access the business granted Eccos.",
-  no_permission: "Eccos no longer has permission to use the WhatsApp Business account.",
-};
-
 /** The console's `syncUnavailableCopy` (lib/provisioning-copy.ts): one sentence per sync Meta refused. */
 function syncUnavailable(coexistence: CoexistenceResource): string {
   const lines = (["contacts", "history"] as const).flatMap((kind) => {
@@ -40,10 +30,6 @@ function syncUnavailable(coexistence: CoexistenceResource): string {
   });
   return lines.length > 0 ? lines.join(" ") : "Some WhatsApp Business app data was not imported. The person should contact Eccos support.";
 }
-
-/** Why Meta stopped letting Eccos use a disconnected WABA. */
-export const whyDisconnected = (waba: AccountWabaResource) =>
-  waba.disconnection ? DISCONNECT_REASON[waba.disconnection.reason] : "Meta stopped letting Eccos use it.";
 
 /**
  * What to tell the agent about one WABA, keyed on structured state exactly as the console's
@@ -100,30 +86,6 @@ function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps
   }
   if (coexistence.status === "unavailable") return { detail: `Live. ${syncUnavailable(coexistence)}${send}`, nextTool: null };
   return { detail: send ? `Live: it receives messages.${send}` : "Live: it sends and receives messages.", nextTool: null };
-}
-
-/**
- * How a disconnected WABA comes back, after `fact`, by Meta's reason (docs: platforms.md,
- * `waba_disconnected`): a disabled account returns on its own when Meta lifts the ban, and a
- * deleted one cannot return.
- */
-export function reconnectAdvice(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps, fact: string): Guidance {
-  const reason = waba.disconnection?.reason;
-  if (reason === "account_disabled") {
-    return {
-      detail: `${fact} Reconnecting will not help: when Meta lifts the ban, Eccos reactivates it by itself. Do not ask the person to reconnect it.`,
-      nextTool: null,
-    };
-  }
-  if (reason === "account_deleted") {
-    return { detail: `${fact} It cannot be reconnected; a workspace owner or admin removes it on the console's Numbers page.`, nextTool: null };
-  }
-  return offer(
-    deps,
-    actor,
-    `${fact} If the account still exists, the person connects it again through a new connection link; otherwise a workspace owner or admin removes it on the console's Numbers page.`,
-    { tool: "connect_link_create", call: "Call connect_link_create with replace: true and give them the link." },
-  );
 }
 
 /** What an active number's sending state adds; empty once Meta has delivered one of its messages. */
@@ -271,9 +233,10 @@ export const numberRecheck = defineTool({
   }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   audit: (input, output) => ({ wabaId: output?.wabaId ?? input.wabaId ?? null }),
-  run: async (input, actor, deps) => {
+  run: async (input, actor, deps, trail) => {
     const { gateway } = deps.for("configure");
     const waba = await ownedWaba(deps, actor, input.wabaId);
+    trail.note({ wabaId: waba.wabaId });
     // The console offers Re-check only where it can change something (numbers-table.tsx).
     if (waba.status === "active" && waba.phones.length > 0) {
       return {
@@ -441,9 +404,10 @@ export const numberReferenceSet = defineTool({
   outputSchema: z.object({ wabaId: z.string(), reference: z.string(), detail: z.string(), nextTool: z.string().nullable() }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   audit: (input, output) => ({ wabaId: output?.wabaId ?? input.wabaId ?? null }),
-  run: async (input, actor, deps) => {
+  run: async (input, actor, deps, trail) => {
     const { gateway } = deps.for("configure");
     const waba = await ownedWaba(deps, actor, input.wabaId);
+    trail.note({ wabaId: waba.wabaId });
     const result = await gateway.setWabaReference(waba.wabaId, input.reference, actor.accountId);
     if (result.ok) {
       const reference = result.waba.reference ?? "";

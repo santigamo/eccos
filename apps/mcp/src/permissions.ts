@@ -36,6 +36,7 @@ export const GATEWAY_METHODS = {
   startConnectSession: "administer",
   hasSubscriber: "view",
   getSubscriberConfig: "operate",
+  getAccountWebhook: "operate",
   hasAccountWebhook: "view",
   listTemplates: "view",
   getStatus: "view",

@@ -72,6 +72,17 @@ describe("tool inventory", () => {
     expect(instructions).toMatch(/Sends reach real phones .* confirm with the person/);
   });
 
+  it("names workspace_get in the instructions only to a connection that lists it", async () => {
+    const client = await connect(await grantToken(makeActor({ actions: ["administer"] }), ["eccos:administer"]));
+    const instructions = client.getInstructions();
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    await client.close();
+
+    expect(names).not.toContain("workspace_get");
+    expect(instructions).not.toMatch(/workspace_get/);
+    expect(instructions).toMatch(/^Every result's detail and nextTool say what to do next\./);
+  });
+
   it("takes no account or organization id in any input", async () => {
     const client = await connect(await grantToken(makeActor()));
     const { tools } = await client.listTools();

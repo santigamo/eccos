@@ -9,6 +9,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type {
   AccountKeyResource,
+  AccountWebhook,
   AccountResources,
   CreateTemplateInput,
   CreateTemplateResult,
@@ -50,8 +51,8 @@ import type {
 export interface AccountFixture {
   resources: AccountResources;
   subscriber?: Record<string, SubscriberConfig>;
-  /** Whether the account's own forwarding target is set. */
-  accountWebhook?: boolean;
+  /** The account's own forwarding target; unset when absent. */
+  accountWebhook?: AccountWebhook;
   templates?: Record<string, TemplatesResult>;
   /** What each write answers; a write without one succeeds. */
   results?: {
@@ -149,7 +150,11 @@ export class GatewayRPC extends WorkerEntrypoint {
   }
 
   async hasAccountWebhook(accountId: string): Promise<boolean> {
-    return owned("hasAccountWebhook", accountId).accountWebhook === true;
+    return (owned("hasAccountWebhook", accountId).accountWebhook?.url ?? null) !== null;
+  }
+
+  async getAccountWebhook(accountId: string): Promise<AccountWebhook> {
+    return owned("getAccountWebhook", accountId).accountWebhook ?? { url: null, hasSecret: false };
   }
 
   async listTemplates(wabaId: string, _limit: number | undefined, accountId: string, options?: { after?: string; name?: string }): Promise<TemplatesResult> {
