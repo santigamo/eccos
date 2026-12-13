@@ -467,9 +467,9 @@ authorization flow *is* the sign-up:
 4. Consent, with the option to allow sensitive actions for 24 hours in the same visit, then the
    agent holds a token for that workspace.
 
-From there the agent drives: `workspace_get` reports what is missing, `billing_checkout_link`
+From there the agent drives: `workspace_get` reports what is missing, `billing_link_create`
 returns the Creem URL when a subscription is required, `connect_link_create` returns the
-Embedded Signup link (a step-up tool, already covered when elevation was given at consent), `connect_status` and `numbers_list` follow provisioning, and the rest of
+Embedded Signup link (a step-up tool, already covered when elevation was given at consent), `connect_link_get` and `numbers_list` follow provisioning, and the rest of
 phase 1 finishes the setup.
 
 The contract's §7 describes sign-up as invite-only for the initial release. No allowlist exists in
@@ -546,8 +546,8 @@ exactly one, they default to it, as the console does. No tool takes an account o
 "Scope" is the scope of the tool's own action; the role needed follows from §3.2. ⬆ marks a step-up
 tool, which also needs a live elevation (§3.3). A tool that finds the account's WABAs
 (`listAccountResources`) also needs `eccos:view`, and is neither listed nor run without it: that is
-every tool below except `billing_get`, `billing_checkout_link`, `connect_link_create`,
-`connect_status`, `api_keys_list`, `api_key_create` and `api_key_revoke`. So `number_recheck`,
+every tool below except `billing_get`, `billing_link_create`, `connect_link_create`,
+`connect_link_get`, `api_keys_list`, `api_key_create` and `api_key_revoke`. So `number_recheck`,
 `webhook_get`, `webhook_resubscribe`, the template tools and `template_send_test`
 need view next to their own scope.
 
@@ -557,13 +557,13 @@ need view next to their own scope.
 |---|---|---|---|---|
 | `workspace_get` | Who the agent acts as, the workspace, role, granted scopes, `elevatedUntil`, and a setup checklist: subscription (only for admin or owner, who may see billing), numbers, webhook, API key, approved template | view | `authorize` result, `listAccountResources` (without `keys`), `hasSubscriber`, `listTemplates`; `getBilling` and `listApiKeys` (count only) when the connection holds administer | Nothing. The checklist mirrors `lib/setup-checklist.ts` |
 | `billing_get` | Whether numbers can be added, connected numbers, monthly price. Admin or owner, as in the console, so an agent never sees more than its person | administer | `billing/account.ts` `billingState` | `ConsoleRPC.getBilling` |
-| `billing_checkout_link` | The Creem checkout URL, or the portal when a subscription exists | administer | `billing/account.ts` `checkoutUrl`, `portalUrl` | `ConsoleRPC.startCheckout`, `openBillingPortal` |
+| `billing_link_create` | The Creem checkout URL, or the portal when a subscription exists | administer | `billing/account.ts` `checkoutUrl`, `portalUrl` | `ConsoleRPC.startCheckout`, `openBillingPortal` |
 | `connect_link_create` | Mint the Embedded Signup link for a person to open; `replace` to supersede a live one | administer ⬆ | `issueConnectLink` | Nothing. The token exists only in this result, as today |
-| `connect_status` | Link state (pending, opened, connected, unconfirmed, expired) and the number it connected. Administer, because the console reads the link only at administer and an agent never sees more than its person | administer | `getConnectLink` | Nothing |
+| `connect_link_get` | Link state (pending, opened, connected, unconfirmed, expired) and the number it connected. Administer, because the console reads the link only at administer and an agent never sees more than its person | administer | `getConnectLink` | Nothing |
 | `numbers_list` | WABAs and phones with provisioning status and error, reason code, platform `reference` and `sessionId`, coexistence state, token expiry | view | `listAccountResources`, `listWabas` | Nothing |
 | `number_recheck` | Re-run provisioning for a WABA stuck in pending or failed | configure | `reconcileWaba` | Nothing |
-| `status_get` | Health as `GET /v1/wabas/{wabaId}/health` gives it (reason, target source, last forward, held, send state, bulk pause, quality) and counters for a WABA. Never a URL or a secret | view | `getStatus`, `getWabaHealth` | Nothing |
-| `reference_set` | Fill a WABA's empty platform `reference`; another one is a conflict | configure | `setWabaReference` | Nothing |
+| `number_health_get` | Health as `GET /v1/wabas/{wabaId}/health` gives it (reason, target source, last forward, held, send state, bulk pause, quality) and counters for a WABA. Never a URL or a secret | view | `getStatus`, `getWabaHealth` | Nothing |
+| `number_reference_set` | Fill a WABA's empty platform `reference`; another one is a conflict | configure | `setWabaReference` | Nothing |
 | `connect_session_create` | A connect session for a platform's customer (platform permission, `returnUrl` on the return origin the platform set in the console) | administer ⬆ | `startConnectSession` | Nothing |
 | `webhook_get` | The subscriber URL in force and whether it is the WABA's own or the account's webhook (`source`), whether a secret is set, the last forward | operate | `getSubscriberConfig` | Nothing. The secret is never returned |
 | `webhook_set` | Not shipped (decision eccos-sqtv.3): the webhook is set on the console's Webhooks screen, and no tool removes a number | — | — | — |

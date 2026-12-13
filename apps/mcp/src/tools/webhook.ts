@@ -75,7 +75,7 @@ export const webhookResubscribe = defineTool({
   stepUp: true,
   title: "Redo the Meta webhook subscription",
   description: [
-    "Asks Meta again to send this WhatsApp Business account's (WABA) events to Eccos. Use it when status_get or the person reports that",
+    "Asks Meta again to send this WhatsApp Business account's (WABA) events to Eccos. Use it when number_health_get or the person reports that",
     "messages stopped arriving at Eccos itself; it does not change where Eccos forwards them (webhook_get shows that). Works on an active WABA;",
     "for one still being set up, call number_recheck instead. Safe to repeat.",
   ].join(" "),

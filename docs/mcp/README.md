@@ -61,17 +61,17 @@ link says it was already claimed and you did not claim it, revoke the key in the
 | You say | The assistant uses |
 | --- | --- |
 | "What's left to set up in Eccos?" | `workspace_get` |
-| "Give me the link to connect our WhatsApp number." | `connect_link_create`, then `connect_status` |
+| "Give me the link to connect our WhatsApp number." | `connect_link_create`, then `connect_link_get` |
 | "Is our number connected yet?" | `numbers_list` |
-| "Is WhatsApp working? Are messages arriving?" | `status_get` |
+| "Is WhatsApp working? Are messages arriving?" | `number_health_get` |
 | "Create a Spanish appointment reminder: Hola {{1}}, te recordamos tu cita el {{2}}." | `template_create` |
 | "Was the reminder approved by Meta?" | `templates_list` |
 | "Fix the rejected template and resubmit it." | `template_edit` |
 | "Send the reminder to my phone, +34 600 000 000, as a test." | `template_send_test` |
-| "Can we add a second number? Send me the payment link." | `billing_get`, `billing_checkout_link` |
+| "Can we add a second number? Send me the payment link." | `billing_get`, `billing_link_create` |
 | "Where do our events go?" | `webhook_get` |
 | "Create an API key for our backend." | `api_key_create` |
-| "Tag this WhatsApp account with our customer id cus_123." | `reference_set` |
+| "Tag this WhatsApp account with our customer id cus_123." | `number_reference_set` |
 | "Start a connect session for our customer cus_123." (platforms) | `connect_session_create` |
 
 The assistant cannot change where your events go or remove a number: a workspace owner or admin

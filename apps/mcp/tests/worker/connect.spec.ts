@@ -55,7 +55,7 @@ describe("connect_link_create", () => {
       connectedPhone: null,
       createdByYou: true,
       detail: expect.stringMatching(/^Give this link to the person who manages the business's WhatsApp; they open it in a browser/),
-      nextTool: "connect_status",
+      nextTool: "connect_link_get",
     });
     expect(await gatewayStub.connectLinkIssues()).toEqual([{ accountId: "acct-a", creatorUserId: actor.userId, replace: false }]);
     const token = link.url.split("#")[1] ?? "";
@@ -75,7 +75,7 @@ describe("connect_link_create", () => {
     const link = await create(client);
     await client.close();
 
-    expect(link).toMatchObject({ status: "exists", url: null, state: "opened", createdByYou: false, nextTool: "connect_status" });
+    expect(link).toMatchObject({ status: "exists", url: null, state: "opened", createdByYou: false, nextTool: "connect_link_get" });
     expect(link.detail).toMatch(/its URL was shown only to whoever made it\..*call connect_link_create with replace: true\.$/);
     expect(await gatewayStub.connectLinkIssues()).toEqual([]);
   });
@@ -179,10 +179,10 @@ describe("connect_link_create", () => {
   });
 });
 
-describe("connect_status", () => {
+describe("connect_link_get", () => {
   it("says none and names connect_link_create before any link exists", async () => {
     const client = await connect(await grantToken(makeActor()));
-    const result = await call(client, "connect_status");
+    const result = await call(client, "connect_link_get");
     await client.close();
 
     expect(result.structuredContent).toEqual({
@@ -197,10 +197,10 @@ describe("connect_status", () => {
 
   it("is administer, as in the console: not listed for a viewer or operator, and challenged without eccos:administer", async () => {
     const operator = await connect(await grantToken(makeActor({ role: "operator", actions: ["view", "operate", "send"] })));
-    expect(await listedTools(operator)).not.toContain("connect_status");
+    expect(await listedTools(operator)).not.toContain("connect_link_get");
     await operator.close();
 
-    const response = await postMcp(toolsCall("connect_status"), { token: await grantToken(makeActor({ actions: ["view"] }), ["eccos:view"]) });
+    const response = await postMcp(toolsCall("connect_link_get"), { token: await grantToken(makeActor({ actions: ["view"] }), ["eccos:view"]) });
     expect(response.status).toBe(403);
     expect(response.headers.get("www-authenticate")).toBe(
       `Bearer realm="OAuth", error="insufficient_scope", scope="eccos:administer", resource_metadata="${METADATA_URL}"`,
@@ -209,8 +209,8 @@ describe("connect_status", () => {
   });
 
   it.each([
-    ["pending", null, "connect_status"],
-    ["opened", null, "connect_status"],
+    ["pending", null, "connect_link_get"],
+    ["opened", null, "connect_link_get"],
     ["connected", "+34 600 111", "numbers_list"],
     ["unconfirmed", null, "numbers_list"],
     ["expired", null, "connect_link_create"],
@@ -221,7 +221,7 @@ describe("connect_status", () => {
       connectLink: { state, expiresAt: Date.UTC(2026, 10, 30), connectedPhone, creatorUserId: actor.userId },
     });
     const client = await connect(await grantToken(actor));
-    const status = (await call(client, "connect_status")).structuredContent as Record<string, unknown>;
+    const status = (await call(client, "connect_link_get")).structuredContent as Record<string, unknown>;
     await client.close();
 
     expect(status).toMatchObject({ state, expiresAt: "2026-11-30T00:00:00.000Z", connectedPhone, createdByYou: true, nextTool });
@@ -235,7 +235,7 @@ describe("connect_status", () => {
       connectLink: { state: "connected", expiresAt: 1, connectedPhone: "+1 555 0100", creatorUserId: "user-b" },
     });
     const client = await connect(await grantToken(makeActor()));
-    const status = (await call(client, "connect_status")).structuredContent;
+    const status = (await call(client, "connect_link_get")).structuredContent;
     await client.close();
 
     expect(status).toMatchObject({ state: "none" });

@@ -67,7 +67,7 @@ function subscriptionStep(result: BillingResult | null, actor: McpActor): Draft 
     ...base,
     state: "todo",
     fact: "A subscription is required before a number can be connected.",
-    next: { tool: "billing_checkout_link", call: "Call billing_checkout_link and give the person the link." },
+    next: { tool: "billing_link_create", call: "Call billing_link_create and give the person the link." },
   };
 }
 

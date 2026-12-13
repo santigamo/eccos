@@ -13,7 +13,7 @@
 - No tool sets the webhook or its signing secret (decision eccos-sqtv.3): agents are pointed to the
   console's Webhooks screen. No agent action may create a signing-secret claim.
 - `workspace_get` checks the webhook and template steps on every active WABA and names the ones
-  missing; a blocked step names no tool. `status_get` serves a disconnected WABA and says it can no
+  missing; a blocked step names no tool. `number_health_get` serves a disconnected WABA and says it can no
   longer send. A rate-limited `/mcp` request gets a JSON-RPC error.
 - Client guides in `docs/mcp/`.
 
@@ -32,11 +32,11 @@
 ### MCP platform tools
 
 - `numbers_list` gives each WABA its `reference`, `reason` code and `sessionId`, as `GET /v1/wabas`
-  does. `status_get` reports health as `GET /v1/wabas/{wabaId}/health` does: `reason`, `target`
+  does. `number_health_get` reports health as `GET /v1/wabas/{wabaId}/health` does: `reason`, `target`
   (`waba`, `account` or null), `lastForward`, `held`, `sendState`, `blockCode`, `bulkPause` and
   `quality`, next to its counters; never a URL or a secret. A WABA with no webhook is now
   `degraded` (`no_target`).
-- New `reference_set` (configure): fills an empty reference; another one is refused, as `PATCH
+- New `number_reference_set` (configure): fills an empty reference; another one is refused, as `PATCH
   /v1/wabas/{wabaId}` answers `409`.
 - New `connect_session_create` (administer, behind approval like `connect_link_create`): `POST
   /v1/connect-sessions` for a workspace with the platform permission, with the same `returnUrl` and

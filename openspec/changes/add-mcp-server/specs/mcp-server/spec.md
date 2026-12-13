@@ -234,11 +234,11 @@ using the existing connection-link mechanism unchanged.
 
 #### Scenario: Subscription required
 - **WHEN** the account's connect policy is `closed` and the agent acts for an owner or admin, the roles that may see billing
-- **THEN** `workspace_get` reports that a subscription is needed and `billing_checkout_link` returns the checkout URL
+- **THEN** `workspace_get` reports that a subscription is needed and `billing_link_create` returns the checkout URL
 
 #### Scenario: Outcome
 - **WHEN** a person completes Embedded Signup through the link
-- **THEN** `connect_status` reports `connected` with the number, and `numbers_list` shows the WABA's provisioning status
+- **THEN** `connect_link_get` reports `connected` with the number, and `numbers_list` shows the WABA's provisioning status
 
 ### Requirement: Phase 1 tools cover setup end to end
 

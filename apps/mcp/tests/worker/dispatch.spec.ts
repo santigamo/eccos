@@ -141,18 +141,18 @@ describe("effective permissions", () => {
       "api_key_create",
       "api_key_revoke",
       "api_keys_list",
-      "billing_checkout_link",
       "billing_get",
+      "billing_link_create",
       "connect_link_create",
+      "connect_link_get",
       "connect_session_create",
-      "connect_status",
       "fixture_configure",
       "fixture_secret_rotate",
       "fixture_thing_revoke",
+      "number_health_get",
       "number_recheck",
+      "number_reference_set",
       "numbers_list",
-      "reference_set",
-      "status_get",
       "template_create",
       "template_delete",
       "template_edit",
@@ -162,7 +162,7 @@ describe("effective permissions", () => {
       "webhook_resubscribe",
       "workspace_get",
     ]);
-    expect(await names(viewer)).toEqual(["numbers_list", "status_get", "templates_list", "workspace_get"]);
+    expect(await names(viewer)).toEqual(["number_health_get", "numbers_list", "templates_list", "workspace_get"]);
   });
 
   it.each<[string, Mode]>([

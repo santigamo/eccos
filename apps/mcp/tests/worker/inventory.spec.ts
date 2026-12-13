@@ -7,15 +7,15 @@ const TOOLS = {
   api_key_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   api_key_revoke: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   api_keys_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  billing_checkout_link: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  billing_link_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   billing_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   connect_link_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   connect_session_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  connect_status: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  connect_link_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   number_recheck: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   numbers_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  reference_set: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  status_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  number_reference_set: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  number_health_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   template_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   template_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   template_edit: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
@@ -63,6 +63,6 @@ describe("tool inventory", () => {
     const names = (await client.listTools()).tools.map((tool) => tool.name).sort();
     await client.close();
 
-    expect(names).toEqual(["numbers_list", "status_get", "templates_list", "workspace_get"]);
+    expect(names).toEqual(["number_health_get", "numbers_list", "templates_list", "workspace_get"]);
   });
 });

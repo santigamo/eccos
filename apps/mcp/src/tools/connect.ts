@@ -14,13 +14,13 @@ function linkGuidance(link: ConnectLinkSummary, actor: McpActor, deps: ToolDeps)
   switch (link.state) {
     case "pending":
       return offer(deps, actor, `The link has not been opened yet. It works until ${isoTime(link.expiresAt)}.`, {
-        tool: "connect_status",
-        call: "Make sure the person has it, then call connect_status again later.",
+        tool: "connect_link_get",
+        call: "Make sure the person has it, then call connect_link_get again later.",
       });
     case "opened":
       return offer(deps, actor, "The person opened the link and has not finished connecting a number.", {
-        tool: "connect_status",
-        call: "Call connect_status again in a minute or two.",
+        tool: "connect_link_get",
+        call: "Call connect_link_get again in a minute or two.",
       });
     case "connected":
       return offer(deps, actor, link.connectedPhone ? `The link connected ${link.connectedPhone}.` : "The link connected a WhatsApp Business account.", {
@@ -45,8 +45,8 @@ const linkView = (link: ConnectLinkSummary, actor: McpActor, deps: ToolDeps) => 
   ...linkGuidance(link, actor, deps),
 });
 
-export const connectStatus = defineTool({
-  name: "connect_status",
+export const connectLinkGet = defineTool({
+  name: "connect_link_get",
   action: "administer",
   reads: [],
   stepUp: false,
@@ -96,7 +96,7 @@ export const connectLinkCreate = defineTool({
     "through Meta's Embedded Signup. You cannot complete it yourself: give the url to the person who manages the business's WhatsApp, and treat it",
     "like a password, since whoever opens it can add a number to this workspace. The url is returned only by the call that makes it.",
     "When a link already exists and replace is false, nothing new is made and status is exists, with no url. Pass replace: true to make a new link",
-    "and stop the old one, for example when the person lost it or it was already used. Then follow progress with connect_status.",
+    "and stop the old one, for example when the person lost it or it was already used. Then follow progress with connect_link_get.",
   ].join(" "),
   inputSchema: z.object({
     replace: z
@@ -150,7 +150,7 @@ export const connectLinkCreate = defineTool({
         deps,
         actor,
         `Give this link to the person who manages the business's WhatsApp; they open it in a browser and follow Meta's steps. It works once, until ${isoTime(issued.expiresAt)}.`,
-        { tool: "connect_status", call: "Then call connect_status to follow their progress." },
+        { tool: "connect_link_get", call: "Then call connect_link_get to follow their progress." },
       ),
     };
   },

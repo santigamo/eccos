@@ -115,7 +115,7 @@ const provisioningStatus = z.enum(["pending", "active", "failed", "disconnected"
 
 const wabaOutput = z.object({
   wabaId: z.string(),
-  reference: z.string().nullable().describe("The platform's own id for this WABA, set once (reference_set or a connect session)."),
+  reference: z.string().nullable().describe("The platform's own id for this WABA, set once (number_reference_set or a connect session)."),
   status: provisioningStatus,
   reason: z
     .string()
@@ -301,8 +301,8 @@ const HEALTH_DETAIL: Record<WabaHealthReason | "healthy", string> = {
 
 const counter = z.record(z.string(), z.number());
 
-export const statusGet = defineTool({
-  name: "status_get",
+export const numberHealthGet = defineTool({
+  name: "number_health_get",
   action: "view",
   stepUp: false,
   title: "Get a WhatsApp number's health and counters",
@@ -391,12 +391,12 @@ export const statusGet = defineTool({
 
 /** Why the gateway refused a reference, for an agent. */
 const REFERENCE_REFUSED = {
-  invalid_reference: "The reference must be 1 to 128 printable ASCII characters. Call reference_set again with a valid one.",
+  invalid_reference: "The reference must be 1 to 128 printable ASCII characters. Call number_reference_set again with a valid one.",
   not_found: "That WABA is no longer connected to this workspace. Call numbers_list to see its WABAs.",
 } as const;
 
-export const referenceSet = defineTool({
-  name: "reference_set",
+export const numberReferenceSet = defineTool({
+  name: "number_reference_set",
   action: "configure",
   stepUp: false,
   title: "Tag a WhatsApp Business account with your reference",

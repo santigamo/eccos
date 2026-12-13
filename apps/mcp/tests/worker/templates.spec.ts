@@ -398,7 +398,7 @@ describe("template_delete", () => {
 });
 
 describe("template_send_test", () => {
-  const SEND = { to: "+34 600-000 011", templateName: "order_update", languageCode: "en_US", bodyParams: [" Ana ", "A-1"] };
+  const SEND = { to: "+34 600-000 011", name: "order_update", language: "en_US", bodyParams: [" Ana ", "A-1"] };
   const KEY = "8a7c1f0e-3b2d-4c5e-9f6a-1b2c3d4e5f60";
 
   it("sends from the only phone, with the recipient normalized as the console does", async () => {
@@ -412,8 +412,8 @@ describe("template_send_test", () => {
       messageId: "wamid.STUB1",
       wabaId: "waba-a",
       phoneNumberId: "111",
-      templateName: "order_update",
-      languageCode: "en_US",
+      name: "order_update",
+      language: "en_US",
     });
     expect((await writes("sendTemplateTest")).map((entry) => entry.input)).toEqual([
       { wabaId: "waba-a", phoneNumberId: "111", to: "34600000011", templateName: "order_update", languageCode: "en_US", bodyParams: ["Ana", "A-1"], idempotencyKey: KEY, source: "mcp" },
@@ -438,8 +438,8 @@ describe("template_send_test", () => {
     const client = await as();
     const result = await call(client, "template_send_test", {
       to: "34600000011",
-      templateName: "track_link",
-      languageCode: "en_US",
+      name: "track_link",
+      language: "en_US",
       buttonParams: [{ index: 0, text: "A-1" }],
       headerMedia: { format: "image", link: "https://cdn.example/p.jpg" },
     });
@@ -456,9 +456,9 @@ describe("template_send_test", () => {
     [{ bodyParams: ["Ana"] }, 'Template "order_update" (en_US) does not match: it takes exactly 2 bodyParams and 1 were given. Nothing was sent; fix the arguments and call template_send_test again.'],
     [{ buttonParams: [{ index: 0, text: "x" }] }, 'Template "order_update" (en_US) does not match: it has no dynamic URL button, so it takes no buttonParams. Nothing was sent; fix the arguments and call template_send_test again.'],
     [{ headerMedia: { format: "image", link: "https://cdn.example/p.jpg" } }, expect.stringContaining("its header carries no media, so it takes no headerMedia")],
-    [{ templateName: "spring_promo", languageCode: "es", bodyParams: [] }, 'Template "spring_promo" (es) cannot be sent from here: Its status is REJECTED; only an APPROVED template can be sent. Nothing was sent.'],
-    [{ templateName: "login_code" }, expect.stringContaining("Authentication templates carry a one-time code")],
-    [{ templateName: "missing" }, 'WABA "waba-a" has no template "missing" in en_US. Nothing was sent. Call templates_list to see its templates and languages.'],
+    [{ name: "spring_promo", language: "es", bodyParams: [] }, 'Template "spring_promo" (es) cannot be sent from here: Its status is REJECTED; only an APPROVED template can be sent. Nothing was sent.'],
+    [{ name: "login_code" }, expect.stringContaining("Authentication templates carry a one-time code")],
+    [{ name: "missing" }, 'WABA "waba-a" has no template "missing" in en_US. Nothing was sent. Call templates_list to see its templates and languages.'],
     [{ to: "12" }, expect.stringContaining("to must be a phone number in international format")],
     [{ bodyParams: ["Ana", "two\nlines"] }, "Refused before reaching Meta: template parameters cannot contain line breaks. Fix it and call template_send_test again."],
     [{ phoneNumberId: "999" }, "Phone number id 999 is not registered in this workspace. Call numbers_list to see every phone with its WABA."],
@@ -561,8 +561,8 @@ describe("template tools: two accounts", () => {
     ["template_create", { ...CREATE, wabaId: "waba-b" }],
     ["template_edit", { wabaId: "waba-b", templateId: "800100", name: "b_private", language: "en_US", bodyText: "Hi", bodyExamples: [] }],
     ["template_delete", { wabaId: "waba-b", templateId: "800100", name: "b_private" }],
-    ["template_send_test", { wabaId: "waba-b", to: "34600000011", templateName: "b_private", languageCode: "en_US", bodyParams: ["a", "b"] }],
-    ["template_send_test", { phoneNumberId: "222", to: "34600000011", templateName: "b_private", languageCode: "en_US", bodyParams: ["a", "b"] }],
+    ["template_send_test", { wabaId: "waba-b", to: "34600000011", name: "b_private", language: "en_US", bodyParams: ["a", "b"] }],
+    ["template_send_test", { phoneNumberId: "222", to: "34600000011", name: "b_private", language: "en_US", bodyParams: ["a", "b"] }],
   ];
 
   it.each(foreign)("refuses %s with account B's ids and never calls the gateway for B", async (name, args) => {

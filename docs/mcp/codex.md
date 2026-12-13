@@ -39,7 +39,7 @@ default_tools_approval_mode = "writes"
 ## Use it
 
 - "Check the Eccos setup and tell me what's missing." (`workspace_get`)
-- "Is our number healthy? Any failed forwards?" (`status_get`)
+- "Is our number healthy? Any failed forwards?" (`number_health_get`)
 - "Create a UTILITY template `order_shipped` in en_US: Hi {{1}}, order {{2}} has shipped. Then
   poll until Meta approves it." (`template_create`, `templates_list`)
 - "Send `order_shipped` to +34 600 000 000 with test values." (`template_send_test`)

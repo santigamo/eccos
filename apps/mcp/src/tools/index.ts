@@ -1,9 +1,9 @@
 import { McpServer, type ServerContext, createRequestStateCodec } from "@modelcontextprotocol/server";
 import { auditEvent } from "../audit";
 import { apiKeyCreate, apiKeyRevoke, apiKeysList } from "./api-keys";
-import { billingCheckoutLink, billingGet } from "./billing";
-import { connectLinkCreate, connectSessionCreate, connectStatus } from "./connect";
-import { numberRecheck, numbersList, referenceSet, statusGet } from "./numbers";
+import { billingLinkCreate, billingGet } from "./billing";
+import { connectLinkCreate, connectSessionCreate, connectLinkGet } from "./connect";
+import { numberRecheck, numbersList, numberReferenceSet, numberHealthGet } from "./numbers";
 import { type Clients, type ElevationState, type McpActor, type ToolDefinition, capabilities, registerTool, toolActions } from "./registry";
 import { TEMPLATE_TOOLS } from "./templates";
 import { webhookGet, webhookResubscribe } from "./webhook";
@@ -13,14 +13,14 @@ import { workspaceGet } from "./workspace-get";
 export const TOOLS: readonly ToolDefinition[] = [
   workspaceGet,
   billingGet,
-  billingCheckoutLink,
+  billingLinkCreate,
   connectLinkCreate,
-  connectStatus,
+  connectLinkGet,
   connectSessionCreate,
   numbersList,
   numberRecheck,
-  referenceSet,
-  statusGet,
+  numberReferenceSet,
+  numberHealthGet,
   webhookGet,
   webhookResubscribe,
   apiKeysList,

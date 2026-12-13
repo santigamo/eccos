@@ -649,10 +649,10 @@ export const templateSendTest = defineTool({
       .describe(
         'Recipient in international format with the country code, e.g. "+34 600 000 011" (spaces, dashes and + are fine), or a BSUID such as "US.13491208655302741918".',
       ),
-    templateName: templateName.describe(
+    name: templateName.describe(
       'Name of an APPROVED template, e.g. "order_update".',
     ),
-    languageCode: language.describe(
+    language: language.describe(
       'Language of the approved translation, e.g. "en_US".',
     ),
     bodyParams: z
@@ -700,8 +700,8 @@ export const templateSendTest = defineTool({
       ),
     wabaId: z.string(),
     phoneNumberId: z.string(),
-    templateName: z.string(),
-    languageCode: z.string(),
+    name: z.string(),
+    language: z.string(),
   }),
   annotations: {
     readOnlyHint: false,
@@ -712,15 +712,20 @@ export const templateSendTest = defineTool({
   audit: (input) => ({
     wabaId: input.wabaId ?? null,
     phoneNumberId: input.phoneNumberId ?? null,
-    template: input.templateName,
-    language: input.languageCode,
+    template: input.name,
+    language: input.language,
   }),
   run: async (input, actor, deps) => {
     const { gateway } = deps.for("send");
     const say = pointTo(deps, actor);
     const to = recipient(input.to);
     const send = checked(
-      () => validateTemplateSend(input),
+      () =>
+        validateTemplateSend({
+          ...input,
+          templateName: input.name,
+          languageCode: input.language,
+        }),
       "template_send_test",
     );
     const bodyParams = send.bodyParams ?? [];
@@ -738,13 +743,13 @@ export const templateSendTest = defineTool({
       const rows = templateRowsOf(listed.data);
       const row = rows.find(
         (candidate) =>
-          candidate.name === input.templateName &&
-          candidate.language === input.languageCode,
+          candidate.name === input.name &&
+          candidate.language === input.language,
       );
       if (!row && rows.length < LIST_LIMIT) {
         throw new ToolError(
           say(
-            `WABA "${waba.wabaId}" has no template "${input.templateName}" in ${input.languageCode}. Nothing was sent.`,
+            `WABA "${waba.wabaId}" has no template "${input.name}" in ${input.language}. Nothing was sent.`,
             "templates_list",
             "Call templates_list to see its templates and languages.",
           ),
@@ -754,7 +759,7 @@ export const templateSendTest = defineTool({
         const ready = testSendOf(row);
         if (!ready.ready)
           throw new ToolError(
-            `Template "${input.templateName}" (${input.languageCode}) cannot be sent from here: ${ready.reason} Nothing was sent.`,
+            `Template "${input.name}" (${input.language}) cannot be sent from here: ${ready.reason} Nothing was sent.`,
           );
         const wrong = mismatch(
           ready,
@@ -764,7 +769,7 @@ export const templateSendTest = defineTool({
         );
         if (wrong)
           throw new ToolError(
-            `Template "${input.templateName}" (${input.languageCode}) does not match: ${wrong}. Nothing was sent; fix the arguments and call template_send_test again.`,
+            `Template "${input.name}" (${input.language}) does not match: ${wrong}. Nothing was sent; fix the arguments and call template_send_test again.`,
           );
       }
     }
@@ -788,8 +793,8 @@ export const templateSendTest = defineTool({
         messageId: result.messageId,
         wabaId: waba.wabaId,
         phoneNumberId,
-        templateName: input.templateName,
-        languageCode: input.languageCode,
+        name: input.name,
+        language: input.language,
       };
     }
     const retrySafely = input.idempotencyKey
@@ -798,8 +803,8 @@ export const templateSendTest = defineTool({
     const message: Record<typeof result.code, string> = {
       subscription_required: say(
         "Nothing was sent: this workspace has no active subscription, so it cannot send messages. Incoming messages are still received.",
-        "billing_checkout_link",
-        "Call billing_checkout_link and give an owner or admin the link.",
+        "billing_link_create",
+        "Call billing_link_create and give an owner or admin the link.",
       ),
       account_suspended:
         "Nothing was sent: Eccos suspended this workspace, so it cannot send messages. Do not retry; the workspace owner should contact Eccos support.",
@@ -813,12 +818,12 @@ export const templateSendTest = defineTool({
       recipient_not_allowlisted:
         "Nothing was sent: Meta refused the recipient because this is a Cloud API test number, which only sends to numbers on its allowed list. Ask the person to add the recipient in Meta's WhatsApp Manager (API Setup) or to use a production number.",
       template_not_found: say(
-        `Nothing was sent: Meta has no approved translation of "${input.templateName}" in ${input.languageCode}.`,
+        `Nothing was sent: Meta has no approved translation of "${input.name}" in ${input.language}.`,
         "templates_list",
         "Call templates_list to check its status and languages.",
       ),
       parameter_mismatch: say(
-        `Nothing was sent: Meta expected different parameters for "${input.templateName}".`,
+        `Nothing was sent: Meta expected different parameters for "${input.name}".`,
         "templates_list",
         "Call templates_list and pass what its testSend field asks for.",
       ),

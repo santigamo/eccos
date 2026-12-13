@@ -54,8 +54,8 @@ describe("workspace_get", () => {
             state: "todo",
             count: null,
             detail:
-              "A subscription is required before a number can be connected. Call billing_checkout_link and give the person the link.",
-            nextTool: "billing_checkout_link",
+              "A subscription is required before a number can be connected. Call billing_link_create and give the person the link.",
+            nextTool: "billing_link_create",
             blockedBy: null,
           },
           {

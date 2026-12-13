@@ -66,15 +66,15 @@ export const billingGet = defineTool({
       ...(billing.canAddNumber
         ? { detail: `Numbers can be added. ${priced}`, nextTool: null }
         : {
-            detail: `A subscription is required before a number can be added; ${sending}. ${priced} Call billing_checkout_link and give the person the link.`,
-            nextTool: "billing_checkout_link",
+            detail: `A subscription is required before a number can be added; ${sending}. ${priced} Call billing_link_create and give the person the link.`,
+            nextTool: "billing_link_create",
           }),
     };
   },
 });
 
-export const billingCheckoutLink = defineTool({
-  name: "billing_checkout_link",
+export const billingLinkCreate = defineTool({
+  name: "billing_link_create",
   action: "administer",
   reads: [],
   stepUp: false,
@@ -107,7 +107,7 @@ export const billingCheckoutLink = defineTool({
       if (link.code === "billing_disabled") throw new ToolError(BILLING_DISABLED);
       if (link.code === "no_billing_account") {
         throw new ToolError(
-          'This workspace has never subscribed, so it has no billing portal yet. Call billing_checkout_link with purpose: "subscribe" to start a subscription.',
+          'This workspace has never subscribed, so it has no billing portal yet. Call billing_link_create with purpose: "subscribe" to start a subscription.',
         );
       }
       throw new ToolError(refusal(link.code));

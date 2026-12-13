@@ -5,9 +5,9 @@ import type { McpActor, ToolDeps } from "./registry";
 export const NEXT_TOOLS = [
   "api_key_create",
   "api_keys_list",
-  "billing_checkout_link",
+  "billing_link_create",
   "connect_link_create",
-  "connect_status",
+  "connect_link_get",
   "number_recheck",
   "numbers_list",
   "template_create",
