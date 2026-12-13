@@ -25,8 +25,8 @@ import { type Deployment, type getDashboardState, getDeployment, getHeldEvents, 
 import { getSessionUser } from "../organizations"
 import { useRootRefresh } from "../hooks/use-root-refresh"
 import { watchUnhandledSignIn } from "../lib/follow-sign-in"
-import { PUBLIC_PATHS } from "../auth/redirect-target"
-import { CONNECT_LINK_PATH } from "../lib/connect-link/api"
+import { BEARER_LINK_PATHS, PUBLIC_PATHS } from "../auth/redirect-target"
+import { OAUTH_PAGES } from "../auth/pending-authorization"
 import { type AnalyticsConfig, analyticsFor } from "../lib/analytics"
 import { normalizeSearchWabaId } from "../lib/search"
 import { PRE_WORKSPACE_ROUTES, hasWabaScope, requirementSatisfied } from "../lib/scope-requirements"
@@ -230,6 +230,9 @@ export function onboardingWorkspaceCreated(stage: DashboardState["stage"]): bool
  * The root's pathname guards as a pure decision, so they run against a held
  * snapshot as well as a fresh read (tests/root-guard.test.ts).
  *
+ * The OAuth steps (`OAUTH_PAGES`) are never redirected: a person authorizing an
+ * agent may have no workspace yet, and naming the first one is that page's job.
+ *
  * /onboarding is FIRST RUN and stays that way (`onboardingWorkspaceCreated`
  * below). Creating an ADDITIONAL workspace is a different conversation with its
  * own in-shell entry point (/workspaces/new) — see that route for the argument.
@@ -241,7 +244,7 @@ export function onboardingWorkspaceCreated(stage: DashboardState["stage"]): bool
  * the lock and the bounce cannot disagree.
  */
 export function rootRedirect(pathname: string, state: RootState): "/onboarding" | "/" | "/numbers" | undefined {
-  if (!state.ok || pathname === CONNECT_LINK_PATH) return undefined
+  if (!state.ok || BEARER_LINK_PATHS.has(pathname) || OAUTH_PAGES.has(pathname)) return undefined
   const created = onboardingWorkspaceCreated(state.data.stage)
   if (!created && !PRE_WORKSPACE_ROUTES.has(pathname)) return "/onboarding"
   if (created && pathname === "/onboarding") return "/"
@@ -271,11 +274,22 @@ function rememberLocale(locale: Locale) {
   void rememberUserLocale({ data: { locale } }).catch(() => {})
 }
 
+/**
+ * What wraps the page: the tenant chrome for a session with a workspace; else the bare page,
+ * which still carries the step-up and backup-code sheets for a signed-in user, so a page
+ * outside the chrome (approving an agent with no active workspace) can ask for a second factor.
+ */
+export function rootChrome(state: { ok: boolean; data?: { stage: string }; user?: unknown }, pathname: string): "tenant" | "signed-in" | "bare" {
+  if (state.ok && state.data?.stage !== "no-organization" && !BEARER_LINK_PATHS.has(pathname) && !OAUTH_PAGES.has(pathname)) return "tenant"
+  return state.user ? "signed-in" : "bare"
+}
+
 function RootComponent() {
   const state = Route.useLoaderData()
   const pathname = useLocation({ select: (l) => l.pathname })
   const paused = state.ok ? sendingPaused(state.data) : null
   const setupWindow = state.ok ? setupWindowFor(state.data) : null
+  const chrome = rootChrome(state, pathname)
   useRootRefresh()
   useEffect(() => watchUnhandledSignIn(window), [])
   return (
@@ -285,7 +299,7 @@ function RootComponent() {
       lanternExempt={LANTERN_EXEMPT_PATHS.has(pathname)}
       analytics={analyticsFor(pathname, state.analytics)}
     >
-      {state.ok && state.data.stage !== "no-organization" && pathname !== CONNECT_LINK_PATH ? (
+      {chrome === "tenant" ? (
         // Authenticated tenant context. The chrome wraps every state that has
         // an organization, including the one with no WABA yet: the user is
         // signed in, so they must be able to see who they are and sign out.
@@ -300,7 +314,15 @@ function RootComponent() {
       ) : (
         // Unauthenticated (or gateway-unreachable) root load: bare outlet so
         // the sign-in screen renders WITHOUT the app chrome around it.
-        <Outlet />
+        <>
+          <Outlet />
+          {chrome === "signed-in" ? (
+            <>
+              <StepUpSheet />
+              <BackupCodesSheet />
+            </>
+          ) : null}
+        </>
       )}
     </RootDocument>
     </SupportEmail.Provider>
@@ -358,7 +380,7 @@ function RootDocument({
 }
 
 /** Pre-auth brand surfaces — the silk owns the spectacle there. */
-const LANTERN_EXEMPT_PATHS = new Set([...PUBLIC_PATHS, "/invitations"])
+const LANTERN_EXEMPT_PATHS = new Set([...PUBLIC_PATHS, ...OAUTH_PAGES, "/invitations"])
 
 /**
  * The lantern (see #cursor-light in app.css). The trailing lerp is what makes
