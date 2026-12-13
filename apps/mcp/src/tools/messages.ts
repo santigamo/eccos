@@ -1,5 +1,6 @@
 import type { InboundRow, OutboundRow } from "@eccos/gateway-contract";
 import { z } from "zod";
+import { metaErrorTitle } from "./meta-errors";
 import { offer } from "./next";
 import { ToolError, defineTool } from "./registry";
 import { cursorInput, cursorOf, timeInput, trafficWaba, wabaIdInput } from "./scope";
@@ -21,7 +22,7 @@ const messageRow = z.object({
   at: z.string().describe("When Eccos stored it."),
   status: z.string().nullable().describe("Outbound: sent or failed, Meta's answer to the send."),
   errorCode: z.string().nullable(),
-  errorTitle: z.string().nullable(),
+  errorTitle: z.string().nullable().describe("Meta's title for errorCode, when known."),
   template: z.string().nullable(),
   trail: z
     .array(z.object({ type: z.string(), at: z.string(), errorCode: z.string().nullable() }))
@@ -49,10 +50,14 @@ function parsed(json: string | null): Record<string, unknown> | null {
   }
 }
 
-/** Ids, kinds, times and the counterpart only: the event's text, media and payloads never leave here. */
+/**
+ * Ids, kinds, times and the counterpart only: the event's text, media and payloads never leave here,
+ * nor its errorMessage, which carries Meta's error details.
+ */
 function inbound(row: InboundRow): MessageRow {
   const event = parsed(row.payload);
   const failed = row.type === "failed" || row.type === "scheduled_failed";
+  const errorCode = failed ? text(event?.errorCode) : null;
   return {
     id: row.id,
     direction: "inbound",
@@ -62,8 +67,8 @@ function inbound(row: InboundRow): MessageRow {
     contact: text(event?.from) ?? text(event?.to),
     at: new Date(row.received_at).toISOString(),
     status: null,
-    errorCode: failed ? text(event?.errorCode) : null,
-    errorTitle: failed ? clip(text(event?.errorMessage)) : null,
+    errorCode,
+    errorTitle: metaErrorTitle(errorCode),
     template: null,
     trail: null,
     deliveryId: row.delivery_id ?? null,
@@ -71,11 +76,12 @@ function inbound(row: InboundRow): MessageRow {
   };
 }
 
-/** The request's type and template name, never its parameters; Meta's error code and title, never its details. */
+/** The request's type and template name, never its parameters; Meta's error code and title, never its message or details. */
 function outbound(row: OutboundRow): MessageRow {
   const request = parsed(row.request);
   const template = record(request?.template);
   const error = record(parsed(row.error)?.error);
+  const errorCode = text(error?.code);
   return {
     id: row.id,
     direction: "outbound",
@@ -85,8 +91,8 @@ function outbound(row: OutboundRow): MessageRow {
     contact: row.recipient,
     at: new Date(row.created_at).toISOString(),
     status: row.status,
-    errorCode: text(error?.code),
-    errorTitle: clip(text(error?.error_user_title) ?? text(error?.message)),
+    errorCode,
+    errorTitle: clip(text(error?.error_user_title)) ?? metaErrorTitle(errorCode),
     template: text(template?.name),
     trail: (row.trail ?? []).map((event) => ({ type: event.type, at: new Date(event.at).toISOString(), errorCode: event.errorCode })),
     deliveryId: null,
@@ -109,13 +115,14 @@ async function scan<R extends { id: number }>(
   let cursor = before;
   for (let reads = 0; reads < SCAN_PAGES; reads++) {
     const rows = await read(cursor, page);
-    for (const row of rows) {
+    const last = rows.length < page;
+    for (const [index, row] of rows.entries()) {
       cursor = row.id;
       if (since !== undefined && at(row) < since) return { rows: kept, next: null, scanned: false };
       if (keep(row)) kept.push(row);
-      if (kept.length === limit) return { rows: kept, next: row.id, scanned: false };
+      if (kept.length === limit) return { rows: kept, next: last && index === rows.length - 1 ? null : row.id, scanned: false };
     }
-    if (rows.length < page) return { rows: kept, next: null, scanned: false };
+    if (last) return { rows: kept, next: null, scanned: false };
   }
   return { rows: kept, next: cursor ?? null, scanned: true };
 }
@@ -164,6 +171,15 @@ export const messagesList = defineTool({
     }
     const since = input.since === undefined ? undefined : Date.parse(input.since);
     const until = input.until === undefined ? undefined : Date.parse(input.until);
+    if (since !== undefined && until !== undefined && since > until) {
+      throw new ToolError("since is after until. Call again with since before until.", "invalid_window");
+    }
+    const matches = (row: MessageRow) =>
+      (input.messageId === undefined || row.messageId === input.messageId) &&
+      (input.phoneNumberId === undefined || row.phoneNumberId === input.phoneNumberId) &&
+      (input.contact === undefined || (row.contact !== null && digits(row.contact) === digits(input.contact))) &&
+      (inboundCall || input.type === undefined || row.type === input.type) &&
+      (until === undefined || Date.parse(row.at) <= until);
     const result = (messages: MessageRow[], next: number | null, scanned = false) => {
       const more = next === null ? "" : scanned ? " More rows were checked than one call reads; pass nextCursor to keep looking." : " Pass nextCursor for older ones.";
       const failedForward = messages.some((row) => row.forwardStatus === "failed");
@@ -184,10 +200,17 @@ export const messagesList = defineTool({
     if (!inboundCall && input.messageId !== undefined) {
       const read = await gateway.readOutboundMessage({ organizationId: actor.organizationId, wabaId: waba.wabaId }, { messageId: input.messageId });
       if (read.scope.accountId !== actor.accountId) throw new Error("the outbound read resolved another account");
-      if (!read.data) {
-        return { wabaId: waba.wabaId, messages: [], nextCursor: null, detail: `WABA ${waba.wabaId} has no send with messageId ${input.messageId}.`, nextTool: null };
+      const row = read.data && outbound(read.data);
+      // The other filters still apply to the one send this wamid names.
+      const kept =
+        row &&
+        matches(row) &&
+        (since === undefined || Date.parse(row.at) >= since) &&
+        (input.status === undefined || row.status === input.status);
+      if (!kept) {
+        const others = row ? " that matches the other filters" : "";
+        return { wabaId: waba.wabaId, messages: [], nextCursor: null, detail: `WABA ${waba.wabaId} has no send with messageId ${input.messageId}${others}.`, nextTool: null };
       }
-      const row = outbound(read.data);
       const last = row.trail?.at(-1);
       const detail =
         row.status === "failed"
@@ -199,12 +222,6 @@ export const messagesList = defineTool({
     }
 
     const before = cursorOf(input.cursor);
-    const matches = (row: MessageRow) =>
-      (input.messageId === undefined || row.messageId === input.messageId) &&
-      (input.phoneNumberId === undefined || row.phoneNumberId === input.phoneNumberId) &&
-      (input.contact === undefined || (row.contact !== null && digits(row.contact) === digits(input.contact))) &&
-      (inboundCall || input.type === undefined || row.type === input.type) &&
-      (until === undefined || Date.parse(row.at) <= until);
     const filtered =
       input.messageId !== undefined || input.phoneNumberId !== undefined || input.contact !== undefined || until !== undefined || (!inboundCall && input.type !== undefined);
     const options = { keep: matches, at: (row: MessageRow) => Date.parse(row.at), since, limit: input.limit, before, filtered };

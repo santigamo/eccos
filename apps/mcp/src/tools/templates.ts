@@ -88,7 +88,7 @@ const testSend = z.union([
     ready: z.literal(true),
     bodyParamCount: z.number().int(),
     buttonParams: z.array(z.object({ index: z.number().int(), urlPrefix: z.string() })).describe("One entry per dynamic URL button."),
-    headerMedia: z.enum(["image", "video", "document"]).nullable().describe("When set, headerMedia with this format is needed."),
+    headerMedia: z.enum(["image", "video", "document"]).nullable(),
   }),
   z.object({ ready: z.literal(false), reason: z.string() }),
 ]);

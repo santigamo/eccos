@@ -28,6 +28,7 @@ import type {
   OutboundListOpts,
   OutboundRow,
   ReplayHeldResult,
+  RetryDeliveryResult,
   RetryFailedResult,
   RetryFailedWindow,
   ScopedOrg,
@@ -369,10 +370,11 @@ export class GatewayRPC extends WorkerEntrypoint {
     return owned("getDelivery", accountId, wabaId, { id }).deliveries?.[wabaId]?.find((row) => row.id === id) ?? null;
   }
 
-  /** As the DO: a missing row has no previous status, a redacted one cannot be replayed. */
-  async retryDelivery(id: number, wabaId: string, accountId: string): Promise<{ ok: boolean; previousStatus: string | null }> {
+  /** As the DO: a missing row has no previous status, a held one waits for replayHeldEvents, a redacted one cannot be replayed. */
+  async retryDelivery(id: number, wabaId: string, accountId: string): Promise<RetryDeliveryResult> {
     const row = owned("retryDelivery", accountId, wabaId, { id }).deliveries?.[wabaId]?.find((candidate) => candidate.id === id);
     if (!row) return { ok: false, previousStatus: null };
+    if (row.status === "held") return { ok: false, previousStatus: "held", code: "held" };
     if (row.payload === "") return { ok: false, previousStatus: row.status };
     const previousStatus = row.status;
     Object.assign(row, { status: "pending", attempts: 0, last_error: null, finished_at: null });

@@ -167,9 +167,18 @@ export const cursorInput = z.string().regex(/^\d{1,15}$/).optional().describe("n
 
 export const cursorOf = (cursor: string | undefined) => (cursor === undefined ? undefined : Number(cursor));
 
-/** An ISO 8601 time. Checked with `Date.parse`, not zod's date-time pattern, which would add 400 characters to tools/list. */
+/** A date, or a date and time with Z or an offset, so no time depends on where the server runs. */
+const ISO_8601 = /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,9})?)?(Z|[+-]\d{2}:?\d{2}))?$/;
+
+/**
+ * An ISO 8601 time. Checked in a refinement, not zod's date-time pattern, which would add 400
+ * characters to tools/list.
+ */
 export const timeInput = z
   .string()
   .max(40)
-  .refine((value) => !Number.isNaN(Date.parse(value)), "an ISO 8601 time, e.g. 2026-12-01T00:00:00Z")
-  .describe("ISO 8601.");
+  .refine((value) => ISO_8601.test(value) && !Number.isNaN(Date.parse(value)), "an ISO 8601 time with Z or an offset, e.g. 2026-12-01T00:00:00Z")
+  .describe("ISO 8601; a time needs Z or an offset.");
+
+/** A time the schema accepted, as the one ISO form an audit line records. */
+export const isoInput = (value: string) => new Date(Date.parse(value)).toISOString();

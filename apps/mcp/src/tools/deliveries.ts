@@ -3,7 +3,7 @@ import { forwardFailure } from "@eccos/gateway-contract/forward-failure";
 import { z } from "zod";
 import { type Step, offer } from "./next";
 import { ToolError, defineTool } from "./registry";
-import { cursorInput, cursorOf, isoTime, timeInput, trafficWaba, wabaIdInput } from "./scope";
+import { cursorInput, cursorOf, isoInput, isoTime, timeInput, trafficWaba, wabaIdInput } from "./scope";
 
 const deliveryRow = z.object({
   id: z.number(),
@@ -15,7 +15,7 @@ const deliveryRow = z.object({
   createdAt: z.string(),
   finishedAt: z.string().nullable(),
   nextAttemptAt: z.string().nullable(),
-  events: z.record(z.string(), z.number()).describe("Events in the batch, by type."),
+  events: z.record(z.string(), z.number()).describe("Count by event type."),
   retryable: z.boolean().describe("False once retention removed its events."),
 });
 
@@ -60,6 +60,9 @@ const RETRY_WINDOW: Step = { tool: "deliveries_retry_failed", call: "Call delive
 const REPLAY: Step = { tool: "held_events_replay", call: "Once the workspace is resumed, call held_events_replay to forward what it held." };
 
 const deliveryId = z.number().int().positive().describe("The id from deliveries_list.");
+
+/** The widest window deliveries_retry_failed queues at once: old events reach the customer's system late. */
+const MAX_RETRY_WINDOW_DAYS = 30;
 
 export const deliveriesList = defineTool({
   name: "deliveries_list",
@@ -128,9 +131,12 @@ export const deliveryGet = defineTool({
       );
     }
     const found = delivery(row);
-    const messageIds = (eventsOf(row.payload) ?? [])
-      .map((event) => event.messageId ?? event.transportMessageId)
-      .filter((id): id is string => typeof id === "string");
+    // A batch can carry several statuses of one send.
+    const messageIds = [
+      ...new Set(
+        (eventsOf(row.payload) ?? []).map((event) => event.messageId ?? event.transportMessageId).filter((id): id is string => typeof id === "string"),
+      ),
+    ];
     const fact: Record<Delivery["status"], string> = {
       delivered: "The webhook answered 2xx.",
       pending: found.attempts === 0 ? "Queued; nothing has been tried yet, or no webhook is set." : "Waiting to be tried again.",
@@ -177,6 +183,12 @@ export const deliveryRetry = defineTool({
         "not_found",
       );
     }
+    if (!result.ok && result.code === "held") {
+      throw new ToolError(
+        offer(deps, actor, `Forward ${input.deliveryId} is held while the workspace is paused for billing, so it cannot be retried on its own.`, REPLAY).detail,
+        "held",
+      );
+    }
     if (!result.ok) throw new ToolError(`Forward ${input.deliveryId} cannot be retried: retention removed its events, so only its metadata remains.`, "redacted");
     const previousStatus = result.previousStatus as string;
     trail.detail(previousStatus);
@@ -197,7 +209,7 @@ export const deliveriesRetryFailed = defineTool({
   stepUp: false,
   title: "Retry failed webhook forwards",
   description: [
-    "Queues again every failed forward of one WABA queued between from and to, after the webhook was fixed. Each goes out with the same",
+    `Queues again every failed forward of one WABA queued between from and to (at most ${MAX_RETRY_WINDOW_DAYS} days apart), after the webhook was fixed. Each goes out with the same`,
     "x-idempotency-key; old events reach the customer's system late, so pick the window with the person.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput, from: timeInput, to: timeInput }),
@@ -210,12 +222,18 @@ export const deliveriesRetryFailed = defineTool({
     nextTool: z.string().nullable(),
   }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  audit: (input, output) => ({ wabaId: output?.wabaId ?? input.wabaId ?? null, from: input.from, to: input.to }),
+  audit: (input, output) => ({ wabaId: output?.wabaId ?? input.wabaId ?? null, from: isoInput(input.from), to: isoInput(input.to) }),
   run: async (input, actor, deps, trail) => {
     const { gateway } = deps.for("operate");
     const from = Date.parse(input.from);
     const to = Date.parse(input.to);
-    if (from > to) throw new ToolError("from is after to. Call again with from before to.");
+    if (from > to) throw new ToolError("from is after to. Call again with from before to.", "invalid_window");
+    if (to - from > MAX_RETRY_WINDOW_DAYS * 86_400_000) {
+      throw new ToolError(
+        `The window spans more than ${MAX_RETRY_WINDOW_DAYS} days. Call again with at most ${MAX_RETRY_WINDOW_DAYS} days between from and to, one window at a time.`,
+        "window_too_long",
+      );
+    }
     const waba = await trafficWaba(deps, actor, input.wabaId);
     trail.note({ wabaId: waba.wabaId });
     const { requeued, skippedRedacted } = await gateway.retryFailedDeliveries({ from, to }, waba.wabaId, actor.accountId);

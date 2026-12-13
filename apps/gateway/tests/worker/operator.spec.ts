@@ -107,6 +107,18 @@ describe("EccosGateway operator reads", () => {
     });
   });
 
+  it("retryDelivery refuses a held delivery, which only replayHeldEvents releases", async () => {
+    await seed();
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      const [d] = i.listDeliveries();
+      i.sql.exec("UPDATE deliveries SET status='held' WHERE id=?", d!.id);
+      expect(i.retryDelivery(d!.id)).toEqual({ ok: false, previousStatus: "held", code: "held" });
+      expect(i.retryFailedDeliveries(0, Date.now() + 60_000)).toEqual({ requeued: 0, skippedRedacted: 0 });
+      expect(i.getDelivery(d!.id)?.status).toBe("held");
+    });
+    expect(await makeRpc().retryDelivery(1, TEST_WABA_ID, TEST_ACCOUNT_ID)).toEqual({ ok: false, previousStatus: "held", code: "held" });
+  });
+
   // Durable Object SQL binds at most 100 variables per statement (Sentry ECCOS-GATEWAY-6).
   it("lists a full 200-row page whose rows name more than 100 ids", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {

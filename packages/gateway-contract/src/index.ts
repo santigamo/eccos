@@ -340,6 +340,16 @@ export interface HeldEvents {
 /** A replay of the held backlog; refused while the account is still paused. */
 export type ReplayHeldResult = { ok: true; replayed: number } | { ok: false; code: "subscription_required" | "account_suspended" };
 
+/**
+ * `previousStatus` null: no such delivery. Not ok with a status: retention emptied its payload, or
+ * `code: "held"`, a delivery held while the account was paused, which only `replayHeldEvents` releases.
+ */
+export interface RetryDeliveryResult {
+  ok: boolean;
+  previousStatus: string | null;
+  code?: "held";
+}
+
 export interface RetryFailedResult {
   /** Rows moved back to `pending`, attempts reset. */
   requeued: number;
@@ -1573,11 +1583,7 @@ export interface GatewayApi {
   getConversation(opts: ConversationOpts, accountId: string): Promise<CursorPage<MessageRecord>>;
   listDeliveries(opts: DeliveryListOpts, accountId: string): Promise<DeliveryRecord[]>;
   getDelivery(id: number, wabaId: string, accountId: string): Promise<DeliveryRecord | null>;
-  retryDelivery(
-    id: number,
-    wabaId: string,
-    accountId: string,
-  ): Promise<{ ok: boolean; previousStatus: string | null }>;
+  retryDelivery(id: number, wabaId: string, accountId: string): Promise<RetryDeliveryResult>;
   /** Re-enqueue every failed delivery enqueued inside the window (eccos-r92o). */
   retryFailedDeliveries(
     window: RetryFailedWindow,

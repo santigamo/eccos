@@ -71,14 +71,17 @@ describe("messages_list", () => {
     await client.close();
 
     expect(result.messages.map((row) => [row.id, row.type, row.messageId, row.contact, row.deliveryId, row.forwardStatus])).toEqual([
+      [5, "scheduled_failed", null, "34600555666", null, null],
       [4, "reply", "wamid.IN4", "34600999888", null, null],
       [3, "failed", "wamid.OUT3", null, 12, "pending"],
       [2, "delivered", "wamid.OUT1", null, 11, "failed"],
       [1, "message", "wamid.IN1", "34600111222", 10, "delivered"],
     ]);
-    expect(result.messages[1]).toMatchObject({ errorCode: "131047", errorTitle: "Re-engagement message", trail: null, template: null });
+    // Meta's details never leave: a known code gets Meta's static title, an unknown one none.
+    expect(result.messages[2]).toMatchObject({ errorCode: "131047", errorTitle: "Re-engagement message", trail: null, template: null });
+    expect(result.messages[0]).toMatchObject({ errorCode: "999001", errorTitle: null });
     expect(result).toMatchObject({
-      detail: "4 inbound messages on WABA waba-1. Some were not forwarded to the webhook. Call deliveries_list with status failed to see why and retry them.",
+      detail: "5 inbound messages on WABA waba-1. Some were not forwarded to the webhook. Call deliveries_list with status failed to see why and retry them.",
       nextTool: "deliveries_list",
     });
     expect(JSON.stringify(result)).not.toContain(CONTENT);
@@ -100,6 +103,50 @@ describe("messages_list", () => {
     expect(byWamid.messages.map((row) => row.id)).toEqual([3]);
     expect(window.messages.map((row) => row.id)).toEqual([2]);
     expect(images.messages.map((row) => row.id)).toEqual([3]);
+  });
+
+  it("applies the other filters to the send a wamid names", async () => {
+    await gatewayStub.seed("acct-a", trafficFixture());
+    const client = await connect(await grantToken(viewer()));
+    const kept = await list(client, { direction: "outbound", messageId: "wamid.OUT1", phoneNumberId: "111", contact: "34600111222", since: iso(0), until: iso(1) });
+    const misses = [
+      await list(client, { direction: "outbound", messageId: "wamid.OUT1", contact: "34600999888" }),
+      await list(client, { direction: "outbound", messageId: "wamid.OUT1", status: "failed" }),
+      await list(client, { direction: "outbound", messageId: "wamid.OUT1", type: "text" }),
+      await list(client, { direction: "outbound", messageId: "wamid.OUT1", since: iso(2) }),
+      await list(client, { direction: "outbound", messageId: "wamid.OUT1", phoneNumberId: "222" }),
+    ];
+    await client.close();
+
+    expect(kept.messages.map((row) => row.id)).toEqual([1]);
+    for (const miss of misses) {
+      expect(miss).toMatchObject({ messages: [], detail: "WABA waba-1 has no send with messageId wamid.OUT1 that matches the other filters." });
+    }
+  });
+
+  it("refuses a window that ends before it starts, and a time without a timezone", async () => {
+    await gatewayStub.seed("acct-a", trafficFixture());
+    const client = await connect(await grantToken(viewer()));
+    const backwards = errorOf(await call(client, "messages_list", { direction: "outbound", since: iso(2), until: iso(1) }));
+    const local = await call(client, "messages_list", { direction: "outbound", since: "2026-12-01T09:00:00" });
+    const offset = await list(client, { direction: "outbound", since: "2026-12-01T10:02:00+01:00" });
+    const day = await list(client, { direction: "outbound", until: "2026-12-01" });
+    await client.close();
+
+    expect(backwards).toBe("since is after until. Call again with since before until.");
+    expect(local.isError).toBe(true);
+    expect(offset.messages.map((row) => row.id)).toEqual([3, 2]);
+    expect(day.messages).toEqual([]);
+  });
+
+  it("ends a filtered page without a cursor when its last match is the oldest row", async () => {
+    await gatewayStub.seed("acct-a", trafficFixture());
+    const client = await connect(await grantToken(viewer()));
+    const result = await list(client, { direction: "outbound", contact: "34600111222", limit: 2 });
+    await client.close();
+
+    expect(result.messages.map((row) => row.id)).toEqual([3, 1]);
+    expect(result).toMatchObject({ nextCursor: null, detail: "2 outbound messages on WABA waba-1." });
   });
 
   it("pages with a cursor", async () => {
@@ -175,6 +222,18 @@ describe("messages_list across workspaces", () => {
 
     for (const text of texts) expect(text).toBe("WABA waba-1 is not connected to this workspace. Its WABAs are: waba-b. Call numbers_list to see them.");
     expect(own).toMatchObject({ messages: [], detail: "WABA waba-b has no send with messageId wamid.OUT1." });
+    expect((await gatewayStub.calls()).filter((entry) => entry.accountId === "acct-a")).toEqual([]);
+  });
+
+  it("reads nothing foreign through a cursor taken from another workspace", async () => {
+    await gatewayStub.seed("acct-a", trafficFixture());
+    await gatewayStub.seed("acct-b", { ...trafficFixture("acct-b", "waba-b"), inbound: { "waba-b": [] }, outbound: { "waba-b": [] } });
+    const client = await connect(await grantToken(makeActor({ organizationId: "org-b", accountId: "acct-b" })));
+    const inbound = await list(client, { direction: "inbound", cursor: "4" });
+    const outbound = await list(client, { direction: "outbound", cursor: "3" });
+    await client.close();
+
+    expect([inbound.messages, outbound.messages]).toEqual([[], []]);
     expect((await gatewayStub.calls()).filter((entry) => entry.accountId === "acct-a")).toEqual([]);
   });
 });
