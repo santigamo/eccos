@@ -1,5 +1,7 @@
 import type { BillingStatus, GatewayApi } from "@eccos/gateway-contract";
 import type { FunnelMailInput, FunnelMailResult } from "@eccos/gateway-contract/funnel-mail";
+import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts";
+import { alertLink } from "../lib/proactive-alerts";
 import { LOCAL_ORIGIN } from "../auth/config";
 import { ConsoleMailSender, deriveIdempotencyKey, mailLocale, MailProviderError, type MailSender, type MailTemplate } from "../auth/mail";
 import { ReccadoMailSender } from "../auth/mail-reccado";
@@ -7,8 +9,16 @@ import { dateLocale } from "../i18n/format";
 import type { Locale } from "../i18n/locales";
 import { mail as mailCopy } from "../messages/mail";
 
-/** A ledger row's kind: the gateway's four, plus the console's own recovery email. */
-export type FunnelKind = FunnelMailInput["kind"] | "recovery";
+/**
+ * A ledger row's kind: the gateway's, plus the console's own recovery email. A proactive alert
+ * is one row per raise (`alertLedgerKind`), so the same category may mail again a week later.
+ */
+export type FunnelKind = Exclude<FunnelMailInput["kind"], "proactive_alert"> | "recovery" | `alert:${string}`;
+
+/** `alert:<category>:<waba or account>:<raisedAt>`, the gateway's raise. */
+export function alertLedgerKind(alert: ProactiveAlert): `alert:${string}` {
+  return `alert:${alert.category}:${alert.wabaId ?? "account"}:${alert.raisedAt}`;
+}
 
 export interface FunnelDeps {
   db: D1Database;
@@ -138,6 +148,19 @@ function compose(input: FunnelMailInput, phone: string | undefined, origin: stri
         template: "funnel-activation-nudge",
         variables: (locale) => ({ phone: phone ?? mailCopy[locale].yourNumber, url: new URL(SETUP_PATH, origin).href }),
       };
+    case "proactive_alert": {
+      const link = alertLink(input.alert);
+      const url = new URL(link.to, origin);
+      for (const [key, value] of Object.entries(link.search)) if (value) url.searchParams.set(key, value);
+      return {
+        template: "funnel-alert",
+        variables: (locale) => {
+          const m = mailCopy[locale].funnel.alert;
+          const number = input.alert.displayPhoneNumber ?? mailCopy[locale].yourNumber;
+          return { situation: m.situation[input.alert.category](number, input.alert.code), action: m.action[input.alert.category], url: url.href };
+        },
+      };
+    }
     case "never_activated_warning":
       return {
         template: "funnel-never-activated",
@@ -165,14 +188,15 @@ export async function sendFunnelEmail(deps: FunnelDeps, input: FunnelMailInput):
   if (!link || link.status !== "active" || link.accountId !== input.accountId) {
     return { status: "skipped", reason: "not_linked" };
   }
-  const stillIn = ONLY_UNSUBSCRIBED[input.kind];
+  const stillIn = input.kind === "proactive_alert" ? undefined : ONLY_UNSUBSCRIBED[input.kind];
   if (stillIn) {
     const billing = await deps.gateway.getAccountBilling(input.accountId);
     if (billing && billing.billingStatus !== stillIn) return { status: "skipped", reason: "subscribed" };
   }
   const { phones } = await deps.gateway.listAccountResources(input.accountId);
   const { template, variables } = compose(input, phones[0]?.displayPhoneNumber, deps.origin);
-  return deliver(deps, { accountId: input.accountId, organizationId: input.organizationId, kind: input.kind }, template, variables);
+  const kind = input.kind === "proactive_alert" ? alertLedgerKind(input.alert) : input.kind;
+  return deliver(deps, { accountId: input.accountId, organizationId: input.organizationId, kind }, template, variables);
 }
 
 /**
@@ -212,7 +236,8 @@ export async function deliver(
         locale: to.locale,
         to: to.email,
         variables: { name: to.name, ...variables(to.locale) },
-        idempotencyKey: await deriveIdempotencyKey(template, to.email, row.accountId),
+        // A recurring kind keys on its row too, or the provider would dedupe next week's alert into this one.
+        idempotencyKey: await deriveIdempotencyKey(template, to.email, row.kind.startsWith("alert:") ? `${row.accountId}:${row.kind}` : row.accountId),
       });
     } catch (err) {
       if (!(err instanceof MailProviderError && err.kind === "idempotency_conflict")) throw err;

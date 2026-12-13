@@ -1,3 +1,4 @@
+import type { ProactiveAlert, ProactiveAlertRef } from "./proactive-alerts";
 import type { BillingStatus } from "./billing-status";
 import type { BroadcastPreflight, CreateBroadcastInput, CreateBroadcastResult } from "./broadcast-create";
 import type { CopilotDiagnosis } from "./copilot-diagnosis";
@@ -1598,6 +1599,12 @@ export interface GatewayApi {
   getHeldEvents(accountId: string): Promise<HeldEvents>;
   /** Queues the held backlog for forwarding, oldest first. The console allows it to owners and admins. */
   replayHeldEvents(accountId: string): Promise<ReplayHeldResult>;
+  /** The account's open, undismissed proactive alerts; empty while `PROACTIVE_ALERTS_ENABLED` is off. */
+  listProactiveAlerts(accountId: string): Promise<ProactiveAlert[]>;
+  /** Hides one raised alert for the whole workspace until it is raised again. False when it is not open. */
+  dismissProactiveAlert(accountId: string, alert: ProactiveAlertRef): Promise<boolean>;
+  /** A connect attempt Meta answered with an error code: counted towards the `connect_failed` alert. */
+  recordConnectFailure(accountId: string, code: string): Promise<void>;
   /** One page of Meta's templates; `after` is the cursor of the next page, `name` Meta's substring filter. */
   listTemplates(
     wabaId: string,

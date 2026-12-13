@@ -63,6 +63,19 @@ import {
   warningAt,
 } from "./funnel";
 import { withTimeout } from "./with-timeout";
+import type { ProactiveAlert, ProactiveAlertRef } from "@eccos/gateway-contract/proactive-alerts";
+import {
+  type AlertFacts,
+  alertConditions,
+  alertMailKind,
+  alertView,
+  dismissAlert,
+  noteConnectFailure,
+  openAlerts,
+  PROACTIVE_ALERTS_SCHEMA,
+  proactiveAlertsOn,
+  reconcileAlerts,
+} from "./proactive-alerts";
 import { sha256Hex, toBase64Url } from "./encoding";
 import {
   coexistenceSyncStatus,
@@ -1008,6 +1021,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       this.sql.exec(CONNECT_LINKS_SCHEMA);
       this.sql.exec(WABA_NOTICE_HANDOFFS_SCHEMA);
       this.sql.exec(FUNNEL_MAIL_SCHEMA);
+      for (const statement of PROACTIVE_ALERTS_SCHEMA) this.sql.exec(statement);
       this.sql.exec(SECRET_CLAIMS_SCHEMA);
       this.sql.exec(WABA_REMOVALS_SCHEMA);
       this.sql.exec(META_CHECK_STATE_SCHEMA);
@@ -1750,7 +1764,13 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (!mailer || !this.billingOn()) return done;
     const now = Date.now();
     for (const [kind, maxAge] of Object.entries(FUNNEL_MAIL_MAX_AGE_MS)) {
-      this.sql.exec("UPDATE funnel_mail SET sent_at = 0 WHERE sent_at IS NULL AND kind = ? AND queued_at < ?", kind, now - maxAge);
+      // A proactive alert's kind carries its raise after the name (`alertMailKind`).
+      this.sql.exec(
+        "UPDATE funnel_mail SET sent_at = 0 WHERE sent_at IS NULL AND (kind = ? OR kind LIKE ?) AND queued_at < ?",
+        kind,
+        `${kind}:%`,
+        now - maxAge,
+      );
     }
     const rows = this.sql
       .exec(
@@ -1823,6 +1843,86 @@ export class EccosControlPlane extends DurableObject<Env> {
       }
     }
     return done;
+  }
+
+  /**
+   * The accounts proactive alerts are for (eccos-vocc.14): the flag is on, billing is on,
+   * and the account has a funnel clock (`connected_at > 0`, so neither legacy nor never
+   * connected), an organization to tell, sends its billing allows and no suspension.
+   */
+  private alertAccounts(): Set<string> {
+    const accounts = new Set<string>();
+    if (!proactiveAlertsOn(this.env) || !this.billingOn()) return accounts;
+    const rows = this.sql.exec("SELECT account_id, connect_policy FROM accounts WHERE connected_at > 0").toArray();
+    for (const row of rows) {
+      const id = String(row.account_id);
+      if (blocksSends(effectiveBillingStatus(row.connect_policy, this.env.CONNECT_POLICY_DEFAULT))) continue;
+      if (suspensionOf(this.sql, id) || !this.organizationOf(id)) continue;
+      accounts.add(id);
+    }
+    return accounts;
+  }
+
+  /** The active WABAs whose data plane the cron reads before `runProactiveAlerts`. Empty while off. */
+  proactiveAlertProbes(): { accountId: string; wabaId: string }[] {
+    const accounts = this.alertAccounts();
+    if (accounts.size === 0) return [];
+    return this.sql
+      .exec("SELECT account_id, waba_id FROM wabas WHERE status = 'active'")
+      .toArray()
+      .filter((row) => accounts.has(String(row.account_id)))
+      .map((row) => ({ accountId: String(row.account_id), wabaId: String(row.waba_id) }));
+  }
+
+  /**
+   * One cron pass: raises what holds, clears what stopped, and queues one email per fresh
+   * raise in the funnel outbox (`sendFunnelMail` sends it). An account that stops being
+   * eligible has its alerts cleared. Off, nothing changes.
+   */
+  runProactiveAlerts(facts: Record<string, AlertFacts>, now = Date.now()): { raised: number } {
+    if (!proactiveAlertsOn(this.env)) return { raised: 0 };
+    const accounts = this.alertAccounts();
+    const raised = this.ctx.storage.transactionSync(() =>
+      reconcileAlerts(this.sql, alertConditions(this.sql, accounts, new Map(Object.entries(facts)), now), now),
+    );
+    const mailer = funnelMailer(this.env);
+    for (const alert of raised) {
+      console.info(
+        JSON.stringify({ level: "info", area: "alerts", event: "raised", accountId: alert.accountId, wabaId: alert.wabaId || null, category: alert.category, code: alert.code }),
+      );
+      const organizationId = this.organizationOf(alert.accountId);
+      if (!organizationId || !mailer) continue;
+      const input: FunnelMailInput = {
+        kind: "proactive_alert",
+        organizationId,
+        accountId: alert.accountId,
+        alert: alertView(this.sql, { category: alert.category, waba_id: alert.wabaId, code: alert.code, raised_at: alert.raisedAt }),
+      };
+      this.sql.exec(
+        "INSERT OR IGNORE INTO funnel_mail (account_id, kind, input, queued_at) VALUES (?, ?, ?, ?)",
+        alert.accountId,
+        alertMailKind(alert, alert.raisedAt),
+        JSON.stringify(input),
+        now,
+      );
+    }
+    return { raised: raised.length };
+  }
+
+  listProactiveAlerts(accountId: string): ProactiveAlert[] {
+    const id = validateAccountId(accountId);
+    if (!proactiveAlertsOn(this.env)) return [];
+    return openAlerts(this.sql, id);
+  }
+
+  dismissProactiveAlert(accountId: string, alert: ProactiveAlertRef): boolean {
+    return dismissAlert(this.sql, validateAccountId(accountId), alert, Date.now());
+  }
+
+  /** A Meta error from inside a connect attempt; nothing is kept while the flag is off. */
+  recordConnectFailure(accountId: string, code: string): void {
+    const id = this.requireAccount(accountId);
+    if (proactiveAlertsOn(this.env)) noteConnectFailure(this.sql, id, code, Date.now());
   }
 
   /**

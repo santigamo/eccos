@@ -116,6 +116,8 @@ cannot happen.
 | The production console states `COPILOT_ENABLED`, since `keep_vars` would keep a deleted `"true"` live | `scripts/check-production-config.ts`, run by `bun run deploy` and the deploy scripts |
 | The public MCP tool catalog lists every tool `apps/mcp` ships, with its scopes and approval | `apps/mcp/tests/worker/docs-catalog.spec.ts` over `apps/docs/src/content/docs/mcp.md` |
 | An `apps/mcp` deploy matches the console's `MCP_RESOURCE` and origin, binds both Workers and serves its own host | `scripts/check-production-config.ts --mcp`, run by `scripts/deploy-mcp.sh` |
+| Proactive alerts stay off without `PROACTIVE_ALERTS_ENABLED`, at most one per WABA and category every 7 days, cleared when the blocker is | `apps/gateway/tests/worker/proactive-alerts.spec.ts` |
+| The production gateway states `PROACTIVE_ALERTS_ENABLED`, since `keep_vars` would keep a deleted `"true"` live | `scripts/check-production-config.ts`, run by `bun run deploy` |
 | `packages/core` stays free of HTTP and DB code | Prose only (see Rules) |
 | No secrets in the repository | Prose only (see Rules) |
 

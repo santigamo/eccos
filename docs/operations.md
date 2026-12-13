@@ -773,6 +773,44 @@ seen a delivered message in Meta's own tools. Messages and statuses come from th
 store (as far back as the account's conversation retention); a send Meta refused at once only from
 the outbound log (the content window, 30 days).
 
+## Proactive alerts
+
+The gateway's cron (every 5 minutes) looks for the Meta blockers customers tend to miss and turns
+each into a banner above every console page and one email to the workspace's owners and admins
+(eccos-vocc.14, `apps/gateway/src/proactive-alerts.ts`). Off until `PROACTIVE_ALERTS_ENABLED=true`
+on the gateway; it uses no AI and does not depend on `COPILOT_ENABLED`.
+
+| Category | Raised when | Clears when | Banner links to |
+|---|---|---|---|
+| `send_blocked` | the WABA's send state is `blocked` with a code in `SEND_BLOCK_CODE_LIST` (`10`, `2593184`, `131042`, `131031`, `368`) | a send is delivered | the number's test sheet with the fix (`/numbers?wabaId=…&test=…`) |
+| `access_denied` | a send failed with `#131005` since the last delivered one (within 7 days), and either no echo burst came before the first refusal (fewer than 20 Business app echoes in the hour before), or a refusal came 24 h or more after the first | a later send is delivered, or 7 days pass with no refusal | `/messages?status=failed` |
+| `webhook_failing` | a forwarding target exists and either the last 3 finished batches all failed (the latest within 24 h), or a batch has been retrying for over 6 h | a batch is delivered, or the target is removed | `/deliveries?status=failed` |
+| `waba_disconnected` | the WABA is `disconnected` (code: the reason) or `failed` | it is `active` again, or removed | `/numbers?wabaId=…` |
+| `connect_failed` | two connect attempts within 7 days ended with a Meta error code (Embedded Signup session event, from the console or a connection link) and no WABA connected after them | a WABA connects, or the errors age out | `/numbers` |
+
+**Why these thresholds.** `#131005` after a burst of identical messages from the Business app is
+WhatsApp's 24 h spam restriction, which lifts on its own; without the burst, or still failing past
+24 h, it is usually billing tied to a previous partner (the `previous-partner-billing` playbook). One
+dead-lettered batch already took six attempts over about 65 minutes (`backoffMs`), so three in a row
+rule out a deploy or a blip; a batch still pending after 6 hours is the circuit holding everything.
+
+**Who gets them.** Billing on, a funnel clock (`connected_at > 0`: not legacy, has connected), an
+active organization, billing that allows sends (not `paused` or `closed`), and no suspension. An
+account that stops qualifying has its alerts cleared.
+
+**Seven days.** One row per account, WABA (`''` for account-wide) and category in `proactive_alerts`.
+A condition with no raise in the last 7 days is raised afresh: undismissed, and one email queued in
+the funnel outbox under `proactive_alert:<category>:<waba>:<raisedAt>`. One back within the week
+reopens the same alert with its dismissal and no email. A dismiss (any member, from the banner)
+hides that raise for the whole workspace; a condition still there a week after its raise comes back.
+An email not sent before its alert clears, or a day after it was queued, is dropped. The cron reads
+each eligible active WABA's data plane for the two data-plane categories; a WABA whose read fails
+keeps them as they were. Logs carry ids, the category and the code only.
+
+**Copilot.** While the console's `COPILOT_ENABLED` is `true`, a banner with a matching playbook
+entry offers "Ask the copilot", which dispatches `eccos:copilot` with the entry id for the
+copilot's widget.
+
 ## Usage
 
 Each outbound row stores where the send came from in `source`: `api` (`POST /v1/.../messages`),

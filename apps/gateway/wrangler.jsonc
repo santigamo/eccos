@@ -120,6 +120,10 @@
     // seconds; a call inside the window gets 429 with Retry-After. Optional;
     // default 900, "0" turns the cooldown off. The console's export is exempt.
     "EXPORT_COOLDOWN_SECONDS": "900",
+    // Proactive alerts about Meta blockers: a console banner and one email per WABA and
+    // category every 7 days (docs/operations.md, "Proactive alerts"). "true" turns them on;
+    // they act only with billing on, and mail only through the FUNNEL_MAIL binding.
+    "PROACTIVE_ALERTS_ENABLED": "false",
     // EU data residency: the Durable Object is pinned to Cloudflare's EU
     // jurisdiction (docs/deployment.md).
     "DO_JURISDICTION": "eu"

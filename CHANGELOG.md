@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Proactive alerts
+
+- The gateway's cron raises an alert when Meta blocks a number's sends (`SEND_BLOCK_CODE_LIST`),
+  when `#131005` outlives WhatsApp's 24 h restriction or comes without the echo burst behind one,
+  when the forwarding target keeps refusing, when a WABA is disconnected or failed, and after two
+  failed connect attempts. Each is a banner above every console page (dismissible, linking to the
+  fix, and to the copilot while it is on) and one `funnel-alert` email, at most once per WABA and
+  category every 7 days. Off until the gateway's `PROACTIVE_ALERTS_ENABLED` is `"true"`; see
+  docs/operations.md, "Proactive alerts".
+- Deploy: sync the `funnel-alert` templates (four languages) and the funnel key's allowlist, and
+  state `PROACTIVE_ALERTS_ENABLED` in `apps/gateway/wrangler.production.jsonc` (the preflight
+  refuses a billing config without it).
+
 ### Support copilot route
 
 - `apps/mcp` serves `/copilot-mcp` for the support copilot's host: a closed tool list

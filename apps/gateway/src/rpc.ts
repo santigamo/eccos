@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import type { ProactiveAlert, ProactiveAlertRef } from "@eccos/gateway-contract/proactive-alerts";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { effectiveSubscriberConfig } from "./effective-target";
 import { RECIPIENT_STATUSES, type RecipientStatus } from "./broadcasts";
@@ -706,6 +707,18 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const { wabaIds } = await getControlPlaneStub(this.env).forwardingScope(requireAccountId(accountId, "accountId is required"));
     const counts = await Promise.all(wabaIds.map((wabaId) => this.stubFor(wabaId).heldEvents()));
     return counts.reduce((sum, c) => ({ events: sum.events + c.events, messages: sum.messages + c.messages }), { events: 0, messages: 0 });
+  }
+
+  async listProactiveAlerts(accountId: string): Promise<ProactiveAlert[]> {
+    return getControlPlaneStub(this.env).listProactiveAlerts(requireAccountId(accountId, "accountId is required"));
+  }
+
+  async dismissProactiveAlert(accountId: string, alert: ProactiveAlertRef): Promise<boolean> {
+    return getControlPlaneStub(this.env).dismissProactiveAlert(requireAccountId(accountId, "accountId is required"), alert);
+  }
+
+  async recordConnectFailure(accountId: string, code: string): Promise<void> {
+    await getControlPlaneStub(this.env).recordConnectFailure(requireAccountId(accountId, "accountId is required"), code);
   }
 
   /** Refused while the account is still paused or suspended: the drain would only hold the backlog again. */

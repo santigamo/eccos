@@ -12,6 +12,8 @@ import { billingEnabled } from "../billing/config";
 import { billingFor, type Billing } from "../billing/context";
 import { selectWaba, type ScopeMode } from "@eccos/gateway-contract/select-waba";
 import { blocksSends } from "@eccos/gateway-contract/billing-status";
+import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts";
+import { validateAlertRef } from "../lib/proactive-alerts";
 import { linkPeople } from "./connect-link-people";
 import { timedProxy } from "./timing";
 import { classifyFailure } from "./classify-failure";
@@ -1425,7 +1427,10 @@ export const recordConnectSessionEvent = createServerFn({ method: "POST" })
           },
           outcome: data.errorCode ? "failed" : "success",
         });
-        if (data.errorCode) await noteConnectError(env.DB, accountId, data.errorCode).catch(funnelLedgerFailed);
+        if (data.errorCode) {
+          await noteConnectError(env.DB, accountId, data.errorCode).catch(funnelLedgerFailed);
+          await gateway.recordConnectFailure(accountId, data.errorCode).catch(() => {});
+        }
         return { recorded: true as const };
       }),
   );
@@ -1855,6 +1860,28 @@ export const getHeldEvents = createServerFn({ method: "GET" }).handler(
   (): Promise<Result<HeldEvents>> =>
     withGateway(async (gateway) => gateway.getHeldEvents((await resolveOrganizationAccount(gateway)).accountId), "view"),
 );
+
+/** The workspace's proactive alerts, and whether the copilot may be offered beside them. */
+export interface ProactiveAlertsView {
+  alerts: ProactiveAlert[];
+  copilot: boolean;
+}
+
+export const getProactiveAlerts = createServerFn({ method: "GET" }).handler(
+  (): Promise<Result<ProactiveAlertsView>> =>
+    withGateway(async (gateway) => {
+      const alerts = await gateway.listProactiveAlerts((await resolveOrganizationAccount(gateway)).accountId);
+      return { alerts, copilot: env.COPILOT_ENABLED === "true" };
+    }, "view"),
+);
+
+/** Hides an alert for the whole workspace until it is raised again; the gateway raises one at most every 7 days. */
+export const dismissProactiveAlert = createServerFn({ method: "POST" })
+  .validator(validateAlertRef)
+  .handler(
+    ({ data }): Promise<Result<boolean>> =>
+      withGateway(async (gateway) => gateway.dismissProactiveAlert((await resolveOrganizationAccount(gateway)).accountId, data), "view"),
+  );
 
 /**
  * Forward the events held while the workspace was paused. `administer` (owner

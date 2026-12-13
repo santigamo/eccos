@@ -25,6 +25,7 @@ import {
 } from "./control-plane";
 import { parseWabaReference } from "./waba-reference";
 import { openConnectSession, platformWaba, setReference } from "./platform-api";
+import { scanProactiveAlerts } from "./proactive-alert-scan";
 import { readWabaHealth } from "./waba-health";
 import { bulkRefusal, sendBlockCode } from "./capabilities";
 import { eventCounts, messageDrops, webhookShape, webhookWabaIds, type MessageDrops } from "./webhook-diagnostics";
@@ -1546,6 +1547,10 @@ const worker = {
     await getControlPlane(env)
       .runFunnelTimers()
       .catch(() => console.warn(JSON.stringify({ level: "warn", area: "funnel", event: "timers-error" })));
+    // Before the mail below, so a fresh alert's email goes out on the same tick.
+    await scanProactiveAlerts(env).catch(() =>
+      console.warn(JSON.stringify({ level: "warn", area: "alerts", event: "scan-error" })),
+    );
     await getControlPlane(env)
       .sendFunnelMail()
       .catch(() => console.warn(JSON.stringify({ level: "warn", area: "funnel", event: "mail-error" })));

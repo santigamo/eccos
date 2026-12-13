@@ -112,6 +112,7 @@ import { ACCOUNT_SUSPENDED } from "./account-suspension";
 import type { ActivationTrigger } from "./funnel";
 import { type BulkHold, storedErrorBlockCode } from "./capabilities";
 import { sendErrorOf } from "./copilot-diagnosis";
+import { type AlertFacts, readAlertFacts } from "./proactive-alerts";
 import {
   type CapabilityFacts,
   capabilityFacts,
@@ -1500,6 +1501,12 @@ export class EccosGateway extends DurableObject<Env> {
       )
       .toArray();
     return row ? Number(row.created_at) : null;
+  }
+
+  /** What the proactive alerts need from this WABA (proactive-alerts.ts), or null when its data is not `caller`'s. */
+  alertFacts(caller: TargetCaller, hasTarget: boolean): AlertFacts | null {
+    if (!this.targetOwnedBy(caller)) return null;
+    return readAlertFacts(this.sql, hasTarget, this.lastDeliveredSendAt(), Date.now());
   }
 
   /** The latest failed sends as codes only, through `idx_outbound_failed`. */

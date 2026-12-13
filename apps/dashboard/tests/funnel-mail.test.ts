@@ -284,3 +284,46 @@ describe("recipient language", () => {
     expect((await funnelRecipients(d1(sqlite), "org_1"))[0]).toEqual({ email: "marta@clinicanorte.es", name: "a tutti", locale: "it" });
   });
 });
+
+describe("proactive alerts (eccos-vocc.14)", () => {
+  const blocked: FunnelMailInput = {
+    kind: "proactive_alert",
+    organizationId: "org_1",
+    accountId: "acc_1",
+    alert: { category: "send_blocked", wabaId: "1001", phoneNumberId: "2002", displayPhoneNumber: "+34 612 345 678", code: "10", raisedAt: NOW },
+  };
+
+  test("each recipient gets the alert email in their language, linking to the fix", async () => {
+    sqlite.query(`update "user" set "locale" = 'es' where "id" = 'u1'`).run();
+    expect(await sendFunnelEmail(deps(), blocked)).toEqual({ status: "sent", recipients: 2 });
+    expect(mail.sent.map((m) => [m.template, m.locale])).toEqual([
+      ["funnel-alert", "es"],
+      ["funnel-alert", "en"],
+    ]);
+    expect(Object.keys(mail.sent[0].variables).sort()).toEqual([...TEMPLATE_VARIABLES["funnel-alert"]].sort());
+    expect(mail.sent[0].variables.situation).toBe(
+      "Meta está rechazando los mensajes que envía +34 612 345 678 (error #10), así que no sale nada de lo que envías por Eccos.",
+    );
+    expect(mail.sent[1].variables.url).toBe("https://console.eccos.chat/numbers?wabaId=1001&test=2002");
+  });
+
+  test("is sent once per raise, whatever the billing status, and a week's later raise is a new email", async () => {
+    billingStatus = "active";
+    expect(await sendFunnelEmail(deps(), blocked)).toEqual({ status: "sent", recipients: 2 });
+    expect(await sendFunnelEmail(deps(), blocked)).toEqual({ status: "duplicate" });
+    const later: FunnelMailInput = { ...blocked, alert: { ...blocked.alert, raisedAt: NOW + 7 * 24 * HOUR } };
+    expect(await sendFunnelEmail(deps(), later)).toEqual({ status: "sent", recipients: 2 });
+    expect(new Set(mail.sent.map((m) => m.idempotencyKey)).size).toBe(4);
+  });
+
+  test("an account-wide alert links to Numbers and names no number", async () => {
+    await sendFunnelEmail(deps(), {
+      ...blocked,
+      alert: { category: "connect_failed", wabaId: null, phoneNumberId: null, displayPhoneNumber: null, code: "3441067", raisedAt: NOW },
+    });
+    expect(mail.sent[0].variables).toMatchObject({
+      situation: "Meta stopped your last two attempts to connect a number (error #3441067).",
+      url: "https://console.eccos.chat/numbers",
+    });
+  });
+});
