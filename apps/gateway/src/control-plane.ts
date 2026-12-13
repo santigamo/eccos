@@ -225,6 +225,8 @@ export interface AccountWaba {
   /** Coexistence onboarding obligations and their 24-hour deadline (eccos-vss). */
   coexistence: CoexistenceState;
   sendState: SendState;
+  /** Meta's code that blocked sending, null unless `sendState` is `blocked`. */
+  sendBlockCode: string | null;
   bulkPause: BulkPauseReason | null;
 }
 
@@ -251,6 +253,8 @@ export interface WabaAccess {
   callbackUrl: string | null;
   createdAt: number;
   provisionedAt: number | null;
+  /** When its last successful connection finished, a reconnect of an active WABA included. */
+  lastConnectedAt: number | null;
   status: ProvisioningStatus;
   provisioningError: string | null;
   /** The platform's own id for this WABA, set once by `PATCH /v1/wabas/{wabaId}` or a connect session. */
@@ -679,6 +683,7 @@ const WABA_ACCESS_COLUMN_NAMES = [
   "callback_url",
   "created_at",
   "provisioned_at",
+  "last_connected_at",
   "status",
   "provisioning_error",
   "token_expires_at",
@@ -708,6 +713,7 @@ function wabaAccessOf(row: Record<string, unknown>, phones: PhoneRecord[]): Waba
     callbackUrl: (row.callback_url as string | null) ?? null,
     createdAt: row.created_at as number,
     provisionedAt: (row.provisioned_at as number | null) ?? null,
+    lastConnectedAt: (row.last_connected_at as number | null) ?? null,
     status,
     provisioningError: (row.provisioning_error as string | null) ?? null,
     reference: (row.reference as string | null) ?? null,
@@ -948,6 +954,8 @@ export class EccosControlPlane extends DurableObject<Env> {
         provisioning_revision INTEGER NOT NULL DEFAULT 0,
         provisioning_fingerprint TEXT,
         provisioned_at INTEGER,
+        -- Every successful connection's end, a reconnect of an active WABA included (provisioned_at keeps the first).
+        last_connected_at INTEGER,
         -- Coexistence onboarding obligations (eccos-vss). Provisioning state
         -- only: what Meta was asked to synchronise and by when it must be. No
         -- contact ever lands here.
@@ -1129,6 +1137,10 @@ export class EccosControlPlane extends DurableObject<Env> {
         if (!wabaColumns.some((row) => row.name === column)) {
           this.sql.exec(`ALTER TABLE wabas ADD COLUMN ${column} TEXT`);
         }
+      }
+      if (!wabaColumns.some((row) => row.name === "last_connected_at")) {
+        this.sql.exec("ALTER TABLE wabas ADD COLUMN last_connected_at INTEGER");
+        this.sql.exec("UPDATE wabas SET last_connected_at = provisioned_at");
       }
       this.sql.exec("CREATE INDEX IF NOT EXISTS idx_wabas_account_reference ON wabas (account_id, reference)");
       const stateColumns = this.sql.exec("PRAGMA table_info(connect_states)").toArray();
@@ -2355,7 +2367,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const wabaIdN = validateWabaId(wabaId, "wabaId");
     const row = this.sql
       .exec(
-        `SELECT account_id, waba_id, meta_access_token, callback_url, created_at, provisioned_at, status, provisioning_error, send_state, bulk_pause_reason, ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ? AND account_id = ?`,
+        `SELECT account_id, waba_id, meta_access_token, callback_url, created_at, provisioned_at, status, provisioning_error, send_state, send_block_code, bulk_pause_reason, ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ? AND account_id = ?`,
         wabaIdN,
         id,
       )
@@ -2378,6 +2390,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       phones: phonesOf(wabaId, this.sql),
       coexistence: coexistenceOf(row),
       sendState: isSendState(row.send_state) ? row.send_state : "unverified",
+      sendBlockCode: (row.send_block_code as string | null) ?? null,
       bulkPause: isBulkPauseReason(row.bulk_pause_reason) ? row.bulk_pause_reason : null,
     };
   }
@@ -2997,7 +3010,7 @@ export class EccosControlPlane extends DurableObject<Env> {
         );
       }
       if (input.success && live) {
-        gatewayConfig = this.applyReprovision(account, id, parseReprovision(current.reprovision));
+        gatewayConfig = this.applyReprovision(account, id, parseReprovision(current.reprovision), completedAt);
         queued = queueConnected(this.sql, id, completedAt, true);
         return;
       }
@@ -3005,9 +3018,10 @@ export class EccosControlPlane extends DurableObject<Env> {
         const activated = this.sql.exec(
           `UPDATE wabas
            SET status = 'active', provisioning_error = NULL, provisioning_next_attempt_at = 0,
-               provisioning_lease_until = NULL, provisioned_at = ?
+               provisioning_lease_until = NULL, provisioned_at = ?, last_connected_at = ?
            WHERE account_id = ? AND waba_id = ? AND status = 'pending'
              AND provisioning_revision = ? AND provisioning_attempts = ?`,
+          completedAt,
           completedAt,
           account,
           id,
@@ -3085,7 +3099,7 @@ export class EccosControlPlane extends DurableObject<Env> {
    * another WABA took meanwhile stays that WABA's. Inside the caller's transaction; returns the
    * configuration its gateway takes once that commits, with the connection's CONNECTED_AT kept.
    */
-  private applyReprovision(accountId: string, wabaId: string, reprovision: Reprovision | null): Record<string, string> | null {
+  private applyReprovision(accountId: string, wabaId: string, reprovision: Reprovision | null, at: number): Record<string, string> | null {
     this.sql.exec(
       `UPDATE wabas SET provisioning_error = NULL, provisioning_next_attempt_at = 0, provisioning_lease_until = NULL,
          reprovision = NULL WHERE waba_id = ?`,
@@ -3095,11 +3109,12 @@ export class EccosControlPlane extends DurableObject<Env> {
     this.recordSession(wabaId, reprovision.session);
     this.sql.exec(
       `UPDATE wabas SET meta_access_token = ?, callback_url = COALESCE(?, callback_url), token_expires_at = ?,
-         token_data_access_expires_at = ?, token_rejected_at = NULL WHERE waba_id = ?`,
+         token_data_access_expires_at = ?, token_rejected_at = NULL, last_connected_at = ? WHERE waba_id = ?`,
       reprovision.token,
       reprovision.callbackUrl,
       reprovision.tokenExpiresAt,
       reprovision.tokenDataAccessExpiresAt,
+      at,
       wabaId,
     );
     const phones = reprovision.phones.filter((phone) => {

@@ -22,6 +22,10 @@ declare global {
       /** Funnel emails (docs/auth-email-delivery.md); unset only logs. */
       FUNNEL_RECCADO_API_KEY?: string;
       FUNNEL_RECCADO_ENDPOINT?: string;
+      /** Signs the support copilot's host tokens; never leaves the console. */
+      COPILOT_TOKEN_SECRET?: string;
+      COPILOT_QUOTA_SETUP?: string;
+      COPILOT_QUOTA_PAID?: string;
       GATEWAY: Service<GatewayApi & Rpc.WorkerEntrypointBranded>;
     }
   }

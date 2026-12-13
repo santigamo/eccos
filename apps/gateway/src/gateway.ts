@@ -8,6 +8,7 @@ import { findTemplate } from "@eccos/core/templates";
 import type { EventOrigin, WhatsAppCallbackEvent } from "@eccos/core/types";
 import type {
   ConversationSummary,
+  CopilotSendError,
   CursorPage,
   DeliveryRecord,
   EraseByPhoneResult,
@@ -110,6 +111,7 @@ import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { ACCOUNT_SUSPENDED } from "./account-suspension";
 import type { ActivationTrigger } from "./funnel";
 import { type BulkHold, storedErrorBlockCode } from "./capabilities";
+import { sendErrorOf } from "./copilot-diagnosis";
 import {
   type CapabilityFacts,
   capabilityFacts,
@@ -1484,6 +1486,28 @@ export class EccosGateway extends DurableObject<Env> {
       )
       .toArray() as unknown as OutboundRow[];
     return this.withTrails(rows);
+  }
+
+  /**
+   * When the newest send that Meta later reported delivered or read went out: its status callback
+   * moves the message in `messages`, never the `outbound_messages` row, so accepted alone is not enough.
+   */
+  lastDeliveredSendAt(): number | null {
+    const [row] = this.sql
+      .exec(
+        `SELECT o.created_at FROM outbound_messages o JOIN messages m ON m.id = o.transport_message_id
+         WHERE m.status IN ('delivered', 'read') ORDER BY o.created_at DESC LIMIT 1`,
+      )
+      .toArray();
+    return row ? Number(row.created_at) : null;
+  }
+
+  /** The latest failed sends as codes only, through `idx_outbound_failed`. */
+  recentSendErrors(limit = 10): CopilotSendError[] {
+    return this.sql
+      .exec("SELECT error, created_at FROM outbound_messages WHERE status = 'failed' ORDER BY created_at DESC, id DESC LIMIT ?", limit)
+      .toArray()
+      .map((row) => sendErrorOf(row.error as string | null, Number(row.created_at)));
   }
 
   /** One outbound row by the id Meta returned for it, through `idx_outbound_transport`. */

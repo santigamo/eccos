@@ -1,7 +1,9 @@
 import type { BillingStatus } from "./billing-status";
 import type { BroadcastPreflight, CreateBroadcastInput, CreateBroadcastResult } from "./broadcast-create";
+import type { CopilotDiagnosis } from "./copilot-diagnosis";
 
 export type * from "./broadcast-create";
+export type * from "./copilot-diagnosis";
 
 /**
  * Single source of truth for the Eccos gateway operator RPC surface.
@@ -794,6 +796,8 @@ export interface AccountWabaResource {
   callbackUrl: string | null;
   createdAt: number;
   provisionedAt: number | null;
+  /** When its last successful connection finished, a reconnect of an active WABA included. Absent from an older gateway. */
+  lastConnectedAt?: number | null;
   status: ProvisioningStatus;
   provisioningError: string | null;
   /** The platform's own id for this WABA, set once through `PATCH /v1/wabas/{wabaId}`. */
@@ -1750,6 +1754,8 @@ export interface GatewayApi {
   setWabaReference(wabaId: string, reference: string, accountId: string): Promise<SetWabaReferenceResult>;
   /** `GET /v1/wabas/{wabaId}/health`; null when the account does not own the WABA. */
   getWabaHealth(wabaId: string, accountId: string): Promise<WabaHealthReport | null>;
+  /** The support copilot's view of the WABA: codes and booleans only. Refuses a WABA the account does not own. */
+  getCopilotDiagnosis(wabaId: string, accountId: string): Promise<CopilotDiagnosis>;
   /** `POST /v1/connect-sessions`'s rules, on the gateway's public origin. */
   startConnectSession(accountId: string, input: { reference: string; returnUrl: string }): Promise<ConnectSessionResult>;
   /** The gateway's public HTTPS origin (`GATEWAY_PUBLIC_URL`), null when unset. */

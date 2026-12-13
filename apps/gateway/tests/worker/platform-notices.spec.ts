@@ -109,10 +109,13 @@ describe("a reconnect of an active WABA", () => {
     expect(graphCalls.at(-1)).toContain("Bearer tenant-token");
     expect(await notices()).toEqual([]);
 
+    const reconnectedAt = Date.now();
     expect(await provisionWaba(env, TEST_ACCOUNT_ID, TEST_WABA_ID)).toMatchObject({ waba: { status: "active" }, error: null });
 
     const waba = await cp((i) => i.getWabaRecord(TEST_ACCOUNT_ID, TEST_WABA_ID));
     expect(waba).toMatchObject({ metaAccessToken: "token-v2", provisionedAt: 1000, sendState: "verified" });
+    // provisionedAt keeps the first connection; lastConnectedAt moves with every successful one.
+    expect((await cp((i) => i.getWabaById(TEST_WABA_ID)))?.lastConnectedAt).toBeGreaterThanOrEqual(reconnectedAt);
     expect(waba?.phones.map((phone) => phone.phoneNumberId)).toEqual(["PNID1", "PNID2"]);
     expect((await cp((i) => i.getWabaById(TEST_WABA_ID)))?.capabilities.receive.status).toBe("verified");
     expect(await notices()).toEqual([

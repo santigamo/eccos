@@ -8,7 +8,8 @@ export const EXCLUSIVE_BLOCKERS = ["meta-ai", "page", "provider", "unverified"] 
 export type ExclusiveBlocker = (typeof EXCLUSIVE_BLOCKERS)[number];
 
 /** A fix card: one template, one card per blocker. */
-export type Fix = ExclusiveBlocker | "qr" | "login" | "pin" | "regular-app" | "popup" | "portfolio-limit";
+export const FIXES = [...EXCLUSIVE_BLOCKERS, "qr", "login", "pin", "regular-app", "popup", "portfolio-limit"] as const;
+export type Fix = (typeof FIXES)[number];
 
 /**
  * What the wizard shows after Meta's window: a fix card, "where did you get
@@ -20,7 +21,7 @@ export type Trouble = Fix | "stuck" | "said" | "meta" | "error";
 /** What a customer answers on the stuck and said screens, counted as `es_blocker_picked`. */
 export type PickedBlocker = "reopen" | "login" | "qr" | "refused" | ExclusiveBlocker | "other";
 
-const BY_CODE: Record<string, Fix> = {
+export const BY_CODE: Record<string, Fix> = {
   "3441060": "meta-ai",
   "2655123": "page",
   "2655082": "page",

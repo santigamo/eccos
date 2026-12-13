@@ -453,6 +453,7 @@ describe("account-scoped control plane", () => {
     await expect(rpc.deleteTemplate(template, accA.accountId)).rejects.toThrow(/not owned/);
     await expect(rpc.retryFailedDeliveries(everything, "WABA_NEG_B", accA.accountId)).rejects.toThrow(/not owned/);
     await expect(rpc.diagnoseWaba("WABA_NEG_B", accA.accountId)).rejects.toThrow(/not owned/);
+    await expect(rpc.getCopilotDiagnosis("WABA_NEG_B", accA.accountId)).rejects.toThrow(/not owned/);
     expect(await rpc.reconcileWaba("WABA_NEG_B", accA.accountId)).toEqual({
       ok: false,
       error: expect.stringMatching(/not owned/),

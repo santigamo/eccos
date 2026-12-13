@@ -520,6 +520,9 @@ a sync Meta did not answer, or a WABA that failed on a `#10` before this behavio
   new Embedded Signup.** `settleCoexistenceSyncNotPermitted(…, "history")` returns `false` there,
   because nothing was issued to settle, and the WABA reads `expired`.
 - `GatewayRPC.diagnoseWaba(wabaId, accountId)` returns Meta's read-only view of the token, WABA and number.
+- `GatewayRPC.getCopilotDiagnosis(wabaId, accountId)` is the same view reduced to codes and booleans (no
+  Meta text, user or asset ids, phone number or recipients), plus the send block code, the last failed
+  sends' codes and the coexistence syncs. It is what the support copilot reads, and the quicker read for a first look.
 - `GatewayRPC.resetWabaSubscription(wabaId, accountId)` deletes and re-creates the app's `subscribed_apps`
   entry. Use it when `diagnoseWaba` lists the subscription but the app's `health_status` says it is "not
   subscribed to the message webhook" and no webhooks arrive; the console's Re-subscribe only POSTs.

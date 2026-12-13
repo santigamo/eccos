@@ -443,3 +443,34 @@ Control-plane tables: `dashboard_installations` is dropped; `organization_accoun
 `accounts`, `api_keys`, `wabas`, `phones`, and `connect_states` are unchanged. The existing
 provisioning saga (`beginWabaProvisioning`, claims, retries) and Embedded Signup state binding
 continue to work per account, now reached from an organization-scoped dashboard.
+
+## Support copilot (`/copilot-mcp`)
+
+The support copilot's host (Avisso) calls the MCP Worker server to server, on its own route
+`/copilot-mcp`, with its own closed tool list (`COPILOT_TOOLS`): never the public OAuth `/mcp`, its
+`TOOLS`, scopes or catalog. The interface Avisso builds against is "Interfaz Avisso ↔ MCP del
+anfitrión" v2.
+
+- **Host token.** `POST /api/copilot/token`, behind the session gate and a same-origin check, mints
+  a 20-minute HS256 JWT with `typ: "copilot+jwt"`: `sub` (user), `org` (the workspace the session
+  resolves, §5), `sid` (the Better Auth session), `aud` (`/copilot-mcp` on `MCP_RESOURCE`'s origin,
+  never `/mcp`'s), `jti`. `COPILOT_TOKEN_SECRET` (a console secret, at least 32 bytes) signs it and
+  never leaves the console. The path exists only while `COPILOT_ENABLED` is `"true"`; the
+  production config must state the var (`keep_vars`).
+- **Quota.** A session start is a `copilotSession` row (D1, `0010`); every mint for the same
+  `sid` within 25 minutes of its first counts once (panel, picture-in-picture, reconnects). An
+  account in `setup`, `paused` or `closed` gets `COPILOT_QUOTA_SETUP` (default 3) per 30 days, a
+  paying one `COPILOT_QUOTA_PAID` (default 10). Over it, `429 { error: "quota_exceeded" }`; over 30
+  mint requests per user in 10 minutes, `429 { error: "too_many" }`.
+- **Every request.** `ConsoleRPC.authorizeCopilot` verifies the token, then re-reads that the
+  session `sid` still stands (sign-out ends the copilot), the membership and role, and an `active`
+  `organization_accounts` link, which gives the account: the host never names one. It also returns
+  the session's step-up deadline (§8): `webhook_resubscribe` needs it fresh and otherwise answers
+  `step_up_required`; the agents' approval page never applies here. Any refusal is a 401. The
+  route refuses a browser `Origin`, sends no CORS headers, and is rate-limited per user and
+  workspace.
+- **Results.** Success is `structuredContent` with the same JSON in the text block; an error is
+  `isError` with `{ code }` only (`step_up_required`, `forbidden`, `quota_exceeded`,
+  `invalid_arguments`, `not_found`, `precondition_failed`, `upstream_error`), never Meta's text.
+  Removing numbers, resetting syncs, data deletion, credentials and billing are never on this
+  route (`apps/mcp/tests/worker/copilot-route.spec.ts`).

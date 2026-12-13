@@ -13,6 +13,7 @@ import {
 } from "./routes/connect";
 import { inspectToken, probeWabaWithToken, unsubscribeApp, wabaMatchesForTargetIds } from "./meta/connect-api";
 import { diagnoseWaba } from "./meta/waba-diagnostics";
+import { copilotDiagnosis } from "./copilot-diagnosis";
 import { getAppConfig, tenantConfig, type TenantConfig } from "./tenant-config";
 import { type TokenHealth, watchGraph } from "./token-health";
 import { createTemplate, deleteTemplate, editTemplate, findTemplate, listTemplates } from "@eccos/core/templates";
@@ -36,6 +37,7 @@ import type { UsageReview } from "./usage-facts";
 import type {
   AccountKeyResource,
   ConnectSessionResult,
+  CopilotDiagnosis,
   PlatformSettings,
   PlatformWaba,
   SetWabaReferenceResult,
@@ -1381,6 +1383,27 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const account = requireAccountId(accountId, "accountId is required");
     const waba = await getControlPlaneStub(this.env).getWabaById(wabaId);
     return waba?.accountId === account ? readWabaHealth(this.env, waba) : null;
+  }
+
+  /** Any provisioning status, like `diagnoseWaba`: a pending WABA is the one worth diagnosing. */
+  async getCopilotDiagnosis(wabaId: string, accountId: string): Promise<CopilotDiagnosis> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const waba = await getControlPlaneStub(this.env).getWabaRecord(account, wabaId);
+    if (!waba) throw new Error(`WABA "${wabaId}" is not owned by account "${account}"`);
+    logScope(account, waba.wabaId);
+    return copilotDiagnosis(
+      { ...getAppConfig(this.env), fetch: this.watchedFetch(waba.wabaId) },
+      {
+        wabaId: waba.wabaId,
+        phoneNumberId: waba.phones[0]?.phoneNumberId ?? null,
+        token: waba.metaAccessToken,
+        sendState: waba.sendState,
+        sendBlockCode: waba.sendBlockCode,
+        coexistence: waba.coexistence,
+        recentErrors: this.stubFor(waba.wabaId).recentSendErrors(),
+        lastDeliveredAt: this.stubFor(waba.wabaId).lastDeliveredSendAt(),
+      },
+    );
   }
 
   async startConnectSession(accountId: string, input: { reference: string; returnUrl: string }): Promise<ConnectSessionResult> {
