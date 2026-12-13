@@ -27,4 +27,5 @@ const TITLES: Record<string, string> = {
   "133010": "Phone number not registered",
 };
 
-export const metaErrorTitle = (code: string | null): string | null => (code === null ? null : (TITLES[code] ?? null));
+export const metaErrorTitle = (code: string | null): string | null =>
+  code !== null && Object.hasOwn(TITLES, code) ? (TITLES[code] ?? null) : null;
