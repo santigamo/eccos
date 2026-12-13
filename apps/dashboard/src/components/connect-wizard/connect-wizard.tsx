@@ -79,6 +79,8 @@ export function ConnectWizard({
   const [launched, setLaunched] = useState(false);
   const [writing, setWriting] = useState(false);
   const [answers, setAnswers] = useState<Answers>({});
+  /** The cards on screen were opened from the checklist. */
+  const [checking, setChecking] = useState(false);
   /** Screens the customer opened from another one, newest last: Back pops it. */
   const [opened, setOpened] = useState<Trouble[]>([]);
 
@@ -92,6 +94,18 @@ export function ConnectWizard({
   const progress = launched || view === "connected" ? 2 : 1;
   /** What lets Meta open, from any screen: not on the start screen's gates alone. */
   const canOpen = !closed && signup.unavailable === null && signup.block === null && starting === null;
+
+  // An attempt counts its checklist once, when Meta's window opens, and only if the start screen showed it.
+  const asked = useRef(false);
+  useEffect(() => {
+    if (view === "start") asked.current = path === "business-app";
+  }, [view, path]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fires when Meta's window opens, with the answers of that moment.
+  useEffect(() => {
+    if (live.openedAt === undefined || !asked.current || path !== "business-app") return;
+    asked.current = false;
+    track("es_checklist", checklistEvent(answers));
+  }, [live.openedAt]);
 
   // Each new screen moves focus to its heading, so a reader hears where they are. Not on first paint.
   const root = useRef<HTMLDivElement>(null);
@@ -117,8 +131,6 @@ export function ConnectWizard({
       setLaunched(false);
       return;
     }
-    // The checklist is answered before the first launch of an attempt, so it is counted then.
-    if (!launched && next === "business-app") track("es_checklist", checklistEvent(answers));
     setLaunched(true);
     if (awaiting === next) signup.begin(next);
     else signup.start(next);
@@ -170,6 +182,7 @@ export function ConnectWizard({
           onOtherNumber={startOver}
           onPick={pick}
           onShow={show}
+          checking={checking && !launched}
         />
       ) : null;
       break;
@@ -190,10 +203,22 @@ export function ConnectWizard({
           path={path}
           onPath={setPath}
           onOpen={() => open(path)}
-          onRegular={() => show("regular-app")}
+          onRegular={() => {
+            setChecking(false);
+            show("regular-app");
+          }}
           awaiting={awaiting === path}
           disabled={!canOpen}
-          checklist={<Checklist answers={answers} onAnswer={(check, answer) => setAnswers((now) => ({ ...now, [check]: answer }))} onShow={show} />}
+          checklist={
+            <Checklist
+              answers={answers}
+              onAnswer={(check, answer) => setAnswers((now) => ({ ...now, [check]: answer }))}
+              onShow={(blocker) => {
+                setChecking(true);
+                show(blocker);
+              }}
+            />
+          }
           notice={
             <>
               {signup.block === "missing-permission" ? (

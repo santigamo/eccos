@@ -48,15 +48,19 @@ export const es: ConnectCopy = {
       line: "Meta avisa de un problema en cada intento. Revisa los cinco antes.",
       answers: { yes: "Sí", no: "No", unsure: "No lo sé" },
       how: { action: "¿Cómo lo compruebo?" },
+      release: { action: "Pedir que lo liberen" },
       items: {
         admin: {
           line: "Mi Facebook es admin del porfolio empresarial",
-          detail: "En Configuración del negocio, en Personas, tu acceso debe ser de control total. ¿Aún no tienes porfolio? Meta crea uno contigo como admin.",
+          detail: "En Configuración del negocio, en Personas, tu acceso debe ser “Acceso total”. ¿Aún no tienes porfolio? Meta te deja crear uno.",
         },
         app: { line: "WhatsApp Business está actualizado", detail: "Actualízalo desde App Store o Google Play." },
         "meta-ai": { line: "Meta Business Agent está desactivado en la app" },
         page: { line: "El número no está vinculado a una página de Facebook" },
-        provider: { line: "El número no está con otro proveedor" },
+        provider: {
+          line: "El número no está con otro proveedor",
+          detail: "¿Estuvo alguna vez conectado a un chatbot, un CRM, una agencia u otro proveedor de la API de WhatsApp? Entonces probablemente sigue allí.",
+        },
       },
     },
   },

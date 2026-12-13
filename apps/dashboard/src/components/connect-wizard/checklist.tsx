@@ -5,7 +5,7 @@ import { ANSWERS, type Answer, type Answers, CHECK_CARD, CHECKS, type Check } fr
 import type { ExclusiveBlocker } from "../../lib/connect-trouble";
 import { META_BUSINESS_SETTINGS } from "../../lib/meta-links";
 import { useConnectCopy } from "./copy";
-import { TEXT_LINK } from "./wizard-frame";
+import { SectionLabel, TEXT_LINK } from "./wizard-frame";
 
 const HOW = cn(TEXT_LINK, "text-[13px]");
 
@@ -27,10 +27,8 @@ export function Checklist({
   const t = start.check;
   const id = useId();
   return (
-    <section aria-labelledby={`${id}-label`} className="flex flex-col gap-1">
-      <p id={`${id}-label`} className="m-0 text-[11px] leading-3.5 font-medium tracking-wider text-muted-foreground uppercase">
-        {t.label}
-      </p>
+    <section aria-labelledby={`${id}-label`} className="flex flex-col">
+      <SectionLabel id={`${id}-label`}>{t.label}</SectionLabel>
       <p className="m-0 text-[13px] text-muted-foreground">{t.line}</p>
       <ul className="m-0 mt-2 flex list-none flex-col divide-y divide-border border-t border-border p-0">
         {CHECKS.map((check) => {
@@ -44,12 +42,12 @@ export function Checklist({
                   {item.line}
                 </span>
                 {card ? (
-                  <button type="button" onClick={() => onShow(card)} aria-describedby={statement} className={cn(HOW, "self-start")}>
+                  <button type="button" onClick={() => onShow(card)} aria-describedby={statement} className={cn(HOW, "cursor-pointer self-start")}>
                     {t.how.action}
                   </button>
                 ) : (
                   <details>
-                    <summary aria-describedby={statement} className={cn(HOW, "w-fit cursor-pointer list-none")}>
+                    <summary aria-describedby={statement} className={cn(HOW, "w-fit cursor-pointer list-none [&::-webkit-details-marker]:hidden")}>
                       {t.how.action}
                     </summary>
                     <p className="m-0 mt-1.5 max-w-prose text-[13px] leading-5 text-muted-foreground">
@@ -60,6 +58,11 @@ export function Checklist({
                           <ExternalLinkIcon aria-hidden="true" className="size-3" />
                         </a>
                       ) : null}
+                      {check === "provider" ? (
+                        <button type="button" onClick={() => onShow("provider")} className={cn(HOW, "cursor-pointer")}>
+                          {t.release.action}
+                        </button>
+                      ) : null}
                     </p>
                   </details>
                 )}
@@ -69,7 +72,7 @@ export function Checklist({
                   <label
                     key={answer}
                     className={cn(
-                      "-ml-px flex h-8 cursor-pointer items-center border px-3 text-[13px] font-medium first:ml-0 has-focus-visible:z-10 has-focus-visible:ring-1 has-focus-visible:ring-ring/50",
+                      "-ml-px flex h-9 cursor-pointer items-center border px-3 text-[13px] font-medium first:ml-0 hover:z-[2] has-focus-visible:z-10 has-focus-visible:border-ring has-focus-visible:ring-1 has-focus-visible:ring-ring/50 sm:h-8",
                       answers[check] === answer
                         ? "z-[1] border-ink bg-(--ghost-fill-hover) text-foreground"
                         : "border-(--line-strong) bg-(--ghost-fill) text-muted-foreground hover:border-(--ghost-edge-hover) hover:text-foreground",

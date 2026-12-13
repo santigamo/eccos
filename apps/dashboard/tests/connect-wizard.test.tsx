@@ -256,33 +256,80 @@ describe("the checklist before Meta", () => {
     expect(checks(host)).toHaveLength(0);
   });
 
+  const sent = () => tracked.filter(([name]) => name === "es_checklist");
+
   test("the answers go out as one event when Meta opens, unanswered ones as skipped", async () => {
     const host = await wizard();
     await answer(host, 0, "yes");
     await answer(host, 2, "no");
     await answer(host, 3, "unsure");
     await openMeta(host);
-    expect(tracked.filter(([name]) => name === "es_checklist")).toEqual([
-      ["es_checklist", { admin: "yes", app: "skipped", "meta-ai": "no", page: "unsure", provider: "skipped" }],
-    ]);
+    expect(sent()).toEqual([["es_checklist", { admin: "yes", app: "skipped", "meta-ai": "no", page: "unsure", provider: "skipped" }]]);
   });
 
-  test("How do I check? opens the blocker's own card, and Back keeps the answers", async () => {
+  test("reopening Meta from the stuck screen or a fix card sends no second event", async () => {
+    const quiet = await closedQuietly();
+    await press(quiet, "Open Meta again");
+    expect(sent()).toHaveLength(1);
+    act(() => unmount?.());
+    tracked = [];
+    resetConnectGuards();
+    const host = await reported("3441060");
+    await press(host, "Done, open Meta");
+    expect(sent()).toHaveLength(1);
+  });
+
+  test("the new-number path never sends it, even when it ends on the Business app path", async () => {
+    const host = await wizard();
+    await openMeta(host, "new-number");
+    act(() => unmount?.());
+    resetConnectGuards();
+    const regular = await wizard();
+    await press(regular, "It's a new number");
+    await press(regular, "I have regular WhatsApp");
+    await press(regular, "Done, open Meta");
+    expect(loginCalls).toBe(2);
+    expect(sent()).toEqual([]);
+  });
+
+  test("while Meta's script loads, the click sends nothing; the click that opens Meta does", async () => {
+    stubs.getEmbeddedSignupConfig = async () => {
+      throw new Error("offline");
+    };
+    const host = await wizard();
+    stubs.getEmbeddedSignupConfig = async () => ({ ok: true, data: { appId: "app", configId: "cfg", graphVersion: "v25.0" } });
+    await openMeta(host);
+    expect(host.textContent).toContain("Ready. Click again to open Meta.");
+    expect(loginCalls).toBe(0);
+    expect(sent()).toEqual([]);
+    await openMeta(host);
+    expect(loginCalls).toBe(1);
+    expect(sent()).toHaveLength(1);
+  });
+
+  test("How do I check? opens the blocker's card, which only explains: Back returns with the answers kept", async () => {
     const host = await wizard();
     await answer(host, 2, "unsure");
     const how = [...host.querySelectorAll("button")].filter((el) => el.textContent === "How do I check?");
-    expect(how).toHaveLength(3);
+    expect(how).toHaveLength(2);
     await act(async () => how[0]?.click());
     expect(heading(host)).toBe("Disconnect Meta's AI");
+    expect(host.textContent).not.toContain("Done, open Meta");
     await press(host, "Back");
     expect(checks(host)[2]?.querySelector<HTMLInputElement>('input[value="unsure"]')?.checked).toBe(true);
+    expect(loginCalls).toBe(0);
   });
 
-  test("a check with no card explains itself in place", async () => {
+  test("the other checks explain themselves in place, closed until asked", async () => {
     const host = await wizard();
-    const summaries = [...host.querySelectorAll("summary")];
-    expect(summaries.map((el) => el.textContent)).toEqual(["How do I check?", "How do I check?"]);
-    expect(host.textContent).toContain("Update it from the App Store or Google Play.");
+    const details = [...host.querySelectorAll("details")];
+    expect(details.map((el) => el.querySelector("summary")?.textContent)).toEqual(["How do I check?", "How do I check?", "How do I check?"]);
+    expect(details.every((el) => !el.open)).toBe(true);
+    expect(details[0]?.querySelector("a")?.textContent).toBe("Open Business Settings");
+    expect(details[2]?.textContent).toContain("chatbot, CRM, agency");
+    await act(async () => control(host, "Get it released").click());
+    expect(heading(host)).toBe("Another provider has your number");
+    expect(host.textContent).not.toContain("Done, open Meta");
   });
 
   test("every locale asks the same five", async () => {
