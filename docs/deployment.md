@@ -416,7 +416,7 @@ curl -s https://mcp.example.com/.well-known/oauth-protected-resource/mcp
 Then connect a client (`claude mcp add --transport http eccos https://mcp.example.com/mcp`), sign in,
 and call `workspace_get`.
 
-**Rollback.** The Worker is stateless: `wrangler rollback` from `apps/mcp` restores the previous
+**Rollback.** The Worker is stateless: `wrangler rollback -c wrangler.production.jsonc` from `apps/mcp` restores the previous
 version. To turn agents off, delete the `eccos-mcp` Worker or its route. Grants stay in the console's
 D1 until revoked under **Settings > Connected agents**; nothing can use them while the server is gone.
 

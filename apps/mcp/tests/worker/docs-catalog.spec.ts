@@ -24,8 +24,11 @@ describe("docs: the tool catalog in apps/docs mcp.md", () => {
   });
 
   it("names the sensitive tools in prose exactly as the catalog marks them", () => {
-    const section = doc.slice(doc.indexOf("## Approving sensitive actions"), doc.indexOf("## Claiming an API key"));
-    const named = TOOLS.filter((tool) => section.includes(`\`${tool.name}\``)).map((tool) => tool.name);
+    const start = doc.indexOf("\n## Approving sensitive actions");
+    expect(start).toBeGreaterThan(-1);
+    const end = doc.indexOf("\n## ", start + 1);
+    const section = doc.slice(start, end === -1 ? undefined : end);
+    const named = [...section.matchAll(/`([a-z][a-z0-9_]*)`/g)].map(([, name]) => name);
     expect(named.sort()).toEqual(TOOLS.filter((tool) => tool.stepUp).map((tool) => tool.name).sort());
   });
 });

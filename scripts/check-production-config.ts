@@ -90,11 +90,16 @@ if (gateway && dashboard) {
 // The MCP server trusts tokens for its own URL from the console, and reaches both by binding.
 if (mcp && dashboard && gateway) {
   const resource = String(mcp.vars.MCP_RESOURCE ?? "");
-  if (!resource.startsWith("https://")) errors.push(`mcp MCP_RESOURCE must be an https URL, got "${resource}"`);
+  const url = URL.canParse(resource) ? new URL(resource) : null;
+  if (url?.protocol !== "https:" || url.pathname !== "/mcp" || url.search || url.hash) {
+    errors.push(`mcp MCP_RESOURCE must be an https URL ending in /mcp (the server's only route), got "${resource}"`);
+  }
   if (resource !== dashboard.vars.MCP_RESOURCE) {
     errors.push(`mcp MCP_RESOURCE "${resource}" differs from the dashboard's "${dashboard.vars.MCP_RESOURCE}": every token would be refused`);
   }
-  const consoleOrigin = String(dashboard.vars.BETTER_AUTH_URL ?? "");
+  const authUrl = String(dashboard.vars.BETTER_AUTH_URL ?? "");
+  // The console issues tokens with its bare origin as issuer, whatever path BETTER_AUTH_URL carries.
+  const consoleOrigin = URL.canParse(authUrl) ? new URL(authUrl).origin : authUrl;
   for (const name of ["ISSUER", "CONSOLE_ORIGIN"]) {
     if (mcp.vars[name] !== consoleOrigin) errors.push(`mcp ${name} must equal the dashboard BETTER_AUTH_URL "${consoleOrigin}", got "${mcp.vars[name]}"`);
   }
@@ -102,10 +107,15 @@ if (mcp && dashboard && gateway) {
     mcp.services?.some((s) => s.binding === binding && s.service === service && s.entrypoint === entrypoint);
   if (!bound("CONSOLE", dashboard.name ?? "", "ConsoleRPC")) errors.push(`mcp services needs CONSOLE bound to "${dashboard.name}" (entrypoint ConsoleRPC)`);
   if (!bound("GATEWAY", gateway.name ?? "", "GatewayRPC")) errors.push(`mcp services needs GATEWAY bound to "${gateway.name}" (entrypoint GatewayRPC)`);
-  const host = URL.canParse(resource) ? new URL(resource).hostname : "";
+  const host = url?.hostname ?? "";
   const patterns = (mcp.routes ?? []).map((route) => (typeof route === "string" ? route : route.pattern));
-  if (!patterns.some((pattern) => pattern === host || pattern.startsWith(`${host}/`))) {
-    errors.push(`mcp routes serve no route on "${host}", the MCP_RESOURCE host: clients could not reach it`);
+  // The whole host: discovery lives under /.well-known, next to /mcp.
+  if (!patterns.some((pattern) => pattern === host || pattern === `${host}/*`)) {
+    errors.push(`mcp routes serve no route for all of "${host}" (the MCP_RESOURCE host, or "${host}/*"): clients could not reach it`);
+  }
+  if (mcp.workers_dev !== false) errors.push("mcp workers_dev must be false: the server answers only its MCP_RESOURCE host");
+  if (!(mcp.ratelimits ?? []).some((limit) => limit.name === "MCP_RATE_LIMITER")) {
+    errors.push("mcp ratelimits has no MCP_RATE_LIMITER: every request would fail");
   }
   const taken = new Set((gateway.ratelimits ?? []).map((limit) => limit.namespace_id));
   for (const limit of mcp.ratelimits ?? []) {

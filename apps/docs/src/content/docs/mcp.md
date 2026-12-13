@@ -57,8 +57,8 @@ assistant can only look, even with every box ticked.
 
 The consent page describes each scope for what it will cover. Some of that is not built yet:
 cancelling broadcasts and scheduled sends (`eccos:operate`), text messages, broadcasts and scheduled
-sends (`eccos:send`), and phone settings (`eccos:configure`). The webhook URL and secret are not an
-agent's at all (see below).
+sends (`eccos:send`), phone settings (`eccos:configure`), and reading message content (`eccos:view`).
+Changing the webhook URL or its signing secret is not an agent's at all (see below).
 
 Most tools look up your numbers first, so they also need `eccos:view`. The
 [tool catalog](#tool-catalog) lists exactly what each tool needs. A tool the assistant may not call
@@ -124,6 +124,8 @@ on), under your agreement with them. Eccos keeps it to what the job needs:
   Meta's status trail, Meta's error code and title, timestamps, which of your numbers, and the
   customer's phone number or WhatsApp user id. No message text, captions, media, buttons, template
   parameters or webhook payloads.
+- **Templates are returned in full:** `templates_list` returns each template's text, header, footer,
+  buttons and example values, since the assistant needs them to edit or send one.
 - **No secret:** the webhook signing secret is never returned, and an API key only through a claim
   unless the assistant asks for it in the result.
 - **Links are for you:** results carry links for a person to open (the connection link, the payment
@@ -141,8 +143,8 @@ the agents other members connected.
 ## Rate limits
 
 Each assistant may make 120 requests per minute per person. Past that, Eccos answers `429` with
-`Retry-After: 60`. Sends also count toward the account's own send limit, shared with the console and
-the HTTP API ([rate limits](/errors-and-rate-limits#rate-limit)).
+`Retry-After: 60`. Sends also count toward each WhatsApp Business account's send limit, shared with the
+console and the HTTP API ([rate limits](/errors-and-rate-limits#rate-limit)).
 
 ## Tool catalog
 
