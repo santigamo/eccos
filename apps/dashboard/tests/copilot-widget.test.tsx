@@ -76,8 +76,8 @@ afterAll(() => {
   return GlobalRegistrator.unregister();
 });
 
-/** Loads the widget as a browser would: the loader script arrives, then fires `load`. */
-function loadWidget(locale: "en" | "es" | "pt" = "en") {
+/** Loads the widget as a browser would: the loader script arrives and fires `load`; `copilot` is what `onReady` reports, if anything. */
+function loadWidget(locale: "en" | "es" | "pt" = "en", copilot: boolean | null = true) {
   const appended: HTMLScriptElement[] = [];
   const append = document.head.appendChild;
   document.head.appendChild = ((node: HTMLScriptElement) => {
@@ -91,7 +91,14 @@ function loadWidget(locale: "en" | "es" | "pt" = "en") {
   }
   window.Avisso = avisso;
   act(() => void appended[0]?.dispatchEvent(new Event("load")));
+  if (copilot !== null) reportReady(copilot);
   return appended;
+}
+
+/** The loader's `onReady`, as the last `Avisso.copilot` call registered it. */
+function reportReady(copilot: boolean) {
+  const options = avisso.copilot.mock.calls.at(-1)?.[0] as { onReady: (state: { copilot: boolean }) => void };
+  act(() => options.onReady({ copilot }));
 }
 
 function render(node: ReactNode) {
@@ -174,9 +181,13 @@ describe("getHostToken", () => {
     expect(logged).toEqual([]);
   });
 
-  test("a refusal rejects with the console's code; a network failure or anything unreadable is failed", async () => {
+  test("a refusal rejects with the loader's code; a network failure or anything unreadable is failed", async () => {
     expect(await code(answering(429, { error: "quota_exceeded" }).fetcher)).toBe("quota_exceeded");
     expect(await code(answering(403, { error: "no_account" }).fetcher)).toBe("no_account");
+    expect(await code(answering(403, { error: "forbidden" }).fetcher)).toBe("forbidden");
+    expect(await code(answering(403, { error: "not_a_member" }).fetcher)).toBe("forbidden");
+    expect(await code(answering(429, { error: "too_many" }).fetcher)).toBe("failed");
+    expect(await code(answering(401, { error: "unauthorized" }).fetcher)).toBe("failed");
     expect(await code(answering(406, "Not Acceptable").fetcher)).toBe("failed");
     expect(await code(answering(200, { expiresAt: 1 }).fetcher)).toBe("failed");
     const offline = (async () => {
@@ -200,14 +211,15 @@ const entryPoints: [string, () => ReactNode][] = [
 ];
 
 describe("the widget in the page", () => {
-  test("loads the loader once, then identifies with the server's hash and hands over host tokens", async () => {
-    const appended = loadWidget("es");
+  test("loads the loader once, sets the copilot's options, then identifies with the server's hash", async () => {
+    const appended = loadWidget("es", null);
     expect(appended.length).toBe(1);
     const script = appended[0] as HTMLScriptElement;
     expect([script.src, script.async, script.dataset.websiteToken]).toEqual([`${ORIGIN}/widget.js`, true, "wt_test"]);
     expect(avisso.identify.mock.calls).toEqual([[{ id: "user_3f9a2c", hash: HASH }]]);
     expect(avisso.copilot.mock.calls[0]?.[0]).toMatchObject({ locale: "es-ES" });
-    expect(copilotReady()).toBe(true);
+    expect(avisso.copilot.mock.invocationCallOrder[0]).toBeLessThan(avisso.identify.mock.invocationCallOrder[0] ?? 0);
+    expect(copilotReady()).toBe(false);
 
     startCopilot({ scriptUrl: `${ORIGIN}/widget.js`, websiteToken: "wt_test", identify: { id: "user_3f9a2c", hash: HASH } }, "pt");
     expect(avisso.copilot.mock.calls[1]?.[0]).toMatchObject({ locale: "pt-BR" });
@@ -227,13 +239,23 @@ describe("the widget in the page", () => {
     expect(askButton()).toBeUndefined();
   });
 
-  test.each(entryPoints)("%s opens the copilot once it is ready", (_name, node) => {
+  test.each(entryPoints)("%s opens straight into the copilot once onReady says it can", (_name, node) => {
     loadWidget();
     render(node());
     const button = askButton();
     expect(button?.className).toContain("cursor-pointer");
     act(() => button?.click());
-    expect(avisso.open).toHaveBeenCalledTimes(1);
+    expect(avisso.open.mock.calls).toEqual([[{ copilot: true }]]);
+  });
+
+  test("entries follow onReady's last word; a loader that never calls it (before Avisso #11) shows none", () => {
+    loadWidget("en", null);
+    render(<StuckStep onPick={() => {}} onReopen={() => {}} onOtherNumber={() => {}} />);
+    expect(askButton()).toBeUndefined();
+    reportReady(true);
+    expect(askButton()).toBeDefined();
+    reportReady(false);
+    expect(askButton()).toBeUndefined();
   });
 
   test("the stuck step's separator before the entry is hidden from screen readers", () => {

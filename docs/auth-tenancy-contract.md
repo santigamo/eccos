@@ -461,8 +461,10 @@ anfitrión" v2.
   `AVISSO_HMAC_SECRET` set, a signed-in user inside a workspace loads Avisso's `widget.js`. The root
   loader gets `Avisso.identify`'s payload from the server: the user id and its HMAC-SHA256 (hex)
   under `AVISSO_HMAC_SECRET`, nothing else, so Avisso's `hmacMandatory` holds and no email or name
-  leaves the console. `Avisso.copilot({ getHostToken })` posts to the mint above; a refusal rejects
-  with its code. `Avisso.reset()` runs with `resetClientState`: every full load into another principal
+  leaves the console. `Avisso.copilot({ getHostToken, onReady })` posts to the mint above; a refusal
+  rejects with the loader's code (`quota_exceeded`, `no_account`, `forbidden` for any other 403,
+  else `failed`). "Ask the copilot" shows only while `onReady` last reported `copilot: true`, and
+  opens `Avisso.open({ copilot: true })`. `Avisso.reset()` runs with `resetClientState`: every full load into another principal
   or workspace goes through `leaveScope` (sign-out, an expired session, a workspace switch or
   creation, an accepted invitation), and an authoritative denial resets too. It mounts in the workspace chrome only, so a bearer-link or OAuth page
   opened directly never loads it.

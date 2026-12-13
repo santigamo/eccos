@@ -206,7 +206,10 @@ exist, and its headers do not change. Before setting `COPILOT_ENABLED` to `"true
 | `AVISSO_WEBSITE_TOKEN` | var | The widget's public `website_token` from Avisso's panel |
 | `AVISSO_HMAC_SECRET` | secret | The widget's `hmac_token` from Avisso's panel. The console signs `Avisso.identify` with it; it never reaches the browser |
 
-Any Avisso value missing means no widget, even with the flag on. In Avisso's panel, the widget's
+Any Avisso value missing means no widget, even with the flag on. Avisso's deployed loader must
+have its copilot readiness API (`onReady`, `open({ copilot: true })`, host token error codes;
+Avisso PR #11): an older loader never reports the copilot ready, so the console shows no "Ask the
+copilot" entry. In Avisso's panel, the widget's
 organization needs the copilot on, `hmac_mandatory` on (the copilot requires it), the console's
 host in `allowed_domains`, and `copilot_host_mcp_url` pointing at the MCP Worker's `/copilot-mcp`.
 The widget loads for signed-in users inside a workspace, identified by their user id only (no
