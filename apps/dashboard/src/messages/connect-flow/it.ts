@@ -98,6 +98,7 @@ export const it: ConnectCopy = {
       send: { action: "Invia la prova" },
       sending: { label: "Invio in corso" },
       sent: { line: "Inviato. In attesa che arrivi al tuo telefono." },
+      stalled: { line: "Meta non l'ha ancora confermato. Controlla il numero e rinvialo." },
       delivered: { line: "Consegnato. Il tuo numero funziona." },
       invalid: { line: "Scrivilo con il prefisso internazionale, iniziando con +." },
       business: { line: "È il numero che hai appena collegato. Usa il tuo personale." },

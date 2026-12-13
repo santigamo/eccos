@@ -116,6 +116,7 @@ export const en = {
       send: { action: "Send the test" },
       sending: { label: "Sending" },
       sent: { line: "Sent. Waiting for it to reach your phone." },
+      stalled: { line: "Meta hasn't confirmed it yet. Check the number and send again." },
       delivered: { line: "Delivered. Your number works." },
       invalid: { line: "Write it with its country code, starting with +." },
       business: { line: "That is the number you just connected. Use your personal one." },

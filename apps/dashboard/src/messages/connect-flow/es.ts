@@ -98,6 +98,7 @@ export const es: ConnectCopy = {
       send: { action: "Enviar la prueba" },
       sending: { label: "Enviando" },
       sent: { line: "Enviado. Esperando a que llegue a tu móvil." },
+      stalled: { line: "Meta aún no lo ha confirmado. Revisa el número y reenvíalo." },
       delivered: { line: "Entregado. Tu número funciona." },
       invalid: { line: "Escríbelo con su prefijo, empezando por +." },
       business: { line: "Ese es el número que acabas de conectar. Usa tu móvil personal." },

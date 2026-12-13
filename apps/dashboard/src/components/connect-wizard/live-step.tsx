@@ -142,6 +142,7 @@ export function ConnectedStep({ live, onContinue }: { live: ConnectLive; onConti
   const connected = live.connected;
   const suspect = useSendSuspect(connected?.phoneNumberId);
   const [delivered, setDelivered] = useState(false);
+  const canTest = Boolean(connected?.phoneNumberId && connected.wabaId);
   return (
     <WizardCard>
       <div className="flex flex-col gap-2">
@@ -153,7 +154,7 @@ export function ConnectedStep({ live, onContinue }: { live: ConnectLive; onConti
         </WizardHeading>
         {suspect ? <p className="m-0 text-sm text-warning-foreground">{t.suspect.line}</p> : null}
       </div>
-      {connected?.phoneNumberId && connected.wabaId ? (
+      {canTest && connected ? (
         <SelfTest
           wabaId={connected.wabaId}
           phoneNumberId={connected.phoneNumberId}
@@ -161,18 +162,16 @@ export function ConnectedStep({ live, onContinue }: { live: ConnectLive; onConti
           onDelivered={() => setDelivered(true)}
         />
       ) : null}
-      {suspect === null ? null : (
-        <WizardFooter>
-          {delivered || !connected?.phoneNumberId ? (
-            <>
-              <span />
-              <PrimaryAction onClick={onContinue}>{t.continue.action}</PrimaryAction>
-            </>
-          ) : (
-            <TextAction onClick={onContinue}>{t.continue.action}</TextAction>
-          )}
-        </WizardFooter>
-      )}
+      <WizardFooter>
+        {delivered || !canTest ? (
+          <>
+            <span />
+            <PrimaryAction onClick={onContinue}>{t.continue.action}</PrimaryAction>
+          </>
+        ) : (
+          <TextAction onClick={onContinue}>{t.continue.action}</TextAction>
+        )}
+      </WizardFooter>
     </WizardCard>
   );
 }

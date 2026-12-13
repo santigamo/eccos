@@ -104,8 +104,8 @@ describe("every template, in every language", () => {
         expect(t.body_text).toContain("{{code}}");
       }
     }
-    // The recovery note links inline, in both parts.
-    for (const t of FUNNEL_TEMPLATES.filter((t) => t.template === "funnel-recovery")) {
+    // The recovery note and the day-2 nudge link inline, in both parts.
+    for (const t of FUNNEL_TEMPLATES.filter((t) => t.template === "funnel-recovery" || t.template === "funnel-activation-nudge")) {
       expect(t.body_html).toContain('<a href="{{url}}"');
       expect(t.body_text).toContain("{{url}}");
     }

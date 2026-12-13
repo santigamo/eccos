@@ -1696,6 +1696,11 @@ export class EccosControlPlane extends DurableObject<Env> {
       accountId,
     ).rowsWritten;
     if (changed === 0) return;
+    // A queued "nothing went through yet" email is no longer true: dropped unsent, as a stale one is.
+    this.sql.exec(
+      "UPDATE funnel_mail SET sent_at = 0 WHERE account_id = ? AND sent_at IS NULL AND kind IN ('activation_nudge', 'never_activated_warning')",
+      accountId,
+    );
     funnelEvent("activated", accountId, this.organizationOf(accountId), { wabaId, trigger });
     if (this.billingOn() && this.billingStatusOf(accountId) === "setup") {
       const via = trigger === "webhook_2xx" ? "webhook" : "outbound";

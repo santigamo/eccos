@@ -400,10 +400,21 @@ describe("funnel emails", () => {
     await tick(T0 + 2 * DAY + HOUR);
     expect(mail.mock.calls).toEqual([[{ kind: "activation_nudge", ...ids, connectedAt: T0 }]]);
 
-    await cp((i) => i.sql.exec("DELETE FROM funnel_mail"));
     await cp((i) => i.recordActivation(TEST_WABA_ID, T0 + 2 * DAY + 2 * HOUR, "outbound_delivered"));
     await tick(T0 + 2 * DAY + 3 * HOUR);
     expect(kinds()).toEqual(["activation_nudge", "activated"]);
+  });
+
+  it("drops a nudge still unsent when the account activates, so only activated goes out", async () => {
+    billingOn();
+    mailFails = true;
+    await tick(T0 + 2 * DAY);
+    mailFails = false;
+    await cp((i) => i.recordActivation(TEST_WABA_ID, T0 + 2 * DAY + HOUR, "outbound_delivered"));
+    await tick(T0 + 2 * DAY + 2 * HOUR);
+    expect(kinds()).toEqual(["activation_nudge", "activated"]);
+    expect(mail.mock.calls.at(-1)?.[0]).toMatchObject({ kind: "activated" });
+    expect(await cp((i) => i.sql.exec("SELECT sent_at FROM funnel_mail WHERE kind = 'activation_nudge'").one().sent_at)).toBe(0);
   });
 
   it("does not nudge an account first seen past its day 2", async () => {

@@ -98,6 +98,7 @@ export const pt: ConnectCopy = {
       send: { action: "Enviar o teste" },
       sending: { label: "Enviando" },
       sent: { line: "Enviado. Esperando chegar ao seu celular." },
+      stalled: { line: "A Meta ainda não confirmou. Confira o número e envie de novo." },
       delivered: { line: "Entregue. Seu número funciona." },
       invalid: { line: "Escreva com o código do país, começando com +." },
       business: { line: "Esse é o número que você conectou. Use seu celular pessoal." },
