@@ -3,6 +3,7 @@ import { createOrganization, selectOrganization } from "@/organizations";
 import type { Membership } from "@/auth/tenant";
 import { Logo } from "@/components/blocks/app-shell-7/components/logo";
 import { AUTH_ERROR_BANNER_CLASS } from "@/components/auth/auth-page";
+import { MACHINE_CLASS } from "@/components/dashboard/plain-table";
 import { Button } from "@/components/ui/button";
 import { useMessages } from "@/i18n/context";
 import { followSignIn } from "@/lib/follow-sign-in";
@@ -41,7 +42,7 @@ export function OAuthWorkspaceView({ workspaces }: { workspaces: Membership[] })
       if (followSignIn(err)) return;
       chosen = { ok: false, error: m.retry };
     }
-    if (chosen.ok && (await followAuthorization("/oauth2/continue", { postLogin: true }))) return;
+    if (chosen.ok && (await followAuthorization("/oauth2/continue", { postLogin: true })) === true) return;
     setPending(null);
     setError(chosen.ok ? copy.consent.expired : failure(chosen.error));
   }
@@ -84,7 +85,7 @@ export function OAuthWorkspaceView({ workspaces }: { workspaces: Membership[] })
           </div>
         </div>
         <div className="flex flex-col gap-2">
-          <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{m.yours}</p>
+          <p className={MACHINE_CLASS}>{m.yours}</p>
           {workspaces.map((workspace) => (
             <Button
               key={workspace.id}

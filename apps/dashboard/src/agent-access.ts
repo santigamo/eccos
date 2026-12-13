@@ -14,6 +14,7 @@ import { getSessionOnce } from "./auth/request-memo";
 import { requireGatewayPermission } from "./auth/server-auth";
 import { UnauthorizedError } from "./auth/session";
 import { stepUpRefusal } from "./auth/step-up";
+import { ForbiddenError } from "./auth/tenant";
 import {
   approveElevationRequest,
   endElevation,
@@ -30,7 +31,7 @@ export type ApprovalView = { state: "pending"; clientName: string; workspaceName
 export type ApproveResult = { ok: true; until: number } | { ok: false; reason: StepUpReason | "gone" | "forbidden" };
 
 const requestInput = z.object({ requestId: z.string().uuid() }).strict();
-const clientInput = z.object({ clientId: z.string().trim().min(1).max(2048) }).strict();
+const clientInput = z.object({ clientId: z.string().trim().min(1).max(2048), organizationId: z.string().trim().min(1).max(128) }).strict();
 
 async function signedIn() {
   const request = getRequest();
@@ -68,7 +69,7 @@ export const approveAgentRequest = createServerFn({ method: "POST" })
     const row = await openRequestOf(userId, data.requestId);
     if (!row) return { ok: false, reason: "gone" };
     const grant = await readGrant(env.DB, row);
-    if (!grant.consented) return { ok: false, reason: "gone" };
+    if (!grant.consent) return { ok: false, reason: "gone" };
     const audit = (outcome: "success" | "denied", detail?: string) =>
       auditEvent({
         action: "agent_elevation_approve",
@@ -99,33 +100,46 @@ export interface ConnectedAgent {
   elevatedUntil: number | null;
 }
 
-/** The grants this user holds on the active workspace. */
-export const listConnectedAgents = createServerFn({ method: "GET" }).handler(async (): Promise<ConnectedAgent[]> => {
+export interface ConnectedAgents {
+  /** The workspace listed: End and Revoke name it, and are refused once the session has moved on. */
+  organizationId: string;
+  agents: ConnectedAgent[];
+}
+
+/** The grants this user holds on the active workspace. An elevation shows only while their role may elevate. */
+export const listConnectedAgents = createServerFn({ method: "GET" }).handler(async (): Promise<ConnectedAgents> => {
   const request = getRequest();
   const organizationId = await requireGatewayPermission(getAuthForRequest(request, env), request, "view");
   const { userId } = await signedIn();
-  const { results } = await env.DB.prepare(
-    `SELECT c."clientId" AS clientId, COALESCE(o."name", c."clientId") AS name, c."createdAt" AS createdAt,
-            (SELECT MAX(e."elevatedUntil") FROM "agentElevation" e
-              WHERE e."userId" = c."userId" AND e."clientId" = c."clientId" AND e."organizationId" = c."referenceId") AS until
-       FROM "oauthConsent" c LEFT JOIN "oauthClient" o ON o."clientId" = c."clientId"
-      WHERE c."userId" = ? AND c."referenceId" = ?
-      ORDER BY c."createdAt" DESC`,
-  )
-    .bind(userId, organizationId)
-    .all<{ clientId: string; name: string; createdAt: string | number; until: number | null }>();
+  const [member, consents] = await env.DB.batch<{ role?: string; clientId?: string; name?: string; createdAt?: string | number; until?: number | null }>([
+    env.DB.prepare(`SELECT "role" AS role FROM "member" WHERE "userId" = ? AND "organizationId" = ?`).bind(userId, organizationId),
+    env.DB.prepare(
+      `SELECT c."clientId" AS clientId, COALESCE(o."name", c."clientId") AS name, c."createdAt" AS createdAt,
+              (SELECT MAX(e."elevatedUntil") FROM "agentElevation" e
+                WHERE e."userId" = c."userId" AND e."clientId" = c."clientId" AND e."organizationId" = c."referenceId") AS until
+         FROM "oauthConsent" c LEFT JOIN "oauthClient" o ON o."clientId" = c."clientId"
+        WHERE c."userId" = ? AND c."referenceId" = ?
+        ORDER BY c."createdAt" DESC`,
+    ).bind(userId, organizationId),
+  ]);
+  const elevates = mayElevate(member?.results[0]?.role ?? null);
   const now = Date.now();
-  return results.map((row) => ({
-    clientId: row.clientId,
-    name: row.name,
-    connectedAt: new Date(row.createdAt).getTime(),
-    elevatedUntil: row.until !== null && row.until > now ? row.until : null,
-  }));
+  return {
+    organizationId,
+    agents: (consents?.results ?? []).map((row) => ({
+      clientId: String(row.clientId),
+      name: String(row.name),
+      connectedAt: new Date(row.createdAt ?? 0).getTime(),
+      elevatedUntil: elevates && row.until != null && row.until > now ? row.until : null,
+    })),
+  };
 });
 
-async function ownGrant(clientId: string): Promise<GrantRef> {
+/** The user's grant on the workspace the page showed, refused when the session has since moved to another (another tab). */
+async function ownGrant({ clientId, organizationId: shown }: z.infer<typeof clientInput>): Promise<GrantRef> {
   const request = getRequest();
   const organizationId = await requireGatewayPermission(getAuthForRequest(request, env), request, "view");
+  if (organizationId !== shown) throw new ForbiddenError("session moved to another workspace", "workspace-changed");
   const { userId } = await signedIn();
   return { userId, clientId, organizationId };
 }
@@ -133,17 +147,17 @@ async function ownGrant(clientId: string): Promise<GrantRef> {
 export const endAgentElevation = createServerFn({ method: "POST" })
   .validator((input: unknown) => clientInput.parse(input))
   .handler(async ({ data }): Promise<{ ok: true }> => {
-    const grant = await ownGrant(data.clientId);
+    const grant = await ownGrant(data);
     await endElevation(env.DB, grant).run();
     auditEvent({ action: "agent_elevation_end", actorUserId: grant.userId, organizationId: grant.organizationId, accountId: null, outcome: "success", clientId: grant.clientId });
     return { ok: true };
   });
 
-/** Deletes the consent and revokes its refresh tokens: the agent's next request is refused. */
+/** Deletes the consent and revokes everything issued under it: the agent's next request is refused. */
 export const revokeConnectedAgent = createServerFn({ method: "POST" })
   .validator((input: unknown) => clientInput.parse(input))
   .handler(async ({ data }): Promise<{ ok: true }> => {
-    const grant = await ownGrant(data.clientId);
+    const grant = await ownGrant(data);
     await revokeGrant(env.DB, grant);
     auditEvent({ action: "agent_grant_revoke", actorUserId: grant.userId, organizationId: grant.organizationId, accountId: null, outcome: "success", clientId: grant.clientId });
     return { ok: true };

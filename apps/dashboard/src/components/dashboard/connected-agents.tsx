@@ -1,9 +1,19 @@
 import { useState } from "react";
-import { type ConnectedAgent, endAgentElevation, revokeConnectedAgent } from "../../agent-access";
+import { type ConnectedAgent, type ConnectedAgents, endAgentElevation, revokeConnectedAgent } from "../../agent-access";
 import { useLocale, useMessages } from "../../i18n/context";
-import { formatDate } from "../../i18n/format";
+import { utcDateTime } from "../../i18n/format";
 import { followSignIn } from "../../lib/follow-sign-in";
 import { agents } from "../../messages/agents";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { ERROR_CLASS, IDENTITY_TIER, SECONDARY_TIER, SUPPORT_TIER } from "./plain-table";
 import { SectionFrame, SettingsSection } from "./settings-section";
@@ -11,41 +21,61 @@ import { SectionFrame, SettingsSection } from "./settings-section";
 /**
  * The agents the signed-in user connected to this workspace (task 1.4): when each was connected,
  * whether it may use sensitive actions and until when, and the two ways to stop it. Revoke ends
- * the grant; the agent's next request is refused.
+ * the grant, after a confirmation; the agent's next request is refused. Both name the workspace
+ * listed, so a tab left on another workspace cannot act on the session's current one.
  */
-export function ConnectedAgentsPanel({ list, onChanged }: { list: ConnectedAgent[]; onChanged?: () => void }) {
+const ACTIONS = { end: endAgentElevation, revoke: revokeConnectedAgent };
+
+export function ConnectedAgentsPanel({
+  list,
+  onChanged,
+  actions = ACTIONS,
+}: {
+  list: ConnectedAgents;
+  onChanged?: () => void;
+  /** The server functions, replaceable in a test. */
+  actions?: { end: (input: { data: { clientId: string; organizationId: string } }) => Promise<unknown>; revoke: (input: { data: { clientId: string; organizationId: string } }) => Promise<unknown> };
+}) {
   const m = useMessages(agents).connected;
   const { locale } = useLocale();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const when = (at: number) => formatDate(locale, at, { dateStyle: "medium", timeStyle: "short" });
+  const [revoking, setRevoking] = useState<ConnectedAgent | null>(null);
+  const { organizationId } = list;
 
-  async function act(clientId: string, call: () => Promise<unknown>) {
+  async function act(clientId: string, call: () => Promise<unknown>): Promise<boolean> {
     setBusy(clientId);
     setError(null);
     try {
       await call();
       onChanged?.();
+      return true;
     } catch (err) {
       if (!followSignIn(err)) setError(m.failed);
+      return false;
     } finally {
       setBusy(null);
     }
   }
 
+  async function revoke(agent: ConnectedAgent) {
+    await act(agent.clientId, () => actions.revoke({ data: { clientId: agent.clientId, organizationId } }));
+    setRevoking(null);
+  }
+
   return (
     <SettingsSection id="connected-agents" title={m.title} description={m.description}>
       <SectionFrame flush>
-        {list.length === 0 ? (
+        {list.agents.length === 0 ? (
           <p className={`m-0 px-5 py-4 ${SUPPORT_TIER}`}>{m.empty}</p>
         ) : (
           <ul className="m-0 list-none divide-y divide-(--line) p-0">
-            {list.map((agent) => (
+            {list.agents.map((agent) => (
               <li key={agent.clientId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span className={`break-words ${IDENTITY_TIER}`}>{agent.name}</span>
-                  <span className={SECONDARY_TIER}>{m.connectedOn(when(agent.connectedAt))}</span>
-                  {agent.elevatedUntil ? <span className={SECONDARY_TIER}>{m.elevatedUntil(when(agent.elevatedUntil))}</span> : null}
+                  <span className={SECONDARY_TIER}>{m.connectedOn(utcDateTime(locale, agent.connectedAt))}</span>
+                  {agent.elevatedUntil ? <span className={SECONDARY_TIER}>{m.elevatedUntil(utcDateTime(locale, agent.elevatedUntil))}</span> : null}
                 </div>
                 <div className="flex shrink-0 gap-2">
                   {agent.elevatedUntil ? (
@@ -54,18 +84,12 @@ export function ConnectedAgentsPanel({ list, onChanged }: { list: ConnectedAgent
                       variant="outline"
                       size="sm"
                       disabled={busy !== null}
-                      onClick={() => void act(agent.clientId, () => endAgentElevation({ data: { clientId: agent.clientId } }))}
+                      onClick={() => void act(agent.clientId, () => actions.end({ data: { clientId: agent.clientId, organizationId } }))}
                     >
                       {m.end}
                     </Button>
                   ) : null}
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    disabled={busy !== null}
-                    onClick={() => void act(agent.clientId, () => revokeConnectedAgent({ data: { clientId: agent.clientId } }))}
-                  >
+                  <Button type="button" variant="destructive" size="sm" disabled={busy !== null} onClick={() => setRevoking(agent)}>
                     {m.revoke}
                   </Button>
                 </div>
@@ -79,6 +103,25 @@ export function ConnectedAgentsPanel({ list, onChanged }: { list: ConnectedAgent
           </p>
         ) : null}
       </SectionFrame>
+      {revoking ? (
+        <AlertDialog open onOpenChange={(open) => (open ? undefined : setRevoking(null))}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>{m.revokeDialog.title}</AlertDialogTitle>
+              <AlertDialogDescription>
+                <span className="block break-words text-foreground">{revoking.name}</span>
+                <span className="mt-1 block">{m.revokeDialog.body}</span>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={busy !== null}>{m.revokeDialog.cancel}</AlertDialogCancel>
+              <AlertDialogAction type="button" onClick={() => void revoke(revoking)} aria-busy={busy !== null} disabled={busy !== null}>
+                {busy ? m.revokeDialog.revoking : m.revokeDialog.confirm}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
     </SettingsSection>
   );
 }

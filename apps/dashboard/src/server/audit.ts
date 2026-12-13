@@ -152,6 +152,8 @@ export type SensitiveAction =
   | "agent_elevation_request"
   /** A person approved (or was refused approving) an agent's sensitive actions for 24 hours. */
   | "agent_elevation_approve"
+  /** A person accepted an agent's consent: `resource.scopes` are the scopes granted. Never the code. */
+  | "agent_grant_issue"
   /** A person ended an agent's elevation, or revoked its grant, under Connected agents. */
   | "agent_elevation_end"
   | "agent_grant_revoke"

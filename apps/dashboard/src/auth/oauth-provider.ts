@@ -33,6 +33,8 @@ import type { ClientMetadataResourceFetch } from "@better-auth/oauth-provider";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
+import { CONSENT_WORKSPACE_HEADER, WORKSPACE_CHANGED } from "../lib/oauth-scopes";
+import { auditEvent } from "../server/audit";
 import { CLIENT_METADATA_MAX_BYTES, clientMetadataRefusal } from "./client-metadata-limits";
 import { MAX_LIVE_GRANTS, otherLiveGrants, withdrawCodes } from "./oauth-grants";
 
@@ -216,6 +218,11 @@ const authDatabase = (ctx: ConsentContext) => ctx.context.options.database as Pa
  *   grant's code is written, is the guarantee: of two consents racing past the
  *   first count, each sees the other's code in the second, and one over the cap
  *   withdraws its code and answers the refusal instead of the redirect.
+ * - Allow is refused when the workspace the consent page showed
+ *   (`CONSENT_WORKSPACE_HEADER`) is no longer the session's: another tab moved
+ *   it, and the page sends the person back to the workspace step.
+ * - A grant issued is audited (`agent_grant_issue`), after the limit check:
+ *   person, workspace, client and the accepted scopes, never the code.
  * - Token and revocation answer `invalid_client` for a URL client id no
  *   authorization brought in, before Better Auth would try to resolve it
  *   (`cimdFetch` refuses that fetch too, for client ids sent another way).
@@ -236,6 +243,10 @@ const grantPolicy = {
           }
           if (ctx.body?.accept !== true) return;
           const grant = await consentGrant(ctx);
+          const shown = ctx.headers?.get(CONSENT_WORKSPACE_HEADER);
+          if (grant && shown && shown !== grant.workspace) {
+            throw new APIError("BAD_REQUEST", { error: "invalid_request", error_description: WORKSPACE_CHANGED });
+          }
           if (grant && (await otherLiveGrants(authDatabase(ctx), grant)) >= MAX_LIVE_GRANTS) {
             throw new APIError("BAD_REQUEST", { error: "access_denied", error_description: TOO_MANY_GRANTS });
           }
@@ -257,9 +268,21 @@ const grantPolicy = {
           const url = (ctx.context.returned as { url?: unknown } | undefined)?.url;
           if (typeof url !== "string" || !new URL(url).searchParams.has("code")) return;
           const grant = await consentGrant(ctx);
-          if (!grant || (await otherLiveGrants(authDatabase(ctx), grant)) < MAX_LIVE_GRANTS) return;
-          await withdrawCodes(authDatabase(ctx), grant);
-          throw new APIError("BAD_REQUEST", { error: "access_denied", error_description: TOO_MANY_GRANTS });
+          if (!grant) return;
+          if ((await otherLiveGrants(authDatabase(ctx), grant)) >= MAX_LIVE_GRANTS) {
+            await withdrawCodes(authDatabase(ctx), grant);
+            throw new APIError("BAD_REQUEST", { error: "access_denied", error_description: TOO_MANY_GRANTS });
+          }
+          const scope = typeof ctx.body?.scope === "string" ? ctx.body.scope : new URLSearchParams(String(ctx.body?.oauth_query ?? "")).get("scope");
+          auditEvent({
+            action: "agent_grant_issue",
+            actorUserId: grant.userId,
+            organizationId: grant.workspace,
+            accountId: null,
+            resource: { scopes: scope ?? "" },
+            outcome: "success",
+            clientId: grant.clientId,
+          });
         }),
       },
     ],

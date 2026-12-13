@@ -5,6 +5,7 @@
  */
 
 import { afterEach, describe, expect, test } from "bun:test";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 import { BASE_URL, connectAgent } from "./helpers/agent-grant";
 
@@ -17,12 +18,13 @@ installServerFnMocks({
 });
 
 const rpc = await import("../src/server/console-rpc");
-const { approveElevationRequest, readGrant, revokeGrant } = await import(
+const { approveElevationRequest, openElevationRequest, readGrant, revokeGrant } = await import(
   "../src/server/agent-grants"
 );
+const { deleteUnusedOAuthClients } = await import("../src/auth/oauth-client-cleanup");
 
 let linkStatus: "active" | "pending" = "active";
-const stored: Record<string, { customerId: string | null }> = {};
+const stored: Record<string, { customerId: string | null; subscriptionId?: string }> = {};
 const gateway = {
   ensureOrganizationAccount: async (organizationId: string) => ({
     accountId: `acct-${organizationId}`,
@@ -34,7 +36,7 @@ const gateway = {
   }),
   getAccountBilling: async (accountId: string) => ({
     billingStatus: "setup",
-    subscriptionId: null,
+    subscriptionId: stored[accountId]?.subscriptionId ?? null,
     explicitStatus: false,
     customerId: stored[accountId]?.customerId ?? null,
   }),
@@ -71,6 +73,12 @@ async function connectedAgent(scope?: string) {
 }
 
 describe("authorize", () => {
+  test("on the shipped migrations with foreign keys on, as D1 runs them", async () => {
+    const { db } = await connectedAgent();
+    expect(db.query("PRAGMA foreign_keys").get()).toEqual({ foreign_keys: 1 });
+    expect(db.query(`SELECT name FROM sqlite_master WHERE name = 'agentElevation_pending_idx'`).get()).toEqual({ name: "agentElevation_pending_idx" });
+  });
+
   test("a live grant yields the actor: live role, actions = role ∩ scopes, the account from the link", async () => {
     const { deps, token, ref, resource } = await connectedAgent();
     expect(await rpc.authorize(deps, resource, token)).toEqual({
@@ -143,6 +151,106 @@ describe("authorize", () => {
   });
 });
 
+describe("authorize: the consent is the source of truth", () => {
+  test("Better Auth stores the consent's scopes as a JSON array, which caps an older token's", async () => {
+    const { db, deps, token, resource } = await connectedAgent();
+    const row = db.query(`SELECT "scopes" FROM "oauthConsent"`).get() as { scopes: string };
+    expect(JSON.parse(row.scopes)).toEqual(["eccos:view", "eccos:send", "eccos:administer", "offline_access"]);
+    // A re-consent that unticked send and administer rewrites the scopes and keeps createdAt.
+    db.query(`UPDATE "oauthConsent" SET "scopes" = '["eccos:view","offline_access"]'`).run();
+    const narrowed = await rpc.authorize(deps, resource, token);
+    expect(narrowed.ok && narrowed.actor.actions).toEqual(["view"]);
+    expect(narrowed.ok && narrowed.scope).toEqual(["eccos:view", "offline_access"]);
+  });
+
+  test("a consent whose scopes cannot be read fails closed", async () => {
+    const { db, deps, token, resource } = await connectedAgent();
+    db.query(`UPDATE "oauthConsent" SET "scopes" = 'eccos:view eccos:send'`).run();
+    expect(await rpc.authorize(deps, resource, token)).toEqual({ ok: false, code: "revoked" });
+  });
+
+  test("a token from before a revoke is refused after the agent reconnects", async () => {
+    const { db, d1, deps, token, ref, resource } = await connectedAgent();
+    await revokeGrant(d1, ref);
+    db.query(
+      `INSERT INTO "oauthConsent" ("id", "clientId", "userId", "referenceId", "scopes", "createdAt", "updatedAt") VALUES ('again', ?, ?, ?, '["eccos:view"]', ?, ?)`,
+    ).run(ref.clientId, ref.userId, ref.organizationId, new Date(Date.now() + 2000).toISOString(), new Date().toISOString());
+    expect(await rpc.authorize(deps, resource, token)).toEqual({ ok: false, code: "revoked" });
+  });
+});
+
+describe("revokeGrant", () => {
+  const refreshWith = (auth: { handler(r: Request): Promise<Response> }, refresh: string, clientId: string, resource: string) =>
+    auth.handler(
+      new Request(`${BASE_URL}/api/auth/oauth2/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: clientId, resource }),
+      }),
+    );
+
+  test("a rotated refresh token replayed inside the reuse window yields nothing once the grant is revoked", async () => {
+    const { auth, d1, refresh, ref, resource } = await connectedAgent();
+    const rotated = await refreshWith(auth, refresh, ref.clientId, resource);
+    expect(rotated.status).toBe(200);
+    const next = ((await rotated.json()) as { refresh_token: string }).refresh_token;
+    // Inside the window, Better Auth replays the rotation's answer.
+    expect((await refreshWith(auth, refresh, ref.clientId, resource)).status).toBe(200);
+    await revokeGrant(d1, ref);
+    expect((await refreshWith(auth, refresh, ref.clientId, resource)).status).toBe(400);
+    expect((await refreshWith(auth, next, ref.clientId, resource)).status).toBe(400);
+  });
+
+  test("the grant's unexchanged authorization codes go with it", async () => {
+    const { db, d1, ref } = await connectedAgent();
+    const code = JSON.stringify({ type: "authorization_code", query: { client_id: ref.clientId }, userId: ref.userId, referenceId: ref.organizationId });
+    db.query(`INSERT INTO "verification" ("id", "identifier", "value", "expiresAt", "createdAt", "updatedAt") VALUES ('code-1', 'c', ?, ?, ?, ?)`).run(
+      code,
+      new Date(Date.now() + 60_000).toISOString(),
+      new Date().toISOString(),
+      new Date().toISOString(),
+    );
+    await revokeGrant(d1, ref);
+    expect(db.query(`SELECT 1 FROM "verification" WHERE "id" = 'code-1'`).get()).toBeNull();
+  });
+});
+
+describe("authorize: what is not an access token", () => {
+  async function forger() {
+    const { publicKey, privateKey } = await generateKeyPair("EdDSA", { extractable: true });
+    const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "EdDSA" };
+    const deps = { db: {} as D1Database, gateway: gateway as never, jwks: async () => ({ keys: [jwk] }) as never, origin: BASE_URL, resource: "http://localhost:8788/mcp", billing: null };
+    const sign = (claims: Record<string, unknown>, { typ = "at+jwt", iss = BASE_URL, exp = "10m" }: { typ?: string; iss?: string; exp?: string | number } = {}) =>
+      new SignJWT({ "https://eccos.chat/workspace": "org-1", ...claims })
+        .setProtectedHeader({ alg: "EdDSA", kid: "k1", typ })
+        .setIssuer(iss)
+        .setAudience(deps.resource)
+        .setIssuedAt()
+        .setExpirationTime(exp)
+        .sign(privateKey);
+    return { deps, sign };
+  }
+  const invalid = { ok: false, code: "invalid_token" };
+
+  test("expired, a session-typed JWT, another issuer, and a missing or empty azp or sub", async () => {
+    const { deps, sign } = await forger();
+    const claims = { sub: "user-1", azp: "client-1" };
+    expect(await rpc.authorize(deps, deps.resource, await sign(claims, { exp: Math.floor(Date.now() / 1000) - 60 }))).toEqual(invalid);
+    expect(await rpc.authorize(deps, deps.resource, await sign(claims, { typ: "JWT" }))).toEqual(invalid);
+    expect(await rpc.authorize(deps, deps.resource, await sign(claims, { iss: "https://elsewhere.test" }))).toEqual(invalid);
+    expect(await rpc.authorize(deps, deps.resource, await sign({ sub: "user-1" }))).toEqual(invalid);
+    expect(await rpc.authorize(deps, deps.resource, await sign({ sub: "user-1", azp: "" }))).toEqual(invalid);
+    expect(await rpc.authorize(deps, deps.resource, await sign({ sub: "", azp: "client-1" }))).toEqual(invalid);
+  });
+
+  test("keys that cannot be read throw, so the caller answers 5xx, not invalid_token", async () => {
+    const { deps, sign } = await forger();
+    const token = await sign({ sub: "user-1", azp: "client-1" });
+    const down = { ...deps, jwks: async () => Promise.reject(new Error("D1 unavailable")) };
+    await expect(rpc.authorize(down, deps.resource, token)).rejects.toThrow("D1 unavailable");
+  });
+});
+
 describe("requestElevation", () => {
   test("one pending request per grant; once approved, authorize reports it until it lapses", async () => {
     const { d1, deps, token, ref, resource } = await connectedAgent();
@@ -162,6 +270,42 @@ describe("requestElevation", () => {
     const elevated = await rpc.authorize(deps, resource, token);
     expect(elevated.ok && elevated.actor.elevatedUntil).toBe(until!);
     expect((await readGrant(d1, ref, until! + 1)).elevatedUntil).toBeNull();
+  });
+
+  test("parallel requests store one pending row; an expired one is replaced", async () => {
+    const { db, d1, deps, ref } = await connectedAgent();
+    const [a, b] = await Promise.all([
+      rpc.requestElevation(deps, ref, "api_key_create"),
+      rpc.requestElevation(deps, ref, "connect_link_create"),
+    ]);
+    if (!a.ok || !b.ok) throw new Error("refused");
+    expect(b.request.requestId).toBe(a.request.requestId);
+    expect(db.query(`SELECT count(*) AS n FROM "agentElevation"`).get()).toEqual({ n: 1 });
+
+    const later = await openElevationRequest(d1, ref, "api_key_create", a.request.expiresAt + 1);
+    expect(later.created).toBe(true);
+    expect(later.requestId).not.toBe(a.request.requestId);
+    expect(db.query(`SELECT count(*) AS n FROM "agentElevation"`).get()).toEqual({ n: 1 });
+  });
+
+  test("the hourly cleanup drops expired requests, lapsed elevations and rows of a grant that is gone", async () => {
+    const { db, d1, ref } = await connectedAgent();
+    const now = Date.now();
+    const pending = await openElevationRequest(d1, ref, "api_key_create", now);
+    await approveElevationRequest(d1, pending.requestId, now);
+    const fresh = await openElevationRequest(d1, ref, "api_key_create", now);
+    const rows = () => (db.query(`SELECT "id" FROM "agentElevation" ORDER BY "id"`).all() as { id: string }[]).map((r) => r.id).sort();
+    await deleteUnusedOAuthClients(d1, now);
+    expect(rows()).toEqual([pending.requestId, fresh.requestId].sort());
+    await deleteUnusedOAuthClients(d1, fresh.expiresAt);
+    expect(rows()).toEqual([pending.requestId]);
+    await deleteUnusedOAuthClients(d1, now + 25 * 3600_000);
+    expect(rows()).toEqual([]);
+
+    await openElevationRequest(d1, ref, "api_key_create", now);
+    db.query(`DELETE FROM "oauthConsent"`).run();
+    await deleteUnusedOAuthClients(d1, now);
+    expect(rows()).toEqual([]);
   });
 
   test("an approved elevation stops counting once its user is below admin", async () => {
@@ -225,5 +369,22 @@ describe("billing", () => {
       kind: "portal",
       url: "https://creem.test/portal/cust_1",
     });
+  });
+
+  test("checkout for a workspace without a live subscription, the portal for one with", async () => {
+    const { deps, ref } = await connectedAgent();
+    const creem = {
+      checkoutUrl: async (input: { accountId: string; successUrl: string }) => `https://creem.test/checkout/${input.accountId}`,
+      portalUrl: async (id: string) => `https://creem.test/portal/${id}`,
+      subscription: async () => ({ status: "active" }),
+    };
+    const billing = { creem, gateway } as never;
+    expect(await rpc.startCheckout({ ...deps, billing }, ref)).toEqual({
+      ok: true,
+      kind: "checkout",
+      url: `https://creem.test/checkout/${ref.accountId}`,
+    });
+    stored[ref.accountId] = { customerId: "cust_2", subscriptionId: "sub_2" };
+    expect(await rpc.startCheckout({ ...deps, billing }, ref)).toEqual({ ok: true, kind: "portal", url: "https://creem.test/portal/cust_2" });
   });
 });

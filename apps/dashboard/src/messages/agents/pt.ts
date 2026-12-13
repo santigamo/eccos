@@ -57,7 +57,7 @@ export const pt: AgentsCopy = {
     title: "Aprovar ações sensíveis",
     asked: (agent, tool, workspace) => `${agent} pediu para executar ${tool} em ${workspace}.`,
     scope:
-      "Ao aprovar, este agente poderá criar links de conexão, chaves de API e segredos de assinatura do webhook nas próximas 24 horas. Você pode encerrar antes em Configurações.",
+      "Ao aprovar, este agente poderá criar e revogar chaves de API, criar o link de conexão e iniciar uma sessão de conexão, e reinscrever os webhooks nas próximas 24 horas. Você pode encerrar antes em Configurações.",
     stepUp: "Você vai confirmar com o código do seu app autenticador.",
     submit: "Aprovar por 24 horas",
     pending: "Aprovando…",
@@ -92,6 +92,13 @@ export const pt: AgentsCopy = {
     elevatedUntil: (until) => `Ações sensíveis permitidas até ${until}`,
     end: "Encerrar ações sensíveis",
     revoke: "Revogar",
+    revokeDialog: {
+      title: "Revogar este agente?",
+      body: "A próxima solicitação dele é recusada e ele não poderá mais renovar o acesso. Para usá-lo de novo, conecte-o de novo.",
+      cancel: "Cancelar",
+      confirm: "Revogar",
+      revoking: "Revogando…",
+    },
     failed: "Não foi possível alterar este agente agora. Tente de novo.",
   },
 };

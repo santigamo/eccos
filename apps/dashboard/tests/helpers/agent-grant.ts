@@ -1,7 +1,6 @@
 import { Database } from "bun:sqlite";
-import { readFileSync } from "node:fs";
-import { getMigrations } from "better-auth/db/migration";
 import { withD1Statements } from "./d1-statements";
+import { applyShippedMigrations } from "./migrations";
 
 export const BASE_URL = "http://localhost:3000";
 const REDIRECT_URI = "https://agent.example.com/callback";
@@ -31,7 +30,10 @@ export async function connectAgent(opts: {
   const resource = `http://localhost:8788/mcp/grant-${++resources}`;
   const scope = opts.scope ?? "eccos:view eccos:send eccos:administer offline_access";
   for (const key of Object.keys(opts.env)) delete opts.env[key];
-  const db = withD1Statements(new Database(":memory:"));
+  const sqlite = new Database(":memory:");
+  // The schema D1 runs, foreign keys on, not the one getMigrations would build (bd memory auth-schema-drift).
+  applyShippedMigrations(sqlite);
+  const db = withD1Statements(sqlite);
   Object.assign(opts.env, {
     BETTER_AUTH_URL: BASE_URL,
     BETTER_AUTH_SECRET: "test-secret-32-chars-minimum-length!!",
@@ -40,8 +42,6 @@ export async function connectAgent(opts: {
     GATEWAY: opts.gateway,
   });
   const auth = createAuth(authConfigFromEnv(opts.env as never));
-  await (await getMigrations(auth.options)).runMigrations();
-  db.exec(readFileSync(new URL("../../migrations/0009_agent_elevation.sql", import.meta.url), "utf8"));
   const post = (path: string, body: unknown, cookie?: string) =>
     auth.handler(
       new Request(`${BASE_URL}/api/auth${path}`, {

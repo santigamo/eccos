@@ -15,12 +15,14 @@ GlobalRegistrator.register({ url: "http://localhost:3000/" });
 installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 
 /** What the pages sent to the auth server. Installed before the auth client captures `fetch`. */
-let sent: Array<{ url: string; body: Record<string, unknown> }> = [];
+let sent: Array<{ url: string; body: Record<string, unknown>; headers: Headers }> = [];
+/** What the auth server answers next; a redirect to the agent unless a test says otherwise. */
+let answer: () => Response = () => Response.json({ redirect: true, url: "https://agent.example.com/callback?code=c" });
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const request = new Request(input, init);
-  sent.push({ url: request.url, body: (await request.json().catch(() => ({}))) as Record<string, unknown> });
-  return Response.json({ redirect: true, url: "https://agent.example.com/callback?code=c" });
+  sent.push({ url: request.url, body: (await request.json().catch(() => ({}))) as Record<string, unknown>, headers: request.headers });
+  return answer();
 }) as typeof fetch;
 
 const { act } = await import("react");
@@ -29,6 +31,7 @@ const { OAuthConsentView } = await import("../src/components/blocks/auth-13/oaut
 const { OAuthWorkspaceView } = await import("../src/components/blocks/auth-13/oauth-workspace-view");
 const { SignInView } = await import("../src/components/blocks/auth-13/signin-view");
 const { SignUpView } = await import("../src/components/blocks/auth-13/signup-view");
+const { hostOf } = await import("../src/routes/oauth.consent");
 
 const SIGNED = "client_id=agent-1&scope=eccos%3Aview+eccos%3Asend+eccos%3Aadminister+offline_access&ba_param=client_id&ba_param=scope&sig=abc";
 
@@ -37,6 +40,7 @@ let assigned: string[] = [];
 
 beforeEach(() => {
   sent = [];
+  answer = () => Response.json({ redirect: true, url: "https://agent.example.com/callback?code=c" });
   assigned = [];
   window.location.assign = ((url: string) => void assigned.push(url)) as typeof window.location.assign;
 });
@@ -74,6 +78,7 @@ function consentView() {
     <OAuthConsentView
       clientName="Claude"
       redirectHost="claude.ai"
+      workspaceId="o1"
       workspaceName="Shop"
       scope="eccos:view eccos:send eccos:administer offline_access"
     />
@@ -115,6 +120,23 @@ describe("the consent page", () => {
     expect(String(call.body.scope).split(" ").sort()).toEqual(["eccos:administer", "eccos:view", "offline_access"]);
     expect(call.body.oauth_query).toContain("sig=abc");
     expect(assigned).toEqual(["https://agent.example.com/callback?code=c"]);
+  });
+
+  test("Allow names the workspace shown; if another tab moved the session, it goes back to the workspace step", async () => {
+    const host = await mount(`/oauth/consent?${SIGNED}`, consentView());
+    answer = () => Response.json({ error: "invalid_request", error_description: "workspace_changed" }, { status: 400 });
+    await act(async () => button(host, "Allow").click());
+    const call = sent.find((c) => c.url.endsWith("/api/auth/oauth2/consent"))!;
+    expect(call.headers.get("x-eccos-workspace")).toBe("o1");
+    expect(assigned).toEqual([`/oauth/workspace?${SIGNED}`]);
+  });
+
+  test("the return address: a web host, or a native app's scheme", () => {
+    expect(hostOf("https://claude.ai/api/callback")).toBe("claude.ai");
+    expect(hostOf("com.example.app:/callback")).toBe("com.example.app");
+    expect(hostOf("http://127.0.0.1:33418/callback")).toBe("127.0.0.1:33418");
+    expect(hostOf("not a uri")).toBeNull();
+    expect(hostOf(undefined)).toBeNull();
   });
 
   test("nothing ticked: Allow is disabled, Deny still answers the client", async () => {

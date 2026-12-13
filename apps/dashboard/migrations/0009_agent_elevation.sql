@@ -15,3 +15,6 @@ create table "agentElevation" (
 );
 
 create index "agentElevation_grant_idx" on "agentElevation" ("userId", "clientId", "organizationId");
+
+-- One pending request per grant: parallel requests insert once, the others read that row.
+create unique index "agentElevation_pending_idx" on "agentElevation" ("userId", "clientId", "organizationId") where "elevatedUntil" is null;

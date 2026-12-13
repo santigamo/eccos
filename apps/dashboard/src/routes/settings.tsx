@@ -20,7 +20,7 @@ import { TwoFactorPanel } from "../components/dashboard/two-factor";
 import { WorkspacePanel, type WorkspaceView } from "../components/dashboard/workspace-panel";
 import { RoleNote } from "../components/dashboard/role-note";
 import { CONFIG_STALE_MS } from "../lib/route-stale";
-import { type ConnectedAgent, listConnectedAgents } from "../agent-access";
+import { type ConnectedAgents, listConnectedAgents } from "../agent-access";
 import { ConnectedAgentsPanel } from "../components/dashboard/connected-agents";
 
 /**
@@ -103,7 +103,7 @@ export function SettingsView({
   /** The signed-in user's own; undefined while the root has no user. */
   twoFactorEnabled?: boolean;
   /** The agents the user connected to this workspace; null when they could not be read. */
-  connectedAgents?: ConnectedAgent[] | null;
+  connectedAgents?: ConnectedAgents | null;
   /** Null while billing is off, and for a role that may not administer it. */
   billing?: BillingState | null;
   onChanged?: () => void;

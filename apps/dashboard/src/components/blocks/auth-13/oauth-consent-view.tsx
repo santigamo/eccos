@@ -2,28 +2,32 @@ import { useEffect, useState } from "react";
 import { authClient } from "@/auth/auth-client";
 import { Logo } from "@/components/blocks/app-shell-7/components/logo";
 import { AUTH_ERROR_BANNER_CLASS } from "@/components/auth/auth-page";
+import { MACHINE_CLASS } from "@/components/dashboard/plain-table";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { useMessages } from "@/i18n/context";
-import { OFFLINE_ACCESS, requestedScopes } from "@/lib/oauth-scopes";
+import { CONSENT_WORKSPACE_HEADER, OFFLINE_ACCESS, requestedScopes, WORKSPACE_CHANGED } from "@/lib/oauth-scopes";
 import { agents } from "@/messages/agents";
 import { AuthSplitShell } from "./components/auth";
 
 /**
  * Asks Better Auth's `oauth2/continue` or `oauth2/consent` for the next step of
  * the authorization this page was opened for (`oauthProviderClient` adds the
- * page's signed query), and goes there. False when there is no next step.
+ * page's signed query), and goes there: true. Otherwise the error description
+ * it answered, if any.
  */
-export async function followAuthorization(path: "/oauth2/continue" | "/oauth2/consent", body: object): Promise<boolean> {
-  const result = await authClient.$fetch<{ url?: string }>(path, { method: "POST", body }).catch(() => null);
+export async function followAuthorization(
+  path: "/oauth2/continue" | "/oauth2/consent",
+  body: object,
+  headers?: Record<string, string>,
+): Promise<true | { error?: string }> {
+  const result = await authClient.$fetch<{ url?: string }>(path, { method: "POST", body, headers }).catch(() => null);
   const next = result?.data?.url;
-  if (!next) return false;
+  if (!next) return { error: (result?.error as { error_description?: string } | null | undefined)?.error_description };
   window.location.assign(next);
   return true;
 }
-
-const LABEL_CLASS = "text-[11px] font-medium tracking-wider text-muted-foreground uppercase";
 
 /**
  * The consent page of an agent's authorization (design §3.2, §3.4): who is
@@ -34,11 +38,14 @@ const LABEL_CLASS = "text-[11px] font-medium tracking-wider text-muted-foregroun
 export function OAuthConsentView({
   clientName,
   redirectHost,
+  workspaceId,
   workspaceName,
   scope,
 }: {
   clientName: string;
   redirectHost: string;
+  /** The workspace shown: Allow is refused if the session moved to another since. */
+  workspaceId: string;
   workspaceName: string;
   scope: string;
 }) {
@@ -66,7 +73,12 @@ export function OAuthConsentView({
     setError(null);
     const granted = choices.filter((choice) => ticked.has(choice));
     const body = accept ? { accept, scope: [...granted, ...(offlineAccess ? [OFFLINE_ACCESS] : [])].join(" ") } : { accept };
-    if (await followAuthorization("/oauth2/consent", body)) return;
+    const result = await followAuthorization("/oauth2/consent", body, { [CONSENT_WORKSPACE_HEADER]: workspaceId });
+    if (result === true) return;
+    if (result.error === WORKSPACE_CHANGED) {
+      window.location.assign(`/oauth/workspace${window.location.search}`);
+      return;
+    }
     setPending(false);
     setError(m.expired);
   }
@@ -87,22 +99,22 @@ export function OAuthConsentView({
 
         <dl className="flex flex-col border-y border-(--line)">
           <div className="flex items-baseline justify-between gap-4 border-b border-(--line) py-3">
-            <dt className={LABEL_CLASS}>{m.agent}</dt>
+            <dt className={MACHINE_CLASS}>{m.agent}</dt>
             <dd className="text-foreground text-sm font-medium wrap-anywhere text-right">{clientName}</dd>
           </div>
           <div className="flex items-baseline justify-between gap-4 border-b border-(--line) py-3">
-            <dt className={LABEL_CLASS}>{m.returnsTo}</dt>
+            <dt className={MACHINE_CLASS}>{m.returnsTo}</dt>
             <dd className="text-foreground font-mono text-sm wrap-anywhere text-right">{redirectHost}</dd>
           </div>
           <div className="flex items-baseline justify-between gap-4 py-3">
-            <dt className={LABEL_CLASS}>{m.workspace}</dt>
+            <dt className={MACHINE_CLASS}>{m.workspace}</dt>
             <dd className="text-foreground text-sm font-medium wrap-anywhere text-right">{workspaceName}</dd>
           </div>
         </dl>
         <p className="text-muted-foreground -mt-5 text-xs text-pretty">{m.nameNote}</p>
 
         <div className="flex flex-col gap-4">
-          <p className={LABEL_CLASS}>{m.mayLabel}</p>
+          <p className={MACHINE_CLASS}>{m.mayLabel}</p>
           {choices.map((choice) => (
             <Field key={choice} orientation="horizontal" data-scope={choice}>
               <Checkbox

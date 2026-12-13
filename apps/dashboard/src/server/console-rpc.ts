@@ -58,40 +58,51 @@ function actionsOf(role: string, scope: string[]): AgentAction[] {
     .filter((action) => roleAllows(role, action === "send" ? "operate" : action));
 }
 
-type Live = { ok: true; role: MemberRole; accountId: string; elevatedUntil: number | null } | { ok: false; code: GrantRefusalCode };
+type Live =
+  | { ok: true; role: MemberRole; accountId: string; elevatedUntil: number | null; scopes: string[] }
+  | { ok: false; code: GrantRefusalCode };
 
-/** Steps 2 to 5 of `authorize`, which every other method repeats for the grant it names. */
-async function liveGrant(deps: ConsoleDeps, grant: GrantRef, accountId?: string): Promise<Live> {
+/**
+ * Steps 2 to 5 of `authorize`, which every other method repeats for the grant it names. The
+ * consent is the source of truth: its scopes cap the token's, and a token issued before it was
+ * written (`issuedAt`, epoch seconds) belongs to a grant revoked since.
+ */
+async function liveGrant(deps: ConsoleDeps, grant: GrantRef, check: { accountId?: string; issuedAt?: number } = {}): Promise<Live> {
   const state = await readGrant(deps.db, grant, deps.now?.());
-  if (!state.consented) return { ok: false, code: "revoked" };
+  if (!state.consent || (check.issuedAt !== undefined && check.issuedAt * 1000 < state.consent.createdAt)) return { ok: false, code: "revoked" };
   const role = state.role === null ? null : highestRole(state.role);
   if (!role) return { ok: false, code: "not_a_member" };
   const link = await deps.gateway.getOrganizationAccountLink(grant.organizationId);
-  if (link?.status !== "active" || (accountId !== undefined && link.accountId !== accountId)) return { ok: false, code: "no_account" };
+  if (link?.status !== "active" || (check.accountId !== undefined && link.accountId !== check.accountId)) return { ok: false, code: "no_account" };
   // An elevation stands only while its user is still owner or admin.
-  return { ok: true, role, accountId: link.accountId, elevatedUntil: mayElevate(role) ? state.elevatedUntil : null };
+  return { ok: true, role, accountId: link.accountId, elevatedUntil: mayElevate(role) ? state.elevatedUntil : null, scopes: state.consent.scopes };
 }
 
+const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
+
+/** A bad token is `invalid_token`; a failure to read the keys or the grant throws, so the caller answers 5xx. */
 export async function authorize(deps: ConsoleDeps, resource: string, token: string): Promise<AuthorizeResult> {
   if (resource !== deps.resource) return { ok: false, code: "invalid_token" };
+  const keys = createLocalJWKSet(await deps.jwks());
   let payload: Record<string, unknown>;
   try {
-    ({ payload } = await jwtVerify(token, createLocalJWKSet(await deps.jwks()), {
+    ({ payload } = await jwtVerify(token, keys, {
       issuer: deps.origin,
       audience: resource,
       typ: "at+jwt",
-      requiredClaims: ["azp", "sub", "exp"],
+      requiredClaims: ["azp", "sub", "exp", "iat"],
       currentDate: deps.now ? new Date(deps.now()) : undefined,
     }));
   } catch {
     return { ok: false, code: "invalid_token" };
   }
+  const { sub, azp, iat } = payload;
   const organizationId = payload[WORKSPACE_CLAIM];
-  if (typeof organizationId !== "string" || !organizationId) return { ok: false, code: "invalid_token" };
-  const grant = { userId: String(payload.sub), clientId: String(payload.azp), organizationId };
-  const live = await liveGrant(deps, grant);
+  if (!nonEmpty(sub) || !nonEmpty(azp) || !nonEmpty(organizationId) || typeof iat !== "number") return { ok: false, code: "invalid_token" };
+  const grant = { userId: sub, clientId: azp, organizationId };
+  const live = await liveGrant(deps, grant, { issuedAt: iat });
   if (!live.ok) return live;
-  const scope = typeof payload.scope === "string" ? payload.scope.split(" ").filter(Boolean) : [];
+  const scope = (typeof payload.scope === "string" ? payload.scope.split(" ").filter(Boolean) : []).filter((name) => live.scopes.includes(name));
   return {
     ok: true,
     actor: { ...grant, accountId: live.accountId, role: live.role, actions: actionsOf(live.role, scope), elevatedUntil: live.elevatedUntil },
@@ -102,7 +113,7 @@ export async function authorize(deps: ConsoleDeps, resource: string, token: stri
 }
 
 export async function requestElevation(deps: ConsoleDeps, actor: ActorRef, tool: string): Promise<ElevationResult> {
-  const live = await liveGrant(deps, actor, actor.accountId);
+  const live = await liveGrant(deps, actor, { accountId: actor.accountId });
   if (!live.ok) return live;
   if (!mayElevate(live.role) || !TOOL_NAME.test(tool)) return { ok: false, code: "forbidden" };
   const opened = await openElevationRequest(deps.db, actor, tool, deps.now?.());
@@ -127,7 +138,7 @@ type BillingGate = { ok: true; billing: Billing } | { ok: false; code: GrantRefu
 
 /** Billing takes admin or owner, as in the console. */
 async function billingGate(deps: ConsoleDeps, actor: ActorRef): Promise<BillingGate> {
-  const live = await liveGrant(deps, actor, actor.accountId);
+  const live = await liveGrant(deps, actor, { accountId: actor.accountId });
   if (!live.ok) return live;
   if (!roleAllows(live.role, "administer")) return { ok: false, code: "forbidden" };
   return deps.billing ? { ok: true, billing: deps.billing } : { ok: false, code: "billing_disabled" };

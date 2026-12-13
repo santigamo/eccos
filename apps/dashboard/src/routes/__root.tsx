@@ -274,11 +274,22 @@ function rememberLocale(locale: Locale) {
   void rememberUserLocale({ data: { locale } }).catch(() => {})
 }
 
+/**
+ * What wraps the page: the tenant chrome for a session with a workspace; else the bare page,
+ * which still carries the step-up and backup-code sheets for a signed-in user, so a page
+ * outside the chrome (approving an agent with no active workspace) can ask for a second factor.
+ */
+export function rootChrome(state: { ok: boolean; data?: { stage: string }; user?: unknown }, pathname: string): "tenant" | "signed-in" | "bare" {
+  if (state.ok && state.data?.stage !== "no-organization" && !BEARER_LINK_PATHS.has(pathname) && !OAUTH_PAGES.has(pathname)) return "tenant"
+  return state.user ? "signed-in" : "bare"
+}
+
 function RootComponent() {
   const state = Route.useLoaderData()
   const pathname = useLocation({ select: (l) => l.pathname })
   const paused = state.ok ? sendingPaused(state.data) : null
   const setupWindow = state.ok ? setupWindowFor(state.data) : null
+  const chrome = rootChrome(state, pathname)
   useRootRefresh()
   useEffect(() => watchUnhandledSignIn(window), [])
   return (
@@ -288,7 +299,7 @@ function RootComponent() {
       lanternExempt={LANTERN_EXEMPT_PATHS.has(pathname)}
       analytics={analyticsFor(pathname, state.analytics)}
     >
-      {state.ok && state.data.stage !== "no-organization" && !BEARER_LINK_PATHS.has(pathname) && !OAUTH_PAGES.has(pathname) ? (
+      {chrome === "tenant" ? (
         // Authenticated tenant context. The chrome wraps every state that has
         // an organization, including the one with no WABA yet: the user is
         // signed in, so they must be able to see who they are and sign out.
@@ -303,7 +314,15 @@ function RootComponent() {
       ) : (
         // Unauthenticated (or gateway-unreachable) root load: bare outlet so
         // the sign-in screen renders WITHOUT the app chrome around it.
-        <Outlet />
+        <>
+          <Outlet />
+          {chrome === "signed-in" ? (
+            <>
+              <StepUpSheet />
+              <BackupCodesSheet />
+            </>
+          ) : null}
+        </>
       )}
     </RootDocument>
     </SupportEmail.Provider>

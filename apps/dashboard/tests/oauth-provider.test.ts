@@ -5,7 +5,7 @@
  * entry's own routing helpers, against a real sqlite schema.
  */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { getMigrations } from "better-auth/db/migration";
 import { createAuth, type Auth } from "../src/auth/auth";
@@ -22,6 +22,7 @@ import { deleteUnusedOAuthClients } from "../src/auth/oauth-client-cleanup";
 import { GRANT_IS_LIVE, MAX_LIVE_GRANTS, otherLiveGrants } from "../src/auth/oauth-grants";
 import { oauthCrossOriginApi } from "../src/server/oauth-cross-origin";
 import { OAUTH_BODY_LIMIT, oauthRequestWithinLimits } from "../src/server/oauth-request-limits";
+import { applyAgentElevation } from "./helpers/migrations";
 
 const BASE_URL = "http://localhost:3000";
 /**
@@ -49,6 +50,7 @@ async function testAuth() {
   });
   const { runMigrations } = await getMigrations(auth.options);
   await runMigrations();
+  applyAgentElevation(db);
   return { auth, db, mail };
 }
 
@@ -725,6 +727,47 @@ describe("consent is never skipped (contract §9)", () => {
 });
 
 describe("the workspace step and consent, posted directly", () => {
+  test("Allow is refused when another tab moved the session to another workspace since the page showed one", async () => {
+    const { auth, db } = await testAuth();
+    const first = await authorizeAsMember(auth, db, "owner@corp.test");
+    const { location: workspaceStep } = await authorizeSignedIn(auth, first.clientId, first.cookie);
+    const consentPage = ((await (await continueAfterWorkspace(auth, workspaceStep, first.cookie)).json()) as { url: string }).url;
+    const other = await auth.api.createOrganization({ body: { name: "Other", slug: crypto.randomUUID() }, headers: new Headers({ cookie: first.cookie }) });
+    await post(auth, "/organization/set-active", { organizationId: other!.id }, first.cookie);
+    const allow = (shown: string) =>
+      serve(
+        auth,
+        new Request(`${BASE_URL}/api/auth/oauth2/consent`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: BASE_URL, cookie: first.cookie, "x-eccos-workspace": shown },
+          body: JSON.stringify({ accept: true, oauth_query: oauthQueryOf(consentPage) }),
+        }),
+      );
+
+    const refused = await allow(first.organizationId);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error_description: "workspace_changed" });
+    expect(db.query('SELECT count(*) AS n FROM "oauthConsent" WHERE "referenceId" = ?').get(other!.id)).toEqual({ n: 0 });
+    expect(new URL(((await (await allow(other!.id)).json()) as { url: string }).url).searchParams.has("code")).toBe(true);
+  });
+
+  test("an accepted consent is audited with its person, workspace, client and scopes, never its code", async () => {
+    const { auth, db } = await testAuth();
+    const lines: string[] = [];
+    const spy = spyOn(console, "info").mockImplementation((line: unknown) => void lines.push(String(line)));
+    try {
+      const { clientId, organizationId, callback } = await authorizeAsMember(auth, db, "owner@corp.test");
+      const issued = lines.map((line) => JSON.parse(line)).filter((line) => line.action === "agent_grant_issue");
+      const userId = (db.query("SELECT id FROM user").get() as { id: string }).id;
+      expect(issued).toEqual([
+        expect.objectContaining({ actorUserId: userId, organizationId, clientId, resource: { scopes: "eccos:view offline_access" }, outcome: "success" }),
+      ]);
+      expect(lines.join("\n")).not.toContain(callback.searchParams.get("code")!);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test("continue never binds a workspace the user has left: it goes back to the workspace step", async () => {
     const { auth, db } = await testAuth();
     const first = await authorizeAsMember(auth, db, "owner@corp.test");

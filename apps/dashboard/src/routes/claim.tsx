@@ -5,10 +5,19 @@ import { AuthSplitShell } from "../components/blocks/auth-13/components/auth";
 import { CopyButton } from "../components/dashboard/copy-button";
 import { Button } from "../components/ui/button";
 import { useMessages } from "../i18n/context";
-import { CLAIM_API } from "../lib/claim";
+import { MACHINE_CLASS } from "../components/dashboard/plain-table";
+import { CLAIM_API, takeClaimToken } from "../lib/claim";
 import { type AgentsCopy, agents } from "../messages/agents";
 
-export const Route = createFileRoute("/claim")({ component: ClaimPage });
+export const Route = createFileRoute("/claim")({
+  head: () => ({
+    meta: [
+      { name: "robots", content: "noindex" },
+      { name: "referrer", content: "no-referrer" },
+    ],
+  }),
+  component: ClaimPage,
+});
 
 type Shown = { kind: "secret"; value: string } | { kind: "error"; message: string } | null;
 
@@ -22,14 +31,16 @@ const errorCopy = (error: unknown, m: AgentsCopy["claim"]) =>
  */
 function ClaimPage() {
   const m = useMessages(agents).claim;
-  const [token, setToken] = useState<string | null>(null);
+  // Undefined until the fragment is read after mount, so the page does not flash "incomplete".
+  const [token, setToken] = useState<string | null | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const [shown, setShown] = useState<Shown>(null);
 
   useEffect(() => {
     document.title = m.tab;
-    setToken(window.location.hash.slice(1) || null);
   }, [m]);
+
+  useEffect(() => setToken(takeClaimToken()), []);
 
   async function reveal() {
     if (!token) return;
@@ -38,7 +49,6 @@ function ClaimPage() {
       const response = await fetch(CLAIM_API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token }) });
       if (response.ok) {
         setShown({ kind: "secret", value: await response.text() });
-        history.replaceState(null, "", window.location.pathname);
       } else {
         const body = (await response.json().catch(() => ({}))) as { error?: unknown };
         setShown({ kind: "error", message: errorCopy(body.error, m) });
@@ -59,7 +69,7 @@ function ClaimPage() {
         </div>
         {shown?.kind === "secret" ? (
           <div className="flex flex-col gap-3">
-            <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{m.value}</p>
+            <p className={`m-0 ${MACHINE_CLASS}`}>{m.value}</p>
             <code className="block border border-(--line) px-3 py-2 font-mono text-sm break-all">{shown.value}</code>
             <div className="flex items-center gap-3">
               <CopyButton value={shown.value} labels={m.copy} variant="outline" size="sm" />

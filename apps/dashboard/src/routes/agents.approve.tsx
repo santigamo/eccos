@@ -1,11 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { type ApprovalView, type ApproveResult, approveAgentRequest, getAgentApproval } from "../agent-access";
-import { SectionFrame } from "../components/dashboard/settings-section";
+import { SectionFrame, SectionsSkeleton } from "../components/dashboard/settings-section";
 import { ERROR_CLASS, MACHINE_CLASS } from "../components/dashboard/plain-table";
 import { Button } from "../components/ui/button";
 import { useLocale, useMessages } from "../i18n/context";
-import { formatDate } from "../i18n/format";
+import { utcDateTime } from "../i18n/format";
 import { followSignIn } from "../lib/follow-sign-in";
 import { withStepUp } from "../lib/step-up";
 import { agents } from "../messages/agents";
@@ -22,7 +22,17 @@ export const Route = createFileRoute("/agents/approve")({
   // A malformed or unknown request id reads as gone, like one for another account.
   loader: ({ deps }): Promise<ApprovalView> => getAgentApproval({ data: { requestId: deps.request } }).catch(() => ({ state: "gone" })),
   component: ApprovePage,
+  pendingComponent: ApprovePending,
 });
+
+function ApprovePending() {
+  const m = useMessages(agents).approve;
+  return (
+    <Page title={m.title}>
+      <SectionsSkeleton heights={["h-40"]} />
+    </Page>
+  );
+}
 
 function ApprovePage() {
   const view = Route.useLoaderData();
@@ -56,7 +66,7 @@ export function ApproveView({ view, approve }: { view: ApprovalView; approve: ()
   }
 
   if (until !== null) {
-    const when = formatDate(locale, until, { dateStyle: "medium", timeStyle: "short" });
+    const when = utcDateTime(locale, until);
     return (
       <Page title={m.done.title}>
         <SectionFrame>

@@ -18,3 +18,10 @@ export function requestedScopes(scope: string): { choices: string[]; offlineAcce
     offlineAccess: requested.has(OFFLINE_ACCESS),
   };
 }
+
+/**
+ * The workspace the consent page showed, sent with Allow. The authorization server refuses the
+ * consent when the session's workspace has since changed (another tab), instead of binding that one.
+ */
+export const CONSENT_WORKSPACE_HEADER = "x-eccos-workspace";
+export const WORKSPACE_CHANGED = "workspace_changed";

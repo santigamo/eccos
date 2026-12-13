@@ -6,6 +6,7 @@
  */
 
 import { roleAllows } from "../auth/identity";
+import { DELETE_CODES } from "../auth/oauth-grants";
 
 export interface GrantRef {
   userId: string;
@@ -16,9 +17,16 @@ export interface GrantRef {
 export const ELEVATION_MS = 24 * 60 * 60_000;
 export const ELEVATION_REQUEST_MS = 10 * 60_000;
 
+export interface Consent {
+  /** The scopes the person last accepted: a token never carries more. */
+  scopes: string[];
+  /** Epoch ms the consent was first written; a re-consent keeps it, a revoke and reconnect does not. */
+  createdAt: number;
+}
+
 export interface GrantState {
-  /** The consent row exists: the grant has not been revoked. */
-  consented: boolean;
+  /** The consent, or null when the grant was revoked (or its row cannot be read). */
+  consent: Consent | null;
   /** The live role in the workspace, or null when the user is no longer a member. */
   role: string | null;
   /** Epoch ms of the live elevation, or null. Never a lapsed one. */
@@ -28,10 +36,24 @@ export interface GrantState {
 /** Owner or admin: the roles that may approve sensitive actions and redeem the secrets they mint. */
 export const mayElevate = (role: string | null) => role !== null && roleAllows(role, "administer");
 
+/** Better Auth stores the scopes as a JSON array and dates as ISO strings; anything else fails closed. */
+function consentOf(row: { scopes?: unknown; createdAt?: unknown } | undefined): Consent | null {
+  if (!row) return null;
+  let scopes: unknown;
+  try {
+    scopes = JSON.parse(String(row.scopes));
+  } catch {
+    return null;
+  }
+  const createdAt = typeof row.createdAt === "number" ? row.createdAt : Date.parse(String(row.createdAt));
+  if (!Array.isArray(scopes) || !scopes.every((scope) => typeof scope === "string") || !Number.isFinite(createdAt)) return null;
+  return { scopes, createdAt };
+}
+
 export async function readGrant(db: D1Database, grant: GrantRef, now = Date.now()): Promise<GrantState> {
-  const [consent, member, elevation] = await db.batch<{ found?: number; role?: string; until?: number | null }>([
+  const [consent, member, elevation] = await db.batch<{ scopes?: unknown; createdAt?: unknown; role?: string; until?: number | null }>([
     db
-      .prepare(`SELECT 1 AS found FROM "oauthConsent" WHERE "userId" = ? AND "clientId" = ? AND "referenceId" = ?`)
+      .prepare(`SELECT "scopes", "createdAt" FROM "oauthConsent" WHERE "userId" = ? AND "clientId" = ? AND "referenceId" = ?`)
       .bind(grant.userId, grant.clientId, grant.organizationId),
     db.prepare(`SELECT "role" AS role FROM "member" WHERE "userId" = ? AND "organizationId" = ?`).bind(grant.userId, grant.organizationId),
     db
@@ -42,7 +64,7 @@ export async function readGrant(db: D1Database, grant: GrantRef, now = Date.now(
   ]);
   const until = elevation?.results[0]?.until ?? null;
   return {
-    consented: Boolean(consent?.results[0]),
+    consent: consentOf(consent?.results[0]),
     role: member?.results[0]?.role ?? null,
     elevatedUntil: until !== null && until > now ? until : null,
   };
@@ -55,27 +77,28 @@ export interface ElevationRow extends GrantRef {
   elevatedUntil: number | null;
 }
 
-/** The grant's pending approval request, or a new one. One is pending per grant at a time. */
+/**
+ * The grant's pending approval request, or a new one. One is pending per grant at a time: the
+ * partial unique index on the grant decides between parallel calls, after this grant's expired
+ * requests are dropped.
+ */
 export async function openElevationRequest(db: D1Database, grant: GrantRef, tool: string, now = Date.now()) {
-  const pending = await db
-    .prepare(
-      `SELECT "id", "expiresAt" FROM "agentElevation"
-        WHERE "userId" = ? AND "clientId" = ? AND "organizationId" = ? AND "elevatedUntil" IS NULL AND "expiresAt" > ?
-        ORDER BY "expiresAt" DESC LIMIT 1`,
-    )
-    .bind(grant.userId, grant.clientId, grant.organizationId, now)
-    .first<{ id: string; expiresAt: number }>();
-  if (pending) return { requestId: pending.id, expiresAt: pending.expiresAt, created: false };
-  const requestId = crypto.randomUUID();
-  const expiresAt = now + ELEVATION_REQUEST_MS;
-  await db
-    .prepare(
-      `INSERT INTO "agentElevation" ("id", "userId", "clientId", "organizationId", "tool", "createdAt", "expiresAt")
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .bind(requestId, grant.userId, grant.clientId, grant.organizationId, tool, now, expiresAt)
-    .run();
-  return { requestId, expiresAt, created: true };
+  const id = crypto.randomUUID();
+  const where = `"userId" = ? AND "clientId" = ? AND "organizationId" = ? AND "elevatedUntil" IS NULL`;
+  const keys = [grant.userId, grant.clientId, grant.organizationId];
+  const [, inserted, pending] = await db.batch<{ id: string; expiresAt: number }>([
+    db.prepare(`DELETE FROM "agentElevation" WHERE ${where} AND "expiresAt" <= ?`).bind(...keys, now),
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO "agentElevation" ("id", "userId", "clientId", "organizationId", "tool", "createdAt", "expiresAt")
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(id, ...keys, tool, now, now + ELEVATION_REQUEST_MS),
+    db.prepare(`SELECT "id", "expiresAt" FROM "agentElevation" WHERE ${where}`).bind(...keys),
+  ]);
+  const row = pending?.results[0];
+  if (!row) throw new Error("elevation request not stored");
+  return { requestId: row.id, expiresAt: row.expiresAt, created: inserted?.meta.changes === 1 };
 }
 
 export async function readElevationRequest(db: D1Database, requestId: string): Promise<ElevationRow | null> {
@@ -97,6 +120,11 @@ export async function approveElevationRequest(db: D1Database, requestId: string,
   return result.meta.changes === 1 ? until : null;
 }
 
+/** Drops every elevation and request a member holds in a workspace, once their role may no longer elevate. */
+export function dropMemberElevations(db: D1Database, userId: string, organizationId: string): Promise<unknown> {
+  return db.prepare(`DELETE FROM "agentElevation" WHERE "userId" = ? AND "organizationId" = ?`).bind(userId, organizationId).run();
+}
+
 /** Ends the grant's elevation and drops its pending requests. */
 export function endElevation(db: D1Database, grant: GrantRef): D1PreparedStatement {
   return db
@@ -105,8 +133,10 @@ export function endElevation(db: D1Database, grant: GrantRef): D1PreparedStateme
 }
 
 /**
- * Revokes the grant: the consent row goes, and so do its refresh tokens, since deleting the
- * consent alone does not stop a refresh (design § 8.1). The next MCP request is refused.
+ * Revokes the grant: the consent row goes, and so does everything that could still mint a token
+ * under it, since deleting the consent alone does not stop a refresh (design § 8.1): its
+ * unexchanged codes, and every refresh token, including ones a rotation already revoked, whose
+ * stored replay would otherwise answer inside the reuse window. The next MCP request is refused.
  */
 export async function revokeGrant(db: D1Database, grant: GrantRef, now = Date.now()): Promise<void> {
   await db.batch([
@@ -115,9 +145,11 @@ export async function revokeGrant(db: D1Database, grant: GrantRef, now = Date.no
       .bind(grant.userId, grant.clientId, grant.organizationId),
     db
       .prepare(
-        `UPDATE "oauthRefreshToken" SET "revoked" = ? WHERE "userId" = ? AND "clientId" = ? AND "referenceId" = ? AND "revoked" IS NULL`,
+        `UPDATE "oauthRefreshToken" SET "revoked" = COALESCE("revoked", ?), "rotationReplayResponse" = NULL, "rotationReplayExpiresAt" = NULL
+          WHERE "userId" = ? AND "clientId" = ? AND "referenceId" = ?`,
       )
       .bind(new Date(now).toISOString(), grant.userId, grant.clientId, grant.organizationId),
+    db.prepare(DELETE_CODES).bind(grant.userId, grant.organizationId, grant.clientId),
     endElevation(db, grant),
   ]);
 }

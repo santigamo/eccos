@@ -16,14 +16,19 @@ installServerFnMocks({
 });
 
 const { claimApi, redeemClaim } = await import("../src/server/claim-api");
+const { revokeGrant } = await import("../src/server/agent-grants");
 
 const TOKEN = `${"a".repeat(11)}.${"b".repeat(43)}`;
 let calls: string[] = [];
 let spent = false;
+let refusal: "cancelled" | "write_failed" | null = null;
+let link: { accountId?: string; status: string } = { status: "active" };
 
 afterEach(() => {
   calls = [];
   spent = false;
+  refusal = null;
+  link = { status: "active" };
 });
 
 async function setup() {
@@ -54,8 +59,13 @@ async function setup() {
   const claims = {
     resolveSecretClaim: async (token: string) => {
       calls.push("resolve");
-      return token === TOKEN && !spent ? claim : null;
+      if (token !== TOKEN) return null;
+      return refusal ?? (spent ? ("gone" as const) : claim);
     },
+    getOrganizationAccountLink: async (organizationId: string) => ({
+      accountId: link.accountId ?? `acct-${organizationId}`,
+      status: link.status,
+    }),
     redeemSecretClaim: async (token: string) => {
       calls.push("redeem");
       if (token !== TOKEN) return null;
@@ -83,7 +93,7 @@ async function setup() {
       "1.2.3.4",
       deps,
     );
-  return { ...flow, deps, post, claims };
+  return { ...flow, deps, post, claims, strikes: () => strikes };
 }
 
 describe("POST /api/claim", () => {
@@ -113,12 +123,48 @@ describe("POST /api/claim", () => {
     expect(await again.json()).toEqual({ error: "gone" });
   });
 
-  test("a malformed token is 400; a creator who lost admin, or revoked the grant, gets nothing minted", async () => {
+  test("a malformed token is 400; a creator who lost admin gets nothing minted", async () => {
     const { db, post } = await setup();
     expect((await post("token=short")).status).toBe(400);
     db.query("UPDATE member SET role = 'operator'").run();
     expect((await post(`token=${TOKEN}`)).status).toBe(410);
     expect(calls).not.toContain("redeem");
+  });
+
+  test("a revoked grant gets nothing minted", async () => {
+    const { deps, ref, post } = await setup();
+    await revokeGrant(deps.db, ref);
+    expect((await post(`token=${TOKEN}`)).status).toBe(410);
+    expect(calls).not.toContain("redeem");
+  });
+
+  test("a workspace whose account link is not active, or points at another account, gets nothing minted", async () => {
+    const { post } = await setup();
+    link = { status: "pending" };
+    expect((await post(`token=${TOKEN}`)).status).toBe(410);
+    link = { status: "active", accountId: "acct-other" };
+    expect((await post(`token=${TOKEN}`)).status).toBe(410);
+    expect(calls).not.toContain("redeem");
+  });
+
+  test("a cancelled or failed claim says so, without a strike and without spending anything", async () => {
+    const { post, strikes } = await setup();
+    refusal = "cancelled";
+    const cancelled = await post(`token=${TOKEN}`);
+    expect(cancelled.status).toBe(409);
+    expect(await cancelled.json()).toEqual({ error: "cancelled" });
+    refusal = "write_failed";
+    const failed = await post(`token=${TOKEN}`);
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toEqual({ error: "write_failed" });
+    expect(strikes()).toBe(0);
+    expect(calls).not.toContain("redeem");
+  });
+
+  test("a body over 1 KiB is refused before anything is read from it", async () => {
+    const { post } = await setup();
+    expect((await post(`token=${TOKEN}&pad=${"x".repeat(1024)}`)).status).toBe(400);
+    expect(calls).toEqual([]);
   });
 
   test("wrong tokens are limited per caller", async () => {

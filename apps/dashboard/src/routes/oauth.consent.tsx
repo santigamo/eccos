@@ -29,12 +29,11 @@ export const Route = createFileRoute("/oauth/consent")({
   component: ConsentPage,
 });
 
-function hostOf(uri: string | undefined): string | null {
-  try {
-    return uri ? new URL(uri).host : null;
-  } catch {
-    return null;
-  }
+/** Where the answer goes: the host, or for a native app's authority-less URI (`com.example.app:/callback`) its scheme. */
+export function hostOf(uri: string | undefined): string | null {
+  if (!uri || !URL.canParse(uri)) return null;
+  const url = new URL(uri);
+  return url.host || url.protocol.slice(0, -1) || null;
 }
 
 function ConsentPage() {
@@ -62,6 +61,7 @@ function ConsentPage() {
     <OAuthConsentView
       clientName={details.clientName}
       redirectHost={redirectHost}
+      workspaceId={details.workspace.id}
       workspaceName={details.workspace.name || details.workspace.id}
       scope={scope}
     />

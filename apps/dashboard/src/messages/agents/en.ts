@@ -56,7 +56,7 @@ export const en = {
     title: "Approve sensitive actions",
     asked: (agent: string, tool: string, workspace: string) => `${agent} asked to run ${tool} in ${workspace}.`,
     scope:
-      "Approving lets this agent create connection links, API keys and webhook signing secrets for the next 24 hours. You can end it sooner in Settings.",
+      "Approving lets this agent create and revoke API keys, make the connection link and start a connect session, and resubscribe webhooks for the next 24 hours. You can end it sooner in Settings.",
     stepUp: "You will confirm with your authenticator code.",
     submit: "Approve for 24 hours",
     pending: "Approving…",
@@ -91,6 +91,13 @@ export const en = {
     elevatedUntil: (until: string) => `Sensitive actions allowed until ${until}`,
     end: "End sensitive actions",
     revoke: "Revoke",
+    revokeDialog: {
+      title: "Revoke this agent?",
+      body: "Its next request is refused, and it can no longer renew its access. To use it again, connect it again.",
+      cancel: "Cancel",
+      confirm: "Revoke",
+      revoking: "Revoking…",
+    },
     failed: "Could not change this agent right now. Please try again.",
   },
 };

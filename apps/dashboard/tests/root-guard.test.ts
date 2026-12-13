@@ -8,7 +8,7 @@ import { installServerFnMocks } from "./helpers/server-fn-mocks";
  */
 installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 
-const { rootRedirect, Route } = await import("../src/routes/__root");
+const { rootChrome, rootRedirect, Route } = await import("../src/routes/__root");
 
 type State = Parameters<typeof rootRedirect>[1];
 const noOrg = { ok: true, data: { stage: "no-organization" } } as State;
@@ -21,6 +21,16 @@ const accountReadyNoWaba = {
   data: { stage: "account-ready", resources: { account: null, wabas: [] } },
 } as unknown as State;
 const ready = { ok: true, data: { stage: "ready" } } as unknown as State;
+
+describe("rootChrome", () => {
+  test("a signed-in user outside the tenant chrome still gets the step-up sheets (approving with no active workspace)", () => {
+    const user = { id: "u1" };
+    expect(rootChrome({ ...noOrg, user }, "/agents/approve")).toBe("signed-in");
+    expect(rootChrome({ ...ready, user }, "/oauth/consent")).toBe("signed-in");
+    expect(rootChrome({ ...ready, user }, "/agents/approve")).toBe("tenant");
+    expect(rootChrome({ ok: false }, "/signin")).toBe("bare");
+  });
+});
 
 describe("rootRedirect (per stage)", () => {
   test("the connection-link page is never redirected into the console", () => {
