@@ -67,6 +67,8 @@ export function SelfTest({
   /** The send whose receipt is awaited: an answer about any other is dropped. */
   const awaited = useRef<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const blocked = useRef<HTMLDivElement>(null);
+  const wasBlocked = useRef(false);
   const id = useId();
   const locked = state.step === "sending" || state.step === "sent" || state.step === "delivered";
 
@@ -77,11 +79,18 @@ export function SelfTest({
     };
   }, []);
 
+  // The blocked fix replaces the form: focus goes to it, and back to the field once it is dismissed.
+  useEffect(() => {
+    if (state.step === "blocked") blocked.current?.focus();
+    else if (wasBlocked.current) input.current?.focus();
+    wasBlocked.current = state.step === "blocked";
+  }, [state.step]);
+
   const sentId = state.step === "sent" ? state.messageId : null;
   useEffect(() => {
     if (!sentId) return;
     const timer = setTimeout(() => {
-      awaited.current = null;
+      if (awaited.current === sentId) awaited.current = null;
       setState((now) => (now.step === "sent" && now.messageId === sentId ? { step: "stalled" } : now));
     }, waitMs);
     return () => clearTimeout(timer);
@@ -180,7 +189,13 @@ export function SelfTest({
   }
 
   // Meta refused the number itself: its fix replaces the form until the customer says it is fixed.
-  if (state.step === "blocked") return <BlockedResult code={state.code} onRetest={() => setState({ step: "idle" })} />;
+  if (state.step === "blocked") {
+    return (
+      <div ref={blocked} tabIndex={-1} className="outline-none">
+        <BlockedResult code={state.code} onRetest={() => setState({ step: "idle" })} />
+      </div>
+    );
+  }
 
   return (
     <form onSubmit={(event) => void submit(event)} noValidate aria-labelledby={`${id}-title`} className="flex flex-col">

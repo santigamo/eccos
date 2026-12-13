@@ -556,9 +556,12 @@ describe("connected: a test WhatsApp to the customer's own mobile", () => {
     expect(outcomes()).toEqual([{ result: "graph" }]);
     expect(host.querySelector('input[type="tel"]')).toBeNull();
     expect(host.textContent).not.toContain("Send the test");
+    expect((document.activeElement as HTMLElement | null)?.textContent).toContain("Meta won't let this number send yet");
     await press(host, "I fixed it, test again");
     expect(host.textContent).not.toContain("Meta won't let this number send yet");
-    expect(host.querySelector<HTMLInputElement>('input[type="tel"]')?.value).toBe("+34 699 000 111");
+    const field = host.querySelector<HTMLInputElement>('input[type="tel"]');
+    expect(field?.value).toBe("+34 699 000 111");
+    expect(document.activeElement).toBe(field);
   });
 
   test("one press sends once, however fast the second comes", async () => {
@@ -651,10 +654,11 @@ describe("connected: a test WhatsApp to the customer's own mobile", () => {
       return { ok: true, data: { ok: true, messageId: `wamid.T${sends}` } };
     };
     const delivered = mock(() => {});
-    const host = await mount(selfTest({ waitMs: 20, onDelivered: delivered }));
+    const host = await mount(selfTest({ waitMs: 60, onDelivered: delivered }));
     await type(host, "+34 699 000 111");
     await press(host, "Send the test");
-    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 40))));
+    await settle();
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 90))));
     expect(host.textContent).toContain("Meta hasn't confirmed it yet.");
     await press(host, "Send the test");
     await settle();
