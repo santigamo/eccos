@@ -1588,7 +1588,13 @@ export interface GatewayApi {
   getHeldEvents(accountId: string): Promise<HeldEvents>;
   /** Queues the held backlog for forwarding, oldest first. The console allows it to owners and admins. */
   replayHeldEvents(accountId: string): Promise<ReplayHeldResult>;
-  listTemplates(wabaId: string, limit: number | undefined, accountId: string): Promise<TemplatesResult>;
+  /** One page of Meta's templates; `after` is the cursor of the next page, `name` Meta's substring filter. */
+  listTemplates(
+    wabaId: string,
+    limit: number | undefined,
+    accountId: string,
+    options?: { after?: string; name?: string },
+  ): Promise<TemplatesResult>;
   getSubscriberConfig(wabaId: string, accountId: string): Promise<SubscriberConfig>;
   /** Whether the WABA has a forwarding target, and nothing else: the view-level
    * fact behind a setup checklist. Same ownership check as getSubscriberConfig. */

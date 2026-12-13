@@ -154,8 +154,8 @@ flowchart LR
 **`packages/console-contract` (new).** The `ConsoleApi` interface and its types, mirroring
 `packages/gateway-contract`.
 
-**`apps/gateway`.** Gains secret claims in phase 1 (§3.6) and is otherwise unchanged until
-phase 3. `apps/mcp` becomes its second trusted caller.
+**`apps/gateway`.** Gains secret claims (§3.6), `hasAccountWebhook` and paging on
+`listTemplates` in phase 1, and is otherwise unchanged until phase 3. `apps/mcp` becomes its second trusted caller.
 
 ### 2.2 `ConsoleApi`
 
@@ -339,8 +339,14 @@ for the action that spends the customer's money with Meta and reaches real peopl
 | `offline_access` | A refresh token | any |
 
 There is no scope for `erase`. The server advertises all of them, so one consent covers
-everything the person's role allows, and the consent page lets the person untick what they do not
-want to delegate. A grant is long-lived: access tokens last 10 minutes and the refresh token
+everything the person's role allows (`MCP_SCOPES` in `packages/console-contract`, one list for
+the console and `apps/mcp`). The resource does not advertise `offline_access`: the MCP
+specification says a protected resource should not, and `@cloudflare/workers-oauth-provider`
+filters it from a resource's scopes, so its metadata and `401` challenge carry the agent scopes
+only. Instead the console's authorization server adds `offline_access` to every authorization
+request for the MCP resource and keeps it through partial consent, so every client gets a
+refresh token whether it asked for one or not. The consent page lets the person untick the agent
+scopes they do not want to delegate. A grant is long-lived: access tokens last 10 minutes and the refresh token
 slides for 30 days. Nothing in a grant expires early.
 
 A scope says what a grant may *ever* do. It is not what protects the sensitive actions; elevation
@@ -467,9 +473,9 @@ authorization flow *is* the sign-up:
 4. Consent, with the option to allow sensitive actions for 24 hours in the same visit, then the
    agent holds a token for that workspace.
 
-From there the agent drives: `workspace_get` reports what is missing, `billing_checkout_link`
+From there the agent drives: `workspace_get` reports what is missing, `billing_link_create`
 returns the Creem URL when a subscription is required, `connect_link_create` returns the
-Embedded Signup link (a step-up tool, already covered when elevation was given at consent), `connect_status` and `numbers_list` follow provisioning, and the rest of
+Embedded Signup link (a step-up tool, already covered when elevation was given at consent), `connect_link_get` and `numbers_list` follow provisioning, and the rest of
 phase 1 finishes the setup.
 
 The contract's §7 describes sign-up as invite-only for the initial release. No allowlist exists in
@@ -487,10 +493,11 @@ one: where events go stays in the console (decision eccos-sqtv.3).
 ```json
 {
   "status": "claim_ready",
-  "message": "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
   "claimUrl": "https://app.eccos.chat/claim#<token>",
   "command": "printf 'ECCOS_API_KEY=%s\\n' \"$(curl -fsS -X POST https://app.eccos.chat/api/claim -d token=<token>)\" >> .env",
-  "expiresAt": "2026-11-23T12:10:00Z"
+  "expiresAt": "2026-11-23T12:10:00Z",
+  "detail": "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
+  "nextTool": null
 }
 ```
 
@@ -537,17 +544,25 @@ to adding a number.
 
 ## 4. Tool inventory
 
-Conventions: `snake_case`, noun first. Every tool declares an input and an output schema and
-returns `structuredContent`. Read tools carry `readOnlyHint`; `template_delete`,
-`api_key_revoke` and the cancels carry `destructiveHint`. Where an account has several WABAs or
+Conventions: `snake_case`, noun first, then the verb (`number_health_get`, `billing_link_create`).
+Every tool declares an input and an output schema and returns `structuredContent`, and every
+success result carries `detail` (what the state means) and `nextTool` (the tool to call next, or
+null). A result names a tool only when the connection may call it, every action its calls need
+included; otherwise it says which action the connection lacks. Read tools carry `readOnlyHint`;
+`template_delete`, `template_edit`, `api_key_revoke`, `connect_link_create` (with `replace`) and
+the cancels carry `destructiveHint`; a tool that calls Meta or the payment provider carries
+`openWorldHint`. Descriptions say what the tool does, when to use it and the one constraint that
+matters; a ceiling test keeps `tools/list` small, since every agent carries it on every turn. The
+server's `instructions` say to call `workspace_get` first and follow `nextTool`, that URLs in
+results are for a person to open, and that sends reach real phones and cost money. Where an account has several WABAs or
 phones, tools take `wabaId` and `phoneNumberId` and refuse ids the account does not own; with
 exactly one, they default to it, as the console does. No tool takes an account or organization id.
 
 "Scope" is the scope of the tool's own action; the role needed follows from §3.2. ⬆ marks a step-up
 tool, which also needs a live elevation (§3.3). A tool that finds the account's WABAs
 (`listAccountResources`) also needs `eccos:view`, and is neither listed nor run without it: that is
-every tool below except `billing_get`, `billing_checkout_link`, `connect_link_create`,
-`connect_status`, `api_keys_list`, `api_key_create` and `api_key_revoke`. So `number_recheck`,
+every tool below except `billing_get`, `billing_link_create`, `connect_link_create`,
+`connect_link_get`, `api_keys_list`, `api_key_create` and `api_key_revoke`. So `number_recheck`,
 `webhook_get`, `webhook_resubscribe`, the template tools and `template_send_test`
 need view next to their own scope.
 
@@ -557,32 +572,33 @@ need view next to their own scope.
 |---|---|---|---|---|
 | `workspace_get` | Who the agent acts as, the workspace, role, granted scopes, `elevatedUntil`, and a setup checklist: subscription (only for admin or owner, who may see billing), numbers, webhook, API key, approved template | view | `authorize` result, `listAccountResources` (without `keys`), `hasSubscriber` (`hasAccountWebhook` before any WABA), `listTemplates` for at most 10 WABAs; `getBilling` and `listApiKeys` (count only) when the connection holds administer | Nothing. The checklist mirrors `lib/setup-checklist.ts` |
 | `billing_get` | Whether numbers can be added, connected numbers, monthly price. Admin or owner, as in the console, so an agent never sees more than its person | administer | `billing/account.ts` `billingState` | `ConsoleRPC.getBilling` |
-| `billing_checkout_link` | The Creem checkout URL, or the portal when a subscription exists | administer | `billing/account.ts` `checkoutUrl`, `portalUrl` | `ConsoleRPC.startCheckout`, `openBillingPortal` |
+| `billing_link_create` | The Creem checkout URL, or the portal when a subscription exists | administer | `billing/account.ts` `checkoutUrl`, `portalUrl` | `ConsoleRPC.startCheckout`, `openBillingPortal` |
 | `connect_link_create` | Mint the Embedded Signup link for a person to open; `replace` to supersede a live one | administer ⬆ | `issueConnectLink` | Nothing. The token exists only in this result, as today |
-| `connect_status` | Link state (pending, opened, connected, unconfirmed, expired) and the number it connected. Administer, because the console reads the link only at administer and an agent never sees more than its person | administer | `getConnectLink` | Nothing |
-| `numbers_list` | WABAs and phones with provisioning status and error, reason code, platform `reference` and `sessionId`, coexistence state, token expiry | view | `listAccountResources`, `listWabas` | Nothing |
+| `connect_link_get` | Link state (pending, opened, connected, unconfirmed, expired) and the number it connected. Administer, because the console reads the link only at administer and an agent never sees more than its person | administer | `getConnectLink` | Nothing |
+| `numbers_list` | WABAs and phones with provisioning status and error, reason code, platform `reference` and `sessionId`, coexistence state, token expiry; filters by `reference` and `status` | view | `listAccountResources`, `listWabas` | Nothing |
 | `number_recheck` | Re-run provisioning for a WABA stuck in pending or failed | configure | `reconcileWaba` | Nothing |
-| `status_get` | Health as `GET /v1/wabas/{wabaId}/health` gives it (reason, target source, last forward, held, send state, bulk pause, quality) and counters for a WABA. Never a URL or a secret | view | `getStatus`, `getWabaHealth` | Nothing |
-| `reference_set` | Fill a WABA's empty platform `reference`; another one is a conflict | configure | `setWabaReference` | Nothing |
+| `number_health_get` | Health as `GET /v1/wabas/{wabaId}/health` gives it (reason, target source, last forward, held, send state, bulk pause, quality) and counters for a WABA. Never a URL or a secret | view | `getStatus`, `getWabaHealth` | Nothing |
+| `number_reference_set` | Fill a WABA's empty platform `reference`; another one is a conflict | configure | `setWabaReference` | Nothing |
 | `connect_session_create` | A connect session for a platform's customer (platform permission, `returnUrl` on the return origin the platform set in the console) | administer ⬆ | `startConnectSession` | Nothing |
-| `webhook_get` | The subscriber URL in force and whether it is the WABA's own or the account's webhook (`source`), whether a secret is set, the last forward | operate | `getSubscriberConfig` | Nothing. The secret is never returned |
+| `webhook_get` | The subscriber URL in force and whether it is the WABA's own or the account's webhook (`source`), whether a secret is set, the last forward; before any WABA, or without `wabaId` on several, the account's webhook (`wabaId: null`) | operate | `getSubscriberConfig`, `getAccountWebhook` | Nothing. The secret is never returned |
 | `webhook_set` | Not shipped (decision eccos-sqtv.3): the webhook is set on the console's Webhooks screen, and no tool removes a number | — | — | — |
 | `webhook_resubscribe` | Redo the Meta webhook subscription | configure ⬆ | `resubscribe` | Nothing |
 | `api_keys_list` | Key ids, labels, created and revoked times, and pending claims | administer | `listApiKeys` | Pending claims in the read |
 | `api_key_create` | Create a claim for a new key; `delivery: "inline"` returns the key instead | administer ⬆ | `issueApiKey` | Secret claims in the control plane: `createSecretClaim`, `redeemSecretClaim` |
 | `api_key_revoke` | Revoke a key | administer ⬆ | `revokeApiKey` | Nothing |
-| `templates_list` | Templates with status, category, components | view | `listTemplates` | Nothing |
+| `templates_list` | Templates with status, category, components, a page at a time (`after`, `nextCursor`) | view | `listTemplates` | Nothing |
 | `template_create` | Submit a template to Meta | configure | `createTemplate` | Nothing |
 | `template_edit` | Edit a template | configure | `editTemplate` | Nothing |
 | `template_delete` | Delete a template | configure | `deleteTemplate` | Nothing |
 | `template_send_test` | Send an approved template to one recipient | send | `sendTemplateTest` | Nothing |
 
 The gateway changes in phase 1 are the secret claim (one control-plane table and two
-`GatewayRPC` methods, modelled on connection links) and `hasAccountWebhook`, the view-level fact
-the console's checklist reads before any number, without the URL.
+`GatewayRPC` methods, modelled on connection links), `hasAccountWebhook`, the view-level fact
+the console's checklist reads before any number, without the URL, and paging on `listTemplates`
+(Meta's `after` cursor and name filter).
 
 Phase 1 is everything needed for the full path with a number the customer brings through
-Embedded Signup: connect the agent, subscribe, connect the number, point the webhook, issue a key,
+Embedded Signup: connect the agent, subscribe, connect the number, issue a key,
 get a template approved, send a test.
 
 ### Phase 2: observe and operate (no gateway change)
@@ -722,7 +738,8 @@ Each phase ships on its own and leaves the product coherent.
 | 5. Obtaining numbers | Per the owner's decision | 3 | See number-purchase.md |
 
 **Recommended first delivery: phases 0 and 1.** It is the smallest thing that meets the stated
-goal. Its only gateway change is the secret claim, and nearly all of its risk is in the
+goal. Its only gateway changes are the secret claim, `hasAccountWebhook` and paging on
+`listTemplates`, and nearly all of its risk is in the
 authorization work, which every later phase reuses unchanged. Step-up tools ship only once PR #78
 is merged; if it slips, phase 1 can ship without them and add them behind it.
 

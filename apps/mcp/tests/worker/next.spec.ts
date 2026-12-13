@@ -27,6 +27,22 @@ describe("offer", () => {
   });
 
   it("names a tool that reads nothing at view to a connection without view", () => {
-    expect(offer(depsFor(["administer"]), actor, "No key.", { tool: "api_key_create" })).toEqual({ detail: "No key.", nextTool: "api_key_create" });
+    expect(offer(depsFor(["administer"]), actor, "No key.", { tool: "api_key_create", call: "Call api_key_create." })).toEqual({
+      detail: "No key. Call api_key_create.",
+      nextTool: "api_key_create",
+    });
+  });
+
+  it("says only the alternatives the connection may call, and names the first", () => {
+    const steps = [
+      { tool: "number_recheck", call: "Call number_recheck." },
+      { tool: "numbers_list", call: "Then call numbers_list." },
+    ] as const;
+
+    expect(offer(depsFor(["view", "configure"]), actor, "Failed.", ...steps)).toEqual({
+      detail: "Failed. Call number_recheck. Then call numbers_list.",
+      nextTool: "number_recheck",
+    });
+    expect(offer(depsFor(["view"]), actor, "Failed.", ...steps)).toEqual({ detail: "Failed. Then call numbers_list.", nextTool: "numbers_list" });
   });
 });

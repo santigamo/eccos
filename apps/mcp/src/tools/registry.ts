@@ -118,8 +118,11 @@ export interface ToolDefinition<I extends z.ZodObject = z.ZodObject, O extends z
    * view says `[]`.
    */
   reads?: AgentAction[];
-  /** The identifiers a mutating call's audit line carries. Never inputs that are content or secrets. */
-  audit?(input: z.output<I>): AuditResource;
+  /**
+   * The identifiers a mutating call's audit line carries, from its result when it succeeded (the
+   * WABA it resolved, the id it made), else from its input. Never content or secrets.
+   */
+  audit?(input: z.output<I>, output: z.input<O> | undefined): AuditResource;
   run(input: z.output<I>, actor: McpActor, deps: ToolDeps, trail: AuditTrail): Promise<z.input<O>>;
 }
 
@@ -223,6 +226,7 @@ function declaresUrlElicitation(ctx: ServerContext): boolean {
 
 type Outcome = {
   result: ReturnType<typeof structured> | ReturnType<typeof errorText> | ReturnType<typeof inputRequired>;
+  value?: Record<string, unknown>;
   audit?: { outcome: "success" | "denied" | "failed"; detail: string | null };
   noted?: AuditResource;
 };
@@ -303,7 +307,7 @@ async function invoke(
     const guarded = await guard(tool, actor, deps, ctx, step);
     if (guarded) return guarded;
     const value = await tool.run(input, actor, deps, trail);
-    return { result: structured(value), audit: { outcome: "success", detail }, noted };
+    return { result: structured(value), value, audit: { outcome: "success", detail }, noted };
   } catch (error) {
     if (error instanceof ForbiddenError) return { ...denied(errorText(error.message), "forbidden"), noted };
     if (error instanceof ToolError) return { result: errorText(error.message), audit: { outcome: "failed", detail: error.detail }, noted };
@@ -343,9 +347,9 @@ export function registerTool(
       annotations: tool.annotations,
     },
     async (input: Record<string, unknown>, ctx: ServerContext) => {
-      const { result, audit, noted } = await invoke(tool, input, actor, deps, ctx, step);
+      const { result, value, audit, noted } = await invoke(tool, input, actor, deps, ctx, step);
       if (audit && tool.annotations.readOnlyHint !== true) {
-        const resource = { ...tool.audit?.(input), ...noted };
+        const resource = { ...tool.audit?.(input, value), ...noted };
         auditEvent({
           action: tool.name,
           actorUserId: actor.userId,

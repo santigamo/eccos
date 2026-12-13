@@ -10,7 +10,7 @@
  *
  * With VERIFY_ECCOS=1 (the verify-eccos stack, whose gateway talks to its fake Meta), the setup
  * tools also run against a WABA registered through the gateway's admin route: pending, re-checked
- * to active, then an inbound webhook counted by status_get.
+ * to active, then an inbound webhook counted by number_health_get.
  * Then the template tools run against that WABA too (.agents/skills/verify-eccos/features/mcp.md).
  */
 import { execFileSync } from "node:child_process";
@@ -377,11 +377,11 @@ const registerWaba = (account: string, wabaId: string, phoneNumberId: string) =>
   });
 
 await run("numbers_list");
-await run("connect_status");
+await run("connect_link_get");
 await run("connect_link_create");
 await control("approve", actor, Date.now() + 86_400_000);
 await run("connect_link_create");
-await run("connect_status");
+await run("connect_link_get");
 await run("connect_link_create");
 await run("connect_link_create", { replace: true });
 await run("billing_get");
@@ -391,14 +391,14 @@ await control("setBilling", accountId, {
 });
 await control("setBillingLink", accountId, "startCheckout", { ok: true, kind: "checkout", url: "https://creem.example/checkout/stub" });
 await run("billing_get");
-await run("billing_checkout_link");
-await run("billing_checkout_link", { purpose: "manage" });
+await run("billing_link_create");
+await run("billing_link_create", { purpose: "manage" });
 
 const gatewaySide: Record<string, unknown> = {};
 if (VERIFY_ECCOS) {
   gatewaySide.registerWaba = (await registerWaba(accountId, "100200300", "555001")).status;
   await run("numbers_list");
-  await run("status_get");
+  await run("number_health_get");
   await run("number_recheck");
   await run("numbers_list");
   await run("number_recheck");
@@ -406,12 +406,12 @@ if (VERIFY_ECCOS) {
     .toString()
     .trim();
   await new Promise((resolve) => setTimeout(resolve, 1000));
-  await run("status_get");
+  await run("number_health_get");
 
   // Two accounts: B owns a WABA; an actor of A names it.
   const other = (await control("provision", "org-evidence-b", "Other Co")) as { accountId: string };
   gatewaySide.otherAccountWaba = (await registerWaba(other.accountId, "700800900", "777001")).status;
-  await run("status_get", { wabaId: "700800900" });
+  await run("number_health_get", { wabaId: "700800900" });
   await run("number_recheck", { wabaId: "700800900" });
   gatewaySide.otherAccountId = other.accountId;
 }
@@ -432,7 +432,7 @@ if (VERIFY_ECCOS) {
     arguments: args,
     result: await templates.callTool({ name, arguments: args }),
   });
-  const order = { to: "+34 611 111 111", templateName: "order_update", languageCode: "en_US" };
+  const order = { to: "+34 611 111 111", name: "order_update", language: "en_US" };
   const calls = [
     await call("templates_list", {}),
     await call("template_create", {

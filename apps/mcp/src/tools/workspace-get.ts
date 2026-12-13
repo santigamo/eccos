@@ -3,14 +3,13 @@ import type { AccountWabaResource, TemplatesResult } from "@eccos/gateway-contra
 import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { z } from "zod";
 import { forbiddenMessage } from "../permissions";
-import { type NextTool, offer } from "./next";
+import { type NextTool, type Step, callable, offer } from "./next";
 import { type McpActor, type ToolDeps, actorRef, defineTool, isElevated } from "./registry";
 
 const STEP_IDS = ["subscription", "number", "webhook", "api_key", "template"] as const;
 const step = z.object({
   id: z.enum(STEP_IDS),
   state: z.enum(["done", "in_progress", "todo", "not_applicable", "unknown"]),
-  /** Numbers on active WABAs, active API keys, approved templates; null where nothing is counted. */
   count: z.number().int().nullable(),
   detail: z.string(),
   /** The tool that makes progress on this step, when this connection may call it; else null. */
@@ -19,10 +18,10 @@ const step = z.object({
   blockedBy: z.enum(STEP_IDS).nullable(),
 });
 
-type Step = z.infer<typeof step>;
+type SetupStep = z.infer<typeof step>;
 
-/** A step before it is told who may act on it: `fact` says where it stands, `call` how `nextTool` moves it. */
-type Draft = Omit<Step, "detail" | "nextTool"> & { fact: string; next?: { tool: NextTool; call?: string } };
+/** A step before it is told who may act on it: `fact` says where it stands, each of `next` how its tool moves it. */
+type Draft = Omit<SetupStep, "detail" | "nextTool"> & { fact: string; next?: Step[] };
 
 /** Each followed WABA costs a gateway read and a live Meta template list, so only this many are probed. */
 const MAX_PROBED_WABAS = 10;
@@ -30,10 +29,10 @@ const MAX_PROBED_WABAS = 10;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** A blocked step names no tool: what moves it is the step it waits on. */
-const toStep = ({ fact, next, ...rest }: Draft, actor: McpActor, deps: ToolDeps): Step =>
+const toStep = ({ fact, next, ...rest }: Draft, actor: McpActor, deps: ToolDeps): SetupStep =>
   rest.blockedBy
     ? { ...rest, detail: `${fact} It waits on the ${rest.blockedBy} step.`, nextTool: null }
-    : { ...rest, ...offer(deps, actor, fact, next) };
+    : { ...rest, ...offer(deps, actor, fact, ...(next ?? [])) };
 
 const ids = (wabas: { wabaId: string }[]) => wabas.map((waba) => waba.wabaId).join(", ");
 
@@ -70,7 +69,7 @@ function subscriptionStep(result: BillingResult | null, actor: McpActor): Draft 
     ...base,
     state: "todo",
     fact: "A subscription is required before a number can be connected.",
-    next: { tool: "billing_checkout_link", call: "Call billing_checkout_link and give the person the link." },
+    next: [{ tool: "billing_link_create", call: "Call billing_link_create and give the person the link." }],
   };
 }
 
@@ -87,7 +86,7 @@ function numberStep(wabas: AccountWabaResource[], subscription: Draft): Draft {
       count,
       state: "in_progress",
       fact: "A WhatsApp Business account is connected but no number is active yet.",
-      next: { tool: "numbers_list", call: "Call numbers_list to see its provisioning status." },
+      next: [{ tool: "numbers_list", call: "Call numbers_list to see its provisioning status." }],
       blockedBy: null,
     };
   }
@@ -96,10 +95,12 @@ function numberStep(wabas: AccountWabaResource[], subscription: Draft): Draft {
     count,
     state: "todo",
     fact: "No WhatsApp number is connected.",
-    next: {
-      tool: "connect_link_create",
-      call: "Call connect_link_create and give the person the link; they connect a number through Embedded Signup.",
-    },
+    next: [
+      {
+        tool: "connect_link_create",
+        call: "Call connect_link_create and give the person the link; they connect a number through Embedded Signup.",
+      },
+    ],
     blockedBy: subscription.state === "todo" ? "subscription" : null,
   };
 }
@@ -107,8 +108,9 @@ function numberStep(wabas: AccountWabaResource[], subscription: Draft): Draft {
 /**
  * Every WABA the checklist follows has a forwarding target, or the step names the ones without.
  * Before any WABA, the account's webhook (which owners and admins may set first) decides it.
+ * `rest` checks the WABAs past the cap; a todo step leaves it out, as only the console sets a webhook.
  */
-function webhookStep(wabas: { wabaId: string; hasTarget: boolean }[], accountWebhook: boolean, note: string): Draft {
+function webhookStep(wabas: { wabaId: string; hasTarget: boolean }[], accountWebhook: boolean, note: string, rest: Step[]): Draft {
   const base = { id: "webhook", count: null, blockedBy: null } as const;
   if (wabas.length === 0) {
     return accountWebhook
@@ -122,7 +124,7 @@ function webhookStep(wabas: { wabaId: string; hasTarget: boolean }[], accountWeb
   const missing = wabas.filter((waba) => !waba.hasTarget);
   if (missing.length === 0) {
     const its = wabas.length === 1 ? "its" : "their";
-    return { ...base, state: "done", fact: `Events from WABA ${ids(wabas)} are forwarded to ${its} subscriber URL.${note}` };
+    return { ...base, state: "done", fact: `Events from WABA ${ids(wabas)} are forwarded to ${its} subscriber URL.${note}`, next: rest };
   }
   return {
     ...base,
@@ -151,7 +153,7 @@ function apiKeyStep(active: number | null, actor: McpActor): Draft {
     ...base,
     state: "todo",
     fact: "No active API key.",
-    next: { tool: "api_key_create", call: "Call api_key_create to issue one for the /v1 API." },
+    next: [{ tool: "api_key_create", call: "Call api_key_create to issue one for the /v1 API." }],
   };
 }
 
@@ -163,8 +165,12 @@ function approvedTemplates(result: TemplatesResult): number | null {
   return rows.filter((row) => String((row as { status?: unknown })?.status ?? "").toUpperCase() === "APPROVED").length;
 }
 
-/** Every WABA the checklist follows has an approved template; `approved` is null where Meta's list could not be read. */
-function templateStep(wabas: { wabaId: string; approved: number | null }[], note: string): Draft {
+/**
+ * Every WABA the checklist follows has an approved template; `approved` is null where Meta's list
+ * could not be read. `rest` checks the WABAs past the cap; a todo step offers only template_create, so a
+ * connection that cannot create one is told why.
+ */
+function templateStep(wabas: { wabaId: string; approved: number | null }[], note: string, rest: Step[]): Draft {
   const base = { id: "template" } as const;
   if (wabas.length === 0) {
     return {
@@ -187,11 +193,11 @@ function templateStep(wabas: { wabaId: string; approved: number | null }[], note
       state: "todo",
       count,
       fact: `No approved message template on WABA ${ids(missing)}.${unread}${note}`,
-      next: { tool: "template_create", call: "Call template_create; Meta reviews a template before it can be sent." },
+      next: [{ tool: "template_create", call: "Call template_create; Meta reviews a template before it can be sent." }],
       blockedBy: null,
     };
   }
-  return { ...base, state: failed.length > 0 ? "unknown" : "done", count, fact: `${approved}${unread}${note}`.trim(), blockedBy: null };
+  return { ...base, state: failed.length > 0 ? "unknown" : "done", count, fact: `${approved}${unread}${note}`.trim(), next: rest, blockedBy: null };
 }
 
 export const workspaceGet = defineTool({
@@ -200,11 +206,9 @@ export const workspaceGet = defineTool({
   stepUp: false,
   title: "Get the workspace and its setup checklist",
   description: [
-    "Returns who you act as in Eccos (user and role), the workspace this connection is bound to, the scopes and actions this connection allows,",
-    "whether sensitive actions are approved (elevatedUntil, ISO time or null) and a setup checklist: subscription, WhatsApp number, webhook,",
-    "API key and an approved message template. Each missing step names the tool to call next (nextTool) when this connection may call it,",
-    "says who can do it otherwise, and names any step it waits on (blockedBy).",
-    "Call this first, and again after each setup step to see what is left. It changes nothing.",
+    "Call this first. Returns who you act as (user, role), the actions this connection allows, whether sensitive actions are approved",
+    "(elevatedUntil) and the setup checklist: subscription, number, webhook, API key, approved template. nextTool is the next step's tool;",
+    "call it again after each step.",
   ].join(" "),
   inputSchema: z.object({}),
   outputSchema: z.object({
@@ -214,8 +218,11 @@ export const workspaceGet = defineTool({
     actions: z.array(z.enum(["view", "operate", "send", "configure", "administer"])),
     elevatedUntil: z.string().nullable(),
     setup: z.object({ complete: z.boolean(), steps: z.array(step) }),
+    detail: z.string(),
+    nextTool: z.string().nullable(),
   }),
-  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  // The template step reads Meta's template list.
+  annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   run: async (_input, actor, deps) => {
     const { gateway } = deps.for("view");
     const administer = deps.can("administer") ? deps.for("administer") : null;
@@ -231,8 +238,20 @@ export const workspaceGet = defineTool({
     const followed =
       active.length > 0 ? active : resources.wabas.length > 0 ? [selectWaba(actor.accountId, resources.wabas, undefined, false, "any")] : [];
     const probed = followed.slice(0, MAX_PROBED_WABAS);
-    const note =
-      probed.length < followed.length ? ` Only the first ${probed.length} of ${followed.length} active WABAs were checked.` : "";
+    const unchecked = followed.length - probed.length;
+    const note = unchecked > 0 ? ` Only the first ${probed.length} of ${followed.length} active WABAs were checked.` : "";
+    // numbers_list only lists the ids, so it comes along only with a tool this connection may call.
+    const rest = (tool: NextTool, what: string): Step[] =>
+      unchecked > 0 && callable(deps, tool)
+        ? [
+            { tool, call: `Call ${tool} with wabaId set to each WABA not checked to ${what}.` },
+            { tool: "numbers_list", call: "Call numbers_list for every WABA id." },
+          ]
+        : [];
+    // webhook_get is operate; a view-only connection reads whose webhook receives a WABA's events from number_health_get.
+    const webhookRest = callable(deps, "webhook_get")
+      ? rest("webhook_get", "see its target")
+      : rest("number_health_get", "see whose webhook receives its events (target)");
     // Before any WABA the account's webhook is the only target; once one exists, hasSubscriber reads it as the fallback.
     const accountWebhook = followed.length === 0 && (await gateway.hasAccountWebhook(actor.accountId));
     const checked = await Promise.all(
@@ -249,17 +268,27 @@ export const workspaceGet = defineTool({
     const steps = [
       subscription,
       numberStep(resources.wabas, subscription),
-      webhookStep(checked, accountWebhook, note),
+      webhookStep(checked, accountWebhook, note, webhookRest),
       apiKeyStep(keys ? keys.filter((key) => key.revokedAt === null).length : null, actor),
-      templateStep(checked, note),
+      templateStep(checked, note, rest("templates_list", "see its approved templates")),
     ].map((draft) => toStep(draft, actor, deps));
+    const complete = steps.every((s) => s.state === "done" || s.state === "not_applicable");
+    const pending = steps.filter((s) => s.state !== "done" && s.state !== "not_applicable");
+    // A capped checklist can be complete for what was checked; its webhook and template steps then say how to check the rest.
+    const pendingNext = pending.find((s) => s.nextTool !== null);
+    const next = pendingNext ?? (unchecked > 0 ? steps.find((s) => s.nextTool !== null) : undefined);
+    const uncheckedNote = unchecked > 0 ? ` ${plural(unchecked, "active WABA was", "active WABAs were")} not checked: see the webhook and template steps.` : "";
     return {
       actingAs: { userId: actor.userId, role: actor.role },
       workspace: { organizationId: actor.organizationId },
       scopes: actor.scope,
       actions: actor.actions,
       elevatedUntil: actor.elevatedUntil !== null && isElevated(actor) ? new Date(actor.elevatedUntil).toISOString() : null,
-      setup: { complete: steps.every((s) => s.state === "done" || s.state === "not_applicable"), steps },
+      setup: { complete, steps },
+      detail: complete
+        ? `Setup is complete${unchecked > 0 ? ` for the ${probed.length} active WABAs checked` : ""}.${uncheckedNote}`
+        : `Setup steps left: ${pending.map((s) => s.id).join(", ")}.${pendingNext ? ` Next: the ${pendingNext.id} step.` : " See each step's detail for who can do it."}${uncheckedNote}`,
+      nextTool: next?.nextTool ?? null,
     };
   },
 });

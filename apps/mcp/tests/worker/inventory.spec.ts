@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { TOOLS as REGISTRY } from "../../src/tools";
 import { connect, grantToken, makeActor, resetStubs } from "./helpers";
 
 beforeEach(resetStubs);
@@ -7,23 +8,23 @@ const TOOLS = {
   api_key_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   api_key_revoke: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   api_keys_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  billing_checkout_link: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  billing_link_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   billing_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  connect_link_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  connect_link_create: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   connect_session_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-  connect_status: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  connect_link_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   number_recheck: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   numbers_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  reference_set: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  status_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  number_reference_set: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  number_health_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   template_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  template_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
-  template_edit: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  template_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  template_edit: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   template_send_test: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   templates_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   webhook_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   webhook_resubscribe: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  workspace_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  workspace_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
 };
 
 describe("tool inventory", () => {
@@ -37,6 +38,43 @@ describe("tool inventory", () => {
       expect(tool.description?.length ?? 0).toBeGreaterThan(120);
       expect(tool.outputSchema).toBeDefined();
     }
+  });
+
+  it("gives every tool's success output a detail and a nextTool", () => {
+    const shapes = REGISTRY.map((tool) => {
+      const { detail, nextTool } = tool.outputSchema.shape as Record<string, { safeParse(value: unknown): { success: boolean } } | undefined>;
+      return {
+        tool: tool.name,
+        detail: [detail?.safeParse("x").success, detail?.safeParse(undefined).success],
+        nextTool: [nextTool?.safeParse("numbers_list").success, nextTool?.safeParse(null).success, nextTool?.safeParse(undefined).success],
+      };
+    });
+    expect(shapes).toEqual(REGISTRY.map((tool) => ({ tool: tool.name, detail: [true, false], nextTool: [true, true, false] })));
+  });
+
+  it("audits every tool that is not read-only", () => {
+    expect(REGISTRY.filter((tool) => tool.annotations.readOnlyHint !== true && !tool.audit).map((tool) => tool.name)).toEqual([]);
+  });
+
+  it("tells every client how to start, what URLs are for and that sends cost money", async () => {
+    const client = await connect(await grantToken(makeActor()));
+    const instructions = client.getInstructions();
+    await client.close();
+
+    expect(instructions).toMatch(/workspace_get first and follow its nextTool/);
+    expect(instructions).toMatch(/URLs in results are for a person to open .*never fetch them/);
+    expect(instructions).toMatch(/Sends reach real phones .* confirm with the person/);
+  });
+
+  it("names workspace_get in the instructions only to a connection that lists it", async () => {
+    const client = await connect(await grantToken(makeActor({ actions: ["administer"] }), ["eccos:administer"]));
+    const instructions = client.getInstructions();
+    const names = (await client.listTools()).tools.map((tool) => tool.name);
+    await client.close();
+
+    expect(names).not.toContain("workspace_get");
+    expect(instructions).not.toMatch(/workspace_get/);
+    expect(instructions).toMatch(/^Every result's detail and nextTool say what to do next\./);
   });
 
   it("takes no account or organization id in any input", async () => {
@@ -63,6 +101,6 @@ describe("tool inventory", () => {
     const names = (await client.listTools()).tools.map((tool) => tool.name).sort();
     await client.close();
 
-    expect(names).toEqual(["numbers_list", "status_get", "templates_list", "workspace_get"]);
+    expect(names).toEqual(["number_health_get", "numbers_list", "templates_list", "workspace_get"]);
   });
 });

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### MCP tool surface, before any client integrates
+
+- Renamed, noun first: `billing_link_create`, `connect_link_get`, `number_health_get`,
+  `number_reference_set`. `template_send_test` takes `name` and `language`, like every other
+  template tool.
+- Every success result carries `detail` and `nextTool`, and names only tools the connection may
+  call, every action they need included. `template_create` and `template_edit` say it in `detail`
+  (was `next`); `webhook_resubscribe`, `api_key_create` and `api_key_revoke` too (was `message`).
+- `numbers_list` advises by disconnection reason: an `account_disabled` WABA comes back on its own
+  when Meta lifts the ban, an `account_deleted` one cannot be reconnected. It filters by
+  `reference` and `status`.
+- `templates_list` pages through Meta's list (`after`, `nextCursor`; `truncated` is gone) and
+  filters by name at Meta; `template_send_test` finds its template by name past the first 100.
+  `GatewayRPC.listTemplates` takes an optional `{ after, name }`.
+- A tool beyond the person's role is refused as an audited tool error before any scope challenge,
+  so a viewer is no longer sent to consent again. Audit lines carry the WABA a call resolved and
+  the template id `template_create` made; `connect_session_create` is audited.
+- The server sends `instructions`; annotations match what each tool does (`workspace_get` reads
+  Meta); descriptions are shorter, and a test caps `tools/list` (49,534 to 41,669 characters).
+- `MCP_SCOPES` in `packages/console-contract` is the one list of grantable scopes.
+
 ### MCP webhook and API key tools
 
 - New `webhook_get` (operate): the webhook URL in force for a WABA and whether it is the WABA's own
@@ -13,7 +34,7 @@
 - No tool sets the webhook or its signing secret (decision eccos-sqtv.3): agents are pointed to the
   console's Webhooks screen. No agent action may create a signing-secret claim.
 - `workspace_get` checks the webhook and template steps on every active WABA and names the ones
-  missing; a blocked step names no tool. `status_get` serves a disconnected WABA and says it can no
+  missing; a blocked step names no tool. `number_health_get` serves a disconnected WABA and says it can no
   longer send. A rate-limited `/mcp` request gets a JSON-RPC error.
 - Client guides in `docs/mcp/`.
 
@@ -32,11 +53,11 @@
 ### MCP platform tools
 
 - `numbers_list` gives each WABA its `reference`, `reason` code and `sessionId`, as `GET /v1/wabas`
-  does. `status_get` reports health as `GET /v1/wabas/{wabaId}/health` does: `reason`, `target`
+  does. `number_health_get` reports health as `GET /v1/wabas/{wabaId}/health` does: `reason`, `target`
   (`waba`, `account` or null), `lastForward`, `held`, `sendState`, `blockCode`, `bulkPause` and
   `quality`, next to its counters; never a URL or a secret. A WABA with no webhook is now
   `degraded` (`no_target`).
-- New `reference_set` (configure): fills an empty reference; another one is refused, as `PATCH
+- New `number_reference_set` (configure): fills an empty reference; another one is refused, as `PATCH
   /v1/wabas/{wabaId}` answers `409`.
 - New `connect_session_create` (administer, behind approval like `connect_link_create`): `POST
   /v1/connect-sessions` for a workspace with the platform permission, with the same `returnUrl` and

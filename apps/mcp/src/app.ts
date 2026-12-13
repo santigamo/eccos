@@ -1,11 +1,11 @@
-import type { Actor } from "@eccos/console-contract";
+import type { Actor, AgentAction } from "@eccos/console-contract";
 import { type OAuthResourceContext, OAuthResourceServer, insufficientScope } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import { Hono } from "hono";
-import { AGENT_SCOPES } from "@eccos/console-contract";
+import { MCP_SCOPES } from "@eccos/console-contract";
 import { auditEvent } from "./audit";
 import type { Env } from "./env";
-import { SCOPE_OF, forbiddenMessage } from "./permissions";
+import { SCOPE_OF, forbiddenMessage, roleHolds } from "./permissions";
 import { TOOLS, createServer } from "./tools";
 import { type McpActor, type ToolDefinition, logFailure, toolActions } from "./tools/registry";
 
@@ -72,9 +72,10 @@ function refusal(call: Call, text: string): Response {
 }
 
 /**
- * Before the MCP server sees a `tools/call` of a known tool, for its action and its reads: the
- * scopes the token lacks are the scope challenge (403); scopes it carries but a role that does
- * not allow an action is a tool error that says what is missing, audited. The server itself
+ * Before the MCP server sees a `tools/call` of a known tool, for its action and its reads: an
+ * action the person's live role can never hold is a tool error that says so, audited, since
+ * consenting again would not help; then the scopes the token lacks are the scope challenge (403);
+ * then an action the token's actions still lack is the same audited tool error. The server itself
  * never sees such a tool, since it registers only tools whose every action the actor holds.
  */
 function preDispatch(body: unknown, caller: McpActor, auth: OAuthResourceContext<Props>["auth"], registry: readonly ToolDefinition[]) {
@@ -82,10 +83,7 @@ function preDispatch(body: unknown, caller: McpActor, auth: OAuthResourceContext
     const tool = registry.find((candidate) => candidate.name === call.params?.name);
     if (!tool) continue;
     const actions = toolActions(tool);
-    const missing = actions.map((action) => SCOPE_OF[action]).filter((scope) => !caller.scope.includes(scope));
-    if (missing.length > 0) return insufficientScope(auth, missing);
-    const lacking = actions.find((action) => !caller.actions.includes(action));
-    if (lacking) {
+    const forbidden = (action: AgentAction) => {
       auditEvent({
         action: tool.name,
         actorUserId: caller.userId,
@@ -96,8 +94,14 @@ function preDispatch(body: unknown, caller: McpActor, auth: OAuthResourceContext
         outcome: "denied",
         detail: "forbidden",
       });
-      return refusal(call, forbiddenMessage(lacking, caller));
-    }
+      return refusal(call, forbiddenMessage(action, caller));
+    };
+    const beyondRole = actions.find((action) => !roleHolds(caller.role, action));
+    if (beyondRole) return forbidden(beyondRole);
+    const missing = actions.map((action) => SCOPE_OF[action]).filter((scope) => !caller.scope.includes(scope));
+    if (missing.length > 0) return insufficientScope(auth, missing);
+    const lacking = actions.find((action) => !caller.actions.includes(action));
+    if (lacking) return forbidden(lacking);
   }
   return null;
 }
@@ -111,8 +115,10 @@ function resourceServer(env: Env, registry: readonly ToolDefinition[]) {
   return new OAuthResourceServer<Env, Props>({
     resourceMetadata: { resource: env.MCP_RESOURCE, authorization_servers: [env.ISSUER] },
     // Published as scopes_supported and named in the 401 challenge, so one consent can cover
-    // every scope; the consent page lets the person untick any (design § 3.2).
-    requiredScopes: Object.keys(AGENT_SCOPES),
+    // every scope; the consent page lets the person untick any (design § 3.2). The library filters
+    // offline_access from a resource's scopes; the console's authorization server adds it to every
+    // authorization request for this resource instead.
+    requiredScopes: [...MCP_SCOPES],
     validateToken: (bindings) => async (resource, token) => {
       if (!JWT_SHAPE.test(token)) return null;
       const result = await bindings.CONSOLE.authorize(resource, token).catch((error: unknown) => {
