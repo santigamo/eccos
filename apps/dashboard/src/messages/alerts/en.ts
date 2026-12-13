@@ -25,10 +25,11 @@ export const en = {
   connect_failed: {
     title: "Connecting your number failed twice",
     line: (code: string | null) =>
-      `Meta stopped the last two attempts${code ? ` (#${code})` : ""}. Usually one setting in Meta is in the way.`,
-    action: "See how to fix it",
+      `Meta stopped the last two attempts${code ? ` (#${code})` : ""}. Try again from Numbers: if Meta shows the error, Eccos shows how to fix it.`,
+    action: "Open Numbers",
   },
-  copilot: "Ask the copilot",
+  /** Names the stack of alerts for screen readers. */
+  label: "Alerts",
   dismiss: "Dismiss",
 };
 

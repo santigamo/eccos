@@ -25,9 +25,9 @@ export const es: AlertsCopy = {
   connect_failed: {
     title: "Conectar tu número ha fallado dos veces",
     line: (code: string | null) =>
-      `Meta paró los dos últimos intentos${code ? ` (#${code})` : ""}. Normalmente lo impide un solo ajuste en Meta.`,
-    action: "Ver cómo arreglarlo",
+      `Meta paró los dos últimos intentos${code ? ` (#${code})` : ""}. Vuelve a intentarlo desde Números: si Meta muestra el error, Eccos te dice cómo arreglarlo.`,
+    action: "Abrir Números",
   },
-  copilot: "Preguntar al copiloto",
+  label: "Avisos",
   dismiss: "Descartar",
 };

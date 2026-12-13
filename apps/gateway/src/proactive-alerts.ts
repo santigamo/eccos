@@ -17,9 +17,14 @@ export const ALERT_REPEAT_MS = 7 * DAY;
 /** WhatsApp's spam restriction on the Business app lasts 24 h and lifts on its own. */
 export const RESTRICTION_MS = DAY;
 export const ACCESS_DENIED_CODE = "131005";
-/** A burst of the Business app's own messages in the hour before the first `#131005`, which is what trips the restriction. */
+/**
+ * A burst of the Business app's own messages (at least `ECHO_BURST_MIN` within any hour) is what
+ * trips the restriction. Meta restricts right after it, but the first Cloud API send can come
+ * much later, so the burst is looked for in the day before the first `#131005`.
+ */
 export const ECHO_BURST_WINDOW_MS = HOUR;
 export const ECHO_BURST_MIN = 20;
+export const ECHO_BURST_LOOKBACK_MS = DAY;
 /** A `#131005` streak whose latest refusal is older than this says nothing about today. */
 export const ACCESS_DENIED_RECENT_MS = 7 * DAY;
 
@@ -27,14 +32,22 @@ export const ACCESS_DENIED_RECENT_MS = 7 * DAY;
  * Sustained forwarding failure. One dead letter already means six refused attempts across
  * about 65 minutes (`backoffMs`), so a single one can be a deploy or a blip: three in a
  * row with no delivery between them, the latest within a day, cannot. A batch still
- * pending with failed attempts after 6 hours is the circuit holding everything back.
+ * pending with failed attempts after 6 hours is the circuit holding everything back; the 6 hours
+ * run from its retry cycle's first failure (`retry_started_at`), never from its arrival, which a
+ * hold or a manual retry keeps.
  */
 export const WEBHOOK_FAILED_RUN = 3;
 export const WEBHOOK_RECENT_MS = DAY;
 export const WEBHOOK_LATE_MS = 6 * HOUR;
 
-/** Two Meta-reported connect errors within a week, with no connection after them. */
+/**
+ * Two Meta-reported connect errors within a week, with no connection after them. Each must be
+ * charged to a connect attempt the gateway started (an unexpired `connect_states` row not
+ * charged yet), so failures never outnumber real starts; one per Meta session; at most
+ * `CONNECT_FAILURES_MAX` kept per account.
+ */
 export const CONNECT_FAILURES_MIN = 2;
+export const CONNECT_FAILURES_MAX = 10;
 export const CONNECT_FAILURE_WINDOW_MS = 7 * DAY;
 
 /** `PROACTIVE_ALERTS_ENABLED=true` turns the whole feature on; anything else is off. */
@@ -57,7 +70,9 @@ export const PROACTIVE_ALERTS_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS connect_failures (
     account_id TEXT NOT NULL,
     at         INTEGER NOT NULL,
-    code       TEXT NOT NULL
+    code       TEXT NOT NULL,
+    state      TEXT NOT NULL,
+    session_id TEXT
   );`,
   "CREATE INDEX IF NOT EXISTS idx_connect_failures ON connect_failures (account_id, at);",
 ];
@@ -80,6 +95,7 @@ export function readAlertFacts(sql: SqlStorage, hasTarget: boolean, lastDelivere
   return { accessDenied: readAccessDenied(sql, lastDeliveredAt, now), webhookFailing: hasTarget && readWebhookFailing(sql, now) };
 }
 
+/** The SQL pre-filter (`LIKE '%131005%'`) narrows the rows; this confirms the code. */
 function isAccessDenied(error: SqlStorageValue | undefined): boolean {
   if (typeof error !== "string") return false;
   try {
@@ -95,8 +111,9 @@ function readAccessDenied(sql: SqlStorage, lastDeliveredAt: number | null, now: 
   const since = Math.max(lastDeliveredAt ?? 0, now - ACCESS_DENIED_RECENT_MS);
   const find = (order: "ASC" | "DESC"): number | null => {
     for (const row of sql.exec(
-      `SELECT error, created_at FROM outbound_messages WHERE status = 'failed' AND created_at > ? ORDER BY created_at ${order}`,
+      `SELECT error, created_at FROM outbound_messages WHERE status = 'failed' AND created_at > ? AND error LIKE ? ORDER BY created_at ${order}`,
       since,
+      `%${ACCESS_DENIED_CODE}%`,
     )) {
       if (isAccessDenied(row.error)) return Number(row.created_at);
     }
@@ -105,20 +122,27 @@ function readAccessDenied(sql: SqlStorage, lastDeliveredAt: number | null, now: 
   const lastAt = find("DESC");
   if (lastAt === null) return null;
   const firstAt = find("ASC") ?? lastAt;
-  const echoes = Number(
-    sql
-      .exec(
-        "SELECT COUNT(*) AS n FROM inbound_events WHERE received_at >= ? AND received_at <= ? AND type IN ('message_echo', 'echo')",
-        firstAt - ECHO_BURST_WINDOW_MS,
-        firstAt,
-      )
-      .one().n,
-  );
-  return { firstAt, lastAt, echoBurst: echoes >= ECHO_BURST_MIN };
+  const echoes = sql
+    .exec(
+      "SELECT received_at FROM inbound_events WHERE received_at >= ? AND received_at <= ? AND type IN ('message_echo', 'echo') ORDER BY received_at",
+      firstAt - ECHO_BURST_LOOKBACK_MS,
+      firstAt,
+    )
+    .toArray()
+    .map((row) => Number(row.received_at));
+  return { firstAt, lastAt, echoBurst: hasBurst(echoes) };
+}
+
+/** Any `ECHO_BURST_WINDOW_MS` holding `ECHO_BURST_MIN` of the sorted times. */
+export function hasBurst(times: number[]): boolean {
+  for (let end = ECHO_BURST_MIN - 1; end < times.length; end++) {
+    if ((times[end] as number) - (times[end - ECHO_BURST_MIN + 1] as number) <= ECHO_BURST_WINDOW_MS) return true;
+  }
+  return false;
 }
 
 function readWebhookFailing(sql: SqlStorage, now: number): boolean {
-  const late = sql.exec("SELECT MIN(created_at) AS at FROM deliveries WHERE status = 'pending' AND attempts > 0").one().at;
+  const late = sql.exec("SELECT MIN(retry_started_at) AS at FROM deliveries WHERE status = 'pending' AND attempts > 0").one().at;
   if (late != null && Number(late) < now - WEBHOOK_LATE_MS) return true;
   const last = sql
     .exec("SELECT status, finished_at FROM deliveries WHERE finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT ?", WEBHOOK_FAILED_RUN)
@@ -137,8 +161,6 @@ export interface AlertCondition {
   category: ProactiveAlertCategory;
   code: string | null;
 }
-
-const SEND_BLOCK_SQL = SEND_BLOCK_CODE_LIST.map((code) => `'${code}'`).join(", ");
 
 /**
  * Every condition that holds for the eligible accounts. `facts` maps an active WABA to what
@@ -304,9 +326,40 @@ export function dismissAlert(sql: SqlStorage, accountId: string, ref: ProactiveA
 
 const CONNECT_ERROR_CODE = /^\d{1,16}$/;
 
-/** One Meta-reported connect error. Codes only; rows past the window go. */
-export function noteConnectFailure(sql: SqlStorage, accountId: string, code: string, now: number): void {
+const SESSION_ID = /^[\w-]{1,128}$/;
+
+/**
+ * One Meta-reported connect error, codes only. Kept only when it can be charged to a start the
+ * gateway made for the account and not charged yet, and its Meta session has none: a forged or
+ * repeated report adds nothing. Returns whether it was kept.
+ */
+export function noteConnectFailure(sql: SqlStorage, accountId: string, code: string, sessionId: string | null, now: number): boolean {
   if (!CONNECT_ERROR_CODE.test(code)) throw new Error("invalid code: Meta's numeric error code");
+  const session = sessionId !== null && SESSION_ID.test(sessionId) ? sessionId : null;
   sql.exec("DELETE FROM connect_failures WHERE at <= ?", now - CONNECT_FAILURE_WINDOW_MS);
-  sql.exec("INSERT INTO connect_failures (account_id, at, code) VALUES (?, ?, ?)", accountId, now, code);
+  if (session && sql.exec("SELECT 1 FROM connect_failures WHERE account_id = ? AND session_id = ?", accountId, session).toArray().length) {
+    return false;
+  }
+  if (Number(sql.exec("SELECT COUNT(*) AS n FROM connect_failures WHERE account_id = ?", accountId).one().n) >= CONNECT_FAILURES_MAX) {
+    return false;
+  }
+  const start = sql
+    .exec(
+      `SELECT state FROM connect_states WHERE account_id = ? AND expires_at > ? AND consumed_at IS NULL
+         AND state NOT IN (SELECT state FROM connect_failures WHERE account_id = ?) ORDER BY expires_at DESC LIMIT 1`,
+      accountId,
+      now,
+      accountId,
+    )
+    .toArray()[0];
+  if (!start) return false;
+  sql.exec(
+    "INSERT INTO connect_failures (account_id, at, code, state, session_id) VALUES (?, ?, ?, ?, ?)",
+    accountId,
+    now,
+    code,
+    String(start.state),
+    session,
+  );
+  return true;
 }

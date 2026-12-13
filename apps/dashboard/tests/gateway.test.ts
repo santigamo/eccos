@@ -297,6 +297,7 @@ const {
   listScheduled,
   cancelScheduled,
   scheduleSend,
+  dismissProactiveAlert,
 } = await import("../src/server/gateway");
 
 afterEach(() => {
@@ -1390,6 +1391,22 @@ describe("broadcasts", () => {
     expect(audit).not.toContain("34600");
     expect(audit).not.toContain("Ana Lovelace");
     expect(audit).not.toContain("Friday pickups");
+  });
+
+  test("dismissProactiveAlert: hides it for the workspace, and a viewer may not", async () => {
+    const calls: unknown[][] = [];
+    withResources({
+      dismissProactiveAlert: async (...args: unknown[]) => {
+        calls.push(args);
+        return true;
+      },
+    });
+    const ref = { category: "send_blocked", wabaId: "1001", raisedAt: 1_700_000_000_000 } as const;
+    expect(await dismissProactiveAlert({ data: ref })).toEqual({ ok: true, data: true });
+    expect(calls).toEqual([["account-a", ref]]);
+    fakeDeniedActions = new Set(["operate"]);
+    expect(await dismissProactiveAlert({ data: ref })).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
+    expect(calls).toHaveLength(1);
   });
 
   test("createBroadcast: a viewer is refused typed forbidden and the gateway is untouched", async () => {

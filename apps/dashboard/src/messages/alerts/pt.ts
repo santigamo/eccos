@@ -25,9 +25,9 @@ export const pt: AlertsCopy = {
   connect_failed: {
     title: "A conexão do seu número falhou duas vezes",
     line: (code: string | null) =>
-      `A Meta interrompeu as duas últimas tentativas${code ? ` (#${code})` : ""}. Normalmente é um único ajuste na Meta.`,
-    action: "Ver como resolver",
+      `A Meta interrompeu as duas últimas tentativas${code ? ` (#${code})` : ""}. Tente de novo em Números: se a Meta mostrar o erro, o Eccos mostra como resolver.`,
+    action: "Abrir Números",
   },
-  copilot: "Perguntar ao copiloto",
+  label: "Alertas",
   dismiss: "Dispensar",
 };

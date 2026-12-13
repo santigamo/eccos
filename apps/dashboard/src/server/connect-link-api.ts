@@ -248,7 +248,7 @@ const ACTIONS: Record<string, Action> = {
         outcome: event.errorCode ? "failed" : "success",
       });
       // Counts towards the proactive alert; telemetry, so it never fails the link.
-      if (event.errorCode) await deps.gateway.recordConnectFailure(grant.accountId, event.errorCode).catch(() => {});
+      if (event.errorCode) await deps.gateway.recordConnectFailure(grant.accountId, event.errorCode, event.sessionId ?? null).catch(() => {});
       return {};
     },
   },

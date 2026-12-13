@@ -584,6 +584,9 @@ export class EccosGateway extends DurableObject<Env> {
         ON outbound_messages (created_at) WHERE status = 'failed';`);
       // How long the subscriber took to answer the row's last attempt; NULL until one is made.
       ensureColumn("deliveries", "last_duration_ms", "INTEGER");
+      // When the row's current retry cycle failed first: written on its 0 -> 1 attempt, so a
+      // hold, a replay or a manual retry (each back to 0 attempts) starts a new one.
+      ensureColumn("deliveries", "retry_started_at", "INTEGER");
       // The EVENT→BATCH KEY. Until now the only thing linking an event to the
       // delivery that carried it was that `ingest()` stamped both with the same
       // `now` — a coincidence, not a key: two callbacks landing in the same
@@ -1503,9 +1506,13 @@ export class EccosGateway extends DurableObject<Env> {
     return row ? Number(row.created_at) : null;
   }
 
-  /** What the proactive alerts need from this WABA (proactive-alerts.ts), or null when its data is not `caller`'s. */
-  alertFacts(caller: TargetCaller, hasTarget: boolean): AlertFacts | null {
+  /**
+   * What the proactive alerts need from this WABA (proactive-alerts.ts), or null when its data
+   * is not `caller`'s. It forwards when it has its own target or `accountTarget` says the account does.
+   */
+  alertFacts(caller: TargetCaller, accountTarget: boolean): AlertFacts | null {
     if (!this.targetOwnedBy(caller)) return null;
+    const hasTarget = accountTarget || this.getConfigValue("SUBSCRIBER_WEBHOOK_URL") != null;
     return readAlertFacts(this.sql, hasTarget, this.lastDeliveredSendAt(), Date.now());
   }
 
@@ -4175,11 +4182,14 @@ export class EccosGateway extends DurableObject<Env> {
       );
     } else {
       this.sql.exec(
-        `UPDATE deliveries SET attempts=?, last_error=?, next_attempt_at=?, last_duration_ms=? WHERE id=?`,
+        `UPDATE deliveries SET attempts=?, last_error=?, next_attempt_at=?, last_duration_ms=?,
+           retry_started_at = CASE WHEN ? = 1 THEN ? ELSE retry_started_at END WHERE id=?`,
         attempts,
         error,
         Date.now() + withJitter(backoffMs(attempts)),
         durationMs,
+        attempts,
+        Date.now(),
         row.id,
       );
     }

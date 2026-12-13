@@ -25,9 +25,9 @@ export const it: AlertsCopy = {
   connect_failed: {
     title: "Il collegamento del numero è fallito due volte",
     line: (code: string | null) =>
-      `Meta ha fermato gli ultimi due tentativi${code ? ` (#${code})` : ""}. Di solito basta un'impostazione in Meta.`,
-    action: "Vedi come risolvere",
+      `Meta ha fermato gli ultimi due tentativi${code ? ` (#${code})` : ""}. Riprova da Numeri: se Meta mostra l'errore, Eccos ti dice come risolverlo.`,
+    action: "Apri Numeri",
   },
-  copilot: "Chiedi al copilota",
+  label: "Avvisi",
   dismiss: "Ignora",
 };

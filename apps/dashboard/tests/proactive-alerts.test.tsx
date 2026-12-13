@@ -20,7 +20,7 @@ const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ProactiveAlerts } = await import("../src/components/dashboard/proactive-alerts");
 const { LocaleProvider } = await import("../src/i18n/context");
-const { alertLink, alertPlaybook, COPILOT_EVENT, validateAlertRef } = await import("../src/lib/proactive-alerts");
+const { alertLink, alertPlaybook, validateAlertRef } = await import("../src/lib/proactive-alerts");
 const { PLAYBOOKS } = await import("@eccos/copilot-playbooks");
 
 const T = Date.UTC(2026, 11, 1, 9);
@@ -57,7 +57,10 @@ afterAll(async () => {
 
 async function mount(
   alerts: ProactiveAlert[],
-  { copilot = false, locale = "en", dismiss = async () => true }: { copilot?: boolean; locale?: "en" | "es" | "it" | "pt"; dismiss?: (a: ProactiveAlert) => Promise<boolean> } = {},
+  {
+    locale = "en",
+    dismiss = async () => true,
+  }: { locale?: "en" | "es" | "it" | "pt"; dismiss?: ((a: ProactiveAlert) => Promise<boolean>) | null } = {},
 ) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -65,7 +68,7 @@ async function mount(
   await act(async () =>
     root.render(
       <LocaleProvider initial={locale}>
-        <ProactiveAlerts alerts={alerts} copilot={copilot} dismiss={dismiss} />
+        <ProactiveAlerts alerts={alerts} dismiss={dismiss} />
       </LocaleProvider>,
     ),
   );
@@ -77,17 +80,24 @@ const titles = (host: HTMLElement) => [...host.querySelectorAll("[data-alert] p.
 
 describe("the banner", () => {
   test.each([
-    ["en", "Meta is refusing messages from +34 612 345 678", "Your tool is not receiving messages", "How to fix it"],
-    ["es", "Meta rechaza los mensajes de +34 612 345 678", "Tu herramienta no recibe los mensajes", "Cómo arreglarlo"],
-    ["it", "Meta rifiuta i messaggi di +34 612 345 678", "Il tuo strumento non riceve i messaggi", "Come risolvere"],
-    ["pt", "A Meta está recusando as mensagens de +34 612 345 678", "Sua ferramenta não está recebendo as mensagens", "Como resolver"],
-  ] as const)("speaks %s", async (locale, blocked, webhook, action) => {
+    ["en", "Meta is refusing messages from +34 612 345 678", "Your tool is not receiving messages", "How to fix it", "Alerts"],
+    ["es", "Meta rechaza los mensajes de +34 612 345 678", "Tu herramienta no recibe los mensajes", "Cómo arreglarlo", "Avisos"],
+    ["it", "Meta rifiuta i messaggi di +34 612 345 678", "Il tuo strumento non riceve i messaggi", "Come risolvere", "Avvisi"],
+    ["pt", "A Meta está recusando as mensagens de +34 612 345 678", "Sua ferramenta não está recebendo as mensagens", "Como resolver", "Alertas"],
+  ] as const)("speaks %s, as one labelled region", async (locale, blocked, webhook, action, label) => {
     const host = await mount(ALL, { locale });
     expect(titles(host)).toHaveLength(5);
     expect(titles(host)[0]).toBe(blocked);
     expect(titles(host)[2]).toBe(webhook);
     expect(host.querySelector("a")?.textContent).toBe(action);
-    expect(host.querySelector("button[aria-label]")?.getAttribute("aria-label")).not.toBe("");
+    expect(host.querySelector("section")?.getAttribute("aria-label")).toBe(label);
+    expect(host.querySelector("[role='status']")).toBeNull();
+  });
+
+  test("a failed connection points to Numbers and says what it shows there", async () => {
+    const host = await mount([ALL[4] as ProactiveAlert]);
+    expect(host.textContent).toContain("Try again from Numbers: if Meta shows the error, Eccos shows how to fix it.");
+    expect(host.querySelector("a")?.textContent).toBe("Open Numbers");
   });
 
   test("a send block reads Meta's reason and leads to the number's fix", async () => {
@@ -112,25 +122,8 @@ describe("the banner", () => {
   });
 });
 
-describe("the copilot", () => {
-  test("is offered only while it is on, and only where a playbook entry fits", async () => {
-    expect((await mount(ALL)).textContent).not.toContain("Ask the copilot");
-    act(() => unmount?.());
-    const host = await mount(ALL, { copilot: true });
-    const offered = [...host.querySelectorAll("[data-alert]")].filter((el) => el.textContent?.includes("Ask the copilot"));
-    expect(offered.map((el) => el.getAttribute("data-alert"))).toEqual(["send_blocked", "access_denied", "connect_failed"]);
-  });
-
-  test("opens on the alert's playbook entry", async () => {
-    const host = await mount([alert({ code: "368" })], { copilot: true });
-    const asked: unknown[] = [];
-    window.addEventListener(COPILOT_EVENT, (event) => asked.push((event as CustomEvent).detail));
-    const button = [...host.querySelectorAll("button")].find((b) => b.textContent === "Ask the copilot") as HTMLButtonElement;
-    await act(async () => button.click());
-    expect(asked).toEqual([{ playbook: "restricted" }]);
-  });
-
-  test("every playbook an alert names exists", () => {
+describe("the copilot's playbook", () => {
+  test("every entry an alert names exists", () => {
     const ids = new Set(PLAYBOOKS.map((entry) => entry.id));
     const named = [...ALL, alert({ code: "131042" }), alert({ code: "2593184" }), alert({ code: "131031" })].map(alertPlaybook);
     for (const id of named) if (id) expect(ids.has(id)).toBe(true);
@@ -139,6 +132,12 @@ describe("the copilot", () => {
 
 describe("dismissing", () => {
   const close = (host: HTMLElement) => host.querySelector("button[aria-label='Dismiss']") as HTMLButtonElement;
+
+  test("is not offered to a member who may not operate", async () => {
+    const host = await mount(ALL, { dismiss: null });
+    expect(host.querySelector("button")).toBeNull();
+    expect(titles(host)).toHaveLength(5);
+  });
 
   test("hides the alert and tells the gateway which raise", async () => {
     const dismissed: ProactiveAlert[] = [];

@@ -265,8 +265,8 @@ export type DashboardOverviewResult = Result<DashboardOverview>;
 export type DashboardState =
   | { stage: "unassigned" }
   | { stage: "no-organization" }
-  | ({ stage: "account-ready"; resources: AccountResources; billing?: BillingFlag } & RoleFlag)
-  | ({ stage: "ready"; status: GatewayStatus; scope: DashboardScope; billing?: BillingFlag } & RoleFlag);
+  | ({ stage: "account-ready"; resources: AccountResources; billing?: BillingFlag; alerts?: ProactiveAlert[] } & RoleFlag)
+  | ({ stage: "ready"; status: GatewayStatus; scope: DashboardScope; billing?: BillingFlag; alerts?: ProactiveAlert[] } & RoleFlag);
 /**
  * `canAdminister`: the member's role may connect numbers, manage keys and settings; the server refuses either way.
  * `canOperate`: the role may send, schedule and cancel from the console; the server refuses either way.
@@ -1095,12 +1095,15 @@ export const getDashboardState = createServerFn({ method: "GET" })
               },
             }
           : {};
-        if (!state.status) return { stage: "account-ready", resources: state.resources, canAdminister, canOperate, role, ...billing };
+        // Only when there are some, like `billing`.
+        const alerts = state.alerts?.length ? { alerts: state.alerts } : {};
+        if (!state.status) return { stage: "account-ready", resources: state.resources, canAdminister, canOperate, role, ...alerts, ...billing };
         return {
           stage: "ready",
           canAdminister,
           canOperate,
           role,
+          ...alerts,
           status: state.status.data,
           scope: dashboardScope(state.status.scope),
           ...billing,
@@ -1429,7 +1432,7 @@ export const recordConnectSessionEvent = createServerFn({ method: "POST" })
         });
         if (data.errorCode) {
           await noteConnectError(env.DB, accountId, data.errorCode).catch(funnelLedgerFailed);
-          await gateway.recordConnectFailure(accountId, data.errorCode).catch(() => {});
+          await gateway.recordConnectFailure(accountId, data.errorCode, data.sessionId ?? null).catch(() => {});
         }
         return { recorded: true as const };
       }),
@@ -1861,26 +1864,15 @@ export const getHeldEvents = createServerFn({ method: "GET" }).handler(
     withGateway(async (gateway) => gateway.getHeldEvents((await resolveOrganizationAccount(gateway)).accountId), "view"),
 );
 
-/** The workspace's proactive alerts, and whether the copilot may be offered beside them. */
-export interface ProactiveAlertsView {
-  alerts: ProactiveAlert[];
-  copilot: boolean;
-}
-
-export const getProactiveAlerts = createServerFn({ method: "GET" }).handler(
-  (): Promise<Result<ProactiveAlertsView>> =>
-    withGateway(async (gateway) => {
-      const alerts = await gateway.listProactiveAlerts((await resolveOrganizationAccount(gateway)).accountId);
-      return { alerts, copilot: env.COPILOT_ENABLED === "true" };
-    }, "view"),
-);
-
-/** Hides an alert for the whole workspace until it is raised again; the gateway raises one at most every 7 days. */
+/**
+ * Hides an alert for the whole workspace until it is raised again; the gateway raises one at
+ * most every 7 days. `operate`: a viewer must not hide a blocker from everyone else.
+ */
 export const dismissProactiveAlert = createServerFn({ method: "POST" })
   .validator(validateAlertRef)
   .handler(
     ({ data }): Promise<Result<boolean>> =>
-      withGateway(async (gateway) => gateway.dismissProactiveAlert((await resolveOrganizationAccount(gateway)).accountId, data), "view"),
+      withGateway(async (gateway) => gateway.dismissProactiveAlert((await resolveOrganizationAccount(gateway)).accountId, data), "operate"),
   );
 
 /**

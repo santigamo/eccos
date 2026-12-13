@@ -7,9 +7,9 @@ import type { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import type { EccosGateway } from "../../src/gateway";
 import { scanProactiveAlerts } from "../../src/proactive-alert-scan";
-import { ECHO_BURST_MIN } from "../../src/proactive-alerts";
+import { CONNECT_FAILURES_MAX, ECHO_BURST_MIN, hasBurst } from "../../src/proactive-alerts";
 import worker from "../../src/worker";
-import { bootstrapAccount, gatewayStub, holdAlarms, setSendState, SUBSCRIBER_SECRET, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, setSendState, SUBSCRIBER_SECRET, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -52,6 +52,10 @@ async function failedSend(code: string, createdAt: number): Promise<void> {
     );
   });
 }
+
+/** A connect attempt the gateway started for the account, as `startConnect` makes one. */
+const start = () => cp((i) => i.startConnectState(crypto.randomUUID(), TEST_ACCOUNT_ID, Date.now() + 2 * HOUR));
+const fail = (code: string, session: string | null = null) => cp((i) => i.recordConnectFailure(TEST_ACCOUNT_ID, code, session));
 
 async function echoes(count: number, before: number): Promise<void> {
   await dp((i) => {
@@ -109,10 +113,9 @@ describe("the flag", () => {
   it("off, nothing is raised, listed, kept or mailed", async () => {
     flags.PROACTIVE_ALERTS_ENABLED = "false";
     await setSendState("blocked", "10");
-    await cp((i) => {
-      i.recordConnectFailure(TEST_ACCOUNT_ID, "3441067");
-      i.recordConnectFailure(TEST_ACCOUNT_ID, "3441067");
-    });
+    await start();
+    await start();
+    expect([await fail("3441067"), await fail("3441067")]).toEqual([false, false]);
     await scan();
     expect(await alerts()).toEqual([]);
     expect(alertMails()).toEqual([]);
@@ -215,6 +218,25 @@ describe("#131005", () => {
     expect(await alerts()).toMatchObject([{ category: "access_denied" }]);
   });
 
+  it("a burst hours before the first refusal still counts: the first API send can come much later", async () => {
+    await echoes(ECHO_BURST_MIN, T0 - 10 * HOUR);
+    await failedSend("131005", T0 - MINUTE);
+    await scan();
+    expect(await alerts()).toEqual([]);
+  });
+
+  it("a burst is so many echoes within one hour, not across the day", () => {
+    const spread = Array.from({ length: ECHO_BURST_MIN }, (_, n) => n * HOUR);
+    expect(hasBurst(spread)).toBe(false);
+    expect(hasBurst([...spread.slice(1), ...Array.from({ length: ECHO_BURST_MIN }, (_, n) => 30 * HOUR + n * MINUTE)])).toBe(true);
+  });
+
+  it("other failed sends do not count", async () => {
+    await failedSend("131026", T0 - MINUTE);
+    await scan();
+    expect(await alerts()).toEqual([]);
+  });
+
   it("a few echoes are not a burst", async () => {
     await echoes(ECHO_BURST_MIN - 1, T0 - 2 * MINUTE);
     await failedSend("131005", T0 - MINUTE);
@@ -271,16 +293,39 @@ describe("sustained webhook failure", () => {
     expect(await alerts()).toEqual([]);
   });
 
-  it("a batch still retrying after 6 hours alerts", async () => {
-    await dp((i) => {
+  const retrying = (arrivedAt: number, retryStartedAt: number) =>
+    dp((i) => {
       i.sql.exec(
-        "INSERT INTO deliveries (payload, status, attempts, next_attempt_at, created_at) VALUES ('{}', 'pending', 3, ?, ?)",
+        "INSERT INTO deliveries (payload, status, attempts, next_attempt_at, created_at, retry_started_at) VALUES ('{}', 'pending', 3, ?, ?, ?)",
         T0 + HOUR,
-        T0 - 7 * HOUR,
+        arrivedAt,
+        retryStartedAt,
       );
     });
+
+  it("a batch whose retry cycle started over 6 hours ago alerts", async () => {
+    await retrying(T0 - 7 * HOUR, T0 - 7 * HOUR);
     await scan();
     expect(await alerts()).toMatchObject([{ category: "webhook_failing" }]);
+  });
+
+  it("the retry cycle starts at a batch's first failed attempt, and later ones keep it", async () => {
+    vi.mocked(globalThis.fetch).mockImplementation(async () => new Response("down", { status: 500 }));
+    await dp((i) => {
+      i.sql.exec("INSERT INTO deliveries (payload, status, attempts, next_attempt_at, created_at) VALUES ('{\"events\":[]}', 'pending', 0, ?, ?)", T0, T0 - 3 * DAY);
+    });
+    const cycle = () => dp((i) => i.sql.exec("SELECT attempts, retry_started_at FROM deliveries").one());
+    await runAlarm();
+    expect(await cycle()).toEqual({ attempts: 1, retry_started_at: T0 });
+    at(T0 + HOUR);
+    await runAlarm();
+    expect(await cycle()).toEqual({ attempts: 2, retry_started_at: T0 });
+  });
+
+  it("a batch held for days that failed once after its release does not", async () => {
+    await retrying(T0 - 3 * DAY, T0 - 10 * MINUTE);
+    await scan();
+    expect(await alerts()).toEqual([]);
   });
 });
 
@@ -310,12 +355,14 @@ describe("WABA disconnected or failed", () => {
 
 describe("two failed connect attempts", () => {
   it("alerts on the second Meta error with its latest code, account-wide, and clears on the next connection", async () => {
-    await cp((i) => i.recordConnectFailure(TEST_ACCOUNT_ID, "2655123"));
+    await start();
+    await fail("2655123", "session-1");
     await scan(T0 + MINUTE);
     expect(await alerts()).toEqual([]);
 
     at(T0 + 2 * MINUTE);
-    await cp((i) => i.recordConnectFailure(TEST_ACCOUNT_ID, "3441067"));
+    await start();
+    await fail("3441067", "session-2");
     await scan(T0 + 3 * MINUTE);
     expect(await alerts()).toEqual([
       { category: "connect_failed", wabaId: null, phoneNumberId: null, displayPhoneNumber: null, code: "3441067", raisedAt: T0 + 3 * MINUTE },
@@ -327,15 +374,56 @@ describe("two failed connect attempts", () => {
   });
 
   it("refuses a code that is not Meta's numeric one", async () => {
-    await expect(cp((i) => i.recordConnectFailure(TEST_ACCOUNT_ID, "../etc"))).rejects.toThrow("invalid code");
+    await expect(fail("../etc")).rejects.toThrow("invalid code");
   });
 
   it("errors more than a week apart do not add up", async () => {
-    await cp((i) => i.recordConnectFailure(TEST_ACCOUNT_ID, "2655123"));
+    await start();
+    await fail("2655123");
     at(T0 + 8 * DAY);
-    await cp((i) => i.recordConnectFailure(TEST_ACCOUNT_ID, "2655123"));
+    await start();
+    await fail("2655123");
     await scan();
     expect(await alerts()).toEqual([]);
+  });
+
+  it("forged reports count no more than the attempts the gateway started", async () => {
+    expect(await fail("3441067")).toBe(false);
+    await start();
+    expect([await fail("3441067"), await fail("3441067"), await fail("2655123")]).toEqual([true, false, false]);
+    await scan();
+    expect(await alerts()).toEqual([]);
+  });
+
+  it("one Meta session counts once, however many errors it reports", async () => {
+    await start();
+    await start();
+    expect([await fail("3441067", "session-1"), await fail("3441067", "session-1")]).toEqual([true, false]);
+    await scan();
+    expect(await alerts()).toEqual([]);
+  });
+
+  it("keeps at most a handful per account", async () => {
+    for (let n = 0; n <= CONNECT_FAILURES_MAX; n++) await start();
+    for (let n = 0; n <= CONNECT_FAILURES_MAX; n++) await fail("3441067", `session-${n}`);
+    expect(await cp((i) => i.sql.exec("SELECT COUNT(*) AS n FROM connect_failures").one().n)).toBe(CONNECT_FAILURES_MAX);
+  });
+
+  it("a successful connection forgets the failures, so removing that WABA later does not bring them back", async () => {
+    await start();
+    await fail("3441067", "session-1");
+    await cp(async (i) => {
+      await i.beginWabaProvisioning({
+        accountId: TEST_ACCOUNT_ID,
+        wabaId: "WABA_NEW",
+        metaAccessToken: "token",
+        callbackUrl: "https://gateway.test/webhooks/meta",
+        phones: [{ phoneNumberId: "PN_NEW" }],
+      });
+      const claim = (await i.claimWabaProvisioning(TEST_ACCOUNT_ID, "WABA_NEW"))!;
+      await i.completeWabaProvisioning({ accountId: TEST_ACCOUNT_ID, wabaId: "WABA_NEW", revision: claim.revision, attempt: claim.attempt, success: true });
+    });
+    expect(await cp((i) => i.sql.exec("SELECT COUNT(*) AS n FROM connect_failures").one().n)).toBe(0);
   });
 });
 
@@ -346,6 +434,7 @@ describe("accounts alerts make no sense for", () => {
     ["a paused account", () => cp((i) => void i.sql.exec("UPDATE accounts SET connect_policy = 'paused'"))],
     ["a closed account", () => cp((i) => void i.sql.exec("UPDATE accounts SET connect_policy = 'closed'"))],
     ["an account with no organization", () => cp((i) => void i.sql.exec("DELETE FROM organization_accounts"))],
+    ["a suspended account", () => cp((i) => void i.setAccountSuspension(TEST_ACCOUNT_ID, "abuse"))],
   ])("%s gets none", async (_name, arrange) => {
     await setSendState("blocked", "10");
     await arrange();
@@ -386,9 +475,43 @@ describe("the email", () => {
     expect(alertMails()).toEqual([]);
   });
 
+  it("waits while the flag is off: it is the email's kill switch too", async () => {
+    mail.mockRejectedValue(new Error("console down"));
+    await setSendState("blocked", "10");
+    await scan();
+    mail.mockReset();
+    mail.mockResolvedValue({ status: "sent", recipients: 1 });
+    flags.PROACTIVE_ALERTS_ENABLED = "false";
+    await cp((i) => i.sendFunnelMail());
+    expect(alertMails()).toEqual([]);
+    flags.PROACTIVE_ALERTS_ENABLED = "true";
+    await cp((i) => i.sendFunnelMail());
+    expect(alertMails()).toHaveLength(1);
+  });
+
+  it("is queued with its raise, in one step", async () => {
+    await setSendState("blocked", "10");
+    const queued = await cp((i) => {
+      i.runProactiveAlerts({}, T0);
+      return i.sql.exec("SELECT COUNT(*) AS n FROM funnel_mail WHERE kind LIKE 'proactive_alert:%' AND sent_at IS NULL").one().n;
+    });
+    expect(queued).toBe(1);
+  });
+
   it("goes out from the scheduled handler on the tick that raised it", async () => {
     await setSendState("blocked", "368");
     await worker.scheduled!(createScheduledController({ scheduledTime: new Date(T0) }), env, createExecutionContext());
     expect(alertMails()).toMatchObject([{ alert: { category: "send_blocked", code: "368" } }]);
+  });
+});
+
+describe("the console's read", () => {
+  it("rides on the organization context the root loader already reads, and is empty while off", async () => {
+    await setSendState("blocked", "10");
+    await scan();
+    expect((await cp((i) => i.resolveOrganizationContext(ORG, true))).alerts).toMatchObject([{ category: "send_blocked" }]);
+    expect((await cp((i) => i.resolveOrganizationContext(ORG))).alerts).toBeUndefined();
+    flags.PROACTIVE_ALERTS_ENABLED = "false";
+    expect((await cp((i) => i.resolveOrganizationContext(ORG, true))).alerts).toEqual([]);
   });
 });

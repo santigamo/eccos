@@ -1,5 +1,4 @@
 import { getControlPlaneStub } from "./control-plane-stub";
-import { effectiveSubscriberConfig } from "./effective-target";
 import { runBoundedPool } from "./gateway";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { type AlertFacts, proactiveAlertsOn } from "./proactive-alerts";
@@ -17,14 +16,9 @@ export async function scanProactiveAlerts(env: Env): Promise<void> {
   if (!proactiveAlertsOn(env)) return;
   const controlPlane = getControlPlaneStub(env);
   const facts: Record<string, AlertFacts> = {};
-  await runBoundedPool(await controlPlane.proactiveAlertProbes(), PROBE_CONCURRENCY, async ({ accountId, wabaId }) => {
-    const stub = getGatewayStubForWaba(env, wabaId);
-    const caller = { accountId, operational: true };
-    const read = async () => {
-      const config = await effectiveSubscriberConfig(env, stub, caller);
-      return stub.alertFacts(caller, config.source !== null);
-    };
-    const found = await withTimeout(read(), PROBE_TIMEOUT_MS).catch(() => null);
+  await runBoundedPool(await controlPlane.proactiveAlertProbes(), PROBE_CONCURRENCY, async ({ accountId, wabaId, accountTarget }) => {
+    const read = getGatewayStubForWaba(env, wabaId).alertFacts({ accountId, operational: true }, accountTarget);
+    const found = await withTimeout(read, PROBE_TIMEOUT_MS).catch(() => null);
     if (found) facts[wabaId] = found;
   });
   await controlPlane.runProactiveAlerts(facts);

@@ -125,7 +125,7 @@ export const en: MailCopy = {
         access_denied: "Often the account's payment method is still tied to a previous provider. The failed messages are in Eccos.",
         webhook_failing: "Once it answers again, you can forward them from Eccos.",
         waba_disconnected: "Reconnecting it takes a couple of minutes.",
-        connect_failed: "Usually one setting in Meta is in the way, and the next try goes through.",
+        connect_failed: "Try again from Numbers in Eccos: if Meta shows the error again, Eccos shows you how to fix it.",
       },
     },
   },

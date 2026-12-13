@@ -193,8 +193,9 @@ export async function sendFunnelEmail(deps: FunnelDeps, input: FunnelMailInput):
     const billing = await deps.gateway.getAccountBilling(input.accountId);
     if (billing && billing.billingStatus !== stillIn) return { status: "skipped", reason: "subscribed" };
   }
-  const { phones } = await deps.gateway.listAccountResources(input.accountId);
-  const { template, variables } = compose(input, phones[0]?.displayPhoneNumber, deps.origin);
+  // An alert carries its own number.
+  const phone = input.kind === "proactive_alert" ? undefined : (await deps.gateway.listAccountResources(input.accountId)).phones[0]?.displayPhoneNumber;
+  const { template, variables } = compose(input, phone, deps.origin);
   const kind = input.kind === "proactive_alert" ? alertLedgerKind(input.alert) : input.kind;
   return deliver(deps, { accountId: input.accountId, organizationId: input.organizationId, kind }, template, variables);
 }

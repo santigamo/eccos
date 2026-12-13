@@ -1774,7 +1774,9 @@ export class EccosControlPlane extends DurableObject<Env> {
     }
     const rows = this.sql
       .exec(
-        `SELECT account_id, kind, input FROM funnel_mail WHERE sent_at IS NULL ${accountId ? "AND account_id = ?" : ""}`,
+        // With proactive alerts off, their queued emails wait: the flag is also the email's kill switch.
+        `SELECT account_id, kind, input FROM funnel_mail WHERE sent_at IS NULL ${accountId ? "AND account_id = ?" : ""}
+          ${proactiveAlertsOn(this.env) ? "" : "AND kind NOT LIKE 'proactive_alert:%'"}`,
         ...(accountId ? [accountId] : []),
       )
       .toArray();
@@ -1853,6 +1855,8 @@ export class EccosControlPlane extends DurableObject<Env> {
   private alertAccounts(): Set<string> {
     const accounts = new Set<string>();
     if (!proactiveAlertsOn(this.env) || !this.billingOn()) return accounts;
+    // `connected_at > 0` leaves out legacy accounts (0) and never-connected ones (NULL) on purpose:
+    // a first-time connector already gets `funnel-recovery`, and alerting it too would mail twice.
     const rows = this.sql.exec("SELECT account_id, connect_policy FROM accounts WHERE connected_at > 0").toArray();
     for (const row of rows) {
       const id = String(row.account_id);
@@ -1863,15 +1867,15 @@ export class EccosControlPlane extends DurableObject<Env> {
     return accounts;
   }
 
-  /** The active WABAs whose data plane the cron reads before `runProactiveAlerts`. Empty while off. */
-  proactiveAlertProbes(): { accountId: string; wabaId: string }[] {
+  /** The active WABAs whose data plane the cron reads before `runProactiveAlerts`, with whether their account has a target. Empty while off. */
+  proactiveAlertProbes(): { accountId: string; wabaId: string; accountTarget: boolean }[] {
     const accounts = this.alertAccounts();
     if (accounts.size === 0) return [];
     return this.sql
-      .exec("SELECT account_id, waba_id FROM wabas WHERE status = 'active'")
+      .exec("SELECT w.account_id, w.waba_id, a.webhook_url FROM wabas w JOIN accounts a ON a.account_id = w.account_id WHERE w.status = 'active'")
       .toArray()
       .filter((row) => accounts.has(String(row.account_id)))
-      .map((row) => ({ accountId: String(row.account_id), wabaId: String(row.waba_id) }));
+      .map((row) => ({ accountId: String(row.account_id), wabaId: String(row.waba_id), accountTarget: row.webhook_url != null }));
   }
 
   /**
@@ -1882,28 +1886,32 @@ export class EccosControlPlane extends DurableObject<Env> {
   runProactiveAlerts(facts: Record<string, AlertFacts>, now = Date.now()): { raised: number } {
     if (!proactiveAlertsOn(this.env)) return { raised: 0 };
     const accounts = this.alertAccounts();
-    const raised = this.ctx.storage.transactionSync(() =>
-      reconcileAlerts(this.sql, alertConditions(this.sql, accounts, new Map(Object.entries(facts)), now), now),
-    );
     const mailer = funnelMailer(this.env);
+    // The raises and their emails in one transaction: a crash between them would lose the week's email.
+    const raised = this.ctx.storage.transactionSync(() => {
+      const fresh = reconcileAlerts(this.sql, alertConditions(this.sql, accounts, new Map(Object.entries(facts)), now), now);
+      for (const alert of fresh) {
+        const organizationId = this.organizationOf(alert.accountId);
+        if (!organizationId || !mailer) continue;
+        const input: FunnelMailInput = {
+          kind: "proactive_alert",
+          organizationId,
+          accountId: alert.accountId,
+          alert: alertView(this.sql, { category: alert.category, waba_id: alert.wabaId, code: alert.code, raised_at: alert.raisedAt }),
+        };
+        this.sql.exec(
+          "INSERT OR IGNORE INTO funnel_mail (account_id, kind, input, queued_at) VALUES (?, ?, ?, ?)",
+          alert.accountId,
+          alertMailKind(alert, alert.raisedAt),
+          JSON.stringify(input),
+          now,
+        );
+      }
+      return fresh;
+    });
     for (const alert of raised) {
       console.info(
         JSON.stringify({ level: "info", area: "alerts", event: "raised", accountId: alert.accountId, wabaId: alert.wabaId || null, category: alert.category, code: alert.code }),
-      );
-      const organizationId = this.organizationOf(alert.accountId);
-      if (!organizationId || !mailer) continue;
-      const input: FunnelMailInput = {
-        kind: "proactive_alert",
-        organizationId,
-        accountId: alert.accountId,
-        alert: alertView(this.sql, { category: alert.category, waba_id: alert.wabaId, code: alert.code, raised_at: alert.raisedAt }),
-      };
-      this.sql.exec(
-        "INSERT OR IGNORE INTO funnel_mail (account_id, kind, input, queued_at) VALUES (?, ?, ?, ?)",
-        alert.accountId,
-        alertMailKind(alert, alert.raisedAt),
-        JSON.stringify(input),
-        now,
       );
     }
     return { raised: raised.length };
@@ -1919,10 +1927,10 @@ export class EccosControlPlane extends DurableObject<Env> {
     return dismissAlert(this.sql, validateAccountId(accountId), alert, Date.now());
   }
 
-  /** A Meta error from inside a connect attempt; nothing is kept while the flag is off. */
-  recordConnectFailure(accountId: string, code: string): void {
+  /** A Meta error from inside a connect attempt (`noteConnectFailure`); nothing is kept while the flag is off. */
+  recordConnectFailure(accountId: string, code: string, sessionId: string | null): boolean {
     const id = this.requireAccount(accountId);
-    if (proactiveAlertsOn(this.env)) noteConnectFailure(this.sql, id, code, Date.now());
+    return proactiveAlertsOn(this.env) && noteConnectFailure(this.sql, id, code, sessionId, Date.now());
   }
 
   /**
@@ -3109,6 +3117,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           id,
         );
       }
+      if (input.success) this.sql.exec("DELETE FROM connect_failures WHERE account_id = ?", account);
       if (input.success && live) {
         gatewayConfig = this.applyReprovision(account, id, parseReprovision(current.reprovision), completedAt);
         queued = queueConnected(this.sql, id, completedAt, true);
@@ -3429,7 +3438,10 @@ export class EccosControlPlane extends DurableObject<Env> {
   /** Organization → active account → resources in one hop (contract §1, §2, §10).
    * A missing link self-heals through the idempotent saga; a pending/disabled
    * link or an unconfigured account fails closed. No credential is opened. */
-  async resolveOrganizationContext(organizationId: string): Promise<{ accountId: string; resources: AccountResources }> {
+  async resolveOrganizationContext(
+    organizationId: string,
+    withAlerts = false,
+  ): Promise<{ accountId: string; resources: AccountResources; alerts?: ProactiveAlert[] }> {
     let link = this.getOrganizationAccountLink(organizationId);
     if (!link) {
       const ensured = await this.ensureOrganizationAccount(organizationId);
@@ -3440,6 +3452,8 @@ export class EccosControlPlane extends DurableObject<Env> {
     }
     const resources = this.listAccountResources(link.accountId);
     if (!resources.account) throw new Error(`Account "${link.accountId}" is not configured`);
+    // The console's banner rides on its root read, so it costs no call of its own.
+    if (withAlerts) return { accountId: link.accountId, resources, alerts: this.listProactiveAlerts(link.accountId) };
     return { accountId: link.accountId, resources };
   }
 

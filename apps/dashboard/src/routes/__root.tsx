@@ -25,7 +25,7 @@ import { ActivationDialog } from "../components/setup-paths/activation-dialog"
 import { Toaster } from "../components/ui/sonner"
 import { AnalyticsScripts, LinkVerifiedVisit, VERIFIED_PARAM } from "../components/analytics"
 import { getAnalyticsConfig } from "../server/analytics"
-import { type Deployment, type getDashboardState, dismissProactiveAlert, getDeployment, getHeldEvents, getProactiveAlerts, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
+import { type Deployment, type getDashboardState, dismissProactiveAlert, getDeployment, getHeldEvents, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
 import { getSessionUser } from "../organizations"
 import { useRootRefresh } from "../hooks/use-root-refresh"
 import { watchUnhandledSignIn } from "../lib/follow-sign-in"
@@ -117,7 +117,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // The checklist read is deliberately NOT folded into `getDashboardState`:
     // that shape drives the root redirect and the stage machine, and display
     // data has no business deciding where an operator lands.
-    const [user, forwardingTarget, analytics, deployment, heldMessages, locale, alerts] = await Promise.all([
+    const [user, forwardingTarget, analytics, deployment, heldMessages, locale] = await Promise.all([
       getSessionUser(),
       // Without a workspace there is no target, without asking the gateway; before the
       // first number it is the account's. `null` is a read that failed: unknown, never "no target".
@@ -134,12 +134,8 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
         : Promise.resolve(null),
       // Read from the request on the server so the first paint is in it; the browser has the same cookie.
       typeof window === "undefined" ? getRequestLocale().catch(() => "en" as const) : browserLocale(),
-      // Proactive alerts belong to a workspace; a failed read shows none rather than failing the page.
-      state.ok && state.data.stage !== "no-organization"
-        ? getProactiveAlerts().then((read) => (read.ok ? read.data : null), () => null)
-        : Promise.resolve(null),
     ])
-    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale, alerts }
+    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale }
   },
   head: () => ({
     meta: [
@@ -306,11 +302,13 @@ function RootComponent() {
     // `false` from the gateway means it was already gone (cleared, or dismissed elsewhere): stays hidden.
     return result.ok
   }
+  const alerts = state.ok && "alerts" in state.data ? (state.data.alerts ?? []) : []
+  const canDismiss = state.ok && "canOperate" in state.data && state.data.canOperate
   const notice =
-    paused || state.alerts?.alerts.length ? (
+    paused || alerts.length ? (
       <>
         {paused ? <SendingNotice {...paused} heldMessages={state.heldMessages} /> : null}
-        {state.alerts ? <ProactiveAlerts {...state.alerts} dismiss={dismissAlert} /> : null}
+        {alerts.length ? <ProactiveAlerts alerts={alerts} dismiss={canDismiss ? dismissAlert : null} /> : null}
       </>
     ) : null
   useRootRefresh()

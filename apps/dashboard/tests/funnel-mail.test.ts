@@ -316,6 +316,11 @@ describe("proactive alerts (eccos-vocc.14)", () => {
     expect(new Set(mail.sent.map((m) => m.idempotencyKey)).size).toBe(4);
   });
 
+  test("reads nothing more from the gateway than the link: the alert carries its number", async () => {
+    const gateway = { ...deps().gateway, listAccountResources: async () => Promise.reject(new Error("not needed")) };
+    expect(await sendFunnelEmail(deps({ gateway }), blocked)).toEqual({ status: "sent", recipients: 2 });
+  });
+
   test("an account-wide alert links to Numbers and names no number", async () => {
     await sendFunnelEmail(deps(), {
       ...blocked,

@@ -28,7 +28,7 @@ export function alertLink(alert: ProactiveAlert): AlertLink {
 
 const BLOCK_PLAYBOOK = { credit_line: "credit-line", payment: "payment-method", restricted: "restricted" } as const;
 
-/** The copilot playbook entry for the blocker (`@eccos/copilot-playbooks`), or null when none fits. */
+/** The copilot playbook entry for the blocker (`@eccos/copilot-playbooks`), or null when none fits; for the copilot's entry beside the banner. */
 export function alertPlaybook(alert: ProactiveAlert): string | null {
   switch (alert.category) {
     case "send_blocked":
@@ -82,13 +82,3 @@ export function validateAlertRef(input: unknown): ProactiveAlertRef {
 }
 
 export const alertKey = (alert: ProactiveAlert) => `${alert.category}:${alert.wabaId ?? "account"}:${alert.raisedAt}`;
-
-/**
- * Opens the support copilot on a playbook entry. The copilot's widget (hosted by Avisso)
- * listens for this event; until it is on the page nothing answers.
- */
-export const COPILOT_EVENT = "eccos:copilot";
-
-export function openCopilot(playbook: string, target: EventTarget = window): void {
-  target.dispatchEvent(new CustomEvent(COPILOT_EVENT, { detail: { playbook } }));
-}
