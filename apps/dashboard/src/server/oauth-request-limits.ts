@@ -28,12 +28,12 @@ function refusal(error: string, description: string): Response {
 }
 
 /**
- * The body, or undefined when it passes the cap. The bytes are counted as they
+ * The body, or undefined when it passes the cap (`limit` bytes). The bytes are counted as they
  * arrive, whatever Content-Length says. Past the cap the rest is read and
  * dropped, never kept: answering before the upload ends makes the Workers
  * runtime abandon the request, and the caller sees a 503 instead of the 400.
  */
-async function readCapped(request: Request): Promise<Uint8Array<ArrayBuffer> | undefined> {
+export async function readCapped(request: Request, limit = OAUTH_BODY_LIMIT): Promise<Uint8Array<ArrayBuffer> | undefined> {
   if (!request.body) return new Uint8Array();
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -42,9 +42,9 @@ async function readCapped(request: Request): Promise<Uint8Array<ArrayBuffer> | u
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size <= OAUTH_BODY_LIMIT) chunks.push(value);
+    if (size <= limit) chunks.push(value);
   }
-  if (size > OAUTH_BODY_LIMIT) return undefined;
+  if (size > limit) return undefined;
   const body = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) {

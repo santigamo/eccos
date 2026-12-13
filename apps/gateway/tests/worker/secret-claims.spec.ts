@@ -89,7 +89,7 @@ describe("secret claims", () => {
       revokedAt: null,
     });
     expect(await rpc().listSecretClaims(accountId)).toEqual([]);
-    expect(await rpc().resolveSecretClaim(issued.token)).toBeNull();
+    expect(await rpc().resolveSecretClaim(issued.token)).toBe("gone");
   });
 
   it("is single use", async () => {
@@ -110,7 +110,7 @@ describe("secret claims", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.now() + SECRET_CLAIM_TTL_MS + 1_000);
 
-    expect(await rpc().resolveSecretClaim(issued.token)).toBeNull();
+    expect(await rpc().resolveSecretClaim(issued.token)).toBe("gone");
     expect(await rpc().redeemSecretClaim(issued.token)).toBe("gone");
     expect(await rpc().listApiKeys(accountId)).toEqual(before);
     expect(await rpc().listSecretClaims(accountId)).toEqual([]);
@@ -221,7 +221,7 @@ describe("secret claims", () => {
     await cp((instance) => instance.sql.exec("UPDATE organization_accounts SET status = 'disabled'"));
 
     for (const token of [keyToken, secretToken]) {
-      expect(await rpc().resolveSecretClaim(token)).toBeNull();
+      expect(await rpc().resolveSecretClaim(token)).toBe("gone");
       expect(await rpc().redeemSecretClaim(token)).toBe("gone");
     }
     expect(await rpc().listSecretClaims(accountId)).toEqual([]);
@@ -235,7 +235,7 @@ describe("secret claims", () => {
     const issued = await rpc().createSecretClaim(accountId, { kind: "subscriber_secret", wabaId: "WABA_A" }, creator);
     await cp((instance) => instance.sql.exec("DELETE FROM wabas WHERE waba_id = 'WABA_A'"));
 
-    expect(await rpc().resolveSecretClaim(issued.token)).toBeNull();
+    expect(await rpc().resolveSecretClaim(issued.token)).toBe("gone");
     expect(await rpc().redeemSecretClaim(issued.token)).toBe("gone");
     expect(await rpc().listSecretClaims(accountId)).toEqual([]);
     expect(await storedSecret("WABA_A")).toBeNull();
@@ -290,7 +290,7 @@ describe("secret claims", () => {
     expect(await rpc().resolveSecretClaim(kept.token)).toMatchObject({ claimId: kept.claimId });
 
     await rpc().setSubscriberConfig({ url, secret: "operator-secret" }, "WABA_A", accountId);
-    expect(await rpc().resolveSecretClaim(kept.token)).toBeNull();
+    expect(await rpc().resolveSecretClaim(kept.token)).toBe("cancelled");
     expect((await rpc().listSecretClaims(accountId)).map((claim) => claim.claimId)).toEqual([key.claimId]);
     expect(await rpc().redeemSecretClaim(kept.token)).toBe("cancelled");
     expect(await storedSecret("WABA_A")).toBe("operator-secret");

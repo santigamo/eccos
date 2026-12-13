@@ -195,7 +195,7 @@ describe("secret claim attacks", () => {
       expect(before).not.toContain(secret);
       expect(dumped).not.toContain(secret);
     }
-    expect(after.map(tag)).toEqual(["gone", "gone", "null"]);
+    expect(after.map(tag)).toEqual(["gone", "gone", "gone"]);
     expect(await rpc().listApiKeys(a)).toHaveLength(0);
     expect(await inForce("WABA_A")).toBeNull();
     expect(await rpc().listSecretClaims(a)).toEqual([]);
@@ -226,7 +226,7 @@ describe("secret claim attacks", () => {
     expect(await rpc().redeemSecretClaim(42 as unknown as string)).toBeNull();
     expect(tag(await rpc().redeemSecretClaim(claim.token))).toBe("redeemed");
     expect(await rpc().redeemSecretClaim(claim.token)).toBe("gone");
-    expect(await rpc().resolveSecretClaim(claim.token)).toBeNull();
+    expect(await rpc().resolveSecretClaim(claim.token)).toBe("gone");
   });
 
   it("keeps claims inside their account", async () => {
@@ -313,7 +313,7 @@ describe("secret claim attacks", () => {
     expect(await rpc().redeemSecretClaim(claim.token)).toBe("cancelled");
     expect(await inForce("WABA_A")).toBe("operator-chosen-secret");
     expect(await rpc().redeemSecretClaim(claim.token)).toBe("cancelled");
-    expect(await rpc().resolveSecretClaim(claim.token)).toBeNull();
+    expect(await rpc().resolveSecretClaim(claim.token)).toBe("cancelled");
   });
 
   it("leaves no secret when it was cleared after the claim was made", async () => {
@@ -392,6 +392,7 @@ describe("failed secret write", () => {
     expect(spy).toHaveBeenCalledTimes(1);
     spy.mockRestore();
     expect(await rpc().redeemSecretClaim(claim.token)).toBe("write_failed");
+    expect(await rpc().resolveSecretClaim(claim.token)).toBe("write_failed");
     expect(await inForce("WABA_A")).toBe("old-secret");
     expect(
       await gw("WABA_A", (instance) =>

@@ -58,3 +58,7 @@ export function weekdayTime(locale: Locale, at: number, local: boolean, join: (d
   if (!local) return weekdayDate(locale, at, false);
   return join(weekdayDate(locale, at, true), part(locale, at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, true));
 }
+
+/** "14 Dec 2026 at 10:42 UTC": an exact instant, read the same on the server and in every browser. */
+export const utcDateTime = (locale: Locale, at: number): string =>
+  `${part(locale, at, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, false)} UTC`;

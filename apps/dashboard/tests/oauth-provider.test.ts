@@ -5,7 +5,7 @@
  * entry's own routing helpers, against a real sqlite schema.
  */
 
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { getMigrations } from "better-auth/db/migration";
 import { createAuth, type Auth } from "../src/auth/auth";
@@ -17,11 +17,12 @@ import {
   isBlockedAuthEndpoint,
 } from "../src/auth/blocked-endpoints";
 import { CIMD_USER_AGENT, cimdFetch, WORKSPACE_CLAIM } from "../src/auth/oauth-provider";
-import { pendingAuthorizationURL } from "../src/auth/pending-authorization";
+import { pendingAuthorizationURL, withPendingAuthorization } from "../src/auth/pending-authorization";
 import { deleteUnusedOAuthClients } from "../src/auth/oauth-client-cleanup";
 import { GRANT_IS_LIVE, MAX_LIVE_GRANTS, otherLiveGrants } from "../src/auth/oauth-grants";
 import { oauthCrossOriginApi } from "../src/server/oauth-cross-origin";
 import { OAUTH_BODY_LIMIT, oauthRequestWithinLimits } from "../src/server/oauth-request-limits";
+import { applyAgentElevation } from "./helpers/migrations";
 
 const BASE_URL = "http://localhost:3000";
 /**
@@ -49,6 +50,7 @@ async function testAuth() {
   });
   const { runMigrations } = await getMigrations(auth.options);
   await runMigrations();
+  applyAgentElevation(db);
   return { auth, db, mail };
 }
 
@@ -73,15 +75,22 @@ function cookiesOf(response: Response): string {
     .join("; ");
 }
 
-function post(auth: Auth, path: string, body: unknown, cookie?: string): Promise<Response> {
+function post(auth: Auth, path: string, body: unknown, cookie?: string, headers: Record<string, string> = {}): Promise<Response> {
   return serve(
     auth,
     new Request(`${BASE_URL}/api/auth${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: BASE_URL, ...(cookie ? { cookie } : {}) },
+      headers: { "content-type": "application/json", origin: BASE_URL, ...(cookie ? { cookie } : {}), ...headers },
       body: JSON.stringify(body),
     }),
   );
+}
+
+/** The consent page's Allow: it names the workspace it showed, the session's. */
+async function allow(auth: Auth, oauthQuery: string, cookie: string): Promise<Response> {
+  const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+  const shown = { "x-eccos-workspace": session?.session.activeOrganizationId ?? "" };
+  return post(auth, "/oauth2/consent", { accept: true, oauth_query: oauthQuery }, cookie, shown);
 }
 
 function base64url(bytes: Uint8Array): string {
@@ -185,7 +194,7 @@ async function authorizeAsMember(auth: Auth, db: Database, email: string, client
   await post(auth, "/organization/set-active", { organizationId: organization!.id }, cookie);
   const resumed = await post(auth, "/oauth2/continue", { postLogin: true, oauth_query: oauthQueryOf(workspaceStep) }, cookie);
   const consentPage = ((await resumed.json()) as { url: string }).url;
-  const consent = await post(auth, "/oauth2/consent", { accept: true, oauth_query: oauthQueryOf(consentPage) }, cookie);
+  const consent = await allow(auth, oauthQueryOf(consentPage), cookie);
   const callback = new URL(((await consent.json()) as { url: string }).url);
   return { clientId, verifier, callback, organizationId: organization!.id, workspaceStep, consentPage, cookie };
 }
@@ -681,7 +690,7 @@ describe("consent is never skipped (contract §9)", () => {
     expect(consentPage.pathname).toBe("/oauth/consent");
     expect(consentPage.searchParams.has("code")).toBe(false);
 
-    const consent = await post(auth, "/oauth2/consent", { accept: true, oauth_query: oauthQueryOf(consentPage.href) }, first.cookie);
+    const consent = await allow(auth, oauthQueryOf(consentPage.href), first.cookie);
     const callback = new URL(((await consent.json()) as { url: string }).url);
     expect(callback.origin + callback.pathname).toBe(REDIRECT_URI);
     expect((await exchangeCode(auth, first.clientId, callback, verifier)).status).toBe(200);
@@ -724,7 +733,92 @@ describe("consent is never skipped (contract §9)", () => {
   });
 });
 
+describe("the authorization request for the MCP resource", () => {
+  test("a POST authorize is given prompt=consent and offline_access, like a GET", async () => {
+    const { auth, db } = await testAuth();
+    const first = await authorizeAsMember(auth, db, "owner@corp.test");
+    const { challenge } = await pkce();
+    const form = { response_type: "code", client_id: first.clientId, redirect_uri: REDIRECT_URI, scope: "eccos:view", resource: RESOURCE, state: "s", code_challenge: challenge, code_challenge_method: "S256" };
+    const response = await serve(
+      auth,
+      new Request(`${BASE_URL}/api/auth/oauth2/authorize`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", origin: BASE_URL, cookie: first.cookie },
+        body: new URLSearchParams(form),
+      }),
+    );
+    const step = new URL(response.headers.get("location")!, BASE_URL);
+    expect(step.pathname).toBe("/oauth/workspace");
+    expect([step.searchParams.get("prompt"), step.searchParams.get("scope")]).toEqual(["consent", "eccos:view offline_access"]);
+  });
+
+  test("a metadata-document client that declares fewer scopes is stored with all of them, offline_access included", async () => {
+    const { auth, db } = await testAuth();
+    const documents = serveMetadataDocuments(() => ({ scope: "eccos:view" }));
+    try {
+      const first = await authorizeAsMember(auth, db, "owner@corp.test");
+      const { location } = await authorizeSignedIn(auth, CIMD_CLIENT_ID, first.cookie, { scope: "eccos:view" });
+      expect([location.pathname, location.searchParams.get("scope")]).toEqual(["/oauth/workspace", "eccos:view offline_access"]);
+      const stored = db.query('SELECT "scopes" FROM "oauthClient" WHERE "clientId" = ?').get(CIMD_CLIENT_ID) as { scopes: string };
+      expect(JSON.parse(stored.scopes)).toContain("offline_access");
+    } finally {
+      documents.restore();
+    }
+  });
+});
+
 describe("the workspace step and consent, posted directly", () => {
+  test("Allow without the workspace the page showed is refused", async () => {
+    const { auth, db } = await testAuth();
+    const first = await authorizeAsMember(auth, db, "owner@corp.test");
+    const { location: workspaceStep } = await authorizeSignedIn(auth, first.clientId, first.cookie);
+    const consentPage = ((await (await continueAfterWorkspace(auth, workspaceStep, first.cookie)).json()) as { url: string }).url;
+    const refused = await post(auth, "/oauth2/consent", { accept: true, oauth_query: oauthQueryOf(consentPage) }, first.cookie);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error_description: "workspace_changed" });
+  });
+
+  test("Allow is refused when another tab moved the session to another workspace since the page showed one", async () => {
+    const { auth, db } = await testAuth();
+    const first = await authorizeAsMember(auth, db, "owner@corp.test");
+    const { location: workspaceStep } = await authorizeSignedIn(auth, first.clientId, first.cookie);
+    const consentPage = ((await (await continueAfterWorkspace(auth, workspaceStep, first.cookie)).json()) as { url: string }).url;
+    const other = await auth.api.createOrganization({ body: { name: "Other", slug: crypto.randomUUID() }, headers: new Headers({ cookie: first.cookie }) });
+    await post(auth, "/organization/set-active", { organizationId: other!.id }, first.cookie);
+    const allow = (shown: string) =>
+      serve(
+        auth,
+        new Request(`${BASE_URL}/api/auth/oauth2/consent`, {
+          method: "POST",
+          headers: { "content-type": "application/json", origin: BASE_URL, cookie: first.cookie, "x-eccos-workspace": shown },
+          body: JSON.stringify({ accept: true, oauth_query: oauthQueryOf(consentPage) }),
+        }),
+      );
+
+    const refused = await allow(first.organizationId);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toMatchObject({ error_description: "workspace_changed" });
+    expect(db.query('SELECT count(*) AS n FROM "oauthConsent" WHERE "referenceId" = ?').get(other!.id)).toEqual({ n: 0 });
+    expect(new URL(((await (await allow(other!.id)).json()) as { url: string }).url).searchParams.has("code")).toBe(true);
+  });
+
+  test("an accepted consent is audited with its person, workspace, client and scopes, never its code", async () => {
+    const { auth, db } = await testAuth();
+    const lines: string[] = [];
+    const spy = spyOn(console, "info").mockImplementation((line: unknown) => void lines.push(String(line)));
+    try {
+      const { clientId, organizationId, callback } = await authorizeAsMember(auth, db, "owner@corp.test");
+      const issued = lines.map((line) => JSON.parse(line)).filter((line) => line.action === "agent_grant_issue");
+      const userId = (db.query("SELECT id FROM user").get() as { id: string }).id;
+      expect(issued).toEqual([
+        expect.objectContaining({ actorUserId: userId, organizationId, clientId, resource: { scopes: "eccos:view offline_access" }, outcome: "success" }),
+      ]);
+      expect(lines.join("\n")).not.toContain(callback.searchParams.get("code")!);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test("continue never binds a workspace the user has left: it goes back to the workspace step", async () => {
     const { auth, db } = await testAuth();
     const first = await authorizeAsMember(auth, db, "owner@corp.test");
@@ -748,7 +842,7 @@ describe("the workspace step and consent, posted directly", () => {
     db.query('DELETE FROM member WHERE "organizationId" = ?').run(first.organizationId);
     db.query('DELETE FROM "oauthConsent"').run();
 
-    const consent = await post(auth, "/oauth2/consent", { accept: true, oauth_query: oauthQueryOf(consentPage) }, first.cookie);
+    const consent = await allow(auth, oauthQueryOf(consentPage), first.cookie);
     expect(consent.status).toBeGreaterThanOrEqual(400);
     expect(await consent.text()).not.toContain("code=");
     expect(db.query('SELECT count(*) AS n FROM "oauthConsent"').get()).toEqual({ n: 0 });
@@ -1133,7 +1227,7 @@ describe("a consent holds its client only while its grant is live", () => {
   async function consentFor(auth: Auth, clientId: string, cookie: string) {
     const { location } = await authorizeSignedIn(auth, clientId, cookie);
     const consentPage = ((await (await continueAfterWorkspace(auth, location, cookie)).json()) as { url: string }).url;
-    return post(auth, "/oauth2/consent", { accept: true, oauth_query: oauthQueryOf(consentPage) }, cookie);
+    return allow(auth, oauthQueryOf(consentPage), cookie);
   }
 
   test("a person may hold 50 live grants in a workspace; the 51st consent is refused", async () => {
@@ -1185,7 +1279,7 @@ describe("a consent holds its client only while its grant is live", () => {
 
     const fiftieth = await registerClient(auth);
     const pending = await consentPageFor(auth, fiftieth, grant.cookie);
-    const accepted = await post(auth, "/oauth2/consent", { accept: true, oauth_query: pending.oauthQuery }, grant.cookie);
+    const accepted = await allow(auth, pending.oauthQuery, grant.cookie);
     expect(accepted.status).toBe(200);
     expect(await grantsHeld(db, userId, grant.organizationId)).toBe(MAX_LIVE_GRANTS);
 
@@ -1226,7 +1320,7 @@ describe("a consent holds its client only while its grant is live", () => {
     const pages = await Promise.all(clients.map((clientId) => consentPageFor(auth, clientId, grant.cookie)));
 
     const answers = await Promise.all(
-      pages.map((page) => post(auth, "/oauth2/consent", { accept: true, oauth_query: page.oauthQuery }, grant.cookie)),
+      pages.map((page) => allow(auth, page.oauthQuery, grant.cookie)),
     );
     const accepted = answers.filter((answer) => answer.status === 200);
     expect(accepted.length).toBeLessThanOrEqual(1);
@@ -1248,7 +1342,9 @@ describe("a consent holds its client only while its grant is live", () => {
     db.query('DELETE FROM "oauthConsent" WHERE "clientId" = ?').run(first.clientId);
     db.query('DELETE FROM "oauthClient" WHERE "clientId" = ?').run(first.clientId);
     for (const accept of [true, false]) {
-      const response = await post(auth, "/oauth2/consent", { accept, oauth_query: oauthQueryOf(consentPage) }, first.cookie);
+      const response = accept
+        ? await allow(auth, oauthQueryOf(consentPage), first.cookie)
+        : await post(auth, "/oauth2/consent", { accept, oauth_query: oauthQueryOf(consentPage) }, first.cookie);
       expect(response.status).toBe(400);
       expect(((await response.json()) as { error: string }).error).toBe("invalid_client");
     }
@@ -1305,6 +1401,17 @@ describe("resuming the authorization", () => {
     expect(verified.status).toBe(200);
     const next = ((await verified.json()) as { url?: string }).url;
     expect(new URL(next!, BASE_URL).pathname).toBe("/oauth/workspace");
+  });
+});
+
+describe("withPendingAuthorization", () => {
+  test("adds the signed parameters to a page link, keeping its own query", () => {
+    const signed = "?client_id=a&redirect=%2Fx&ba_param=client_id&sig=s";
+    expect(withPendingAuthorization("/signup", signed)).toBe("/signup?client_id=a&ba_param=client_id&sig=s");
+    expect(withPendingAuthorization("/signin?redirect=%2Finvitations", signed)).toBe(
+      "/signin?redirect=%2Finvitations&client_id=a&ba_param=client_id&sig=s",
+    );
+    expect(withPendingAuthorization("/signup", "?redirect=%2Fx")).toBe("/signup");
   });
 });
 

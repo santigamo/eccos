@@ -22,6 +22,7 @@ import { requireStepUp } from "./auth/step-up";
 import { stepUpReasonOfError } from "./auth/step-up-guard";
 import { ForbiddenError } from "./auth/tenant";
 import { auditEvent, type SensitiveAction } from "./server/audit";
+import { dropMemberElevations, mayElevate } from "./server/agent-grants";
 import type { Failure, Result } from "./server/gateway";
 import { classifyFailure } from "./server/classify-failure";
 import { authErrorCode } from "./organizations";
@@ -368,6 +369,8 @@ export const updateMemberRole = createServerFn({ method: "POST" })
         body: { memberId: target.id, role: data.role, organizationId: caller.organizationId },
         headers: caller.headers,
       });
+      // A later promotion must not revive an approval given before the demotion.
+      if (!mayElevate(data.role)) await dropMemberElevations(env.DB, target.userId, caller.organizationId);
     }),
   );
 
@@ -387,6 +390,7 @@ export const removeMember = createServerFn({ method: "POST" })
         body: { memberIdOrEmail: target.id, organizationId: caller.organizationId },
         headers: caller.headers,
       });
+      await dropMemberElevations(env.DB, target.userId, caller.organizationId);
       const { adapter } = await caller.auth.$context;
       const canceled = await adapter.updateMany({
         model: "invitation",

@@ -1434,7 +1434,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return issued;
   }
 
-  async resolveSecretClaim(token: string): Promise<SecretClaim | null> {
+  async resolveSecretClaim(token: string): Promise<SecretClaim | SecretClaimRefusal | null> {
     return getControlPlaneStub(this.env).resolveSecretClaim(token);
   }
 
