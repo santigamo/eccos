@@ -5,6 +5,7 @@
 
 import { BEARER_LINK_PATHS } from "../auth/redirect-target";
 import type { ConnectFailureCode } from "@eccos/gateway-contract";
+import type { Answer, Check } from "./connect-checklist";
 import type { PickedBlocker } from "./connect-trouble";
 import { isFinishEvent, type ConnectPath, type SessionEvent } from "./embedded-signup";
 
@@ -77,6 +78,8 @@ export interface AnalyticsEventMap {
   es_abandon: { step: string; events: number; after: string };
   /** Meta's window closed with no error, and the customer said where they got stuck, or reopened it. */
   es_blocker_picked: { blocker: PickedBlocker };
+  /** The start screen's checklist as Meta opened on the Business app path; `skipped` where nothing was picked. */
+  es_checklist: Record<Check, Answer | "skipped">;
   connect_outcome: {
     result: "ok" | "skipped" | "cancelled" | "popup_blocked" | "popup_slow" | "unknown" | "no_number" | "provisioning_failed" | ConnectFailureCode;
   };

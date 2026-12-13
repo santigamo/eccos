@@ -94,8 +94,8 @@ export function FixCardView({
   fix: Fix;
   /** Meta's references, when Meta reported the code. */
   refs?: string;
-  /** Open Meta again, from this click. */
-  onDone: () => void;
+  /** Open Meta again, from this click. Absent while the card only explains a check before Meta. */
+  onDone?: () => void;
   /** Present when the card was reached from a list. */
   onBack?: () => void;
   onOtherNumber: () => void;
@@ -193,9 +193,11 @@ export function FixCardView({
       {refs ? <Refs refs={refs} /> : null}
       <WizardFooter>
         {onBack ? <BackAction onClick={onBack} /> : <TextAction onClick={onOtherNumber}>{t.fix.otherNumber.action}</TextAction>}
-        <PrimaryAction onClick={onDone} icon={null}>
-          {REOPEN.includes(fix) ? t.fix.reopen.action : t.fix.done.action}
-        </PrimaryAction>
+        {onDone ? (
+          <PrimaryAction onClick={onDone} icon={null}>
+            {REOPEN.includes(fix) ? t.fix.reopen.action : t.fix.done.action}
+          </PrimaryAction>
+        ) : null}
       </WizardFooter>
     </WizardCard>
   );
