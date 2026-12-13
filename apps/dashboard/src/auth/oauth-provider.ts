@@ -219,8 +219,8 @@ const authDatabase = (ctx: ConsentContext) => ctx.context.options.database as Pa
  *   first count, each sees the other's code in the second, and one over the cap
  *   withdraws its code and answers the refusal instead of the redirect.
  * - Allow is refused when the workspace the consent page showed
- *   (`CONSENT_WORKSPACE_HEADER`) is no longer the session's: another tab moved
- *   it, and the page sends the person back to the workspace step.
+ *   (`CONSENT_WORKSPACE_HEADER`) is missing or no longer the session's: another
+ *   tab moved it, and the page sends the person back to the workspace step.
  * - A grant issued is audited (`agent_grant_issue`), after the limit check:
  *   person, workspace, client and the accepted scopes, never the code.
  * - Token and revocation answer `invalid_client` for a URL client id no
@@ -244,7 +244,7 @@ const grantPolicy = {
           if (ctx.body?.accept !== true) return;
           const grant = await consentGrant(ctx);
           const shown = ctx.headers?.get(CONSENT_WORKSPACE_HEADER);
-          if (grant && shown && shown !== grant.workspace) {
+          if (grant && shown !== grant.workspace) {
             throw new APIError("BAD_REQUEST", { error: "invalid_request", error_description: WORKSPACE_CHANGED });
           }
           if (grant && (await otherLiveGrants(authDatabase(ctx), grant)) >= MAX_LIVE_GRANTS) {
@@ -289,43 +289,81 @@ const grantPolicy = {
   },
 } satisfies BetterAuthPlugin;
 
-const forceConsent = {
-  id: "eccos-force-consent",
-  hooks: {
-    before: [
-      {
-        // The browser's own request only: `oauth2/consent` and the sign-in resume
-        // re-enter the authorize endpoint in process, carrying the signed query.
-        matcher: (ctx: { path?: string; request?: Request }) =>
-          ctx.path === AUTHORIZE_PATH && (!ctx.request || new URL(ctx.request.url).pathname.endsWith(AUTHORIZE_PATH)),
-        handler: createAuthMiddleware(async (ctx) => {
-          const prompt = promptValues(ctx.query);
-          if (prompt.includes("none") || prompt.includes("consent")) return;
-          return { context: { query: { ...ctx.query, prompt: [...prompt, "consent"].join(" ") } } };
-        }),
-      },
-    ],
-    after: [
-      {
-        matcher: (ctx: { path?: string; query?: Record<string, unknown> }) =>
-          ctx.path === AUTHORIZE_PATH && promptValues(ctx.query).includes("none"),
-        handler: createAuthMiddleware(async (ctx) => {
-          const returned = ctx.context.returned;
-          const location = isAPIError(returned)
-            ? new Headers(returned.headers).get("location")
-            : (returned as { url?: unknown } | undefined)?.url;
-          if (typeof location !== "string") return;
-          const url = new URL(location, ctx.context.baseURL);
-          if (url.searchParams.get("error") !== "interaction_required") return;
-          url.searchParams.set("error", "consent_required");
-          url.searchParams.set("error_description", "End-User consent is required");
-          if (isAPIError(returned)) throw ctx.redirect(url.href);
-          return ctx.json({ redirect: true, url: url.href });
-        }),
-      },
-    ],
-  },
-} satisfies BetterAuthPlugin;
+type AuthorizeContext = { path?: string; request?: Request; query?: Record<string, unknown>; body?: Record<string, unknown> };
+
+/** The browser's own request only: `oauth2/consent` and the sign-in resume re-enter the authorize endpoint in process, carrying the signed query. */
+const isInitialAuthorize = (ctx: AuthorizeContext) =>
+  ctx.path === AUTHORIZE_PATH && (!ctx.request || new URL(ctx.request.url).pathname.endsWith(AUTHORIZE_PATH));
+
+const OFFLINE_ACCESS = "offline_access";
+
+/** `scope` with `offline_access` appended, or undefined when it is not a non-empty scope string lacking it. */
+function withOfflineAccess(scope: unknown): string | undefined {
+  const scopes = typeof scope === "string" ? scope.split(" ").filter(Boolean) : [];
+  return scopes.length && !scopes.includes(OFFLINE_ACCESS) ? [...scopes, OFFLINE_ACCESS].join(" ") : undefined;
+}
+
+const namesResource = (resource: unknown, mcpResource: string) => [resource].flat().includes(mcpResource);
+
+/**
+ * Every MCP grant can renew its 10-minute access token. Better Auth issues a refresh token only
+ * when the scopes include `offline_access`, which the MCP resource does not advertise (protected
+ * resources should not), so a client that follows the spec's scope selection never asks for it.
+ * The authorization request for the MCP resource is given it before Better Auth signs the query,
+ * and an Allow that names a subset of the scopes (the person unticked one) keeps it. A request
+ * without `scope` already gets the client's scopes, which include it: every client, registered or
+ * from a metadata document, is stored with all of `MCP_SCOPES`, whatever scope it declares.
+ */
+function authorizeRequestPolicy(mcpResource: string) {
+  return {
+    id: "eccos-authorize-request",
+    hooks: {
+      before: [
+        {
+          matcher: isInitialAuthorize,
+          handler: createAuthMiddleware(async (ctx) => {
+            const key = ctx.request?.method === "POST" ? "body" : "query";
+            const params = (ctx[key] ?? {}) as Record<string, unknown>;
+            const changed: Record<string, string> = {};
+            const prompt = promptValues(params);
+            if (!prompt.includes("none") && !prompt.includes("consent")) changed.prompt = [...prompt, "consent"].join(" ");
+            const scope = withOfflineAccess(params.scope);
+            if (scope && namesResource(params.resource, mcpResource)) changed.scope = scope;
+            return { context: { [key]: changed } };
+          }),
+        },
+        {
+          matcher: (ctx: AuthorizeContext) => ctx.path === CONSENT_PATH && ctx.body?.accept === true,
+          handler: createAuthMiddleware(async (ctx) => {
+            const scope = withOfflineAccess(ctx.body?.scope);
+            const signed = new URLSearchParams(String(ctx.body?.oauth_query ?? ""));
+            const asked = signed.get("scope")?.split(" ").includes(OFFLINE_ACCESS);
+            if (scope && asked && signed.getAll("resource").includes(mcpResource)) return { context: { body: { scope } } };
+          }),
+        },
+      ],
+      after: [
+        {
+          matcher: (ctx: AuthorizeContext) =>
+            ctx.path === AUTHORIZE_PATH && (promptValues(ctx.query).includes("none") || promptValues(ctx.body).includes("none")),
+          handler: createAuthMiddleware(async (ctx) => {
+            const returned = ctx.context.returned;
+            const location = isAPIError(returned)
+              ? new Headers(returned.headers).get("location")
+              : (returned as { url?: unknown } | undefined)?.url;
+            if (typeof location !== "string") return;
+            const url = new URL(location, ctx.context.baseURL);
+            if (url.searchParams.get("error") !== "interaction_required") return;
+            url.searchParams.set("error", "consent_required");
+            url.searchParams.set("error_description", "End-User consent is required");
+            if (isAPIError(returned)) throw ctx.redirect(url.href);
+            return ctx.json({ redirect: true, url: url.href });
+          }),
+        },
+      ],
+    },
+  } satisfies BetterAuthPlugin;
+}
 
 /**
  * The authorization server's share of the Better Auth options: spread
@@ -374,7 +412,7 @@ export function oauthAuthorizationServer(config: { baseURL: string; mcpResource:
         },
       }),
       cimd({ fetchClientMetadataResource: cimdFetch, metadataProfile: "mcp-2026-07-28" }),
-      forceConsent,
+      authorizeRequestPolicy(config.mcpResource),
       grantPolicy,
     ],
   };

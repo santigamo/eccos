@@ -134,6 +134,7 @@ describe("the consent page", () => {
   test("the return address: a web host, or a native app's scheme", () => {
     expect(hostOf("https://claude.ai/api/callback")).toBe("claude.ai");
     expect(hostOf("com.example.app:/callback")).toBe("com.example.app");
+    expect(hostOf("com.example.app://callback")).toBe("com.example.app://callback");
     expect(hostOf("http://127.0.0.1:33418/callback")).toBe("127.0.0.1:33418");
     expect(hostOf("not a uri")).toBeNull();
     expect(hostOf(undefined)).toBeNull();

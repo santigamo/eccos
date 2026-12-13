@@ -42,11 +42,11 @@ export async function connectAgent(opts: {
     GATEWAY: opts.gateway,
   });
   const auth = createAuth(authConfigFromEnv(opts.env as never));
-  const post = (path: string, body: unknown, cookie?: string) =>
+  const post = (path: string, body: unknown, cookie?: string, headers: Record<string, string> = {}) =>
     auth.handler(
       new Request(`${BASE_URL}/api/auth${path}`, {
         method: "POST",
-        headers: { "content-type": "application/json", origin: BASE_URL, ...(cookie ? { cookie } : {}) },
+        headers: { "content-type": "application/json", origin: BASE_URL, ...(cookie ? { cookie } : {}), ...headers },
         body: JSON.stringify(body),
       }),
     );
@@ -62,33 +62,52 @@ export async function connectAgent(opts: {
       response_types: ["code"],
     }),
   );
-  const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
-  const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
-  const params = { response_type: "code", client_id: clientId, redirect_uri: REDIRECT_URI, scope, resource, state: "s", code_challenge: challenge, code_challenge_method: "S256" };
-  const authorize = await auth.handler(new Request(`${BASE_URL}/api/auth/oauth2/authorize?${new URLSearchParams(params)}`));
-  await post("/sign-up/email", { email: "owner@corp.test", password: PASSWORD, name: "Owner" });
-  db.query('UPDATE user SET "emailVerified" = 1').run();
-  const signIn = await post("/sign-in/email", { email: "owner@corp.test", password: PASSWORD, oauth_query: query(authorize.headers.get("location")!) });
-  const cookie = cookiesOf(signIn);
-  const workspaceStep = (await json<{ url: string }>(signIn)).url;
-  opts.setHeaders(new Headers({ cookie, origin: BASE_URL }));
-  const created = await createOrganization({ data: { name: "Shop" } });
-  if (!created.ok) throw new Error("workspace not created");
-  const continued = await json<{ url: string }>(post("/oauth2/continue", { postLogin: true, oauth_query: query(workspaceStep) }, cookie));
-  const consented = await json<{ url: string }>(post("/oauth2/consent", { accept: true, oauth_query: query(continued.url) }, cookie));
-  const exchange = new URLSearchParams({ grant_type: "authorization_code", code: new URL(consented.url).searchParams.get("code")!, code_verifier: verifier, client_id: clientId, redirect_uri: REDIRECT_URI, resource });
-  const tokens = await json<{ access_token: string; refresh_token: string }>(
-    auth.handler(new Request(`${BASE_URL}/api/auth/oauth2/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: exchange })),
-  );
-  const organizationId = created.data.organizationId;
-  const userId = (db.query("SELECT id FROM user").get() as { id: string }).id;
+  const userId = () => (db.query("SELECT id FROM user").get() as { id: string }).id;
+
+  /** Authorizes the client in a new workspace named `name`, signed in or (with `signIn`) not yet. */
+  async function grantIn(name: string, signIn?: (oauthQuery: string) => Promise<{ cookie: string; url: string }>) {
+    const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)));
+    const challenge = base64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+    const params = { response_type: "code", client_id: clientId, redirect_uri: REDIRECT_URI, scope, resource, state: "s", code_challenge: challenge, code_challenge_method: "S256" };
+    const authorize = await auth.handler(
+      new Request(`${BASE_URL}/api/auth/oauth2/authorize?${new URLSearchParams(params)}`, { headers: signIn ? {} : { cookie } }),
+    );
+    const location = authorize.headers.get("location")!;
+    const step = signIn ? await signIn(query(location)) : { cookie, url: location };
+    cookie = step.cookie;
+    opts.setHeaders(new Headers({ cookie, origin: BASE_URL }));
+    const created = await createOrganization({ data: { name } });
+    if (!created.ok) throw new Error("workspace not created");
+    const organizationId = created.data.organizationId;
+    const continued = await json<{ url: string }>(post("/oauth2/continue", { postLogin: true, oauth_query: query(step.url) }, cookie));
+    const consented = await json<{ url: string }>(
+      post("/oauth2/consent", { accept: true, oauth_query: query(continued.url) }, cookie, { "x-eccos-workspace": organizationId }),
+    );
+    const exchange = new URLSearchParams({ grant_type: "authorization_code", code: new URL(consented.url).searchParams.get("code")!, code_verifier: verifier, client_id: clientId, redirect_uri: REDIRECT_URI, resource });
+    const tokens = await json<{ access_token: string; refresh_token: string }>(
+      auth.handler(new Request(`${BASE_URL}/api/auth/oauth2/token`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: exchange })),
+    );
+    return {
+      token: tokens.access_token,
+      refresh: tokens.refresh_token,
+      ref: { userId: userId(), clientId, organizationId, accountId: `acct-${organizationId}` },
+    };
+  }
+
+  let cookie = "";
+  const first = await grantIn("Shop", async (oauthQuery) => {
+    await post("/sign-up/email", { email: "owner@corp.test", password: PASSWORD, name: "Owner" });
+    db.query('UPDATE user SET "emailVerified" = 1').run();
+    const signIn = await post("/sign-in/email", { email: "owner@corp.test", password: PASSWORD, oauth_query: oauthQuery });
+    return { cookie: cookiesOf(signIn), url: (await json<{ url: string }>(signIn)).url };
+  });
   return {
     auth,
     db,
     cookie,
     resource,
-    token: tokens.access_token,
-    refresh: tokens.refresh_token,
-    ref: { userId, clientId, organizationId, accountId: `acct-${organizationId}` },
+    ...first,
+    /** The same client, authorized by the same person in another workspace. */
+    grantIn: (name: string) => grantIn(name),
   };
 }

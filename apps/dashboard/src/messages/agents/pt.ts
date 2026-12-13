@@ -10,7 +10,7 @@ export const pt: AgentsCopy = {
     workspace: "Espaço de trabalho",
     nameNote: "Quem configurou o agente escolheu o nome dele. Permita só se você reconhecer o endereço para o qual ele volta.",
     mayLabel: "Ele poderá",
-    offline: "Ele continua conectado e renova o acesso sem perguntar de novo.",
+    offline: "Ele continua conectado até você revogá-lo em Configurações → Agentes conectados.",
     allow: "Permitir",
     deny: "Negar",
     expired: "Esta solicitação expirou ou já foi respondida. Volte ao seu agente e conecte de novo.",

@@ -18,6 +18,11 @@ import { Button } from "@/components/ui/button";
 import { ERROR_CLASS, IDENTITY_TIER, SECONDARY_TIER, SUPPORT_TIER } from "./plain-table";
 import { SectionFrame, SettingsSection } from "./settings-section";
 
+/** The revoke dialog closes on Escape or Cancel, never while a revoke is in flight. */
+export const revokeDialogChange = (busy: string | null, close: () => void) => (open: boolean) => {
+  if (!open && busy === null) close();
+};
+
 /**
  * The agents the signed-in user connected to this workspace (task 1.4): when each was connected,
  * whether it may use sensitive actions and until when, and the two ways to stop it. Revoke ends
@@ -104,7 +109,7 @@ export function ConnectedAgentsPanel({
         ) : null}
       </SectionFrame>
       {revoking ? (
-        <AlertDialog open onOpenChange={(open) => (open ? undefined : setRevoking(null))}>
+        <AlertDialog open onOpenChange={revokeDialogChange(busy, () => setRevoking(null))}>
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>{m.revokeDialog.title}</AlertDialogTitle>

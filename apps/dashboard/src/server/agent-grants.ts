@@ -136,19 +136,18 @@ export function endElevation(db: D1Database, grant: GrantRef): D1PreparedStateme
  * Revokes the grant: the consent row goes, and so does everything that could still mint a token
  * under it, since deleting the consent alone does not stop a refresh (design § 8.1): its
  * unexchanged codes, and every refresh token, including ones a rotation already revoked, whose
- * stored replay would otherwise answer inside the reuse window. The next MCP request is refused.
+ * stored replay would otherwise answer inside the reuse window. The tokens are deleted, not
+ * marked: Better Auth answers a revoked one as reuse and drops the client's refresh tokens for
+ * the user in every workspace. The next MCP request is refused.
  */
-export async function revokeGrant(db: D1Database, grant: GrantRef, now = Date.now()): Promise<void> {
+export async function revokeGrant(db: D1Database, grant: GrantRef): Promise<void> {
   await db.batch([
     db
       .prepare(`DELETE FROM "oauthConsent" WHERE "userId" = ? AND "clientId" = ? AND "referenceId" = ?`)
       .bind(grant.userId, grant.clientId, grant.organizationId),
     db
-      .prepare(
-        `UPDATE "oauthRefreshToken" SET "revoked" = COALESCE("revoked", ?), "rotationReplayResponse" = NULL, "rotationReplayExpiresAt" = NULL
-          WHERE "userId" = ? AND "clientId" = ? AND "referenceId" = ?`,
-      )
-      .bind(new Date(now).toISOString(), grant.userId, grant.clientId, grant.organizationId),
+      .prepare(`DELETE FROM "oauthRefreshToken" WHERE "userId" = ? AND "clientId" = ? AND "referenceId" = ?`)
+      .bind(grant.userId, grant.clientId, grant.organizationId),
     db.prepare(DELETE_CODES).bind(grant.userId, grant.organizationId, grant.clientId),
     endElevation(db, grant),
   ]);

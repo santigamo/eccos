@@ -9,7 +9,7 @@ export const en = {
     workspace: "Workspace",
     nameNote: "Whoever set up the agent chose its name. Allow it only if you recognise the address it returns to.",
     mayLabel: "It may",
-    offline: "It stays connected and renews its access without asking you again.",
+    offline: "It stays connected until you revoke it in Settings → Connected agents.",
     allow: "Allow",
     deny: "Deny",
     expired: "This request has expired or was already answered. Go back to your agent and connect again.",

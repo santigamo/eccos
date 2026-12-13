@@ -1,13 +1,13 @@
 /**
  * The person's agent pages in a real DOM (happy-dom): the claim page keeps its token out of the
  * address bar and does not flash "incomplete" before it reads it, the approval page has a
- * pending state and reads times in UTC, and Connected agents confirms a revoke and names the
- * workspace it lists.
+ * pending state and reads times in UTC, and Connected agents confirms a revoke, keeps it open
+ * while it runs, and names the workspace it lists.
  */
 
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import type { ReactNode } from "react";
+import { type ReactNode, StrictMode } from "react";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
 GlobalRegistrator.register({ url: "http://localhost:3000/" });
@@ -20,7 +20,7 @@ const { createRoot } = await import("react-dom/client");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { Route: ClaimRoute } = await import("../src/routes/claim");
 const { Route: ApproveRoute, ApproveView } = await import("../src/routes/agents.approve");
-const { ConnectedAgentsPanel } = await import("../src/components/dashboard/connected-agents");
+const { ConnectedAgentsPanel, revokeDialogChange } = await import("../src/components/dashboard/connected-agents");
 
 const UNTIL = Date.UTC(2026, 11, 14, 10, 42);
 let unmount: (() => void) | null = null;
@@ -67,7 +67,13 @@ describe("the claim page", () => {
   });
 
   test("takes the token out of the address bar on mount and keeps it for Reveal", async () => {
-    const host = await mount(`/claim#${TOKEN}`, <ClaimPage />);
+    // client.tsx mounts in StrictMode, which runs the mount effect twice in development.
+    const host = await mount(
+      `/claim#${TOKEN}`,
+      <StrictMode>
+        <ClaimPage />
+      </StrictMode>,
+    );
     expect(window.location.hash).toBe("");
     expect(window.location.pathname).toBe("/claim");
     expect(host.querySelector('[role="alert"]')).toBeNull();
@@ -118,5 +124,13 @@ describe("Connected agents", () => {
     const host = await mount("/settings", <ConnectedAgentsPanel list={list} actions={actions} />);
     await act(async () => buttonIn(host, "Revoke").click());
     expect(calls).toEqual([]);
+  });
+
+  test("the revoke dialog does not close on Escape while the revoke is in flight", () => {
+    let closed = 0;
+    revokeDialogChange("client-1", () => closed++)(false);
+    expect(closed).toBe(0);
+    revokeDialogChange(null, () => closed++)(false);
+    expect(closed).toBe(1);
   });
 });

@@ -77,11 +77,11 @@ function cookiesOf(response: Response): string {
     .join("; ");
 }
 
-function post(auth: Auth, path: string, body: unknown, cookie?: string): Promise<Response> {
+function post(auth: Auth, path: string, body: unknown, cookie?: string, headers: Record<string, string> = {}): Promise<Response> {
   return auth.handler(
     new Request(`${BASE_URL}/api/auth${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", origin: BASE_URL, ...(cookie ? { cookie } : {}) },
+      headers: { "content-type": "application/json", origin: BASE_URL, ...(cookie ? { cookie } : {}), ...headers },
       body: JSON.stringify(body),
     }),
   );
@@ -101,7 +101,7 @@ async function json<T>(response: Response): Promise<T> {
 }
 
 /** An agent registers by DCR and opens the authorize URL; the person signs up and signs in. */
-async function signedInAtWorkspaceStep(auth: Auth, db: Database, resource: string, email: string) {
+async function signedInAtWorkspaceStep(auth: Auth, db: Database, resource: string | undefined, email: string, scope = REQUESTED) {
   const registered = await auth.handler(
     new Request(`${BASE_URL}/api/auth/oauth2/register`, {
       method: "POST",
@@ -124,8 +124,8 @@ async function signedInAtWorkspaceStep(auth: Auth, db: Database, resource: strin
         response_type: "code",
         client_id: clientId,
         redirect_uri: REDIRECT_URI,
-        scope: REQUESTED,
-        resource,
+        scope,
+        ...(resource ? { resource } : {}),
         state: "state-1",
         code_challenge: challenge,
         code_challenge_method: "S256",
@@ -139,7 +139,7 @@ async function signedInAtWorkspaceStep(auth: Auth, db: Database, resource: strin
   const cookie = cookiesOf(signIn);
   const workspaceStep = (await json<{ url: string }>(signIn)).url;
   fakeRequestHeaders = new Headers({ cookie, origin: BASE_URL });
-  return { clientId, verifier, cookie, workspaceStep, resource };
+  return { clientId, verifier, cookie, workspaceStep, resource: resource ?? "" };
 }
 
 /** A workspace created in process, as a second account owns it. */
@@ -161,12 +161,17 @@ async function continueFrom(auth: Auth, page: string, cookie: string) {
   return { status: response.status, url: body.url };
 }
 
+/** The page's Allow or Deny; Allow names the workspace the page showed, the session's. */
 async function consent(auth: Auth, consentPage: string, cookie: string, decision: { accept: boolean; scope?: string }) {
-  const response = await post(auth, "/oauth2/consent", { ...decision, oauth_query: oauthQueryOf(consentPage) }, cookie);
+  const session = await auth.api.getSession({ headers: new Headers({ cookie }) });
+  const shown = { "x-eccos-workspace": session?.session.activeOrganizationId ?? "" };
+  const response = await post(auth, "/oauth2/consent", { ...decision, oauth_query: oauthQueryOf(consentPage) }, cookie, shown);
   return new URL((await json<{ url: string }>(response)).url);
 }
 
-async function tokenFor(auth: Auth, flow: { clientId: string; verifier: string; resource: string }, callback: URL) {
+type Flow = { clientId: string; verifier: string; resource: string };
+
+async function tokensFor(auth: Auth, flow: Flow, callback: URL) {
   const response = await auth.handler(
     new Request(`${BASE_URL}/api/auth/oauth2/token`, {
       method: "POST",
@@ -182,9 +187,22 @@ async function tokenFor(auth: Auth, flow: { clientId: string; verifier: string; 
     }),
   );
   expect(response.status).toBe(200);
-  const { access_token } = await json<{ access_token: string }>(response);
+  return json<{ access_token: string; refresh_token?: string }>(response);
+}
+
+async function tokenFor(auth: Auth, flow: Flow, callback: URL) {
+  const { access_token } = await tokensFor(auth, flow, callback);
   const payload = access_token.split(".")[1]!.replace(/-/g, "+").replace(/_/g, "/");
   return JSON.parse(atob(payload)) as Record<string, unknown>;
+}
+
+/** Signed in, a workspace named, at the consent page of a request for `scope`. */
+async function atConsent(scope?: string) {
+  const { auth, db, resource } = await testAuth();
+  const flow = await signedInAtWorkspaceStep(auth, db, resource, "owner@corp.test", scope);
+  await createOrganization({ data: { name: "Shop" } });
+  const continued = await continueFrom(auth, flow.workspaceStep, flow.cookie);
+  return { auth, db, flow, consentPage: continued.url! };
 }
 
 function pathOf(url: string | undefined): string | undefined {
@@ -263,14 +281,6 @@ describe("the workspace step", () => {
 });
 
 describe("the consent page", () => {
-  async function atConsent() {
-    const { auth, db, resource } = await testAuth();
-    const flow = await signedInAtWorkspaceStep(auth, db, resource, "owner@corp.test");
-    await createOrganization({ data: { name: "Shop" } });
-    const continued = await continueFrom(auth, flow.workspaceStep, flow.cookie);
-    return { auth, flow, consentPage: continued.url! };
-  }
-
   test("unticked scopes are absent from the token", async () => {
     const { auth, flow, consentPage } = await atConsent();
     const callback = await consent(auth, consentPage, flow.cookie, { accept: true, scope: "eccos:view offline_access" });
@@ -285,5 +295,39 @@ describe("the consent page", () => {
     expect(callback.searchParams.get("error")).toBe("access_denied");
     expect(callback.searchParams.get("state")).toBe("state-1");
     expect(callback.searchParams.get("code")).toBeNull();
+  });
+});
+
+describe("every MCP grant can renew its access", () => {
+  async function refreshes(auth: Auth, flow: Flow, refreshToken: string | undefined) {
+    const response = await auth.handler(
+      new Request(`${BASE_URL}/api/auth/oauth2/token`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken ?? "", client_id: flow.clientId, resource: flow.resource }),
+      }),
+    );
+    return response.status === 200;
+  }
+
+  test("a client that asks for the MCP scopes only still gets a refresh token that refreshes", async () => {
+    const { auth, flow, consentPage } = await atConsent("eccos:view");
+    expect(new URL(consentPage, BASE_URL).searchParams.get("scope")).toBe("eccos:view offline_access");
+    const tokens = await tokensFor(auth, flow, await consent(auth, consentPage, flow.cookie, { accept: true }));
+    expect(await refreshes(auth, flow, tokens.refresh_token)).toBe(true);
+  });
+
+  test("an Allow that unticks a scope keeps the refresh token, and the stored consent keeps offline_access", async () => {
+    const { auth, db, flow, consentPage } = await atConsent("eccos:view eccos:send");
+    const tokens = await tokensFor(auth, flow, await consent(auth, consentPage, flow.cookie, { accept: true, scope: "eccos:view" }));
+    expect(await refreshes(auth, flow, tokens.refresh_token)).toBe(true);
+    const row = db.query('SELECT "scopes" FROM "oauthConsent"').get() as { scopes: string };
+    expect(JSON.parse(row.scopes)).toEqual(["eccos:view", "offline_access"]);
+  });
+
+  test("a request for no MCP resource keeps the scope it asked for", async () => {
+    const { auth, db } = await testAuth();
+    const flow = await signedInAtWorkspaceStep(auth, db, undefined, "owner@corp.test", "eccos:view");
+    expect(new URL(flow.workspaceStep, BASE_URL).searchParams.get("scope")).toBe("eccos:view");
   });
 });

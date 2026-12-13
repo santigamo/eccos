@@ -29,6 +29,9 @@ describe("rootChrome", () => {
     expect(rootChrome({ ...ready, user }, "/oauth/consent")).toBe("signed-in");
     expect(rootChrome({ ...ready, user }, "/agents/approve")).toBe("tenant");
     expect(rootChrome({ ok: false }, "/signin")).toBe("bare");
+    // A session with no workspace chosen yet fails the tenant read but is still signed in.
+    const choosing = { ok: false, reason: "select-organization", user };
+    expect(rootChrome(choosing, "/agents/approve")).toBe("signed-in");
   });
 });
 

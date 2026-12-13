@@ -40,7 +40,11 @@ function ClaimPage() {
     document.title = m.tab;
   }, [m]);
 
-  useEffect(() => setToken(takeClaimToken()), []);
+  // StrictMode runs this twice; the second run finds the fragment already taken and keeps the token.
+  useEffect(() => {
+    const taken = takeClaimToken();
+    setToken((current) => current ?? taken);
+  }, []);
 
   async function reveal() {
     if (!token) return;

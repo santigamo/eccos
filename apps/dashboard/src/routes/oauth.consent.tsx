@@ -29,11 +29,15 @@ export const Route = createFileRoute("/oauth/consent")({
   component: ConsentPage,
 });
 
-/** Where the answer goes: the host, or for a native app's authority-less URI (`com.example.app:/callback`) its scheme. */
+/**
+ * Where the answer goes: the host of a web URI; a native app's scheme, with its authority when it
+ * has one (`com.example.app://callback`), since the authority alone names no app.
+ */
 export function hostOf(uri: string | undefined): string | null {
   if (!uri || !URL.canParse(uri)) return null;
   const url = new URL(uri);
-  return url.host || url.protocol.slice(0, -1) || null;
+  if (url.protocol === "https:" || url.protocol === "http:") return url.host || null;
+  return url.host ? `${url.protocol}//${url.host}` : url.protocol.slice(0, -1) || null;
 }
 
 function ConsentPage() {

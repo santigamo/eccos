@@ -11,7 +11,7 @@
  *
  * This is the one definition. The cleanup (oauth-client-cleanup.ts) deletes a
  * consent dead for 24 hours, the consent step caps live grants per person and
- * workspace, and revoking a grant (deleting the consent and revoking its
+ * workspace, and revoking a grant (deleting the consent and its
  * refresh tokens) makes it dead by the same rule.
  */
 

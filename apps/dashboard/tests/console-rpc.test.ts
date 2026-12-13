@@ -201,6 +201,15 @@ describe("revokeGrant", () => {
     expect((await refreshWith(auth, next, ref.clientId, resource)).status).toBe(400);
   });
 
+  test("revoking the agent in one workspace leaves its grant in another refreshing", async () => {
+    const { auth, d1, refresh, ref, resource, grantIn } = await connectedAgent();
+    const other = await grantIn("Other shop");
+    await revokeGrant(d1, ref);
+    const replayed = await refreshWith(auth, refresh, ref.clientId, resource);
+    expect([replayed.status, ((await replayed.json()) as { error?: string }).error]).toEqual([400, "invalid_grant"]);
+    expect((await refreshWith(auth, other.refresh, ref.clientId, resource)).status).toBe(200);
+  });
+
   test("the grant's unexchanged authorization codes go with it", async () => {
     const { db, d1, ref } = await connectedAgent();
     const code = JSON.stringify({ type: "authorization_code", query: { client_id: ref.clientId }, userId: ref.userId, referenceId: ref.organizationId });
