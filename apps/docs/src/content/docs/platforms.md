@@ -19,8 +19,10 @@ Business Account (WABA), and you tag each WABA with your own id for the customer
   ([health](/wabas#health-of-a-waba)).
 
 Everything else (sending, [broadcasts](/bulk-sending), [events](/event-reference)) works per WABA
-as for any other account. The same reads and the connect session are also MCP tools at
-`mcp.eccos.chat`, for an AI agent working on your account.
+as for any other account. An AI agent working on your account can do the same through the
+[Eccos MCP server](/mcp): `numbers_list` filters by `reference` and `status`, `number_health_get`
+is the health read, `number_reference_set` tags a WABA, and `connect_session_create` starts a
+session. The webhook, the return origin and removing a number stay in the console for agents too.
 
 ## 1. Ask for platform permission
 

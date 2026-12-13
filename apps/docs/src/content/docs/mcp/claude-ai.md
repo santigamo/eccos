@@ -1,9 +1,15 @@
-# Eccos in Claude (claude.ai and Claude Desktop)
+---
+title: Eccos in Claude
+description: "Add Eccos to Claude on the web and Claude Desktop as a custom connector, sign in to your workspace, and ask Claude to set up and check your WhatsApp."
+---
 
 Add Eccos once as a custom connector. It then works in Claude on the web and in Claude Desktop.
 
 Source: [Get started with custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp)
 (Claude Help Center). Custom connectors work on every Claude plan; the Free plan allows one.
+
+These steps follow Claude's help article. We have not yet walked through them against
+`mcp.eccos.chat` ourselves; if a label differs, trust what Claude shows.
 
 ## Add Eccos
 
@@ -29,7 +35,8 @@ label) and presses **Connect**. Each person signs in to Eccos with their own acc
 ## Sign in
 
 When you connect, an Eccos page opens. Sign in, pick your workspace and choose what Claude may do
-(see [what happens when you connect](./README.md#what-happens-when-you-connect)).
+(see [what happens when you connect](/mcp#what-happens-when-you-connect)). Claude stays connected
+until you revoke it.
 
 ## Use it
 
@@ -45,4 +52,11 @@ your own words, for example:
 Claude asks before it uses a tool; you can choose **Allow always** for the read-only ones. Keep
 approving each send yourself: it reaches a real phone and Meta charges for it.
 
-More prompts: [What to ask](./README.md#what-to-ask).
+When Claude asks for a sensitive action, such as making the connection link, it shows you an
+approval link. Open it, confirm with your authenticator app, then ask Claude to try again
+([approving sensitive actions](/mcp#approving-sensitive-actions)). For a new API key, Claude gives
+you a one-time link to reveal it ([claiming an API key](/mcp#claiming-an-api-key)).
+
+To disconnect, revoke Claude in the Eccos console under **Settings > Connected agents**.
+
+More prompts: [What to ask](/mcp#what-to-ask).

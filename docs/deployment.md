@@ -1,7 +1,7 @@
 # Deployment (Cloudflare Workers target)
 
-Operational runbook for deploying `apps/gateway/` (and, optionally, `apps/dashboard/`) to
-Cloudflare Workers. For the Bun self-host target (Docker), see the root [README](../README.md#-quickstart--self-host-docker)
+Operational runbook for deploying `apps/gateway/` (and, optionally, `apps/dashboard/` and the MCP
+server `apps/mcp/`) to Cloudflare Workers. For the Bun self-host target (Docker), see the root [README](../README.md#-quickstart--self-host-docker)
 — it doesn't use Wrangler secrets/rollback and isn't covered here.
 
 ## Environment matrix
@@ -339,6 +339,86 @@ reachable, since the Embedded Signup `/connect` flow and the smoke test both ass
 brand-new deploy the origin is the `workers.dev` URL; for anything a Meta reviewer will look at,
 put the gateway on a custom domain under the app's declared application domain first — see
 [Cutover](#cutover--moving-the-meta-facing-origin-to-a-custom-domain).
+
+## The MCP server (`apps/mcp`)
+
+Optional. `apps/mcp` lets AI assistants use the console's account through MCP
+([customer docs](https://docs.eccos.chat/mcp)). It needs the operator console: the console is the
+OAuth authorization server, verifies every access token and holds the approvals. Skip this section
+if you do not run the console or do not want agents.
+
+### What it is
+
+One Worker, `eccos-mcp`, serving Streamable HTTP at `/mcp` and the OAuth protected resource
+metadata at `/.well-known/oauth-protected-resource/mcp`. It stores nothing and holds no
+credential. Its committed `apps/mcp/wrangler.jsonc` is a template with local values; keep the real
+ones in the gitignored `apps/mcp/wrangler.production.jsonc`:
+
+```bash
+cp -n apps/mcp/wrangler.jsonc apps/mcp/wrangler.production.jsonc
+```
+
+| Setting | Value in production |
+|---|---|
+| `name` | `eccos-mcp` |
+| `routes` | One custom domain, the host of `MCP_RESOURCE`, for example `[{ "pattern": "mcp.example.com", "custom_domain": true }]`. Keep `workers_dev: false`: the Worker answers only that host |
+| `services` | `CONSOLE` → your console Worker (`eccos-dashboard`), entrypoint `ConsoleRPC`; `GATEWAY` → your gateway Worker (`eccos`), entrypoint `GatewayRPC`. Private bindings: the MCP server never calls either over public HTTP |
+| `ratelimits` | `MCP_RATE_LIMITER`, 120 requests per 60 seconds per person and client, checked after the token. Its `namespace_id` (`4001`) is account-wide: keep it distinct from the gateway's (`1001`, `2001`, `3001`) |
+| `vars.MCP_RESOURCE` | The exact public URL clients connect to, `https://mcp.example.com/mcp`. It is every access token's audience. **It must equal the console's `MCP_RESOURCE`**, or every token is refused |
+| `vars.ISSUER` | The console's bare origin, the same value as the console's `BETTER_AUTH_URL` |
+| `vars.CONSOLE_ORIGIN` | The console's origin again. Links the MCP server hands out (`/connect`, `/claim`) point there |
+
+**Host and Origin.** A request whose `Host` is not the `MCP_RESOURCE` host is refused. A request
+that carries an `Origin` header other than `CONSOLE_ORIGIN` gets `403 Invalid Origin`; MCP clients
+send none, so only browsers on other sites are affected. A body over 4 MiB gets `413`.
+
+**`REQUEST_STATE_KEY`** (Worker secret, at least 32 bytes) seals the approval prompt for clients
+that support MCP URL elicitation. It grants no access: approval is always re-read from the console.
+Without it, or shorter than 32 bytes, URL elicitation is off and every client gets the approval
+link in the tool result instead, which works with all of them. A short key logs
+`request_state_key_too_short` once per isolate; a client that asks for URL elicitation while it is
+off logs `url_elicitation_unavailable`. For `wrangler dev`, copy `apps/mcp/.dev.vars.example` to
+`apps/mcp/.dev.vars`.
+
+### Deploy order
+
+The MCP server calls `ConsoleRPC` and recent `GatewayRPC` methods, so deploy it last:
+
+1. Auth D1 migrations, `0009_agent_elevation.sql` included:
+   `cd apps/dashboard && wrangler d1 migrations apply eccos-auth --remote -c wrangler.production.jsonc`
+2. Gateway: `bun run deploy`
+3. Console, with `MCP_RESOURCE` set: `scripts/deploy-dashboard.sh`
+4. MCP server:
+
+```bash
+# one-time / whenever it rotates, from apps/mcp:
+cd apps/mcp
+openssl rand -base64 48 | wrangler secret put REQUEST_STATE_KEY -c wrangler.production.jsonc
+cd ../..
+
+scripts/deploy-mcp.sh   # == check-production-config.ts --mcp, then wrangler deploy -c wrangler.production.jsonc
+```
+
+`scripts/deploy-mcp.sh` (also `bun run deploy` in `apps/mcp`) runs the preflight with `--mcp`. Besides
+the gateway and console checks, it refuses an MCP config whose `MCP_RESOURCE` is not https or differs
+from the console's, whose `ISSUER` or `CONSOLE_ORIGIN` is not the console's `BETTER_AUTH_URL`, whose
+`CONSOLE` or `GATEWAY` binding points elsewhere, with no route on the `MCP_RESOURCE` host, or whose
+rate limit shares a namespace with the gateway's. The gateway and console deploys check the MCP file
+too when it exists.
+
+**After the deploy**, the metadata names your resource and your console:
+
+```bash
+curl -s https://mcp.example.com/.well-known/oauth-protected-resource/mcp
+# {"resource":"https://mcp.example.com/mcp","authorization_servers":["https://app.example.com"],...}
+```
+
+Then connect a client (`claude mcp add --transport http eccos https://mcp.example.com/mcp`), sign in,
+and call `workspace_get`.
+
+**Rollback.** The Worker is stateless: `wrangler rollback` from `apps/mcp` restores the previous
+version. To turn agents off, delete the `eccos-mcp` Worker or its route. Grants stay in the console's
+D1 until revoked under **Settings > Connected agents**; nothing can use them while the server is gone.
 
 ## Meta Graph API version
 

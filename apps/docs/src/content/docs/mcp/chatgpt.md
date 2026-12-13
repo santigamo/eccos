@@ -1,9 +1,15 @@
-# Eccos in ChatGPT
+---
+title: Eccos in ChatGPT
+description: "Add Eccos to ChatGPT on the web as a custom MCP server, check which plan you need, sign in to your workspace, and ask ChatGPT to set up and check your WhatsApp."
+---
 
 Add Eccos as a custom MCP server on ChatGPT on the web. It does not work in the mobile app.
 
 Source: [Connecting custom MCP servers in ChatGPT](https://help.openai.com/en/articles/12584461-developer-mode-and-mcp-apps-in-chatgpt)
 (OpenAI Help Center).
+
+These steps follow OpenAI's help article. We have not yet walked through them against
+`mcp.eccos.chat` ourselves; if a label differs, trust what ChatGPT shows.
 
 ## Which plan you need
 
@@ -32,7 +38,8 @@ You do not need to turn on Developer Mode first.
 ## Sign in
 
 ChatGPT opens an Eccos page. Sign in, pick your workspace and choose what ChatGPT may do
-(see [what happens when you connect](./README.md#what-happens-when-you-connect)).
+(see [what happens when you connect](/mcp#what-happens-when-you-connect)). ChatGPT stays connected
+until you revoke it.
 
 ## Use it
 
@@ -47,4 +54,11 @@ mention Eccos again in follow-ups. For example:
 ChatGPT asks you to confirm anything that changes or sends. Read what it is about to send before
 you approve it.
 
-More prompts: [What to ask](./README.md#what-to-ask).
+A sensitive action, such as making the connection link, first gives you an approval link. Open it,
+confirm with your authenticator app, then ask ChatGPT to try again
+([approving sensitive actions](/mcp#approving-sensitive-actions)). For a new API key, ChatGPT gives
+you a one-time link to reveal it ([claiming an API key](/mcp#claiming-an-api-key)).
+
+To disconnect, revoke ChatGPT in the Eccos console under **Settings > Connected agents**.
+
+More prompts: [What to ask](/mcp#what-to-ask).

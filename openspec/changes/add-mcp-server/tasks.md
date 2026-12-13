@@ -100,8 +100,12 @@ Each numbered item is one pull request, sized for review on its own. Tests come 
 - [ ] 1.10 Two-account negative tests for every tool; the end-to-end scenario on a test
       deployment; deploy script and `docs/deployment.md` section for `apps/mcp`;
       `PRODUCTION-READINESS.md` artifact row.
-- [ ] 1.11 Customer documentation: how to connect an agent, what each scope allows, approving
-      sensitive actions, claiming a secret, what passes through the agent, how to revoke.
+  - [x] `scripts/deploy-mcp.sh` with the `--mcp` preflight, the `docs/deployment.md` section and
+        the `PRODUCTION-READINESS.md` row.
+  - [ ] The end-to-end scenario on a test deployment.
+- [x] 1.11 Customer documentation: how to connect an agent, what each scope allows, approving
+      sensitive actions, claiming a secret, what passes through the agent, how to revoke. On docs.eccos.chat at `/mcp`,
+      with the client guides under `/mcp/`; a test keeps its tool catalog equal to `TOOLS`.
 
 ## Phase 2: observe and operate
 

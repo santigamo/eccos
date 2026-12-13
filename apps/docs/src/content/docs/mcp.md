@@ -1,0 +1,225 @@
+---
+title: AI agents (MCP)
+description: "Connect an AI assistant such as Claude, ChatGPT or Codex to Eccos over MCP: what it can and cannot do, the scopes you grant, approving sensitive actions, claiming an API key, what reaches the model provider, revoking, and the tool catalog."
+---
+
+Eccos runs an MCP server, so an AI assistant can set up and check your WhatsApp for you: connect a
+number, write message templates and get them approved, send a test, and tell you whether events
+reach your webhook. The assistant signs in as you, in one workspace, and can never do more than your
+role there allows.
+
+- Server URL on Eccos Cloud: `https://mcp.eccos.chat/mcp`
+- Self-hosted: your own `apps/mcp` Worker's URL (see
+  [the deployment guide](https://github.com/santigamo/eccos/blob/main/docs/deployment.md#the-mcp-server-appsmcp))
+
+## Connect your assistant
+
+| Assistant | For | Guide |
+| --- | --- | --- |
+| Claude (claude.ai and Claude Desktop) | Business owners and teams | [Claude](/mcp/claude-ai) |
+| ChatGPT | Business owners and teams | [ChatGPT](/mcp/chatgpt) |
+| Claude Code | Developers | [Claude Code](/mcp/claude-code) |
+| Codex CLI | Developers | [Codex](/mcp/codex) |
+
+Any other client that speaks MCP over Streamable HTTP with OAuth works the same way: give it the
+server URL and sign in when it asks. Clients register themselves; you need no client id or secret.
+
+**Meta Muse: no guide.** Meta documents no way to add your own remote MCP server to Muse. Its help
+article lets you ask Muse in chat to build a "Custom Connector" from a service's API, which Meta does
+not review ([How Muse works with Connectors](https://www.meta.com/help/superintelligence/1687253048996149/)),
+but it says nothing of MCP servers or of an OAuth sign-in like Eccos's, and we have not seen it
+work. The documented route is Meta's connector submission, after which a connector appears under
+**Settings > Connectors** ([Connector Guidelines](https://platform.muse.ai/docs)). Eccos has not been
+submitted.
+
+## What happens when you connect
+
+1. Your assistant opens an Eccos page. Sign in with your Eccos account.
+2. Choose the workspace the assistant works in. It sees only that workspace. To use another one,
+   connect it again.
+3. Review what it may do and untick any scope you do not want, then press **Allow**.
+
+The assistant stays connected until you revoke it: Eccos gives it a refresh token, so it does not
+ask you to sign in again every few minutes. There is no checkbox for this.
+
+## What each scope covers today
+
+A scope is what you allow; your role is what you can do. The assistant gets both at once: a viewer's
+assistant can only look, even with every box ticked.
+
+| Scope | Least role | What the assistant can do with it today |
+| --- | --- | --- |
+| `eccos:view` | Viewer | See the setup checklist, your numbers and their health, your templates, the messages you sent and received (metadata only), and the webhook forwarding queue |
+| `eccos:operate` | Operator | See where your events go, and retry webhook forwards that failed |
+| `eccos:send` | Operator | Send a template to one phone as a test. It reaches a real person and Meta charges for it |
+| `eccos:configure` | Admin | Create, edit and delete templates, re-check a number, redo its Meta webhook subscription, tag a WhatsApp account with your own reference |
+| `eccos:administer` | Admin | Make and read the link that connects a number, start a connect session for a platform's customer, list, create and revoke API keys, see billing and get the payment link, forward the events held while the workspace was paused |
+
+The consent page describes each scope for what it will cover. Some of that is not built yet:
+cancelling broadcasts and scheduled sends (`eccos:operate`), text messages, broadcasts and scheduled
+sends (`eccos:send`), and phone settings (`eccos:configure`). The webhook URL and secret are not an
+agent's at all (see below).
+
+Most tools look up your numbers first, so they also need `eccos:view`. The
+[tool catalog](#tool-catalog) lists exactly what each tool needs. A tool the assistant may not call
+does not appear in its tool list.
+
+## What an assistant cannot do
+
+These stay in the console, for a workspace owner or admin, whatever you grant:
+
+- set or change the webhook URL and its signing secret (**Webhooks**);
+- set or change a platform's return origin (**Webhooks**);
+- remove a number (**Numbers**);
+- erase a contact's data;
+- invite, change or remove team members.
+
+Not available from an assistant yet: reading conversations and replying to customers, broadcasts
+and scheduled sends, and phone number settings. Use the console at
+[app.eccos.chat](https://app.eccos.chat) for those.
+
+## Approving sensitive actions
+
+Five tools are sensitive: `connect_link_create`, `connect_session_create`, `api_key_create`,
+`api_key_revoke` and `webhook_resubscribe`. The first time the assistant calls one, Eccos asks a
+person to approve instead of running it.
+
+- **Who approves:** the person the assistant acts for, and only if they are an owner or admin of the
+  workspace. They confirm with their authenticator app, so they need two-factor authentication set
+  up in the console. Nobody can approve for another person's assistant.
+- **How long:** 24 hours, for every sensitive tool of that assistant in that workspace. End it sooner
+  in **Settings > Connected agents** with **End sensitive actions**. Losing the owner or admin role
+  ends it too.
+- **How the link reaches you**, depending on the client:
+  - A client that supports MCP URL prompts shows the approval link in its own window. Approve, go
+    back, and the client carries on.
+  - Every other client gets a result that says approval is required, with the link. The assistant
+    shows it to you; open it, approve, then ask the assistant to try again with the same request.
+
+Which hosted clients show the prompt in their own window has not been checked yet; the link in the
+result works with all of them.
+
+## Claiming an API key
+
+When the assistant creates an API key, it does not see the key. It gets a one-time claim instead:
+
+- a link to the console's claim page. Open it and press **Reveal**: the key shows once, then the
+  link stops working;
+- for an assistant with a terminal, a command that redeems the claim and appends
+  `ECCOS_API_KEY=...` to `.env`, so the key never enters the conversation.
+
+A claim works once and expires after 10 minutes. No key exists until it is claimed. Anyone holding
+the link can claim it, so treat it like the key. If the page says it was already claimed and you did
+not claim it, revoke the key in the console.
+
+An assistant can ask for the key in its result instead (the consent page says so under
+`eccos:administer`). Then the key passes through the assistant and its model provider.
+
+## What passes through the assistant
+
+Everything a tool returns goes to the assistant and to its model provider (Anthropic, OpenAI, and so
+on), under your agreement with them. Eccos keeps it to what the job needs:
+
+- **Message and forwarding tools return metadata, never content:** ids, direction, type, status and
+  Meta's status trail, Meta's error code and title, timestamps, which of your numbers, and the
+  customer's phone number or WhatsApp user id. No message text, captions, media, buttons, template
+  parameters or webhook payloads.
+- **No secret:** the webhook signing secret is never returned, and an API key only through a claim
+  unless the assistant asks for it in the result.
+- **Links are for you:** results carry links for a person to open (the connection link, the payment
+  link, approval and claim pages). The assistant is told never to open them itself.
+
+## Revoking an assistant
+
+In the console, open **Settings > Connected agents** and press **Revoke** next to the assistant. Its
+next request is refused and it can no longer renew its access. To use it again, connect it again.
+Removing Eccos from the assistant's own settings deletes its local tokens but does not revoke them.
+
+Connected agents lists the agents you connected yourself. An owner or admin cannot yet see or revoke
+the agents other members connected.
+
+## Rate limits
+
+Each assistant may make 120 requests per minute per person. Past that, Eccos answers `429` with
+`Retry-After: 60`. Sends also count toward the account's own send limit, shared with the console and
+the HTTP API ([rate limits](/errors-and-rate-limits#rate-limit)).
+
+## Tool catalog
+
+Results always carry `detail` and `nextTool`, which say what to do next. Start with
+`workspace_get`. The scopes column lists every scope a tool needs; "Approval" marks the sensitive
+tools.
+
+### Setup
+
+| Tool | Scopes | Approval | What it does |
+| --- | --- | --- | --- |
+| `workspace_get` | view | No | Who the assistant acts as, what it may do, and the setup checklist: subscription, number, webhook, API key, approved template |
+| `connect_link_create` | administer | Yes | Makes the single-use link, valid 7 days, that a person opens to connect a WhatsApp number |
+| `connect_link_get` | administer | No | Where the connection link stands: pending, opened, connected, unconfirmed or expired |
+| `connect_session_create` | administer | Yes | Starts a connect session for a platform's customer, with your reference |
+| `billing_get` | administer | No | Whether the workspace can add a number now or needs a subscription first, and its billing status |
+| `billing_link_create` | administer | No | The checkout or billing portal link for a person to open |
+
+### Numbers
+
+| Tool | Scopes | Approval | What it does |
+| --- | --- | --- | --- |
+| `numbers_list` | view | No | Your WhatsApp accounts and numbers, filtered by `reference` or `status`, with what to do about a disconnected one |
+| `number_health_get` | view | No | One WhatsApp account's health: whether it can send, whether events reach your webhook, quality |
+| `number_recheck` | configure + view | No | Re-runs the setup of one WhatsApp account: its Meta webhook subscription and new numbers |
+| `number_reference_set` | configure + view | No | Tags a WhatsApp account with your own reference, once |
+
+### Templates and test send
+
+| Tool | Scopes | Approval | What it does |
+| --- | --- | --- | --- |
+| `templates_list` | view | No | Templates with Meta's status and why one was rejected, paged and filtered by name |
+| `template_create` | configure + view | No | Submits a new text template to Meta for review |
+| `template_edit` | configure + view | No | Replaces one translation's content and sends it back to review |
+| `template_delete` | configure + view | No | Deletes one translation of a template at Meta |
+| `template_send_test` | send + view | No | Sends an approved template to one phone |
+
+### Messages and webhook forwarding
+
+| Tool | Scopes | Approval | What it does |
+| --- | --- | --- | --- |
+| `messages_list` | view | No | Messages sent or received, metadata only, filtered by status, type, number, customer and time |
+| `deliveries_list` | view | No | The webhook forwarding queue: what was forwarded, what failed and why, what is held |
+| `delivery_get` | view | No | One forward, with attempts, last HTTP status and error class |
+| `delivery_retry` | operate + view | No | Queues one forward again |
+| `deliveries_retry_failed` | operate + view | No | Queues again every failed forward of one WhatsApp account in a time window |
+| `held_events_replay` | administer | No | Forwards the events held while the workspace was paused |
+| `webhook_get` | operate + view | No | Where events go (the number's own webhook or the workspace's), never the secret |
+| `webhook_resubscribe` | configure + view | Yes | Asks Meta again to send a WhatsApp account's events to Eccos; does not change where Eccos forwards them |
+
+### API keys
+
+| Tool | Scopes | Approval | What it does |
+| --- | --- | --- | --- |
+| `api_keys_list` | administer | No | Your API keys and the claims not yet redeemed |
+| `api_key_create` | administer | Yes | Makes an API key, delivered as a one-time claim |
+| `api_key_revoke` | administer | Yes | Revokes an API key |
+
+## What to ask
+
+| You say | The assistant uses |
+| --- | --- |
+| "What's left to set up in Eccos?" | `workspace_get` |
+| "Give me the link to connect our WhatsApp number." | `connect_link_create`, then `connect_link_get` |
+| "Is our number connected yet?" | `numbers_list` |
+| "Is WhatsApp working? Are messages arriving?" | `number_health_get` |
+| "Create a Spanish appointment reminder: Hola {{1}}, te recordamos tu cita el {{2}}." | `template_create` |
+| "Was the reminder approved by Meta?" | `templates_list` |
+| "Fix the rejected template and resubmit it." | `template_edit` |
+| "Send the reminder to my phone, +34 600 000 000, as a test." | `template_send_test` |
+| "Did the test message arrive?" | `messages_list` |
+| "Why aren't events reaching our webhook?" | `number_health_get`, `deliveries_list`, `delivery_get` |
+| "Our server is back up. Resend the events that failed this morning." | `deliveries_retry_failed` (or `delivery_retry` for one) |
+| "We paid. Send the events that waited while we were paused." | `held_events_replay` |
+| "Can we add a second number? Send me the payment link." | `billing_get`, `billing_link_create` |
+| "Where do our events go?" | `webhook_get` |
+| "Create an API key for our backend." | `api_key_create` |
+| "Revoke the API key we made for staging." | `api_keys_list`, `api_key_revoke` |
+| "Tag this WhatsApp account with our customer id cus_123." | `number_reference_set` |
+| "Start a connect session for our customer cus_123." (platforms) | `connect_session_create` |

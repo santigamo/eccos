@@ -6,6 +6,7 @@
   "private": true,
   "scripts": {
     "dev": "wrangler dev",
+    "deploy": "../../scripts/deploy-mcp.sh",
     "cf-types": "wrangler types --strict-vars=false",
     "test:workers": "vitest run"
   },

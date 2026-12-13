@@ -204,6 +204,14 @@ gateway itself exposes **no public dashboard HTTP surface**. Users sign in with 
 the console answers only the host set in `BETTER_AUTH_URL`. See
 [`apps/dashboard/README.md`](./apps/dashboard/README.md) for setup.
 
+### 🤖 AI agents (MCP)
+
+[`apps/mcp/`](./apps/mcp/) is an MCP server, a third Worker next to the console, so an assistant
+such as Claude or ChatGPT can set up and check an account: connect a number, write templates, send a
+test, see why events are not reaching the webhook. It signs in through the console and acts within
+the person's role. Customer guide: [docs.eccos.chat/mcp](https://docs.eccos.chat/mcp). Deploying
+your own: [docs/deployment.md](./docs/deployment.md#the-mcp-server-appsmcp).
+
 ## 🚀 Quickstart — local (Bun)
 
 ```bash

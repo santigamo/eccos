@@ -29,3 +29,6 @@ Meta WhatsApp Cloud API, so message bodies are Meta's own format
 
 Building a product whose customers each connect their own WhatsApp number? See
 [Building a platform on Eccos](/platforms).
+
+Want an AI assistant such as Claude or ChatGPT to set up and check your WhatsApp for you? See
+[AI agents (MCP)](/mcp).

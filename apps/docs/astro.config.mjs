@@ -30,7 +30,7 @@ export default defineConfig({
         starlightLlmsTxt({
           projectName: "Eccos Cloud API",
           description:
-            "Eccos is an open-source WhatsApp gateway on the official Meta Cloud API. These docs cover the hosted Eccos Cloud HTTP API: authentication, sending messages, idempotency, errors and rate limits, bulk sending, webhooks and the event reference, a guide for platforms that connect their own customers' numbers, plus troubleshooting for the Meta errors shown when connecting a WhatsApp Business app number (coexistence).",
+            "Eccos is an open-source WhatsApp gateway on the official Meta Cloud API. These docs cover the hosted Eccos Cloud HTTP API: authentication, sending messages, idempotency, errors and rate limits, bulk sending, webhooks and the event reference, a guide for platforms that connect their own customers' numbers, the MCP server that lets an AI assistant set up and check an account, plus troubleshooting for the Meta errors shown when connecting a WhatsApp Business app number (coexistence).",
         }),
       ],
       sidebar: [
@@ -48,6 +48,16 @@ export default defineConfig({
         { slug: "webhooks" },
         { slug: "event-reference" },
         { slug: "data-endpoints" },
+        {
+          label: "AI agents (MCP)",
+          items: [
+            { label: "Overview", slug: "mcp" },
+            { label: "Claude", slug: "mcp/claude-ai" },
+            { label: "ChatGPT", slug: "mcp/chatgpt" },
+            { label: "Claude Code", slug: "mcp/claude-code" },
+            { label: "Codex", slug: "mcp/codex" },
+          ],
+        },
       ],
     }),
   ],
