@@ -368,6 +368,50 @@ describe("workspace_get", () => {
     expect(result.nextTool).toBe("webhook_get");
   });
 
+  describe("past the cap", () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => activeWaba(`waba-${i + 1}`, "acct-a", [String(i + 1)]));
+    type Result = { setup: { steps: { id: string; detail: string; nextTool: string | null }[] }; nextTool: string | null };
+    async function capped(actor: ReturnType<typeof makeActor>, scopes: string[], { target = true, approved = true, keys = true } = {}) {
+      await gatewayStub.seed("acct-a", {
+        resources: account("acct-a", { wabas: twelve, keys: keys ? [{ keyId: "key_1", label: null, createdAt: 1, revokedAt: null }] : [] }),
+        templates: Object.fromEntries(twelve.map((waba, i) => [waba.wabaId, { ok: true, data: { data: approved || i > 0 ? [{ name: "hi", status: "APPROVED" }] : [] } }])),
+        subscriber: Object.fromEntries(
+          twelve.filter((_, i) => target || i > 0).map((waba) => [waba.wabaId, { url: "https://hooks.acme.example/wa", hasSecret: true, lastForward: null }]),
+        ),
+      });
+      await consoleStub.setBilling("acct-a", OPEN);
+      const client = await connect(await grantToken(actor, scopes));
+      const result = (await workspaceGet(client)).structuredContent as Result;
+      await client.close();
+      return { result, step: (id: string) => result.setup.steps.find((candidate) => candidate.id === id) };
+    }
+
+    it("offers no tool on a webhook step left to the console, so an actionable step comes next", async () => {
+      const { result, step } = await capped(makeActor(), ALL_SCOPES, { target: false, keys: false });
+      expect(step("webhook")).toMatchObject({ state: "todo", nextTool: null });
+      expect(step("webhook")?.detail).not.toMatch(/webhook_get|numbers_list/);
+      expect(result.nextTool).toBe("api_key_create");
+    });
+
+    it("points a view-only connection at number_health_get for the webhooks not checked", async () => {
+      const { step } = await capped(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]);
+      expect(step("webhook")).toMatchObject({ state: "done", nextTool: "number_health_get" });
+      expect(step("webhook")?.detail).toMatch(
+        /Call number_health_get with wabaId set to each WABA not checked to see whose webhook receives its events \(target\)\. Call numbers_list for every WABA id\.$/,
+      );
+      expect(step("webhook")?.detail).not.toContain("webhook_get");
+    });
+
+    it("tells a connection without configure why it cannot create a missing template", async () => {
+      const operator = makeActor({ role: "operator", actions: ["view", "operate", "send"] });
+      const { step } = await capped(operator, ["eccos:view", "eccos:operate", "eccos:send"], { approved: false });
+      expect(step("template")).toMatchObject({ state: "todo", nextTool: null });
+      expect(step("template")?.detail).toBe(
+        "No approved message template on WABA waba-1. Only the first 10 of 12 active WABAs were checked. This connection acts for an operator, and configure needs an admin or above in this workspace. Ask such a person to do this in the Eccos console.",
+      );
+    });
+  });
+
   it("names the WABA whose template read failed and still counts the others", async () => {
     await gatewayStub.seed("acct-a", {
       resources: account("acct-a", { wabas: [activeWaba("waba-1", "acct-a", ["111"]), activeWaba("waba-2", "acct-a", ["222"])] }),

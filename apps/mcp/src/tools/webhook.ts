@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { offer } from "./next";
+import { callable, offer } from "./next";
 import { reconnectAdvice, whyDisconnected } from "./disconnect";
 import { ToolError, defineTool } from "./registry";
 import { isoTime, ownedWaba, wabaIdInput } from "./scope";
@@ -20,7 +20,9 @@ export const webhookGet = defineTool({
     "forward; before any WABA, or without wabaId on several, the account's webhook. Use it to see why events are not arriving. Only an",
     "owner or admin changes the webhook, on the console's Webhooks screen.",
   ].join(" "),
-  inputSchema: z.object({ wabaId: wabaIdInput }),
+  inputSchema: z.object({
+    wabaId: wabaIdInput.describe("The WABA id from numbers_list. Omit it for the only WABA, or for the account's webhook with none or several."),
+  }),
   outputSchema: z.object({
     wabaId: z.string().nullable().describe("null: this is the account's webhook."),
     url: z.string().nullable(),
@@ -45,27 +47,25 @@ export const webhookGet = defineTool({
     // Before any WABA, or with no WABA named among several, the account's webhook is the answer (the console's Webhooks screen).
     if (input.wabaId === undefined && wabas.length !== 1) {
       const account = await gateway.getAccountWebhook(actor.accountId);
-      if (wabas.length === 0 || account.url !== null) {
+      const view = { wabaId: null, url: account.url, source: account.url === null ? null : ("account" as const), hasSecret: account.hasSecret, lastForward: null };
+      if (wabas.length === 0) {
+        const connect = { tool: "connect_link_create", call: "Call connect_link_create and give the person the link to connect a number." } as const;
         const fact =
           account.url === null
-            ? `No webhook is set and no WhatsApp Business account is connected yet. ${SET_IN_CONSOLE}`
-            : wabas.length === 0
-              ? `The account's webhook is set, so every number connected later forwards its events there${signing(account.hasSecret)}`
-              : `Every WABA without its own webhook forwards to the account's webhook${signing(account.hasSecret)} This workspace has ${wabas.length} WABAs: ${wabas
-                  .map((waba) => waba.wabaId)
-                  .sort()
-                  .join(", ")}; call webhook_get with wabaId for one WABA's target in force and its last forward.`;
-        return {
-          wabaId: null,
-          url: account.url,
-          source: "account" as const,
-          hasSecret: account.hasSecret,
-          lastForward: null,
-          ...(wabas.length === 0
-            ? offer(deps, actor, fact, { tool: "connect_link_create", call: "Call connect_link_create and give the person the link to connect a number." })
-            : { detail: fact, nextTool: null }),
-        };
+            ? `No webhook is set and no WhatsApp Business account is connected yet. ${SET_IN_CONSOLE}${callable(deps, connect.tool) ? "" : " Connecting a number takes a connection link."}`
+            : `The account's webhook is set, so every number connected later forwards its events there${signing(account.hasSecret)}`;
+        return { ...view, ...offer(deps, actor, fact, connect) };
       }
+      const ids = wabas.map((waba) => waba.wabaId).sort();
+      const fact =
+        account.url === null
+          ? `The account has no webhook, so only a WABA's own webhook forwards its events. ${SET_IN_CONSOLE}`
+          : `Every WABA without its own webhook forwards to the account's webhook${signing(account.hasSecret)}`;
+      return {
+        ...view,
+        detail: `${fact} This workspace has ${ids.length} WABAs: ${ids.join(", ")}; call webhook_get with wabaId for one WABA's target in force and its last forward.`,
+        nextTool: null,
+      };
     }
     const waba = await ownedWaba(deps, actor, input.wabaId, { listed: wabas });
     // The effective target: the WABA's own, else the account's (the console's Webhooks read).

@@ -115,8 +115,9 @@ function resourceServer(env: Env, registry: readonly ToolDefinition[]) {
   return new OAuthResourceServer<Env, Props>({
     resourceMetadata: { resource: env.MCP_RESOURCE, authorization_servers: [env.ISSUER] },
     // Published as scopes_supported and named in the 401 challenge, so one consent can cover
-    // every scope; the consent page lets the person untick any (design § 3.2). The library drops
-    // offline_access here: the console's authorization server metadata advertises it instead.
+    // every scope; the consent page lets the person untick any (design § 3.2). The library filters
+    // offline_access from a resource's scopes; the console's authorization server adds it to every
+    // authorization request for this resource instead.
     requiredScopes: [...MCP_SCOPES],
     validateToken: (bindings) => async (resource, token) => {
       if (!JWT_SHAPE.test(token)) return null;
