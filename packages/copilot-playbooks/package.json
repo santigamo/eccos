@@ -1,0 +1,13 @@
+{
+  "name": "@eccos/copilot-playbooks",
+  "version": "0.1.0",
+  "description": "The playbook a support copilot follows to guide a customer past Meta's connection and sending blockers, as validated data.",
+  "type": "module",
+  "private": true,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "zod": "4.5.1"
+  }
+}

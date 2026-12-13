@@ -21,7 +21,7 @@ const ms = (seconds: unknown) =>
   typeof seconds === "number" && Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : null;
 
 /** The token's health from the `data` of a debug_token answer, or null when it carries no verdict. */
-function healthFromDebugData(data: Record<string, unknown> | null): TokenHealth | null {
+export function healthFromDebugData(data: Record<string, unknown> | null): TokenHealth | null {
   if (typeof data?.is_valid !== "boolean") return null;
   return { valid: data.is_valid, expiresAt: ms(data.expires_at), dataAccessExpiresAt: ms(data.data_access_expires_at) };
 }
