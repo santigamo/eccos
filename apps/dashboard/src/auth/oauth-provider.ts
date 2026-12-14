@@ -37,6 +37,7 @@ import { CONSENT_WORKSPACE_HEADER, WORKSPACE_CHANGED } from "../lib/oauth-scopes
 import { auditEvent } from "../server/audit";
 import { CLIENT_METADATA_MAX_BYTES, clientMetadataRefusal } from "./client-metadata-limits";
 import { MAX_LIVE_GRANTS, otherLiveGrants, withdrawCodes } from "./oauth-grants";
+import { refreshFamilyPerWorkspace } from "./refresh-family";
 
 /** The scopes a grant may carry (design §3.2). There is none for `erase`. */
 export const MCP_SCOPES = [
@@ -414,6 +415,7 @@ export function oauthAuthorizationServer(config: { baseURL: string; mcpResource:
       cimd({ fetchClientMetadataResource: cimdFetch, metadataProfile: "mcp-2026-07-28" }),
       authorizeRequestPolicy(config.mcpResource),
       grantPolicy,
+      refreshFamilyPerWorkspace,
     ],
   };
 }

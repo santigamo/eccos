@@ -137,8 +137,7 @@ export function endElevation(db: D1Database, grant: GrantRef): D1PreparedStateme
  * under it, since deleting the consent alone does not stop a refresh (design § 8.1): its
  * unexchanged codes, and every refresh token, including ones a rotation already revoked, whose
  * stored replay would otherwise answer inside the reuse window. The tokens are deleted, not
- * marked: Better Auth answers a revoked one as reuse and drops the client's refresh tokens for
- * the user in every workspace. The next MCP request is refused.
+ * marked, so none is answered as reuse (auth/refresh-family.ts). The next MCP request is refused.
  */
 export async function revokeGrant(db: D1Database, grant: GrantRef): Promise<void> {
   await db.batch([
