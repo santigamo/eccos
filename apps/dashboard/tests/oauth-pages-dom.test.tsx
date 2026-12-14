@@ -1,6 +1,6 @@
 /**
  * The OAuth pages in a real DOM (happy-dom): what the consent page shows and
- * sends, the workspace step's two shapes, and the sign-in and sign-up links
+ * sends, the workspace step's three shapes, and the sign-in and sign-up links
  * that must carry a pending authorization across (task 1.3).
  */
 
@@ -159,6 +159,14 @@ describe("the workspace step", () => {
     expect(button(host, "First")).toBeTruthy();
     expect(button(host, "Second")).toBeTruthy();
     expect(host.querySelector("input")).toBeNull();
+  });
+
+  test("a user with one workspace has it chosen without a click, and keeps the list to retry if that fails", async () => {
+    const host = await mount(`/oauth/workspace?${SIGNED}`, <OAuthWorkspaceView workspaces={[{ id: "o1", name: "Only" }]} />);
+    // No auth server in this DOM test, so the automatic choice fails: proof it was attempted unasked.
+    await act(async () => {});
+    expect(host.textContent).toContain("Could not choose that workspace right now");
+    expect(button(host, "Only")).toBeTruthy();
   });
 
   test("a user with none names their first workspace", async () => {
