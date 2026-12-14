@@ -21,6 +21,8 @@ import { ActivationDialog } from "../components/setup-paths/activation-dialog"
 import { Toaster } from "../components/ui/sonner"
 import { AnalyticsScripts, LinkVerifiedVisit, VERIFIED_PARAM } from "../components/analytics"
 import { getAnalyticsConfig } from "../server/analytics"
+import { CopilotWidget } from "../components/copilot"
+import { loadCopilotWidget } from "../lib/copilot"
 import { type Deployment, type getDashboardState, getDeployment, getHeldEvents, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
 import { getSessionUser } from "../organizations"
 import { useRootRefresh } from "../hooks/use-root-refresh"
@@ -101,7 +103,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     if (held) return redirectFor(location, held)
     return context.bootstrap.read(search.wabaId).then((state) => redirectFor(location, state))
   },
-  loader: async ({ deps, context }) => {
+  loader: async ({ deps, context, location }) => {
     const state = await context.bootstrap.take(deps.wabaId)
     // Display identity for the sidebar's account section, and the one setup
     // fact the state above does not carry (whether a forwarding target is
@@ -113,7 +115,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // The checklist read is deliberately NOT folded into `getDashboardState`:
     // that shape drives the root redirect and the stage machine, and display
     // data has no business deciding where an operator lands.
-    const [user, forwardingTarget, analytics, deployment, heldMessages, locale] = await Promise.all([
+    const [user, forwardingTarget, analytics, deployment, heldMessages, locale, copilot] = await Promise.all([
       getSessionUser(),
       // Without a workspace there is no target, without asking the gateway; before the
       // first number it is the account's. `null` is a read that failed: unknown, never "no target".
@@ -130,8 +132,10 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
         : Promise.resolve(null),
       // Read from the request on the server so the first paint is in it; the browser has the same cookie.
       typeof window === "undefined" ? getRequestLocale().catch(() => "en" as const) : browserLocale(),
+      // The support widget, behind COPILOT_ENABLED, only where it mounts: the workspace chrome.
+      rootChrome(state, location.pathname) === "tenant" ? loadCopilotWidget() : Promise.resolve(null),
     ])
-    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale }
+    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale, copilot }
   },
   head: () => ({
     meta: [
@@ -310,6 +314,7 @@ function RootComponent() {
           <StepUpSheet />
           <BackupCodesSheet />
           <ActivationDialog />
+          {state.copilot ? <CopilotWidget widget={state.copilot} /> : null}
         </>
       ) : (
         // Unauthenticated (or gateway-unreachable) root load: bare outlet so

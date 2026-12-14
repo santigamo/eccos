@@ -192,6 +192,48 @@ browser-supplied selector.
 > the dashboard deploy helper. Keep actual secrets out of the repository and set gateway secrets
 > with `wrangler secret put`.
 
+### Support copilot
+
+Off by default (`COPILOT_ENABLED: "false"`), and it stays off on Eccos Cloud until the DPA v1.1
+lands. With it off, the console loads nothing from Avisso, `POST /api/copilot/token` does not
+exist, and its headers do not change. Before setting `COPILOT_ENABLED` to `"true"`, set:
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `COPILOT_TOKEN_SECRET` | secret | Signs the copilot's host tokens, at least 32 bytes (`openssl rand -base64 48`). Without it the copilot stays off |
+| `COPILOT_QUOTA_SETUP` / `COPILOT_QUOTA_PAID` | var | Optional. Copilot sessions per account per 30 days (default 3 / 10) |
+| `AVISSO_ORIGIN` | var | The Avisso API origin that serves `widget.js`, e.g. `https://api.avisso.example`. https only (http on localhost for development) |
+| `AVISSO_WEBSITE_TOKEN` | var | The widget's public `website_token` from Avisso's panel |
+| `AVISSO_HMAC_SECRET` | secret | The widget's `hmac_token` from Avisso's panel. The console signs `Avisso.identify` with it; it never reaches the browser |
+
+Any Avisso value missing means no widget, even with the flag on. Avisso's deployed loader must
+have its copilot readiness API (`onReady`, `open({ copilot: true })`, host token error codes;
+Avisso PR #11): an older loader never reports the copilot ready, so the console shows no "Ask the
+copilot" entry. In Avisso's panel, the widget's
+organization needs the copilot on, `hmac_mandatory` on (the copilot requires it), the console's
+host in `allowed_domains`, and `copilot_host_mcp_url` pointing at the MCP Worker's `/copilot-mcp`.
+The widget loads for signed-in users inside a workspace, identified by their user id only (no
+email or name). With the flag on, `scripts/check-production-config.ts` requires an https
+`AVISSO_ORIGIN` and an `AVISSO_WEBSITE_TOKEN` in the production config.
+
+The console sends no Content-Security-Policy or Permissions-Policy today, and neither does the
+fallback proxy. Whoever adds one must follow Avisso's integration guide (its CSP section) for the
+Avisso origin. In short:
+
+- `script-src` (the loader and its screenshot module), `connect-src` (the loader fetches the
+  widget's config from the page) and `frame-src` (the widget's iframe at `<origin>/frame/`). No
+  `img-src` host is needed on the console's pages;
+- `display-capture` and `microphone` delegated to that iframe (`display-capture=(self "<origin>")`
+  and the same for `microphone`), or the copilot cannot share a screen or, later, talk;
+- styles: the loader styles its button and iframe through CSSOM, which works under
+  `style-src 'self'`; the screenshot library needs `style-src 'unsafe-inline'` (or
+  `style-src-elem` and `style-src-attr` with it), so test a capture after any change.
+
+Secrets the console shows (a new API key, on /api-keys or /setup, and the send snippet carrying
+it, backup codes, the TOTP QR and secret, a revealed signing secret, a connection link, a claimed
+secret) carry `data-avisso-mask`, which the widget's screenshot covers; password inputs are
+covered by default.
+
 ### Billing
 
 Off by default, and a self-hosted deployment never needs it. Eccos Cloud charges per connected

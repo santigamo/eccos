@@ -457,6 +457,18 @@ anfitrión" v2.
   never `/mcp`'s), `jti`. `COPILOT_TOKEN_SECRET` (a console secret, at least 32 bytes) signs it and
   never leaves the console. The path exists only while `COPILOT_ENABLED` is `"true"`; the
   production config must state the var (`keep_vars`).
+- **Widget.** With the copilot on and `AVISSO_ORIGIN`, `AVISSO_WEBSITE_TOKEN` and
+  `AVISSO_HMAC_SECRET` set, a signed-in user inside a workspace loads Avisso's `widget.js`. The root
+  loader gets `Avisso.identify`'s payload from the server: the user id and its HMAC-SHA256 (hex)
+  under `AVISSO_HMAC_SECRET`, nothing else, so Avisso's `hmacMandatory` holds and no email or name
+  leaves the console. `Avisso.copilot({ getHostToken, onReady })` posts to the mint above; a refusal
+  rejects with the loader's code (`quota_exceeded`, `no_account`, `forbidden` for any other 403,
+  else `failed`). "Ask the copilot" shows only while `onReady` last reported `copilot: true`, and
+  opens `Avisso.open({ copilot: true })`. `Avisso.reset()` runs with `resetClientState`: every full load into another principal
+  or workspace goes through `leaveScope` (sign-out, an expired session, a workspace switch or
+  creation, an accepted invitation), the router's own `reloadDocument` loads to a public auth
+  page reset first (`lib/signed-out-reload.ts`), and an authoritative denial resets too. It mounts in the workspace chrome only, so a bearer-link or OAuth page
+  opened directly never loads it.
 - **Quota.** A session start is a `copilotSession` row (D1, `0010`); every mint for the same
   `sid` within 25 minutes of its first counts once (panel, picture-in-picture, reconnects). An
   account in `setup`, `paused` or `closed` gets `COPILOT_QUOTA_SETUP` (default 3) per 30 days, a

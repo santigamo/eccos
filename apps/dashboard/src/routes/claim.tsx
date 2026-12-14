@@ -74,7 +74,7 @@ function ClaimPage() {
         {shown?.kind === "secret" ? (
           <div className="flex flex-col gap-3">
             <p className={`m-0 ${MACHINE_CLASS}`}>{m.value}</p>
-            <code className="block border border-(--line) px-3 py-2 font-mono text-sm break-all">{shown.value}</code>
+            <code data-avisso-mask className="block border border-(--line) px-3 py-2 font-mono text-sm break-all">{shown.value}</code>
             <div className="flex items-center gap-3">
               <CopyButton value={shown.value} labels={m.copy} variant="outline" size="sm" />
               <p className="text-muted-foreground m-0 text-sm text-pretty">{m.storeNow}</p>

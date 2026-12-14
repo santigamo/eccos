@@ -52,6 +52,7 @@ export function PasswordField({
       <span className="relative flex items-center">
         <Input
           id={id}
+          data-avisso-mask
           type={visible ? "text" : "password"}
           value={value}
           onChange={(event) => onChange(event.target.value)}

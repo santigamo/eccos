@@ -16,6 +16,7 @@ installServerFnMocks({ env: fakeEnv, getRequest: () => new Request(`${BASE_URL}/
 const { mintCopilotToken } = await import("../src/server/copilot-token");
 const { authorizeCopilot } = await import("../src/server/copilot-authorize");
 const { attemptLimiter } = await import("../src/server/attempt-limit");
+const { getCopilotWidget, identifyHash } = await import("../src/server/copilot-widget");
 
 const RESOURCE = "http://localhost:8788/copilot-mcp";
 const key = { secret: new TextEncoder().encode("copilot-test-secret-0123456789abcdef"), issuer: BASE_URL, resource: RESOURCE };
@@ -150,6 +151,31 @@ describe("POST /api/copilot/token", () => {
     expect(unlinked.status).toBe(403);
     expect(await unlinked.json()).toEqual({ error: "no_account" });
     expect(flow.db.query(`SELECT COUNT(*) AS n FROM "copilotSession"`).get()).toEqual({ n: 0 });
+  });
+});
+
+describe("getCopilotWidget", () => {
+  test("with the copilot on, the signed-in user gets the widget signed for their id; no session gets null", async () => {
+    const on = {
+      COPILOT_ENABLED: "true",
+      COPILOT_TOKEN_SECRET: "copilot-test-secret-0123456789abcdef",
+      AVISSO_ORIGIN: "https://widget.avisso.test",
+      AVISSO_WEBSITE_TOKEN: "wt_test",
+      AVISSO_HMAC_SECRET: "avisso-test-hmac-secret",
+    };
+    Object.assign(fakeEnv, on);
+    try {
+      const userId = flow.ref.userId;
+      expect(await getCopilotWidget()).toEqual({
+        scriptUrl: "https://widget.avisso.test/widget.js",
+        websiteToken: "wt_test",
+        identify: { id: userId, hash: await identifyHash("avisso-test-hmac-secret", userId) },
+      });
+      requestHeaders = new Headers();
+      expect(await getCopilotWidget()).toBeNull();
+    } finally {
+      for (const name of Object.keys(on)) delete fakeEnv[name];
+    }
   });
 });
 

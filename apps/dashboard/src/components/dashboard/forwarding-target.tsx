@@ -274,6 +274,7 @@ export function SigningSecretField({
       <div className="flex items-start gap-2">
         <Input
           id="subscriber-secret"
+          data-avisso-mask
           // `text` only while the value is still in this browser and unsaved.
           // Nothing that has been persisted can ever come back to be shown.
           type={revealed && unsaved ? "text" : "password"}

@@ -14,6 +14,16 @@ export function resetClientState(): void {
   for (const listener of listeners) listener();
 }
 
+/**
+ * A full load into another principal or workspace (sign-out, a workspace switch or creation, an
+ * accepted invitation): client-held data and the support widget's contact go first. No href reloads.
+ */
+export function leaveScope(href?: string): void {
+  resetClientState();
+  if (href === undefined) window.location.reload();
+  else window.location.assign(href);
+}
+
 export function onClientReset(listener: () => void): void {
   listeners.add(listener);
 }
