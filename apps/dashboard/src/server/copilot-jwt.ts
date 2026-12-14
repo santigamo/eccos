@@ -55,7 +55,7 @@ export async function signCopilotToken(key: CopilotKey, claims: Omit<CopilotClai
 
 const text = (value: unknown): value is string => typeof value === "string" && value !== "";
 
-/** The claims of a valid token for this key, or null: any other `typ`, audience, issuer, signature or an expired one. */
+/** The claims of a valid token for this key, or null: any other `typ`, audience, issuer, signature, or one expired or issued more than its TTL ago. */
 export async function verifyCopilotToken(key: CopilotKey, token: string, now: number): Promise<CopilotClaims | null> {
   try {
     const { payload } = await jwtVerify(token, key.secret, {
@@ -63,7 +63,8 @@ export async function verifyCopilotToken(key: CopilotKey, token: string, now: nu
       typ: COPILOT_TOKEN_TYPE,
       issuer: key.issuer,
       audience: key.resource,
-      requiredClaims: ["sub", "org", "sid", "jti", "exp"],
+      requiredClaims: ["sub", "org", "sid", "jti", "iat", "exp"],
+      maxTokenAge: COPILOT_TOKEN_TTL_SECONDS,
       currentDate: new Date(now),
     });
     const { sub, org, sid, jti, exp } = payload;

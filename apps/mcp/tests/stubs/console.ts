@@ -62,6 +62,7 @@ const grantKey = (actor: Pick<ActorRef, "userId" | "clientId" | "organizationId"
 export class ConsoleRPC extends WorkerEntrypoint implements ConsoleApi {
   async authorizeCopilot(resource: string, token: string): Promise<CopilotAuthorizeResult> {
     state.copilotCalls.push({ resource, token });
+    if (state.authorizeFailure !== null) throw new Error(state.authorizeFailure);
     return state.copilotGrants.get(token) ?? { ok: false, code: "invalid_token" };
   }
 
@@ -147,7 +148,7 @@ export class ConsoleRPC extends WorkerEntrypoint implements ConsoleApi {
     state.elevationRefusal = refusal;
   }
 
-  /** Make `authorize` throw with `message` (null to stop), as a failing console would. */
+  /** Make `authorize` and `authorizeCopilot` throw with `message` (null to stop), as a failing console would. */
   async failAuthorize(message: string | null): Promise<void> {
     state.authorizeFailure = message;
   }

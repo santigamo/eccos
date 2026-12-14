@@ -180,16 +180,19 @@ describe("getCopilotWidget", () => {
 });
 
 describe("authorizeCopilot", () => {
-  const sign = (claims: Record<string, unknown>, { typ = "copilot+jwt", secret = key.secret, aud = RESOURCE } = {}) =>
-    new SignJWT({ org: flow.ref.organizationId, sid: sessionId(), ...claims })
+  const sign = (
+    claims: Record<string, unknown>,
+    { typ = "copilot+jwt", secret = key.secret, aud = RESOURCE, iat = Math.floor(now / 1000) as number | null } = {},
+  ) => {
+    const jwt = new SignJWT({ org: flow.ref.organizationId, sid: sessionId(), ...claims })
       .setProtectedHeader({ alg: "HS256", typ })
       .setSubject(flow.ref.userId)
       .setIssuer(BASE_URL)
       .setAudience(aud)
-      .setIssuedAt()
-      .setExpirationTime("20m")
-      .setJti(crypto.randomUUID())
-      .sign(secret);
+      .setExpirationTime(Math.floor(now / 1000) + 20 * 60)
+      .setJti(crypto.randomUUID());
+    return (iat === null ? jwt : jwt.setIssuedAt(iat)).sign(secret);
+  };
 
   test("refuses another typ, audience or signature, an expired token, and every token while the copilot is off", async () => {
     const token = await minted();
@@ -200,6 +203,13 @@ describe("authorizeCopilot", () => {
     expect(await authorizeCopilot(authDeps(), "http://localhost:8788/mcp", token)).toEqual(invalid);
     expect(await authorizeCopilot(authDeps({ now: () => now + 21 * MINUTE }), RESOURCE, token)).toEqual(invalid);
     expect(await authorizeCopilot(authDeps({ key: null }), RESOURCE, token)).toEqual(invalid);
+  });
+
+  test("refuses a token without iat, or issued longer ago than the TTL though its exp is still ahead", async () => {
+    const invalid = { ok: false, code: "invalid_token" };
+    expect((await authorizeCopilot(authDeps(), RESOURCE, await sign({}))).ok).toBe(true);
+    expect(await authorizeCopilot(authDeps(), RESOURCE, await sign({}, { iat: null }))).toEqual(invalid);
+    expect(await authorizeCopilot(authDeps(), RESOURCE, await sign({}, { iat: Math.floor(now / 1000) - 21 * 60 }))).toEqual(invalid);
   });
 
   test("re-reads the session, the membership and the account link on every call", async () => {

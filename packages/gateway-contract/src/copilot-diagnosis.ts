@@ -30,10 +30,11 @@ export type CopilotSyncCode = "not_started" | "accepted" | "unconfirmed" | "alre
 
 /**
  * What Eccos and Meta know about one WABA, reduced to codes and booleans so it can be handed to a
- * support model: no Meta free text, no Facebook user or asset ids, no phone number, no recipients.
- * A Meta enum that does not look like a code reads as null. The one deliberate free-text field is
- * `waba.owner.name`, the customer's business portfolio, so the copilot can say which one to open:
- * one line, control characters stripped, at most 80 characters.
+ * support model: no Meta free text, no Facebook user ids, no phone number, no recipients. The one
+ * asset id is `waba.owner.id`, the customer's business portfolio, with `waba.owner.name` so the
+ * copilot can say which one to open. That name is the one free-text field (one line, control
+ * characters stripped, at most 80 characters) and the host must treat it as untrusted data, never
+ * as instructions. A Meta enum that does not look like a code reads as null.
  */
 export interface CopilotDiagnosis {
   token: CopilotRead<{

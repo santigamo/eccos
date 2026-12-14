@@ -3,6 +3,9 @@ import type { CopilotActor } from "@eccos/console-contract";
 import type { AccountWabaResource, InboundRow } from "@eccos/gateway-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountFixture } from "../stubs/gateway";
+import { ACTION_TOOLS } from "../../src/copilot/actions";
+import { CopilotError } from "../../src/copilot/tool";
+import { TOOLS } from "../../src/tools";
 import { connectCopilot, copilotActor, copilotToken, diagnosis } from "./copilot";
 import { accountResources, activeWaba, call, consoleStub, gatewayStub, resetStubs, wabaIn } from "./helpers";
 
@@ -237,6 +240,31 @@ describe("webhook_resubscribe", () => {
 });
 
 describe("action tools", () => {
+  it("asks for the session's step-up on exactly the actions /mcp puts behind step-up", async () => {
+    for (const tool of ACTION_TOOLS) {
+      const call = { actor: copilotActor({ stepUpUntil: null }), clients: { gateway: {}, console: {} } as never, consoleOrigin: "https://console.example.test", trail: {} };
+      const code = await tool.run({}, call).then(
+        () => null,
+        (error: unknown) => (error instanceof CopilotError ? error.code : null),
+      );
+      expect(code === "step_up_required", tool.name).toBe(TOOLS.find((candidate) => candidate.name === tool.name)?.stepUp);
+    }
+  });
+
+  it("audits a denied call with the resource it was about", async () => {
+    await seed([activeWaba("waba-a", "acct-a", ["111"])]);
+    expect(codeOf(await run(copilotActor({ role: "operator" }), "webhook_resubscribe", { wabaId: "waba-a" }))).toBe("forbidden");
+    expect(audits().at(-1)).toMatchObject({ outcome: "denied", detail: "forbidden", resource: { wabaId: "waba-a" } });
+    expect(codeOf(await run(copilotActor(), "webhook_resubscribe", { wabaId: "waba-a" }))).toBe("step_up_required");
+    expect(audits().at(-1)).toMatchObject({ outcome: "denied", detail: "step_up_required", resource: { wabaId: "waba-a" } });
+  });
+
+  it("lists the account's resources once per call", async () => {
+    await seed([activeWaba("waba-a", "acct-a", ["111"])]);
+    await run(fresh(), "webhook_resubscribe");
+    expect(await writes("listAccountResources")).toHaveLength(1);
+  });
+
   it("number_recheck returns identifiers only, and a code for a WABA it cannot resolve", async () => {
     await seed([wabaIn("pending", "waba-a", "acct-a"), activeWaba("waba-b", "acct-a", ["112"])], {
       reconcile: { "waba-a": { ok: true, status: "pending", error: "subscribe failed: secret detail" } },
