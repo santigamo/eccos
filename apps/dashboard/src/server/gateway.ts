@@ -12,6 +12,8 @@ import { billingEnabled } from "../billing/config";
 import { billingFor, type Billing } from "../billing/context";
 import { selectWaba, type ScopeMode } from "@eccos/gateway-contract/select-waba";
 import { blocksSends } from "@eccos/gateway-contract/billing-status";
+import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts";
+import { validateAlertRef } from "../lib/proactive-alerts";
 import { linkPeople } from "./connect-link-people";
 import { timedProxy } from "./timing";
 import { classifyFailure } from "./classify-failure";
@@ -263,8 +265,8 @@ export type DashboardOverviewResult = Result<DashboardOverview>;
 export type DashboardState =
   | { stage: "unassigned" }
   | { stage: "no-organization" }
-  | ({ stage: "account-ready"; resources: AccountResources; billing?: BillingFlag } & RoleFlag)
-  | ({ stage: "ready"; status: GatewayStatus; scope: DashboardScope; billing?: BillingFlag } & RoleFlag);
+  | ({ stage: "account-ready"; resources: AccountResources; billing?: BillingFlag; alerts?: ProactiveAlert[] } & RoleFlag)
+  | ({ stage: "ready"; status: GatewayStatus; scope: DashboardScope; billing?: BillingFlag; alerts?: ProactiveAlert[] } & RoleFlag);
 /**
  * `canAdminister`: the member's role may connect numbers, manage keys and settings; the server refuses either way.
  * `canOperate`: the role may send, schedule and cancel from the console; the server refuses either way.
@@ -1093,12 +1095,15 @@ export const getDashboardState = createServerFn({ method: "GET" })
               },
             }
           : {};
-        if (!state.status) return { stage: "account-ready", resources: state.resources, canAdminister, canOperate, role, ...billing };
+        // Only when there are some, like `billing`.
+        const alerts = state.alerts?.length ? { alerts: state.alerts } : {};
+        if (!state.status) return { stage: "account-ready", resources: state.resources, canAdminister, canOperate, role, ...alerts, ...billing };
         return {
           stage: "ready",
           canAdminister,
           canOperate,
           role,
+          ...alerts,
           status: state.status.data,
           scope: dashboardScope(state.status.scope),
           ...billing,
@@ -1425,7 +1430,10 @@ export const recordConnectSessionEvent = createServerFn({ method: "POST" })
           },
           outcome: data.errorCode ? "failed" : "success",
         });
-        if (data.errorCode) await noteConnectError(env.DB, accountId, data.errorCode).catch(funnelLedgerFailed);
+        if (data.errorCode) {
+          await noteConnectError(env.DB, accountId, data.errorCode).catch(funnelLedgerFailed);
+          await gateway.recordConnectFailure(accountId, data.errorCode, data.sessionId ?? null).catch(() => {});
+        }
         return { recorded: true as const };
       }),
   );
@@ -1855,6 +1863,17 @@ export const getHeldEvents = createServerFn({ method: "GET" }).handler(
   (): Promise<Result<HeldEvents>> =>
     withGateway(async (gateway) => gateway.getHeldEvents((await resolveOrganizationAccount(gateway)).accountId), "view"),
 );
+
+/**
+ * Hides an alert for the whole workspace until it is raised again; the gateway raises one at
+ * most every 7 days. `operate`: a viewer must not hide a blocker from everyone else.
+ */
+export const dismissProactiveAlert = createServerFn({ method: "POST" })
+  .validator(validateAlertRef)
+  .handler(
+    ({ data }): Promise<Result<boolean>> =>
+      withGateway(async (gateway) => gateway.dismissProactiveAlert((await resolveOrganizationAccount(gateway)).accountId, data), "operate"),
+  );
 
 /**
  * Forward the events held while the workspace was paused. `administer` (owner

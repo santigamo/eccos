@@ -32,6 +32,23 @@ export const es: MailCopy = {
         "1690114": "Parece que Meta no quiso crear otro porfolio empresarial para tu cuenta de Facebook. Normalmente, eligiendo el que ya tienes, se conecta al siguiente intento.",
       },
     },
+    alert: {
+      situation: {
+        send_blocked: (phone, code) => `Meta está rechazando los mensajes que envía ${phone}${code ? ` (error #${code})` : ""}, así que no sale nada de lo que envías por Eccos.`,
+        access_denied: (phone) =>
+          `Meta responde a los mensajes que envía ${phone} con "Access denied" (#131005), y no parece la restricción de 24 horas de la app WhatsApp Business.`,
+        webhook_failing: (phone) => `La dirección de tu herramienta sigue rechazando los mensajes que Eccos le reenvía de ${phone}. Están guardados.`,
+        waba_disconnected: (phone) => `${phone} ya no está conectado a Eccos, así que no entran ni salen mensajes.`,
+        connect_failed: (_phone, code) => `Meta paró tus dos últimos intentos de conectar un número${code ? ` (error #${code})` : ""}.`,
+      },
+      action: {
+        send_blocked: "Los pasos para arreglarlo en Meta están en tu número, en Eccos.",
+        access_denied: "Suele ser que el método de pago de la cuenta sigue ligado a un proveedor anterior. Los mensajes fallidos están en Eccos.",
+        webhook_failing: "Cuando vuelva a responder, puedes reenviarlos desde Eccos.",
+        waba_disconnected: "Volver a conectarlo lleva un par de minutos.",
+        connect_failed: "Vuelve a intentarlo desde Números en Eccos: si Meta vuelve a mostrar el error, Eccos te dice cómo arreglarlo.",
+      },
+    },
   },
 
   account: {
@@ -236,6 +253,17 @@ Eccos: la API oficial de WhatsApp Cloud, en infraestructura que es tuya.
           p: "La prueba más rápida lleva un minuto: [escribe un WhatsApp a tu número y contéstalo desde Eccos]({{url}}). Cuando te llegue la respuesta, ya funciona.",
           text: "La prueba más rápida lleva un minuto: escribe un WhatsApp a tu número y contéstalo desde Eccos. Cuando te llegue la respuesta, ya funciona: {{url}}",
         },
+        { p: "¿Te has atascado? Responde a este email y te ayudo yo mismo." },
+      ],
+    },
+    "funnel-alert": {
+      subject: "Tu número de WhatsApp necesita un vistazo",
+      preheader: "Una nota breve sobre tu número.",
+      blocks: [
+        { p: "Hola {{name}}," },
+        { p: "{{situation}}" },
+        { p: "{{action}}" },
+        { button: "Abrir Eccos" },
         { p: "¿Te has atascado? Responde a este email y te ayudo yo mismo." },
       ],
     },

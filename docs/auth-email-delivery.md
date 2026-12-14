@@ -307,8 +307,8 @@ each, ready for `PUT …/transactional/templates`.
 
 **One provider template per language.** English keeps the bare name (`verify-email`); the others
 carry the language (`verify-email-es`, `funnel-paused-pt`). Every language has the same
-variable set as its English one, so `TEMPLATE_VARIABLES` stays one table. Twelve emails, four
-languages: 48 templates. The funnel's 20 go on the funnel key's allowlist, the other 28 on the auth key's.
+variable set as its English one, so `TEMPLATE_VARIABLES` stays one table. Fourteen emails, four
+languages: 56 templates. The funnel's 28 go on the funnel key's allowlist, the other 28 on the auth key's.
 
 **A language not registered yet does not cost the message.** If the provider answers
 `template_not_found` or `template_not_allowed` for a non-English template, the adapter logs
@@ -329,7 +329,7 @@ degrades to English instead of failing sign-ups.
 > `santi@eccos.chat`). After syncing the one document, update each key's allowlist:
 > `bun run mail:templates -- --allowlist auth` (28 ids: the account mails and the two
 > connection-link mails, in four languages) and
-> `bun run mail:templates -- --allowlist funnel` (the 20 funnel ids).
+> `bun run mail:templates -- --allowlist funnel` (the 28 funnel ids).
 
 **Which language.** The request's (its `eccos-locale` cookie, else a supported language in
 `Accept-Language`), else `user.locale`, else English (`mailLocale` in `src/auth/mail.ts`).
@@ -372,7 +372,8 @@ logs. Before enabling: sync the six templates to the mailbox (operator session,
 `(accountId, kind)`; a settled row answers `duplicate` and sends nothing. The row
 settles only after every recipient's send returned, so a throw leaves it open for
 the next call, and the provider's Idempotency-Key,
-`sha256("<template>:<to>:<accountId>")`, keeps recipients already mailed from a
+`sha256("<template>:<to>:<accountId>")` (`<accountId>:<kind>` for a proactive alert, whose
+ledger kind is `alert:<category>:<waba or account>:<raisedAt>`, one row per raise), keeps recipients already mailed from a
 second copy. A `409 idempotency_conflict` (the payload moved, e.g. a renamed user)
 counts as already sent.
 
@@ -385,6 +386,7 @@ counts as already sent.
 | `funnel-window-ending` | gateway (dbb3.2) | 48 h after activation (24 h left). Skipped unless the account is still `setup` |
 | `funnel-paused` | gateway (dbb3.2) | when it pauses the account: window ended, or day 14 never activated, and never sooner than 24 h after the warning (an account whose deadline passed unwarned gets the warning first, with a date a day out). Skipped unless the account is still `paused` |
 | `funnel-activation-nudge` | gateway (vocc.16) | day 2 after the first number connected, never activated; queued only within the day after, so an older account never gets it late. Links to `/setup`. Skipped unless `setup` |
+| `funnel-alert` | gateway (vocc.14) | a proactive alert is raised: at most once per WABA and category every 7 days, only while `PROACTIVE_ALERTS_ENABLED=true` (docs/operations.md, "Proactive alerts"). One sentence on what Eccos saw (`situation`) and one on where the fix is (`action`), linking to the banner's fix. Signed by Santi, so a reply reaches him |
 | `funnel-never-activated` | gateway (dbb3.2) | day 12 after the first number connected, never activated. Skipped unless `setup` |
 
 **What dbb3.2 calls.** A service binding from the gateway to the dashboard's
@@ -413,8 +415,8 @@ activation report; every cron tick (5 min) tries every unsent row, each call
 bounded to 5 s, after the timers have run. A row is marked `sent_at` once the
 RPC returns (any result) and is never tried again; a throw or a timeout leaves
 it for the next tick, until it is too old to be true (`FUNNEL_MAIL_MAX_AGE_MS`:
-a day for `activated`, `activation_nudge` and `window_ending`, two for the warning, three for
-`paused`) and is dropped with `sent_at = 0`. Billing off, nothing is queued or sent. Legacy accounts
+a day for `activated`, `activation_nudge`, `window_ending` and `proactive_alert`, two for the
+warning, three for `paused`) and is dropped with `sent_at = 0`. Billing off, nothing is queued or sent. Legacy accounts
 (`connected_at` 0 or null) never get a clock, so never get a row.
 
 ```ts

@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import type { ProactiveAlertRef } from "@eccos/gateway-contract/proactive-alerts";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { effectiveSubscriberConfig } from "./effective-target";
 import { RECIPIENT_STATUSES, type RecipientStatus } from "./broadcasts";
@@ -638,16 +639,16 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
 
   async readDashboardState(org: Pick<ScopedOrg, "organizationId" | "wabaId">) {
     const orgId = requireAccountId(org?.organizationId, "organizationId is required");
-    const { accountId, resources } = await getControlPlaneStub(this.env).resolveOrganizationContext(orgId);
+    const { accountId, resources, alerts = [] } = await getControlPlaneStub(this.env).resolveOrganizationContext(orgId, true);
     // No active WABA is "nothing to read yet", not a failure (see the console's root loader).
     // A disconnected one still has its history to read.
     if (resources.wabas.every((waba) => waba.status !== "active" && waba.status !== "disconnected")) {
-      return { accountId, resources, status: null };
+      return { accountId, resources, status: null, alerts };
     }
     const waba = selectWaba(accountId, resources.wabas, org.wabaId);
     logScope(accountId, waba.wabaId);
     const scope = { accountId, wabaId: waba.wabaId, resources };
-    return { accountId, resources, status: { scope, data: await this.statusOfWaba(this.stubFor(waba.wabaId), waba) } };
+    return { accountId, resources, status: { scope, data: await this.statusOfWaba(this.stubFor(waba.wabaId), waba) }, alerts };
   }
 
   async getConfig(wabaId: string, accountId: string): Promise<Record<string, string>> {
@@ -706,6 +707,14 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const { wabaIds } = await getControlPlaneStub(this.env).forwardingScope(requireAccountId(accountId, "accountId is required"));
     const counts = await Promise.all(wabaIds.map((wabaId) => this.stubFor(wabaId).heldEvents()));
     return counts.reduce((sum, c) => ({ events: sum.events + c.events, messages: sum.messages + c.messages }), { events: 0, messages: 0 });
+  }
+
+  async dismissProactiveAlert(accountId: string, alert: ProactiveAlertRef): Promise<boolean> {
+    return getControlPlaneStub(this.env).dismissProactiveAlert(requireAccountId(accountId, "accountId is required"), alert);
+  }
+
+  async recordConnectFailure(accountId: string, code: string, sessionId: string | null): Promise<void> {
+    await getControlPlaneStub(this.env).recordConnectFailure(requireAccountId(accountId, "accountId is required"), code, sessionId);
   }
 
   /** Refused while the account is still paused or suspended: the drain would only hold the backlog again. */

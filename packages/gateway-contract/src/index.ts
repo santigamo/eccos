@@ -1,3 +1,4 @@
+import type { ProactiveAlert, ProactiveAlertRef } from "./proactive-alerts";
 import type { BillingStatus } from "./billing-status";
 import type { BroadcastPreflight, CreateBroadcastInput, CreateBroadcastResult } from "./broadcast-create";
 import type { CopilotDiagnosis } from "./copilot-diagnosis";
@@ -1598,6 +1599,10 @@ export interface GatewayApi {
   getHeldEvents(accountId: string): Promise<HeldEvents>;
   /** Queues the held backlog for forwarding, oldest first. The console allows it to owners and admins. */
   replayHeldEvents(accountId: string): Promise<ReplayHeldResult>;
+  /** Hides one raised alert for the whole workspace until it is raised again. False when it is not open. */
+  dismissProactiveAlert(accountId: string, alert: ProactiveAlertRef): Promise<boolean>;
+  /** A connect attempt Meta answered with an error code: counted towards `connect_failed`, once per start and Meta session. */
+  recordConnectFailure(accountId: string, code: string, sessionId: string | null): Promise<void>;
   /** One page of Meta's templates; `after` is the cursor of the next page, `name` Meta's substring filter. */
   listTemplates(
     wabaId: string,
@@ -1741,11 +1746,12 @@ export interface GatewayApi {
   /**
    * The root loader's read: the account context, plus the status of the
    * selected WABA when one is active (`status` is null while every WABA is
-   * still awaiting its phone number, or there is none).
+   * still awaiting its phone number, or there is none). `alerts`: the open, undismissed
+   * proactive alerts, empty while `PROACTIVE_ALERTS_ENABLED` is off.
    */
   readDashboardState(
     org: Pick<ScopedOrg, "organizationId" | "wabaId">,
-  ): Promise<{ accountId: string; resources: AccountResources; status: ScopedRead<GatewayStatus> | null }>;
+  ): Promise<{ accountId: string; resources: AccountResources; status: ScopedRead<GatewayStatus> | null; alerts: ProactiveAlert[] }>;
   /** Enumerate the durable resources owned by one account. */
   listAccountResources(accountId: string): Promise<AccountResources>;
   /** The account's WABAs as `GET /v1/wabas` lists them. */

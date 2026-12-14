@@ -9,6 +9,7 @@
     "./billing-status": "./src/billing-status.ts",
     "./funnel-mail": "./src/funnel-mail.ts",
     "./broadcast-create": "./src/broadcast-create.ts",
-    "./forward-failure": "./src/forward-failure.ts"
+    "./forward-failure": "./src/forward-failure.ts",
+    "./proactive-alerts": "./src/proactive-alerts.ts"
   }
 }

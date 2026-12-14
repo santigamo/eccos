@@ -32,6 +32,7 @@ export interface ConnectLinkDeps {
     | "claimConnectLink"
     | "exchangeConnectCodeForClaim"
     | "settleConnectLink"
+    | "recordConnectFailure"
   >;
   people(organizationId: string, userId: string): Promise<LinkPeople | null>;
   /** Wrong tokens per caller. A right token is never counted, so strangers behind one address cannot lock a bearer out. */
@@ -246,6 +247,8 @@ const ACTIONS: Record<string, Action> = {
         },
         outcome: event.errorCode ? "failed" : "success",
       });
+      // Counts towards the proactive alert; telemetry, so it never fails the link.
+      if (event.errorCode) await deps.gateway.recordConnectFailure(grant.accountId, event.errorCode, event.sessionId ?? null).catch(() => {});
       return {};
     },
   },

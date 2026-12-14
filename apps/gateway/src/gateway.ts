@@ -112,6 +112,7 @@ import { ACCOUNT_SUSPENDED } from "./account-suspension";
 import type { ActivationTrigger } from "./funnel";
 import { type BulkHold, storedErrorBlockCode } from "./capabilities";
 import { sendErrorOf } from "./copilot-diagnosis";
+import { type AlertFacts, readAlertFacts } from "./proactive-alerts";
 import {
   type CapabilityFacts,
   capabilityFacts,
@@ -583,6 +584,12 @@ export class EccosGateway extends DurableObject<Env> {
         ON outbound_messages (created_at) WHERE status = 'failed';`);
       // How long the subscriber took to answer the row's last attempt; NULL until one is made.
       ensureColumn("deliveries", "last_duration_ms", "INTEGER");
+      // When the row's current retry cycle failed first: written on its 0 -> 1 attempt (or the
+      // first attempt that finds it empty) and cleared by a requeue or a target change, which
+      // start a new one. Batches already retrying when the column arrives start theirs now.
+      if (!this.sql.exec("PRAGMA table_info(deliveries)").toArray().some((row) => row.name === "retry_started_at")) {
+        addRetryCycle(this.sql, Date.now());
+      }
       // The EVENT→BATCH KEY. Until now the only thing linking an event to the
       // delivery that carried it was that `ingest()` stamped both with the same
       // `now` — a coincidence, not a key: two callbacks landing in the same
@@ -1310,6 +1317,8 @@ export class EccosGateway extends DurableObject<Env> {
       throw new Error("invalid subscriber secret: pass null to clear it, never an empty string");
     }
     this.ctx.storage.transactionSync(() => {
+      // Time spent failing against the old target says nothing about the new one.
+      if (url !== (this.getConfigValue("SUBSCRIBER_WEBHOOK_URL") ?? null)) this.restartRetryCycles();
       const put = (key: string, value: string): void => {
         this.sql.exec(`INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)`, key, value);
       };
@@ -1334,8 +1343,14 @@ export class EccosGateway extends DurableObject<Env> {
   accountTargetChanged(accountId: string): void {
     const owner = this.ownerAccount();
     if ((owner !== null && owner !== accountId) || this.localTarget()) return;
+    this.restartRetryCycles();
     this.resetCircuit("config");
     if (this.hasPendingDeliveries()) this.wakeNow();
+  }
+
+  /** Pending batches start their retry cycle afresh (`retry_started_at`, read by the proactive alerts). */
+  private restartRetryCycles(): void {
+    this.sql.exec("UPDATE deliveries SET retry_started_at = NULL WHERE status = 'pending'");
   }
 
   /**
@@ -1500,6 +1515,16 @@ export class EccosGateway extends DurableObject<Env> {
       )
       .toArray();
     return row ? Number(row.created_at) : null;
+  }
+
+  /**
+   * What the proactive alerts need from this WABA (proactive-alerts.ts), or null when its data
+   * is not `caller`'s. It forwards when it has its own target or `accountTarget` says the account does.
+   */
+  alertFacts(caller: TargetCaller, accountTarget: boolean): AlertFacts | null {
+    if (!this.targetOwnedBy(caller)) return null;
+    const hasTarget = accountTarget || this.localTarget() !== null;
+    return readAlertFacts(this.sql, hasTarget, this.lastDeliveredSendAt(), Date.now());
   }
 
   /** The latest failed sends as codes only, through `idx_outbound_failed`. */
@@ -1836,7 +1861,7 @@ export class EccosGateway extends DurableObject<Env> {
     // row is queued again, and a pending row that claims a completion moment
     // would be lying to every reader of that column.
     this.sql.exec(
-      "UPDATE deliveries SET status='pending', attempts=0, last_error=NULL, finished_at=NULL, last_duration_ms=NULL, next_attempt_at=? WHERE id=? AND status != 'held'",
+      "UPDATE deliveries SET status='pending', attempts=0, last_error=NULL, finished_at=NULL, last_duration_ms=NULL, retry_started_at=NULL, next_attempt_at=? WHERE id=? AND status != 'held'",
       now,
       id,
     );
@@ -1884,7 +1909,7 @@ export class EccosGateway extends DurableObject<Env> {
       this.sql.exec(
         `UPDATE deliveries
          SET status = 'pending', attempts = 0, last_error = NULL, finished_at = NULL, last_duration_ms = NULL,
-             next_attempt_at = ?
+             retry_started_at = NULL, next_attempt_at = ?
          WHERE status = 'failed' AND created_at BETWEEN ? AND ? AND payload != ?`,
         now,
         from,
@@ -1925,7 +1950,7 @@ export class EccosGateway extends DurableObject<Env> {
     if (events === 0) return 0;
     const now = Date.now();
     this.sql.exec(
-      `UPDATE deliveries SET status = 'pending', attempts = 0, last_error = NULL, next_attempt_at = ? WHERE status = 'held'`,
+      `UPDATE deliveries SET status = 'pending', attempts = 0, last_error = NULL, retry_started_at = NULL, next_attempt_at = ? WHERE status = 'held'`,
       now,
     );
     this.ctx.storage.setAlarm(now);
@@ -4168,11 +4193,14 @@ export class EccosGateway extends DurableObject<Env> {
       );
     } else {
       this.sql.exec(
-        `UPDATE deliveries SET attempts=?, last_error=?, next_attempt_at=?, last_duration_ms=? WHERE id=?`,
+        `UPDATE deliveries SET attempts=?, last_error=?, next_attempt_at=?, last_duration_ms=?,
+           retry_started_at = CASE WHEN ? = 1 OR retry_started_at IS NULL THEN ? ELSE retry_started_at END WHERE id=?`,
         attempts,
         error,
         Date.now() + withJitter(backoffMs(attempts)),
         durationMs,
+        attempts,
+        Date.now(),
         row.id,
       );
     }
@@ -4300,6 +4328,12 @@ export class EccosGateway extends DurableObject<Env> {
   private wabaIdForOps(): string {
     return this.ctx.id.name?.split(":waba:")[1] ?? "unknown";
   }
+}
+
+/** The `retry_started_at` migration: batches already retrying start their cycle at `now`, not at their arrival. */
+export function addRetryCycle(sql: SqlStorage, now: number): void {
+  sql.exec("ALTER TABLE deliveries ADD COLUMN retry_started_at INTEGER");
+  sql.exec("UPDATE deliveries SET retry_started_at = ? WHERE status = 'pending' AND attempts > 0", now);
 }
 
 export function backoffMs(attempts: number): number {

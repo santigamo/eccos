@@ -124,6 +124,8 @@ export const FUNNEL_MAIL_MAX_AGE_MS: Record<FunnelMailKind, number> = {
   window_ending: DAY_MS,
   never_activated_warning: 2 * DAY_MS,
   paused: 3 * DAY_MS,
+  // A proactive alert names a state: a day late, it is better left to the banner.
+  proactive_alert: DAY_MS,
 };
 
 /** The console's `FUNNEL_MAIL` binding (Eccos Cloud only); absent on self-host and in tests, so no email. */

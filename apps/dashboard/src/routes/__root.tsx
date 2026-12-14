@@ -7,10 +7,14 @@ import {
   Scripts,
   redirect,
   useLocation,
+  useRouter,
 } from "@tanstack/react-router"
 import { AppShell } from "../components/blocks/app-shell-7/components/app-shell"
 import { RouteProgress } from "../components/dashboard/route-progress"
 import { SendingNotice } from "../components/dashboard/subscription-notice"
+import { ProactiveAlerts } from "../components/dashboard/proactive-alerts"
+import { alertRef } from "../lib/proactive-alerts"
+import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts"
 import { SetupWindowStrip } from "../components/dashboard/setup-window-strip"
 import { setupWindowOf, type SetupWindow } from "../lib/setup-window"
 import { PageNotice } from "../ui"
@@ -23,7 +27,7 @@ import { AnalyticsScripts, LinkVerifiedVisit, VERIFIED_PARAM } from "../componen
 import { getAnalyticsConfig } from "../server/analytics"
 import { CopilotWidget } from "../components/copilot"
 import { loadCopilotWidget } from "../lib/copilot"
-import { type Deployment, type getDashboardState, getDeployment, getHeldEvents, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
+import { type Deployment, type getDashboardState, dismissProactiveAlert, getDeployment, getHeldEvents, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
 import { getSessionUser } from "../organizations"
 import { useRootRefresh } from "../hooks/use-root-refresh"
 import { watchUnhandledSignIn } from "../lib/follow-sign-in"
@@ -294,6 +298,23 @@ function RootComponent() {
   const paused = state.ok ? sendingPaused(state.data) : null
   const setupWindow = state.ok ? setupWindowFor(state.data) : null
   const chrome = rootChrome(state, pathname)
+  const router = useRouter()
+  // Held by the gateway, then the root reloads so the next page's banner agrees.
+  const dismissAlert = async (alert: ProactiveAlert) => {
+    const result = await dismissProactiveAlert({ data: alertRef(alert) })
+    if (result.ok) void router.invalidate()
+    // `false` from the gateway means it was already gone (cleared, or dismissed elsewhere): stays hidden.
+    return result.ok
+  }
+  const alerts = state.ok && "alerts" in state.data ? (state.data.alerts ?? []) : []
+  const canDismiss = state.ok && "canOperate" in state.data && state.data.canOperate
+  const notice =
+    paused || alerts.length ? (
+      <>
+        {paused ? <SendingNotice {...paused} heldMessages={state.heldMessages} /> : null}
+        {alerts.length ? <ProactiveAlerts alerts={alerts} dismiss={canDismiss ? dismissAlert : null} /> : null}
+      </>
+    ) : null
   useRootRefresh()
   useEffect(() => watchUnhandledSignIn(window), [])
   return (
@@ -308,7 +329,7 @@ function RootComponent() {
         // an organization, including the one with no WABA yet: the user is
         // signed in, so they must be able to see who they are and sign out.
         <>
-          <PageNotice.Provider value={paused ? <SendingNotice {...paused} heldMessages={state.heldMessages} /> : null}>
+          <PageNotice.Provider value={notice}>
             <AppShell strip={setupWindow ? <SetupWindowStrip {...setupWindow} /> : null} />
           </PageNotice.Provider>
           <StepUpSheet />

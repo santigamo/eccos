@@ -26,6 +26,7 @@ const SIGNOFF = {
   "funnel-paused": { style: "shell", signoff: "founder" },
   "funnel-never-activated": { style: "shell", signoff: "santi" },
   "funnel-activation-nudge": { style: "plain", signoff: "santi" },
+  "funnel-alert": { style: "shell", signoff: "santi" },
 } as const satisfies Record<FunnelTemplateName, { style: "plain" | "shell"; signoff: "santi" | "founder" }>;
 
 export const FUNNEL_TEMPLATES: ProviderTemplate[] = LOCALES.flatMap((locale) =>

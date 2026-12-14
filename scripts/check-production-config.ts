@@ -91,6 +91,10 @@ if (gateway && dashboard) {
   if (billing && gateway.vars.FUNNEL_PAUSES === undefined) {
     errors.push('gateway billing is on but vars has no FUNNEL_PAUSES: set "on" (or "off"), since keep_vars keeps a deleted value live');
   }
+  // The same for proactive alerts: a removed "true" would keep raising banners and emails.
+  if (billing && gateway.vars.PROACTIVE_ALERTS_ENABLED === undefined) {
+    errors.push('gateway billing is on but vars has no PROACTIVE_ALERTS_ENABLED: set "false" (or "true"), since keep_vars keeps a deleted value live');
+  }
   if (billing && !(dashboard.triggers.crons ?? []).some((cron) => cron !== OAUTH_CLIENT_CLEANUP_CRON)) {
     errors.push(
       `dashboard billing is on but triggers.crons has no trigger besides the hourly "${OAUTH_CLIENT_CLEANUP_CRON}": the daily reconcile would never run`,

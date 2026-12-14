@@ -1,3 +1,5 @@
+import type { ProactiveAlert } from "./proactive-alerts";
+
 /**
  * The funnel emails the gateway asks the console to send (eccos-dbb3.4).
  *
@@ -47,6 +49,16 @@ export type FunnelMailInput =
       accountId: string;
       connectedAt: number;
       pausesAt: number;
+    }
+  | {
+      /**
+       * A proactive alert (eccos-vocc.14), once per raise: idempotent per account, category,
+       * WABA and `raisedAt`, so the same category may mail again a week later.
+       */
+      kind: "proactive_alert";
+      organizationId: string;
+      accountId: string;
+      alert: ProactiveAlert;
     };
 
 export type FunnelMailKind = FunnelMailInput["kind"];
