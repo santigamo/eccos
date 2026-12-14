@@ -143,7 +143,7 @@ Eccos: a API oficial do WhatsApp Cloud, em infraestrutura que é sua.
       preheader: "Seu código para configurar a verificação em duas etapas. Vale por 10 minutos.",
       heading: "Configure a verificação em duas etapas",
       intro: "Use este código para configurar a verificação em duas etapas na sua conta do Eccos. Ele vale por 10 minutos e funciona uma única vez.",
-      notice: "Se não foi você que pediu, alguém pode conhecer sua senha. Troque-a e escreva para hello@imsanti.dev.",
+      notice: "Se não foi você que pediu, alguém pode conhecer sua senha. Troque-a e escreva para santi@eccos.chat.",
       text: `ECCOS
 
 Olá {{name}},
@@ -155,7 +155,7 @@ Use este código para configurar a verificação em duas etapas na sua conta do 
 Ele vale por 10 minutos e funciona uma única vez.
 
 Se não foi você que pediu, alguém pode conhecer sua senha. Troque-a e
-escreva para hello@imsanti.dev.
+escreva para santi@eccos.chat.
 
 Eccos: a API oficial do WhatsApp Cloud, em infraestrutura que é sua.
 `,
@@ -166,7 +166,7 @@ Eccos: a API oficial do WhatsApp Cloud, em infraestrutura que é sua.
       preheader: "Uma alteração na verificação em duas etapas da sua conta do Eccos.",
       heading: "A verificação em duas etapas mudou",
       intro: "{{change}}",
-      notice: "Se foi você, não precisa fazer nada. Se não foi, redefina sua senha e escreva para hello@imsanti.dev.",
+      notice: "Se foi você, não precisa fazer nada. Se não foi, redefina sua senha e escreva para santi@eccos.chat.",
       text: `ECCOS
 
 Olá {{name}},
@@ -174,7 +174,7 @@ Olá {{name}},
 {{change}}
 
 Se foi você, não precisa fazer nada. Se não foi, redefina sua senha e
-escreva para hello@imsanti.dev.
+escreva para santi@eccos.chat.
 
 Eccos: a API oficial do WhatsApp Cloud, em infraestrutura que é sua.
 `,

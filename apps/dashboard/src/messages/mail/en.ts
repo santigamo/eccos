@@ -223,7 +223,7 @@ Eccos - the official WhatsApp Cloud API, on infrastructure you own.
       preheader: "Your code to set up two-factor authentication. Valid for 10 minutes.",
       heading: "Set up two-factor authentication",
       intro: "Use this code to set up two-factor authentication on your Eccos account. It is valid for 10 minutes and works once.",
-      notice: "If you did not ask for this, someone may know your password. Change it and write to hello@imsanti.dev.",
+      notice: "If you did not ask for this, someone may know your password. Change it and write to santi@eccos.chat.",
       text: `ECCOS
 
 Hello {{name}},
@@ -235,7 +235,7 @@ Use this code to set up two-factor authentication on your Eccos account:
 It is valid for 10 minutes and works once.
 
 If you did not ask for this, someone may know your password. Change it
-and write to hello@imsanti.dev.
+and write to santi@eccos.chat.
 
 Eccos - the official WhatsApp Cloud API, on infrastructure you own.
 `,
@@ -246,7 +246,7 @@ Eccos - the official WhatsApp Cloud API, on infrastructure you own.
       preheader: "A change to two-factor authentication on your Eccos account.",
       heading: "Two-factor authentication changed",
       intro: "{{change}}",
-      notice: "If this was you, there is nothing to do. If it was not, reset your password and write to hello@imsanti.dev.",
+      notice: "If this was you, there is nothing to do. If it was not, reset your password and write to santi@eccos.chat.",
       text: `ECCOS
 
 Hello {{name}},
@@ -254,7 +254,7 @@ Hello {{name}},
 {{change}}
 
 If this was you, there is nothing to do. If it was not, reset your
-password and write to hello@imsanti.dev.
+password and write to santi@eccos.chat.
 
 Eccos - the official WhatsApp Cloud API, on infrastructure you own.
 `,
