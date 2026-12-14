@@ -36,10 +36,14 @@ export async function copilotToken(actor: CopilotActor, result?: CopilotAuthoriz
 }
 
 /** A raw request to /copilot-mcp, as Avisso's 2026-07-28 client sends it. */
-export function postCopilot(body: unknown, { token, headers = {}, method = "POST" }: { token?: string; headers?: Record<string, string>; method?: string } = {}) {
+export function postCopilot(
+  body: unknown,
+  { token, headers = {}, method = "POST", raw }: { token?: string; headers?: Record<string, string>; method?: string; raw?: BodyInit } = {},
+) {
   const { method: rpc } = (body ?? {}) as { method?: string };
   return fetcher()(COPILOT_URL, {
     method,
+    ...(raw instanceof ReadableStream ? { duplex: "half" } : {}),
     headers: {
       "content-type": "application/json",
       accept: "application/json, text/event-stream",
@@ -48,8 +52,8 @@ export function postCopilot(body: unknown, { token, headers = {}, method = "POST
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...headers,
     },
-    ...(method === "POST" ? { body: JSON.stringify(body) } : {}),
-  });
+    ...(method === "POST" ? { body: raw ?? JSON.stringify(body) } : {}),
+  } as RequestInit);
 }
 
 /** The MCP SDK client Avisso uses, negotiating the protocol as it does, connected to /copilot-mcp. */

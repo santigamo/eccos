@@ -2,7 +2,7 @@ import { COPILOT_PATH, copilotResource } from "@eccos/console-contract";
 import { createMcpHandler } from "agents/mcp/server";
 import type { Context } from "hono";
 import type { Env } from "../env";
-import { JWT_SHAPE, jsonRpcError } from "../http";
+import { JWT_SHAPE, cappedText, jsonRpcError } from "../http";
 import { logFailure } from "../tools/registry";
 import { createCopilotServer } from "./server";
 
@@ -13,6 +13,13 @@ const unauthorized = () => {
   response.headers.set("WWW-Authenticate", 'Bearer error="invalid_token"');
   return response;
 };
+
+/** An upstream binding failed: logged without its message, answered 503 so the host retries. */
+const failed = (event: string) => (error: unknown) => {
+  logFailure(event, null, error);
+  return null;
+};
+const unavailable = () => jsonRpcError(503, -32000, "upstream_error");
 
 /**
  * `/copilot-mcp`: the support copilot's host calls it server to server with a `copilot+jwt`
@@ -25,18 +32,18 @@ export async function copilotRoute(c: Context<{ Bindings: Env }>): Promise<Respo
   if (request.headers.has("origin")) return jsonRpcError(403, -32000, "forbidden");
   const token = request.headers.get("authorization")?.match(/^Bearer (\S+)$/i)?.[1];
   if (!token || !JWT_SHAPE.test(token)) return unauthorized();
-  const authorized = await env.CONSOLE.authorizeCopilot(copilotResource(env.MCP_RESOURCE), token).catch((error: unknown) => {
-    logFailure("authorize_copilot_failure", null, error);
-    throw error;
-  });
+  const authorized = await env.CONSOLE.authorizeCopilot(copilotResource(env.MCP_RESOURCE), token).catch(failed("authorize_copilot_failure"));
+  if (authorized === null) return unavailable();
   if (!authorized.ok) return unauthorized();
   const { actor } = authorized;
-  const { success } = await env.MCP_RATE_LIMITER.limit({ key: `copilot:${actor.userId}:${actor.organizationId}` });
-  if (!success) {
+  const limit = await env.MCP_RATE_LIMITER.limit({ key: `copilot:${actor.userId}:${actor.organizationId}` }).catch(failed("rate_limit_failure"));
+  if (limit === null) return unavailable();
+  if (!limit.success) {
     const limited = jsonRpcError(429, -32000, "rate_limited");
     limited.headers.set("Retry-After", String(RATE_LIMIT_PERIOD_SECONDS));
     return limited;
   }
+  if (request.method === "POST" && (await cappedText(request)) === null) return jsonRpcError(413, -32600, "payload_too_large");
   const clients = { gateway: env.GATEWAY, console: env.CONSOLE };
   const consoleOrigin = new URL(env.CONSOLE_ORIGIN).origin;
   const mcp = createMcpHandler(() => createCopilotServer(actor, clients, consoleOrigin), {

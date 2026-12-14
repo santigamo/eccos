@@ -47,8 +47,6 @@ interface ActionSpec {
   description: string;
   /** The result fields the host gets: identifiers and counts, never `detail`, `nextTool` or Meta's text. */
   keep: string[];
-  /** Needs the session's own step-up, fresh now; the OAuth approval flow never runs here. */
-  stepUp?: true;
 }
 
 /**
@@ -66,8 +64,10 @@ function action(tool: ToolDefinition, spec: ActionSpec): CopilotTool {
     annotations: tool.annotations,
     confirm: spec.confirm,
     run: async (input, call) => {
+      Object.assign(call.trail, tool.audit?.(input, undefined));
       if (!roleHolds(call.actor.role, tool.action)) throw new CopilotError("forbidden");
-      if (spec.stepUp && !(call.actor.stepUpUntil !== null && call.actor.stepUpUntil > Date.now())) throw new CopilotError("step_up_required");
+      // The tool's own step-up is the console session's, fresh now; the OAuth approval flow never runs here.
+      if (tool.stepUp && !(call.actor.stepUpUntil !== null && call.actor.stepUpUntil > Date.now())) throw new CopilotError("step_up_required");
       const phoneNumberId = input.phoneNumberId as string | undefined;
       const waba = takesWaba ? chooseWaba(await accountWabas(call), input.wabaId as string | undefined, phoneNumberId) : null;
       if (waba && takesPhone) choosePhone(waba, phoneNumberId);
@@ -96,7 +96,6 @@ export const ACTION_TOOLS: readonly CopilotTool[] = [
   }),
   action(webhookResubscribe, {
     confirm: "single",
-    stepUp: true,
     description: "Asks Meta again to send an active WABA's events to Eccos. Needs the person's two-factor step-up from the last 15 minutes.",
     keep: ["status", "wabaId"],
   }),

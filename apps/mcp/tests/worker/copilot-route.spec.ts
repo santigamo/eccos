@@ -75,6 +75,34 @@ describe("/copilot-mcp authorization", () => {
   });
 });
 
+describe("/copilot-mcp body cap", () => {
+  const oversized = () => JSON.stringify({ ...toolsList(), padding: "x".repeat(4 * 1024 * 1024) });
+
+  it("refuses a body over 4 MiB by Content-Length", async () => {
+    const token = await copilotToken(copilotActor());
+    const body = oversized();
+    const response = await postCopilot(undefined, { token, raw: body, headers: { "content-length": String(body.length) } });
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ jsonrpc: "2.0", error: { code: -32600, message: "payload_too_large" }, id: null });
+  });
+
+  it("refuses a chunked body over 4 MiB while reading it", async () => {
+    const token = await copilotToken(copilotActor());
+    const bytes = new TextEncoder().encode(oversized());
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let offset = 0; offset < bytes.length; offset += 64 * 1024) controller.enqueue(bytes.slice(offset, offset + 64 * 1024));
+        controller.close();
+      },
+    });
+    const response = await postCopilot(undefined, { token, raw: stream });
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error: { message: "payload_too_large" } });
+  });
+});
+
 describe("COPILOT_TOOLS", () => {
   it("holds exactly the allowlist, separate from /mcp's TOOLS", () => {
     expect(COPILOT_TOOLS.map((tool) => tool.name).sort()).toEqual(Object.keys(ALLOWLIST).sort());
