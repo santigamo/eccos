@@ -820,7 +820,8 @@ each eligible active WABA's data plane for the two data-plane categories; a WABA
 keeps them as they were. Logs carry ids, the category and the code only.
 
 **Copilot.** `alertPlaybook()` (`apps/dashboard/src/lib/proactive-alerts.ts`) names the playbook
-entry for each alert, for the copilot's entry beside the banner once it ships.
+entry for each alert, for when the copilot entry beside each banner (`CopilotEntry`, shown once the
+widget is ready) can open on a specific entry; today it opens the copilot generically.
 
 ## Usage
 

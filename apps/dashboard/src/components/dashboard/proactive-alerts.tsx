@@ -61,7 +61,7 @@ export function ProactiveAlerts({
             key={alertKey(alert)}
             data-alert={alert.category}
             className={cn(
-              "flex flex-col gap-3 border-l-2 bg-card px-4 py-3 sm:flex-row sm:items-center sm:justify-between",
+              "flex flex-col gap-3 border-l-2 bg-card px-4 py-3 lg:flex-row lg:items-center lg:justify-between",
               STOPS.has(alert.category) ? "border-l-destructive" : "border-l-warning",
             )}
           >
@@ -69,7 +69,7 @@ export function ProactiveAlerts({
               <p className="m-0 text-sm font-semibold text-foreground">{copy.title}</p>
               <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">{copy.line}</p>
             </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:shrink-0">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 lg:shrink-0">
               <Link to={link.to} search={link.search} className={buttonVariants({ variant: "outline", size: "sm" })}>
                 {copy.action}
               </Link>
