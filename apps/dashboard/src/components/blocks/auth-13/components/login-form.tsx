@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react";
+import type { ComponentProps, ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -40,8 +40,11 @@ export function LoginForm({
   fieldErrors = {},
   onFieldClear,
   signUpHref = "/signup",
+  google,
 }: {
   signUpHref?: string;
+  /** "Continue with Google", when the deployment offers it. */
+  google?: ReactNode;
   onSubmit: (event: FormSubmitEvent) => void;
   error: string | null;
   pending: boolean;
@@ -150,6 +153,8 @@ export function LoginForm({
           </a>
         </div>
       </form>
+
+      {google}
 
       <div className="flex items-center gap-3">
         <Separator className="flex-1" />

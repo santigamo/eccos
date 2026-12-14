@@ -50,6 +50,15 @@ export interface AuthEnv {
   MCP_RESOURCE?: string;
   RECCADO_API_KEY?: string;
   RECCADO_ENDPOINT?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+}
+
+/** The Google OAuth client, only when both halves are configured: half a client is no Google button. */
+export function googleClientFromEnv(env: AuthEnv): AuthConfig["google"] {
+  const clientId = env.GOOGLE_CLIENT_ID?.trim();
+  const clientSecret = env.GOOGLE_CLIENT_SECRET?.trim();
+  return clientId && clientSecret ? { clientId, clientSecret } : undefined;
 }
 
 /**
@@ -97,6 +106,7 @@ export function authConfigFromEnv(env: AuthEnv): AuthConfig {
     trustedOrigins,
     mcpResource,
     mail: createMailSenderFromEnv(env),
+    google: googleClientFromEnv(env),
     invitationLimiter: invitationLimiter(env.DB as D1Database),
   };
 }
