@@ -179,16 +179,16 @@ describe("authorize: the consent is the source of truth", () => {
   });
 });
 
-describe("revokeGrant", () => {
-  const refreshWith = (auth: { handler(r: Request): Promise<Response> }, refresh: string, clientId: string, resource: string) =>
-    auth.handler(
-      new Request(`${BASE_URL}/api/auth/oauth2/token`, {
-        method: "POST",
-        headers: { "content-type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: clientId, resource }),
-      }),
-    );
+const refreshWith = (auth: { handler(r: Request): Promise<Response> }, refresh: string, clientId: string, resource: string) =>
+  auth.handler(
+    new Request(`${BASE_URL}/api/auth/oauth2/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: clientId, resource }),
+    }),
+  );
 
+describe("revokeGrant", () => {
   test("a rotated refresh token replayed inside the reuse window yields nothing once the grant is revoked", async () => {
     const { auth, d1, refresh, ref, resource } = await connectedAgent();
     const rotated = await refreshWith(auth, refresh, ref.clientId, resource);
@@ -221,6 +221,52 @@ describe("revokeGrant", () => {
     );
     await revokeGrant(d1, ref);
     expect(db.query(`SELECT 1 FROM "verification" WHERE "id" = 'code-1'`).get()).toBeNull();
+  });
+});
+
+describe("refresh token reuse ends the reused grant, in its workspace only (eccos-e0h.6)", () => {
+  /** Rotates the grant's refresh token, then ends the reuse window, so presenting the old one again is reuse. */
+  async function rotatedPastWindow(flow: Awaited<ReturnType<typeof connectedAgent>>) {
+    const rotated = await refreshWith(flow.auth, flow.refresh, flow.ref.clientId, flow.resource);
+    expect(rotated.status).toBe(200);
+    flow.db.query(`UPDATE "oauthRefreshToken" SET "rotationReplayExpiresAt" = NULL WHERE "revoked" IS NOT NULL`).run();
+    return ((await rotated.json()) as { refresh_token: string }).refresh_token;
+  }
+
+  const revokeWith = (auth: { handler(r: Request): Promise<Response> }, token: string, clientId: string) =>
+    auth.handler(
+      new Request(`${BASE_URL}/api/auth/oauth2/revoke`, {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ token, token_type_hint: "refresh_token", client_id: clientId }),
+      }),
+    );
+
+  test("in one workspace, a reused refresh token ends the grant: the latest one is refused too", async () => {
+    const flow = await connectedAgent();
+    const latest = await rotatedPastWindow(flow);
+    const reused = await refreshWith(flow.auth, flow.refresh, flow.ref.clientId, flow.resource);
+    expect([reused.status, ((await reused.json()) as { error?: string }).error]).toEqual([400, "invalid_grant"]);
+    expect((await refreshWith(flow.auth, latest, flow.ref.clientId, flow.resource)).status).toBe(400);
+    expect(flow.db.query(`SELECT COUNT(*) AS n FROM "oauthRefreshToken"`).get()).toEqual({ n: 0 });
+  });
+
+  test("a reuse in one workspace leaves the same client's grant in another refreshing", async () => {
+    const flow = await connectedAgent();
+    const other = await flow.grantIn("Other shop");
+    const latest = await rotatedPastWindow(flow);
+    expect((await refreshWith(flow.auth, flow.refresh, flow.ref.clientId, flow.resource)).status).toBe(400);
+    expect((await refreshWith(flow.auth, latest, flow.ref.clientId, flow.resource)).status).toBe(400);
+    expect((await refreshWith(flow.auth, other.refresh, flow.ref.clientId, flow.resource)).status).toBe(200);
+  });
+
+  test("revoking an already rotated refresh token ends its own workspace's grant only", async () => {
+    const flow = await connectedAgent();
+    const other = await flow.grantIn("Other shop");
+    const latest = await rotatedPastWindow(flow);
+    expect((await revokeWith(flow.auth, flow.refresh, flow.ref.clientId)).status).toBe(400);
+    expect((await refreshWith(flow.auth, latest, flow.ref.clientId, flow.resource)).status).toBe(400);
+    expect((await refreshWith(flow.auth, other.refresh, flow.ref.clientId, flow.resource)).status).toBe(200);
   });
 });
 
