@@ -65,6 +65,8 @@ export async function verifyCopilotToken(key: CopilotKey, token: string, now: nu
       audience: key.resource,
       requiredClaims: ["sub", "org", "sid", "jti", "iat", "exp"],
       maxTokenAge: COPILOT_TOKEN_TTL_SECONDS,
+      // Minted and verified on different machines: an iat a few seconds ahead is clock skew, not forgery.
+      clockTolerance: 5,
       currentDate: new Date(now),
     });
     const { sub, org, sid, jti, exp } = payload;

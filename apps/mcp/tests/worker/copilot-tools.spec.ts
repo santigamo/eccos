@@ -241,13 +241,17 @@ describe("webhook_resubscribe", () => {
 
 describe("action tools", () => {
   it("asks for the session's step-up on exactly the actions /mcp puts behind step-up", async () => {
+    // A gateway that refuses every call: an action without step-up gets past the guard and reaches it.
+    const gateway = new Proxy({}, { get: () => () => Promise.reject(new Error("reached gateway")) });
+    const input = { from: "2026-12-01T00:00:00.000Z", to: "2026-12-02T00:00:00.000Z" };
     for (const tool of ACTION_TOOLS) {
-      const call = { actor: copilotActor({ stepUpUntil: null }), clients: { gateway: {}, console: {} } as never, consoleOrigin: "https://console.example.test", trail: {} };
-      const code = await tool.run({}, call).then(
-        () => null,
-        (error: unknown) => (error instanceof CopilotError ? error.code : null),
+      const call = { actor: copilotActor({ stepUpUntil: null }), clients: { gateway, console: {} } as never, consoleOrigin: "https://console.example.test", trail: {} };
+      const outcome = await tool.run(input, call).then(
+        () => "ran",
+        (error: unknown) => (error instanceof CopilotError ? error.code : error instanceof Error ? error.message : "other"),
       );
-      expect(code === "step_up_required", tool.name).toBe(TOOLS.find((candidate) => candidate.name === tool.name)?.stepUp);
+      const stepUp = TOOLS.find((candidate) => candidate.name === tool.name)?.stepUp;
+      expect(outcome, tool.name).toBe(stepUp ? "step_up_required" : "reached gateway");
     }
   });
 
@@ -257,12 +261,6 @@ describe("action tools", () => {
     expect(audits().at(-1)).toMatchObject({ outcome: "denied", detail: "forbidden", resource: { wabaId: "waba-a" } });
     expect(codeOf(await run(copilotActor(), "webhook_resubscribe", { wabaId: "waba-a" }))).toBe("step_up_required");
     expect(audits().at(-1)).toMatchObject({ outcome: "denied", detail: "step_up_required", resource: { wabaId: "waba-a" } });
-  });
-
-  it("lists the account's resources once per call", async () => {
-    await seed([activeWaba("waba-a", "acct-a", ["111"])]);
-    await run(fresh(), "webhook_resubscribe");
-    expect(await writes("listAccountResources")).toHaveLength(1);
   });
 
   it("number_recheck returns identifiers only, and a code for a WABA it cannot resolve", async () => {

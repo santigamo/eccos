@@ -1,5 +1,4 @@
 import { AGENT_SCOPES, type CopilotActor } from "@eccos/console-contract";
-import type { AccountResources, GatewayApi } from "@eccos/gateway-contract";
 import { roleHolds } from "../permissions";
 import { deliveriesRetryFailed, heldEventsReplay } from "../tools/deliveries";
 import { numberRecheck } from "../tools/numbers";
@@ -7,7 +6,7 @@ import { type AuditTrail, ForbiddenError, type McpActor, ToolError, type ToolDef
 import { templateSendTest } from "../tools/templates";
 import { webhookResubscribe } from "../tools/webhook";
 import { CopilotError, type CopilotErrorCode, type CopilotTool } from "./tool";
-import { choosePhone, chooseWaba, phoneNumberIdInput, wabaIdInput } from "./waba";
+import { accountWabas, choosePhone, chooseWaba, phoneNumberIdInput, wabaIdInput } from "./waba";
 
 /** The client id the copilot's audit lines carry, where an agent's OAuth client id would be. */
 export const COPILOT_CLIENT = "copilot";
@@ -50,10 +49,6 @@ interface ActionSpec {
   keep: string[];
 }
 
-/** The gateway, answering the account's resources with the listing this call already read. */
-const listed = (gateway: GatewayApi, resources: AccountResources): GatewayApi =>
-  new Proxy(gateway, { get: (target, key) => (key === "listAccountResources" ? async () => resources : Reflect.get(target, key)) });
-
 /**
  * An existing `/mcp` tool behind the copilot's contract: its rules and gateway calls as they are,
  * its WABA resolved here so a wrong one is a code, and its result and failures reduced to codes.
@@ -74,12 +69,11 @@ function action(tool: ToolDefinition, spec: ActionSpec): CopilotTool {
       // The tool's own step-up is the console session's, fresh now; the OAuth approval flow never runs here.
       if (tool.stepUp && !(call.actor.stepUpUntil !== null && call.actor.stepUpUntil > Date.now())) throw new CopilotError("step_up_required");
       const phoneNumberId = input.phoneNumberId as string | undefined;
-      const resources = takesWaba ? await call.clients.gateway.listAccountResources(call.actor.accountId) : null;
-      const waba = resources ? chooseWaba(resources.wabas, input.wabaId as string | undefined, phoneNumberId) : null;
+      const waba = takesWaba ? chooseWaba(await accountWabas(call), input.wabaId as string | undefined, phoneNumberId) : null;
       if (waba && takesPhone) choosePhone(waba, phoneNumberId);
       const args = waba ? { ...input, wabaId: waba.wabaId } : input;
       const actor = actorOf(call.actor);
-      const deps = { ...capabilities(actor, resources ? { ...call.clients, gateway: listed(call.clients.gateway, resources) } : call.clients), consoleOrigin: call.consoleOrigin, toolActions: {} };
+      const deps = { ...capabilities(actor, call.clients), consoleOrigin: call.consoleOrigin, toolActions: {} };
       const trail: AuditTrail = { note: (ids) => Object.assign(call.trail, ids), detail: () => {} };
       try {
         const value = (await tool.run(args, actor, deps, trail)) as Record<string, unknown>;

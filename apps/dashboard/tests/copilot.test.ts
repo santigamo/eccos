@@ -212,6 +212,11 @@ describe("authorizeCopilot", () => {
     expect(await authorizeCopilot(authDeps(), RESOURCE, await sign({}, { iat: Math.floor(now / 1000) - 21 * 60 }))).toEqual(invalid);
   });
 
+  test("takes a fresh token whose iat is a second or two ahead of this clock, never a minute", async () => {
+    expect((await authorizeCopilot(authDeps(), RESOURCE, await sign({}, { iat: Math.floor(now / 1000) + 2 }))).ok).toBe(true);
+    expect(await authorizeCopilot(authDeps(), RESOURCE, await sign({}, { iat: Math.floor(now / 1000) + 60 }))).toEqual({ ok: false, code: "invalid_token" });
+  });
+
   test("re-reads the session, the membership and the account link on every call", async () => {
     const token = await minted();
     expect(await authorizeCopilot(authDeps(), RESOURCE, await sign({ org: "org-elsewhere" }))).toEqual({ ok: false, code: "not_a_member" });
