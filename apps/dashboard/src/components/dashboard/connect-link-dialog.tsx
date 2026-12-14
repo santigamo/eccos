@@ -85,7 +85,7 @@ export function ConnectLinkPanel({ load = openConnectLink }: { load?: typeof ope
         </p>
       ) : null}
       {url ? (
-        <code className="block border border-(--line-strong) bg-(--ghost-fill) p-3 font-mono text-xs break-all text-foreground">
+        <code data-avisso-mask className="block border border-(--line-strong) bg-(--ghost-fill) p-3 font-mono text-xs break-all text-foreground">
           {url}
         </code>
       ) : link ? (

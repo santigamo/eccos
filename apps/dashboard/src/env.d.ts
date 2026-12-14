@@ -26,6 +26,11 @@ declare global {
       COPILOT_TOKEN_SECRET?: string;
       COPILOT_QUOTA_SETUP?: string;
       COPILOT_QUOTA_PAID?: string;
+      /** The Avisso widget (vars), loaded only while the copilot is on. */
+      AVISSO_ORIGIN?: string;
+      AVISSO_WEBSITE_TOKEN?: string;
+      /** Avisso's identify HMAC key (secret); never leaves the console. */
+      AVISSO_HMAC_SECRET?: string;
       GATEWAY: Service<GatewayApi & Rpc.WorkerEntrypointBranded>;
     }
   }

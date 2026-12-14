@@ -8,13 +8,18 @@ import { useMessages } from "@/i18n/context";
 import { alerts as alertsMessages } from "@/messages/alerts";
 import { capabilities } from "@/messages/capabilities";
 import { alertCopy, alertKey, alertLink } from "../../lib/proactive-alerts";
+import { CopilotEntry } from "../copilot";
+
+/** A secondary text action, as beside the blocked number's fix (`check-result.tsx`). */
+const TEXT_ACTION = "text-sm text-foreground underline underline-offset-4 hover:text-ink";
 
 /** A blocker stops sending or receiving; the other two leave the number working. */
 const STOPS = new Set<ProactiveAlert["category"]>(["send_blocked", "access_denied", "waba_disconnected"]);
 
 /**
- * Above every page while a proactive alert is open: what Eccos noticed, the way to its fix,
- * and, for a member who may operate, a dismiss that holds until the gateway raises it again.
+ * Above every page while a proactive alert is open: what Eccos noticed, the way to its fix, the
+ * copilot once its widget is ready, and, for a member who may operate, a dismiss that holds
+ * until the gateway raises it again.
  */
 export function ProactiveAlerts({
   alerts,
@@ -64,10 +69,11 @@ export function ProactiveAlerts({
               <p className="m-0 text-sm font-semibold text-foreground">{copy.title}</p>
               <p className="m-0 max-w-prose text-sm text-pretty text-muted-foreground">{copy.line}</p>
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 sm:shrink-0">
               <Link to={link.to} search={link.search} className={buttonVariants({ variant: "outline", size: "sm" })}>
                 {copy.action}
               </Link>
+              <CopilotEntry className={TEXT_ACTION} />
               {dismiss ? (
                 <Button type="button" variant="ghost" size="icon-sm" aria-label={m.dismiss} onClick={() => onDismiss(alert, dismiss)}>
                   <XIcon aria-hidden="true" />

@@ -1,6 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import { BanIcon, BotIcon, Building2Icon, FlagIcon, LogInIcon, QrCodeIcon } from "lucide-react";
 import type { ExclusiveBlocker, PickedBlocker } from "../../lib/connect-trouble";
+import { CopilotEntry } from "../copilot";
 import { useConnectCopy } from "./copy";
 import { BackAction, PrimaryAction, TEXT_LINK, Tile, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
 
@@ -44,6 +45,7 @@ export function StuckStep({
           <button type="button" onClick={() => onPick("other")} className={TEXT_LINK}>
             {t.other.action}
           </button>
+          <CopilotEntry className={TEXT_LINK} before=" · " />
         </p>
         <PrimaryAction
           onClick={() => {

@@ -47,6 +47,12 @@ if (dashboard) {
   if (dashboard.vars.COPILOT_ENABLED === undefined) {
     errors.push('dashboard vars has no COPILOT_ENABLED: set "false" (or "true"), since keep_vars keeps a deleted value live');
   }
+  // On, the console loads Avisso's widget from this origin; the HMAC secret is a secret and not checked here.
+  if (dashboard.vars.COPILOT_ENABLED === "true") {
+    const avisso = String(dashboard.vars.AVISSO_ORIGIN ?? "");
+    if (!avisso.startsWith("https://")) errors.push(`dashboard AVISSO_ORIGIN must be an https origin while COPILOT_ENABLED is "true", got "${avisso}"`);
+    if (!String(dashboard.vars.AVISSO_WEBSITE_TOKEN ?? "").trim()) errors.push('dashboard AVISSO_WEBSITE_TOKEN must be set while COPILOT_ENABLED is "true"');
+  }
   const id = dashboard.d1_databases.find((db) => db.binding === "DB")?.database_id ?? "";
   if (!id || /^[0-]+$/.test(id)) errors.push("dashboard DB database_id is missing or the template placeholder");
 }

@@ -1,4 +1,5 @@
 import { followSignIn } from "../lib/follow-sign-in";
+import { leaveScope } from "../hooks/client-state";
 import { useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 
@@ -74,7 +75,7 @@ function NewWorkspacePage() {
     // (not a router push) is what re-runs the whole loader tree in that scope —
     // the same thing the switcher's reload does. It lands on /numbers, whose
     // empty state is the connect flow, because a fresh workspace has no WABA.
-    window.location.assign("/numbers");
+    leaveScope("/numbers");
   }
 
   return (

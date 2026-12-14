@@ -2,11 +2,13 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
 import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts";
+import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
 /** The proactive alert banners (eccos-vocc.14): what each says in each language, where it leads, and dismissing it. */
 
 GlobalRegistrator.register();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 
 const routerModule = await import("@tanstack/react-router");
 mock.module("@tanstack/react-router", () => ({
@@ -22,6 +24,8 @@ const { ProactiveAlerts } = await import("../src/components/dashboard/proactive-
 const { LocaleProvider } = await import("../src/i18n/context");
 const { alertLink, alertPlaybook, validateAlertRef } = await import("../src/lib/proactive-alerts");
 const { PLAYBOOKS } = await import("@eccos/copilot-playbooks");
+const { resetCopilotModule, startCopilot } = await import("../src/lib/copilot");
+const { copilot } = await import("../src/messages/copilot");
 
 const T = Date.UTC(2026, 11, 1, 9);
 const alert = (overrides: Partial<ProactiveAlert>): ProactiveAlert => ({
@@ -48,6 +52,8 @@ afterEach(() => {
   act(() => unmount?.());
   unmount = null;
   document.body.innerHTML = "";
+  resetCopilotModule();
+  delete window.Avisso;
 });
 
 afterAll(async () => {
@@ -119,6 +125,48 @@ describe("the banner", () => {
   test("an alert without a number names none", async () => {
     const host = await mount([alert({ category: "waba_disconnected", displayPhoneNumber: null })], { locale: "es" });
     expect(titles(host)).toEqual(["tu número está desconectado"]);
+  });
+});
+
+/** The Avisso loader as E4's tests fake it: the script loads, then `onReady` says whether the copilot can open. */
+function loadCopilot(ready: boolean) {
+  const avisso = { identify: mock(), copilot: mock(), open: mock(), reset: mock() };
+  const appended: Node[] = [];
+  const append = document.head.appendChild;
+  document.head.appendChild = ((node: Node) => {
+    appended.push(node);
+    return node;
+  }) as typeof document.head.appendChild;
+  try {
+    startCopilot({ scriptUrl: "https://widget.avisso.test/widget.js", websiteToken: "wt_test", identify: { id: "user_1", hash: "h" } }, "en");
+  } finally {
+    document.head.appendChild = append;
+  }
+  window.Avisso = avisso as unknown as typeof window.Avisso;
+  act(() => void appended[0]?.dispatchEvent(new Event("load")));
+  const options = avisso.copilot.mock.calls.at(-1)?.[0] as { onReady: (state: { copilot: boolean }) => void };
+  act(() => options.onReady({ copilot: ready }));
+  return avisso;
+}
+
+describe("the copilot", () => {
+  const ask = (host: HTMLElement) => [...host.querySelectorAll("button")].find((b) => b.textContent === copilot.en.ask);
+
+  test("sits beside each alert's action once its widget is ready, and opens it", async () => {
+    const avisso = loadCopilot(true);
+    const host = await mount(ALL.slice(0, 2));
+    const asks = [...host.querySelectorAll("[data-alert] button")].filter((b) => b.textContent === copilot.en.ask);
+    expect(asks).toHaveLength(2);
+    expect(asks[0]?.previousElementSibling?.tagName).toBe("A");
+    await act(async () => (asks[0] as HTMLButtonElement).click());
+    expect(avisso.open.mock.calls).toEqual([[{ copilot: true }]]);
+  });
+
+  test("is not there without the copilot", async () => {
+    expect(ask(await mount(ALL))).toBeUndefined();
+    act(() => unmount?.());
+    loadCopilot(false);
+    expect(ask(await mount(ALL))).toBeUndefined();
   });
 });
 
