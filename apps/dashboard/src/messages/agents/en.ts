@@ -86,6 +86,10 @@ export const en = {
   connected: {
     title: "Connected agents",
     description: "Agents you connected to this workspace. Each acts as you, within the scopes you granted.",
+    howTo: "To connect one, such as Claude or ChatGPT, add the MCP server URL to it.",
+    guide: "How to connect an agent",
+    server: "MCP server",
+    copy: { copy: "Copy", copied: "Copied", failed: "Copy failed" },
     empty: "You have not connected an agent to this workspace.",
     connectedOn: (date: string) => `Connected ${date}`,
     elevatedUntil: (until: string) => `Sensitive actions allowed until ${until}`,
