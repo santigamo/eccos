@@ -87,6 +87,10 @@ export const pt: AgentsCopy = {
   connected: {
     title: "Agentes conectados",
     description: "Os agentes que você conectou a este espaço de trabalho. Cada um age em seu nome, dentro das permissões que você deu.",
+    howTo: "Para conectar um, como o Claude ou o ChatGPT, adicione a URL do servidor MCP.",
+    guide: "Como conectar um agente",
+    server: "Servidor MCP",
+    copy: { copy: "Copiar", copied: "Copiado", failed: "Falha ao copiar" },
     empty: "Você não conectou nenhum agente a este espaço de trabalho.",
     connectedOn: (date) => `Conectado em ${date}`,
     elevatedUntil: (until) => `Ações sensíveis permitidas até ${until}`,

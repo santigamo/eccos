@@ -138,13 +138,14 @@ describe("Connected agents", () => {
     expect(listed).toEqual({
       organizationId: ref.organizationId,
       agents: [{ clientId: ref.clientId, name: "Agent", connectedAt: expect.any(Number), elevatedUntil: expect.any(Number) }],
+      serverUrl: fakeEnv.MCP_RESOURCE,
     });
 
     const target = { clientId: ref.clientId, organizationId: ref.organizationId };
     await access.endAgentElevation({ data: target });
     expect((await readGrant(d1, ref)).elevatedUntil).toBeNull();
     await access.revokeConnectedAgent({ data: target });
-    expect(await access.listConnectedAgents()).toEqual({ organizationId: ref.organizationId, agents: [] });
+    expect(await access.listConnectedAgents()).toEqual({ organizationId: ref.organizationId, agents: [], serverUrl: fakeEnv.MCP_RESOURCE });
     expect((await readGrant(d1, ref)).consent).toBeNull();
   });
 

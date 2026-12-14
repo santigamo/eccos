@@ -15,8 +15,12 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { INLINE_LINK } from "../../ui";
+import { CopyButton } from "./copy-button";
 import { ERROR_CLASS, IDENTITY_TIER, SECONDARY_TIER, SUPPORT_TIER } from "./plain-table";
-import { SectionFrame, SettingsSection } from "./settings-section";
+import { Row, Rows, SectionFrame, SettingsSection } from "./settings-section";
+
+const MCP_GUIDE_URL = "https://docs.eccos.chat/mcp";
 
 /** The revoke dialog closes on Escape or Cancel, never while a revoke is in flight. */
 export const revokeDialogChange = (busy: string | null, close: () => void) => (open: boolean) => {
@@ -27,7 +31,8 @@ export const revokeDialogChange = (busy: string | null, close: () => void) => (o
  * The agents the signed-in user connected to this workspace (task 1.4): when each was connected,
  * whether it may use sensitive actions and until when, and the two ways to stop it. Revoke ends
  * the grant, after a confirmation; the agent's next request is refused. Both name the workspace
- * listed, so a tab left on another workspace cannot act on the session's current one.
+ * listed, so a tab left on another workspace cannot act on the session's current one. Above the
+ * list, always, the MCP server URL to connect another, with the guide.
  */
 const ACTIONS = { end: endAgentElevation, revoke: revokeConnectedAgent };
 
@@ -69,12 +74,28 @@ export function ConnectedAgentsPanel({
   }
 
   return (
-    <SettingsSection id="connected-agents" title={m.title} description={m.description}>
+    <SettingsSection
+      id="connected-agents"
+      title={m.title}
+      description={
+        <>
+          {m.description} {m.howTo}{" "}
+          <a href={MCP_GUIDE_URL} target="_blank" rel="noreferrer" className={INLINE_LINK}>
+            {m.guide}
+          </a>
+        </>
+      }
+    >
       <SectionFrame flush>
+        <Rows>
+          <Row label={m.server} action={<CopyButton value={list.serverUrl} labels={m.copy} variant="outline" size="sm" />}>
+            <span className="font-mono text-xs font-normal break-all">{list.serverUrl}</span>
+          </Row>
+        </Rows>
         {list.agents.length === 0 ? (
-          <p className={`m-0 px-5 py-4 ${SUPPORT_TIER}`}>{m.empty}</p>
+          <p className={`m-0 border-t border-(--line) px-5 py-4 ${SUPPORT_TIER}`}>{m.empty}</p>
         ) : (
-          <ul className="m-0 list-none divide-y divide-(--line) p-0">
+          <ul className="m-0 list-none divide-y divide-(--line) border-t border-(--line) p-0">
             {list.agents.map((agent) => (
               <li key={agent.clientId} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">

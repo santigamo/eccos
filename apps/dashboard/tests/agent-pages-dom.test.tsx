@@ -107,7 +107,18 @@ describe("Connected agents", () => {
   const list = {
     organizationId: "org-shown",
     agents: [{ clientId: "client-1", name: "Claude", connectedAt: UNTIL - 86_400_000, elevatedUntil: UNTIL }],
+    serverUrl: "https://mcp.example.com/mcp",
   };
+
+  test("always shows the MCP server URL to copy and the guide, with or without agents", async () => {
+    for (const agents of [list.agents, []]) {
+      const host = await mount("/settings", <ConnectedAgentsPanel list={{ ...list, agents }} />);
+      expect(host.textContent).toContain("https://mcp.example.com/mcp");
+      buttonIn(host, "Copy");
+      expect(host.querySelector('a[href="https://docs.eccos.chat/mcp"]')?.textContent).toBe("How to connect an agent");
+      act(() => unmount?.());
+    }
+  });
 
   test("reads its times in UTC, and End names the workspace listed", async () => {
     const calls: unknown[] = [];
