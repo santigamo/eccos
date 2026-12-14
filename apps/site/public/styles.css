@@ -1124,7 +1124,8 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
   border-top: 1px solid var(--line);
   background: var(--strip-bg);
 }
-.strip p { margin: 0; color: var(--muted); font-size: 0.9375rem; }
+/* The sentence takes the free width, so a long one keeps its button beside it instead of wrapping it. */
+.strip p { flex: 1 1 280px; margin: 0; color: var(--muted); font-size: 0.9375rem; }
 
 /* ---------- §7 data ---------- */
 
