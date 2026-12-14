@@ -110,16 +110,45 @@ describe("templates_list", () => {
     await client.close();
 
     expect(result.isError).toBeFalsy();
-    const { wabaId, templates, truncated } = result.structuredContent as { wabaId: string; templates: Record<string, unknown>[]; truncated: boolean };
-    expect({ wabaId, truncated }).toEqual({ wabaId: "waba-a", truncated: false });
+    const { wabaId, templates, nextCursor, detail, nextTool } = result.structuredContent as {
+      wabaId: string;
+      templates: Record<string, unknown>[];
+      nextCursor: string | null;
+      detail: string;
+      nextTool: string | null;
+    };
+    expect({ wabaId, nextCursor, detail, nextTool }).toEqual({ wabaId: "waba-a", nextCursor: null, detail: "4 templates.", nextTool: null });
     expect(templates.map(({ name, testSend }) => ({ name, testSend }))).toEqual([
       { name: "order_update", testSend: { ready: true, bodyParamCount: 2, buttonParams: [], headerMedia: null } },
       { name: "track_link", testSend: { ready: true, bodyParamCount: 0, buttonParams: [{ index: 0, urlPrefix: "https://shop.example/t/" }], headerMedia: "image" } },
       { name: "spring_promo", testSend: { ready: false, reason: "Its status is REJECTED; only an APPROVED template can be sent." } },
-      { name: "login_code", testSend: { ready: false, reason: expect.stringContaining("Authentication templates") } },
+      {
+        name: "login_code",
+        testSend: {
+          ready: false,
+          reason: "It is an authentication template, whose one-time code a test send cannot mint. Send it through the /v1 API instead.",
+        },
+      },
     ]);
+    expect(JSON.stringify(templates)).not.toMatch(/console/);
     expect(templates[2]).toMatchObject({ id: "900300", language: "es", category: "MARKETING", rejectedReason: "PROMOTIONAL", quality: "UNKNOWN" });
     expect(templates[0]).toMatchObject({ rejectedReason: null, quality: null, components: ORDER_UPDATE.components });
+  });
+
+  it("pages through Meta's list with after and nextCursor, filtering by name at Meta", async () => {
+    await seedA({
+      templates: { "waba-a": { ok: true, data: { data: [ORDER_UPDATE], paging: { next: "https://graph.example/next", cursors: { after: "C2" } } } } },
+    });
+    const client = await as(["view"], ["eccos:view"]);
+    const result = await call(client, "templates_list", { name: "Order", after: "C1" });
+    await client.close();
+
+    expect(result.structuredContent).toMatchObject({
+      nextCursor: "C2",
+      detail: "1 template on this page; Meta has more. Call templates_list again with after set to nextCursor for the next page.",
+      nextTool: "templates_list",
+    });
+    expect((await writes("listTemplates")).map((entry) => entry.input)).toEqual([{ name: "order", after: "C1" }]);
   });
 
   it("says a named-parameter template cannot be test-sent here, since bodyParams are positional", async () => {
@@ -159,6 +188,15 @@ describe("templates_list", () => {
     await client.close();
 
     expect((approved.structuredContent as { templates: { name: string }[] }).templates.map((row) => row.name)).toEqual(["order_update"]);
+  });
+
+  it("matches the name filter whatever the case of Meta's row", async () => {
+    await seedA({ templates: { "waba-a": templatesOf({ ...ORDER_UPDATE, name: "Order_Update" }, PROMO) } });
+    const client = await as(["view"]);
+    const listed = await call(client, "templates_list", { name: "order" });
+    await client.close();
+
+    expect((listed.structuredContent as { templates: { name: string }[] }).templates.map((row) => row.name)).toEqual(["Order_Update"]);
   });
 
   it("says what to do when Meta refuses the read", async () => {
@@ -233,7 +271,9 @@ describe("template_create", () => {
       status: "PENDING",
       category: "MARKETING",
       categoryChanged: true,
-      next: 'Meta is reviewing it. Call templates_list with name "order_ready" until its status is APPROVED. Then call template_send_test.',
+      detail:
+        'Meta is reviewing it. Meta assigned it MARKETING, not UTILITY. Call templates_list with name "order_ready" until its status is APPROVED or REJECTED (with rejectedReason). Once it is APPROVED, call template_send_test to try it.',
+      nextTool: "templates_list",
     });
     expect((await writes("createTemplate")).map((entry) => entry.input)).toEqual([
       {
@@ -250,7 +290,7 @@ describe("template_create", () => {
     expect(auditLines()).toEqual([
       expect.objectContaining({
         action: "template_create",
-        resource: { wabaId: null, template: "order_ready", language: "en_US", category: "UTILITY" },
+        resource: { wabaId: "waba-a", templateId: "990001", template: "order_ready", language: "en_US", category: "UTILITY" },
         outcome: "success",
         detail: null,
       }),
@@ -265,7 +305,8 @@ describe("template_create", () => {
     await client.close();
 
     expect(result.structuredContent).toMatchObject({
-      next: 'Meta is reviewing it. Call templates_list with name "order_ready" until its status is APPROVED.',
+      detail: 'Meta is reviewing it. Call templates_list with name "order_ready" until its status is APPROVED or REJECTED (with rejectedReason).',
+      nextTool: "templates_list",
     });
   });
 
@@ -306,7 +347,7 @@ describe("template_create", () => {
   it.each([
     [
       { ok: false, code: "name_taken", detail: "dup" },
-      'A template named "order_ready" already exists in en_US on WABA "waba-a", or was deleted less than 30 days ago (Meta locks the name). Pick another name. To change the existing one, call templates_list with name "order_ready" and use template_edit.',
+      'A template named "order_ready" already exists in en_US on WABA "waba-a", or was deleted less than 30 days ago (Meta locks the name). Pick another name. Call templates_list with name "order_ready" to find the existing one. To change the existing one instead, call template_edit with its id.',
     ],
     [{ ok: false, code: "invalid", detail: "Param text has too many variables" }, 'Meta refused the template\'s content. Meta said: "Param text has too many variables" Fix it and call template_create again.'],
     [
@@ -340,11 +381,12 @@ describe("template_edit", () => {
       templateId: "900100",
       name: "order_update",
       language: "en_US",
-      next: 'Meta reviews the new content. Call templates_list with name "order_update" until its status is APPROVED.',
+      detail: 'Meta reviews the new content. Call templates_list with name "order_update" until its status is APPROVED.',
+      nextTool: "templates_list",
     });
     expect((await writes("editTemplate")).map((entry) => entry.input)).toEqual([{ wabaId: "waba-a", ...EDIT }]);
     expect(auditLines()).toEqual([
-      expect.objectContaining({ action: "template_edit", resource: { wabaId: null, template: "order_update", language: "en_US", templateId: "900100" } }),
+      expect.objectContaining({ action: "template_edit", resource: { wabaId: "waba-a", template: "order_update", language: "en_US", templateId: "900100" } }),
     ]);
   });
 
@@ -380,9 +422,16 @@ describe("template_delete", () => {
     const result = await call(client, "template_delete", { templateId: "900300", name: "spring_promo" });
     await client.close();
 
-    expect(result.structuredContent).toEqual({ wabaId: "waba-a", templateId: "900300", name: "spring_promo", deleted: true });
+    expect(result.structuredContent).toEqual({
+      wabaId: "waba-a",
+      templateId: "900300",
+      name: "spring_promo",
+      deleted: true,
+      detail: 'Template "spring_promo" (id "900300") is deleted.',
+      nextTool: null,
+    });
     expect((await writes("deleteTemplate")).map((entry) => entry.input)).toEqual([{ wabaId: "waba-a", templateId: "900300", name: "spring_promo" }]);
-    expect(auditLines()).toEqual([expect.objectContaining({ action: "template_delete", resource: { wabaId: null, template: "spring_promo", templateId: "900300" } })]);
+    expect(auditLines()).toEqual([expect.objectContaining({ action: "template_delete", resource: { wabaId: "waba-a", template: "spring_promo", templateId: "900300" } })]);
   });
 
   it("says what to check when Meta refuses", async () => {
@@ -398,7 +447,7 @@ describe("template_delete", () => {
 });
 
 describe("template_send_test", () => {
-  const SEND = { to: "+34 600-000 011", templateName: "order_update", languageCode: "en_US", bodyParams: [" Ana ", "A-1"] };
+  const SEND = { to: "+34 600-000 011", name: "order_update", language: "en_US", bodyParams: [" Ana ", "A-1"] };
   const KEY = "8a7c1f0e-3b2d-4c5e-9f6a-1b2c3d4e5f60";
 
   it("sends from the only phone, with the recipient normalized as the console does", async () => {
@@ -412,15 +461,62 @@ describe("template_send_test", () => {
       messageId: "wamid.STUB1",
       wabaId: "waba-a",
       phoneNumberId: "111",
-      templateName: "order_update",
-      languageCode: "en_US",
+      name: "order_update",
+      language: "en_US",
+      detail:
+        "Meta accepted the message. Delivery and read receipts arrive as status events at the workspace's webhook. Call messages_list with direction outbound and messageId wamid.STUB1 to follow its delivery.",
+      nextTool: "messages_list",
     });
     expect((await writes("sendTemplateTest")).map((entry) => entry.input)).toEqual([
       { wabaId: "waba-a", phoneNumberId: "111", to: "34600000011", templateName: "order_update", languageCode: "en_US", bodyParams: ["Ana", "A-1"], idempotencyKey: KEY, source: "mcp" },
     ]);
     const [audit] = auditLines();
-    expect(audit).toMatchObject({ action: "template_send_test", resource: { wabaId: null, phoneNumberId: null, template: "order_update", language: "en_US" }, outcome: "success" });
+    expect(audit).toMatchObject({ action: "template_send_test", resource: { wabaId: "waba-a", phoneNumberId: "111", template: "order_update", language: "en_US" }, outcome: "success" });
     expect(JSON.stringify(lines)).not.toMatch(/34600000011|600-000|Ana/);
+  });
+
+  it("looks its template up by name at Meta, so it finds one past the first page", async () => {
+    await seedA();
+    const client = await as();
+    await call(client, "template_send_test", SEND);
+    await client.close();
+
+    expect((await writes("listTemplates")).map((entry) => entry.input)).toEqual([{ name: "order_update" }]);
+  });
+
+  it("sends when the template is not on the first page of Meta's name lookup, leaving the check to the gateway", async () => {
+    await seedA({ templates: { "waba-a": { ok: true, data: { data: [], paging: { next: "https://graph.example/next", cursors: { after: "C2" } } } } } });
+    const client = await as();
+    const result = await call(client, "template_send_test", SEND);
+    await client.close();
+
+    expect(result.structuredContent).toMatchObject({ status: "accepted", messageId: "wamid.STUB1" });
+    expect(await writes("sendTemplateTest")).toHaveLength(1);
+  });
+
+  it("sends a disconnected WABA to a new connection link, not to number_recheck", async () => {
+    await seedA({
+      resources: account("acct-a", [{ ...activeWaba("waba-a", "acct-a", ["111"]), status: "disconnected", disconnection: { reason: "partner_removed", at: 1 } }]),
+    });
+    const client = await as();
+    const result = await call(client, "template_send_test", SEND);
+    await client.close();
+
+    expect(result.text).toBe(
+      "WABA waba-a is disconnected: the business removed Eccos as a partner of the WhatsApp Business account. Nothing can be sent from it. If the account still exists, the person connects it again through a new connection link; otherwise a workspace owner or admin removes it on the console's Numbers page. Call connect_link_create with replace: true and give them the link.",
+    );
+    expect(await writes("sendTemplateTest")).toEqual([]);
+  });
+
+  it("gives a connection that cannot retry a failed WABA a step that stands alone", async () => {
+    await seedA({ resources: account("acct-a", [{ ...activeWaba("waba-a", "acct-a", ["111"]), status: "failed" }]) });
+    const client = await as(["view", "send"], ["eccos:view", "eccos:send"]);
+    const result = await call(client, "template_send_test", SEND);
+    await client.close();
+
+    expect(result.text).toBe(
+      "WABA waba-a failed provisioning, so nothing can be sent from it. Call numbers_list to see whether a retry has finished its setup.",
+    );
   });
 
   it("challenges a send-only grant for eccos:view, which finding the account's WABA needs, as in the console", async () => {
@@ -438,8 +534,8 @@ describe("template_send_test", () => {
     const client = await as();
     const result = await call(client, "template_send_test", {
       to: "34600000011",
-      templateName: "track_link",
-      languageCode: "en_US",
+      name: "track_link",
+      language: "en_US",
       buttonParams: [{ index: 0, text: "A-1" }],
       headerMedia: { format: "image", link: "https://cdn.example/p.jpg" },
     });
@@ -456,9 +552,9 @@ describe("template_send_test", () => {
     [{ bodyParams: ["Ana"] }, 'Template "order_update" (en_US) does not match: it takes exactly 2 bodyParams and 1 were given. Nothing was sent; fix the arguments and call template_send_test again.'],
     [{ buttonParams: [{ index: 0, text: "x" }] }, 'Template "order_update" (en_US) does not match: it has no dynamic URL button, so it takes no buttonParams. Nothing was sent; fix the arguments and call template_send_test again.'],
     [{ headerMedia: { format: "image", link: "https://cdn.example/p.jpg" } }, expect.stringContaining("its header carries no media, so it takes no headerMedia")],
-    [{ templateName: "spring_promo", languageCode: "es", bodyParams: [] }, 'Template "spring_promo" (es) cannot be sent from here: Its status is REJECTED; only an APPROVED template can be sent. Nothing was sent.'],
-    [{ templateName: "login_code" }, expect.stringContaining("Authentication templates carry a one-time code")],
-    [{ templateName: "missing" }, 'WABA "waba-a" has no template "missing" in en_US. Nothing was sent. Call templates_list to see its templates and languages.'],
+    [{ name: "spring_promo", language: "es", bodyParams: [] }, 'Template "spring_promo" (es) cannot be sent from here: Its status is REJECTED; only an APPROVED template can be sent. Nothing was sent.'],
+    [{ name: "login_code" }, expect.stringContaining("It is an authentication template, whose one-time code a test send cannot mint.")],
+    [{ name: "missing" }, 'WABA "waba-a" has no template "missing" in en_US. Nothing was sent. Call templates_list to see its templates and languages.'],
     [{ to: "12" }, expect.stringContaining("to must be a phone number in international format")],
     [{ bodyParams: ["Ana", "two\nlines"] }, "Refused before reaching Meta: template parameters cannot contain line breaks. Fix it and call template_send_test again."],
     [{ phoneNumberId: "999" }, "Phone number id 999 is not registered in this workspace. Call numbers_list to see every phone with its WABA."],
@@ -487,7 +583,7 @@ describe("template_send_test", () => {
     expect(ambiguous.text).toBe("WABA waba-a has 2 phone numbers: 111, 113. Call again with phoneNumberId set to one of them.");
     expect(chosen.structuredContent).toMatchObject({ phoneNumberId: "113" });
     expect(pending.text).toBe(
-      "WABA waba-a is still being set up, so nothing can be sent from it yet. Call numbers_list to follow its provisioning, or number_recheck if it stays pending.",
+      "WABA waba-a is still being set up, so nothing can be sent from it yet. Call numbers_list to follow its provisioning. If it stays pending, call number_recheck.",
     );
   });
 
@@ -509,7 +605,15 @@ describe("template_send_test", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toEqual(message);
-    expect(auditLines()).toEqual([expect.objectContaining({ action: "template_send_test", outcome: "failed", detail: code })]);
+    // The target is resolved before the send, so even an unsettled send records which WABA and phone it left from.
+    expect(auditLines()).toEqual([
+      expect.objectContaining({
+        action: "template_send_test",
+        resource: { wabaId: "waba-a", phoneNumberId: "111", template: "order_update", language: "en_US" },
+        outcome: "failed",
+        detail: code,
+      }),
+    ]);
   });
 
   it("warns against a blind retry of an unconfirmed send without a key", async () => {
@@ -561,8 +665,8 @@ describe("template tools: two accounts", () => {
     ["template_create", { ...CREATE, wabaId: "waba-b" }],
     ["template_edit", { wabaId: "waba-b", templateId: "800100", name: "b_private", language: "en_US", bodyText: "Hi", bodyExamples: [] }],
     ["template_delete", { wabaId: "waba-b", templateId: "800100", name: "b_private" }],
-    ["template_send_test", { wabaId: "waba-b", to: "34600000011", templateName: "b_private", languageCode: "en_US", bodyParams: ["a", "b"] }],
-    ["template_send_test", { phoneNumberId: "222", to: "34600000011", templateName: "b_private", languageCode: "en_US", bodyParams: ["a", "b"] }],
+    ["template_send_test", { wabaId: "waba-b", to: "34600000011", name: "b_private", language: "en_US", bodyParams: ["a", "b"] }],
+    ["template_send_test", { phoneNumberId: "222", to: "34600000011", name: "b_private", language: "en_US", bodyParams: ["a", "b"] }],
   ];
 
   it.each(foreign)("refuses %s with account B's ids and never calls the gateway for B", async (name, args) => {

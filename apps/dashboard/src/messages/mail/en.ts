@@ -1,3 +1,4 @@
+import type { ProactiveAlertCategory } from "@eccos/gateway-contract/proactive-alerts";
 import { AUTH_LINK_EXPIRY } from "../../lib/auth-link-expiry";
 
 /**
@@ -20,7 +21,9 @@ export type MailTemplateKey =
   | "funnel-activated"
   | "funnel-window-ending"
   | "funnel-paused"
-  | "funnel-never-activated";
+  | "funnel-never-activated"
+  | "funnel-activation-nudge"
+  | "funnel-alert";
 
 /** What the five account emails share. `tagline` is HTML. */
 export interface AccountCommon {
@@ -59,6 +62,11 @@ export interface MailCopy {
     firstMessage: { webhook: (time: string) => string; outbound: (time: string) => string };
     pausedOpening: { windowEnded: (time: string, phone: string) => string; neverActivated: (phone: string) => string };
     recovery: { saw: string; causes: Record<string, string> };
+    /** A proactive alert: what Eccos saw, then where the fix is. Codes only, never a message. */
+    alert: {
+      situation: Record<ProactiveAlertCategory, (phone: string, code: string | null) => string>;
+      action: Record<ProactiveAlertCategory, string>;
+    };
   };
   account: AccountCommon;
   accountTemplates: Record<AccountTemplateKey, AccountTemplateCopy>;
@@ -100,6 +108,24 @@ export const en: MailCopy = {
         "3441067": "It looks like another WhatsApp provider is still holding it. Normally, once they release the number, it connects on the next try.",
         "3441069": "It looks like the number is still in use in the regular WhatsApp app. Normally, once it is free there, it connects on the next try.",
         "3441075": "It looks like Meta asked for the 6-digit PIN that protects the number. Normally, with the PIN at hand, it connects on the next try.",
+        "1690114": "It looks like Meta would not create another business portfolio for your Facebook account. Normally, choosing the one you already have connects on the next try.",
+      },
+    },
+    alert: {
+      situation: {
+        send_blocked: (phone, code) => `Meta is refusing the messages ${phone} sends${code ? ` (error #${code})` : ""}, so nothing you send through Eccos goes out.`,
+        access_denied: (phone) =>
+          `Meta answers the messages ${phone} sends with "Access denied" (#131005), and it does not look like the WhatsApp Business app's 24-hour restriction.`,
+        webhook_failing: (phone) => `Your tool's address keeps refusing the messages Eccos forwards from ${phone}. They are stored safely.`,
+        waba_disconnected: (phone) => `${phone} is no longer connected to Eccos, so messages are not coming in or going out.`,
+        connect_failed: (_phone, code) => `Meta stopped your last two attempts to connect a number${code ? ` (error #${code})` : ""}.`,
+      },
+      action: {
+        send_blocked: "The steps to fix it in Meta are on your number in Eccos.",
+        access_denied: "Often the account's payment method is still tied to a previous provider. The failed messages are in Eccos.",
+        webhook_failing: "Once it answers again, you can forward them from Eccos.",
+        waba_disconnected: "Reconnecting it takes a couple of minutes.",
+        connect_failed: "Try again from Numbers in Eccos: if Meta shows the error again, Eccos shows you how to fix it.",
       },
     },
   },
@@ -292,6 +318,29 @@ Eccos - the official WhatsApp Cloud API, on infrastructure you own.
         { button: "Start subscription" },
         { p: "After that, you choose whether to send the saved messages to your tool. Eccos never sends them on its own." },
         { p: "Any question, reply to this email." },
+      ],
+    },
+    "funnel-activation-nudge": {
+      subject: "Your number is connected. Want to see it work?",
+      blocks: [
+        { p: "Hi {{name}}," },
+        { p: "Your number {{phone}} is connected to Eccos, but no message has gone through it yet." },
+        {
+          p: "The quickest check takes a minute: [send a WhatsApp to your number and answer it from Eccos]({{url}}). When your reply arrives, it's working.",
+          text: "The quickest check takes a minute: send a WhatsApp to your number and answer it from Eccos. When your reply arrives, it's working: {{url}}",
+        },
+        { p: "Stuck somewhere? Reply to this email and I'll help you myself." },
+      ],
+    },
+    "funnel-alert": {
+      subject: "Your WhatsApp number needs a look",
+      preheader: "A short note about your number.",
+      blocks: [
+        { p: "Hi {{name}}," },
+        { p: "{{situation}}" },
+        { p: "{{action}}" },
+        { button: "Open Eccos" },
+        { p: "Stuck? Reply to this email and I'll help you myself." },
       ],
     },
     "funnel-never-activated": {

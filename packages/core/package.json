@@ -4,14 +4,17 @@
   "description": "Eccos shared core — pure Meta Cloud API + parsing (no HTTP/DB). Runtime-agnostic (WebCrypto + Zod).",
   "type": "module",
   "exports": {
+    "./account-alerts": "./src/account-alerts.ts",
     "./account-update": "./src/account-update.ts",
     "./bsuid": "./src/bsuid.ts",
     "./config-schema": "./src/config-schema.ts",
     "./parser": "./src/parser.ts",
+    "./return-origin": "./src/return-origin.ts",
     "./send": "./src/send.ts",
     "./signature": "./src/signature.ts",
     "./template-copy": "./src/template-copy.ts",
     "./template-rules": "./src/template-rules.ts",
+    "./template-status": "./src/template-status.ts",
     "./templates": "./src/templates.ts",
     "./types": "./src/types.ts"
   },

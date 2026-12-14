@@ -45,6 +45,8 @@ Bun workspace (`packages/*` + `apps/*`); the Bun self-host target lives at `src/
 - `packages/gateway-contract/` — the `GatewayRPC` types shared by the gateway and the dashboard.
 - `packages/auth-baseline/` — reusable Better Auth organization conventions extracted from the
   dashboard's customer auth.
+- `packages/copilot-playbooks/` — the Meta blockers playbook the support copilot follows, as Zod-validated
+  data (paths in en/es/it/pt, what not to touch, how Eccos verifies the fix).
 - `apps/site/` — the public site at eccos.chat (Astro on Workers): landing and the legal pages.
 - `src/` — the **Bun** self-host target (kept aside, retaken post-v1): Hono app, `bun:sqlite`
   storage, in-process delivery loop, `loadConfig(process.env)` adding `PORT` / `DATABASE_PATH`.
@@ -98,14 +100,26 @@ cannot happen.
 | Template restated types match `packages/gateway-contract`, optional fields included | `apps/dashboard/src/lib/template-contract-drift.ts`, run by `bun run typecheck:dashboard` |
 | A hung gateway Workers test fails within a minute, naming its file | `apps/gateway/tests/stall-watchdog.ts`, a reporter in `apps/gateway/vitest.config.ts` |
 | Gateway Workers tests never reach the network | `outboundService` in `apps/gateway/vitest.config.ts` answers 503 |
-| Every field Meta documents on the messages webhook reaches the event, or is ignored on purpose with a reason and severity | `packages/core/tests/meta-coverage.test.ts` over `packages/core/tests/fixtures/meta/` (one fixture per Meta reference page) |
+| Every field Meta documents on a subscribed webhook field reaches what Eccos parses from it, or is ignored on purpose with a reason and severity | `packages/core/tests/meta-coverage.test.ts` over `packages/core/tests/fixtures/meta/` (one fixture per Meta reference page) |
 | Every message catalog carries English's keys in every locale, every string filled in | `apps/dashboard/tests/i18n-catalogs.test.ts` |
 | The console has no hard-coded user-facing text (JSX text, `title`/`placeholder`/`aria-label`…) in the console's components, routes and `ui.tsx` | `apps/dashboard/tests/i18n-hardcoded-text.test.ts` over the paths in `apps/dashboard/tests/i18n-allowlist.ts` |
 | The connect flow's copy stays within its word budget (headline ≤7 words, one line ≤12, labels ≤5, buttons ≤4, ≤4 path chips, detail ≤40) | `apps/dashboard/tests/connect-copy-locales.test.ts` |
 | Every email exists in every language with the same variables and links, and the funnel notes keep Santi's voice (no em dashes, no angle quotes) | `apps/dashboard/tests/mail-locale.test.ts` |
 | An email is written in the request's language, else the user's stored one, else English | `apps/dashboard/tests/mail-locale.test.ts` |
 | The link duration the screens and the emails quote is one table | `apps/dashboard/tests/mail-locale.test.ts` |
+| The copilot's playbook keeps the console's fix card ids and Meta codes | `apps/dashboard/tests/copilot-playbook-ids.test.ts` |
 | The site's four languages keep the same sections, prices, links and hreflang set | `apps/gateway/tests/site-i18n.test.ts`, `scripts/check-site-links.sh` |
+| No timer pauses an account sooner than 24 h after its warning | `apps/gateway/tests/worker/funnel.spec.ts` |
+| A var deleted from `wrangler.production.jsonc` stays live (`keep_vars`), so billing states `FUNNEL_PAUSES` | `scripts/check-production-config.ts`, run by `bun run deploy` |
+| The production console keeps every compatibility flag its template sets (`global_fetch_strictly_public` bounds the CIMD fetch) | `scripts/check-production-config.ts`, run by `bun run deploy` and the deploy scripts |
+| The copilot route serves exactly its allowlist (`COPILOT_TOOLS`), each action with its host confirmation | `apps/mcp/tests/worker/copilot-route.spec.ts` |
+| The production console states `COPILOT_ENABLED`, since `keep_vars` would keep a deleted `"true"` live | `scripts/check-production-config.ts`, run by `bun run deploy` and the deploy scripts |
+| The public MCP tool catalog lists every tool `apps/mcp` ships, with its scopes and approval | `apps/mcp/tests/worker/docs-catalog.spec.ts` over `apps/docs/src/content/docs/mcp.md` |
+| An `apps/mcp` deploy matches the console's `MCP_RESOURCE` and origin, binds both Workers and serves its own host | `scripts/check-production-config.ts --mcp`, run by `scripts/deploy-mcp.sh` |
+| Proactive alerts stay off without `PROACTIVE_ALERTS_ENABLED`, at most one per WABA and category every 7 days, cleared when the blocker is | `apps/gateway/tests/worker/proactive-alerts.spec.ts` |
+| The production gateway states `PROACTIVE_ALERTS_ENABLED`, since `keep_vars` would keep a deleted `"true"` live | `scripts/check-production-config.ts`, run by `bun run deploy` |
+| A full load after sign-out, a workspace switch or creation, or an accepted invitation goes through `leaveScope`, which resets client state and the support widget's contact; the router's own `reloadDocument` loads to a public auth page reset first | `apps/dashboard/tests/leave-scope.test.ts`, `apps/dashboard/tests/copilot-widget.test.tsx` |
+| Every secret the console displays carries `data-avisso-mask`, so the support widget's screenshot covers it | `apps/dashboard/tests/avisso-mask.test.tsx` |
 | `packages/core` stays free of HTTP and DB code | Prose only (see Rules) |
 | No secrets in the repository | Prose only (see Rules) |
 

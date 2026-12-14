@@ -9,6 +9,8 @@ interface Env {
   GATEWAY_PUBLIC_URL?: string;
   /** "closed": accounts without a stored policy cannot add numbers. Unset means open. */
   CONNECT_POLICY_DEFAULT?: string;
+  /** "true" turns proactive alerts on (src/proactive-alerts.ts): the cron's scan, the banner's list and the emails. */
+  PROACTIVE_ALERTS_ENABLED?: string;
   /** "off" stops the funnel timers (no pause, no warning); for a staged release. */
   FUNNEL_PAUSES?: string;
   /** Bootstrap key for account and WABA provisioning (admin endpoints). */

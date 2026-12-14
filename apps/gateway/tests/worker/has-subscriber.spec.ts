@@ -10,7 +10,7 @@ afterEach(async () => {
 
 const message = (promise: Promise<unknown>) => promise.then(() => null, (error: unknown) => String(error));
 
-describe("GatewayRPC.hasSubscriber", () => {
+describe("GatewayRPC.hasSubscriber and hasAccountWebhook", () => {
   it("answers only whether the WABA has a forwarding target", async () => {
     await bootstrapAccount();
     const rpc = new GatewayRPC(createExecutionContext(), env);
@@ -20,6 +20,19 @@ describe("GatewayRPC.hasSubscriber", () => {
     expect(await rpc.hasSubscriber(TEST_WABA_ID, TEST_ACCOUNT_ID)).toBe(true);
     await rpc.setSubscriberConfig({ url: null }, TEST_WABA_ID, TEST_ACCOUNT_ID);
     expect(await rpc.hasSubscriber(TEST_WABA_ID, TEST_ACCOUNT_ID)).toBe(false);
+  });
+
+  it("answers whether the account has a forwarding target, before any WABA has one", async () => {
+    await bootstrapAccount();
+    const rpc = new GatewayRPC(createExecutionContext(), env);
+
+    expect(await rpc.hasAccountWebhook(TEST_ACCOUNT_ID)).toBe(false);
+    await rpc.setAccountWebhook({ url: "https://hooks.acme.example/account" }, TEST_ACCOUNT_ID);
+    expect(await rpc.hasAccountWebhook(TEST_ACCOUNT_ID)).toBe(true);
+    expect(await rpc.hasSubscriber(TEST_WABA_ID, TEST_ACCOUNT_ID)).toBe(true);
+    await rpc.setAccountWebhook({ url: null }, TEST_ACCOUNT_ID);
+    expect(await rpc.hasAccountWebhook(TEST_ACCOUNT_ID)).toBe(false);
+    expect(await message(rpc.hasAccountWebhook(""))).toBe(await message(rpc.getAccountWebhook("")));
   });
 
   it("checks WABA ownership exactly as getSubscriberConfig does", async () => {

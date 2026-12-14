@@ -1,6 +1,7 @@
-import type { AccountWabaResource, CoexistenceResource, WabaDisconnectReason } from "@eccos/gateway-contract";
+import type { AccountWabaResource, CoexistenceResource, WabaHealthReason } from "@eccos/gateway-contract";
 import { z } from "zod";
-import { offer } from "./next";
+import { reconnectAdvice, whyDisconnected } from "./disconnect";
+import { type Guidance, type Step, offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
 import { isoTime, ownedWaba, wabaIdInput } from "./scope";
 
@@ -20,17 +21,6 @@ const REASON_COPY = {
   not_permitted: REFUSED,
 } as const;
 
-/** The console's `disconnectedCopy` (lib/provisioning-copy.ts), for an agent. */
-const DISCONNECT_REASON: Record<WabaDisconnectReason, string> = {
-  account_deleted: "Meta reports the WhatsApp Business account was deleted.",
-  partner_removed: "the business removed Eccos as a partner of the WhatsApp Business account.",
-  app_uninstalled: "the business removed the Eccos app's access in Meta.",
-  account_disabled: "Meta disabled the WhatsApp Business account.",
-  not_found: "Meta no longer finds the WhatsApp Business account, or Eccos may not see it.",
-  token_invalid: "Meta no longer accepts the access the business granted Eccos.",
-  no_permission: "Eccos no longer has permission to use the WhatsApp Business account.",
-};
-
 /** The console's `syncUnavailableCopy` (lib/provisioning-copy.ts): one sentence per sync Meta refused. */
 function syncUnavailable(coexistence: CoexistenceResource): string {
   const lines = (["contacts", "history"] as const).flatMap((kind) => {
@@ -45,14 +35,10 @@ function syncUnavailable(coexistence: CoexistenceResource): string {
  * What to tell the agent about one WABA, keyed on structured state exactly as the console's
  * Numbers page is (lib/provisioning-copy.ts, numbers-table.tsx), never on `provisioningError`.
  */
-function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps): { detail: string; nextTool: string | null } {
+function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps): Guidance {
   const { coexistence } = waba;
   if (waba.status === "disconnected") {
-    const why = waba.disconnection ? DISCONNECT_REASON[waba.disconnection.reason] : "Meta stopped letting Eccos use it.";
-    return offer(deps, actor, `Disconnected: ${why} Eccos can no longer send from it; messages Meta still delivers keep arriving.`, {
-      tool: "connect_link_create",
-      call: "If the account still exists, the person connects it again through a new connection link (connect_link_create with replace: true). Otherwise a workspace owner or admin removes it on the console's Numbers page.",
-    });
+    return reconnectAdvice(waba, actor, deps, `Disconnected: ${whyDisconnected(waba)} Eccos can no longer send from it; messages Meta still delivers keep arriving.`);
   }
   if (waba.status === "failed") {
     const subject = waba.phones.length > 0 ? "This number is" : "This WhatsApp Business account is";
@@ -69,10 +55,13 @@ function wabaGuidance(waba: AccountWabaResource, actor: McpActor, deps: ToolDeps
         nextTool: null,
       };
     }
-    return offer(deps, actor, `${subject} not connected: Eccos could not finish the setup.`, {
-      tool: "number_recheck",
-      call: "Call number_recheck to retry it. If it stays failed, the person connects it again through a new connection link (connect_link_create with replace: true); if that fails too, they should contact Eccos support.",
-    });
+    return offer(
+      deps,
+      actor,
+      `${subject} not connected: Eccos could not finish the setup. If retrying and connecting it again both fail, the person should contact Eccos support.`,
+      { tool: "number_recheck", call: "Call number_recheck to retry it." },
+      { tool: "connect_link_create", call: "If it stays failed, call connect_link_create with replace: true and give the person the new link." },
+    );
   }
   if (waba.status === "pending") {
     return offer(deps, actor, "Registered, but Eccos has not finished subscribing it to its Meta webhooks. Eccos keeps retrying on its own.", {
@@ -115,15 +104,15 @@ const provisioningStatus = z.enum(["pending", "active", "failed", "disconnected"
 
 const wabaOutput = z.object({
   wabaId: z.string(),
+  reference: z.string().nullable().describe("The platform's own id for this WABA."),
   status: provisioningStatus,
+  reason: z.string().nullable().describe("Why it is not set up or was disconnected, as the API's code."),
+  sessionId: z.string().nullable(),
   phones: z.array(z.object({ phoneNumberId: z.string(), displayPhoneNumber: z.string() })),
   createdAt: z.string(),
   /** When provisioning last completed; null until it has. */
   connectedAt: z.string().nullable(),
-  provisioningError: z
-    .string()
-    .nullable()
-    .describe("Eccos's technical note on why provisioning did not complete, for Eccos support. Act on detail and nextTool instead."),
+  provisioningError: z.string().nullable().describe("A technical note for Eccos support; act on detail instead."),
   tokenExpiry: z.enum(["never", "expires", "unknown"]),
   tokenExpiresAt: z.string().nullable(),
   coexistence: z.object({
@@ -153,22 +142,24 @@ export const numbersList = defineTool({
   stepUp: false,
   title: "List connected WhatsApp numbers",
   description: [
-    "Lists the WhatsApp Business accounts (WABAs) connected to this workspace and the phone numbers on each, with provisioning status",
-    "(pending, active, failed, or disconnected when Meta removed Eccos's access), coexistence state for numbers that also run the WhatsApp Business app, and when the stored Meta token expires.",
-    "readiness and capabilities say what each number has proven: receiving once a message arrived, sending once Meta delivered one of its messages (blocked after a billing or account refusal). Broadcasts and scheduled sends need sending verified.",
-    "Each WABA carries detail (what its state means) and nextTool (number_recheck for one that is pending, failed or still has no number; connect_link_create for one that is disconnected; null when nothing is needed).",
-    "Use it after a person has used a connection link, to follow provisioning, and to find the wabaId other tools take. It changes nothing.",
+    "Lists the workspace's WhatsApp Business accounts (WABAs) and their phone numbers: provisioning status, what each number has proven",
+    "(readiness, capabilities), the platform's reference, coexistence and token expiry. Each WABA's detail says what its state means and",
+    "nextTool what to call. Use it to follow a new connection and to find the wabaId and phoneNumberId other tools take.",
   ].join(" "),
-  inputSchema: z.object({}),
+  inputSchema: z.object({
+    reference: z.string().trim().min(1).max(128).optional().describe("Only the WABA with this platform reference."),
+    status: provisioningStatus.optional().describe("Only WABAs in this provisioning status."),
+  }),
   outputSchema: z.object({
     wabas: z.array(wabaOutput),
     detail: z.string(),
     nextTool: z.string().nullable(),
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  run: async (_input, actor, deps) => {
+  run: async (input, actor, deps) => {
     const { gateway } = deps.for("view");
-    const { wabas } = await gateway.listAccountResources(actor.accountId);
+    const [{ wabas }, platform] = await Promise.all([gateway.listAccountResources(actor.accountId), gateway.listWabas(actor.accountId)]);
+    const listed = new Map(platform.map((waba) => [waba.wabaId, waba]));
     if (wabas.length === 0) {
       return {
         wabas: [],
@@ -178,11 +169,15 @@ export const numbersList = defineTool({
         }),
       };
     }
-    const rows = [...wabas]
+    const rows = wabas
+      .filter((waba) => (input.reference === undefined || waba.reference === input.reference) && (input.status === undefined || waba.status === input.status))
       .sort((a, b) => a.wabaId.localeCompare(b.wabaId))
       .map((waba) => ({
         wabaId: waba.wabaId,
+        reference: waba.reference,
         status: waba.status,
+        reason: listed.get(waba.wabaId)?.reason ?? null,
+        sessionId: listed.get(waba.wabaId)?.sessionId ?? null,
         phones: waba.phones.map(({ phoneNumberId, displayPhoneNumber }) => ({ phoneNumberId, displayPhoneNumber })),
         createdAt: new Date(waba.createdAt).toISOString(),
         connectedAt: isoTime(waba.provisionedAt),
@@ -203,6 +198,9 @@ export const numbersList = defineTool({
         },
         ...wabaGuidance(waba, actor, deps),
       }));
+    if (rows.length === 0) {
+      return { wabas: [], detail: `None of the workspace's ${wabas.length} WhatsApp Business accounts matches the filter.`, nextTool: null };
+    }
     const live = rows.filter((row) => row.status === "active").reduce((sum, row) => sum + row.phones.length, 0);
     const waiting = rows.find((row) => row.nextTool !== null);
     return {
@@ -221,24 +219,24 @@ export const numberRecheck = defineTool({
   stepUp: false,
   title: "Re-check a WhatsApp number's setup",
   description: [
-    "Re-runs Eccos's setup for one WhatsApp Business account (WABA) now: subscribing it to Meta's webhooks and picking up phone numbers added in WhatsApp Manager.",
-    "Use it when numbers_list shows the WABA pending, failed, or without a phone number; Eccos also retries on its own every few minutes, so this only saves the wait.",
-    "Safe to repeat. Returns the status afterwards; call numbers_list to see the numbers and what each state means.",
+    "Re-runs Eccos's setup of one WABA now: its Meta webhook subscription and the phone numbers added in WhatsApp Manager. Use it when",
+    "numbers_list shows the WABA pending, failed or without a number; Eccos also retries on its own every few minutes. Safe to repeat.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput }),
   outputSchema: z.object({
     wabaId: z.string(),
     status: provisioningStatus,
     recheckRan: z.boolean(),
-    provisioningError: z.string().nullable().describe("Eccos's technical note, for Eccos support. Act on detail and nextTool instead."),
+    provisioningError: z.string().nullable().describe("A technical note for Eccos support; act on detail instead."),
     detail: z.string(),
     nextTool: z.string().nullable(),
   }),
   annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  audit: (input) => ({ wabaId: input.wabaId ?? null }),
-  run: async (input, actor, deps) => {
+  audit: (input, output) => ({ wabaId: output?.wabaId ?? input.wabaId ?? null }),
+  run: async (input, actor, deps, trail) => {
     const { gateway } = deps.for("configure");
     const waba = await ownedWaba(deps, actor, input.wabaId);
+    trail.note({ wabaId: waba.wabaId });
     // The console offers Re-check only where it can change something (numbers-table.tsx).
     if (waba.status === "active" && waba.phones.length > 0) {
       return {
@@ -254,6 +252,7 @@ export const numberRecheck = defineTool({
     if (!result.ok) {
       throw new ToolError(
         `Eccos could not re-check WABA ${waba.wabaId} just now (${result.error}). It keeps retrying on its own; call number_recheck again in a few minutes, and if it keeps failing the person should contact Eccos support.`,
+        "recheck_failed",
       );
     }
     const next = {
@@ -272,49 +271,113 @@ export const numberRecheck = defineTool({
   },
 });
 
-const HEALTH_DETAIL = {
-  healthy: "Healthy: no failed forwards, no failed sends, and the forwarding queue is short.",
-  degraded:
-    "Degraded: more than 10 events are waiting to be forwarded, or a message sent to Meta failed. Check the webhook target and recent sends.",
-  unhealthy: "Unhealthy: at least one event could not be forwarded to the webhook target. Check that the target answers 2xx.",
-} as const;
+/** What each `GET /v1/wabas/{wabaId}/health` reason means, for an agent. */
+const HEALTH_DETAIL: Record<WabaHealthReason | "healthy", string> = {
+  healthy: "Healthy: events reach the webhook target and sends go through.",
+  circuit_open: "Unhealthy: the webhook target kept failing, so Eccos paused forwarding and retries soon. Check that it answers 2xx.",
+  batch_failed: "Unhealthy: an event batch could not be forwarded in the last 24 hours; lastForward says how. Check that the webhook target answers 2xx.",
+  forwarding_delayed: "Degraded: event batches are waiting on retries to the webhook target.",
+  sends_failing: "Degraded: several sends failed in the last hour for a transport or Meta-side reason.",
+  setting_up: "Degraded: the number is still being set up or handed over.",
+  // number_health_get reads this reason only for a disconnected WABA; a failed one is refused before it.
+  not_connected: "Unhealthy: this WABA is disconnected, so Eccos can no longer send from it; messages Meta still delivers keep arriving.",
+  account_suspended: "Unhealthy: Eccos suspended this workspace: nothing is sent, and events are kept, not forwarded. The person should contact Eccos support.",
+  forwarding_held: "Unhealthy: the workspace is paused or closed for billing, so events are kept, not forwarded, until it is resumed.",
+  bulk_paused:
+    "Degraded: broadcasts and scheduled sends are paused (bulkPause): quality_red while Meta rates a number RED, meta_368 after Meta restricted the account, until Eccos lifts it. Messages to one person still go out.",
+  no_target: "Degraded: no webhook is set, so events are stored but not forwarded. A workspace owner or admin sets one on the console's Webhooks screen.",
+};
 
 const counter = z.record(z.string(), z.number());
 
-export const statusGet = defineTool({
-  name: "status_get",
+/** While retries are pending, every forward says why, not only the failed ones. */
+const RETRYING: Step = { tool: "deliveries_list", call: "Call deliveries_list to see the forwards waiting on retries and their last error." };
+
+/** Where a reason's evidence lives. */
+const HEALTH_NEXT: Partial<Record<WabaHealthReason, Step>> = {
+  batch_failed: { tool: "deliveries_list", call: "Call deliveries_list with status failed to see each failed forward." },
+  circuit_open: RETRYING,
+  forwarding_delayed: RETRYING,
+  sends_failing: { tool: "messages_list", call: "Call messages_list with direction outbound and status failed to see Meta's errors." },
+};
+
+export const numberHealthGet = defineTool({
+  name: "number_health_get",
   action: "view",
   stepUp: false,
   title: "Get a WhatsApp number's health and counters",
   description: [
-    "Returns the health (healthy, degraded or unhealthy) of one active WhatsApp Business account (WABA) and its counters: inbound events by type,",
-    "outbound messages by status and forwards to the webhook target by status. Use it to confirm a number works after setup, or to see why",
-    "events are not arriving. A WABA that is not active yet has no status: call numbers_list instead. It changes nothing.",
+    "Returns the health (healthy, degraded or unhealthy) of one active or disconnected WABA and why: where its events go, the last forward,",
+    "events held, whether it may send, a bulk pause and each number's Meta quality rating and limit, plus its inbound, outbound and forward",
+    "counters. Use it to confirm a number works after setup, or to see why events are not arriving. For a pending or failed WABA, use numbers_list.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput }),
   outputSchema: z.object({
     wabaId: z.string(),
     health: z.enum(["healthy", "degraded", "unhealthy"]),
-    detail: z.string(),
+    reason: z.string().nullable(),
+    target: z.enum(["waba", "account"]).nullable().describe("Whose webhook receives its events: the WABA's own or the account's."),
+    lastForward: z
+      .object({
+        status: z.string(),
+        ok: z.boolean(),
+        queuedAt: z.string(),
+        finishedAt: z.string().nullable(),
+        httpStatus: z.number().nullable(),
+        error: z.enum(["http_error", "timeout", "unreachable"]).nullable(),
+      })
+      .nullable(),
+    held: z.number(),
+    sendState: z.enum(["unverified", "verified", "blocked"]),
+    blockCode: z.string().nullable(),
+    bulkPause: z.object({ reason: z.enum(["quality_red", "meta_368"]), at: z.string() }).nullable(),
+    quality: z
+      .array(z.object({ phoneNumberId: z.string(), rating: z.string().nullable(), limit: z.string().nullable(), updatedAt: z.string() }))
+      .nullable(),
     phoneNumberId: z.string().nullable(),
     displayPhoneNumber: z.string().nullable(),
     connectedAt: z.string().nullable(),
     counts: z.object({ inbound: z.number(), inboundByType: counter, outbound: counter, deliveries: counter }),
+    detail: z.string(),
+    nextTool: z.string().nullable(),
   }),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   run: async (input, actor, deps) => {
     const { gateway } = deps.for("view");
     const waba = await ownedWaba(deps, actor, input.wabaId);
-    if (waba.status !== "active") {
+    // A disconnected WABA was active and still receives what Meta delivers, so it has counters.
+    if (waba.status !== "active" && waba.status !== "disconnected") {
       throw new ToolError(
-        `WABA ${waba.wabaId} is ${waba.status}, not active, so it has no status yet. Call numbers_list to see why and what to do.`,
+        offer(deps, actor, `WABA ${waba.wabaId} is ${waba.status}, not active, so it has no health yet.`, {
+          tool: "numbers_list",
+          call: "Call numbers_list to see why and what to do.",
+        }).detail,
       );
     }
-    const status = await gateway.getStatus(waba.wabaId, actor.accountId);
+    const [status, health] = await Promise.all([
+      gateway.getStatus(waba.wabaId, actor.accountId),
+      gateway.getWabaHealth(waba.wabaId, actor.accountId),
+    ]);
+    if (!health) throw new Error("the WABA's health could not be read");
+    const { lastForward, bulkPause, quality } = health;
+    const fact = HEALTH_DETAIL[health.reason ?? "healthy"];
+    const follow = waba.status === "disconnected" || health.reason === "setting_up" || health.reason === "not_connected";
+    const step: Step | undefined = follow ? { tool: "numbers_list", call: "Call numbers_list for what to do." } : health.reason ? HEALTH_NEXT[health.reason] : undefined;
     return {
       wabaId: waba.wabaId,
-      health: status.health,
-      detail: HEALTH_DETAIL[status.health],
+      health: health.health,
+      reason: health.reason,
+      target: health.target,
+      lastForward: lastForward && {
+        ...lastForward,
+        queuedAt: new Date(lastForward.queuedAt).toISOString(),
+        finishedAt: isoTime(lastForward.finishedAt),
+      },
+      held: health.held,
+      sendState: health.sendState,
+      blockCode: health.blockCode,
+      bulkPause: bulkPause && { reason: bulkPause.reason, at: new Date(bulkPause.at).toISOString() },
+      quality: quality ? quality.map((phone) => ({ ...phone, updatedAt: new Date(phone.updatedAt).toISOString() })) : null,
       phoneNumberId: status.connection.phoneNumberId,
       displayPhoneNumber: status.connection.displayPhone,
       connectedAt: status.connection.connectedAt,
@@ -324,6 +387,49 @@ export const statusGet = defineTool({
         outbound: status.counts.outbound,
         deliveries: status.counts.deliveries,
       },
+      ...(step ? offer(deps, actor, fact, step) : { detail: fact, nextTool: null }),
     };
+  },
+});
+
+export const numberReferenceSet = defineTool({
+  name: "number_reference_set",
+  action: "configure",
+  stepUp: false,
+  title: "Tag a WhatsApp Business account with your reference",
+  description: [
+    "Stores the platform's own id for one WABA, such as its customer on the platform. A reference is set once: the same one again changes",
+    "nothing, and a WABA that has another keeps it (the call fails and says which). A connect session sets it on its own.",
+  ].join(" "),
+  inputSchema: z.object({
+    wabaId: wabaIdInput,
+    reference: z.string().describe("1 to 128 printable ASCII characters; spaces around it are trimmed."),
+  }),
+  outputSchema: z.object({ wabaId: z.string(), reference: z.string(), detail: z.string(), nextTool: z.string().nullable() }),
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  audit: (input, output) => ({ wabaId: output?.wabaId ?? input.wabaId ?? null }),
+  run: async (input, actor, deps, trail) => {
+    const { gateway } = deps.for("configure");
+    const waba = await ownedWaba(deps, actor, input.wabaId);
+    trail.note({ wabaId: waba.wabaId });
+    const result = await gateway.setWabaReference(waba.wabaId, input.reference, actor.accountId);
+    if (result.ok) {
+      const reference = result.waba.reference ?? "";
+      return { wabaId: waba.wabaId, reference, detail: `WABA ${waba.wabaId} carries reference ${reference}.`, nextTool: null };
+    }
+    switch (result.code) {
+      case "reference_conflict":
+        throw new ToolError(
+          `WABA ${waba.wabaId} already has another reference${waba.reference ? ` (${waba.reference})` : ""}. A reference is set once and Eccos does not change it.`,
+          result.code,
+        );
+      case "invalid_reference":
+        throw new ToolError("The reference must be 1 to 128 printable ASCII characters. Call number_reference_set again with a valid one.", result.code);
+      case "not_found":
+        throw new ToolError(
+          offer(deps, actor, "That WABA is no longer connected to this workspace.", { tool: "numbers_list", call: "Call numbers_list to see its WABAs." }).detail,
+          result.code,
+        );
+    }
   },
 });

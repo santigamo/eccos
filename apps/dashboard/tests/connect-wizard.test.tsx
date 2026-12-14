@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
-import type { ReactNode } from "react";
+import { type ReactNode, StrictMode } from "react";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
 /**
@@ -22,6 +22,9 @@ const real = {
   recordConnectSessionEvent: gateway.recordConnectSessionEvent as (input: unknown) => Promise<unknown>,
   getConnectReadiness: gateway.getConnectReadiness as () => Promise<unknown>,
   getAccountResources: gateway.getAccountResources as () => Promise<unknown>,
+  sendTemplateTest: gateway.sendTemplateTest as (input: unknown) => Promise<unknown>,
+  getOutboundMessage: gateway.getOutboundMessage as (input: unknown) => Promise<unknown>,
+  listOutbound: gateway.listOutbound as (input: unknown) => Promise<unknown>,
 };
 let stubs = { ...real };
 mock.module("../src/server/gateway", () => ({
@@ -32,11 +35,15 @@ mock.module("../src/server/gateway", () => ({
   recordConnectSessionEvent: (input: unknown) => stubs.recordConnectSessionEvent(input),
   getConnectReadiness: () => stubs.getConnectReadiness(),
   getAccountResources: () => stubs.getAccountResources(),
+  sendTemplateTest: (input: unknown) => stubs.sendTemplateTest(input),
+  getOutboundMessage: (input: unknown) => stubs.getOutboundMessage(input),
+  listOutbound: (input: unknown) => stubs.listOutbound(input),
 }));
 
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { ConnectWizard } = await import("../src/components/connect-wizard/connect-wizard");
+const { SelfTest } = await import("../src/components/connect-wizard/self-test");
 const { resetConnectGuards } = await import("../src/components/dashboard/use-embedded-signup");
 const { connectFlow } = await import("../src/messages/connect-flow");
 const { LocaleProvider } = await import("../src/i18n/context");
@@ -60,6 +67,19 @@ const exchanged = (over: Record<string, unknown> = {}) => ({
 const resourcesWith = (suspect: boolean) => ({
   ok: true,
   data: { wabas: [{ wabaId: "100", phones: [{ phoneNumberId: "200" }], capabilities: { send: { suspect } } }] },
+});
+
+/** The test send as the outbound log reads it, with Meta's receipts so far. */
+const outbound = (trail: Record<string, unknown>[], status = "sent", error: string | null = null) => ({
+  id: 1,
+  transport_message_id: "wamid.TEST",
+  recipient: "34699000111",
+  phone_number_id: "200",
+  request: "{}",
+  status,
+  error,
+  created_at: Date.now(),
+  trail: trail.map((event) => ({ deliveryStatus: null, deliveryAttempts: null, ...event })),
 });
 
 let unmount: (() => void) | null = null;
@@ -90,6 +110,9 @@ beforeEach(() => {
     recordConnectSessionEvent: async () => ({ ok: true }),
     getConnectReadiness: async () => ({ ok: true, data: { ready: true } }),
     getAccountResources: async () => resourcesWith(false),
+    sendTemplateTest: async () => ({ ok: true, data: { ok: true, messageId: "wamid.TEST" } }),
+    getOutboundMessage: async () => ({ ok: true, data: outbound([{ type: "delivered", at: Date.now(), errorCode: null }]) }),
+    listOutbound: async () => ({ ok: true, data: [] }),
   };
   window.open = (() => popup) as unknown as typeof window.open;
   (window as unknown as { FB: unknown }).FB = {
@@ -142,6 +165,14 @@ function control(host: HTMLElement, text: string): HTMLElement {
   return found;
 }
 const press = (host: HTMLElement, text: string) => act(async () => control(host, text).click());
+async function type(host: HTMLElement, value: string) {
+  const input = host.querySelector<HTMLInputElement>('input[type="tel"]');
+  if (!input) throw new Error("no phone field");
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
 const heading = (host: HTMLElement) => host.querySelector("h2")?.textContent ?? "";
 const progress = (host: HTMLElement) => host.querySelector("p")?.textContent ?? "";
 
@@ -235,6 +266,114 @@ describe("start", () => {
   });
 });
 
+describe("the checklist before Meta", () => {
+  const checks = (host: HTMLElement) => [...host.querySelectorAll('[role="radiogroup"]')];
+  const answer = (host: HTMLElement, row: number, value: string) =>
+    act(async () => checks(host)[row]?.querySelector<HTMLInputElement>(`input[value="${value}"]`)?.click());
+
+  test("five checks on the Business app path, none on a new number, and Open Meta never waits for them", async () => {
+    const host = await wizard();
+    const groups = checks(host);
+    expect(groups.map((group) => document.getElementById(group.getAttribute("aria-labelledby") ?? "")?.textContent)).toEqual([
+      "My Facebook is admin of the business portfolio",
+      "WhatsApp Business is up to date",
+      "Meta Business Agent is off in the app",
+      "The number is not linked to a Facebook Page",
+      "The number is not with another provider",
+    ]);
+    expect(groups.every((group) => group.querySelectorAll('input[type="radio"]').length === 3)).toBe(true);
+    expect((control(host, "Open Meta") as HTMLButtonElement).disabled).toBe(false);
+    await press(host, "It's a new number");
+    expect(checks(host)).toHaveLength(0);
+  });
+
+  const sent = () => tracked.filter(([name]) => name === "es_checklist");
+
+  test("the answers go out as one event when Meta opens, unanswered ones as skipped", async () => {
+    const host = await wizard();
+    await answer(host, 0, "yes");
+    await answer(host, 2, "no");
+    await answer(host, 3, "unsure");
+    await openMeta(host);
+    expect(sent()).toEqual([["es_checklist", { admin: "yes", app: "skipped", "meta-ai": "no", page: "unsure", provider: "skipped" }]]);
+  });
+
+  test("reopening Meta from the stuck screen or a fix card sends no second event", async () => {
+    const quiet = await closedQuietly();
+    await press(quiet, "Open Meta again");
+    expect(sent()).toHaveLength(1);
+    act(() => unmount?.());
+    tracked = [];
+    resetConnectGuards();
+    const host = await reported("3441060");
+    await press(host, "Done, open Meta");
+    expect(sent()).toHaveLength(1);
+  });
+
+  test("the new-number path never sends it, even when it ends on the Business app path", async () => {
+    const host = await wizard();
+    await openMeta(host, "new-number");
+    act(() => unmount?.());
+    resetConnectGuards();
+    const regular = await wizard();
+    await press(regular, "It's a new number");
+    await press(regular, "I have regular WhatsApp");
+    await press(regular, "Done, open Meta");
+    expect(loginCalls).toBe(2);
+    expect(sent()).toEqual([]);
+  });
+
+  test("while Meta's script loads, the click sends nothing; the click that opens Meta does", async () => {
+    stubs.getEmbeddedSignupConfig = async () => {
+      throw new Error("offline");
+    };
+    const host = await wizard();
+    stubs.getEmbeddedSignupConfig = async () => ({ ok: true, data: { appId: "app", configId: "cfg", graphVersion: "v25.0" } });
+    await openMeta(host);
+    expect(host.textContent).toContain("Ready. Click again to open Meta.");
+    expect(loginCalls).toBe(0);
+    expect(sent()).toEqual([]);
+    await openMeta(host);
+    expect(loginCalls).toBe(1);
+    expect(sent()).toHaveLength(1);
+  });
+
+  test("How do I check? opens the blocker's card, which only explains: Back returns with the answers kept", async () => {
+    const host = await wizard();
+    await answer(host, 2, "unsure");
+    const how = [...host.querySelectorAll("button")].filter((el) => el.textContent === "How do I check?");
+    expect(how).toHaveLength(2);
+    await act(async () => how[0]?.click());
+    expect(heading(host)).toBe("Disconnect Meta's AI");
+    expect(host.textContent).not.toContain("Done, open Meta");
+    await press(host, "Back");
+    expect(checks(host)[2]?.querySelector<HTMLInputElement>('input[value="unsure"]')?.checked).toBe(true);
+    expect(loginCalls).toBe(0);
+  });
+
+  test("the other checks explain themselves in place, closed until asked", async () => {
+    const host = await wizard();
+    const details = [...host.querySelectorAll("details")];
+    expect(details.map((el) => el.querySelector("summary")?.textContent)).toEqual(["How do I check?", "How do I check?", "How do I check?"]);
+    expect(details.every((el) => !el.open)).toBe(true);
+    expect(details[0]?.querySelector("a")?.textContent).toBe("Open Business Settings");
+    expect(details[2]?.textContent).toContain("chatbot, CRM, agency");
+    await act(async () => control(host, "Get it released").click());
+    expect(heading(host)).toBe("Another provider has your number");
+    expect(host.textContent).not.toContain("Done, open Meta");
+  });
+
+  test("every locale asks the same five", async () => {
+    for (const locale of ["es", "it", "pt"] as const) {
+      const host = await wizard({ locale });
+      expect(checks(host)).toHaveLength(5);
+      expect(host.textContent).toContain(connectFlow[locale].start.check.items["meta-ai"].line);
+      act(() => unmount?.());
+      unmount = null;
+    }
+  });
+});
+
 describe("while Meta's window is open", () => {
   test("a map of Meta's screens with no current step, and the two ways out Meta shows small", async () => {
     const host = await wizard();
@@ -300,17 +439,254 @@ describe("connected", () => {
 });
 
 describe("connected, and Meta may refuse its sends", () => {
-  test("a number whose history import Meta refused with #10 leads to Test sending", async () => {
+  test("a number whose history import Meta refused with #10 says to send a test first", async () => {
     stubs.getAccountResources = async () => resourcesWith(true);
     const host = await wizard();
     await openMeta(host);
     await act(async () => loginCallback?.({ authResponse: { code: "code-1" } }));
     await settle();
-    expect(host.textContent).toContain("Meta refused the history import.");
-    await press(host, "Test sending");
-    expect(navigated).toEqual(["/numbers?test=%22200%22"]);
+    expect(host.textContent).toContain("Meta refused the history import. Send a test before relying on it.");
+    expect(host.textContent).toContain("Send me a test WhatsApp");
     await press(host, "Continue");
-    expect(navigated).toEqual(["/numbers?test=%22200%22", "/setup"]);
+    expect(navigated).toEqual(["/setup"]);
+  });
+});
+
+describe("connected: a test WhatsApp to the customer's own mobile", () => {
+  async function connected() {
+    const host = await wizard();
+    await openMeta(host);
+    await act(async () => loginCallback?.({ authResponse: { code: "code-1" } }));
+    await settle();
+    return host;
+  }
+  const outcomes = () => tracked.filter(([name]) => name === "connect_test_outcome").map(([, data]) => data);
+
+  test("sends Meta's sample to that number, and its delivered receipt says the number works", async () => {
+    const sent: unknown[] = [];
+    stubs.sendTemplateTest = async (input) => {
+      sent.push((input as { data: unknown }).data);
+      return { ok: true, data: { ok: true, messageId: "wamid.TEST" } };
+    };
+    const host = await connected();
+    expect(control(host, "Your personal mobile").getAttribute("for")).toBe(host.querySelector('input[type="tel"]')?.id ?? "");
+    expect(control(host, "Continue").className).toContain("underline");
+    await type(host, "+34 699 000 111");
+    await press(host, "Send the test");
+    await settle();
+    expect(sent).toEqual([
+      expect.objectContaining({ wabaId: "100", phoneNumberId: "200", to: "34699000111", templateName: "hello_world", languageCode: "en_US" }),
+    ]);
+    expect(host.textContent).toContain("Delivered. Your number works.");
+    expect(outcomes()).toEqual([{ result: "delivered" }]);
+    expect(host.textContent).not.toContain("Send the test");
+    expect(control(host, "Continue").className).not.toContain("underline");
+    await press(host, "Continue");
+    expect(navigated).toEqual(["/setup"]);
+  });
+
+  test("waits for Meta's receipt after the send is accepted", async () => {
+    stubs.getOutboundMessage = async () => ({ ok: true, data: outbound([{ type: "sent", at: Date.now(), errorCode: null }]) });
+    const host = await connected();
+    await type(host, "+34 699 000 111");
+    await press(host, "Send the test");
+    await settle();
+    expect(host.textContent).toContain("Sent. Waiting for it to reach your phone.");
+    expect(host.querySelector<HTMLInputElement>('input[type="tel"]')?.disabled).toBe(true);
+    expect(outcomes()).toEqual([]);
+  });
+
+  test("a number that is not one, or is the business number, is refused before anything is sent", async () => {
+    let sends = 0;
+    stubs.sendTemplateTest = async () => {
+      sends += 1;
+      return { ok: true, data: { ok: true, messageId: "wamid.TEST" } };
+    };
+    const host = await connected();
+    await type(host, "12");
+    await press(host, "Send the test");
+    expect(host.textContent).toContain("Write it with its country code, starting with +.");
+    expect(host.querySelector('input[type="tel"]')?.getAttribute("aria-invalid")).toBe("true");
+    expect(document.activeElement).toBe(host.querySelector('input[type="tel"]'));
+    await type(host, "612 345 678");
+    await press(host, "Send the test");
+    expect(host.textContent).toContain("That is the number you just connected. Use your personal one.");
+    expect(sends).toBe(0);
+  });
+
+  test("Meta's refusal reads in the console's words, never Meta's", async () => {
+    stubs.getOutboundMessage = async () => ({
+      ok: true,
+      data: outbound([{ type: "failed", at: Date.now(), errorCode: "131026" }], "failed", "(#131026) Message undeliverable"),
+    });
+    const host = await connected();
+    await type(host, "+34 699 000 111");
+    await press(host, "Send the test");
+    await settle();
+    expect(host.textContent).toContain("Meta did not deliver it: Recipient cannot receive messages. Check the number and try again.");
+    expect(host.textContent).not.toContain("Message undeliverable");
+    expect(outcomes()).toEqual([{ result: "undelivered" }]);
+    expect(host.querySelector<HTMLInputElement>('input[type="tel"]')?.disabled).toBe(false);
+  });
+
+  test("a WABA without Meta's sample template says so and points on", async () => {
+    stubs.sendTemplateTest = async () => ({ ok: true, data: { ok: false, code: "template_not_found", detail: "(#132001) Template name does not exist" } });
+    const host = await connected();
+    await type(host, "+34 699 000 111");
+    await press(host, "Send the test");
+    await settle();
+    expect(host.textContent).toContain("Meta's sample message is missing. Continue to test another way.");
+    expect(host.textContent).not.toContain("132001");
+    expect(outcomes()).toEqual([{ result: "template_not_found" }]);
+  });
+
+  test("a refusal Meta gave no reason for is read from the log: #10 is the credit line, with its fix", async () => {
+    stubs.sendTemplateTest = async () => ({ ok: true, data: { ok: false, code: "graph", detail: "(#10) Application does not have permission" } });
+    stubs.listOutbound = async () => ({
+      ok: true,
+      data: [{ ...outbound([], "failed", JSON.stringify({ error: { code: 10, message: "Application does not have permission" } })), transport_message_id: null }],
+    });
+    const host = await connected();
+    await type(host, "+34 699 000 111");
+    await press(host, "Send the test");
+    await settle();
+    expect(host.textContent).toContain("Meta won't let this number send yet");
+    expect(host.textContent).toContain("Meta error 10");
+    expect(host.textContent).not.toContain("Application does not have permission");
+    expect(outcomes()).toEqual([{ result: "graph" }]);
+    expect(host.querySelector('input[type="tel"]')).toBeNull();
+    expect(host.textContent).not.toContain("Send the test");
+    expect((document.activeElement as HTMLElement | null)?.textContent).toContain("Meta won't let this number send yet");
+    await press(host, "I fixed it, test again");
+    expect(host.textContent).not.toContain("Meta won't let this number send yet");
+    const field = host.querySelector<HTMLInputElement>('input[type="tel"]');
+    expect(field?.value).toBe("+34 699 000 111");
+    expect(document.activeElement).toBe(field);
+  });
+
+  test("one press sends once, however fast the second comes", async () => {
+    let sends = 0;
+    let answer: (value: unknown) => void = () => {};
+    stubs.sendTemplateTest = () => {
+      sends += 1;
+      return new Promise((resolve) => {
+        answer = resolve;
+      });
+    };
+    const host = await connected();
+    await type(host, "+34 699 000 111");
+    const form = host.querySelector("form")!;
+    await act(async () => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    expect(sends).toBe(1);
+    await act(async () => answer({ ok: true, data: { ok: true, messageId: "wamid.TEST" } }));
+    await settle();
+    expect(host.textContent).toContain("Delivered. Your number works.");
+  });
+
+  test("after a refusal the same number can be sent again", async () => {
+    let sends = 0;
+    stubs.sendTemplateTest = async () => {
+      sends += 1;
+      return sends === 1 ? { ok: true, data: { ok: false, code: "rate_limited", detail: null } } : { ok: true, data: { ok: true, messageId: "wamid.TEST" } };
+    };
+    const host = await connected();
+    await type(host, "+34 699 000 111");
+    await press(host, "Send the test");
+    await settle();
+    expect(host.textContent).toContain("The workspace has reached its send limit");
+    await press(host, "Send the test");
+    await settle();
+    expect(sends).toBe(2);
+    expect(host.textContent).toContain("Delivered. Your number works.");
+    expect(host.textContent).not.toContain("send limit");
+  });
+
+  test("a receipt that never comes opens the form again to correct the number", async () => {
+    stubs.getOutboundMessage = async () => ({ ok: true, data: outbound([]) });
+    let sends = 0;
+    stubs.sendTemplateTest = async () => {
+      sends += 1;
+      return { ok: true, data: { ok: true, messageId: `wamid.T${sends}` } };
+    };
+    const host = await mount(selfTest({ waitMs: 20 }));
+    await type(host, "+34 699 000 111");
+    await press(host, "Send the test");
+    await settle();
+    expect(host.querySelector<HTMLInputElement>('input[type="tel"]')?.disabled).toBe(true);
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 40))));
+    expect(host.textContent).toContain("Meta hasn't confirmed it yet. Check the number and send again.");
+    expect(host.querySelector<HTMLInputElement>('input[type="tel"]')?.disabled).toBe(false);
+    await type(host, "+34 699 000 112");
+    await press(host, "Send the test");
+    expect(sends).toBe(2);
+  });
+
+  const selfTest = (props: { waitMs?: number; onDelivered?: () => void } = {}) => (
+    <LocaleProvider initial="en">
+      <SelfTest wabaId="100" phoneNumberId="200" business="+34 612 345 678" onDelivered={props.onDelivered ?? (() => {})} waitMs={props.waitMs} />
+    </LocaleProvider>
+  );
+
+  test("completes a send under StrictMode's double effects", async () => {
+    const delivered = mock(() => {});
+    const host = await mount(<StrictMode>{selfTest({ onDelivered: delivered })}</StrictMode>);
+    await type(host, "+34 699 000 111");
+    await press(host, "Send the test");
+    await settle();
+    expect(host.textContent).toContain("Delivered. Your number works.");
+    expect(delivered).toHaveBeenCalledTimes(1);
+  });
+
+  test("a late answer about an earlier send never changes the one awaited now", async () => {
+    let answerFirst: (value: unknown) => void = () => {};
+    stubs.getOutboundMessage = (input) =>
+      (input as { data: { messageId: string } }).data.messageId === "wamid.T1"
+        ? new Promise((resolve) => {
+            answerFirst = resolve;
+          })
+        : Promise.resolve({ ok: true, data: outbound([]) });
+    let sends = 0;
+    stubs.sendTemplateTest = async () => {
+      sends += 1;
+      return { ok: true, data: { ok: true, messageId: `wamid.T${sends}` } };
+    };
+    const delivered = mock(() => {});
+    const host = await mount(selfTest({ waitMs: 60, onDelivered: delivered }));
+    await type(host, "+34 699 000 111");
+    await press(host, "Send the test");
+    await settle();
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 90))));
+    expect(host.textContent).toContain("Meta hasn't confirmed it yet.");
+    await press(host, "Send the test");
+    await settle();
+    await act(async () => answerFirst({ ok: true, data: outbound([{ type: "delivered", at: Date.now(), errorCode: null }]) }));
+    await settle();
+    expect(host.textContent).toContain("Sent. Waiting for it to reach your phone.");
+    expect(delivered).not.toHaveBeenCalled();
+    expect(outcomes()).toEqual([]);
+  });
+
+  test("the gateway's send limit uses the console's wording", async () => {
+    stubs.sendTemplateTest = async () => ({ ok: true, data: { ok: false, code: "rate_limited", detail: null } });
+    const host = await connected();
+    await type(host, "+34 699 000 111");
+    await press(host, "Send the test");
+    await settle();
+    expect(host.textContent).toContain("The workspace has reached its send limit");
+    expect(outcomes()).toEqual([{ result: "rate_limited" }]);
+  });
+
+  test("speaks the console's language", async () => {
+    const host = await wizard({ locale: "es" });
+    await press(host, "Abrir Meta");
+    await settle();
+    await act(async () => loginCallback?.({ authResponse: { code: "code-1" } }));
+    await settle();
+    expect(host.textContent).toContain(connectFlow.es.connected.selfTest.title);
+    expect(host.querySelector('input[type="tel"]')?.getAttribute("placeholder")).toBe(connectFlow.es.connected.selfTest.phone.sample);
   });
 });
 
@@ -324,6 +700,7 @@ describe("a code Meta reported opens its fix card", () => {
     ["4563004", "Use a code instead of the QR", "Use an access code instead"],
     ["3441075", "Meta asks for the six-digit PIN", "Two-step verification"],
     ["3441069", "Move to WhatsApp Business first", "See step by step"],
+    ["1690114", "Choose the business portfolio you already have", "See step by step"],
   ])("%s", async (code, title, shown) => {
     const host = await reported(code);
     expect(heading(host)).toBe(title);

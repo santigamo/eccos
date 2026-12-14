@@ -4,6 +4,7 @@ import { acceptInvitation, acceptInviteInput, getInvitation, type InvitationFail
 import { authClient } from "../auth/auth-client";
 import { signInHref } from "../auth/redirect-target";
 import { followSignIn } from "../lib/follow-sign-in";
+import { leaveScope } from "../hooks/client-state";
 import type { InvitationCode } from "../lib/auth-codes";
 import { useMessages } from "../i18n/context";
 import { auth } from "../messages/auth";
@@ -95,11 +96,11 @@ function InvitationsPage() {
     if (result.ok) {
       // Accepting made the joined workspace the session's active one; a full
       // load re-resolves the tenant there. Stays pending until the document goes.
-      window.location.assign("/");
+      leaveScope("/");
       return;
     }
     if (result.kind === "signed-out") {
-      window.location.assign(invitationSignInHref(invitationId));
+      leaveScope(invitationSignInHref(invitationId));
       return;
     }
     // Asking again cannot change "unavailable", so it replaces the invitation
@@ -121,7 +122,7 @@ function InvitationsPage() {
       setSigningOut(false);
       return;
     }
-    window.location.assign(invitationSignInHref(invitationId));
+    leaveScope(invitationSignInHref(invitationId));
   }
 
   return (

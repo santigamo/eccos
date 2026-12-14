@@ -7,10 +7,14 @@ import {
   Scripts,
   redirect,
   useLocation,
+  useRouter,
 } from "@tanstack/react-router"
 import { AppShell } from "../components/blocks/app-shell-7/components/app-shell"
 import { RouteProgress } from "../components/dashboard/route-progress"
 import { SendingNotice } from "../components/dashboard/subscription-notice"
+import { ProactiveAlerts } from "../components/dashboard/proactive-alerts"
+import { alertRef } from "../lib/proactive-alerts"
+import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts"
 import { SetupWindowStrip } from "../components/dashboard/setup-window-strip"
 import { setupWindowOf, type SetupWindow } from "../lib/setup-window"
 import { PageNotice } from "../ui"
@@ -21,12 +25,14 @@ import { ActivationDialog } from "../components/setup-paths/activation-dialog"
 import { Toaster } from "../components/ui/sonner"
 import { AnalyticsScripts, LinkVerifiedVisit, VERIFIED_PARAM } from "../components/analytics"
 import { getAnalyticsConfig } from "../server/analytics"
-import { type Deployment, type getDashboardState, getDeployment, getHeldEvents, hasForwardingTarget, type DashboardState } from "../server/gateway"
+import { CopilotWidget } from "../components/copilot"
+import { loadCopilotWidget } from "../lib/copilot"
+import { type Deployment, type getDashboardState, dismissProactiveAlert, getDeployment, getHeldEvents, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
 import { getSessionUser } from "../organizations"
 import { useRootRefresh } from "../hooks/use-root-refresh"
 import { watchUnhandledSignIn } from "../lib/follow-sign-in"
-import { PUBLIC_PATHS } from "../auth/redirect-target"
-import { CONNECT_LINK_PATH } from "../lib/connect-link/api"
+import { BEARER_LINK_PATHS, PUBLIC_PATHS } from "../auth/redirect-target"
+import { OAUTH_PAGES } from "../auth/pending-authorization"
 import { type AnalyticsConfig, analyticsFor } from "../lib/analytics"
 import { normalizeSearchWabaId } from "../lib/search"
 import { PRE_WORKSPACE_ROUTES, hasWabaScope, requirementSatisfied } from "../lib/scope-requirements"
@@ -101,7 +107,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     if (held) return redirectFor(location, held)
     return context.bootstrap.read(search.wabaId).then((state) => redirectFor(location, state))
   },
-  loader: async ({ deps, context }) => {
+  loader: async ({ deps, context, location }) => {
     const state = await context.bootstrap.take(deps.wabaId)
     // Display identity for the sidebar's account section, and the one setup
     // fact the state above does not carry (whether a forwarding target is
@@ -113,13 +119,15 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // The checklist read is deliberately NOT folded into `getDashboardState`:
     // that shape drives the root redirect and the stage machine, and display
     // data has no business deciding where an operator lands.
-    const [user, forwardingTarget, analytics, deployment, heldMessages, locale] = await Promise.all([
+    const [user, forwardingTarget, analytics, deployment, heldMessages, locale, copilot] = await Promise.all([
       getSessionUser(),
-      // No WABA yet means no forwarding target, without asking the gateway.
-      // `null` is a read that failed: unknown, never "no target".
+      // Without a workspace there is no target, without asking the gateway; before the
+      // first number it is the account's. `null` is a read that failed: unknown, never "no target".
       state.ok && hasWabaScope(state.data)
         ? hasForwardingTarget({ data: { wabaId: deps.wabaId } })
-        : Promise.resolve(false),
+        : state.ok && state.data.stage === "account-ready"
+          ? hasAccountWebhook()
+          : Promise.resolve(false),
       loadAnalyticsConfig(),
       loadDeployment(),
       // Only a paused workspace's banner counts what is held; null is a read that failed.
@@ -128,8 +136,10 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
         : Promise.resolve(null),
       // Read from the request on the server so the first paint is in it; the browser has the same cookie.
       typeof window === "undefined" ? getRequestLocale().catch(() => "en" as const) : browserLocale(),
+      // The support widget, behind COPILOT_ENABLED, only where it mounts: the workspace chrome.
+      rootChrome(state, location.pathname) === "tenant" ? loadCopilotWidget() : Promise.resolve(null),
     ])
-    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale }
+    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale, copilot }
   },
   head: () => ({
     meta: [
@@ -228,6 +238,9 @@ export function onboardingWorkspaceCreated(stage: DashboardState["stage"]): bool
  * The root's pathname guards as a pure decision, so they run against a held
  * snapshot as well as a fresh read (tests/root-guard.test.ts).
  *
+ * The OAuth steps (`OAUTH_PAGES`) are never redirected: a person authorizing an
+ * agent may have no workspace yet, and naming the first one is that page's job.
+ *
  * /onboarding is FIRST RUN and stays that way (`onboardingWorkspaceCreated`
  * below). Creating an ADDITIONAL workspace is a different conversation with its
  * own in-shell entry point (/workspaces/new) — see that route for the argument.
@@ -239,7 +252,7 @@ export function onboardingWorkspaceCreated(stage: DashboardState["stage"]): bool
  * the lock and the bounce cannot disagree.
  */
 export function rootRedirect(pathname: string, state: RootState): "/onboarding" | "/" | "/numbers" | undefined {
-  if (!state.ok || pathname === CONNECT_LINK_PATH) return undefined
+  if (!state.ok || BEARER_LINK_PATHS.has(pathname) || OAUTH_PAGES.has(pathname)) return undefined
   const created = onboardingWorkspaceCreated(state.data.stage)
   if (!created && !PRE_WORKSPACE_ROUTES.has(pathname)) return "/onboarding"
   if (created && pathname === "/onboarding") return "/"
@@ -269,11 +282,39 @@ function rememberLocale(locale: Locale) {
   void rememberUserLocale({ data: { locale } }).catch(() => {})
 }
 
+/**
+ * What wraps the page: the tenant chrome for a session with a workspace; else the bare page,
+ * which still carries the step-up and backup-code sheets for a signed-in user, so a page
+ * outside the chrome (approving an agent with no active workspace) can ask for a second factor.
+ */
+export function rootChrome(state: { ok: boolean; data?: { stage: string }; user?: unknown }, pathname: string): "tenant" | "signed-in" | "bare" {
+  if (state.ok && state.data?.stage !== "no-organization" && !BEARER_LINK_PATHS.has(pathname) && !OAUTH_PAGES.has(pathname)) return "tenant"
+  return state.user ? "signed-in" : "bare"
+}
+
 function RootComponent() {
   const state = Route.useLoaderData()
   const pathname = useLocation({ select: (l) => l.pathname })
   const paused = state.ok ? sendingPaused(state.data) : null
   const setupWindow = state.ok ? setupWindowFor(state.data) : null
+  const chrome = rootChrome(state, pathname)
+  const router = useRouter()
+  // Held by the gateway, then the root reloads so the next page's banner agrees.
+  const dismissAlert = async (alert: ProactiveAlert) => {
+    const result = await dismissProactiveAlert({ data: alertRef(alert) })
+    if (result.ok) void router.invalidate()
+    // `false` from the gateway means it was already gone (cleared, or dismissed elsewhere): stays hidden.
+    return result.ok
+  }
+  const alerts = state.ok && "alerts" in state.data ? (state.data.alerts ?? []) : []
+  const canDismiss = state.ok && "canOperate" in state.data && state.data.canOperate
+  const notice =
+    paused || alerts.length ? (
+      <>
+        {paused ? <SendingNotice {...paused} heldMessages={state.heldMessages} /> : null}
+        {alerts.length ? <ProactiveAlerts alerts={alerts} dismiss={canDismiss ? dismissAlert : null} /> : null}
+      </>
+    ) : null
   useRootRefresh()
   useEffect(() => watchUnhandledSignIn(window), [])
   return (
@@ -283,22 +324,31 @@ function RootComponent() {
       lanternExempt={LANTERN_EXEMPT_PATHS.has(pathname)}
       analytics={analyticsFor(pathname, state.analytics)}
     >
-      {state.ok && state.data.stage !== "no-organization" && pathname !== CONNECT_LINK_PATH ? (
+      {chrome === "tenant" ? (
         // Authenticated tenant context. The chrome wraps every state that has
         // an organization, including the one with no WABA yet: the user is
         // signed in, so they must be able to see who they are and sign out.
         <>
-          <PageNotice.Provider value={paused ? <SendingNotice {...paused} heldMessages={state.heldMessages} /> : null}>
+          <PageNotice.Provider value={notice}>
             <AppShell strip={setupWindow ? <SetupWindowStrip {...setupWindow} /> : null} />
           </PageNotice.Provider>
           <StepUpSheet />
           <BackupCodesSheet />
           <ActivationDialog />
+          {state.copilot ? <CopilotWidget widget={state.copilot} /> : null}
         </>
       ) : (
         // Unauthenticated (or gateway-unreachable) root load: bare outlet so
         // the sign-in screen renders WITHOUT the app chrome around it.
-        <Outlet />
+        <>
+          <Outlet />
+          {chrome === "signed-in" ? (
+            <>
+              <StepUpSheet />
+              <BackupCodesSheet />
+            </>
+          ) : null}
+        </>
       )}
     </RootDocument>
     </SupportEmail.Provider>
@@ -356,7 +406,7 @@ function RootDocument({
 }
 
 /** Pre-auth brand surfaces — the silk owns the spectacle there. */
-const LANTERN_EXEMPT_PATHS = new Set([...PUBLIC_PATHS, "/invitations"])
+const LANTERN_EXEMPT_PATHS = new Set([...PUBLIC_PATHS, ...OAUTH_PAGES, "/invitations"])
 
 /**
  * The lantern (see #cursor-light in app.css). The trailing lerp is what makes

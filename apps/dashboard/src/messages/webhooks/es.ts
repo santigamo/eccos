@@ -8,7 +8,7 @@ export const es: WebhooksCopy = {
 
   tag: { forwarding: "reenviando", paused: "en pausa", noTarget: "sin destino" },
 
-  oneTarget: "Un destino por cuenta de WhatsApp Business · Todos sus números reenvían aquí",
+  oneTarget: "Un destino para el espacio de trabajo · Todos los números reenvían aquí salvo los que tienen uno propio",
 
   facts: {
     label: "Reenvío de un vistazo",
@@ -69,7 +69,7 @@ export const es: WebhooksCopy = {
     firstEventNote: "Un lote puede llevar varios; la cabecera nombra el primero.",
     signatureValue: "sha256=<HMAC-SHA256 en hex del cuerpo sin procesar>",
     signatureNote: "Solo se envía mientras hay un secreto de firma definido.",
-    idempotencyValue: "SHA-256 en hex del cuerpo sin procesar",
+    idempotencyValue: "la clave del lote, la misma en cada reintento",
     accepted: "Aceptado",
     acceptedValue: "cualquier 2xx",
     acceptedNote: "Cualquier otra respuesta se reintenta, y también si se agota el tiempo de espera.",
@@ -109,8 +109,26 @@ export const es: WebhooksCopy = {
     cancel: "Cancelar",
     saved: "Guardado. Destino de reenvío actualizado.",
     removed: "Quitado. Los eventos esperan un destino.",
+    overrideTitle: "Destino propio de este número",
+    overrideBody: "Los eventos de esta cuenta de WhatsApp Business van aquí en vez de al destino del espacio de trabajo.",
+    useWorkspace: "Usar el destino del espacio de trabajo",
+    confirmUseWorkspace: "¿Quitar el destino propio de este número y su secreto? Sus eventos irán al destino del espacio de trabajo, y esperarán en la cola mientras no haya ninguno.",
+    overrideRemoved: "Quitado. Este número reenvía al destino del espacio de trabajo.",
     confirmRemove:
-      "¿Quitar el destino de reenvío? Después no se reenvía nada, y los eventos esperan en la cola en vez de fallar contra un destino que ya no existe. El secreto de firma se conserva.",
+      "¿Quitar el destino de reenvío del espacio de trabajo? Los números sin destino propio dejan de reenviar, y sus eventos esperan en la cola en vez de fallar contra un destino que ya no existe. El secreto de firma se conserva.",
+  },
+
+  returnOrigin: {
+    title: "Origen de retorno",
+    body: "Adonde vuelven tus clientes tras conectar WhatsApp con una sesión de conexión. Un origen https, sin ruta: cada returnUrl que envíes debe estar en él.",
+    notSet: "Sin origen de retorno · Las sesiones de conexión se rechazan hasta que pongas uno",
+    label: "Origen",
+    invalid: "Usa https://host o https://host:puerto, sin ruta.",
+    save: "Guardar origen",
+    saved: "Guardado. Las sesiones de conexión vuelven a este origen.",
+    remove: "Quitar origen",
+    confirmRemove: "¿Quitar el origen de retorno? Las nuevas sesiones de conexión se rechazan hasta que pongas uno, y los clientes de las sesiones ya abiertas se quedan en la página de Eccos.",
+    removed: "Quitado. Las sesiones de conexión se rechazan hasta que pongas un origen.",
   },
 
   resubscribe: {

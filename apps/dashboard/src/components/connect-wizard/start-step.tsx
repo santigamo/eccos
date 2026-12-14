@@ -14,7 +14,7 @@ function BusinessMark() {
   );
 }
 
-/** 1: what to have, where the number lives, and "Open Meta". Replaces the old ready, path and brief steps. */
+/** 1: what to have, where the number lives, what Meta will check, and "Open Meta". */
 export function StartStep({
   path,
   onPath,
@@ -22,6 +22,7 @@ export function StartStep({
   onRegular,
   disabled,
   awaiting,
+  checklist,
   notice,
 }: {
   path: ConnectPath;
@@ -33,6 +34,8 @@ export function StartStep({
   disabled: boolean;
   /** Meta's script finished loading after the first click: the next click opens it. */
   awaiting: boolean;
+  /** What to check before Meta opens, on the Business app path. */
+  checklist?: ReactNode;
   notice?: ReactNode;
 }) {
   const { start: t } = useConnectCopy();
@@ -71,6 +74,7 @@ export function StartStep({
         </div>
         {path === "new-number" ? <p className="m-0 text-sm font-medium text-warning-foreground">{t.newNumber.warn}</p> : null}
       </fieldset>
+      {path === "business-app" ? checklist : null}
       {notice}
       <WizardFooter>
         <TextAction onClick={onRegular}>{t.regular.action}</TextAction>

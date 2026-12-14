@@ -43,6 +43,26 @@ export const it: ConnectCopy = {
     open: { action: "Apri Meta" },
     ready: { line: "Pronto. Clicca di nuovo per aprire Meta." },
     computer: { label: "Meglio da un computer", action: "Copia il link" },
+    check: {
+      label: "Prima di aprire Meta",
+      line: "Meta segnala un problema per tentativo. Controllali tutti e cinque prima.",
+      answers: { yes: "Sì", no: "No", unsure: "Non so" },
+      how: { action: "Come lo controllo?" },
+      release: { action: "Farlo liberare" },
+      items: {
+        admin: {
+          line: "Il mio Facebook è admin del portfolio aziendale",
+          detail: "In Impostazioni aziendali, sotto Persone, il tuo accesso deve essere “Accesso completo”. Non hai ancora un portfolio? Meta ti permette di crearne uno.",
+        },
+        app: { line: "WhatsApp Business è aggiornato", detail: "Aggiornalo dall'App Store o da Google Play." },
+        "meta-ai": { line: "Meta Business Agent è disattivato nell'app" },
+        page: { line: "Il numero non è collegato a una Pagina Facebook" },
+        provider: {
+          line: "Il numero non è con un altro fornitore",
+          detail: "È mai stato collegato a un chatbot, un CRM, un'agenzia o un altro fornitore dell'API di WhatsApp? Allora probabilmente è ancora lì.",
+        },
+      },
+    },
   },
 
   live: {
@@ -70,8 +90,22 @@ export const it: ConnectCopy = {
     title: "Il tuo numero è collegato",
     yourNumber: { label: "Il tuo numero" },
     continue: { action: "Continua" },
-    suspect: { line: "Meta ha rifiutato l'importazione della cronologia. Prova l'invio prima di usarlo." },
-    test: { action: "Prova l'invio" },
+    suspect: { line: "Meta ha rifiutato l'importazione della cronologia. Invia una prova prima di usarlo." },
+    selfTest: {
+      title: "Mandami un WhatsApp di prova",
+      line: "Arriva al tuo cellulare personale e dimostra che il numero funziona.",
+      phone: { label: "Il tuo cellulare personale", sample: "+39 312 345 6789" },
+      send: { action: "Invia la prova" },
+      sending: { label: "Invio in corso" },
+      sent: { line: "Inviato. In attesa che arrivi al tuo telefono." },
+      stalled: { line: "Meta non l'ha ancora confermato. Controlla il numero e rinvialo." },
+      delivered: { line: "Consegnato. Il tuo numero funziona." },
+      invalid: { line: "Scrivilo con il prefisso internazionale, iniziando con +." },
+      business: { line: "È il numero che hai appena collegato. Usa il tuo personale." },
+      noSample: { line: "Meta non ha creato il messaggio di esempio. Continua per un'altra prova." },
+      failed: { line: "Non siamo riusciti a inviare la prova. Riprova tra un momento." },
+      undelivered: (reason: string | null) => `Meta non l'ha consegnato${reason ? `: ${reason}` : ""}. Controlla il numero e riprova.`,
+    },
   },
 
   stuck: {
@@ -169,6 +203,12 @@ export const it: ConnectCopy = {
       title: "Passa prima a WhatsApp Business",
       line: "Le tue chat vengono con te.",
       detail: "Installa WhatsApp Business, accedi con lo stesso numero e porta le tue chat. Meta spesso vuole circa una settimana di uso normale prima di collegarlo.",
+    },
+    "portfolio-limit": {
+      title: "Scegli il portfolio aziendale che hai già",
+      line: "Meta non ti lascia crearne un altro.",
+      where: "meta",
+      detail: "Meta limita quanti portfolio può creare una persona. Quando Meta chiede il portfolio aziendale, scegline uno esistente. Nessuno va bene? Eliminane uno inutilizzato in Impostazioni aziendali; l'eliminazione diventa definitiva dopo 24 ore.",
     },
     popup: {
       title: "Il browser ha bloccato Meta",

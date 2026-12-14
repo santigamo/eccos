@@ -18,7 +18,15 @@ import { getAppConfig, tenantConfig } from "./tenant-config";
 import { watchGraph } from "./token-health";
 import { withTimeout } from "./with-timeout";
 import { getControlPlaneStub as getControlPlane } from "./control-plane-stub";
-import { WABA_ID_PATTERN, type AccountWaba } from "./control-plane";
+import {
+  PHONE_NUMBER_ID_PATTERN,
+  WABA_ID_PATTERN,
+  type AccountWaba,
+} from "./control-plane";
+import { parseWabaReference } from "./waba-reference";
+import { openConnectSession, platformWaba, setReference } from "./platform-api";
+import { scanProactiveAlerts } from "./proactive-alert-scan";
+import { readWabaHealth } from "./waba-health";
 import { bulkRefusal, sendBlockCode } from "./capabilities";
 import { eventCounts, messageDrops, webhookShape, webhookWabaIds, type MessageDrops } from "./webhook-diagnostics";
 import { isIdempotencyKey, sendBodyHash, validateSubscriberUrl } from "./gateway";
@@ -27,9 +35,14 @@ import { parseEventsQuery } from "./events-query";
 import { exportStream } from "./export-stream";
 import { exportCooldownMs } from "./export-usage";
 import { isSubscriptionRequired, SEND_REFUSED_ERROR, SUBSCRIPTION_REQUIRED } from "./connect-policy";
+import { reconcileWabaPhones } from "./phone-reconcile";
 import { reconcilePendingWabas, reconcileWaba } from "./provisioning";
 import { syncFieldsByWaba } from "./sync-capture";
 import { parseAccountUpdates } from "@eccos/core/account-update";
+import { parseAccountAlerts } from "@eccos/core/account-alerts";
+import { parseTemplateStatusUpdates } from "@eccos/core/template-status";
+import { ACCOUNT_SUSPENDED, SUSPENDED_SEND_ERROR, isAccountSuspended } from "./account-suspension";
+import { sendOpsAlert } from "./ops-alert";
 import { checkActiveWabas, checkWaba } from "./meta-check";
 import { purgeRemovedWabas } from "./waba-purge";
 import { EccosGateway as Gateway } from "./gateway";
@@ -94,6 +107,14 @@ async function ownedWaba(
 
 /** What a send gets, with HTTP 402, while the account's billing status blocks sends. */
 const SEND_REFUSED = { ok: false, error: SEND_REFUSED_ERROR, code: SUBSCRIPTION_REQUIRED } as const;
+
+/** What a send gets, with HTTP 403, while the operator suspends the account. */
+const SEND_SUSPENDED = { ok: false, error: SUSPENDED_SEND_ERROR, code: ACCOUNT_SUSPENDED } as const;
+
+/** New broadcasts and scheduled sends while the WABA's bulk sends are paused (`bulk-pause.ts`). */
+function bulkPaused(c: AppContext, waba: AccountWaba): Response | null {
+  return waba.bulkPause ? c.json({ ok: false, error: "bulk_paused", reason: waba.bulkPause }, 409) : null;
+}
 
 const SEND_STATE_HEADER = "X-Eccos-Send-State";
 
@@ -245,25 +266,29 @@ app.get("/webhooks/meta", (c) => {
   return c.text("Forbidden", 403);
 });
 
-type BatchRoute = { action: "ingest"; phoneNumberIds: string[] } | { action: "hold" } | { action: "ignore"; reason: string };
+type BatchRoute =
+  | { action: "ingest"; phoneNumberIds: string[] }
+  | { action: "hold" }
+  | { action: "reconcile"; accountId: string; phoneNumberId: string }
+  | { action: "ignore"; reason: string };
 
 /** Ingest when the WABA and phone are registered and active or disconnected (Meta may still
  * deliver: only sends stop); hold while the WABA is pending (provisioning or re-provisioning)
- * or failed (an operator can still recover it), so its messages are not lost; else ignore. */
+ * or failed (an operator can still recover it), so its messages are not lost; reconcile a
+ * number an active WABA gained after onboarding (`phone-reconcile.ts`); else ignore.
+ * Throws when the control plane cannot be read. */
 async function routeBatch(cp: ReturnType<typeof getControlPlane>, batch: MetaWebhookBatch): Promise<BatchRoute> {
   if (!WABA_ID_PATTERN.test(batch.wabaId)) return { action: "ignore", reason: "invalid_waba_id" };
-  try {
-    const waba = await cp.getWabaById(batch.wabaId);
-    if (!waba) return { action: "ignore", reason: "unknown_waba" };
-    if (waba.status !== "active" && waba.status !== "disconnected") return { action: "hold" };
-    const phoneNumberIds = waba.phones.map((p) => p.phoneNumberId);
-    if (batch.phoneNumberId !== null && !phoneNumberIds.includes(batch.phoneNumberId)) {
-      return { action: "ignore", reason: "phone_not_registered" };
-    }
-    return { action: "ingest", phoneNumberIds };
-  } catch {
-    return { action: "ignore", reason: "lookup_failed" };
+  const waba = await cp.getWabaById(batch.wabaId);
+  if (!waba) return { action: "ignore", reason: "unknown_waba" };
+  if (waba.status !== "active" && waba.status !== "disconnected") return { action: "hold" };
+  const phoneNumberIds = waba.phones.map((p) => p.phoneNumberId);
+  if (batch.phoneNumberId !== null && !phoneNumberIds.includes(batch.phoneNumberId)) {
+    return waba.status === "active"
+      ? { action: "reconcile", accountId: waba.accountId, phoneNumberId: batch.phoneNumberId }
+      : { action: "ignore", reason: "phone_not_registered" };
   }
+  return { action: "ingest", phoneNumberIds };
 }
 
 /** Alerts the operator, off the response path, when an active WABA's messages lack a
@@ -325,6 +350,43 @@ async function applyAccountUpdates(c: AppContext, cid: string, payload: unknown)
   return updates.length;
 }
 
+/**
+ * Queues each `message_template_status_update` as a `template_status` notice to the WABA's
+ * owner (`platform-notices.ts`): never an event, never what activates the account. Throws when
+ * one could not be stored, so Meta retries.
+ */
+async function applyTemplateStatus(c: AppContext, cid: string, payload: unknown): Promise<number> {
+  const updates = parseTemplateStatusUpdates(payload);
+  for (const { wabaId, at, ...template } of updates) {
+    const meta = { wabaId, templateId: template.templateId, templateStatus: template.status, reason: template.reason ?? null };
+    let queued: boolean;
+    try {
+      queued = await getControlPlane(c.env).queueTemplateStatus(wabaId, { type: "template_status", at: at ?? Date.now(), ...template });
+    } catch (error) {
+      logEvent("webhook_template_status", cid, 503, { ...meta, errorType: error instanceof Error ? error.name : "unknown" });
+      throw error;
+    }
+    logEvent("webhook_template_status", cid, 200, { ...meta, queued });
+  }
+  return updates.length;
+}
+
+const ALERTED_SEVERITIES: ReadonlySet<string> = new Set(["CRITICAL", "WARNING"]);
+
+/** Logs every `account_alerts` change with ids and enums only, and alerts the operator on the ones that may need action. */
+function logAccountAlerts(c: AppContext, cid: string, payload: unknown): number {
+  const alerts = parseAccountAlerts(payload);
+  for (const alert of alerts) {
+    const { wabaId, entityType, entityId, severity, status, type } = alert;
+    logEvent("webhook_account_alert", cid, 200, { wabaId, entityType, entityId, severity, alertStatus: status, alertType: type });
+    if (!ALERTED_SEVERITIES.has(severity)) continue;
+    c.executionCtx.waitUntil(
+      sendOpsAlert(c.env, `Eccos: Meta account alert ${severity} ${type} (${status})\nWABA ${wabaId ?? "?"} · ${entityType} ${entityId ?? "?"}`),
+    );
+  }
+  return alerts.length;
+}
+
 app.post("/webhooks/meta", async (c) => {
   // Note: logging happens right before each early return so the handler keeps
   // returning quickly — no extra I/O or awaits are added on this path.
@@ -375,18 +437,24 @@ app.post("/webhooks/meta", async (c) => {
     });
     return c.json({ ok: false, error: "sync capture failed" }, 503);
   }
-  let accountUpdates = 0;
+  let wabaChanges = 0;
   try {
-    accountUpdates = await applyAccountUpdates(c, cid, payload);
+    wabaChanges = await applyAccountUpdates(c, cid, payload);
   } catch {
     return c.json({ ok: false, error: "account update failed" }, 503);
   }
+  try {
+    wabaChanges += await applyTemplateStatus(c, cid, payload);
+  } catch {
+    return c.json({ ok: false, error: "template status failed" }, 503);
+  }
+  wabaChanges += logAccountAlerts(c, cid, payload);
   const batches = mergeBatches([...parseMetaWebhookBatches(payload), ...parseMetaEchoesBatches(payload)]);
   const drops = messageDrops(payload);
   for (const drop of drops) logEvent("webhook_dropped", cid, 200, { ...drop });
   alertDrops(c, drops);
   if (batches.length === 0) {
-    if (accountUpdates > 0 && !syncCaptured) return c.json({ ok: true, received: 0 });
+    if (wabaChanges > 0 && !syncCaptured) return c.json({ ok: true, received: 0 });
     logEvent("webhook_ignored", cid, 200, {
       reason: syncCaptured ? "sync_only" : "no_events",
       wabaIds: webhookWabaIds(payload),
@@ -396,17 +464,54 @@ app.post("/webhooks/meta", async (c) => {
     return c.json({ ok: true, received: 0 });
   }
   // Only ingest WABAs AND phone numbers registered in the control plane;
-  // unregistered batches are ignored while the webhook still answers 200.
+  // unregistered batches are ignored while the webhook still answers 200. Every batch is
+  // routed first, so a failed lookup answers 5xx before any batch is held or ingested.
+  const routed: Array<{ batch: MetaWebhookBatch; route: BatchRoute }> = [];
+  const routedAt = Date.now();
+  for (const batch of batches) {
+    try {
+      routed.push({ batch, route: await routeBatch(cp, batch) });
+    } catch (error) {
+      Sentry.captureException(error);
+      logEvent("webhook_lookup_failed", cid, 503, {
+        bodyBytes: rawBody.length,
+        wabaId: batch.wabaId,
+        errorType: error instanceof Error ? error.name : "unknown",
+      });
+      return c.json({ ok: false, error: "lookup failed" }, 503);
+    }
+  }
   const known: Array<{ batch: MetaWebhookBatch; phoneNumberIds: string[] }> = [];
   const pending: MetaWebhookBatch[] = [];
-  for (const batch of batches) {
-    const route = await routeBatch(cp, batch);
+  const unknownPhones: Array<{ batch: MetaWebhookBatch; accountId: string; phoneNumberId: string }> = [];
+  for (const { batch, route } of routed) {
     if (route.action === "ingest") known.push({ batch, phoneNumberIds: route.phoneNumberIds });
     else if (route.action === "hold") pending.push(batch);
+    else if (route.action === "reconcile") unknownPhones.push({ batch, ...route });
     else ignoreBatch(cid, batch, route.reason);
   }
   // Holding is storing: a failed hold answers 5xx so Meta retries, like a failed ingest.
   try {
+    for (const { batch, accountId, phoneNumberId } of unknownPhones) {
+      const hold = await getGatewayStubForWaba(c.env, batch.wabaId).holdUnknownPhone(phoneNumberId, batch.events);
+      if ("endedAt" in hold) {
+        // A reconcile that ended since this batch was routed may have adopted the number.
+        const waba = hold.endedAt >= routedAt ? await cp.getWabaById(batch.wabaId) : null;
+        const operational = waba?.status === "active" || waba?.status === "disconnected";
+        const phoneNumberIds = operational ? waba.phones.map((p) => p.phoneNumberId) : [];
+        if (phoneNumberIds.includes(phoneNumberId)) known.push({ batch, phoneNumberIds });
+        else ignoreBatch(cid, batch, "phone_not_registered");
+        continue;
+      }
+      if (hold.startedAt !== null) {
+        c.executionCtx.waitUntil(reconcileWabaPhones(c.env, accountId, batch.wabaId, phoneNumberId, hold.startedAt));
+      }
+      if (!hold.held) {
+        ignoreBatch(cid, batch, "hold_full");
+      } else {
+        logEvent("webhook_held", cid, 200, { wabaId: batch.wabaId, phoneNumberId, eventCount: batch.events.length, heldEvents: hold.heldEvents, reason: "phone_reconcile" });
+      }
+    }
     for (const batch of pending) {
       const { held, heldEvents } = await getGatewayStubForWaba(c.env, batch.wabaId).hold(batch.phoneNumberId, batch.events);
       if (!held) {
@@ -424,7 +529,7 @@ app.post("/webhooks/meta", async (c) => {
     Sentry.captureException(error);
     logEvent("webhook_hold_failed", cid, 503, {
       bodyBytes: rawBody.length,
-      wabaIds: pending.map((batch) => batch.wabaId).join(","),
+      wabaIds: [...pending, ...unknownPhones.map(({ batch }) => batch)].map((batch) => batch.wabaId).join(","),
       errorType: error instanceof Error ? error.name : "unknown",
     });
     return c.json({ ok: false, error: "hold failed" }, 503);
@@ -691,6 +796,7 @@ async function registerWabaRoute(c: AppContext) {
   } catch (err) {
     const error = errorMessage(err);
     if (isSubscriptionRequired(err)) return c.json({ ok: false, error, code: "subscription_required" }, 402);
+    if (isAccountSuspended(err)) return c.json({ ok: false, error, code: ACCOUNT_SUSPENDED }, 403);
     return c.json({ ok: false, error }, /already registered to another account/.test(error) ? 409 : 400);
   }
 }
@@ -737,6 +843,81 @@ app.post("/v1/accounts/:accountId/keys/:keyId/revoke", revokeKeyRoute);
 app.post("/v1/accounts/:accountId/wabas", registerWabaRoute);
 app.post("/v1/accounts/:accountId/wabas/:wabaId/reconcile", reconcileWabaRoute);
 
+// --- WABA registry -------------------------------------------------------------
+
+const INVALID_REFERENCE = "invalid reference: expected 1-128 printable ASCII characters";
+
+app.get("/v1/wabas", async (c) => {
+  const referenceQuery = c.req.query("reference");
+  const reference = referenceQuery === undefined ? undefined : parseWabaReference(referenceQuery);
+  if (reference === null) return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
+  const phoneNumberId = c.req.query("phoneNumberId")?.trim();
+  if (phoneNumberId !== undefined && !PHONE_NUMBER_ID_PATTERN.test(phoneNumberId)) {
+    return c.json({ ok: false, error: "invalid phoneNumberId" }, 400);
+  }
+  const wabas = await getControlPlane(c.env).listWabas(c.get("account").accountId, { reference, phoneNumberId });
+  noStore(c);
+  return c.json({ ok: true, wabas: wabas.map(platformWaba) });
+});
+
+app.patch("/v1/wabas/:wabaId", async (c) => {
+  const cid = correlationId(c);
+  const wabaId = requestedWabaId(c).trim();
+  const body = (await c.req.json().catch(() => null)) as { reference?: unknown } | null;
+  const result = await setReference(c.env, c.get("account").accountId, wabaId, body?.reference);
+  if (result.ok) {
+    logEvent("waba_reference", cid, 200, { wabaId });
+    return c.json(result);
+  }
+  if (result.code === "invalid_reference") return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
+  if (result.code === "not_found") {
+    logEvent("waba_reference", cid, 404, { wabaId });
+    return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  }
+  logEvent("waba_reference", cid, 409, { wabaId });
+  return c.json({ ok: false, error: result.code }, 409);
+});
+
+// A platform's customer connects through a one-time link that lands back on the platform.
+app.post("/v1/connect-sessions", async (c) => {
+  const cid = correlationId(c);
+  const body = (await c.req.json().catch(() => null)) as { reference?: unknown; returnUrl?: unknown } | null;
+  const session = await openConnectSession(c.env, c.get("account").accountId, new URL(c.req.url).origin, body ?? {});
+  if (session.ok) {
+    logEvent("connect_session", cid, 201, { sessionId: session.sessionId });
+    noStore(c);
+    return c.json(session, 201);
+  }
+  if (session.code === "invalid_reference") return c.json({ ok: false, error: INVALID_REFERENCE }, 400);
+  if (session.code === "connect_unconfigured") {
+    logEvent("connect_session", cid, 503, {});
+    return c.json({ ok: false, error: session.detail }, 503);
+  }
+  const status = session.code === "return_url_not_allowed" || session.code === "return_origin_not_set" ? 400 : 403;
+  logEvent("connect_session", cid, status, session.code === ACCOUNT_SUSPENDED ? { reason: ACCOUNT_SUSPENDED } : {});
+  return c.json({ ok: false, error: session.code }, status);
+});
+
+app.get("/v1/wabas/:wabaId/health", async (c) => {
+  const cid = correlationId(c);
+  const { accountId } = c.get("account");
+  const wabaId = requestedWabaId(c).trim();
+  const waba = await getControlPlane(c.env).getWabaById(wabaId);
+  if (waba?.accountId !== accountId) {
+    logEvent("waba_health", cid, 404, { wabaId });
+    return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  }
+  const limiter = c.env.READ_RATE_LIMITER;
+  if (limiter && !(await limiter.limit({ key: `${accountId}:${waba.wabaId}` })).success) {
+    logEvent("waba_health", cid, 429, { wabaId });
+    return c.json({ ok: false, error: "rate limited" }, 429);
+  }
+  const health = await readWabaHealth(c.env, waba);
+  logEvent("waba_health", cid, 200, { wabaId, health: health.health });
+  noStore(c);
+  return c.json({ ok: true, ...health });
+});
+
 // --- Stateful per-account routes ----------------------------------------------
 
 /** Resolves the WABA + phone for a send, enforcing account ownership,
@@ -753,9 +934,10 @@ async function tenantSendTarget(
       recipient: string;
       metaBody: Record<string, unknown>;
     }
-  | { ok: false; status: 400 | 402 | 404; error: string; code?: typeof SUBSCRIPTION_REQUIRED }
+  | { ok: false; status: 400 | 402 | 403 | 404; error: string; code?: typeof SUBSCRIPTION_REQUIRED | typeof ACCOUNT_SUSPENDED }
 > {
   const waba = await getControlPlane(c.env).getWabaForSend(c.get("account").accountId, requestedWabaId(c));
+  if (waba === ACCOUNT_SUSPENDED) return { ...SEND_SUSPENDED, status: 403 };
   if (waba === SUBSCRIPTION_REQUIRED) return { ...SEND_REFUSED, status: 402 };
   if (!waba) return { ok: false, status: 404, error: "WABA is not configured" };
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
@@ -1029,8 +1211,14 @@ async function createBroadcastRoute(c: AppContext) {
     return c.json({ ok: false, error: "Idempotency-Key must be 1-255 printable ASCII characters" }, 400);
   }
   const waba = await getControlPlane(c.env).getWabaForSend(account.accountId, requestedWabaId(c));
+  if (waba === ACCOUNT_SUSPENDED) return c.json(SEND_SUSPENDED, 403);
   if (waba === SUBSCRIPTION_REQUIRED) return c.json(SEND_REFUSED, 402);
   if (!waba) return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  const paused = bulkPaused(c, waba);
+  if (paused) {
+    logEvent("broadcast_create", cid, 409, { wabaId: waba.wabaId, reason: "bulk_paused" });
+    return paused;
+  }
   if (Number(c.req.header("content-length") ?? 0) > MAX_BROADCAST_BODY_BYTES) {
     return c.json({ ok: false, error: "request body is too large" }, 413);
   }
@@ -1168,8 +1356,14 @@ async function putScheduledRoute(c: AppContext) {
     return c.json({ ok: false, error: "key must be 1-128 characters: letters, digits, . _ : -" }, 400);
   }
   const waba = await getControlPlane(c.env).getWabaForSend(account.accountId, requestedWabaId(c));
+  if (waba === ACCOUNT_SUSPENDED) return c.json(SEND_SUSPENDED, 403);
   if (waba === SUBSCRIPTION_REQUIRED) return c.json(SEND_REFUSED, 402);
   if (!waba) return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  const paused = bulkPaused(c, waba);
+  if (paused) {
+    logEvent("scheduled_put", cid, 409, { wabaId: waba.wabaId, reason: "bulk_paused" });
+    return paused;
+  }
   const notVerified = bulkRefused(c, waba);
   if (notVerified) {
     logEvent("scheduled_put", cid, 409, { wabaId: waba.wabaId, reason: waba.sendState });
@@ -1346,9 +1540,17 @@ const worker = {
   fetch: app.fetch,
   scheduled: async (_controller: ScheduledController, env: Bindings): Promise<void> => {
     await reconcilePendingWabas(env);
+    // Platform notices whose handoff right after the change failed.
+    await getControlPlane(env)
+      .deliverWabaNotices()
+      .catch(() => console.warn(JSON.stringify({ level: "warn", area: "notices", event: "handoff-error" })));
     await getControlPlane(env)
       .runFunnelTimers()
       .catch(() => console.warn(JSON.stringify({ level: "warn", area: "funnel", event: "timers-error" })));
+    // Before the mail below, so a fresh alert's email goes out on the same tick.
+    await scanProactiveAlerts(env).catch(() =>
+      console.warn(JSON.stringify({ level: "warn", area: "alerts", event: "scan-error" })),
+    );
     await getControlPlane(env)
       .sendFunnelMail()
       .catch(() => console.warn(JSON.stringify({ level: "warn", area: "funnel", event: "mail-error" })));

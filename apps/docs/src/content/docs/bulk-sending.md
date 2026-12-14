@@ -47,8 +47,9 @@ Eccos checks the request before queueing anything:
 |---|---|
 | `202` | Queued. The body is the broadcast (below). |
 | `400` | A malformed request. When recipients are invalid, `invalid` lists them (`index`, `error`, up to 100) and nothing is queued. |
+| `403` | `account_suspended`: Eccos suspended your workspace. Contact support. |
 | `404` | The WhatsApp Business Account, or the phone number, is not connected to your account. |
-| `409` | Five broadcasts are already running on this WhatsApp Business Account. Wait for one to finish or cancel one. Or `send_not_verified` / `send_blocked` (with `sendState`): the number cannot broadcast yet, see below. |
+| `409` | Five broadcasts are already running on this WhatsApp Business Account. Wait for one to finish or cancel one. Or `send_not_verified` / `send_blocked` (with `sendState`): the number cannot broadcast yet, see below. Or `bulk_paused` (with `reason`): see [Paused for reputation](#paused-for-reputation). |
 | `413` | The request body is over 8 MB. Split the recipients into several broadcasts. |
 | `422` | `template_not_found` or `template_not_approved` (with `templateStatus`) for that name and language, or `idempotency_key_reused`. |
 | `502` | Eccos could not read your templates from Meta. Nothing was queued. |
@@ -75,7 +76,7 @@ the console's Numbers page; once Meta delivers it, broadcasts can start.
 - **Never twice.** When Meta does not answer, or answers with a 5xx, the message may have been
   sent, so Eccos never retries it. The recipient ends as `unknown`: check the conversation.
 - **Errors for everyone stop it.** An invalid token, a locked, blocked or unpaid account or
-  number, or a template that no longer exists or is paused (codes 10, 190, 200, 368, 131031,
+  number, or a template that no longer exists or is paused (codes 10, 190, 200, 131031,
   131042, 131045, 131048, 132001, 132007, 132015, 132016, 133010) would fail every remaining
   recipient. The broadcast stops as `halted`, with the reason in `haltReason`, and the
   recipients not yet attempted are `cancelled`. It also stops if its first 20 sends all fail.
@@ -88,7 +89,24 @@ the console's Numbers page; once Meta delivers it, broadcasts can start.
   it goes on once the subscription is active.
 - **The number gets blocked.** If Meta starts refusing the number's sends with an account or
   billing error, including on a `failed` status of one of its earlier messages, a running
-  broadcast stops as `halted` with that code in `haltReason`.
+  broadcast stops as `halted` with that code in `haltReason`. Error `368`, Meta's temporary block,
+  is the exception: the recipient goes back to `queued` and the broadcast waits (below).
+
+## Paused for reputation
+
+Eccos pauses the broadcasts and [scheduled sends](/scheduled-sends) of a WhatsApp Business
+Account when Meta signals damage to its reputation: one of its numbers is rated `RED` (read once a
+day, see [`quality`](/wabas#health-of-a-waba)), or Meta refused one of its sends with error `368`.
+Messages to one person still go out.
+
+- A new broadcast or scheduled send answers `409` `{"ok":false,"error":"bulk_paused","reason":"quality_red"}`
+  (or `"meta_368"`). Nothing is queued.
+- A running broadcast waits with its recipients `queued`, and pending scheduled sends wait (and
+  expire at `expiresAt`). Neither is cancelled.
+- `quality_red` ends at the next daily read that finds no `RED` number. `meta_368` ends only when
+  Eccos support lifts it; until a send from the number is delivered again, broadcasts keep waiting.
+- A delivered message never ends a pause: it may belong to a send from before the refusal.
+- [`GET /v1/wabas/{wabaId}/health`](/wabas#health-of-a-waba) shows it in `bulkPause`.
 
 Every message is a normal send: it appears in your logs and conversations, and your webhook
 receives its `sent`, `delivered`, `read` and `failed` [status events](/event-reference). Each of

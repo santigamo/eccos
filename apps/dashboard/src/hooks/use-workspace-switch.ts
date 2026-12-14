@@ -5,7 +5,7 @@ import { useState } from "react"
 
 import type { ErrorCopy, Said } from "../messages/errors"
 import { selectOrganization } from "../organizations"
-import { resetClientState } from "./client-state"
+import { leaveScope } from "./client-state"
 
 /**
  * The one client path that changes which workspace this session is scoped to.
@@ -48,11 +48,10 @@ export function useWorkspaceSwitch(): WorkspaceSwitch {
           setPendingId(null)
           return
         }
-        resetClientState()
         // Full reload: the root loader re-resolves the tenant server-side.
         // Deliberately leaves `pendingId` set — the button stays busy until the
         // document goes away, instead of flashing back to idle.
-        window.location.reload()
+        leaveScope()
       } catch (err) {
         if (followSignIn(err)) return
         const detail = err instanceof Error ? err.message : String(err)

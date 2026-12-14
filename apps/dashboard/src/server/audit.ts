@@ -11,6 +11,11 @@
  */
 
 export type SensitiveAction =
+  /**
+   * A forwarding target written: the account's (`scope: "account"`) or one number's own
+   * (`scope: "waba"`, with its wabaId). Never the URL or the secret: `resource` says
+   * whether each was set, kept or removed.
+   */
   | "subscriber_config_write"
   | "resubscribe"
   | "connect_start"
@@ -122,6 +127,8 @@ export type SensitiveAction =
   | "api_key_revoke"
   /** The workspace renamed. Ids only, never the name; `detail` says when the gateway's copy did not follow. */
   | "workspace_rename"
+  /** A platform's return origin set or removed. Carries only `set` or `removed`, never the origin. */
+  | "platform_return_origin_write"
   /** The workspace's conversation retention changed. Carries the stored window
    * in days (null = keep forever); no conversation content. */
   | "conversation_retention_set"
@@ -140,7 +147,20 @@ export type SensitiveAction =
    * other funnel steps (`funnel_activated`, `funnel_paid`, `funnel_paused`) are logged
    * by the gateway in this same shape.
    */
-  | "funnel_checkout_started";
+  | "funnel_checkout_started"
+  /** An agent asked a person to approve sensitive actions; `resource.tool` is the tool that asked. */
+  | "agent_elevation_request"
+  /** A person approved (or was refused approving) an agent's sensitive actions for 24 hours. */
+  | "agent_elevation_approve"
+  /** A person accepted an agent's consent: `resource.scopes` are the scopes granted. Never the code. */
+  | "agent_grant_issue"
+  /** A person ended an agent's elevation, or revoked its grant, under Connected agents. */
+  | "agent_elevation_end"
+  | "agent_grant_revoke"
+  /** A secret claim redeemed. Ids and the kind only, never the token or the secret. */
+  | "secret_claim_redeem"
+  /** A support copilot host token minted, which starts one session of the account's quota. */
+  | "copilot_session_start";
 
 export interface AuditEvent {
   action: SensitiveAction;
@@ -154,6 +174,9 @@ export interface AuditEvent {
   resource?: Record<string, string | number | null>;
   outcome: "success" | "denied" | "failed";
   detail?: string;
+  /** Set when an agent acted through MCP, with its OAuth client id. */
+  via?: "mcp";
+  clientId?: string;
 }
 
 export function auditEvent(event: AuditEvent): void {

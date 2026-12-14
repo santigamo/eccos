@@ -161,7 +161,7 @@ export function IssuedKeyNotice({ issued, onDone }: { issued: IssuedApiKey; onDo
   return (
     <div className="border border-(--line-strong) bg-(--ghost-fill) p-3">
       <span className={`block ${MACHINE_CLASS}`}>{m.issued.title}</span>
-      <code className="mt-2 block font-mono text-xs break-all text-foreground">{issued.apiKey}</code>
+      <code data-avisso-mask className="mt-2 block font-mono text-xs break-all text-foreground">{issued.apiKey}</code>
       <p className="mt-2 mb-0 text-xs text-warning-foreground">
         {m.issued.warning}
       </p>
@@ -330,7 +330,7 @@ export function SendSnippet(input: SnippetInput) {
   const snippet = sendSnippet(input);
   return (
     <div>
-      <pre className="m-0 overflow-x-auto border border-(--line) p-3 font-mono text-xs text-foreground">
+      <pre data-avisso-mask={input.apiKey ? "" : undefined} className="m-0 overflow-x-auto border border-(--line) p-3 font-mono text-xs text-foreground">
         {snippet}
       </pre>
       <a

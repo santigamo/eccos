@@ -55,14 +55,14 @@ describe("connect_link_create", () => {
       connectedPhone: null,
       createdByYou: true,
       detail: expect.stringMatching(/^Give this link to the person who manages the business's WhatsApp; they open it in a browser/),
-      nextTool: "connect_status",
+      nextTool: "connect_link_get",
     });
     expect(await gatewayStub.connectLinkIssues()).toEqual([{ accountId: "acct-a", creatorUserId: actor.userId, replace: false }]);
     const token = link.url.split("#")[1] ?? "";
     expect(infoLines.length).toBeGreaterThan(0);
     expect(infoLines.join("\n")).not.toContain(token);
     expect(infoLines.map((line) => JSON.parse(line))).toEqual([
-      expect.objectContaining({ area: "audit", action: "connect_link_create", resource: { replace: "false" }, outcome: "success" }),
+      expect.objectContaining({ area: "audit", action: "connect_link_create", resource: { replace: "false" }, outcome: "success", detail: "created" }),
     ]);
   });
 
@@ -75,8 +75,8 @@ describe("connect_link_create", () => {
     const link = await create(client);
     await client.close();
 
-    expect(link).toMatchObject({ status: "exists", url: null, state: "opened", createdByYou: false, nextTool: "connect_status" });
-    expect(link.detail).toMatch(/its URL was shown only to whoever made it\..*call connect_link_create with replace: true\.$/);
+    expect(link).toMatchObject({ status: "exists", url: null, state: "opened", createdByYou: false, nextTool: "connect_link_get" });
+    expect(link.detail).toMatch(/Its URL was shown only to whoever made it\. If the person lost it, call connect_link_create with replace: true; that stops the one they opened\.$/);
     expect(await gatewayStub.connectLinkIssues()).toEqual([]);
   });
 
@@ -87,13 +87,49 @@ describe("connect_link_create", () => {
     });
     const actor = elevated();
     const client = await connect(await grantToken(actor));
-    expect(await create(client)).toMatchObject({ status: "exists", state: "connected", connectedPhone: "+34 600 111" });
+    const used = await create(client);
+    expect(used).toMatchObject({ status: "exists", state: "connected", connectedPhone: "+34 600 111" });
+    expect(used.detail).toBe(
+      "The link connected +34 600 111. Call numbers_list to follow its setup. That link is spent. To connect another number, call connect_link_create with replace: true.",
+    );
     const replaced = await create(client, { replace: true });
     await client.close();
 
     expect(replaced).toMatchObject({ status: "created", url: expect.stringMatching(LINK_URL), createdByYou: true });
     expect(await gatewayStub.connectLinkIssues()).toEqual([{ accountId: "acct-a", creatorUserId: actor.userId, replace: true }]);
     expect((await gatewayStub.calls()).filter((entry) => entry.method === "getConnectLink")).toHaveLength(1);
+  });
+
+  it("offers the replacement as nextTool to a connection that cannot follow the link's setup", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a"),
+      connectLink: { state: "connected", expiresAt: Date.UTC(2026, 10, 30), connectedPhone: "+34 600 111", creatorUserId: "u" },
+    });
+    const client = await connect(await grantToken(elevated({ actions: ["administer"] }), ["eccos:administer"]));
+    const used = await create(client);
+    await client.close();
+
+    expect(used).toMatchObject({
+      status: "exists",
+      detail: "The link connected +34 600 111. That link is spent. To connect another number, call connect_link_create with replace: true.",
+      nextTool: "connect_link_create",
+    });
+  });
+
+  it("says in the audit line whether the link was created, replaced or already existed", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a"),
+      connectLink: { state: "pending", expiresAt: Date.UTC(2026, 10, 30), connectedPhone: null, creatorUserId: "u" },
+    });
+    const client = await connect(await grantToken(elevated()));
+    await create(client);
+    await create(client, { replace: true });
+    await client.close();
+
+    expect(infoLines.map((line) => JSON.parse(line)).map(({ outcome, detail }) => [outcome, detail])).toEqual([
+      ["success", "exists"],
+      ["success", "replaced"],
+    ]);
   });
 
   it("makes a new link when the last one expired", async () => {
@@ -163,10 +199,10 @@ describe("connect_link_create", () => {
   });
 });
 
-describe("connect_status", () => {
+describe("connect_link_get", () => {
   it("says none and names connect_link_create before any link exists", async () => {
     const client = await connect(await grantToken(makeActor()));
-    const result = await call(client, "connect_status");
+    const result = await call(client, "connect_link_get");
     await client.close();
 
     expect(result.structuredContent).toEqual({
@@ -181,10 +217,10 @@ describe("connect_status", () => {
 
   it("is administer, as in the console: not listed for a viewer or operator, and challenged without eccos:administer", async () => {
     const operator = await connect(await grantToken(makeActor({ role: "operator", actions: ["view", "operate", "send"] })));
-    expect(await listedTools(operator)).not.toContain("connect_status");
+    expect(await listedTools(operator)).not.toContain("connect_link_get");
     await operator.close();
 
-    const response = await postMcp(toolsCall("connect_status"), { token: await grantToken(makeActor({ actions: ["view"] }), ["eccos:view"]) });
+    const response = await postMcp(toolsCall("connect_link_get"), { token: await grantToken(makeActor({ actions: ["view"] }), ["eccos:view"]) });
     expect(response.status).toBe(403);
     expect(response.headers.get("www-authenticate")).toBe(
       `Bearer realm="OAuth", error="insufficient_scope", scope="eccos:administer", resource_metadata="${METADATA_URL}"`,
@@ -193,8 +229,8 @@ describe("connect_status", () => {
   });
 
   it.each([
-    ["pending", null, "connect_status"],
-    ["opened", null, "connect_status"],
+    ["pending", null, "connect_link_get"],
+    ["opened", null, "connect_link_get"],
     ["connected", "+34 600 111", "numbers_list"],
     ["unconfirmed", null, "numbers_list"],
     ["expired", null, "connect_link_create"],
@@ -205,7 +241,7 @@ describe("connect_status", () => {
       connectLink: { state, expiresAt: Date.UTC(2026, 10, 30), connectedPhone, creatorUserId: actor.userId },
     });
     const client = await connect(await grantToken(actor));
-    const status = (await call(client, "connect_status")).structuredContent as Record<string, unknown>;
+    const status = (await call(client, "connect_link_get")).structuredContent as Record<string, unknown>;
     await client.close();
 
     expect(status).toMatchObject({ state, expiresAt: "2026-11-30T00:00:00.000Z", connectedPhone, createdByYou: true, nextTool });
@@ -219,10 +255,72 @@ describe("connect_status", () => {
       connectLink: { state: "connected", expiresAt: 1, connectedPhone: "+1 555 0100", creatorUserId: "user-b" },
     });
     const client = await connect(await grantToken(makeActor()));
-    const status = (await call(client, "connect_status")).structuredContent;
+    const status = (await call(client, "connect_link_get")).structuredContent;
     await client.close();
 
     expect(status).toMatchObject({ state: "none" });
     expect((await gatewayStub.calls()).every((entry) => entry.accountId === "acct-a")).toBe(true);
+  });
+});
+
+describe("connect_session_create", () => {
+  const INPUT = { reference: "customer-42", returnUrl: "https://platform.example.test/eccos/back" };
+
+  it("makes a session for a platform's customer, as POST /v1/connect-sessions does", async () => {
+    const client = await connect(await grantToken(elevated()));
+    const result = await call(client, "connect_session_create", INPUT);
+    await client.close();
+
+    expect(result.structuredContent).toEqual({
+      sessionId: "cs_stub",
+      url: "https://gateway.example.test/connect?state=st_stub",
+      expiresAt: "2027-01-01T00:00:00.000Z",
+      detail:
+        "Give this link to the customer; it works once, until 2027-01-01T00:00:00.000Z. Once they are back, call numbers_list and look for sessionId cs_stub.",
+      nextTool: "numbers_list",
+    });
+    expect(await gatewayStub.calls()).toEqual([{ method: "startConnectSession", accountId: "acct-a", input: INPUT }]);
+    expect(infoLines.join("\n")).not.toContain("st_stub");
+    expect(infoLines.map((line) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ area: "audit", action: "connect_session_create", resource: { sessionId: "cs_stub" }, outcome: "success", detail: null }),
+    ]);
+  });
+
+  it.each([
+    ["platform_not_enabled", /^This workspace is not enabled as a platform, so it cannot create connect sessions/],
+    ["return_url_not_allowed", /^returnUrl must be an https URL on the workspace's return origin, as set in the console's Webhooks screen\./],
+    ["return_origin_not_set", /^This workspace has no return origin yet.*console's Webhooks screen/],
+    ["account_suspended", /^Eccos suspended this workspace, so no number can be connected\./],
+    ["invalid_reference", /^The reference must be 1 to 128 printable ASCII characters\./],
+  ] as const)("says what to do when the gateway answers %s", async (code, message) => {
+    await gatewayStub.seed("acct-a", { resources: accountResources("acct-a"), connectSession: { ok: false, code } });
+    const client = await connect(await grantToken(elevated()));
+    const result = await call(client, "connect_session_create", INPUT);
+    await client.close();
+
+    expect(result.isError).toBe(true);
+    expect((result.content as { text: string }[])[0]?.text).toMatch(message);
+  });
+
+  it("asks for approval without an elevation, and makes nothing", async () => {
+    const client = await connect(await grantToken(makeActor()));
+    const result = await call(client, "connect_session_create", INPUT);
+    await client.close();
+
+    expect(result.structuredContent).toMatchObject({ status: "approval_required", retry: { tool: "connect_session_create" } });
+    expect(await gatewayStub.calls()).toEqual([]);
+  });
+
+  it("is administer: not listed for an operator, and challenged without eccos:administer", async () => {
+    const operator = await connect(await grantToken(elevated({ role: "operator", actions: ["view", "operate", "send"] })));
+    expect(await listedTools(operator)).not.toContain("connect_session_create");
+    await operator.close();
+
+    const response = await postMcp(toolsCall("connect_session_create", INPUT), {
+      token: await grantToken(elevated({ actions: ["view", "configure"] }), ["eccos:view", "eccos:configure"]),
+    });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("www-authenticate")).toContain('scope="eccos:administer"');
+    expect(await gatewayStub.calls()).toEqual([]);
   });
 });

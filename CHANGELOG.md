@@ -2,6 +2,215 @@
 
 ## Unreleased
 
+### Support copilot in the console
+
+- Behind `COPILOT_ENABLED`, the console loads the Avisso widget for signed-in users in a workspace,
+  identifies them by user id with a server-side HMAC, hands the copilot host tokens from
+  `POST /api/copilot/token`, and resets it on sign-out and workspace switch. "Ask the copilot" opens
+  it from the connect wizard's stuck step, its fix cards and Meta's unknown codes, and from the
+  blocked number notice. Every secret the console shows carries `data-avisso-mask`, which the
+  widget's screenshot covers. Set `AVISSO_ORIGIN`, `AVISSO_WEBSITE_TOKEN` and the `AVISSO_HMAC_SECRET`
+  secret before turning it on (docs/deployment.md, "Support copilot"). With the flag off nothing
+  changes.
+
+### Proactive alerts
+
+- The gateway's cron raises an alert when Meta blocks a number's sends (`SEND_BLOCK_CODE_LIST`),
+  when `#131005` outlives WhatsApp's 24 h restriction or comes without the echo burst behind one,
+  when the forwarding target keeps refusing, when a WABA is disconnected or failed, and after two
+  failed connect attempts. Each is a banner above every console page (linking to the fix,
+  dismissible by members who may operate) and one `funnel-alert` email, at most once per WABA and
+  category every 7 days. Off until the gateway's `PROACTIVE_ALERTS_ENABLED` is `"true"`; see
+  docs/operations.md, "Proactive alerts".
+- Deploy in this order: the gateway with `"PROACTIVE_ALERTS_ENABLED": "false"` stated in
+  `apps/gateway/wrangler.production.jsonc` (the preflight refuses a billing config without it), then
+  the console, then the four `funnel-alert` templates and the funnel key's allowlist in Reccado, then
+  flip the flag to `"true"`.
+
+### Support copilot route
+
+- `apps/mcp` serves `/copilot-mcp` for the support copilot's host: a closed tool list
+  (`copilot_context_get`, `copilot_playbook_get`, `copilot_verify`, `number_recheck`,
+  `webhook_resubscribe`, `deliveries_retry_failed`, `held_events_replay`, `template_send_test`),
+  results as codes only, no CORS. The console mints its `copilot+jwt` host token at
+  `POST /api/copilot/token` behind `COPILOT_ENABLED` and a per-account quota, and verifies it in
+  `ConsoleRPC.authorizeCopilot` (docs/auth-tenancy-contract.md, "Support copilot"). Apply
+  `0010_copilot_session.sql` before deploying the console.
+
+### MCP documentation and deploy
+
+- docs.eccos.chat has an **AI agents (MCP)** section: what an agent can and cannot do, the scopes
+  and what each covers today, approving sensitive actions, claiming an API key, what reaches the
+  model provider, revoking, rate limits, and the tool catalog. `apps/mcp/tests/worker/docs-catalog.spec.ts`
+  fails when the catalog and the shipped tools differ.
+- The client guides (Claude, ChatGPT, Claude Code, Codex) moved from `docs/mcp/` into that section.
+- `scripts/deploy-mcp.sh` (`bun run deploy` in `apps/mcp`) deploys the MCP server from a gitignored
+  `apps/mcp/wrangler.production.jsonc`. `scripts/check-production-config.ts --mcp` checks it against
+  the console's `MCP_RESOURCE` and origin, the service bindings, its route and its rate limit
+  namespace. `docs/deployment.md` has its section and the deploy order.
+
+### MCP message and delivery tools
+
+- New `messages_list` (view): one WABA's inbound events or outbound sends, newest first, filtered
+  by direction, wamid, status, type, phone, customer and time, with a cursor. Outbound rows carry
+  Meta's status trail and error code with a static title, never Meta's free text; inbound rows the
+  forward that carried them.
+- New `deliveries_list` and `delivery_get` (view): the webhook forwarding queue, with attempts, the
+  last HTTP status, an error class (`http_error`, `timeout`, `unreachable`) and the event types per
+  batch. New `delivery_retry` and `deliveries_retry_failed` (operate) and `held_events_replay`
+  (administer), each audited. The gateway's `retryDelivery` refuses a held delivery (`code: "held"`),
+  so only `held_events_replay` releases what a paused workspace held; `deliveries_retry_failed`
+  takes at most 30 days.
+- Metadata only: no message text, captions, media links, template parameters or payloads reach the
+  agent.
+- `template_send_test` points to `messages_list`; `number_health_get` points a failed batch to
+  `deliveries_list` with `status: failed`, forwards waiting on retries to `deliveries_list`, and
+  failing sends to `messages_list`.
+- `forwardFailure` moved to `@eccos/gateway-contract/forward-failure`, shared by the health report
+  and the delivery tools.
+
+### MCP tool surface, before any client integrates
+
+- Renamed, noun first: `billing_link_create`, `connect_link_get`, `number_health_get`,
+  `number_reference_set`. `template_send_test` takes `name` and `language`, like every other
+  template tool.
+- Every success result carries `detail` and `nextTool`, and names only tools the connection may
+  call, every action they need included. `template_create` and `template_edit` say it in `detail`
+  (was `next`); `webhook_resubscribe`, `api_key_create` and `api_key_revoke` too (was `message`).
+- `numbers_list` advises by disconnection reason: an `account_disabled` WABA comes back on its own
+  when Meta lifts the ban, an `account_deleted` one cannot be reconnected. It filters by
+  `reference` and `status`.
+- `templates_list` pages through Meta's list (`after`, `nextCursor`; `truncated` is gone) and
+  filters by name at Meta; `template_send_test` finds its template by name past the first 100.
+  `GatewayRPC.listTemplates` takes an optional `{ after, name }`.
+- A tool beyond the person's role is refused as an audited tool error before any scope challenge,
+  so a viewer is no longer sent to consent again. Audit lines carry the WABA a call resolved and
+  the template id `template_create` made; `connect_session_create` is audited.
+- The server sends `instructions`; annotations match what each tool does (`workspace_get` reads
+  Meta); descriptions are shorter, and a test caps `tools/list` (49,534 to 41,669 characters).
+- `MCP_SCOPES` in `packages/console-contract` is the one list of grantable scopes.
+
+### MCP webhook and API key tools
+
+- New `webhook_get` (operate): the webhook URL in force for a WABA and whether it is the WABA's own
+  or the account's (`source`), whether a signing secret is set, and the last forward; never the
+  secret. New `webhook_resubscribe` (configure, behind approval): redoes the Meta subscription.
+- New `api_keys_list`, `api_key_create` and `api_key_revoke` (administer; create and revoke behind
+  approval). A new key comes back as a one-time claim (`claimUrl`, and a command that writes
+  `ECCOS_API_KEY` to `.env`); `delivery: "inline"` returns it in the result instead.
+- No tool sets the webhook or its signing secret (decision eccos-sqtv.3): agents are pointed to the
+  console's Webhooks screen. No agent action may create a signing-secret claim.
+- `workspace_get` checks the webhook and template steps on every active WABA and names the ones
+  missing; a blocked step names no tool. `number_health_get` serves a disconnected WABA and says it can no
+  longer send. A rate-limited `/mcp` request gets a JSON-RPC error.
+- Client guides (now at docs.eccos.chat/mcp).
+
+### The platform sets its own return origin
+
+- The operator now only decides which accounts are platforms: `GatewayRPC.setPlatformEnabled(accountId,
+  enabled)` (operator-only) replaces `setPlatformReturnOrigin` on the operator surface. An account
+  that already had a return origin stays a platform.
+- The platform sets its connect sessions' return origin itself, in the console's Webhooks screen
+  (owners and admins; changing or removing one takes a fresh two-factor code; audit line
+  `platform_return_origin_write`, without the origin). Never on `/v1` nor an MCP tool. The rules are
+  unchanged: exactly `https://host[:port]`, checked at creation and again on return.
+- A platform with no return origin: `POST /v1/connect-sessions` and `connect_session_create` answer
+  `400 return_origin_not_set`. Notices need only the permission, so they flow either way.
+
+### MCP platform tools
+
+- `numbers_list` gives each WABA its `reference`, `reason` code and `sessionId`, as `GET /v1/wabas`
+  does. `number_health_get` reports health as `GET /v1/wabas/{wabaId}/health` does: `reason`, `target`
+  (`waba`, `account` or null), `lastForward`, `held`, `sendState`, `blockCode`, `bulkPause` and
+  `quality`, next to its counters; never a URL or a secret. A WABA with no webhook is now
+  `degraded` (`no_target`).
+- New `number_reference_set` (configure): fills an empty reference; another one is refused, as `PATCH
+  /v1/wabas/{wabaId}` answers `409`.
+- New `connect_session_create` (administer, behind approval like `connect_link_create`): `POST
+  /v1/connect-sessions` for a workspace with the platform permission, with the same `returnUrl` and
+  suspension rules.
+- `workspace_get` and `template_send_test` no longer name a `webhook_set` tool, which never
+  shipped: they point to the console's Webhooks screen. There is no webhook or number removal tool.
+- `GatewayRPC` gains `listWabas`, `setWabaReference`, `getWabaHealth` and `startConnectSession`,
+  sharing the platform API's code.
+
+### Numbers added to a connected WABA are adopted
+
+- A number added to an active WABA after onboarding no longer loses its messages: the webhook holds
+  them, reads the WABA's numbers from Meta (at most once per 15 minutes per WABA), adopts the new
+  ones the plan allows, and delivers what it held. The platform gets `waba_connected` with the new
+  `phones` (no `sessionId`). A number Meta does not list, or past the plan, is still ignored as
+  `phone_not_registered`, and alerts ops once a day.
+
+### Held webhooks and provisioning races
+
+- A batch held for a WABA that is not active is held once when Meta resends the webhook after a
+  5xx, so the retry no longer counts toward the 5000-event cap. Held rows gain `batch_hash`, added
+  on each Durable Object's next start.
+- A reconnect that finishes after a number added in WhatsApp Manager was adopted keeps that number
+  instead of dropping it.
+- A new Embedded Signup of a WABA still provisioning keeps the lease of the attempt in flight and
+  starts after it, as a reconnect of an active WABA already did, so two attempts never overlap.
+
+### Template status notices, bulk pause for reputation, account suspension
+
+- The forwarded body can now hold a `template_status` notice (`{ at, templateId, name, language,
+  status, reason? }`) when Meta approves, rejects, pauses, disables or flags a template, from Meta's
+  `message_template_status_update` field. It never pauses anything and never activates the account.
+- The daily Meta check also reads each WABA's numbers' quality rating and messaging limit tier.
+  `GET /v1/wabas/{wabaId}/health` fills `quality` (per number `{ phoneNumberId, rating, limit,
+  updatedAt }`, null before the first read) and adds `bulkPause`, and the reasons
+  `account_suspended` and `bulk_paused`.
+- A WABA's broadcasts and scheduled sends pause on a number rated `RED` (`quality_red`, lifted by
+  the next read with none `RED`) or on Meta's error `368` (`meta_368`, lifted by the operator). New
+  ones answer `409 bulk_paused`; running ones wait instead of ending. Error `368` no longer halts a
+  broadcast nor fails a scheduled send. A delivered status never lifts a pause.
+- An operator can suspend an account (`GatewayRPC.setAccountSuspension`), independently of billing:
+  sends answer `403 account_suspended`, forwarding is held, and no number can be connected: every
+  connect path refuses before exchanging Meta's code.
+- Meta's `account_alerts` are logged with ids and enums only; `CRITICAL` and `WARNING` ones alert
+  the operator.
+
+### Connect sessions, platform notices, and reconnects that keep a number live
+
+- `POST /v1/connect-sessions { reference, returnUrl }` answers `{ url, sessionId, expiresAt }`: a
+  one-time Embedded Signup link (2 hours) for a platform's customer. The customer comes back to
+  `returnUrl?session=<sessionId>[&connectError=<code>]`. It needs the operator's platform permission
+  (`GatewayRPC.setPlatformReturnOrigin`, operator-only), and `returnUrl` must be https on exactly
+  that origin, checked again when the browser comes back. Every WABA the session connects gets its
+  `reference` unless it has one; `GET /v1/wabas` gains `sessionId`.
+- On an account with the platform permission, the forwarded body can now hold an Eccos notice, in
+  a batch of its own: `waba_connected` (`{ at, reference, sessionId?, referenceConflict?, phones }`,
+  when a WABA becomes ready) and `waba_disconnected` (`{ at, reason }`, when Meta removes access).
+  Other accounts never get them. They never count as the account's activation and are not stored
+  as events; one WABA's arrive in order.
+- Reconnecting an active WABA keeps it `active`: it keeps sending, receiving and its capabilities on
+  what it had while the new connection is provisioned, and switches once that succeeds; its session
+  and `CONNECTED_AT` change only then. A reconnect with what the WABA already has provisions nothing
+  again, and a disconnection meanwhile drops the reconnect.
+- The console's return URL no longer travels in an `eccos_connect_return` cookie: a used connect
+  state keeps it until the state expires.
+
+### WABA health by API; listing reasons are codes
+
+- `GET /v1/wabas/{wabaId}/health` answers one owned WABA's health from Eccos's own state, with no
+  call to Meta: connection `status`, forwarding `target` (`waba`, `account` or null), the newest
+  forward, `held` events, `sendState` and `blockCode`; `quality` stays null for now. It is never
+  `healthy` without a target.
+- `GET /v1/wabas` and `PATCH /v1/wabas/{wabaId}` now give `reason` as a stable code
+  (`awaiting_phone_number`, `meta_subscription_failed`, `setup_failed`...) instead of the operator
+  sentence stored for a failed setup. Meta's disconnect causes are unchanged.
+- The console's Numbers table shows each WABA's platform reference, read-only.
+
+### Forwarded webhooks carry `wabaId`; WABAs listed by API
+
+- The forwarded body is now `{ "wabaId": "...", "events": [...] }`. A receiver that rejects unknown
+  top-level keys must accept `wabaId`. `x-idempotency-key` is an opaque per-batch key (it stays the
+  hash of the stored `{ events }` batch, so it no longer equals a hash of the raw body); the
+  signature still covers the raw body.
+- `GET /v1/wabas?reference=&phoneNumberId=` lists the account's WABAs in every status, and
+  `PATCH /v1/wabas/{wabaId}` fills an empty platform `reference` (`409 reference_conflict` once set).
+
 ### Test sending reads its reply by message id (deploy the gateway first)
 
 - `GatewayRPC` gains `readOutboundMessage(org, { messageId })`: one outbound row and its trail by

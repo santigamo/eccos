@@ -23,6 +23,10 @@ function read(app: string, file: string) {
 const gateway = read("gateway", "wrangler.production.jsonc");
 const dashboard = read("dashboard", "wrangler.production.jsonc");
 const gatewayTemplate = read("gateway", "wrangler.jsonc");
+const dashboardTemplate = read("dashboard", "wrangler.jsonc");
+// apps/mcp is optional: checked when its file exists, required by scripts/deploy-mcp.sh (--mcp).
+const mcpPath = join(root, "apps", "mcp", "wrangler.production.jsonc");
+const mcp = process.argv.includes("--mcp") || existsSync(mcpPath) ? read("mcp", "wrangler.production.jsonc") : null;
 
 if (gateway) {
   const url = String(gateway.vars.GATEWAY_PUBLIC_URL ?? "");
@@ -38,6 +42,16 @@ if (dashboard) {
   // Anonymous client registration is bounded by deleting unused clients every hour.
   if (!(dashboard.triggers.crons ?? []).includes(OAUTH_CLIENT_CLEANUP_CRON)) {
     errors.push(`dashboard triggers.crons must include "${OAUTH_CLIENT_CLEANUP_CRON}": unused OAuth clients would never be deleted`);
+  }
+  // keep_vars keeps a var deleted from this file live: a removed "true" would go on minting copilot host tokens.
+  if (dashboard.vars.COPILOT_ENABLED === undefined) {
+    errors.push('dashboard vars has no COPILOT_ENABLED: set "false" (or "true"), since keep_vars keeps a deleted value live');
+  }
+  // On, the console loads Avisso's widget from this origin; the HMAC secret is a secret and not checked here.
+  if (dashboard.vars.COPILOT_ENABLED === "true") {
+    const avisso = String(dashboard.vars.AVISSO_ORIGIN ?? "");
+    if (!avisso.startsWith("https://")) errors.push(`dashboard AVISSO_ORIGIN must be an https origin while COPILOT_ENABLED is "true", got "${avisso}"`);
+    if (!String(dashboard.vars.AVISSO_WEBSITE_TOKEN ?? "").trim()) errors.push('dashboard AVISSO_WEBSITE_TOKEN must be set while COPILOT_ENABLED is "true"');
   }
   const id = dashboard.d1_databases.find((db) => db.binding === "DB")?.database_id ?? "";
   if (!id || /^[0-]+$/.test(id)) errors.push("dashboard DB database_id is missing or the template placeholder");
@@ -72,10 +86,62 @@ if (gateway && dashboard) {
       `! gateway billing is on but services has no FUNNEL_MAIL binding to "${dashboard.name}" (entrypoint FunnelMailRPC): no funnel email is sent until it is added`,
     );
   }
+  // keep_vars keeps a var deleted from this file live in Cloudflare: FUNNEL_PAUSES=off outlived
+  // its removal once, so billing must state the switch.
+  if (billing && gateway.vars.FUNNEL_PAUSES === undefined) {
+    errors.push('gateway billing is on but vars has no FUNNEL_PAUSES: set "on" (or "off"), since keep_vars keeps a deleted value live');
+  }
+  // The same for proactive alerts: a removed "true" would keep raising banners and emails.
+  if (billing && gateway.vars.PROACTIVE_ALERTS_ENABLED === undefined) {
+    errors.push('gateway billing is on but vars has no PROACTIVE_ALERTS_ENABLED: set "false" (or "true"), since keep_vars keeps a deleted value live');
+  }
   if (billing && !(dashboard.triggers.crons ?? []).some((cron) => cron !== OAUTH_CLIENT_CLEANUP_CRON)) {
     errors.push(
       `dashboard billing is on but triggers.crons has no trigger besides the hourly "${OAUTH_CLIENT_CLEANUP_CRON}": the daily reconcile would never run`,
     );
+  }
+}
+
+// The MCP server trusts tokens for its own URL from the console, and reaches both by binding.
+if (mcp && dashboard && gateway) {
+  const resource = String(mcp.vars.MCP_RESOURCE ?? "");
+  const url = URL.canParse(resource) ? new URL(resource) : null;
+  if (url?.protocol !== "https:" || url.pathname !== "/mcp" || url.search || url.hash) {
+    errors.push(`mcp MCP_RESOURCE must be an https URL ending in /mcp (the server's only route), got "${resource}"`);
+  }
+  if (resource !== dashboard.vars.MCP_RESOURCE) {
+    errors.push(`mcp MCP_RESOURCE "${resource}" differs from the dashboard's "${dashboard.vars.MCP_RESOURCE}": every token would be refused`);
+  }
+  const authUrl = String(dashboard.vars.BETTER_AUTH_URL ?? "");
+  // The console issues tokens with its bare origin as issuer, whatever path BETTER_AUTH_URL carries.
+  const consoleOrigin = URL.canParse(authUrl) ? new URL(authUrl).origin : authUrl;
+  for (const name of ["ISSUER", "CONSOLE_ORIGIN"]) {
+    if (mcp.vars[name] !== consoleOrigin) errors.push(`mcp ${name} must equal the dashboard BETTER_AUTH_URL "${consoleOrigin}", got "${mcp.vars[name]}"`);
+  }
+  const bound = (binding: string, service: string, entrypoint: string) =>
+    mcp.services?.some((s) => s.binding === binding && s.service === service && s.entrypoint === entrypoint);
+  if (!bound("CONSOLE", dashboard.name ?? "", "ConsoleRPC")) errors.push(`mcp services needs CONSOLE bound to "${dashboard.name}" (entrypoint ConsoleRPC)`);
+  if (!bound("GATEWAY", gateway.name ?? "", "GatewayRPC")) errors.push(`mcp services needs GATEWAY bound to "${gateway.name}" (entrypoint GatewayRPC)`);
+  const host = url?.hostname ?? "";
+  const patterns = (mcp.routes ?? []).map((route) => (typeof route === "string" ? route : route.pattern));
+  // The whole host: discovery lives under /.well-known, next to /mcp.
+  if (!patterns.some((pattern) => pattern === host || pattern === `${host}/*`)) {
+    errors.push(`mcp routes serve no route for all of "${host}" (the MCP_RESOURCE host, or "${host}/*"): clients could not reach it`);
+  }
+  if (mcp.workers_dev !== false) errors.push("mcp workers_dev must be false: the server answers only its MCP_RESOURCE host");
+  if (!(mcp.ratelimits ?? []).some((limit) => limit.name === "MCP_RATE_LIMITER")) {
+    errors.push("mcp ratelimits has no MCP_RATE_LIMITER: every request would fail");
+  }
+  const taken = new Set((gateway.ratelimits ?? []).map((limit) => limit.namespace_id));
+  for (const limit of mcp.ratelimits ?? []) {
+    if (taken.has(limit.namespace_id)) errors.push(`mcp rate limit namespace_id ${limit.namespace_id} is the gateway's too: they would share counters`);
+  }
+}
+
+// The template's flags are behaviour the code relies on (global_fetch_strictly_public is the CIMD fetch's SSRF boundary).
+if (dashboard && dashboardTemplate) {
+  for (const flag of dashboardTemplate.compatibility_flags) {
+    if (!dashboard.compatibility_flags.includes(flag)) errors.push(`dashboard compatibility_flags lacks "${flag}", which wrangler.jsonc sets`);
   }
 }
 

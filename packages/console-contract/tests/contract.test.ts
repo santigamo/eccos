@@ -1,11 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { GATEWAY_ACTIONS, roles } from "@eccos/auth-baseline/permissions";
-import { AGENT_SCOPES, type AgentAction, type AuthorizeResult, type MemberRole } from "../src/index";
+import { AGENT_SCOPES, MCP_SCOPES, copilotResource, type AgentAction, type AuthorizeResult, type MemberRole } from "../src/index";
 
 describe("console contract vocabulary", () => {
   test("every agent action is granted by exactly one scope", () => {
     const expected: AgentAction[] = [...GATEWAY_ACTIONS.filter((action) => action !== "erase"), "send"];
     expect(Object.values(AGENT_SCOPES).sort()).toEqual([...expected].sort());
+  });
+
+  test("the advertised scopes are the agent scopes plus offline_access", () => {
+    expect(MCP_SCOPES).toEqual([...Object.keys(AGENT_SCOPES), "offline_access"]);
+  });
+
+  test("the copilot resource is /copilot-mcp on the MCP resource's origin, never the MCP resource", () => {
+    expect(copilotResource("https://mcp.example.com/mcp")).toBe("https://mcp.example.com/copilot-mcp");
   });
 
   test("no scope grants erasure", () => {

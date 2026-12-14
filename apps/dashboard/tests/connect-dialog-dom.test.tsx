@@ -571,6 +571,25 @@ describe("the add-number dialog in a real DOM", () => {
     delete (window as unknown as { umami?: unknown }).umami;
   });
 
+  test("an error Meta reports before startConnect answered is recorded after it, so the gateway can charge it to that attempt", async () => {
+    const events: unknown[] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: unknown }).data);
+      return { ok: true };
+    };
+    let answerStart: () => void = () => {};
+    stubs.startConnect = () =>
+      new Promise((resolve) => {
+        answerStart = () => resolve({ ok: true, data: { state: "state-slow", url: "https://gateway.test/connect", expiresAt: Date.now() + 60_000 } });
+      });
+    const { post } = await openObserved();
+    await post("ERROR", { error_code: "3441067", session_id: "f34b51d" });
+    expect(events).toEqual([]);
+    await act(async () => answerStart());
+    await settle();
+    expect(events).toMatchObject([{ event: "ERROR", errorCode: "3441067", sessionId: "f34b51d" }]);
+  });
+
   /** Open an observable Meta window on the Business app path; returns the window and a way to post as it. */
   async function openObserved(popupWatchdogMs?: number) {
     const popup = { closed: false };

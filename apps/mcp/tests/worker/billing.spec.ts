@@ -27,7 +27,7 @@ const OPEN = {
 } as const;
 
 describe("billing_get", () => {
-  it("says a subscription is needed and names billing_checkout_link", async () => {
+  it("says a subscription is needed and names billing_link_create", async () => {
     await consoleStub.setBilling("acct-a", CLOSED);
     const client = await connect(await grantToken(admin()));
     const result = await call(client, "billing_get");
@@ -41,8 +41,8 @@ describe("billing_get", () => {
       monthlyEuros: 0,
       hasBillingAccount: false,
       detail:
-        "A subscription is required before a number can be added; numbers already connected keep sending. 0 numbers are billed, 0 euros a month. Call billing_checkout_link and give the person the link.",
-      nextTool: "billing_checkout_link",
+        "A subscription is required before a number can be added; numbers already connected keep sending. 0 numbers are billed, 0 euros a month. Call billing_link_create and give the person the link.",
+      nextTool: "billing_link_create",
     });
   });
 
@@ -95,9 +95,9 @@ describe("billing_get", () => {
     const names = await listedTools(operator);
     await operator.close();
     expect(names).not.toContain("billing_get");
-    expect(names).not.toContain("billing_checkout_link");
+    expect(names).not.toContain("billing_link_create");
 
-    for (const tool of ["billing_get", "billing_checkout_link"]) {
+    for (const tool of ["billing_get", "billing_link_create"]) {
       const response = await postMcp(toolsCall(tool), { token: await grantToken(admin(), ["eccos:view", "eccos:configure"]) });
       expect(response.status).toBe(403);
       expect(response.headers.get("www-authenticate")).toBe(
@@ -106,6 +106,20 @@ describe("billing_get", () => {
     }
     expect(await consoleStub.billingCalls()).toEqual([]);
     expect(await consoleStub.billingLinkCalls()).toEqual([]);
+  });
+
+  it("needs only eccos:administer: a grant without eccos:view lists and runs it, since it reads nothing at view", async () => {
+    await consoleStub.setBilling("acct-a", OPEN);
+    const client = await connect(await grantToken(makeActor({ role: "admin", actions: ["administer"] }), ["eccos:administer"]));
+    const names = await listedTools(client);
+    const result = await call(client, "billing_get");
+    await client.close();
+
+    expect(names).toContain("billing_get");
+    expect(names).not.toContain("numbers_list");
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchObject({ enabled: true, connectPolicy: "open" });
+    expect(await gatewayStub.calls()).toEqual([]);
   });
 
   it("asks the console about the actor's own account only", async () => {
@@ -124,11 +138,11 @@ describe("billing_get", () => {
   });
 });
 
-describe("billing_checkout_link", () => {
+describe("billing_link_create", () => {
   it("returns the checkout for a person to open", async () => {
     await consoleStub.setBillingLink("acct-a", "startCheckout", { ok: true, kind: "checkout", url: "https://creem.example/checkout/ch_1" });
     const client = await connect(await grantToken(admin()));
-    const result = await call(client, "billing_checkout_link");
+    const result = await call(client, "billing_link_create");
     await client.close();
 
     expect(result.structuredContent).toEqual({
@@ -146,8 +160,8 @@ describe("billing_checkout_link", () => {
     await consoleStub.setBillingLink("acct-a", "startCheckout", portal);
     await consoleStub.setBillingLink("acct-a", "openBillingPortal", portal);
     const client = await connect(await grantToken(admin()));
-    const subscribe = await call(client, "billing_checkout_link", { purpose: "subscribe" });
-    const manage = await call(client, "billing_checkout_link", { purpose: "manage" });
+    const subscribe = await call(client, "billing_link_create", { purpose: "subscribe" });
+    const manage = await call(client, "billing_link_create", { purpose: "manage" });
     await client.close();
 
     expect(subscribe.structuredContent).toMatchObject({ kind: "portal", nextTool: null });
@@ -158,17 +172,17 @@ describe("billing_checkout_link", () => {
   it("says there is no portal before the first checkout", async () => {
     await consoleStub.setBillingLink("acct-a", "openBillingPortal", { ok: false, code: "no_billing_account" });
     const client = await connect(await grantToken(admin()));
-    const text = errorOf(await call(client, "billing_checkout_link", { purpose: "manage" }));
+    const text = errorOf(await call(client, "billing_link_create", { purpose: "manage" }));
     await client.close();
 
     expect(text).toBe(
-      'This workspace has never subscribed, so it has no billing portal yet. Call billing_checkout_link with purpose: "subscribe" to start a subscription.',
+      'This workspace has never subscribed, so it has no billing portal yet. Call billing_link_create with purpose: "subscribe" to start a subscription.',
     );
   });
 
   it("says no subscription is needed when the deployment runs without billing", async () => {
     const client = await connect(await grantToken(admin()));
-    const text = errorOf(await call(client, "billing_checkout_link"));
+    const text = errorOf(await call(client, "billing_link_create"));
     await client.close();
 
     expect(text).toBe(
@@ -179,14 +193,14 @@ describe("billing_checkout_link", () => {
   it("explains a refusal from the console", async () => {
     await consoleStub.setBillingLink("acct-a", "startCheckout", { ok: false, code: "forbidden" });
     const client = await connect(await grantToken(admin()));
-    expect(errorOf(await call(client, "billing_checkout_link"))).toMatch(/^Billing is visible only to owners and admins/);
+    expect(errorOf(await call(client, "billing_link_create"))).toMatch(/^Billing is visible only to owners and admins/);
     await client.close();
   });
 
   it("opens a checkout for the actor's own account only", async () => {
     await consoleStub.setBillingLink("acct-b", "startCheckout", { ok: true, kind: "checkout", url: "https://creem.example/checkout/b" });
     const client = await connect(await grantToken(admin()));
-    const text = errorOf(await call(client, "billing_checkout_link"));
+    const text = errorOf(await call(client, "billing_link_create"));
     await client.close();
 
     expect(text).toMatch(/runs without billing/);

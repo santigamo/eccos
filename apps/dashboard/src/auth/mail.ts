@@ -36,7 +36,9 @@ export type MailTemplate =
   | "funnel-activated"
   | "funnel-window-ending"
   | "funnel-paused"
-  | "funnel-never-activated";
+  | "funnel-never-activated"
+  | "funnel-activation-nudge"
+  | "funnel-alert";
 
 /**
  * Declared variable sets, ONE CONSTANT PER TEMPLATE.
@@ -81,6 +83,9 @@ export const FUNNEL_ACTIVATED_VARIABLES = ["name", "first_message", "phone", "wi
 export const FUNNEL_WINDOW_ENDING_VARIABLES = ["name", "window_ends", "url"] as const;
 export const FUNNEL_PAUSED_VARIABLES = ["name", "opening", "url"] as const;
 export const FUNNEL_NEVER_ACTIVATED_VARIABLES = ["name", "phone", "connected_on", "pauses_on", "url"] as const;
+export const FUNNEL_ACTIVATION_NUDGE_VARIABLES = ["name", "phone", "url"] as const;
+/** A proactive alert: what Eccos saw and where the fix is, each a sentence the console writes. */
+export const FUNNEL_ALERT_VARIABLES = ["name", "situation", "action", "url"] as const;
 
 /** The declared set for a template, by name. */
 export const TEMPLATE_VARIABLES: Record<MailTemplate, readonly string[]> = {
@@ -96,6 +101,8 @@ export const TEMPLATE_VARIABLES: Record<MailTemplate, readonly string[]> = {
   "funnel-window-ending": FUNNEL_WINDOW_ENDING_VARIABLES,
   "funnel-paused": FUNNEL_PAUSED_VARIABLES,
   "funnel-never-activated": FUNNEL_NEVER_ACTIVATED_VARIABLES,
+  "funnel-activation-nudge": FUNNEL_ACTIVATION_NUDGE_VARIABLES,
+  "funnel-alert": FUNNEL_ALERT_VARIABLES,
 };
 
 /**

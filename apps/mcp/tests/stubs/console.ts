@@ -13,6 +13,7 @@ import type {
   BillingLink,
   BillingResult,
   ConsoleApi,
+  CopilotAuthorizeResult,
   ElevationRequest,
   ElevationResult,
 } from "@eccos/console-contract";
@@ -23,6 +24,8 @@ const REQUEST_TTL_MS = 10 * 60_000;
 
 interface State {
   grants: Map<string, AuthorizeResult>;
+  copilotGrants: Map<string, CopilotAuthorizeResult>;
+  copilotCalls: { resource: string; token: string }[];
   authorizeCalls: { resource: string; token: string }[];
   elevations: Map<string, number>;
   pending: Map<string, ElevationRequest>;
@@ -37,6 +40,8 @@ interface State {
 
 const fresh = (): State => ({
   grants: new Map(),
+  copilotGrants: new Map(),
+  copilotCalls: [],
   authorizeCalls: [],
   elevations: new Map(),
   pending: new Map(),
@@ -55,6 +60,12 @@ const grantKey = (actor: Pick<ActorRef, "userId" | "clientId" | "organizationId"
   `${actor.userId}:${actor.clientId}:${actor.organizationId}`;
 
 export class ConsoleRPC extends WorkerEntrypoint implements ConsoleApi {
+  async authorizeCopilot(resource: string, token: string): Promise<CopilotAuthorizeResult> {
+    state.copilotCalls.push({ resource, token });
+    if (state.authorizeFailure !== null) throw new Error(state.authorizeFailure);
+    return state.copilotGrants.get(token) ?? { ok: false, code: "invalid_token" };
+  }
+
   async authorize(resource: string, token: string): Promise<AuthorizeResult> {
     state.authorizeCalls.push({ resource, token });
     if (state.authorizeFailure !== null) throw new Error(state.authorizeFailure);
@@ -102,6 +113,14 @@ export class ConsoleRPC extends WorkerEntrypoint implements ConsoleApi {
     state.grants.set(token, result);
   }
 
+  async grantCopilot(token: string, result: CopilotAuthorizeResult): Promise<void> {
+    state.copilotGrants.set(token, result);
+  }
+
+  async copilotCalls(): Promise<{ resource: string; token: string }[]> {
+    return state.copilotCalls;
+  }
+
   async revoke(token: string): Promise<void> {
     state.grants.set(token, { ok: false, code: "revoked" });
   }
@@ -129,7 +148,7 @@ export class ConsoleRPC extends WorkerEntrypoint implements ConsoleApi {
     state.elevationRefusal = refusal;
   }
 
-  /** Make `authorize` throw with `message` (null to stop), as a failing console would. */
+  /** Make `authorize` and `authorizeCopilot` throw with `message` (null to stop), as a failing console would. */
   async failAuthorize(message: string | null): Promise<void> {
     state.authorizeFailure = message;
   }

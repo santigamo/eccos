@@ -26,7 +26,8 @@
  * A deleted document client comes back on its next authorization, which
  * fetches the document again. Each statement is idempotent and safe to run on
  * every cron tick. A client's `oauthClientResource` links and dead tokens go
- * with it (`on delete cascade`).
+ * with it (`on delete cascade`). Last, `agentElevation` drops expired
+ * requests, lapsed elevations, and rows whose consent is gone.
  */
 
 import { GRANT_IS_LIVE, GRANT_LAST_ALIVE, TOKEN_IS_LIVE } from "./oauth-grants";
@@ -52,10 +53,19 @@ WHERE ("clientDiscoveryId" IS NULL OR "clientDiscoveryId" = 'cimd')
   AND ${noLiveToken("oauthRefreshToken")}
   AND ${noLiveToken("oauthAccessToken")}`;
 
+/** `?1` now in epoch ms: the console's own table keeps times that way. */
+const DELETE_STALE_ELEVATIONS = `DELETE FROM "agentElevation"
+WHERE ("elevatedUntil" IS NULL AND "expiresAt" <= ?1)
+   OR "elevatedUntil" <= ?1
+   OR NOT EXISTS (SELECT 1 FROM "oauthConsent" c
+     WHERE c."userId" = "agentElevation"."userId" AND c."clientId" = "agentElevation"."clientId"
+       AND c."referenceId" = "agentElevation"."organizationId")`;
+
 export async function deleteUnusedOAuthClients(db: D1Database, now = Date.now()): Promise<void> {
   // Better Auth stores dates as ISO 8601 strings in UTC, which sort as text.
   const at = new Date(now).toISOString();
   const cutoff = new Date(now - UNUSED_CLIENT_TTL_MS).toISOString();
   await db.prepare(DELETE_DEAD_CONSENTS).bind(at, cutoff).run();
   await db.prepare(DELETE_UNUSED_CLIENTS).bind(at, cutoff).run();
+  await db.prepare(DELETE_STALE_ELEVATIONS).bind(now).run();
 }

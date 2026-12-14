@@ -118,7 +118,8 @@ defaults; `operator` and `viewer` are configured custom roles):
 | Retry delivery | operator | — | |
 | Cancel broadcast or scheduled send | operator | — | Stops sends not yet attempted; ids-only audit line |
 | Subscriber config read | operator | — | Secret value never returned |
-| Subscriber config write | admin | — | No step-up: it is the first step of the post-connect setup, and the role check stays |
+| Subscriber config write (the workspace's forwarding target, or a number's own) | admin | **Yes**, to change or remove a target the workspace or the number already forwards to | Setting the first one needs no step-up: it is the first step of the post-connect setup, and the role check stays (step-up row `forwarding-target`). Console-only, never on `/v1`; audit line `subscriber_config_write` without the URL or the secret |
+| Platform return origin write (where connect sessions send customers back) | admin | **Yes**, to change or remove an origin already set | Only on an account the operator enabled as a platform. Setting the first one needs no step-up (step-up row `return-origin`). Console-only, never on `/v1` nor an MCP tool; audit line `platform_return_origin_write` without the origin |
 | Resubscribe webhook (Meta handshake) | admin | **Yes** | |
 | API key management (issue/revoke) | admin | — | Keys are machine credentials only. No step-up, for the same reason as the subscriber config write |
 | Embedded Signup `/connect` start, token attach | admin | — | Issues the account-bound OAuth state. No step-up: Meta's window opens on the click, before the start answers, so a refusal would only show after the customer went through Meta |
@@ -158,8 +159,8 @@ grant carries `eccos:administer` can only view.
 | `eccos:operate` | Retry deliveries, cancel broadcasts and scheduled sends, read the subscriber config | `operate` | operator |
 | `eccos:send` | Send messages: test templates, text, broadcasts, scheduled sends | `operate` | operator |
 | `eccos:configure` | Templates, subscriber config write, resubscribe, re-check a number, phone settings | `configure` | admin |
-| `eccos:administer` | Connection link, API keys, billing state and checkout, export | `administer` | admin |
-| `offline_access` | A refresh token | — | any |
+| `eccos:administer` | Connection link, API keys, billing state and checkout, releasing held events, export | `administer` | admin |
+| `offline_access` | A refresh token. Every MCP grant carries it: the authorization server adds it to a request for the MCP resource and keeps it when the person unticks a scope, so the agent stays connected until revoked | — | any |
 
 No scope allows `erase`. No agent path deletes an organization, transfers ownership, or changes a
 role. Sending has its own scope although the console gates it on `operate`, because it spends the
@@ -442,3 +443,46 @@ Control-plane tables: `dashboard_installations` is dropped; `organization_accoun
 `accounts`, `api_keys`, `wabas`, `phones`, and `connect_states` are unchanged. The existing
 provisioning saga (`beginWabaProvisioning`, claims, retries) and Embedded Signup state binding
 continue to work per account, now reached from an organization-scoped dashboard.
+
+## Support copilot (`/copilot-mcp`)
+
+The support copilot's host (Avisso) calls the MCP Worker server to server, on its own route
+`/copilot-mcp`, with its own closed tool list (`COPILOT_TOOLS`): never the public OAuth `/mcp`, its
+`TOOLS`, scopes or catalog. The interface Avisso builds against is "Interfaz Avisso ↔ MCP del
+anfitrión" v2.
+
+- **Host token.** `POST /api/copilot/token`, behind the session gate and a same-origin check, mints
+  a 20-minute HS256 JWT with `typ: "copilot+jwt"`: `sub` (user), `org` (the workspace the session
+  resolves, §5), `sid` (the Better Auth session), `aud` (`/copilot-mcp` on `MCP_RESOURCE`'s origin,
+  never `/mcp`'s), `jti`. `COPILOT_TOKEN_SECRET` (a console secret, at least 32 bytes) signs it and
+  never leaves the console. The path exists only while `COPILOT_ENABLED` is `"true"`; the
+  production config must state the var (`keep_vars`).
+- **Widget.** With the copilot on and `AVISSO_ORIGIN`, `AVISSO_WEBSITE_TOKEN` and
+  `AVISSO_HMAC_SECRET` set, a signed-in user inside a workspace loads Avisso's `widget.js`. The root
+  loader gets `Avisso.identify`'s payload from the server: the user id and its HMAC-SHA256 (hex)
+  under `AVISSO_HMAC_SECRET`, nothing else, so Avisso's `hmacMandatory` holds and no email or name
+  leaves the console. `Avisso.copilot({ getHostToken, onReady })` posts to the mint above; a refusal
+  rejects with the loader's code (`quota_exceeded`, `no_account`, `forbidden` for any other 403,
+  else `failed`). "Ask the copilot" shows only while `onReady` last reported `copilot: true`, and
+  opens `Avisso.open({ copilot: true })`. `Avisso.reset()` runs with `resetClientState`: every full load into another principal
+  or workspace goes through `leaveScope` (sign-out, an expired session, a workspace switch or
+  creation, an accepted invitation), the router's own `reloadDocument` loads to a public auth
+  page reset first (`lib/signed-out-reload.ts`), and an authoritative denial resets too. It mounts in the workspace chrome only, so a bearer-link or OAuth page
+  opened directly never loads it.
+- **Quota.** A session start is a `copilotSession` row (D1, `0010`); every mint for the same
+  `sid` within 25 minutes of its first counts once (panel, picture-in-picture, reconnects). An
+  account in `setup`, `paused` or `closed` gets `COPILOT_QUOTA_SETUP` (default 3) per 30 days, a
+  paying one `COPILOT_QUOTA_PAID` (default 10). Over it, `429 { error: "quota_exceeded" }`; over 30
+  mint requests per user in 10 minutes, `429 { error: "too_many" }`.
+- **Every request.** `ConsoleRPC.authorizeCopilot` verifies the token, then re-reads that the
+  session `sid` still stands (sign-out ends the copilot), the membership and role, and an `active`
+  `organization_accounts` link, which gives the account: the host never names one. It also returns
+  the session's step-up deadline (§8): `webhook_resubscribe` needs it fresh and otherwise answers
+  `step_up_required`; the agents' approval page never applies here. Any refusal is a 401. The
+  route refuses a browser `Origin`, sends no CORS headers, and is rate-limited per user and
+  workspace.
+- **Results.** Success is `structuredContent` with the same JSON in the text block; an error is
+  `isError` with `{ code }` only (`step_up_required`, `forbidden`, `quota_exceeded`,
+  `invalid_arguments`, `not_found`, `precondition_failed`, `upstream_error`), never Meta's text.
+  Removing numbers, resetting syncs, data deletion, credentials and billing are never on this
+  route (`apps/mcp/tests/worker/copilot-route.spec.ts`).

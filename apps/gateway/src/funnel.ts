@@ -9,6 +9,8 @@ export const ACTIVATION_WINDOW_MS = 72 * HOUR_MS;
 /** A never-activated account gets its warning here and pauses at the next mark. */
 export const WARNING_AFTER_MS = 12 * DAY_MS;
 export const UNACTIVATED_PAUSE_MS = 14 * DAY_MS;
+/** A never-activated account is nudged this long after it connected, within the day that follows. */
+export const NUDGE_AFTER_MS = 2 * DAY_MS;
 /** The "24h left" email goes out this long after activation. */
 export const WINDOW_ENDING_AFTER_MS = 48 * HOUR_MS;
 
@@ -30,11 +32,30 @@ export const FUNNEL_COLUMNS = "connected_at, activated_at, paused_reason, warnin
 
 type TimerReason = Exclude<PauseReason, "early_access_ended">;
 
-/** The pause a `setup` account is heading for, or null when it has no clock. */
+/** No timer pauses an account sooner than this after its warning fell due. */
+export const PAUSE_NOTICE_MS = 24 * HOUR_MS;
+
+/** The pause a `setup` account is heading for, or null when it has no clock. Never sooner than a day after its warning. */
 export function pendingPause(row: FunnelRow): { at: number; reason: TimerReason } | null {
   if (!row.connected_at) return null;
-  if (row.activated_at) return { at: row.activated_at + ACTIVATION_WINDOW_MS, reason: "window_ended" };
-  return { at: row.connected_at + UNACTIVATED_PAUSE_MS, reason: "never_activated" };
+  const pause: { at: number; reason: TimerReason } = row.activated_at
+    ? { at: row.activated_at + ACTIVATION_WINDOW_MS, reason: "window_ended" }
+    : { at: row.connected_at + UNACTIVATED_PAUSE_MS, reason: "never_activated" };
+  if (row.warning_due_at) pause.at = Math.max(pause.at, Number(row.warning_due_at) + PAUSE_NOTICE_MS);
+  return pause;
+}
+
+/** When the warning of a running clock falls due: 24h before the window ends, or on day 12 without activation. */
+export function warningAt(row: FunnelRow): number | null {
+  if (!row.connected_at) return null;
+  return row.activated_at ? row.activated_at + WINDOW_ENDING_AFTER_MS : row.connected_at + WARNING_AFTER_MS;
+}
+
+/** The day-2 nudge is due: connected two days ago, still not activated. */
+export function nudgeDue(row: FunnelRow, now: number): boolean {
+  if (!row.connected_at || row.activated_at) return false;
+  const at = Number(row.connected_at) + NUDGE_AFTER_MS;
+  return now >= at && now < at + DAY_MS;
 }
 
 /**
@@ -99,9 +120,12 @@ export const FUNNEL_MAIL_SCHEMA = `CREATE TABLE IF NOT EXISTS funnel_mail (
  */
 export const FUNNEL_MAIL_MAX_AGE_MS: Record<FunnelMailKind, number> = {
   activated: DAY_MS,
+  activation_nudge: DAY_MS,
   window_ending: DAY_MS,
   never_activated_warning: 2 * DAY_MS,
   paused: 3 * DAY_MS,
+  // A proactive alert names a state: a day late, it is better left to the banner.
+  proactive_alert: DAY_MS,
 };
 
 /** The console's `FUNNEL_MAIL` binding (Eccos Cloud only); absent on self-host and in tests, so no email. */

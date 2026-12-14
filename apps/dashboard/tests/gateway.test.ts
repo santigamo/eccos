@@ -248,7 +248,12 @@ const {
   validateRetryFailedInput,
   getSubscriberConfig,
   setSubscriberConfig,
+  setAccountWebhook,
+  getPlatform,
+  setPlatformReturnOrigin,
+  validateReturnOriginInput,
   hasForwardingTarget,
+  hasAccountWebhook,
   getDeployment,
   resubscribe,
   recheckNumber,
@@ -292,6 +297,7 @@ const {
   listScheduled,
   cancelScheduled,
   scheduleSend,
+  dismissProactiveAlert,
 } = await import("../src/server/gateway");
 
 afterEach(() => {
@@ -334,6 +340,7 @@ function wabaFixture(
     provisionedAt: 1,
     status: "active",
     provisioningError: null,
+    reference: null,
     phones: [],
     coexistence: {
       onboardingType: "standard",
@@ -377,6 +384,8 @@ function withResources(binding: typeof gatewayBinding, options: { accountId?: st
       return { accountId, status: "active" as const };
     },
     listAccountResources: async () => resourcesFor(accountId),
+    // No forwarding target yet, unless a test says otherwise: writing one needs no step-up.
+    getSubscriberConfig: async () => ({ url: null, hasSecret: false, source: null }),
     ...binding,
   };
 }
@@ -1382,6 +1391,22 @@ describe("broadcasts", () => {
     expect(audit).not.toContain("34600");
     expect(audit).not.toContain("Ana Lovelace");
     expect(audit).not.toContain("Friday pickups");
+  });
+
+  test("dismissProactiveAlert: hides it for the workspace, and a viewer may not", async () => {
+    const calls: unknown[][] = [];
+    withResources({
+      dismissProactiveAlert: async (...args: unknown[]) => {
+        calls.push(args);
+        return true;
+      },
+    });
+    const ref = { category: "send_blocked", wabaId: "1001", raisedAt: 1_700_000_000_000 } as const;
+    expect(await dismissProactiveAlert({ data: ref })).toEqual({ ok: true, data: true });
+    expect(calls).toEqual([["account-a", ref]]);
+    fakeDeniedActions = new Set(["operate"]);
+    expect(await dismissProactiveAlert({ data: ref })).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
+    expect(calls).toHaveLength(1);
   });
 
   test("createBroadcast: a viewer is refused typed forbidden and the gateway is untouched", async () => {
@@ -2634,6 +2659,200 @@ describe("failure classification (authorization vs. transport)", () => {
   });
 });
 
+describe("setAccountWebhook", () => {
+  /** A gateway holding `url` as the account's target, recording every write. */
+  function accountBinding(url: string | null): unknown[][] {
+    const writes: unknown[][] = [];
+    withResources({
+      getAccountWebhook: async () => ({ url, hasSecret: url !== null }),
+      setAccountWebhook: async (...args: unknown[]) => {
+        writes.push(args);
+        return { ok: true, savedAt: 1, changed: true };
+      },
+    });
+    return writes;
+  }
+
+  async function audited(run: () => Promise<unknown>): Promise<Record<string, unknown>[]> {
+    const emitted: string[] = [];
+    const original = console.info;
+    console.info = (line: string) => {
+      emitted.push(String(line));
+    };
+    try {
+      await run();
+    } finally {
+      console.info = original;
+    }
+    return emitted.filter((line) => line.includes('"area":"audit"')).map((line) => JSON.parse(line));
+  }
+
+  test("the first target needs no step-up, and its audit line carries neither the URL nor the secret", async () => {
+    const writes = accountBinding(null);
+    fakeStepUpRefusal = "totp-required";
+    let res: unknown;
+    const lines = await audited(async () => {
+      res = await setAccountWebhook({ data: { url: "https://hooks.example.com/eccos", secret: "s3cr3t" } });
+    });
+    expect(res).toEqual({ ok: true, data: { ok: true, savedAt: 1, changed: true } });
+    expect(writes).toEqual([[{ url: "https://hooks.example.com/eccos", secret: "s3cr3t" }, "account-a"]]);
+    expect(lines).toEqual([
+      expect.objectContaining({
+        action: "subscriber_config_write",
+        accountId: "account-a",
+        outcome: "success",
+        resource: { scope: "account", target: "set", secret: "set" },
+      }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("hooks.example.com");
+    expect(JSON.stringify(lines)).not.toContain("s3cr3t");
+  });
+
+  for (const reason of ["totp-required", "reauth-required"] as const) {
+    test(`changing or removing an existing target is refused for ${reason} before the gateway writes`, async () => {
+      const writes = accountBinding("https://old.example.com/hook");
+      fakeStepUpRefusal = reason;
+      for (const url of ["https://new.example.com/hook", null]) {
+        expect(await setAccountWebhook({ data: { url } })).toEqual({ ok: false, kind: "forbidden", reason, error: "step-up required" });
+      }
+      expect(writes).toEqual([]);
+    });
+  }
+
+  test("an operator is refused even for the first target", async () => {
+    const writes = accountBinding(null);
+    fakeDeniedActions = new Set(["configure", "administer", "erase"]);
+    expect(await setAccountWebhook({ data: { url: "https://new.example.com/hook" } })).toMatchObject({
+      ok: false,
+      kind: "forbidden",
+      reason: "missing-permission",
+    });
+    expect(writes).toEqual([]);
+  });
+
+  for (const reason of ["totp-required", "reauth-required"] as const) {
+    test(`replacing the target a number forwards to is refused for ${reason} before the gateway writes`, async () => {
+      const writes: unknown[][] = [];
+      withResources({
+        getSubscriberConfig: async () => ({ url: "https://old.example.com/hook", hasSecret: false, source: "account" }),
+        setSubscriberConfig: async (...args: unknown[]) => {
+          writes.push(args);
+          return { ok: true, savedAt: 1 };
+        },
+      });
+      fakeStepUpRefusal = reason;
+      for (const url of ["https://new.example.com/hook", null]) {
+        expect(await setSubscriberConfig({ data: { url } })).toEqual({ ok: false, kind: "forbidden", reason, error: "step-up required" });
+      }
+      expect(writes).toEqual([]);
+    });
+  }
+
+  test("before the first number the checklist reads the account's target", async () => {
+    accountBinding("https://hooks.example.com/eccos");
+    expect(await hasAccountWebhook()).toBe(true);
+    accountBinding(null);
+    expect(await hasAccountWebhook()).toBe(false);
+  });
+});
+
+describe("setPlatformReturnOrigin", () => {
+  /** A platform holding `origin`, recording every write. */
+  function platformBinding(origin: string | null): unknown[][] {
+    const writes: unknown[][] = [];
+    withResources({
+      getPlatform: async () => ({ returnOrigin: origin }),
+      setPlatformReturnOrigin: async (...args: unknown[]) => {
+        writes.push(args);
+        return args[1];
+      },
+    });
+    return writes;
+  }
+
+  async function audited(run: () => Promise<unknown>): Promise<Record<string, unknown>[]> {
+    const emitted: string[] = [];
+    const original = console.info;
+    console.info = (line: string) => {
+      emitted.push(String(line));
+    };
+    try {
+      await run();
+    } finally {
+      console.info = original;
+    }
+    return emitted.filter((line) => line.includes('"area":"audit"')).map((line) => JSON.parse(line));
+  }
+
+  test("reads the platform settings, null for an account that is not a platform", async () => {
+    platformBinding("https://app.example.com");
+    expect(await getPlatform()).toEqual({ ok: true, data: { returnOrigin: "https://app.example.com" } });
+    withResources({ getPlatform: async () => null });
+    expect(await getPlatform()).toEqual({ ok: true, data: null });
+  });
+
+  test("the first origin needs no step-up, and its audit line does not carry it", async () => {
+    const writes = platformBinding(null);
+    fakeStepUpRefusal = "totp-required";
+    let res: unknown;
+    const lines = await audited(async () => {
+      res = await setPlatformReturnOrigin({ data: { origin: " https://app.example.com " } });
+    });
+    expect(res).toEqual({ ok: true, data: "https://app.example.com" });
+    expect(writes).toEqual([["account-a", "https://app.example.com"]]);
+    expect(lines).toEqual([
+      expect.objectContaining({
+        action: "platform_return_origin_write",
+        accountId: "account-a",
+        outcome: "success",
+        resource: { target: "set" },
+      }),
+    ]);
+    expect(JSON.stringify(lines)).not.toContain("app.example.com");
+  });
+
+  for (const reason of ["totp-required", "reauth-required"] as const) {
+    test(`changing or removing an existing origin is refused for ${reason} before the gateway writes`, async () => {
+      const writes = platformBinding("https://old.example.com");
+      fakeStepUpRefusal = reason;
+      for (const origin of ["https://new.example.com", null]) {
+        expect(await setPlatformReturnOrigin({ data: { origin } })).toEqual({ ok: false, kind: "forbidden", reason, error: "step-up required" });
+      }
+      expect(writes).toEqual([]);
+    });
+  }
+
+  test("an operator is refused even for the first origin", async () => {
+    const writes = platformBinding(null);
+    fakeDeniedActions = new Set(["configure", "administer", "erase"]);
+    expect(await setPlatformReturnOrigin({ data: { origin: "https://app.example.com" } })).toMatchObject({
+      ok: false,
+      kind: "forbidden",
+      reason: "missing-permission",
+    });
+    expect(writes).toEqual([]);
+  });
+
+  test("a workspace whose platform access was turned off is refused without a write", async () => {
+    const writes: unknown[][] = [];
+    withResources({
+      getPlatform: async () => null,
+      setPlatformReturnOrigin: async (...args: unknown[]) => writes.push(args),
+    });
+    expect(await setPlatformReturnOrigin({ data: { origin: "https://app.example.com" } })).toMatchObject({ ok: false, kind: "forbidden" });
+    expect(writes).toEqual([]);
+  });
+
+  test("takes only https://host[:port], or null to remove it", () => {
+    const long = `https://${"a".repeat(300)}.example.com`;
+    for (const origin of ["http://app.example.com", "https://app.example.com/back", "https://u:p@app.example.com", "", 42, long]) {
+      expect(() => validateReturnOriginInput({ origin })).toThrow(/origin must be/);
+    }
+    expect(validateReturnOriginInput({ origin: "https://app.example.com:8443" })).toEqual({ origin: "https://app.example.com:8443" });
+    expect(validateReturnOriginInput({ origin: null })).toEqual({ origin: null });
+  });
+});
+
 // --- Step-up (contract §4/§8) ---
 
 describe("step-up rows of the capability matrix", () => {
@@ -2690,7 +2909,7 @@ describe("step-up rows of the capability matrix", () => {
     expect(reached).toEqual(["startConnect", "connectWithToken"]);
   });
 
-  test("the forwarding target and API keys need no step-up, only the role", async () => {
+  test("the first forwarding target and API keys need no step-up, only the role", async () => {
     const reached = mutationBinding();
     fakeStepUpRefusal = "totp-required";
     await setSubscriberConfig({ data: { url: "https://new.example.com" } });

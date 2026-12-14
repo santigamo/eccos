@@ -5,8 +5,8 @@ import { status as statusMessages } from "../messages/status";
 import { webhooks } from "../messages/webhooks";
 import type { ReactNode } from "react";
 import type { SubscriberLatency } from "@eccos/gateway-contract";
-import { getSubscriberConfig } from "../server/gateway";
-import type { OperatorCounts, Result, SubscriberConfig } from "../server/gateway";
+import { getAccountWebhook, getPlatform, getSubscriberConfig } from "../server/gateway";
+import type { OperatorCounts, SubscriberConfig } from "../server/gateway";
 import {
   COUNT_LINK,
   FactCell,
@@ -25,6 +25,7 @@ import { Callout } from "@/components/ui/callout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FailureView } from "../components/dashboard/failure";
 import { ForwardingTargetPanel } from "../components/dashboard/forwarding-target";
+import { ReturnOriginPanel } from "../components/dashboard/return-origin";
 import { ResubscribeAction } from "../components/dashboard/resubscribe-action";
 import { HeldNotice } from "../components/logs/held-notice";
 import {
@@ -43,6 +44,7 @@ import {
   FrameTitle,
 } from "../components/reui/frame";
 import { CONFIG_STALE_MS } from "../lib/route-stale";
+import { hasWabaScope } from "../lib/scope-requirements";
 
 /**
  * Webhooks — both legs of the plumbing, on one page.
@@ -53,21 +55,28 @@ import { CONFIG_STALE_MS } from "../lib/route-stale";
  * order of ownership: the half they configure first, then the half Meta owns,
  * then the contract their receiver has to satisfy.
  *
- * `requires: "waba"` and only a WABA. `getSubscriberConfig` is `scope: "any"`,
- * and a forwarding target is what an operator prepares BEFORE any traffic — so
- * this page works on a WABA that is connected and still waiting on its phone
- * number, and it never renders with no WABA at all (the root loader bounces
- * that case to /numbers). It therefore needs no "no number yet" note.
+ * `requires: "none"`: the forwarding target belongs to the workspace, and a
+ * platform names it before its first number connects. With no number the page
+ * is the target and the reference; the per-number facts and the Meta leg join
+ * once a number exists, whatever its provisioning status. A platform also sets
+ * its connect sessions' return origin here, under its target.
  */
 export const Route = createFileRoute("/webhooks")({
   staleTime: CONFIG_STALE_MS,
   loaderDeps: ({ search }) => ({ wabaId: search.wabaId }),
   // `readAt` is stamped with the read so SSR and hydration compare the breaker
   // against the same instant.
-  loader: async ({ deps }) => ({
-    result: await getSubscriberConfig({ data: { wabaId: deps.wabaId } }),
-    readAt: Date.now(),
-  }),
+  // The number's own reading needs a number: the root says whether there is one.
+  loader: async ({ deps, parentMatchPromise }) => {
+    const root = (await parentMatchPromise).loaderData;
+    const hasWaba = root?.ok === true && hasWabaScope(root.data);
+    const [account, waba, platform] = await Promise.all([
+      getAccountWebhook(),
+      hasWaba ? getSubscriberConfig({ data: { wabaId: deps.wabaId } }) : Promise.resolve({ ok: true as const, data: null }),
+      getPlatform(),
+    ]);
+    return { account, waba, platform, readAt: Date.now() };
+  },
   component: WebhooksPage,
   pendingComponent: WebhooksPending,
 });
@@ -92,7 +101,7 @@ function WebhooksPending() {
 }
 
 function WebhooksPage() {
-  const { result, readAt } = Route.useLoaderData();
+  const { account, waba, platform, readAt } = Route.useLoaderData();
   const { wabaId } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const router = useRouter();
@@ -107,15 +116,18 @@ function WebhooksPage() {
   const callbackUrl =
     wabas.find((waba) => waba.wabaId === selectedWabaId)?.callbackUrl ?? null;
 
-  if (!result.ok) {
+  if (!account.ok || !waba.ok) {
     return (
       <Page title={m.page.title} kicker={m.page.kicker}>
-        <FailureView failure={result} />
+        <FailureView failure={account.ok ? (waba as Extract<typeof waba, { ok: false }>) : account} />
       </Page>
     );
   }
 
-  const config = result.data;
+  const config = waba.data;
+  const webhook = account.data;
+  const tag = forwardingTag(config ?? { ...webhook, lastForward: null });
+  const override = config?.source === "waba" && config.url && selectedWabaId ? { wabaId: selectedWabaId, url: config.url } : null;
   const retentionDays = root.ok ? root.deployment.contentRetentionDays : null;
   return (
     <Page
@@ -123,25 +135,29 @@ function WebhooksPage() {
       kicker={m.page.kicker}
       // Data-derived, and never a control: the tag says whether a target is
       // configured and whether the gateway has paused it.
-      actions={<StatusTag status={m.tag[TAG_KEYS[forwardingTag(config)]]} tone={TAG_TONES[forwardingTag(config)]} />}
+      actions={<StatusTag status={m.tag[TAG_KEYS[tag]]} tone={TAG_TONES[tag]} />}
     >
-      <HeldNotice
-        pending={ready?.status.counts.deliveries.pending ?? 0}
-        hasForwardingTarget={config.url !== null}
-        countOnly
-      />
-      <ReceiverNotices config={config} now={readAt} retentionDays={retentionDays} />
-      <ForwardingFacts
-        config={config}
-        counts={ready?.status.counts ?? null}
-        selectedWabaId={selectedWabaId}
-      />
+      {config ? (
+        <>
+          <HeldNotice
+            pending={ready?.status.counts.deliveries.pending ?? 0}
+            hasForwardingTarget={config.url !== null}
+            countOnly
+          />
+          <ReceiverNotices config={config} now={readAt} retentionDays={retentionDays} />
+          <ForwardingFacts
+            config={config}
+            counts={ready?.status.counts ?? null}
+            selectedWabaId={selectedWabaId}
+          />
+        </>
+      ) : null}
 
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
         <div className={`flex flex-col gap-2 ${ready ? "" : "lg:col-span-2"}`}>
           <ForwardingTargetPanel
-            config={config}
-            wabaId={selectedWabaId}
+            config={webhook}
+            override={override}
             retentionDays={retentionDays}
             // The route owns the data, so re-reading it after a write is the
             // route's job — which is also what keeps the panel router-free. The root
@@ -150,11 +166,16 @@ function WebhooksPage() {
           />
           {/* The model, stated plainly and in the functional register. It is
               the question every operator asks next ("per number, or per
-              account?") and the answer is a property of the gateway: one
-              Durable Object per WABA, one target inside it. */}
+              workspace?"), and the answer is how the gateway drains: the
+              workspace's target, unless a number has its own. */}
           <p className="m-0 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
             {m.oneTarget}
           </p>
+          {/* A failed read hides the panel rather than the page: it is a platform's extra setting. */}
+          <ReturnOriginPanel
+            platform={platform.ok ? platform.data : null}
+            onSaved={() => void invalidateRoutes(router, "/webhooks")}
+          />
         </div>
 
         {/* Active WABA only: for one still awaiting a phone number the webhooks
@@ -432,12 +453,12 @@ export function FromMetaPanel({
  * the endpoint — and never again after that.
  *
  * Every line below is a fact about the code as it stands:
- *  - the body is `JSON.stringify({ events })` from `ingest()`;
+ *  - the body is the stored `{ events }` batch with the WABA's id first (`forwardOne()`);
  *  - the signature header is only set when a secret is stored, and
  *    `signPayload` (packages/core/src/signature.ts) prefixes `sha256=`;
  *  - `x-webhook-event` is the FIRST event's type, falling back to the literal
  *    `events` when the batch cannot be parsed;
- *  - `x-idempotency-key` is `sha256Hex` of the same raw body;
+ *  - `x-idempotency-key` is `sha256Hex` of the stored batch, so it never changes between retries;
  *  - `FORWARD_MAX_ATTEMPTS` is 6 (wrangler.jsonc, and the code's own default),
  *    `backoffMs` is `min(5s · 5^(n-1), 1h)` and `withJitter` spreads it ±10%;
  *  - `FORWARD_FETCH_TIMEOUT_MS` is 5s and the fetch is `redirect: "manual"`
@@ -460,10 +481,10 @@ export function ReceiverReference() {
         </FrameHeader>
         <dl className="my-0 -mx-(--frame-panel-px) mt-5 divide-y divide-(--line) border-y border-(--line)">
           <ReferenceRow label={m.request} value="POST · content-type: application/json" mono />
-          <ReferenceRow label={m.body} value={'{ "events": [ … ] }'} mono />
+          <ReferenceRow label={m.body} value={'{ "wabaId": "…", "events": [ … ] }'} mono />
           <ReferenceRow label="x-eccos-signature" value={m.signatureValue} mono note={m.signatureNote} />
           <ReferenceRow label="x-webhook-event" value={m.firstEvent} note={m.firstEventNote} />
-          <ReferenceRow label="x-idempotency-key" value={m.idempotencyValue} mono />
+          <ReferenceRow label="x-idempotency-key" value={m.idempotencyValue} />
           <ReferenceRow label={m.accepted} value={m.acceptedValue} note={m.acceptedNote} />
           <ReferenceRow label={m.answerTime} value={m.answerValue} note={m.answerNote} />
           <ReferenceRow label={m.retries} value={m.retriesValue} />

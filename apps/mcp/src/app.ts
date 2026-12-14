@@ -1,11 +1,13 @@
-import type { Actor } from "@eccos/console-contract";
+import type { Actor, AgentAction } from "@eccos/console-contract";
 import { type OAuthResourceContext, OAuthResourceServer, insufficientScope } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import { Hono } from "hono";
-import { AGENT_SCOPES } from "@eccos/console-contract";
+import { COPILOT_PATH, MCP_SCOPES } from "@eccos/console-contract";
 import { auditEvent } from "./audit";
+import { copilotRoute } from "./copilot/route";
 import type { Env } from "./env";
-import { SCOPE_OF, forbiddenMessage } from "./permissions";
+import { JWT_SHAPE, MAX_BODY_BYTES, cappedText, jsonRpcError } from "./http";
+import { SCOPE_OF, forbiddenMessage, roleHolds } from "./permissions";
 import { TOOLS, createServer } from "./tools";
 import { type McpActor, type ToolDefinition, logFailure, toolActions } from "./tools/registry";
 
@@ -13,43 +15,7 @@ interface Props {
   actor: Actor;
 }
 
-/** Access tokens are JWTs; anything else is refused here, before it costs the console a lookup. */
-const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-
 const RATE_LIMIT_PERIOD_SECONDS = 60;
-
-/** The MCP SDK's own request cap, enforced here before this Worker parses anything. */
-export const MAX_BODY_BYTES = 4 * 1024 * 1024;
-
-const jsonRpcError = (status: number, code: number, message: string) =>
-  Response.json({ jsonrpc: "2.0", error: { code, message }, id: null }, { status });
-
-/** The body as text, or null when it is larger than the cap, by Content-Length or by reading it. */
-async function cappedText(request: Request): Promise<string | null> {
-  const declared = Number(request.headers.get("content-length") ?? Number.NaN);
-  if (declared > MAX_BODY_BYTES) return null;
-  const reader = request.clone().body?.getReader();
-  if (!reader) return "";
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
-  }
-  const body = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(body);
-}
 
 type Call = { id?: unknown; method?: unknown; params?: { name?: unknown; _meta?: Record<string, unknown> } };
 
@@ -72,9 +38,10 @@ function refusal(call: Call, text: string): Response {
 }
 
 /**
- * Before the MCP server sees a `tools/call` of a known tool, for its action and its reads: the
- * scopes the token lacks are the scope challenge (403); scopes it carries but a role that does
- * not allow an action is a tool error that says what is missing, audited. The server itself
+ * Before the MCP server sees a `tools/call` of a known tool, for its action and its reads: an
+ * action the person's live role can never hold is a tool error that says so, audited, since
+ * consenting again would not help; then the scopes the token lacks are the scope challenge (403);
+ * then an action the token's actions still lack is the same audited tool error. The server itself
  * never sees such a tool, since it registers only tools whose every action the actor holds.
  */
 function preDispatch(body: unknown, caller: McpActor, auth: OAuthResourceContext<Props>["auth"], registry: readonly ToolDefinition[]) {
@@ -82,10 +49,7 @@ function preDispatch(body: unknown, caller: McpActor, auth: OAuthResourceContext
     const tool = registry.find((candidate) => candidate.name === call.params?.name);
     if (!tool) continue;
     const actions = toolActions(tool);
-    const missing = actions.map((action) => SCOPE_OF[action]).filter((scope) => !caller.scope.includes(scope));
-    if (missing.length > 0) return insufficientScope(auth, missing);
-    const lacking = actions.find((action) => !caller.actions.includes(action));
-    if (lacking) {
+    const forbidden = (action: AgentAction) => {
       auditEvent({
         action: tool.name,
         actorUserId: caller.userId,
@@ -96,8 +60,14 @@ function preDispatch(body: unknown, caller: McpActor, auth: OAuthResourceContext
         outcome: "denied",
         detail: "forbidden",
       });
-      return refusal(call, forbiddenMessage(lacking, caller));
-    }
+      return refusal(call, forbiddenMessage(action, caller));
+    };
+    const beyondRole = actions.find((action) => !roleHolds(caller.role, action));
+    if (beyondRole) return forbidden(beyondRole);
+    const missing = actions.map((action) => SCOPE_OF[action]).filter((scope) => !caller.scope.includes(scope));
+    if (missing.length > 0) return insufficientScope(auth, missing);
+    const lacking = actions.find((action) => !caller.actions.includes(action));
+    if (lacking) return forbidden(lacking);
   }
   return null;
 }
@@ -111,8 +81,10 @@ function resourceServer(env: Env, registry: readonly ToolDefinition[]) {
   return new OAuthResourceServer<Env, Props>({
     resourceMetadata: { resource: env.MCP_RESOURCE, authorization_servers: [env.ISSUER] },
     // Published as scopes_supported and named in the 401 challenge, so one consent can cover
-    // every scope; the consent page lets the person untick any (design § 3.2).
-    requiredScopes: Object.keys(AGENT_SCOPES),
+    // every scope; the consent page lets the person untick any (design § 3.2). The library filters
+    // offline_access from a resource's scopes; the console's authorization server adds it to every
+    // authorization request for this resource instead.
+    requiredScopes: [...MCP_SCOPES],
     validateToken: (bindings) => async (resource, token) => {
       if (!JWT_SHAPE.test(token)) return null;
       const result = await bindings.CONSOLE.authorize(resource, token).catch((error: unknown) => {
@@ -138,13 +110,9 @@ function resourceServer(env: Env, registry: readonly ToolDefinition[]) {
         const { actor } = ctx.props;
         const { success } = await bindings.MCP_RATE_LIMITER.limit({ key: `${actor.userId}:${actor.clientId}` });
         if (!success) {
-          return Response.json(
-            {
-              error: "rate_limited",
-              error_description: `Too many requests from this agent. Wait ${RATE_LIMIT_PERIOD_SECONDS} seconds, then retry.`,
-            },
-            { status: 429, headers: { "Retry-After": String(RATE_LIMIT_PERIOD_SECONDS) } },
-          );
+          const limited = jsonRpcError(429, -32000, `Too many requests from this agent. Wait ${RATE_LIMIT_PERIOD_SECONDS} seconds, then retry.`);
+          limited.headers.set("Retry-After", String(RATE_LIMIT_PERIOD_SECONDS));
+          return limited;
         }
 
         const caller = { ...actor, scope: ctx.auth.scope };
@@ -183,6 +151,11 @@ function resourceServer(env: Env, registry: readonly ToolDefinition[]) {
 export function createApp(registry: readonly ToolDefinition[] = TOOLS) {
   let server: OAuthResourceServer<Env, Props> | undefined;
   const app = new Hono<{ Bindings: Env }>();
+  app.onError((error) => {
+    logFailure("unhandled_failure", null, error);
+    return jsonRpcError(500, -32603, "internal_error");
+  });
+  app.all(COPILOT_PATH, copilotRoute);
   app.all("*", (c) => {
     server ??= resourceServer(c.env, registry);
     return server.fetch(c.req.raw, c.env, c.executionCtx as ExecutionContext);

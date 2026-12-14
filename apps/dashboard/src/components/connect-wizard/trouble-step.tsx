@@ -4,10 +4,12 @@ import type { ExclusiveBlocker, PickedBlocker, Trouble } from "../../lib/connect
 import { OpenWorkspace } from "../dashboard/open-workspace";
 import { useMessages } from "../../i18n/context";
 import { errors } from "../../messages/errors";
+import { CopilotEntry } from "../copilot";
 import { useConnectCopy } from "./copy";
 import { FixCardView, Refs } from "./fix-card";
 import { SaidStep, StuckStep } from "./stuck-step";
-import { BackAction, PRIMARY_ACTION_CLASS, PrimaryAction, TextAction, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
+import { BackAction, PRIMARY_ACTION_CLASS, PrimaryAction, TEXT_LINK, TextAction, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
+import { cn } from "@/lib/utils";
 
 /**
  * What the wizard shows once Meta's window is done without a number: a fix
@@ -22,6 +24,7 @@ export function TroubleStep({
   onOtherNumber,
   onPick,
   onShow,
+  checking = false,
 }: {
   trouble: Trouble;
   feedback: Feedback | null;
@@ -33,6 +36,8 @@ export function TroubleStep({
   onPick: (picked: PickedBlocker) => void;
   /** Show another blocker's card. */
   onShow: (blocker: ExclusiveBlocker) => void;
+  /** Reached from the start screen's checklist: the card explains, and Back returns to it. */
+  checking?: boolean;
 }) {
   const t = useConnectCopy();
   const e = useMessages(errors);
@@ -50,6 +55,7 @@ export function TroubleStep({
         <WizardCard>
           <WizardHeading title={copy.title}>{copy.line}</WizardHeading>
           {meta ? <Refs refs={meta.error.refs} /> : null}
+          <CopilotEntry className={cn(TEXT_LINK, "self-start")} />
           <WizardFooter>
             {aside}
             <PrimaryAction onClick={() => onRetry()} icon={null}>
@@ -85,7 +91,7 @@ export function TroubleStep({
           key={trouble}
           fix={trouble}
           refs={onBack ? undefined : meta?.error.refs}
-          onDone={() => onRetry(trouble === "regular-app")}
+          onDone={checking ? undefined : () => onRetry(trouble === "regular-app")}
           onBack={onBack}
           onOtherNumber={onOtherNumber}
           onSeeAlso={onShow}

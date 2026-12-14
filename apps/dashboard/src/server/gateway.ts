@@ -12,6 +12,8 @@ import { billingEnabled } from "../billing/config";
 import { billingFor, type Billing } from "../billing/context";
 import { selectWaba, type ScopeMode } from "@eccos/gateway-contract/select-waba";
 import { blocksSends } from "@eccos/gateway-contract/billing-status";
+import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts";
+import { validateAlertRef } from "../lib/proactive-alerts";
 import { linkPeople } from "./connect-link-people";
 import { timedProxy } from "./timing";
 import { classifyFailure } from "./classify-failure";
@@ -37,6 +39,7 @@ import {
   validateTemplateSend,
 } from "@eccos/core/template-rules";
 import { isBsuid } from "@eccos/core/bsuid";
+import { parseReturnOrigin } from "@eccos/core/return-origin";
 import { normalizeCustomerId } from "../lib/customer-id";
 import {
   requireAuthContext,
@@ -102,6 +105,8 @@ import type {
   SendTextResult,
   SetSubscriberConfigInput,
   SubscriberConfig,
+  AccountWebhook,
+  PlatformSettings,
 } from "@eccos/gateway-contract";
 
 type DashboardListOpts = Omit<DeliveryListOpts, "wabaId">;
@@ -162,6 +167,8 @@ export type {
   SendTextResult,
   SetSubscriberConfigInput,
   SubscriberConfig,
+  AccountWebhook,
+  PlatformSettings,
   TokenWabaCandidate,
 } from "@eccos/gateway-contract";
 
@@ -258,8 +265,8 @@ export type DashboardOverviewResult = Result<DashboardOverview>;
 export type DashboardState =
   | { stage: "unassigned" }
   | { stage: "no-organization" }
-  | ({ stage: "account-ready"; resources: AccountResources; billing?: BillingFlag } & RoleFlag)
-  | ({ stage: "ready"; status: GatewayStatus; scope: DashboardScope; billing?: BillingFlag } & RoleFlag);
+  | ({ stage: "account-ready"; resources: AccountResources; billing?: BillingFlag; alerts?: ProactiveAlert[] } & RoleFlag)
+  | ({ stage: "ready"; status: GatewayStatus; scope: DashboardScope; billing?: BillingFlag; alerts?: ProactiveAlert[] } & RoleFlag);
 /**
  * `canAdminister`: the member's role may connect numbers, manage keys and settings; the server refuses either way.
  * `canOperate`: the role may send, schedule and cancel from the console; the server refuses either way.
@@ -1088,12 +1095,15 @@ export const getDashboardState = createServerFn({ method: "GET" })
               },
             }
           : {};
-        if (!state.status) return { stage: "account-ready", resources: state.resources, canAdminister, canOperate, role, ...billing };
+        // Only when there are some, like `billing`.
+        const alerts = state.alerts?.length ? { alerts: state.alerts } : {};
+        if (!state.status) return { stage: "account-ready", resources: state.resources, canAdminister, canOperate, role, ...alerts, ...billing };
         return {
           stage: "ready",
           canAdminister,
           canOperate,
           role,
+          ...alerts,
           status: state.status.data,
           scope: dashboardScope(state.status.scope),
           ...billing,
@@ -1420,7 +1430,10 @@ export const recordConnectSessionEvent = createServerFn({ method: "POST" })
           },
           outcome: data.errorCode ? "failed" : "success",
         });
-        if (data.errorCode) await noteConnectError(env.DB, accountId, data.errorCode).catch(funnelLedgerFailed);
+        if (data.errorCode) {
+          await noteConnectError(env.DB, accountId, data.errorCode).catch(funnelLedgerFailed);
+          await gateway.recordConnectFailure(accountId, data.errorCode, data.sessionId ?? null).catch(() => {});
+        }
         return { recorded: true as const };
       }),
   );
@@ -1852,6 +1865,17 @@ export const getHeldEvents = createServerFn({ method: "GET" }).handler(
 );
 
 /**
+ * Hides an alert for the whole workspace until it is raised again; the gateway raises one at
+ * most every 7 days. `operate`: a viewer must not hide a blocker from everyone else.
+ */
+export const dismissProactiveAlert = createServerFn({ method: "POST" })
+  .validator(validateAlertRef)
+  .handler(
+    ({ data }): Promise<Result<boolean>> =>
+      withGateway(async (gateway) => gateway.dismissProactiveAlert((await resolveOrganizationAccount(gateway)).accountId, data), "operate"),
+  );
+
+/**
  * Forward the events held while the workspace was paused. `administer` (owner
  * or admin): a late backlog can make the customer's tool answer real people
  * hours later, which is the account's call, not an operator's.
@@ -2205,7 +2229,7 @@ export const startCheckout = createServerFn({ method: "POST" }).handler(
       const billing = requireBilling();
       const { actor, accountId } = await adminActorAccount(gateway);
       const successUrl = billingReturnUrl(env.BETTER_AUTH_URL, getRequest().url);
-      const url = await checkoutUrl(billing, { accountId, email: actor.session.email, successUrl });
+      const { url } = await checkoutUrl(billing, { accountId, email: actor.session.email, successUrl });
       auditEvent({
         action: "funnel_checkout_started",
         actorUserId: actor.session.userId,
@@ -2257,6 +2281,21 @@ export const hasForwardingTarget = createServerFn({ method: "GET" })
     return res.ok ? res.data.data.url !== null : null;
   });
 
+/** `hasForwardingTarget` before the first number, when the account's target is the only one. */
+export const hasAccountWebhook = createServerFn({ method: "GET" }).handler(async (): Promise<boolean | null> => {
+  const res = await withGateway(
+    async (gateway) => (await gateway.getAccountWebhook((await resolveOrganizationAccount(gateway)).accountId)).url !== null,
+    "view",
+  );
+  return res.ok ? res.data : null;
+});
+
+/** The account's forwarding target, which every number without its own forwards to. Readable before any number. */
+export const getAccountWebhook = createServerFn({ method: "GET" }).handler(
+  (): Promise<Result<AccountWebhook>> =>
+    withGateway(async (gateway) => gateway.getAccountWebhook((await resolveOrganizationAccount(gateway)).accountId), "operate"),
+);
+
 /** Deployment-wide facts the console quotes; each is null when unset or unread. */
 export interface Deployment {
   /** `SUPPORT_EMAIL`: where "contact Eccos support" leads. */
@@ -2277,6 +2316,93 @@ export const getDeployment = createServerFn({ method: "GET" }).handler(async ():
   };
 });
 
+/**
+ * Write the account's forwarding target. Changing or removing one that exists redirects every
+ * number's events, so it takes a fresh second factor (`forwarding-target`); the first one does not.
+ */
+export const setAccountWebhook = createServerFn({ method: "POST" })
+  .validator(validateSubscriberInput)
+  .handler(
+    ({ data }): Promise<Result<{ ok: true; savedAt: number; changed: boolean }>> =>
+      withGateway(async (gateway) => {
+        const { accountId } = await resolveOrganizationAccount(gateway);
+        const existing = (await gateway.getAccountWebhook(accountId)).url !== null;
+        const actor = await requireActor(existing ? "forwarding-target" : "configure");
+        const { wabaId: _wabaId, ...input } = data;
+        const audit = (outcome: "success" | "failed", changed: boolean | null) =>
+          auditEvent({
+            action: "subscriber_config_write",
+            actorUserId: actor.session.userId,
+            organizationId: actor.organizationId,
+            accountId,
+            resource: { scope: "account", target: input.url === null ? "removed" : "set", secret: secretChange(input.secret) },
+            outcome,
+            detail: changed === false ? "unchanged" : undefined,
+          });
+        try {
+          const saved = await gateway.setAccountWebhook(input, accountId);
+          audit("success", saved.changed);
+          return saved;
+        } catch (err) {
+          audit("failed", null);
+          throw err;
+        }
+      }),
+  );
+
+/** The account's platform settings, null when it is not a platform: whether /webhooks shows the return origin. */
+export const getPlatform = createServerFn({ method: "GET" }).handler(
+  (): Promise<Result<PlatformSettings | null>> =>
+    withGateway(async (gateway) => gateway.getPlatform((await resolveOrganizationAccount(gateway)).accountId), "operate"),
+);
+
+export function validateReturnOriginInput(input: unknown): { origin: string | null } {
+  const { origin } = inputRecord(input);
+  if (origin === null) return { origin: null };
+  const parsed = typeof origin === "string" ? parseReturnOrigin(origin) : null;
+  if (parsed === null) throw new Error("origin must be https://host[:port] with no path, or null to remove it");
+  return { origin: parsed };
+}
+
+/**
+ * Write the platform's return origin. Changing or removing one that exists sends customers somewhere
+ * else, so it takes a fresh second factor (`return-origin`); the first one does not.
+ */
+export const setPlatformReturnOrigin = createServerFn({ method: "POST" })
+  .validator(validateReturnOriginInput)
+  .handler(
+    ({ data }): Promise<Result<string | null>> =>
+      withGateway(async (gateway) => {
+        const { accountId } = await resolveOrganizationAccount(gateway);
+        let actor = await requireActor("configure");
+        const platform = await gateway.getPlatform(accountId);
+        if (platform === null) throw new ForbiddenError("platform access is not enabled for this workspace");
+        if (platform.returnOrigin !== null) actor = await requireActor("return-origin");
+        const audit = (outcome: "success" | "failed") =>
+          auditEvent({
+            action: "platform_return_origin_write",
+            actorUserId: actor.session.userId,
+            organizationId: actor.organizationId,
+            accountId,
+            resource: { target: data.origin === null ? "removed" : "set" },
+            outcome,
+          });
+        try {
+          const saved = await gateway.setPlatformReturnOrigin(accountId, data.origin);
+          audit("success");
+          return saved;
+        } catch (err) {
+          audit("failed");
+          throw err;
+        }
+      }),
+  );
+
+function secretChange(secret: string | null | undefined): string {
+  if (secret === undefined) return "kept";
+  return secret === null ? "removed" : "set";
+}
+
 /** Rotate the forwarding target. `secret` is only sent when the operator sets it. */
 export const setSubscriberConfig = createServerFn({ method: "POST" })
   .validator(validateSubscriberInput)
@@ -2287,9 +2413,29 @@ export const setSubscriberConfig = createServerFn({ method: "POST" })
         // written in the awaiting-a-phone state survives provisioning, because
         // the saga's own `saveConfig` only ever writes META_*/CONNECTED_AT keys.
         { action: "configure", wabaId: data.wabaId, rejectUnknown: true, scope: "any" },
-        (gateway, scope) => {
+        async (gateway, scope) => {
           const { wabaId: _wabaId, ...input } = data;
-          return gateway.setSubscriberConfig(input, scope.wabaId, scope.accountId);
+          // The number's own target overrides the workspace's, so replacing whichever one it
+          // forwards to takes the same second factor as changing the workspace target.
+          const existing = (await gateway.getSubscriberConfig(scope.wabaId, scope.accountId)).url !== null;
+          const actor = await requireActor(existing ? "forwarding-target" : "configure");
+          const audit = (outcome: "success" | "failed") =>
+            auditEvent({
+              action: "subscriber_config_write",
+              actorUserId: actor.session.userId,
+              organizationId: actor.organizationId,
+              accountId: scope.accountId,
+              resource: { scope: "waba", wabaId: scope.wabaId, target: input.url === null ? "removed" : "set", secret: secretChange(input.secret) },
+              outcome,
+            });
+          try {
+            const saved = await gateway.setSubscriberConfig(input, scope.wabaId, scope.accountId);
+            audit("success");
+            return saved;
+          } catch (err) {
+            audit("failed");
+            throw err;
+          }
         },
       ),
   );

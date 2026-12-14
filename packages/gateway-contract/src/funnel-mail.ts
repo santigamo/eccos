@@ -1,3 +1,5 @@
+import type { ProactiveAlert } from "./proactive-alerts";
+
 /**
  * The funnel emails the gateway asks the console to send (eccos-dbb3.4).
  *
@@ -34,12 +36,29 @@ export type FunnelMailInput =
       reason: "window_ended" | "never_activated";
     }
   | {
+      /** Day 2 after the first number connected, never activated: a test message is a minute away. Skipped once the account has subscribed. */
+      kind: "activation_nudge";
+      organizationId: string;
+      accountId: string;
+      connectedAt: number;
+    }
+  | {
       /** Day 12 after the first number connected, never activated. Skipped once the account has subscribed. */
       kind: "never_activated_warning";
       organizationId: string;
       accountId: string;
       connectedAt: number;
       pausesAt: number;
+    }
+  | {
+      /**
+       * A proactive alert (eccos-vocc.14), once per raise: idempotent per account, category,
+       * WABA and `raisedAt`, so the same category may mail again a week later.
+       */
+      kind: "proactive_alert";
+      organizationId: string;
+      accountId: string;
+      alert: ProactiveAlert;
     };
 
 export type FunnelMailKind = FunnelMailInput["kind"];

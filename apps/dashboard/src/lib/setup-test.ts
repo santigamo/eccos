@@ -3,6 +3,7 @@ import type { Locale } from "../i18n/locales";
 import { type ErrorCopy, en } from "../messages/errors/en";
 import { knownMetaError } from "./failure";
 import { errorReading } from "./logs";
+import { countryOf, readPhone } from "./phone-number";
 
 /**
  * How each setup path's live test reads its own success off the console's
@@ -16,6 +17,20 @@ export const CLOCK_SLACK_MS = 2 * 60_000;
 
 export const TEST_MESSAGE = "Hello, this is a test";
 export const TEST_REPLY = "Hi! We got your message.";
+
+/** Meta's sample template, there on every new WABA: the one send that needs no approval wait. */
+export const HELLO_WORLD = { templateName: "hello_world", languageCode: "en_US" };
+
+/**
+ * The customer's own mobile for a test send: a valid number, with its + code or as a
+ * number of the connected number's country, and never the connected number itself.
+ */
+export function readOwnPhone(raw: string, business: string): { ok: true; digits: string } | { ok: false; reason: "invalid" | "business" } {
+  const reading = readPhone(raw, countryOf(business));
+  if (!reading.ok || !/^\d+$/.test(reading.digits)) return { ok: false, reason: "invalid" };
+  if (reading.digits === digitsOf(business)) return { ok: false, reason: "business" };
+  return { ok: true, digits: reading.digits };
+}
 
 /** Digits only: what wa.me and the Cloud API take. */
 export function digitsOf(phone: string): string {

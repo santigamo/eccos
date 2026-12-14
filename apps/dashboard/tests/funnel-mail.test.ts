@@ -126,6 +126,18 @@ describe("templates", () => {
     });
     expect(mail.sent[0].variables).toMatchObject({ connected_on: "13 Nov", pauses_on: "Fri 27 Nov", url: "https://console.eccos.chat/numbers" });
   });
+
+  test("the day-2 nudge names the number and links to the setup's live test, until the account subscribes", async () => {
+    const nudge = { kind: "activation_nudge", organizationId: "org_1", accountId: "acc_1", connectedAt: NOW - 2 * 24 * HOUR } as const;
+    await sendFunnelEmail(deps(), nudge);
+    const sent = mail.sent[0];
+    expect(sent).toMatchObject({ template: "funnel-activation-nudge", variables: { phone: "+34 612 345 678", url: "https://console.eccos.chat/setup" } });
+    const template = FUNNEL_TEMPLATES.find((t) => t.template === sent.template && t.locale === "en")!;
+    expect(render(template.body_text, sent.variables)).toContain("Your number +34 612 345 678 is connected to Eccos");
+    expect(render(template.body_html, sent.variables)).toContain('<a href="https://console.eccos.chat/setup"');
+    billingStatus = "active";
+    expect(await sendFunnelEmail(deps(), nudge)).toEqual({ status: "skipped", reason: "subscribed" });
+  });
 });
 
 describe("recipients", () => {
@@ -270,5 +282,53 @@ describe("recipient language", () => {
   test("a user with no name is greeted in their language", async () => {
     sqlite.query(`update "user" set "name" = ' ', "locale" = 'it' where "id" = 'u1'`).run();
     expect((await funnelRecipients(d1(sqlite), "org_1"))[0]).toEqual({ email: "marta@clinicanorte.es", name: "a tutti", locale: "it" });
+  });
+});
+
+describe("proactive alerts (eccos-vocc.14)", () => {
+  const blocked: FunnelMailInput = {
+    kind: "proactive_alert",
+    organizationId: "org_1",
+    accountId: "acc_1",
+    alert: { category: "send_blocked", wabaId: "1001", phoneNumberId: "2002", displayPhoneNumber: "+34 612 345 678", code: "10", raisedAt: NOW },
+  };
+
+  test("each recipient gets the alert email in their language, linking to the fix", async () => {
+    sqlite.query(`update "user" set "locale" = 'es' where "id" = 'u1'`).run();
+    expect(await sendFunnelEmail(deps(), blocked)).toEqual({ status: "sent", recipients: 2 });
+    expect(mail.sent.map((m) => [m.template, m.locale])).toEqual([
+      ["funnel-alert", "es"],
+      ["funnel-alert", "en"],
+    ]);
+    expect(Object.keys(mail.sent[0].variables).sort()).toEqual([...TEMPLATE_VARIABLES["funnel-alert"]].sort());
+    expect(mail.sent[0].variables.situation).toBe(
+      "Meta está rechazando los mensajes que envía +34 612 345 678 (error #10), así que no sale nada de lo que envías por Eccos.",
+    );
+    expect(mail.sent[1].variables.url).toBe("https://console.eccos.chat/numbers?wabaId=1001&test=2002");
+  });
+
+  test("is sent once per raise, whatever the billing status, and a week's later raise is a new email", async () => {
+    billingStatus = "active";
+    expect(await sendFunnelEmail(deps(), blocked)).toEqual({ status: "sent", recipients: 2 });
+    expect(await sendFunnelEmail(deps(), blocked)).toEqual({ status: "duplicate" });
+    const later: FunnelMailInput = { ...blocked, alert: { ...blocked.alert, raisedAt: NOW + 7 * 24 * HOUR } };
+    expect(await sendFunnelEmail(deps(), later)).toEqual({ status: "sent", recipients: 2 });
+    expect(new Set(mail.sent.map((m) => m.idempotencyKey)).size).toBe(4);
+  });
+
+  test("reads nothing more from the gateway than the link: the alert carries its number", async () => {
+    const gateway = { ...deps().gateway, listAccountResources: async () => Promise.reject(new Error("not needed")) };
+    expect(await sendFunnelEmail(deps({ gateway }), blocked)).toEqual({ status: "sent", recipients: 2 });
+  });
+
+  test("an account-wide alert links to Numbers and names no number", async () => {
+    await sendFunnelEmail(deps(), {
+      ...blocked,
+      alert: { category: "connect_failed", wabaId: null, phoneNumberId: null, displayPhoneNumber: null, code: "3441067", raisedAt: NOW },
+    });
+    expect(mail.sent[0].variables).toMatchObject({
+      situation: "Meta stopped your last two attempts to connect a number (error #3441067).",
+      url: "https://console.eccos.chat/numbers",
+    });
   });
 });

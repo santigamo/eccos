@@ -17,6 +17,7 @@ describe("troubleFor", () => {
     expect(troubleFor(meta("2655123"))).toBe("page");
     expect(troubleFor(meta("2655082"))).toBe("page");
     expect(troubleFor(meta("4563004"))).toBe("qr");
+    expect(troubleFor(meta("1690114"))).toBe("portfolio-limit");
     expect(troubleFor(meta("2655145"))).toBe("meta");
   });
 

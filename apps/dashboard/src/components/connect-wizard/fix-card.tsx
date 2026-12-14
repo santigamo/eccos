@@ -5,6 +5,7 @@ import { type ExclusiveBlocker, type Fix, otherBlockers } from "../../lib/connec
 import { CopyButton } from "../dashboard/copy-button";
 import { cn } from "@/lib/utils";
 import { META_BUSINESS_SETTINGS } from "../../lib/meta-links";
+import { CopilotEntry } from "../copilot";
 import { Chip, PathChips } from "./chips";
 import { useConnectCopy } from "./copy";
 import { BackAction, PrimaryAction, TEXT_LINK, TextAction, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
@@ -94,8 +95,8 @@ export function FixCardView({
   fix: Fix;
   /** Meta's references, when Meta reported the code. */
   refs?: string;
-  /** Open Meta again, from this click. */
-  onDone: () => void;
+  /** Open Meta again, from this click. Absent while the card only explains a check before Meta. */
+  onDone?: () => void;
   /** Present when the card was reached from a list. */
   onBack?: () => void;
   onOtherNumber: () => void;
@@ -191,11 +192,14 @@ export function FixCardView({
         </p>
       ) : null}
       {refs ? <Refs refs={refs} /> : null}
+      <CopilotEntry className={cn(TEXT_LINK, "self-start")} />
       <WizardFooter>
         {onBack ? <BackAction onClick={onBack} /> : <TextAction onClick={onOtherNumber}>{t.fix.otherNumber.action}</TextAction>}
-        <PrimaryAction onClick={onDone} icon={null}>
-          {REOPEN.includes(fix) ? t.fix.reopen.action : t.fix.done.action}
-        </PrimaryAction>
+        {onDone ? (
+          <PrimaryAction onClick={onDone} icon={null}>
+            {REOPEN.includes(fix) ? t.fix.reopen.action : t.fix.done.action}
+          </PrimaryAction>
+        ) : null}
       </WizardFooter>
     </WizardCard>
   );

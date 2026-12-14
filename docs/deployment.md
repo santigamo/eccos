@@ -1,7 +1,7 @@
 # Deployment (Cloudflare Workers target)
 
-Operational runbook for deploying `apps/gateway/` (and, optionally, `apps/dashboard/`) to
-Cloudflare Workers. For the Bun self-host target (Docker), see the root [README](../README.md#-quickstart--self-host-docker)
+Operational runbook for deploying `apps/gateway/` (and, optionally, `apps/dashboard/` and the MCP
+server `apps/mcp/`) to Cloudflare Workers. For the Bun self-host target (Docker), see the root [README](../README.md#-quickstart--self-host-docker)
 — it doesn't use Wrangler secrets/rollback and isn't covered here.
 
 ## Environment matrix
@@ -88,8 +88,8 @@ there. Copying blank templates does not recover a production configuration.
 The Workers target is **account-scoped by default**: there are no global tenant credentials.
 Per-WABA Meta credentials (tokens, phone ids), account API keys, and subscriber settings are
 **runtime/control-plane/WABA state** — the operator creates the account and registers WABAs through
-the bootstrap API or Embedded Signup (`docs/multi-tenancy.md`), and the dashboard rotates
-subscriber targets per WABA.
+the bootstrap API or Embedded Signup (`docs/multi-tenancy.md`), and the dashboard sets the
+account's forwarding target, which every WABA without its own uses.
 
 ### `apps/gateway` — required app-level secrets
 
@@ -215,6 +215,48 @@ A Google sign-in joins the account with the same address only when Google has ve
 unverified sign-up is joined, verified, and loses the password it was created with. An account
 with two-factor authentication is still asked for its code (`src/auth/social-two-factor.ts`). No
 migration is needed: Google's tokens live in the existing `account` columns.
+
+### Support copilot
+
+Off by default (`COPILOT_ENABLED: "false"`), and it stays off on Eccos Cloud until the DPA v1.1
+lands. With it off, the console loads nothing from Avisso, `POST /api/copilot/token` does not
+exist, and its headers do not change. Before setting `COPILOT_ENABLED` to `"true"`, set:
+
+| Name | Kind | Purpose |
+|---|---|---|
+| `COPILOT_TOKEN_SECRET` | secret | Signs the copilot's host tokens, at least 32 bytes (`openssl rand -base64 48`). Without it the copilot stays off |
+| `COPILOT_QUOTA_SETUP` / `COPILOT_QUOTA_PAID` | var | Optional. Copilot sessions per account per 30 days (default 3 / 10) |
+| `AVISSO_ORIGIN` | var | The Avisso API origin that serves `widget.js`, e.g. `https://api.avisso.example`. https only (http on localhost for development) |
+| `AVISSO_WEBSITE_TOKEN` | var | The widget's public `website_token` from Avisso's panel |
+| `AVISSO_HMAC_SECRET` | secret | The widget's `hmac_token` from Avisso's panel. The console signs `Avisso.identify` with it; it never reaches the browser |
+
+Any Avisso value missing means no widget, even with the flag on. Avisso's deployed loader must
+have its copilot readiness API (`onReady`, `open({ copilot: true })`, host token error codes;
+Avisso PR #11): an older loader never reports the copilot ready, so the console shows no "Ask the
+copilot" entry. In Avisso's panel, the widget's
+organization needs the copilot on, `hmac_mandatory` on (the copilot requires it), the console's
+host in `allowed_domains`, and `copilot_host_mcp_url` pointing at the MCP Worker's `/copilot-mcp`.
+The widget loads for signed-in users inside a workspace, identified by their user id only (no
+email or name). With the flag on, `scripts/check-production-config.ts` requires an https
+`AVISSO_ORIGIN` and an `AVISSO_WEBSITE_TOKEN` in the production config.
+
+The console sends no Content-Security-Policy or Permissions-Policy today, and neither does the
+fallback proxy. Whoever adds one must follow Avisso's integration guide (its CSP section) for the
+Avisso origin. In short:
+
+- `script-src` (the loader and its screenshot module), `connect-src` (the loader fetches the
+  widget's config from the page) and `frame-src` (the widget's iframe at `<origin>/frame/`). No
+  `img-src` host is needed on the console's pages;
+- `display-capture` and `microphone` delegated to that iframe (`display-capture=(self "<origin>")`
+  and the same for `microphone`), or the copilot cannot share a screen or, later, talk;
+- styles: the loader styles its button and iframe through CSSOM, which works under
+  `style-src 'self'`; the screenshot library needs `style-src 'unsafe-inline'` (or
+  `style-src-elem` and `style-src-attr` with it), so test a capture after any change.
+
+Secrets the console shows (a new API key, on /api-keys or /setup, and the send snippet carrying
+it, backup codes, the TOTP QR and secret, a revealed signing secret, a connection link, a claimed
+secret) carry `data-avisso-mask`, which the widget's screenshot covers; password inputs are
+covered by default.
 
 ### Billing
 
@@ -365,6 +407,86 @@ reachable, since the Embedded Signup `/connect` flow and the smoke test both ass
 brand-new deploy the origin is the `workers.dev` URL; for anything a Meta reviewer will look at,
 put the gateway on a custom domain under the app's declared application domain first — see
 [Cutover](#cutover--moving-the-meta-facing-origin-to-a-custom-domain).
+
+## The MCP server (`apps/mcp`)
+
+Optional. `apps/mcp` lets AI assistants use the console's account through MCP
+([customer docs](https://docs.eccos.chat/mcp)). It needs the operator console: the console is the
+OAuth authorization server, verifies every access token and holds the approvals. Skip this section
+if you do not run the console or do not want agents.
+
+### What it is
+
+One Worker, `eccos-mcp`, serving Streamable HTTP at `/mcp` and the OAuth protected resource
+metadata at `/.well-known/oauth-protected-resource/mcp`. It stores nothing and holds no
+credential. Its committed `apps/mcp/wrangler.jsonc` is a template with local values; keep the real
+ones in the gitignored `apps/mcp/wrangler.production.jsonc`:
+
+```bash
+cp -n apps/mcp/wrangler.jsonc apps/mcp/wrangler.production.jsonc
+```
+
+| Setting | Value in production |
+|---|---|
+| `name` | `eccos-mcp` |
+| `routes` | One custom domain, the host of `MCP_RESOURCE`, for example `[{ "pattern": "mcp.example.com", "custom_domain": true }]`. Keep `workers_dev: false`: the Worker answers only that host |
+| `services` | `CONSOLE` → your console Worker (`eccos-dashboard`), entrypoint `ConsoleRPC`; `GATEWAY` → your gateway Worker (`eccos`), entrypoint `GatewayRPC`. Private bindings: the MCP server never calls either over public HTTP |
+| `ratelimits` | `MCP_RATE_LIMITER`, 120 requests per 60 seconds per person and client, checked after the token. Its `namespace_id` (`4001`) is account-wide: keep it distinct from the gateway's (`1001`, `2001`, `3001`) |
+| `vars.MCP_RESOURCE` | The exact public URL clients connect to, `https://mcp.example.com/mcp`. It is every access token's audience. **It must equal the console's `MCP_RESOURCE`**, or every token is refused |
+| `vars.ISSUER` | The console's bare origin, the same value as the console's `BETTER_AUTH_URL` |
+| `vars.CONSOLE_ORIGIN` | The console's origin again. Links the MCP server hands out (`/connect`, `/claim`) point there |
+
+**Host and Origin.** A request whose `Host` is not the `MCP_RESOURCE` host is refused. A request
+that carries an `Origin` header other than `CONSOLE_ORIGIN` gets `403 Invalid Origin`; MCP clients
+send none, so only browsers on other sites are affected. A body over 4 MiB gets `413`.
+
+**`REQUEST_STATE_KEY`** (Worker secret, at least 32 bytes) seals the approval prompt for clients
+that support MCP URL elicitation. It grants no access: approval is always re-read from the console.
+Without it, or shorter than 32 bytes, URL elicitation is off and every client gets the approval
+link in the tool result instead, which works with all of them. A short key logs
+`request_state_key_too_short` once per isolate; a client that asks for URL elicitation while it is
+off logs `url_elicitation_unavailable`. For `wrangler dev`, copy `apps/mcp/.dev.vars.example` to
+`apps/mcp/.dev.vars`.
+
+### Deploy order
+
+The MCP server calls `ConsoleRPC` and recent `GatewayRPC` methods, so deploy it last:
+
+1. Auth D1 migrations, `0010_copilot_session.sql` included:
+   `cd apps/dashboard && wrangler d1 migrations apply eccos-auth --remote -c wrangler.production.jsonc`
+2. Gateway: `bun run deploy`
+3. Console, with `MCP_RESOURCE` set: `scripts/deploy-dashboard.sh`
+4. MCP server:
+
+```bash
+# one-time / whenever it rotates, from apps/mcp:
+cd apps/mcp
+openssl rand -base64 48 | wrangler secret put REQUEST_STATE_KEY -c wrangler.production.jsonc
+cd ../..
+
+scripts/deploy-mcp.sh   # == check-production-config.ts --mcp, then wrangler deploy -c wrangler.production.jsonc
+```
+
+`scripts/deploy-mcp.sh` (also `bun run deploy` in `apps/mcp`) runs the preflight with `--mcp`. Besides
+the gateway and console checks, it refuses an MCP config whose `MCP_RESOURCE` is not https or differs
+from the console's, whose `ISSUER` or `CONSOLE_ORIGIN` is not the console's `BETTER_AUTH_URL`, whose
+`CONSOLE` or `GATEWAY` binding points elsewhere, with no route on the `MCP_RESOURCE` host, or whose
+rate limit shares a namespace with the gateway's. The gateway and console deploys check the MCP file
+too when it exists.
+
+**After the deploy**, the metadata names your resource and your console:
+
+```bash
+curl -s https://mcp.example.com/.well-known/oauth-protected-resource/mcp
+# {"resource":"https://mcp.example.com/mcp","authorization_servers":["https://app.example.com"],...}
+```
+
+Then connect a client (`claude mcp add --transport http eccos https://mcp.example.com/mcp`), sign in,
+and call `workspace_get`.
+
+**Rollback.** The Worker is stateless: `wrangler rollback -c wrangler.production.jsonc` from `apps/mcp` restores the previous
+version. To turn agents off, delete the `eccos-mcp` Worker or its route. Grants stay in the console's
+D1 until revoked under **Settings > Connected agents**; nothing can use them while the server is gone.
 
 ## Meta Graph API version
 

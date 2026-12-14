@@ -12,6 +12,7 @@
 import type { Auth } from "./auth";
 import { getSessionOnce } from "./request-memo";
 import { UnauthorizedError } from "./session";
+import type { MemberRole } from "@eccos/console-contract";
 import { roles, type GatewayAction } from "./permissions";
 import { timed } from "../server/timing";
 
@@ -74,3 +75,11 @@ export function roleAllows(role: string, action: GatewayAction): boolean {
     return roles[name as keyof typeof roles].authorize({ gateway: [action] }).success === true;
   });
 }
+
+const ROLES: MemberRole[] = ["owner", "admin", "operator", "viewer"];
+
+/** The highest of a member's roles (Better Auth stores several comma-separated). */
+export const highestRole = (role: string): MemberRole | null => {
+  const held = role.split(",").map((name) => name.trim());
+  return ROLES.find((name) => held.includes(name)) ?? null;
+};

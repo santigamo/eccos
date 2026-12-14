@@ -162,6 +162,7 @@ function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
           </FieldLabel>
           <Input
             id={`${id}-email-code`}
+            data-avisso-mask
             value={emailCode}
             onChange={(event) => setEmailCode(event.target.value)}
             autoComplete="one-time-code"
@@ -219,16 +220,19 @@ function useHasPassword(): boolean {
   return hasPassword;
 }
 
-function VerifyStep({ totpURI, onVerified }: { totpURI: string; onVerified: () => void }) {
+/** Exported so its secret displays can be asserted in tests. */
+export function VerifyStep({ totpURI, onVerified }: { totpURI: string; onVerified: () => void }) {
   const m = useMessages(twoFactor);
   return (
     <div className="flex flex-wrap items-start gap-5">
-      <QrCode value={totpURI} label={m.setup.qr} />
+      <div data-avisso-mask className="shrink-0">
+        <QrCode value={totpURI} label={m.setup.qr} />
+      </div>
       <div className="flex min-w-0 max-w-sm flex-1 flex-col gap-3">
         <p className="m-0 text-sm text-pretty text-muted-foreground">
           {m.setup.scan}
         </p>
-        <code className="font-mono text-xs break-all text-foreground">{totpSecret(totpURI)}</code>
+        <code data-avisso-mask className="font-mono text-xs break-all text-foreground">{totpSecret(totpURI)}</code>
         <TwoFactorCodeForm enrolling verify={verifyChallenge} onVerified={onVerified} />
       </div>
     </div>
@@ -244,7 +248,7 @@ export function BackupCodes({ codes, onDone }: { codes: string[]; onDone: () => 
   return (
     <div className="border border-(--line-strong) bg-(--ghost-fill) p-3">
       <span className={`block ${MACHINE_CLASS}`}>{backup.title}</span>
-      <ul className="mt-2 mb-0 grid list-none grid-cols-2 gap-x-6 gap-y-1 p-0 font-mono text-xs text-foreground">
+      <ul data-avisso-mask className="mt-2 mb-0 grid list-none grid-cols-2 gap-x-6 gap-y-1 p-0 font-mono text-xs text-foreground">
         {codes.map((code) => (
           <li key={code}>{code}</li>
         ))}

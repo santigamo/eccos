@@ -30,7 +30,7 @@ state, which still cannot run a tool, because elevation is re-read from `authori
 The server SHALL publish OAuth Protected Resource Metadata (RFC 9728) naming the console's
 Better Auth issuer as its only authorization server, and SHALL answer a request without a usable
 token with `401` and a `WWW-Authenticate` challenge carrying `resource_metadata` and the
-default scopes.
+default scopes: every agent scope. `offline_access` is advertised by the authorization server.
 
 #### Scenario: Unauthenticated request
 - **WHEN** a client posts to `/mcp` with no `Authorization` header
@@ -112,15 +112,21 @@ authorization SHALL be cached across requests in `apps/mcp`.
 
 A tool SHALL run only when both the user's current role and the token's scopes allow its action,
 following the role matrix in `docs/auth-tenancy-contract.md` §4. A token lacking a tool's scope
-SHALL receive the scope challenge so the client can ask for it.
+SHALL receive the scope challenge so the client can ask for it, unless the user's role can never
+hold the action: then the call is refused as an audited tool error that names the role, since
+consenting again would not help.
 
 #### Scenario: Scope beyond the role
 - **WHEN** a viewer's token carries `eccos:administer`
 - **THEN** `api_key_create` is refused and `numbers_list` succeeds
 
 #### Scenario: Role beyond the scope
-- **WHEN** an owner unticked everything but `eccos:view` at consent and the agent calls `webhook_set`
+- **WHEN** an owner unticked everything but `eccos:view` at consent and the agent calls `webhook_resubscribe`
 - **THEN** the server answers `403` with `insufficient_scope` naming `eccos:configure`
+
+#### Scenario: Neither role nor scope
+- **WHEN** a viewer granted only `eccos:view` calls `webhook_resubscribe`
+- **THEN** the server answers a tool error saying a viewer cannot configure, not `403`, and writes a denied audit line
 
 #### Scenario: Erasure is not reachable
 - **WHEN** the tool list is inspected for any role and scope
@@ -143,7 +149,7 @@ be carried in the token. Step-up tools SHALL NOT ship before the console itself 
 - **THEN** the grant is issued, every tool that is not a step-up tool works, and no elevation exists
 
 #### Scenario: Elevation on demand, client without URL elicitation
-- **WHEN** an agent without a live elevation calls `webhook_set` and its client does not declare `elicitation.url`
+- **WHEN** an agent without a live elevation calls `webhook_resubscribe` and its client does not declare `elicitation.url`
 - **THEN** the result has `isError: true` and structured content with `status: "approval_required"`, `reason: "elevation_required"`, an `approvalUrl` on the console, `expiresAt`, and a retry hint naming the same tool and arguments
 - **AND** the text content carries the same JSON, `approvalUrl` included, and the structured content validates against the tool's output schema
 - **AND** nothing was changed
@@ -176,8 +182,7 @@ be carried in the token. Step-up tools SHALL NOT ship before the console itself 
 
 ### Requirement: Minted secrets are delivered by a one-time claim
 
-A tool that mints a secret (`api_key_create`; `webhook_set` when asked to generate the signing
-secret) SHALL by default return a claim instead of the secret. The secret SHALL NOT exist until
+A tool that mints a secret (`api_key_create`) SHALL by default return a claim instead of the secret. The secret SHALL NOT exist until
 the claim is redeemed. A claim SHALL be single use, expire after 10 minutes, be redeemable only by
 POST with the token in the body, and return the secret as plain text.
 
@@ -211,9 +216,9 @@ POST with the token in the body, and return the secret as plain text.
 - **WHEN** the grant is revoked, or its user is demoted below admin, before redemption
 - **THEN** the claim answers `410` and nothing is issued
 
-#### Scenario: Generated webhook secret
-- **WHEN** an agent calls `webhook_set` with a URL and `secret: "generate"`
-- **THEN** the URL is stored at once, the result carries a claim, and the previous secret stays in force until the claim is redeemed
+#### Scenario: The webhook stays in the console
+- **WHEN** the tool list is inspected for any role and scope
+- **THEN** no tool sets or removes the webhook URL or its signing secret, or removes a number (decision eccos-sqtv.3)
 
 #### Scenario: Inline by request
 - **WHEN** an agent calls `api_key_create` with `delivery: "inline"`
@@ -235,22 +240,27 @@ using the existing connection-link mechanism unchanged.
 
 #### Scenario: Subscription required
 - **WHEN** the account's connect policy is `closed` and the agent acts for an owner or admin, the roles that may see billing
-- **THEN** `workspace_get` reports that a subscription is needed and `billing_checkout_link` returns the checkout URL
+- **THEN** `workspace_get` reports that a subscription is needed and `billing_link_create` returns the checkout URL
 
 #### Scenario: Outcome
 - **WHEN** a person completes Embedded Signup through the link
-- **THEN** `connect_status` reports `connected` with the number, and `numbers_list` shows the WABA's provisioning status
+- **THEN** `connect_link_get` reports `connected` with the number, and `numbers_list` shows the WABA's provisioning status
 
 ### Requirement: Phase 1 tools cover setup end to end
 
 The server SHALL expose the phase 1 tools listed in design § 4, each with an input schema, an
 output schema and structured content, backed by existing `GatewayApi` methods, the secret-claim methods
-and the `ConsoleApi` methods this change adds.
+and the `ConsoleApi` methods this change adds. Every success result SHALL carry `detail` and
+`nextTool`, and no result SHALL name a tool the connection cannot call.
+
+#### Scenario: Guidance within the connection's reach
+- **WHEN** a connection that cannot configure reads a WABA whose setup failed
+- **THEN** the result does not name `number_recheck` or `connect_link_create`, and says which action the connection lacks
 
 #### Scenario: From nothing to a tested number
 - **GIVEN** a new customer and an agent, in a test deployment with two accounts
 - **WHEN** the agent connects, the person authorizes, subscribes and completes Embedded Signup through the links the agent returned
-- **THEN** using only MCP tools and the claim command the agent sets the webhook, issues an API key, creates a template and, once Meta approves it, sends a test message that is delivered
+- **THEN** using only MCP tools and the claim command the agent checks the webhook a workspace owner or admin set in the console, issues an API key, creates a template and, once Meta approves it, sends a test message that is delivered
 - **AND** the person approved sensitive actions once, at consent
 
 #### Scenario: Secrets are never logged

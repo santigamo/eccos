@@ -3,8 +3,9 @@
  * enums and Meta codes only; the one identifier Umami sees is a hashed user id.
  */
 
-import { CONNECT_LINK_PATH } from "./connect-link/api";
-import type { ConnectFailureCode } from "@eccos/gateway-contract";
+import { BEARER_LINK_PATHS } from "../auth/redirect-target";
+import type { ConnectFailureCode, SendTestFailureCode } from "@eccos/gateway-contract";
+import type { Answer, Check } from "./connect-checklist";
 import type { PickedBlocker } from "./connect-trouble";
 import { isFinishEvent, type ConnectPath, type SessionEvent } from "./embedded-signup";
 
@@ -82,9 +83,13 @@ export interface AnalyticsEventMap {
   es_abandon: { step: string; events: number; after: string };
   /** Meta's window closed with no error, and the customer said where they got stuck, or reopened it. */
   es_blocker_picked: { blocker: PickedBlocker };
+  /** The start screen's checklist as Meta opened on the Business app path; `skipped` where nothing was picked. */
+  es_checklist: Record<Check, Answer | "skipped">;
   connect_outcome: {
     result: "ok" | "skipped" | "cancelled" | "popup_blocked" | "popup_slow" | "unknown" | "no_number" | "provisioning_failed" | ConnectFailureCode;
   };
+  /** The connected step's test WhatsApp to the customer's own phone: Meta's receipt, or why it never went. */
+  connect_test_outcome: { result: "delivered" | "undelivered" | "error" | SendTestFailureCode };
 }
 
 /** A no-op without a tracker (self-host, `?nostats`, ad blocker); never throws. */
@@ -178,10 +183,10 @@ export function whenUmamiReady(timeoutMs = 10_000): Promise<UmamiTracker | undef
 }
 
 /**
- * The tracker a document may load. None on the connection-link page: its URL
+ * The tracker a document may load. None on a bearer-link page (connection link, secret claim): its URL
  * fragment is a credential, and the tracker reads the URL before any page code
  * can take the fragment out.
  */
 export function analyticsFor(pathname: string, analytics: AnalyticsConfig | null): AnalyticsConfig | null {
-  return pathname === CONNECT_LINK_PATH ? null : analytics;
+  return BEARER_LINK_PATHS.has(pathname) ? null : analytics;
 }

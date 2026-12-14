@@ -124,6 +124,11 @@ export const it: ErrorCopy = {
         "Questo spazio di lavoro non ha un abbonamento attivo e il messaggio non è stato inviato.",
       action: { label: "Riattiva l'abbonamento", to: "billing" },
     },
+    account_suspended: {
+      title: "Spazio di lavoro sospeso",
+      detail: "Eccos ha sospeso questo spazio di lavoro e il messaggio non è stato inviato.",
+      action: { label: "Contatta il supporto", to: "support" },
+    },
     rate_limited: {
       title: "Limite di invii raggiunto",
       detail:

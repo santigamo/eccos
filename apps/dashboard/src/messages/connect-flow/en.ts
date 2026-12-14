@@ -61,6 +61,26 @@ export const en = {
     open: { action: "Open Meta" },
     ready: { line: "Ready. Click again to open Meta." },
     computer: { label: "Better on a computer", action: "Copy link" },
+    check: {
+      label: "Before you open Meta",
+      line: "Meta reports one problem per try. Check all five first.",
+      answers: { yes: "Yes", no: "No", unsure: "Not sure" },
+      how: { action: "How do I check?" },
+      release: { action: "Get it released" },
+      items: {
+        admin: {
+          line: "My Facebook is admin of the business portfolio",
+          detail: "In Business Settings, under People, your access must be “Full access”. No portfolio yet? Meta lets you create one.",
+        },
+        app: { line: "WhatsApp Business is up to date", detail: "Update it from the App Store or Google Play." },
+        "meta-ai": { line: "Meta Business Agent is off in the app" },
+        page: { line: "The number is not linked to a Facebook Page" },
+        provider: {
+          line: "The number is not with another provider",
+          detail: "Was it ever connected to a chatbot, CRM, agency or another WhatsApp API provider? Then it is probably still there.",
+        },
+      },
+    },
   },
 
   live: {
@@ -88,8 +108,23 @@ export const en = {
     title: "Your number is connected",
     yourNumber: { label: "Your number" },
     continue: { action: "Continue" },
-    suspect: { line: "Meta refused the history import. Test sending before relying on it." },
-    test: { action: "Test sending" },
+    suspect: { line: "Meta refused the history import. Send a test before relying on it." },
+    selfTest: {
+      title: "Send me a test WhatsApp",
+      line: "It goes to your personal mobile and proves your number works.",
+      phone: { label: "Your personal mobile", sample: "+34 600 111 222" },
+      send: { action: "Send the test" },
+      sending: { label: "Sending" },
+      sent: { line: "Sent. Waiting for it to reach your phone." },
+      stalled: { line: "Meta hasn't confirmed it yet. Check the number and send again." },
+      delivered: { line: "Delivered. Your number works." },
+      invalid: { line: "Write it with its country code, starting with +." },
+      business: { line: "That is the number you just connected. Use your personal one." },
+      noSample: { line: "Meta's sample message is missing. Continue to test another way." },
+      failed: { line: "We couldn't send the test. Try again in a moment." },
+      /** `reason` is the console's words for Meta's code, when it has them. */
+      undelivered: (reason: string | null) => `Meta did not deliver it${reason ? `: ${reason}` : ""}. Check the number and try again.`,
+    },
   },
 
   stuck: {
@@ -186,6 +221,12 @@ export const en = {
       title: "Move to WhatsApp Business first",
       line: "Your chats come with you.",
       detail: "Install WhatsApp Business, sign in with the same number and bring your chats. Meta often wants about a week of normal use before it connects.",
+    },
+    "portfolio-limit": {
+      title: "Choose the business portfolio you already have",
+      line: "Meta won't let you create another one.",
+      where: "meta",
+      detail: "Meta limits how many portfolios one person can create. When Meta asks for the business portfolio, pick an existing one. None works? Delete an unused one in Business Settings; the deletion takes 24 hours to become final.",
     },
     popup: {
       title: "Your browser blocked Meta",

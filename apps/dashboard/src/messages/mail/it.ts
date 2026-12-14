@@ -29,6 +29,24 @@ export const it: MailCopy = {
         "3441067": "Sembra che un altro fornitore WhatsApp lo stia ancora trattenendo. Di solito, appena lo libera, si collega al tentativo successivo.",
         "3441069": "Sembra che il numero sia ancora in uso sull'app WhatsApp normale. Di solito, appena si libera lì, si collega al tentativo successivo.",
         "3441075": "Sembra che Meta abbia chiesto il PIN a 6 cifre che protegge il numero. Di solito, con il PIN a portata di mano, si collega al tentativo successivo.",
+        "1690114": "Sembra che Meta non abbia voluto creare un altro portfolio aziendale per il tuo account Facebook. Di solito, scegliendo quello che hai già, si collega al tentativo successivo.",
+      },
+    },
+    alert: {
+      situation: {
+        send_blocked: (phone, code) => `Meta sta rifiutando i messaggi che invia ${phone}${code ? ` (errore #${code})` : ""}, quindi non parte niente di ciò che invii da Eccos.`,
+        access_denied: (phone) =>
+          `Meta risponde ai messaggi che invia ${phone} con "Access denied" (#131005), e non sembra la restrizione di 24 ore dell'app WhatsApp Business.`,
+        webhook_failing: (phone) => `L'indirizzo del tuo strumento continua a rifiutare i messaggi che Eccos gli inoltra da ${phone}. Sono salvati.`,
+        waba_disconnected: (phone) => `${phone} non è più collegato a Eccos, quindi non entrano né escono messaggi.`,
+        connect_failed: (_phone, code) => `Meta ha fermato i tuoi ultimi due tentativi di collegare un numero${code ? ` (errore #${code})` : ""}.`,
+      },
+      action: {
+        send_blocked: "I passaggi per risolverlo in Meta sono sul tuo numero, in Eccos.",
+        access_denied: "Spesso il metodo di pagamento dell'account è ancora legato a un fornitore precedente. I messaggi non inviati sono in Eccos.",
+        webhook_failing: "Quando tornerà a rispondere, puoi inoltrarli di nuovo da Eccos.",
+        waba_disconnected: "Ricollegarlo richiede un paio di minuti.",
+        connect_failed: "Riprova da Numeri in Eccos: se Meta mostra di nuovo l'errore, Eccos ti dice come risolverlo.",
       },
     },
   },
@@ -225,6 +243,29 @@ Eccos: l'API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
         { button: "Attiva l'abbonamento" },
         { p: "Dopo, sei tu a scegliere se inviare i messaggi salvati al tuo strumento. Eccos non li invia mai da solo." },
         { p: "Per qualsiasi dubbio, rispondi a questa email." },
+      ],
+    },
+    "funnel-activation-nudge": {
+      subject: "Il tuo numero è collegato. Vediamo se funziona?",
+      blocks: [
+        { p: "Ciao {{name}}," },
+        { p: "Il tuo numero {{phone}} è collegato a Eccos, ma non ci è ancora passato nessun messaggio." },
+        {
+          p: "La prova più veloce richiede un minuto: [scrivi un WhatsApp al tuo numero e rispondi da Eccos]({{url}}). Quando ti arriva la risposta, funziona.",
+          text: "La prova più veloce richiede un minuto: scrivi un WhatsApp al tuo numero e rispondi da Eccos. Quando ti arriva la risposta, funziona: {{url}}",
+        },
+        { p: "Hai incontrato un intoppo? Rispondi a questa email e ti aiuto io di persona." },
+      ],
+    },
+    "funnel-alert": {
+      subject: "Il tuo numero WhatsApp ha bisogno di un controllo",
+      preheader: "Una breve nota sul tuo numero.",
+      blocks: [
+        { p: "Ciao {{name}}," },
+        { p: "{{situation}}" },
+        { p: "{{action}}" },
+        { button: "Apri Eccos" },
+        { p: "Hai incontrato un intoppo? Rispondi a questa email e ti aiuto io di persona." },
       ],
     },
     "funnel-never-activated": {

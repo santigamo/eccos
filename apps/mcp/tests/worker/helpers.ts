@@ -1,6 +1,7 @@
 import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { MCP_SCOPES } from "@eccos/console-contract";
 import type { Actor, ActorRef, AgentAction, AuthorizeResult, BillingLink, BillingResult, ElevationResult } from "@eccos/console-contract";
 import type { AccountResources, AccountWabaResource } from "@eccos/gateway-contract";
 import { expect } from "vitest";
@@ -9,7 +10,7 @@ import type { AccountFixture, ConnectLinkIssue, GatewayCall } from "../stubs/gat
 
 export const RESOURCE = "https://mcp.example.test/mcp";
 export const METADATA_URL = "https://mcp.example.test/.well-known/oauth-protected-resource/mcp";
-export const ALL_SCOPES = ["eccos:view", "eccos:operate", "eccos:send", "eccos:configure", "eccos:administer", "offline_access"];
+export const ALL_SCOPES = [...MCP_SCOPES];
 
 interface ConsoleControls {
   reset(): Promise<void>;
@@ -32,6 +33,7 @@ interface GatewayControls {
   fail(method: string, message: string): Promise<void>;
   calls(): Promise<GatewayCall[]>;
   connectLinkIssues(): Promise<ConnectLinkIssue[]>;
+  claimTokens(): Promise<string[]>;
 }
 
 export const consoleStub = (env as unknown as { CONSOLE: ConsoleControls }).CONSOLE;
@@ -187,6 +189,7 @@ export function activeWaba(wabaId: string, accountId: string, phoneNumberIds: st
     provisionedAt: 2,
     status: "active",
     provisioningError: null,
+    reference: null,
     tokenExpiresAt: 0,
     phones: phoneNumberIds.map((phoneNumberId) => ({ phoneNumberId, displayPhoneNumber: `+34 600 ${phoneNumberId}` })),
     coexistence: {

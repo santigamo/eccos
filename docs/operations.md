@@ -367,6 +367,77 @@ at or after `endsAt` sets the account to `paused` with that reason, unless it is
 `past_due`, `cancelled`, `open` or already `paused` (a payment before the date wins), and clears the
 schedule either way. Billing off, nothing happens. No funnel email is sent: the operator announces it.
 
+## Platform permission
+
+A platform connects its own customers' numbers with `POST /v1/connect-sessions`
+(`apps/docs/src/content/docs/connect-sessions.md`) and gets the platform notices. The operator
+decides which accounts are platforms, after reviewing the use case, with one call over the same
+remote binding (operator-only, outside `GatewayApi`; see [Billing status](#billing-status) for the
+tool):
+
+- `GatewayRPC.setPlatformEnabled(accountId, enabled)`: `true` enables it and returns when it was
+  first enabled; `false` disables it and returns `null`.
+
+The platform then sets its return origin itself, in the console's Webhooks screen (owners and
+admins; changing or removing one asks for their two-factor code). Until it does, notices flow but
+`POST /v1/connect-sessions` answers `400 return_origin_not_set`. The origin is checked when a
+session is created and again when the customer's browser comes back: after a change, a removal or
+a disable, a session's browser stays on the gateway's own result page instead of returning (no open
+redirect). Disabling keeps the stored origin for a later enable. Sessions and their notices are
+covered in the threat model, 3.3.
+
+## Suspending an account
+
+A policy suspension stops an account whatever its billing status, and no billing update lifts it.
+Set it over the remote binding (operator-only, outside `GatewayApi`; see
+[Billing status](#billing-status) for the tool):
+
+- `GatewayRPC.setAccountSuspension(accountId, reason)`: `reason` is a snake_case code you choose
+  (`policy_violation`, `meta_request`...), never prose; `null` lifts the suspension.
+
+While suspended: every send, broadcast and scheduled send answers `403` with
+`code: account_suspended` (the console says the workspace is suspended); running broadcasts and
+scheduled sends wait; forwarding is held as for a paused account (events kept, `held` in health);
+and no number can be connected: `POST /v1/connect-sessions` and `POST /connect/start` answer
+`403 account_suspended`, as does `POST /connect/exchange` before it reaches Meta; `GET /connect`
+with the account key shows the failed result page; a link already handed out lands on its return
+URL (or the result page) with `connectError=failed` without reaching Meta; the console's Embedded
+Signup answers `failed` before exchanging Meta's code; and every registration path is refused. `GET /v1/wabas/{wabaId}/health` reports
+`reason: account_suspended`. Each change logs `account_suspended` or `account_unsuspended` with the
+account id and the code. After lifting it, held events go out once released from the console, as
+after a billing pause.
+
+## Bulk pause
+
+A WABA's broadcasts and scheduled sends pause, apart from its `send_state`, when Meta signals damage
+to its reputation (`bulk-pause.ts`); messages to one person still go out:
+
+- `quality_red`: the daily Meta check reads `GET /{waba_id}/phone_numbers?fields=id,quality_rating,whatsapp_business_manager_messaging_limit`
+  (every page) after its WABA read and finds a registered number rated `RED`. The next daily read
+  that finds the WABA's numbers and none `RED` lifts it. A failed read, any page, is logged as
+  `waba_quality_read_failed`, lifts nothing and never counts toward a disconnect.
+- `meta_368`: Meta refused one of the WABA's own sends with error `368`, at once or on a `failed`
+  status. Only the operator lifts it.
+
+New broadcasts and scheduled sends answer `409 bulk_paused`; running ones wait instead of ending.
+A delivered status never lifts a pause. Each change logs `bulk_paused` or `bulk_pause_lifted` (ids,
+`reason`, `source`) and posts to the Telegram ops topic. To lift either reason over the remote
+binding, once the customer has dealt with the cause:
+
+- `GatewayRPC.liftBulkPause(wabaId)`: returns `{ lifted, sendState }`, `lifted` being the reason
+  lifted or `null` when there was none; `null` when no WABA has that id.
+
+Broadcasts and scheduled sends go on only once `sendState` is `verified`. After lifting `meta_368`
+it is usually still `blocked` with `368`: ask the customer for one message to one person (API or
+the console's Test sending); once Meta delivers it, the number is verified again and bulk resumes.
+A newer `368` pauses again, even after `quality_red` was lifted meanwhile; one older than the last
+`meta_368` lift pauses nothing, and never turns `quality_red` into `meta_368`.
+
+Meta's `account_alerts` webhook (messaging limit eligibility, identity verification, official
+business account, profile photo) is logged as `webhook_account_alert` with ids and enums only; a
+`CRITICAL` or `WARNING` one also posts to the Telegram ops topic. Meta's free-text description,
+which can name the business portfolio, is never logged.
+
 ## Coexistence sync failures (eccos-vss)
 
 A number connected through `/connect` is *recorded as* a **coexistence** onboarding: it is meant to
@@ -449,6 +520,9 @@ a sync Meta did not answer, or a WABA that failed on a `#10` before this behavio
   new Embedded Signup.** `settleCoexistenceSyncNotPermitted(…, "history")` returns `false` there,
   because nothing was issued to settle, and the WABA reads `expired`.
 - `GatewayRPC.diagnoseWaba(wabaId, accountId)` returns Meta's read-only view of the token, WABA and number.
+- `GatewayRPC.getCopilotDiagnosis(wabaId, accountId)` is the same view reduced to codes and booleans (no
+  Meta text, user or asset ids, phone number or recipients), plus the send block code, the last failed
+  sends' codes and the coexistence syncs. It is what the support copilot reads, and the quicker read for a first look.
 - `GatewayRPC.resetWabaSubscription(wabaId, accountId)` deletes and re-creates the app's `subscribed_apps`
   entry. Use it when `diagnoseWaba` lists the subscription but the app's `health_status` says it is "not
   subscribed to the message webhook" and no webhooks arrive; the console's Re-subscribe only POSTs.
@@ -605,6 +679,43 @@ that wants a different number removes the disconnected one first, which frees th
 `active`, and if Meta refuses it ends `failed`. A new Embedded Signup of the same WABA (Reconnect)
 re-registers it as `pending` and clears the disconnection.
 
+**Notices.** On an account with the [platform permission](#platform-permission), both sources,
+and a lifted ban, queue a platform notice (`waba_disconnected`, or `waba_connected` after
+`REINSTATE`) in the same control-plane transaction, in `waba_notice_handoffs`; other accounts get
+none. It is handed to the WABA's Durable Object at once and, when that fails (`handoff-failed`
+logs), by the five-minute cron, backing off from 5 minutes up to 6 hours. A WABA's later notices
+wait behind its failing one, so they arrive in order, while other WABAs' go on. One not handed over
+within 7 days is dropped (`notice-dropped` warns, with `accountId`, `wabaId` and `type`). Removing
+the WABA drops the ones not handed over and sends nothing.
+
+**A number added after onboarding.** Meta delivers a number added in WhatsApp Manager to an active
+WABA before Eccos registers it. The webhook holds its batches in the WABA's Durable Object and, at
+most once per 15 minutes per WABA, reads `GET /<waba_id>/phone_numbers` with the WABA's token off the
+response (`phone-reconcile.ts`). `adoptLatePhones` registers each listed number the registry lacks
+while `mayAddNumber` allows one more (a `setup`, `paused`, `closed` or `cancelled` account gets
+none), never one another WABA has, and queues `waba_connected` with the new phones. The held batches
+of adopted numbers are then ingested and the rest discarded; until the next window, an unknown
+number's batches are ignored as `phone_not_registered`. A read that failed or found nothing to adopt
+alerts ops at most once a day per WABA. A WABA that left `active` meanwhile, or one with a reconnect
+waiting in `wabas.reprovision` (Graph is not asked with the token it may replace), keeps what is held
+and lets the next batch start another read: the reconnect's completion releases with its phones.
+Only the run that started a reconcile ends it. The daily billing reconcile bills the new number. A
+`disconnected` WABA's unknown numbers are ignored, as before.
+
+**Reconnecting an active WABA.** A new Embedded Signup of a WABA that is `active` leaves it `active`
+and sending on its current token and phones: the new ones wait, sealed, in `wabas.reprovision`, and
+`provisioning_next_attempt_at > 0` marks the re-provisioning work that the cron and the callback's
+kick claim like a pending one. On success the WABA switches to them and keeps `provisioned_at`, its
+capabilities and its coexistence state; on a terminal failure it keeps what it had and shows the
+error. Its gateway's configuration (primary number, callback) is written only once the switch commits,
+keeping `CONNECTED_AT` (`reconnect-config-failed` warns when that write fails), and its connect
+session is recorded then too. A number another WABA registered meanwhile stays with that WABA
+(`reconnect-phone-taken`); one `adoptLatePhones` registered on this WABA after the reconnect was
+recorded joins its phones, so the switch keeps it. A second reconnect while a claim holds the lease
+waits for it, so removal stays refused; so does a new Embedded Signup of a `pending` WABA. A
+disconnection drops the pending reconnect, and the daily Meta check skips a WABA being reconnected. The same token, callback and phones again provision nothing and only queue
+`waba_connected`.
+
 **Right after deploy.** Every active WABA is due for its first read, at 20 per run. WABAs whose
 token Meta no longer accepts (a 60-day token from before System User tokens, for example) will be
 disconnected about an hour after their first read: their sends already fail, and their inbound keeps
@@ -661,6 +772,56 @@ to send one message, or write `verified` for that WABA with `applyWabaCapabiliti
 seen a delivered message in Meta's own tools. Messages and statuses come from the conversation
 store (as far back as the account's conversation retention); a send Meta refused at once only from
 the outbound log (the content window, 30 days).
+
+## Proactive alerts
+
+The gateway's cron (every 5 minutes) looks for the Meta blockers customers tend to miss and turns
+each into a banner above every console page and one email to the workspace's owners and admins
+(eccos-vocc.14, `apps/gateway/src/proactive-alerts.ts`). Off until `PROACTIVE_ALERTS_ENABLED=true`
+on the gateway; it uses no AI and does not depend on `COPILOT_ENABLED`.
+
+| Category | Raised when | Clears when | Banner links to |
+|---|---|---|---|
+| `send_blocked` | the WABA's send state is `blocked` with a code in `SEND_BLOCK_CODE_LIST` (`10`, `2593184`, `131042`, `131031`, `368`) | a send is delivered | the number's test sheet with the fix (`/numbers?wabaId=…&test=…`) |
+| `access_denied` | a send failed with `#131005` since the last delivered one (within 7 days), and either no echo burst came before the first refusal (no hour with 20 or more Business app echoes in the 24 h before it), or a refusal came 24 h or more after the first | a later send is delivered, or 7 days pass with no refusal | `/messages?status=failed` |
+| `webhook_failing` | a forwarding target exists and either the last 3 finished batches all failed (the latest within 24 h), or a batch's current retry cycle started over 6 h ago (`retry_started_at`, its first failed attempt since it was last queued, never its arrival) | a batch is delivered, or the target is removed | `/deliveries?status=failed` |
+| `waba_disconnected` | the WABA is `disconnected` (code: the reason) or `failed` | it is `active` again, or removed | `/numbers?wabaId=…` |
+| `connect_failed` | two connect attempts within 7 days ended with a Meta error code (Embedded Signup session event, from the console or a connection link) and no WABA connected after them | a WABA connects (which forgets the errors), or they age out | `/numbers`, where a retry shows the fix card for Meta's error |
+
+**Why these thresholds.** `#131005` after a burst of identical messages from the Business app is
+WhatsApp's 24 h spam restriction, which lifts on its own; without the burst, or still failing past
+24 h, it is usually billing tied to a previous partner (the `previous-partner-billing` playbook). One
+dead-lettered batch already took six attempts over about 65 minutes (`backoffMs`), so three in a row
+rule out a deploy or a blip; a batch still retrying 6 hours into its cycle is the circuit holding
+everything. The burst is looked for across the day before the first refusal because Meta restricts
+right after it, but the first Cloud API send can come hours later.
+
+**Connect errors cannot be forged into an alert.** The session event comes from the browser, so the
+gateway keeps an error only when it can charge it to a connect attempt it started for the account
+(an unexpired, unconsumed `connect_states` row no other error was charged to) and its Meta session
+reported none before; at most 10 are kept per account. On a connection link each attempt is a real
+`start`, which that link's own limit already caps.
+
+**Who gets them.** Billing on, a funnel clock (`connected_at > 0`: not legacy, has connected), an
+active organization, billing that allows sends (not `paused` or `closed`), and no suspension. An
+account that stops qualifying has its alerts cleared. Legacy and never-connected accounts are left
+out on purpose: a first-time connector already gets `funnel-recovery`, and alerting it too would mail
+twice.
+
+**Seven days.** One row per account, WABA (`''` for account-wide) and category in `proactive_alerts`.
+A condition with no raise in the last 7 days is raised afresh: undismissed, and one email queued in
+the funnel outbox under `proactive_alert:<category>:<waba>:<raisedAt>`. One back within the week
+reopens the same alert with its dismissal and no email. A dismiss (a member who may operate; viewers
+see no ×) hides that raise for the whole workspace; a condition still there a week after its raise
+comes back. The banner rides on the root loader's dashboard read, so it costs the console no call.
+An email not sent before its alert clears, or a day after it was queued, is dropped; with the flag
+off, queued ones wait unsent (the flag is the email's kill switch too). The cron reads
+each eligible active WABA's data plane for the two data-plane categories; a WABA whose read fails
+keeps them as they were. Logs carry ids, the category and the code only.
+
+**Copilot.** `alertPlaybook()` (`apps/dashboard/src/lib/proactive-alerts.ts`) names the playbook
+entry for each alert, for when the copilot entry beside each banner (`CopilotEntry`, shown once the
+widget is ready) can open on a specific entry; today it opens the copilot generically.
 
 ## Usage
 

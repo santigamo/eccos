@@ -82,7 +82,7 @@ your app  ◀──forward (HMAC)────   Eccos  ◀──  Meta webhook  
   or its outcome is unknown (a `502` with `"outcome": "unknown"`: no answer or a 5xx from Meta, so it
   may have been sent). The same key with a different body gets `422 idempotency_key_reused`.
 - **Inbound:** Meta calls `POST /webhooks/meta`; Eccos verifies `X-Hub-Signature-256`,
-  normalizes the payload, and forwards `{ events: [...] }` to the subscriber URL configured for
+  normalizes the payload, and forwards `{ wabaId, events: [...] }` to the subscriber URL configured for
   that WABA, signed `X-Eccos-Signature: sha256=<hex>` when a subscriber secret is configured.
   Failed forwards retry with exponential backoff.
 - **Templates:** Workers use `GET /v1/wabas/<WABA_ID>/templates` to proxy the WABA's `message_templates`.
@@ -204,6 +204,14 @@ gateway itself exposes **no public dashboard HTTP surface**. Users sign in with 
 the console answers only the host set in `BETTER_AUTH_URL`. See
 [`apps/dashboard/README.md`](./apps/dashboard/README.md) for setup.
 
+### 🤖 AI agents (MCP)
+
+[`apps/mcp/`](./apps/mcp/) is an MCP server, a third Worker next to the console, so an assistant
+such as Claude or ChatGPT can set up and check an account: connect a number, write templates, send a
+test, see why events are not reaching the webhook. It signs in through the console and acts within
+the person's role. Customer guide: [docs.eccos.chat/mcp](https://docs.eccos.chat/mcp). Deploying
+your own: [docs/deployment.md](./docs/deployment.md#the-mcp-server-appsmcp).
+
 ## 🚀 Quickstart — local (Bun)
 
 ```bash
@@ -315,6 +323,10 @@ Integrating with Eccos Cloud? See the [API guide](https://docs.eccos.chat) (auth
 | GET    | `/webhooks/meta`  | verify token (query)   | both   | Meta subscription challenge          |
 | POST   | `/webhooks/meta`  | `X-Hub-Signature-256`  | both   | Inbound messages + delivery statuses |
 | POST   | `/v1/messages`    | Bearer `ECCOS_API_KEY` | Bun    | Send a message                       |
+| GET    | `/v1/wabas`       | Bearer account key     | Workers | List the account's WABAs, by `reference` or `phoneNumberId` |
+| PATCH  | `/v1/wabas/<id>`  | Bearer account key     | Workers | Set an owned WABA's platform `reference` (once) |
+| GET    | `/v1/wabas/<id>/health` | Bearer account key | Workers | An owned WABA's health from local state (no Meta call) |
+| POST   | `/v1/connect-sessions` | Bearer account key (platform) | Workers | One-time Embedded Signup link for a platform's customer, returning to its `returnUrl` |
 | POST   | `/v1/wabas/<id>/messages` | Bearer account key | Workers | Send through a WABA the account owns |
 | GET    | `/v1/templates`   | Bearer `ECCOS_API_KEY` | Bun    | List message templates              |
 | GET    | `/v1/wabas/<id>/templates` | Bearer account key | Workers | List templates for an owned WABA |

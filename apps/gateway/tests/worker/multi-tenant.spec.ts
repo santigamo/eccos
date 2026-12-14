@@ -453,6 +453,7 @@ describe("account-scoped control plane", () => {
     await expect(rpc.deleteTemplate(template, accA.accountId)).rejects.toThrow(/not owned/);
     await expect(rpc.retryFailedDeliveries(everything, "WABA_NEG_B", accA.accountId)).rejects.toThrow(/not owned/);
     await expect(rpc.diagnoseWaba("WABA_NEG_B", accA.accountId)).rejects.toThrow(/not owned/);
+    await expect(rpc.getCopilotDiagnosis("WABA_NEG_B", accA.accountId)).rejects.toThrow(/not owned/);
     expect(await rpc.reconcileWaba("WABA_NEG_B", accA.accountId)).toEqual({
       ok: false,
       error: expect.stringMatching(/not owned/),
@@ -496,6 +497,7 @@ describe("account-scoped control plane", () => {
         accountId,
         redirectUri: null,
         returnTo: null,
+        session: null,
       });
       expect(i.consumeConnectStateForAccount(state, accountId)).toBeNull();
     });
@@ -525,7 +527,7 @@ describe("account-scoped control plane", () => {
       { phoneNumberId: "PN_HTTP_B1", displayPhoneNumber: "+34 600 000 103" },
     ])).toHaveProperty("status", 202);
     await runInDurableObject(getGatewayStubForWaba(env, "WABA_HTTP_A"), async (gateway: EccosGateway) => {
-      expect(gateway.getSubscriberConfig()).toEqual({
+      expect(gateway.getSubscriberConfig({ accountId: "acc-http-a", operational: true })).toEqual({
         url: "https://tenant-a.example/webhook",
         hasSecret: true,
         lastForward: null,

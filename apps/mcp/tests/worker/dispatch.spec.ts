@@ -106,6 +106,24 @@ describe("scope challenge", () => {
     expect(response.headers.get("www-authenticate")).toContain('scope="eccos:view"');
   });
 
+  it("does not challenge for a scope the person's role could never use: it says what the role lacks, audited", async () => {
+    const lines: string[] = [];
+    vi.spyOn(console, "info").mockImplementation((line: unknown) => {
+      lines.push(String(line));
+    });
+    const actor = makeActor({ role: "viewer", actions: ["view"] });
+    const token = await grantToken(actor, ["eccos:view"]);
+    const response = await postMcp(toolsCall("fixture_configure", { wabaId: "waba-1" }), { token, target: fixtureApp });
+    vi.restoreAllMocks();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("www-authenticate")).toBeNull();
+    const { result } = (await response.json()) as { result: { isError: boolean; content: { text: string }[] } };
+    expect(result.isError).toBe(true);
+    expect(result.content[0]?.text).toContain("acts for a viewer, and configure needs an admin or above");
+    expect(lines.map((line) => JSON.parse(line))).toMatchObject([{ action: "fixture_configure", outcome: "denied", detail: "forbidden" }]);
+  });
+
   it("leaves an unknown tool to the MCP server", async () => {
     const token = await grantToken(makeActor());
     const response = await postMcp(toolsCall("no_such_tool"), { token, target: fixtureApp });
@@ -120,24 +138,37 @@ describe("effective permissions", () => {
     const viewer = await grantToken(makeActor({ role: "viewer", actions: ["view"] }));
 
     expect(await names(owner)).toEqual([
-      "billing_checkout_link",
+      "api_key_create",
+      "api_key_revoke",
+      "api_keys_list",
       "billing_get",
+      "billing_link_create",
       "connect_link_create",
-      "connect_status",
+      "connect_link_get",
+      "connect_session_create",
+      "deliveries_list",
+      "deliveries_retry_failed",
+      "delivery_get",
+      "delivery_retry",
       "fixture_configure",
       "fixture_secret_rotate",
       "fixture_thing_revoke",
+      "held_events_replay",
+      "messages_list",
+      "number_health_get",
       "number_recheck",
+      "number_reference_set",
       "numbers_list",
-      "status_get",
       "template_create",
       "template_delete",
       "template_edit",
       "template_send_test",
       "templates_list",
+      "webhook_get",
+      "webhook_resubscribe",
       "workspace_get",
     ]);
-    expect(await names(viewer)).toEqual(["numbers_list", "status_get", "templates_list", "workspace_get"]);
+    expect(await names(viewer)).toEqual(["deliveries_list", "delivery_get", "messages_list", "number_health_get", "numbers_list", "templates_list", "workspace_get"]);
   });
 
   it.each<[string, Mode]>([

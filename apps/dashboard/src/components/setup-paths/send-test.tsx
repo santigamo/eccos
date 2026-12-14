@@ -9,7 +9,7 @@ import { setup } from "../../messages/setup";
 import { type FailureCopy, friendlyFailure, sendTestFailureCopy } from "../../lib/failure";
 import { FailureActionLink } from "../dashboard/failure-action";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
-import { digitsOf, plusNumber, type SendOutcome, sendToOutcome, shortTime } from "../../lib/setup-test";
+import { digitsOf, HELLO_WORLD, plusNumber, type SendOutcome, sendToOutcome, shortTime } from "../../lib/setup-test";
 import { listOutbound, sendTemplateTest } from "../../server/gateway";
 import { sendSnippet, SendSnippet } from "../dashboard/api-keys";
 import { Callout } from "../ui/callout";
@@ -19,9 +19,6 @@ import type { Proof } from "./activation-paywall";
 import { CopyLink } from "./self-test-qr";
 import { CLOCK } from "./use-latest-exchange";
 import { Waiting } from "./waiting";
-
-/** Meta's sample template, there on every new WABA: the one send that needs no approval wait. */
-const HELLO_WORLD = { templateName: "hello_world", languageCode: "en_US" };
 
 /**
  * 2.C2: the key once, the operator's own phone, and a copy-paste send. Success
@@ -98,7 +95,7 @@ export function SendTest({
             note: m.send.onlyOnce,
             extra: (
               <div className="flex h-11 items-center justify-between gap-3 border border-(--line-strong) px-3.5">
-                <span className="min-w-0 truncate font-mono text-[13px] text-foreground">{apiKey}</span>
+                <span data-avisso-mask className="min-w-0 truncate font-mono text-[13px] text-foreground">{apiKey}</span>
                 <CopyLink value={apiKey} />
               </div>
             ),
