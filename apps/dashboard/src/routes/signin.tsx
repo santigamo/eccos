@@ -1,8 +1,9 @@
-import { createFileRoute, useSearch } from "@tanstack/react-router";
+import { createFileRoute, useLoaderData, useSearch } from "@tanstack/react-router";
 import { SignInView } from "../components/blocks/auth-13/signin-view";
-import { safeRedirectTarget } from "../auth/redirect-target";
+import { safeRedirectTarget, TWO_FACTOR_PARAM } from "../auth/redirect-target";
+import { loadGoogleSignIn } from "../server/google-sign-in";
 
-type SigninSearch = { redirect?: string; error?: string };
+type SigninSearch = { redirect?: string; error?: string; [TWO_FACTOR_PARAM]?: "1" };
 
 export const Route = createFileRoute("/signin")({
   validateSearch: (search: Record<string, unknown>): SigninSearch => {
@@ -13,16 +14,24 @@ export const Route = createFileRoute("/signin")({
     return {
       ...(redirect ? { redirect } : {}),
       ...(error ? { error } : {}),
+      ...(String(search[TWO_FACTOR_PARAM]) === "1" ? { [TWO_FACTOR_PARAM]: "1" as const } : {}),
     };
   },
+  loader: loadGoogleSignIn,
   component: SignInPage,
 });
 
 function SignInPage() {
-  const { redirect: rawRedirect, error: searchError } = useSearch({ from: "/signin" });
+  const { redirect: rawRedirect, error: searchError, [TWO_FACTOR_PARAM]: twoFactor } = useSearch({ from: "/signin" });
+  const google = useLoaderData({ from: "/signin" });
   // Re-validate: useSearch can also feed from internal navigation states.
   const redirectTo = safeRedirectTarget(rawRedirect) ?? "/";
   return (
-    <SignInView redirectTo={redirectTo} searchError={searchError ?? null} />
+    <SignInView
+      redirectTo={redirectTo}
+      searchError={searchError ?? null}
+      google={google}
+      twoFactorPending={twoFactor === "1"}
+    />
   );
 }

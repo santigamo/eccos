@@ -29,6 +29,9 @@ declare global {
        */
       RECCADO_API_KEY?: string;
       RECCADO_ENDPOINT?: string;
+      /** Google sign-in's OAuth client (docs/deployment.md). Both secrets, or no Google button. */
+      GOOGLE_CLIENT_ID?: string;
+      GOOGLE_CLIENT_SECRET?: string;
     }
   }
 }

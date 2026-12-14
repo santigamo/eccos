@@ -26,11 +26,19 @@ export const es: AuthCopy = {
       PASSWORD_TOO_LONG: "Esa contraseña es demasiado larga.",
       INVALID_TOKEN: "Ese enlace no es válido o ha caducado. Solicita uno nuevo.",
       TOKEN_EXPIRED: "Ese enlace no es válido o ha caducado. Solicita uno nuevo.",
+      ACCOUNT_NOT_LINKED: "Google no ha verificado esta dirección. Inicia sesión con tu contraseña.",
     },
     rateLimited: "Demasiados intentos. Espera unos minutos y vuelve a probar.",
     generic: "Algo ha salido mal. Inténtalo de nuevo.",
     suppressed: "Ahora mismo se bloquean los correos a esta dirección. Usa otra distinta.",
     undeliverable: "Esa dirección de correo no puede recibir mensajes. Comprueba que no tenga erratas e inténtalo de nuevo.",
+  },
+
+  google: {
+    or: "o",
+    continue: "Continuar con Google",
+    pending: "Abriendo Google…",
+    failed: "No se ha podido conectar con Google. Inténtalo de nuevo.",
   },
 
   signIn: {

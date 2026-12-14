@@ -70,10 +70,13 @@ export function enrollmentProof(mail: TwoFactorMail) {
     endpoints: {
       sendTwoFactorEnableCode: createAuthEndpoint(
         "/two-factor/send-enable-code",
-        { method: "POST", body: z.object({ password: z.string() }), use: [sessionMiddleware] },
+        { method: "POST", body: z.object({ password: z.string().optional() }), use: [sessionMiddleware] },
         async (ctx) => {
           const { user } = ctx.context.session;
-          await ctx.context.password.checkPassword(user.id, ctx);
+          // An account without a password (Google only) has the mailed code alone, as at sign-in.
+          if ((await ctx.context.internalAdapter.findCredentialAccount(user.id))?.password) {
+            await ctx.context.password.checkPassword(user.id, ctx);
+          }
           const identifier = identifierOf(user.id);
           const { adapter, internalAdapter } = ctx.context;
           // One send a minute per account, decided by a single insert: the
