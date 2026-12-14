@@ -9,6 +9,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import type { StepUpReason } from "@eccos/auth-baseline/step-up";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
+import { authConfigFromEnv } from "./auth/config";
 import { getAuthForRequest } from "./auth/request-auth";
 import { getSessionOnce } from "./auth/request-memo";
 import { requireGatewayPermission } from "./auth/server-auth";
@@ -104,6 +105,8 @@ export interface ConnectedAgents {
   /** The workspace listed: End and Revoke name it, and are refused once the session has moved on. */
   organizationId: string;
   agents: ConnectedAgent[];
+  /** This deployment's MCP server (`MCP_RESOURCE`), the URL an agent connects to. */
+  serverUrl: string;
 }
 
 /** The grants this user holds on the active workspace. An elevation shows only while their role may elevate. */
@@ -132,6 +135,7 @@ export const listConnectedAgents = createServerFn({ method: "GET" }).handler(asy
       connectedAt: new Date(row.createdAt ?? 0).getTime(),
       elevatedUntil: elevates && row.until != null && row.until > now ? row.until : null,
     })),
+    serverUrl: authConfigFromEnv(env).mcpResource,
   };
 });
 
