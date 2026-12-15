@@ -33,6 +33,7 @@ const SAME_SCOPE: Record<string, string> = {
   "components/dashboard/connect-token.tsx": "a connected number: same person, same workspace",
   "components/dashboard/two-factor.tsx": "a second factor turned on: same person",
   "components/dashboard/billing-redirect.tsx": "out to the checkout and back to the same workspace",
+  "components/connect-link/landing.tsx": "a connect session's customer back to the platform: a public page, no widget",
 };
 
 const FULL_LOAD = /location\.(assign|reload|replace)\(|location\.href\s*=/;

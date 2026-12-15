@@ -57,6 +57,13 @@ if (dashboard) {
   if (!id || /^[0-]+$/.test(id)) errors.push("dashboard DB database_id is missing or the template placeholder");
 }
 
+// A connect session's customer lands on the console's connect page, the only one that runs coexistence.
+if (gateway && dashboard && gateway.vars.CONSOLE_PUBLIC_URL !== dashboard.vars.BETTER_AUTH_URL) {
+  errors.push(
+    `gateway CONSOLE_PUBLIC_URL must equal the dashboard's BETTER_AUTH_URL, got "${String(gateway.vars.CONSOLE_PUBLIC_URL ?? "")}": connect sessions could not connect WhatsApp Business app numbers`,
+  );
+}
+
 if (gateway && dashboard && gateway.vars.META_GRAPH_VERSION !== dashboard.vars.META_GRAPH_VERSION) {
   errors.push(
     `META_GRAPH_VERSION differs: gateway ${gateway.vars.META_GRAPH_VERSION}, dashboard ${dashboard.vars.META_GRAPH_VERSION}`,

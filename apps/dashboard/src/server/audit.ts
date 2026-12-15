@@ -51,6 +51,11 @@ export type SensitiveAction =
    */
   | "connect_link"
   /**
+   * A platform's connect session finished on the console's connect page by its anonymous
+   * customer. `actorUserId` is `platform`: the account's API key made the session, not a person. Ids and the failure code only.
+   */
+  | "connect_session"
+  /**
    * One template message sent from the console's "Send test" sheet.
    *
    * NEVER carries the recipient or any parameter value. Parameters are message

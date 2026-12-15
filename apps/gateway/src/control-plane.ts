@@ -3759,6 +3759,14 @@ export class EccosControlPlane extends DurableObject<Env> {
     return { returnTo, sessionId };
   }
 
+  /** A live connect session's account, while it has an active organization. */
+  connectSessionGrant(state: string): { accountId: string; organizationId: string; canAddNumber: boolean } | null {
+    const record = this.getConnectState(state);
+    const organizationId = record?.session ? this.organizationOf(record.accountId) : null;
+    if (!record || !organizationId) return null;
+    return { accountId: record.accountId, organizationId, canAddNumber: this.canAddNumber(record.accountId) };
+  }
+
   /** Operator-only: the platform permission. Enabling keeps the first date; disabling keeps the return origin. */
   setPlatformEnabled(accountId: string, enabled: boolean): number | null {
     const id = this.requireAccount(accountId);

@@ -8,6 +8,8 @@ import { getControlPlaneStub } from "./control-plane-stub";
 import { openConnectSession, platformWaba, setReference } from "./platform-api";
 import { readWabaHealth } from "./waba-health";
 import {
+  connectReturnParams,
+  connectReturnUrl,
   exchangeAndRegisterAll,
   registerWabasForToken,
   startConnectForAccount,
@@ -58,6 +60,8 @@ import type {
   ConnectLinkClaim,
   ConnectLinkGrant,
   ConnectLinkSettled,
+  ConnectSessionExchange,
+  ConnectSessionGrant,
   HeldEvents,
   ReplayHeldResult,
   ConnectLinkSettlement,
@@ -1765,6 +1769,58 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
           : { kind: "failed", code: result.code },
     );
     return settled && { ...settled, result: unknown ? null : result };
+  }
+
+  async resolveConnectSession(state: string): Promise<ConnectSessionGrant | null> {
+    const controlPlane = getControlPlaneStub(this.env);
+    const grant = await controlPlane.connectSessionGrant(state);
+    return grant && { ...grant, back: await this.sessionReturn(state, { connectError: "denied" }) };
+  }
+
+  /**
+   * The console's connect page runs the session's Embedded Signup through the SDK, so the code
+   * is exchanged with no `redirect_uri`, as `exchangeConnectCodeForAccountId` does. A session
+   * state spent or expired since its page opened still finds the platform's way back.
+   */
+  async exchangeConnectSessionCode(state: string, code: string): Promise<ConnectSessionExchange | null> {
+    const authorizationCode = code?.trim();
+    if (!authorizationCode) throw new Error("code is required");
+    const publicOrigin = this.env.GATEWAY_PUBLIC_URL?.trim();
+    if (!publicOrigin) throw new Error("GATEWAY_PUBLIC_URL is required for connect sessions");
+    const controlPlane = getControlPlaneStub(this.env);
+    const live = await controlPlane.getConnectState(state);
+    if (live && !live.session) return null;
+    const answer = async (result: ConnectExchangeResult): Promise<ConnectSessionExchange> => ({
+      result,
+      back: await this.sessionReturn(state, connectReturnParams(result)),
+    });
+    const stale: ConnectExchangeResult = { ok: false, error: "invalid or expired OAuth state", code: "state" };
+    if (!live) {
+      const back = await this.sessionReturn(state, connectReturnParams(stale));
+      return back ? { result: stale, back } : null;
+    }
+    if (await controlPlane.accountSuspension(live.accountId)) return answer({ ok: false, error: ACCOUNT_SUSPENDED_ERROR, code: "failed" });
+    const consumed = await controlPlane.consumeConnectStateRecord(state);
+    if (!consumed?.session) return answer(stale);
+    const result = await exchangeAndRegisterAll(
+      this.env,
+      (work) => this.ctx.waitUntil(work),
+      authorizationCode,
+      consumed.accountId,
+      undefined,
+      publicOrigin,
+      undefined,
+      consumed.session,
+    );
+    if (result.ok) return answer(result);
+    const { ownedWabaIds: _owned, ...failure } = result;
+    return answer(failure);
+  }
+
+  /** A session's return URL with the session id and `params`; null for any other state. */
+  private async sessionReturn(state: string, params: Record<string, string>): Promise<string | null> {
+    const back = await getControlPlaneStub(this.env).connectReturn(state);
+    return back?.sessionId ? connectReturnUrl(back.returnTo, { session: back.sessionId, ...params }) : null;
   }
 
   /**

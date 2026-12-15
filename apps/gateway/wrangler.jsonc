@@ -132,6 +132,9 @@
   // Set GATEWAY_PUBLIC_URL in your production vars or the Cloudflare dashboard
   // before connecting numbers. It must match the registered Meta redirect origin.
   // Omitted here so a template deploy preserves an existing installation's URL.
+  // CONSOLE_PUBLIC_URL (optional): the console's origin. A connect session's link
+  // (POST /v1/connect-sessions) opens its /connect page, which runs Meta's SDK and
+  // so can connect a WhatsApp Business app number; unset, sessions connect new numbers only.
 
   // Meta platform secrets (META_APP_SECRET, META_WEBHOOK_VERIFY_TOKEN and the
   // optional META_APP_ID / META_ES_CONFIG_ID for Embedded Signup) plus the

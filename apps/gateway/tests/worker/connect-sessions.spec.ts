@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addPlatformPermission, type EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { GatewayRPC } from "../../src/rpc";
+import worker from "../../src/worker";
 
 /**
  * `POST /v1/connect-sessions`: a platform's customer connects through a one-time link and lands
@@ -310,5 +311,98 @@ describe("the connect session's way back", () => {
 
     expect(res.status).toBe(400);
     expect(res.headers.get("location")).toBeNull();
+  });
+});
+
+describe("with a console: the SDK page, the only path that runs coexistence", () => {
+  const CONSOLE = "https://console.example";
+  const withConsole = { ...env, CONSOLE_PUBLIC_URL: CONSOLE };
+  const open = (url: string) => worker.fetch(new Request(url, { redirect: "manual" }), withConsole, createExecutionContext());
+  const sessionRpc = () => new GatewayRPC(createExecutionContext(), withConsole);
+
+  async function session(reference = "cli_42") {
+    const created = (await (await createSession({ reference, returnUrl: RETURN_URL })).json()) as { url: string; sessionId: string };
+    return { ...created, state: new URL(created.url).searchParams.get("state") ?? "" };
+  }
+
+  beforeEach(async () => {
+    await cp((i) =>
+      i.sql.exec(
+        "INSERT INTO organization_accounts (organization_id, account_id, status, created_at) VALUES ('org_platform', ?, 'active', 0)",
+        ACCOUNT,
+      ),
+    );
+  });
+
+  it("sends the session's link to the console's connect page, with the state in the fragment and no cookie", async () => {
+    const { url, state } = await session();
+
+    const res = await open(url);
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(`${CONSOLE}/connect#session=${state}`);
+    expect(res.headers.getSetCookie()).toEqual([]);
+  });
+
+  it("still hands a session to Meta's dialog without a console, and a console's own state always", async () => {
+    const { url } = await session();
+    const res = await exports.default.fetch(url, { redirect: "manual" });
+    expect(res.headers.get("location")).toMatch(/^https:\/\/www\.facebook\.com\/v[\d.]+\/dialog\/oauth\?/);
+
+    const started = await sessionRpc().startConnectForAccountId(ACCOUNT, "https://console.example/numbers");
+    const own = await open(started.url);
+    expect(own.headers.get("location")).toMatch(/^https:\/\/www\.facebook\.com\//);
+  });
+
+  it("resolves only a live session's state, with the way back for a customer who gives up", async () => {
+    const { state, sessionId } = await session();
+
+    expect(await sessionRpc().resolveConnectSession(state)).toEqual({
+      accountId: ACCOUNT,
+      organizationId: "org_platform",
+      canAddNumber: true,
+      back: `${RETURN_URL}&session=${sessionId}&connectError=denied`,
+    });
+    const own = await sessionRpc().startConnectForAccountId(ACCOUNT);
+    expect(await sessionRpc().resolveConnectSession(own.state)).toBeNull();
+    expect(await sessionRpc().resolveConnectSession("unknown-state")).toBeNull();
+  });
+
+  it("exchanges an SDK code with no redirect_uri, files the WABA under the reference and goes back once", async () => {
+    mockGraph();
+    const { state, sessionId } = await session();
+
+    const done = await sessionRpc().exchangeConnectSessionCode(state, "sdk-code");
+
+    expect(done).toMatchObject({
+      result: { ok: true, waba_id: WABA, display_phone_number: "+34 600 000 401" },
+      back: `${RETURN_URL}&session=${sessionId}`,
+    });
+    const tokenCall = vi.mocked(fetch).mock.calls.map(([input]) => String(input)).find((url) => url.includes("/oauth/access_token"));
+    expect(tokenCall).toBeDefined();
+    expect(new URL(tokenCall ?? "").searchParams.has("redirect_uri")).toBe(false);
+    expect(await cp((i) => i.sql.exec("SELECT reference, session_id FROM wabas WHERE waba_id = ?", WABA).one())).toMatchObject({
+      reference: "cli_42",
+      session_id: sessionId,
+    });
+
+    expect(await sessionRpc().exchangeConnectSessionCode(state, "sdk-code")).toEqual({
+      result: { ok: false, error: "invalid or expired OAuth state", code: "state" },
+      back: `${RETURN_URL}&session=${sessionId}&connectError=state`,
+    });
+    expect(await sessionRpc().resolveConnectSession(state)).toBeNull();
+  });
+
+  it("carries a failure back, never another account's organizations, and never spends a console's state", async () => {
+    mockGraph([]);
+    const failed = await session();
+    expect(await sessionRpc().exchangeConnectSessionCode(failed.state, "sdk-code")).toMatchObject({
+      result: { ok: false, code: "no_waba" },
+      back: `${RETURN_URL}&session=${failed.sessionId}&connectError=no_waba`,
+    });
+
+    const own = await sessionRpc().startConnectForAccountId(ACCOUNT);
+    expect(await sessionRpc().exchangeConnectSessionCode(own.state, "sdk-code")).toBeNull();
+    expect(await cp((i) => i.getConnectState(own.state))).not.toBeNull();
   });
 });

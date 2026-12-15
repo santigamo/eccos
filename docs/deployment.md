@@ -24,8 +24,8 @@ are preserved separately by Wrangler. Keep real values out of the public reposit
 The root `bun run deploy` and dashboard `bun run deploy` / `scripts/deploy-dashboard.sh` select
 a gitignored `wrangler.production.jsonc` and first run `scripts/check-production-config.ts`, which
 stops the deploy if either production file is missing, `GATEWAY_PUBLIC_URL` is not an HTTPS
-origin, the dashboard D1 id is still the placeholder, the gateway and dashboard
-`META_GRAPH_VERSION` differ, the dashboard lacks the hourly `"0 * * * *"` cron trigger, or the
+origin, the gateway's `CONSOLE_PUBLIC_URL` is not the dashboard's `BETTER_AUTH_URL`, the
+dashboard D1 id is still the placeholder, the gateway and dashboard `META_GRAPH_VERSION` differ, the dashboard lacks the hourly `"0 * * * *"` cron trigger, or the
 gateway's Durable Object bindings, migrations or R2 buckets drift from the template. It only reads
 local files.
 
@@ -113,6 +113,7 @@ account's forwarding target, which every WABA without its own uses.
 |---|---|---|
 | `META_GRAPH_VERSION` | `v25.0` | Meta Graph API version every Graph call and the Embedded Signup dialog are pathed with. Must match the version the app's *subscribed* webhook fields carry in the Meta panel — see [Meta Graph API version](#meta-graph-api-version) |
 | `GATEWAY_PUBLIC_URL` | `""` | Public HTTPS origin used by the dashboard's Embedded Signup button. It becomes the OAuth `redirect_uri` as `<origin>/connect`, which Meta matches **exactly** against the app's Valid OAuth Redirect URIs — changing it without registering the new URI first breaks Embedded Signup. Origin only (scheme + host + optional port), HTTPS except on localhost. Direct `POST /connect/start` calls ignore it and derive the origin from the request |
+| `CONSOLE_PUBLIC_URL` | unset | The console's origin (`BETTER_AUTH_URL`). A connect session's link (`POST /v1/connect-sessions`) opens the console's `/connect` page, which runs Embedded Signup through the JavaScript SDK, the only path that can connect a number on the WhatsApp Business app. Unset, sessions use the server-side redirect and connect new numbers only |
 | `FORWARD_MAX_ATTEMPTS` | `6` | Max delivery attempts before a forwarded event is marked failed |
 | `CONTENT_RETENTION_DAYS` | `30` (clamped to 7–90) | Content window: past it, `inbound_events`/`outbound_messages` rows are deleted, terminal `deliveries` rows are redacted to metadata-only, and `pending` `deliveries` rows — including events held for want of a forwarding target — are deleted outright |
 | `DELIVERY_RETENTION_DAYS` | `90` | Delivery-audit window: past it, terminal (`delivered`/`failed`) `deliveries` rows are deleted entirely. See [docs/data-lifecycle.md](./data-lifecycle.md#retention-split-content--delivery-windows) |
@@ -602,6 +603,10 @@ The **Connect WhatsApp** button takes one of two paths, and both must keep worki
 |---|---|---|
 | **JavaScript SDK** (preferred) | `META_APP_ID` *and* `META_ES_CONFIG_ID` are set on the **dashboard** and `connect.facebook.net` loads | the console's origin (`BETTER_AUTH_URL`; `app.eccos.chat` on Eccos Cloud) registered in the panel's *Allowed domains for the JavaScript SDK* **and** *Valid OAuth Redirect URIs* |
 | **Server-side redirect** (fallback, and the only path without the console) | the SDK is unconfigured or fails to load | `GATEWAY_PUBLIC_URL` and its `/connect` registered as a Valid OAuth Redirect URI |
+
+A connect session's link takes the SDK path too, on the console's public `/connect` page, as long
+as the gateway has `CONSOLE_PUBLIC_URL`. The redirect cannot ask Meta for the WhatsApp Business app
+flow, so without it Meta refuses every number on the app (error `#3441072`).
 
 The SDK path exists because Meta's coexistence requirements end with *"You must use Embedded Signup
 with session logging"* — a `message` listener on the page that spawned the flow, which a server-side

@@ -56,6 +56,7 @@ export const es: ConnectLinkCopy = {
   summary: "Conecta el número que tu negocio usa en la app WhatsApp Business. Son unos 5 minutos.",
   loading: "Comprobando el enlace…",
   intro: [" te pide conectar a ", " el número de tu app WhatsApp Business. La app seguirá funcionando igual."],
+  sessionIntro: ["Conecta a ", " el número de tu app WhatsApp Business. La app seguirá funcionando igual."],
   beforeTitle: "Necesitas",
   before: ["Ábrelo en un ordenador, con el teléfono a mano para escanear un código QR", "Una cuenta de Facebook (vale la tuya personal)"],
   release: {
@@ -64,6 +65,12 @@ export const es: ConnectLinkCopy = {
   },
   button: "Conectar con Meta",
   ownership: "Tu número y tu cuenta de Meta siguen siendo tuyos.",
+  newNumber: {
+    action: "Conectar un número nuevo",
+    line: "Para un número que no está en WhatsApp. Meta le envía un código por SMS.",
+  },
+  back: "Volver sin conectar",
+  returning: "Volviendo…",
   preparing: "Preparando…",
   connecting: "Conectando…",
   connectedTitle: "Conectado.",

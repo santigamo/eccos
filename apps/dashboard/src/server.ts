@@ -26,6 +26,7 @@ import { billingWebhook } from "./billing/webhook";
 import { claimApi } from "./server/claim-api";
 import { copilotTokenApi } from "./server/copilot-token";
 import { connectLinkApi } from "./server/connect-link-api";
+import { connectSessionApi } from "./server/connect-session-api";
 import { oauthCrossOriginApi } from "./server/oauth-cross-origin";
 import { oauthRequestWithinLimits } from "./server/oauth-request-limits";
 import { funnelDeps } from "./server/funnel-mail";
@@ -81,6 +82,8 @@ const handleFetch: ServerEntry["fetch"] = async (incoming, opts) => {
   if (billingResponse) return billingResponse;
   const linkResponse = connectLinkApi(request, pathname, env, waitUntil);
   if (linkResponse) return linkResponse;
+  const sessionResponse = connectSessionApi(request, pathname, env);
+  if (sessionResponse) return sessionResponse;
   const claimResponse = claimApi(request, pathname, env);
   if (claimResponse) return claimResponse;
   // Answers its own session check with JSON, so it comes before the page gate's redirect.
