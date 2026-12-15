@@ -7,6 +7,8 @@ interface Env {
   META_APP_ID?: string;
   META_ES_CONFIG_ID?: string;
   GATEWAY_PUBLIC_URL?: string;
+  /** The console's origin: a connect session's link opens its connect page, the one that can run coexistence. */
+  CONSOLE_PUBLIC_URL?: string;
   /** "closed": accounts without a stored policy cannot add numbers. Unset means open. */
   CONNECT_POLICY_DEFAULT?: string;
   /** "true" turns proactive alerts on (src/proactive-alerts.ts): the cron's scan, the banner's list and the emails. */

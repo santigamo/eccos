@@ -1,4 +1,4 @@
-import type { ConnectLinkGrant, GatewayApi } from "@eccos/gateway-contract";
+import type { ConnectExchangeResult, ConnectFailureCode, ConnectLinkGrant, GatewayApi } from "@eccos/gateway-contract";
 import { createMailSenderFromEnv } from "../auth/config";
 import type { MailEnv, MailSender } from "../auth/mail";
 import { CONNECT_LINK_API, type LinkOutcome, type LinkStart, type LinkView } from "../lib/connect-link/api";
@@ -137,19 +137,7 @@ async function exchange(
     audit(grant, { step: "exchange" }, "failed", `lost:${left.state}`);
   } else {
     const { result } = answered;
-    const verdict = result && judgeExchange(result);
-    outcome =
-      !result || !verdict
-        ? { outcome: "unknown" }
-        : !verdict.navigate
-          ? { outcome: verdict.outcome }
-          : verdict.outcome === "ok" && result.ok
-            ? {
-                outcome: "connected",
-                phone: result.display_phone_number || null,
-                ...(result.subscriptionRequired ? { leftOut: true as const } : {}),
-              }
-            : { outcome: "pending" };
+    outcome = exchangeOutcome(result);
     notify = answered.notify;
     const logged = result ? connectAudit(result) : { outcome: "failed" as const, detail: "unknown" };
     audit(
@@ -179,6 +167,22 @@ async function exchange(
     );
   }
   return outcome;
+}
+
+/** What the landing page shows for an exchange; null is one whose result is not known. */
+export function exchangeOutcome(
+  result: ConnectExchangeResult | null,
+): Extract<LinkOutcome, { outcome: "connected" | "pending" | "unknown" }> | { outcome: ConnectFailureCode } {
+  const verdict = result && judgeExchange(result);
+  if (!result || !verdict) return { outcome: "unknown" };
+  if (!verdict.navigate) return { outcome: verdict.outcome };
+  return verdict.outcome === "ok" && result.ok
+    ? {
+        outcome: "connected",
+        phone: result.display_phone_number || null,
+        ...(result.subscriptionRequired ? { leftOut: true as const } : {}),
+      }
+    : { outcome: "pending" };
 }
 
 const ACTIONS: Record<string, Action> = {

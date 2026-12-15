@@ -3,11 +3,11 @@ import { AuthCard } from "../auth/auth-page";
 import { FrameDescription, FrameHeader, FrameTitle } from "../reui/frame";
 import { Button } from "../ui/button";
 import { Callout, ErrorReport } from "../ui/callout";
-import { type LinkOutcome, type LinkStart, type LinkView, connectLinkApi } from "../../lib/connect-link/api";
+import { type LinkStart, type LinkView, type SessionOutcome, connectLinkApi } from "../../lib/connect-link/api";
 import type { ConnectLinkCopy } from "../../messages/connect-link/en";
 import { forgetLinkToken, takeLinkToken } from "../../lib/connect-link/token";
 import { type ReportedSignupError, isSignupErrorCode } from "../../lib/connect-result";
-import { type SessionEvent, loginOptions, parseSessionEvent } from "../../lib/embedded-signup";
+import { type ConnectPath, type SessionEvent, loginOptions, parseSessionEvent } from "../../lib/embedded-signup";
 import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk } from "../../lib/facebook-sdk";
 import { LanguageSwitch } from "../connect-wizard/language-switch";
 import { cn } from "@/lib/utils";
@@ -27,8 +27,12 @@ type Screen =
 
 /**
  * The connection link's landing page: Meta Embedded Signup for a number on the
- * WhatsApp Business app, started by whoever holds the link. It only ever runs
+ * WhatsApp Business app, started by whoever holds the link. A link only ever runs
  * the `business-app` path; the other one would take the number off the phone.
+ *
+ * A platform's connect session opens it too (`view.session`): its customer may
+ * also connect a new number, and the browser goes back to the platform once the
+ * session is spent.
  */
 export function ConnectLinkLanding({
   copy,
@@ -37,6 +41,7 @@ export function ConnectLinkLanding({
   forgetToken = forgetLinkToken,
   loadSdk = loadFacebookSdk,
   busyRetryMs = 2_000,
+  navigate = (url: string) => window.location.assign(url),
 }: {
   copy: ConnectLinkCopy;
   /** Seams for tests. */
@@ -45,6 +50,7 @@ export function ConnectLinkLanding({
   forgetToken?: () => void;
   loadSdk?: typeof loadFacebookSdk;
   busyRetryMs?: number;
+  navigate?: (url: string) => void;
 }) {
   const [screen, setScreen] = useState<Screen>({ at: "loading" });
   const [sdk, setSdk] = useState<FacebookSdk | "failed" | null>(null);
@@ -55,6 +61,8 @@ export function ConnectLinkLanding({
   const attempt = useRef(0);
   /** The error reported in Meta's window, while nothing but a CANCEL has followed it. */
   const reported = useRef<SessionEvent | null>(null);
+  /** The path of the latest click: on "new-number", Meta's "on the app" errors point back to the Business app button. */
+  const lastPath = useRef<ConnectPath | null>(null);
   /** The attempt whose window closed with no code and no error yet: Meta's error can land just after. */
   const cancelledAt = useRef(0);
   /** The attempt's `start` while it is in flight: an error Meta reports first waits for it. */
@@ -139,11 +147,17 @@ export function ConnectLinkLanding({
     setScreen({ at: "message", text: (c) => c.gone(view.inviter) });
   };
 
-  function settle(result: LinkOutcome | "limited" | "unreachable") {
+  function settle(result: SessionOutcome | "limited" | "unreachable") {
     setBusy(false);
     if (result === "limited") return setNote({ text: (c) => c.limited, tone: "error" });
     // No answer to an exchange is not a failure: it may have registered the number.
     if (result === "unreachable") return setScreen({ at: "done", text: (c) => c.unknown(view.inviter) });
+    // A connect session is spent: the platform's page says what happened, from the outcome it is handed.
+    if (result.back) {
+      forgetToken();
+      setScreen({ at: "done", text: (c) => c.returning });
+      return navigate(result.back);
+    }
     switch (result.outcome) {
       case "unknown":
         return setScreen({ at: "done", text: (c) => c.unknown(view.inviter) });
@@ -193,10 +207,11 @@ export function ConnectLinkLanding({
    * the click. The state is asked for only once a window exists, so a page
    * view or a blocked pop-up never mints one.
    */
-  function connect() {
+  function connect(path: ConnectPath) {
     const linkToken = token.current;
     if (!linkToken || !signup || !sdk || sdk === "failed") return;
     const mine = ++attempt.current;
+    lastPath.current = path;
     setBusy(true);
     setNote(null);
     reported.current = null;
@@ -235,7 +250,7 @@ export function ConnectLinkLanding({
     };
     try {
       captureWindowOpen(
-        () => (currentFacebookSdk() ?? sdk).login(onLogin, loginOptions(signup.configId, "business-app")),
+        () => (currentFacebookSdk() ?? sdk).login(onLogin, loginOptions(signup.configId, path)),
         (opened) => {
           refused = opened === null;
         },
@@ -267,18 +282,26 @@ export function ConnectLinkLanding({
       : sdk === "failed"
         ? copy.scriptBlocked
         : null;
-  const error = note?.tone === "meta" ? reportedError(copy, note.event) : null;
+  const error = note?.tone === "meta" ? reportedError(copy, note.event, lastPath.current) : null;
   return (
     <Card copy={copy}>
       {/* Meta's error takes the place of the intro, the list and the heads-up. */}
       {error ? null : (
         <>
-          <p className="m-0 text-sm text-muted-foreground">
-            <strong className="font-semibold text-foreground">{view.inviter}</strong>
-            {copy.intro[0]}
-            <strong className="font-semibold text-foreground">{view.workspace}</strong>
-            {copy.intro[1]}
-          </p>
+          {view.session ? (
+            <p className="m-0 text-sm text-muted-foreground">
+              {copy.sessionIntro[0]}
+              <strong className="font-semibold text-foreground">{view.workspace}</strong>
+              {copy.sessionIntro[1]}
+            </p>
+          ) : (
+            <p className="m-0 text-sm text-muted-foreground">
+              <strong className="font-semibold text-foreground">{view.inviter}</strong>
+              {copy.intro[0]}
+              <strong className="font-semibold text-foreground">{view.workspace}</strong>
+              {copy.intro[1]}
+            </p>
+          )}
           <div className="flex flex-col gap-2">
             <p className="m-0 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{copy.beforeTitle}</p>
             <ul className="m-0 flex list-none flex-col gap-2 p-0 text-sm text-foreground">
@@ -316,21 +339,41 @@ export function ConnectLinkLanding({
       </output>
       {blocked ? null : (
         <div className="flex flex-col gap-3">
-          <Button type="button" size="lg" className="h-12 text-[15px] font-semibold" onClick={connect} disabled={busy || !sdk}>
+          <Button
+            type="button"
+            size="lg"
+            className="h-12 text-[15px] font-semibold"
+            onClick={() => connect("business-app")}
+            disabled={busy || !sdk}
+          >
             {busy ? copy.connecting : sdk ? copy.button : copy.preparing}
           </Button>
           {error ? null : <p className="m-0 text-xs text-muted-foreground">{copy.ownership}</p>}
+          {view.session ? (
+            <div className="flex flex-col gap-1.5 border-t border-(--line) pt-4">
+              <Button type="button" variant="outline" onClick={() => connect("new-number")} disabled={busy || !sdk}>
+                {copy.newNumber.action}
+              </Button>
+              <p className="m-0 text-xs text-muted-foreground">{copy.newNumber.line}</p>
+            </div>
+          ) : null}
         </div>
       )}
+      {view.back ? (
+        <a href={view.back} className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">
+          {copy.back}
+        </a>
+      ) : null}
     </Card>
   );
 }
 
 /** A known error explains itself; any reported code keeps Meta's references. */
-function reportedError(copy: ConnectLinkCopy, error: SessionEvent | null): ReportedSignupError | null {
+function reportedError(copy: ConnectLinkCopy, error: SessionEvent | null, path: ConnectPath | null): ReportedSignupError | null {
   const code = error?.errorCode;
   if (!code) return null;
-  const known = isSignupErrorCode(code) ? copy.signupErrors[code] : { title: copy.unknownError, body: copy.cancelled };
+  const onApp = path === "new-number" && (code === "3441070" || code === "3441072");
+  const known = onApp ? copy.newNumber.onApp : isSignupErrorCode(code) ? copy.signupErrors[code] : { title: copy.unknownError, body: copy.cancelled };
   return { ...known, refs: copy.reported(code, error.sessionId) };
 }
 

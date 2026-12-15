@@ -24,7 +24,8 @@ POST /v1/connect-sessions     {"reference": "customer-42", "returnUrl": "https:/
 ```
 
 Create one when your customer clicks to connect, and send their browser to `url` straight away.
-It answers `201`:
+The link opens Eccos's connect page, where your customer connects the number they use in the
+WhatsApp Business app (the app keeps working, with its chats) or a new number. It answers `201`:
 
 ```json
 { "ok": true, "url": "https://api.eccos.chat/connect?state=6d1f...", "sessionId": "cs_8f2c41d0a9b34e7c8d5f1a2b3c4d5e6f",
@@ -54,7 +55,7 @@ When the signup ends, the browser lands on `returnUrl` with `session=<sessionId>
 
 | `connectError` | Meaning |
 |---|---|
-| `denied` | The customer cancelled, or did not grant access |
+| `denied` | The customer cancelled, did not grant access, or went back without connecting |
 | `state` | The link was already used, or expired |
 | `no_waba` | The customer's Meta login has no WhatsApp Business Account |
 | `owned` | Every WABA found belongs to another Eccos account |

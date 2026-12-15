@@ -42,6 +42,7 @@ let earlier: LinkOutcome[];
 let login: { callback: LoginCallback; options: { extras?: { featureType?: string } } } | null;
 let events: unknown[];
 let forgotten: boolean[];
+let navigated: string[];
 let unmount: (() => void) | null = null;
 
 const api = {
@@ -72,6 +73,7 @@ beforeEach(() => {
   calls = [];
   events = [];
   forgotten = [];
+  navigated = [];
   login = null;
   view = READY;
   start = { ok: true, state: "state-1" };
@@ -106,6 +108,7 @@ async function mount(copy = en, token: string | null = "tok"): Promise<HTMLEleme
         forgetToken={() => void forgotten.push(true)}
         loadSdk={async () => sdk}
         busyRetryMs={1}
+        navigate={(url) => void navigated.push(url)}
       />,
     ),
   );
@@ -127,6 +130,66 @@ async function answer(response: Parameters<LoginCallback>[0]) {
   await act(async () => login?.callback(response));
   await settle();
 }
+
+describe("a platform's connect session", () => {
+  const SESSION: LinkView = { ...READY, workspace: "Neuromia", inviter: "Neuromia", session: true, back: "https://platform.example/done?session=cs_1&connectError=denied" };
+  const byText = (host: HTMLElement, text: string) =>
+    [...host.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
+
+  beforeEach(() => {
+    view = SESSION;
+  });
+
+  test("names the workspace, offers a new number too, and the way back to the platform", async () => {
+    const host = await mount(es);
+    expect(host.textContent).toContain("Conecta a Neuromia el número de tu app WhatsApp Business.");
+    expect(host.textContent).not.toContain("te pide");
+    expect(byText(host, es.button)).toBeDefined();
+    expect(byText(host, es.newNumber.action)).toBeDefined();
+    expect(host.querySelector("a")?.getAttribute("href")).toBe(SESSION.status === "ready" ? SESSION.back : null);
+  });
+
+  test("runs the WhatsApp Business app flow by default, and the ordinary one for a new number", async () => {
+    const host = await mount();
+    await act(async () => byText(host, en.button)?.click());
+    await settle();
+    expect(login?.options.extras?.featureType).toBe(COEXISTENCE_FEATURE_TYPE);
+
+    await answer({ authResponse: null });
+    await act(async () => byText(host, en.newNumber.action)?.click());
+    await settle();
+    expect(login?.options.extras?.featureType).toBeUndefined();
+  });
+
+  test("a new number that is on the app points back to the Business app button", async () => {
+    const host = await mount(es);
+    await act(async () => byText(host, es.newNumber.action)?.click());
+    await settle();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.facebook.com",
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "3441072", session_id: "f34b51d" } }),
+        }),
+      );
+    });
+    await answer({ authResponse: null });
+    const said = host.querySelector("output")?.textContent ?? "";
+    expect(said).toContain(es.newNumber.onApp.title);
+    expect(said).not.toContain(es.signupErrors["3441072"].title);
+  });
+
+  test("once exchanged, goes back to the platform with the outcome, whatever it was", async () => {
+    outcome = { outcome: "owned", back: "https://platform.example/done?session=cs_1&connectError=owned" } as LinkOutcome;
+    const host = await mount();
+    await act(async () => byText(host, en.button)?.click());
+    await settle();
+    await answer({ authResponse: { code: "meta-code" } });
+    expect(navigated).toEqual(["https://platform.example/done?session=cs_1&connectError=owned"]);
+    expect(forgotten).toEqual([true]);
+    expect(host.textContent).toContain(en.returning);
+  });
+});
 
 describe("the landing", () => {
   test("rendering the page calls nothing: a link preview has no side effect", () => {

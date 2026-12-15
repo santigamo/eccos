@@ -62,6 +62,8 @@ export const en = {
     string,
     string,
   ],
+  /** A platform's connect session, read as: [0], workspace, [1]. */
+  sessionIntro: ["Connect your WhatsApp Business app number to ", ". The app keeps working as usual."] as [string, string],
   beforeTitle: "You need",
   before: ["Open this on a computer, with the phone at hand to scan a QR code", "A Facebook account (your own is fine)"],
   release: {
@@ -70,6 +72,17 @@ export const en = {
   },
   button: "Connect with Meta",
   ownership: "Your number and your Meta account stay yours.",
+  /** A connect session's second way: a number not on WhatsApp. */
+  newNumber: {
+    action: "Connect a new number instead",
+    line: "For a number that is not on WhatsApp. Meta sends it a code by SMS.",
+    onApp: {
+      title: "This number is on the WhatsApp Business app",
+      body: "Use the Connect with Meta button instead, or a number that is not on WhatsApp.",
+    },
+  },
+  back: "Go back without connecting",
+  returning: "Taking you back…",
   preparing: "Preparing…",
   connecting: "Connecting…",
   connectedTitle: "Connected.",

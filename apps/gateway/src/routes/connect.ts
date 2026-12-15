@@ -247,6 +247,36 @@ export function connectReturnUrl(
   return url.href;
 }
 
+/**
+ * Where a connect session's link sends its browser: the console's public connect page, which
+ * runs Embedded Signup through Meta's JavaScript SDK. The SDK is the only way to ask Meta for the
+ * WhatsApp Business app (coexistence) flow; the `dialog/oauth` redirect below cannot, so without a
+ * console a session connects new numbers only. The state rides in the fragment, never in a request.
+ */
+export function connectSessionPage(consoleUrl: string | undefined, state: string): string | null {
+  const value = consoleUrl?.trim();
+  if (!value) return null;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return null;
+  }
+  const local = LOCAL_HOSTNAMES.has(url.hostname.toLowerCase());
+  if ((url.protocol !== "https:" && !(url.protocol === "http:" && local)) || url.username || url.password) return null;
+  return `${url.origin}/connect#session=${encodeURIComponent(state)}`;
+}
+
+/** What the way back says about an exchange: quiet on success, except for what was not connected. */
+export function connectReturnParams(result: MultiExchangeResult): Record<string, string> {
+  if (!result.ok) return { connectError: result.code };
+  const skipped = result.warnings?.length ?? 0;
+  return {
+    ...(skipped > 0 ? { connectSkipped: String(skipped) } : {}),
+    ...(result.subscriptionRequired ? { connectError: "subscription_required" } : {}),
+  };
+}
+
 function callbackUrlForRedirectUri(redirectUri: string): string {
   return new URL("/webhooks/meta", redirectUri).href;
 }
@@ -700,20 +730,13 @@ export function connectRoutes() {
         undefined,
         stateRecord.session,
       );
-      if (!result.ok) {
-        return finish(queryState, { connectError: result.code }, result, 502);
-      }
       // Success is quiet: the console shows the new numbers in its own table.
       // The only thing worth carrying is what was NOT connected.
-      const skipped = result.warnings?.length ?? 0;
       return finish(
         queryState,
-        {
-          ...(skipped > 0 ? { connectSkipped: String(skipped) } : {}),
-          ...(result.subscriptionRequired ? { connectError: "subscription_required" } : {}),
-        },
+        connectReturnParams(result),
         result,
-        result.status === "active" ? 200 : 202,
+        !result.ok ? 502 : result.status === "active" ? 200 : 202,
       );
     }
 
@@ -744,6 +767,9 @@ export function connectRoutes() {
         );
       }
       if (await controlPlane.accountSuspension(stateRecord.accountId)) return suspended(state);
+      // The console's page needs the account's organization; without one, Meta's own dialog still works.
+      const sessionPage = stateRecord.session && connectSessionPage(c.env.CONSOLE_PUBLIC_URL, state);
+      if (sessionPage && (await controlPlane.connectSessionGrant(state))) return c.redirect(sessionPage, 302);
       redirectUri = stateRecord.redirectUri ?? redirectUri;
     } else {
       const account = await authenticateRequest(

@@ -27,3 +27,9 @@ export async function linkPeople(db: D1Database, organizationId: string, userId:
   if (!row || !row.role.split(",").some((role) => MAY_CONNECT.has(role.trim()))) return null;
   return { workspace: row.workspace, inviter: row.inviter.trim() || row.workspace, inviterEmail: row.email, ...(isLocale(row.locale) ? { inviterLocale: row.locale } : {}) };
 }
+
+/** The workspace a connect session connects to, by its organization; null when it is gone. */
+export async function workspaceName(db: D1Database, organizationId: string): Promise<string | null> {
+  const row = await db.prepare(`SELECT "name" FROM "organization" WHERE "id" = ?`).bind(organizationId).first<{ name: string }>();
+  return row?.name ?? null;
+}

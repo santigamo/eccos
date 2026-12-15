@@ -1100,6 +1100,24 @@ export interface ConnectLinkSettled {
   state: ConnectLinkState | "revoked";
 }
 
+/** A live connect session's link, as the console's connect page opens it: the state is the capability. */
+export interface ConnectSessionGrant {
+  accountId: string;
+  organizationId: string;
+  /** The account would register one more number now. */
+  canAddNumber: boolean;
+  /** The platform's return URL for a customer who gives up (`connectError=denied`); null once it no longer returns. */
+  back: string | null;
+}
+
+/** An exchange under a connect session, and where its browser goes next. */
+export interface ConnectSessionExchange {
+  /** Never carries `ownerOrganizationIds`: the session's customer is not a member of anything. */
+  result: ConnectExchangeResult;
+  /** The platform's return URL with the session and the outcome; null once it no longer returns. */
+  back: string | null;
+}
+
 /** What a secret claim mints when it is redeemed. */
 export type SecretClaimRequest = { kind: "api_key"; label?: string } | { kind: "subscriber_secret"; wabaId: string };
 
@@ -1895,6 +1913,13 @@ export interface GatewayApi {
   ): Promise<(ConnectLinkSettled & { result: ConnectExchangeResult | null }) | null>;
   /** Ends a claim without an exchange result. Null for a claim that does not exist. */
   settleConnectLink(claimId: string, outcome: ConnectLinkSettlement): Promise<ConnectLinkSettled | null>;
+  /** Null unless `state` is a connect session's, unused and unexpired, on an account with an active organization. Changes nothing. */
+  resolveConnectSession(state: string): Promise<ConnectSessionGrant | null>;
+  /**
+   * Finishes a connect session with a code from Meta's JavaScript SDK: the state is spent, and the
+   * WABAs are filed under the session's reference. Null for a state that never was a session's.
+   */
+  exchangeConnectSessionCode(state: string, code: string): Promise<ConnectSessionExchange | null>;
   /** Idempotent one-to-one organization→account provisioning saga (contract
    * §2). Creates the Eccos account and the active link atomically; no API key. */
   ensureOrganizationAccount(

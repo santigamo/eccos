@@ -109,6 +109,7 @@ cannot happen.
 | The link duration the screens and the emails quote is one table | `apps/dashboard/tests/mail-locale.test.ts` |
 | The copilot's playbook keeps the console's fix card ids and Meta codes | `apps/dashboard/tests/copilot-playbook-ids.test.ts` |
 | The site's four languages keep the same sections, prices, links and hreflang set | `apps/gateway/tests/site-i18n.test.ts`, `scripts/check-site-links.sh` |
+| A connect session's link opens the console's SDK page, the only path that can connect a WhatsApp Business app number | `apps/gateway/tests/worker/connect-sessions.spec.ts`; `scripts/check-production-config.ts` checks `CONSOLE_PUBLIC_URL` |
 | No timer pauses an account sooner than 24 h after its warning | `apps/gateway/tests/worker/funnel.spec.ts` |
 | A var deleted from `wrangler.production.jsonc` stays live (`keep_vars`), so billing states `FUNNEL_PAUSES` | `scripts/check-production-config.ts`, run by `bun run deploy` |
 | The production console keeps every compatibility flag its template sets (`global_fetch_strictly_public` bounds the CIMD fetch) | `scripts/check-production-config.ts`, run by `bun run deploy` and the deploy scripts |
