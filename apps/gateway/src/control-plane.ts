@@ -3759,10 +3759,10 @@ export class EccosControlPlane extends DurableObject<Env> {
     return { returnTo, sessionId };
   }
 
-  /** A live connect session's account, while it has an active organization. */
+  /** A live connect session's account, while it is not suspended and has an active organization. */
   connectSessionGrant(state: string): { accountId: string; organizationId: string; canAddNumber: boolean } | null {
     const record = this.getConnectState(state);
-    const organizationId = record?.session ? this.organizationOf(record.accountId) : null;
+    const organizationId = record?.session && !suspensionOf(this.sql, record.accountId) ? this.organizationOf(record.accountId) : null;
     if (!record || !organizationId) return null;
     return { accountId: record.accountId, organizationId, canAddNumber: this.canAddNumber(record.accountId) };
   }

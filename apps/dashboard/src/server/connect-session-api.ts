@@ -57,18 +57,19 @@ async function view(state: string, caller: string, deps: ConnectSessionDeps): Pr
   } satisfies LinkView);
 }
 
-async function exchange(state: string, code: unknown, deps: ConnectSessionDeps): Promise<Response> {
+async function exchange(state: string, code: unknown, caller: string, deps: ConnectSessionDeps): Promise<Response> {
   if (typeof code !== "string" || code.trim() === "" || code.length > 2048) return json({ error: "bad request" }, 400);
   // Read first, for the audit line: the exchange spends the state.
   const grant = await deps.gateway.resolveConnectSession(state);
   let answered: Awaited<ReturnType<ConnectSessionDeps["gateway"]["exchangeConnectSessionCode"]>>;
   try {
     answered = await deps.gateway.exchangeConnectSessionCode(state, code);
-  } catch {
+  } catch (err) {
+    console.error(JSON.stringify({ level: "error", area: "connect-session", action: "exchange", error: err instanceof Error ? err.name : "unknown" }));
     // No answer is not a failure: the number may have been registered, so the customer must not retry.
     return json({ outcome: "unknown" } satisfies SessionOutcome);
   }
-  if (!answered) return json({ outcome: "gone" } satisfies SessionOutcome);
+  if (!answered) return (await deps.failures.strike(caller)) ? json({ error: "too many attempts" }, 429) : json({ outcome: "gone" } satisfies SessionOutcome);
   const { result, back } = answered;
   if (grant) {
     const logged = connectAudit(result);
@@ -90,7 +91,8 @@ async function event(state: string, input: unknown, caller: string, deps: Connec
     return json({ error: "bad request" }, 400);
   }
   const grant = await deps.gateway.resolveConnectSession(state);
-  if (!grant || (await deps.events.strike(caller))) return json({});
+  if (!grant) return (await deps.failures.strike(caller)) ? json({ error: "too many attempts" }, 429) : json({});
+  if (await deps.events.strike(caller)) return json({});
   auditEvent({
     action: "connect_session_event",
     actorUserId: "platform",
@@ -116,7 +118,7 @@ export async function handleConnectSession(action: string, body: unknown, caller
   if (typeof state !== "string" || state.trim() === "" || state.length > 128) return json({ error: "bad request" }, 400);
   try {
     if (action === "view") return await view(state, caller, deps);
-    if (action === "exchange") return await exchange(state, input.code, deps);
+    if (action === "exchange") return await exchange(state, input.code, caller, deps);
     if (action === "event") return await event(state, input.event, caller, deps);
     return json({ error: "bad request" }, 400);
   } catch (err) {

@@ -76,6 +76,10 @@ export const en = {
   newNumber: {
     action: "Connect a new number instead",
     line: "For a number that is not on WhatsApp. Meta sends it a code by SMS.",
+    onApp: {
+      title: "This number is on the WhatsApp Business app",
+      body: "Use the Connect with Meta button instead, or a number that is not on WhatsApp.",
+    },
   },
   back: "Go back without connecting",
   returning: "Taking you back…",

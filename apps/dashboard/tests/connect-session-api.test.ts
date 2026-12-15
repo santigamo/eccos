@@ -125,6 +125,16 @@ describe("handleConnectSession", () => {
     expect((await harness({ exchange: null }).call("exchange", { state: STATE, code: "c" })).body).toEqual({ outcome: "gone" });
   });
 
+  test("exchange and event: an unknown state is counted against the caller", async () => {
+    const dead = harness({ grant: null, exchange: null });
+    await dead.call("exchange", { state: STATE, code: "c" });
+    await dead.call("event", { state: STATE, event: { event: "ERROR", errorCode: "3441072" } });
+    expect(dead.strikes).toEqual(["failures:203.0.113.9", "failures:203.0.113.9"]);
+    const blocked = harness({ grant: null, exchange: null, blocked: true });
+    expect((await blocked.call("exchange", { state: STATE, code: "c" })).status).toBe(429);
+    expect((await blocked.call("event", { state: STATE, event: { event: "CANCEL" } })).status).toBe(429);
+  });
+
   test("event: Meta's error counts towards the account's alerts", async () => {
     const { call, calls } = harness();
     const event = { event: "ERROR", errorCode: "3441072", sessionId: "01a276b8" };

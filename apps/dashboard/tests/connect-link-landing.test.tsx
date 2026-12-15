@@ -161,6 +161,24 @@ describe("a platform's connect session", () => {
     expect(login?.options.extras?.featureType).toBeUndefined();
   });
 
+  test("a new number that is on the app points back to the Business app button", async () => {
+    const host = await mount(es);
+    await act(async () => byText(host, es.newNumber.action)?.click());
+    await settle();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.facebook.com",
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "3441072", session_id: "f34b51d" } }),
+        }),
+      );
+    });
+    await answer({ authResponse: null });
+    const said = host.querySelector("output")?.textContent ?? "";
+    expect(said).toContain(es.newNumber.onApp.title);
+    expect(said).not.toContain(es.signupErrors["3441072"].title);
+  });
+
   test("once exchanged, goes back to the platform with the outcome, whatever it was", async () => {
     outcome = { outcome: "owned", back: "https://platform.example/done?session=cs_1&connectError=owned" } as LinkOutcome;
     const host = await mount();

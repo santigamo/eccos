@@ -767,8 +767,9 @@ export function connectRoutes() {
         );
       }
       if (await controlPlane.accountSuspension(stateRecord.accountId)) return suspended(state);
+      // The console's page needs the account's organization; without one, Meta's own dialog still works.
       const sessionPage = stateRecord.session && connectSessionPage(c.env.CONSOLE_PUBLIC_URL, state);
-      if (sessionPage) return c.redirect(sessionPage, 302);
+      if (sessionPage && (await controlPlane.connectSessionGrant(state))) return c.redirect(sessionPage, 302);
       redirectUri = stateRecord.redirectUri ?? redirectUri;
     } else {
       const account = await authenticateRequest(

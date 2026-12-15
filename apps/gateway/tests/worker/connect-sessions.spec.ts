@@ -354,6 +354,18 @@ describe("with a console: the SDK page, the only path that runs coexistence", ()
     expect(own.headers.get("location")).toMatch(/^https:\/\/www\.facebook\.com\//);
   });
 
+  it("keeps Meta's dialog for an account with no active organization, and resolves nothing for it or a suspended one", async () => {
+    const { url, state } = await session();
+    await cp((i) => i.sql.exec("UPDATE organization_accounts SET status = 'removed' WHERE account_id = ?", ACCOUNT));
+    expect((await open(url)).headers.get("location")).toMatch(/^https:\/\/www\.facebook\.com\/v[\d.]+\/dialog\/oauth\?/);
+    expect(await sessionRpc().resolveConnectSession(state)).toBeNull();
+
+    await cp((i) => i.sql.exec("UPDATE organization_accounts SET status = 'active' WHERE account_id = ?", ACCOUNT));
+    expect(await sessionRpc().resolveConnectSession(state)).not.toBeNull();
+    await cp((i) => i.setAccountSuspension(ACCOUNT, "abuse"));
+    expect(await sessionRpc().resolveConnectSession(state)).toBeNull();
+  });
+
   it("resolves only a live session's state, with the way back for a customer who gives up", async () => {
     const { state, sessionId } = await session();
 

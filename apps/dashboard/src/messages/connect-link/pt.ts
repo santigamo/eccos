@@ -68,6 +68,10 @@ export const pt: ConnectLinkCopy = {
   newNumber: {
     action: "Conectar um número novo",
     line: "Para um número que não está no WhatsApp. A Meta envia um código por SMS.",
+    onApp: {
+      title: "Este número está no app WhatsApp Business",
+      body: "Use o botão Conectar com a Meta, ou um número que não está no WhatsApp.",
+    },
   },
   back: "Voltar sem conectar",
   returning: "Voltando…",

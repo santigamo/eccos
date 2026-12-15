@@ -61,6 +61,8 @@ export function ConnectLinkLanding({
   const attempt = useRef(0);
   /** The error reported in Meta's window, while nothing but a CANCEL has followed it. */
   const reported = useRef<SessionEvent | null>(null);
+  /** The path of the latest click: on "new-number", Meta's "on the app" errors point back to the Business app button. */
+  const lastPath = useRef<ConnectPath | null>(null);
   /** The attempt whose window closed with no code and no error yet: Meta's error can land just after. */
   const cancelledAt = useRef(0);
   /** The attempt's `start` while it is in flight: an error Meta reports first waits for it. */
@@ -209,6 +211,7 @@ export function ConnectLinkLanding({
     const linkToken = token.current;
     if (!linkToken || !signup || !sdk || sdk === "failed") return;
     const mine = ++attempt.current;
+    lastPath.current = path;
     setBusy(true);
     setNote(null);
     reported.current = null;
@@ -279,7 +282,7 @@ export function ConnectLinkLanding({
       : sdk === "failed"
         ? copy.scriptBlocked
         : null;
-  const error = note?.tone === "meta" ? reportedError(copy, note.event) : null;
+  const error = note?.tone === "meta" ? reportedError(copy, note.event, lastPath.current) : null;
   return (
     <Card copy={copy}>
       {/* Meta's error takes the place of the intro, the list and the heads-up. */}
@@ -366,10 +369,11 @@ export function ConnectLinkLanding({
 }
 
 /** A known error explains itself; any reported code keeps Meta's references. */
-function reportedError(copy: ConnectLinkCopy, error: SessionEvent | null): ReportedSignupError | null {
+function reportedError(copy: ConnectLinkCopy, error: SessionEvent | null, path: ConnectPath | null): ReportedSignupError | null {
   const code = error?.errorCode;
   if (!code) return null;
-  const known = isSignupErrorCode(code) ? copy.signupErrors[code] : { title: copy.unknownError, body: copy.cancelled };
+  const onApp = path === "new-number" && (code === "3441070" || code === "3441072");
+  const known = onApp ? copy.newNumber.onApp : isSignupErrorCode(code) ? copy.signupErrors[code] : { title: copy.unknownError, body: copy.cancelled };
   return { ...known, refs: copy.reported(code, error.sessionId) };
 }
 
