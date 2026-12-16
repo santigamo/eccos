@@ -13,13 +13,13 @@ export type Fix = (typeof FIXES)[number];
 
 /**
  * What the wizard shows after Meta's window: a fix card, "where did you get
- * stuck" (`stuck`), "what did Meta say" (`said`), Meta's report of a code with
- * no card (`meta`), or a console failure (`error`).
+ * stuck" (`stuck`), "what did Meta say" (`said`), Eccos losing Meta's window
+ * (`lost`), Meta's report of a code with no card (`meta`), or a console failure (`error`).
  */
-export type Trouble = Fix | "stuck" | "said" | "meta" | "error";
+export type Trouble = Fix | "stuck" | "said" | "lost" | "meta" | "error";
 
-/** What a customer answers on the stuck and said screens, counted as `es_blocker_picked`. */
-export type PickedBlocker = "reopen" | "login" | "qr" | "refused" | ExclusiveBlocker | "other";
+/** What a customer answers on the stuck, said and lost screens, counted as `es_blocker_picked`. */
+export type PickedBlocker = "reopen" | "login" | "qr" | "refused" | ExclusiveBlocker | "other" | "finished";
 
 export const BY_CODE: Record<string, Fix> = {
   "3441060": "meta-ai",
@@ -38,7 +38,7 @@ export function troubleFor(feedback: Feedback | null): Trouble | null {
   if (!feedback) return null;
   if (feedback.tone === "meta") return BY_CODE[feedback.code] ?? "meta";
   if (feedback.tone === "blocked") return "popup";
-  if (feedback.tone === "notice") return feedback.step === QR_CODE_STEP ? "qr" : "stuck";
+  if (feedback.tone === "notice") return feedback.lost ? "lost" : feedback.step === QR_CODE_STEP ? "qr" : "stuck";
   if (feedback.tone === "error") return "error";
   return null;
 }
@@ -50,7 +50,10 @@ export function otherBlockers(fix: Fix): ExclusiveBlocker[] {
 
 /** Where Meta's window was closed, when the console knows the screen. */
 export function closedAt(feedback: Feedback | null): string | null {
-  return feedback?.tone === "notice" && feedback.step === QR_CODE_STEP ? "Closed at the QR code screen" : null;
+  if (feedback?.tone !== "notice") return null;
+  const { lost } = feedback;
+  if (lost) return `Lost Meta's window ${(lost.afterMs / 1000).toFixed(1)} s after opening, no Meta message${lost.focused ? "" : ", page without focus"}`;
+  return feedback.step === QR_CODE_STEP ? "Closed at the QR code screen" : null;
 }
 
 export const FOUNDER_EMAIL = "santi@eccos.chat";

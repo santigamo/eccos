@@ -140,6 +140,15 @@ export const en = {
     other: { action: "Something else" },
   },
 
+  /** The SDK said Meta's window closed, but nothing shows it did: it may still be open. */
+  lost: {
+    title: "Eccos lost contact with Meta's window",
+    line: "It may still be open. If so, you can finish there.",
+    label: "Did you finish in Meta?",
+    finished: { action: "Yes, I finished" },
+    reopen: { action: "No, open Meta again" },
+  },
+
   said: {
     title: "What did Meta say?",
     line: "Tap the one you saw.",

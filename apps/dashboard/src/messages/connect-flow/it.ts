@@ -121,6 +121,14 @@ export const it: ConnectCopy = {
     other: { action: "Altro" },
   },
 
+  lost: {
+    title: "Eccos ha perso la finestra di Meta",
+    line: "Potrebbe essere ancora aperta. Se sì, puoi finire lì.",
+    label: "Hai finito su Meta?",
+    finished: { action: "Sì, ho finito" },
+    reopen: { action: "No, riapri Meta" },
+  },
+
   said: {
     title: "Cosa diceva Meta?",
     line: "Tocca quello che hai visto.",

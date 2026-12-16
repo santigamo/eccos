@@ -7,7 +7,7 @@ import { type LinkStart, type LinkView, type SessionOutcome, connectLinkApi } fr
 import type { ConnectLinkCopy } from "../../messages/connect-link/en";
 import { forgetLinkToken, takeLinkToken } from "../../lib/connect-link/token";
 import { type ReportedSignupError, isSignupErrorCode } from "../../lib/connect-result";
-import { type ConnectPath, type SessionEvent, closeFacts, loginOptions, parseSessionEvent } from "../../lib/embedded-signup";
+import { type ConnectPath, type SessionEvent, closeFacts, loginOptions, lostWindow, parseSessionEvent } from "../../lib/embedded-signup";
 import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk, postingWindows } from "../../lib/facebook-sdk";
 import { LanguageSwitch } from "../connect-wizard/language-switch";
 import { cn } from "@/lib/utils";
@@ -18,7 +18,9 @@ type Say = (copy: ConnectLinkCopy) => string;
 type Note =
   | { text: Say; tone: "error" | "notice" }
   /** Meta reported an error before its window closed. */
-  | { tone: "meta"; event: SessionEvent };
+  | { tone: "meta"; event: SessionEvent }
+  /** Meta's window was lost to this page with no word from Meta (`lostWindow`): it may still be open. */
+  | { tone: "lost" };
 type Screen =
   | { at: "loading" }
   | { at: "message"; text: Say }
@@ -126,8 +128,15 @@ export function ConnectLinkLanding({
       // Meta can report an error before `start` stored the attempt the gateway charges it to.
       if (link && parsed.errorCode && pendingStart.current) void pendingStart.current.catch(() => null).then(() => api.event(link, parsed));
       else if (link) api.event(link, parsed);
-      if (parsed.errorCode && cancelledAt.current === attempt.current) {
-        setNote((now) => (now?.tone === "notice" ? { tone: "meta", event: parsed } : now));
+      // Meta's word after the close: its error, or proof the window was used and the close was a cancel.
+      if (cancelledAt.current === attempt.current) {
+        setNote((now) =>
+          parsed.errorCode && (now?.tone === "notice" || now?.tone === "lost")
+            ? { tone: "meta", event: parsed }
+            : now?.tone === "lost"
+              ? { text: (c) => c.cancelled, tone: "notice" }
+              : now,
+        );
       }
     }
     window.addEventListener("message", onMessage);
@@ -248,7 +257,9 @@ export function ConnectLinkLanding({
         setBusy(false);
         const event = reported.current?.errorCode ? reported.current : null;
         if (!event) cancelledAt.current = mine;
-        setNote(event ? { tone: "meta", event } : { text: (c) => c.cancelled, tone: "notice" });
+        setNote(
+          event ? { tone: "meta", event } : lostWindow(closed, meta.count) ? { tone: "lost" } : { text: (c) => c.cancelled, tone: "notice" },
+        );
         return;
       }
       // Meta answered inside `login`, before a state was asked for: there is nothing to exchange with.
@@ -306,6 +317,30 @@ export function ConnectLinkLanding({
         ? copy.scriptBlocked
         : null;
   const error = note?.tone === "meta" ? reportedError(copy, note.event, lastPath.current) : null;
+  if (note?.tone === "lost" && !blocked) {
+    return (
+      <Card copy={copy}>
+        <FrameHeader className="gap-1.5 p-0">
+          <FrameTitle>{copy.lost.title}</FrameTitle>
+          <FrameDescription>{copy.lost.line}</FrameDescription>
+        </FrameHeader>
+        <div className="flex flex-col gap-3">
+          <p className="m-0 text-sm font-medium text-foreground">{copy.lost.question}</p>
+          <Button
+            type="button"
+            size="lg"
+            className="h-12 text-[15px] font-semibold"
+            onClick={() => setScreen({ at: "done", text: (c) => c.lost.told(view.inviter) })}
+          >
+            {copy.lost.finished}
+          </Button>
+          <Button type="button" variant="outline" onClick={() => connect(lastPath.current ?? "business-app")} disabled={!sdk}>
+            {copy.lost.reopen}
+          </Button>
+        </div>
+      </Card>
+    );
+  }
   return (
     <Card copy={copy}>
       {/* Meta's error takes the place of the intro, the list and the heads-up. */}

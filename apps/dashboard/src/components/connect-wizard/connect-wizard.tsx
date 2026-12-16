@@ -20,7 +20,7 @@ import { WriteStep } from "./write-step";
 export const SETUP_PATH = "/setup";
 
 
-/** Where a pick on the stuck and said screens leads; `reopen` and `other` are handled where they are pressed. */
+/** Where a pick on the stuck and said screens leads; `reopen`, `other` and `finished` are handled where they are pressed. */
 const PICKED_SCREEN: Partial<Record<PickedBlocker, Trouble>> = {
   login: "login",
   qr: "qr",
@@ -146,7 +146,7 @@ export function ConnectWizard({
   }
   function pick(picked: PickedBlocker) {
     track("es_blocker_picked", { blocker: picked });
-    if (picked === "other") setWriting(true);
+    if (picked === "other" || picked === "finished") setWriting(true);
     const screen = PICKED_SCREEN[picked];
     if (screen) show(screen);
   }

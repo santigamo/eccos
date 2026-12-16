@@ -3,7 +3,8 @@ import { BanIcon, BotIcon, Building2Icon, FlagIcon, LogInIcon, QrCodeIcon } from
 import type { ExclusiveBlocker, PickedBlocker } from "../../lib/connect-trouble";
 import { CopilotEntry } from "../copilot";
 import { useConnectCopy } from "./copy";
-import { BackAction, PrimaryAction, TEXT_LINK, Tile, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
+import { Button } from "@/components/ui/button";
+import { BackAction, PrimaryAction, TEXT_LINK, TextAction, Tile, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
 
 const STUCK: ["login" | "qr" | "refused", LucideIcon][] = [
   ["login", LogInIcon],
@@ -56,6 +57,44 @@ export function StuckStep({
         >
           {t.reopen.action}
         </PrimaryAction>
+      </WizardFooter>
+    </WizardCard>
+  );
+}
+
+/** 3b: Meta's window was lost to this page, not closed by the customer, and may still be open: did they finish there? */
+export function LostStep({
+  onPick,
+  onReopen,
+  onOtherNumber,
+}: {
+  onPick: (picked: PickedBlocker) => void;
+  onReopen: () => void;
+  onOtherNumber: () => void;
+}) {
+  const { lost: t, stuck } = useConnectCopy();
+  return (
+    <WizardCard>
+      <WizardHeading title={t.title}>{t.line}</WizardHeading>
+      <p className="m-0 text-sm font-medium text-foreground">{t.label}</p>
+      <WizardFooter>
+        <TextAction onClick={onOtherNumber}>{stuck.otherNumber.action}</TextAction>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              onPick("reopen");
+              onReopen();
+            }}
+            className="h-12 w-full px-5 text-[15px] leading-5 font-medium sm:h-11 sm:w-auto"
+          >
+            {t.reopen.action}
+          </Button>
+          <PrimaryAction onClick={() => onPick("finished")} icon={null}>
+            {t.finished.action}
+          </PrimaryAction>
+        </div>
       </WizardFooter>
     </WizardCard>
   );

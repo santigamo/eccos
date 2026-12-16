@@ -7,13 +7,13 @@ import { errors } from "../../messages/errors";
 import { CopilotEntry } from "../copilot";
 import { useConnectCopy } from "./copy";
 import { FixCardView, Refs } from "./fix-card";
-import { SaidStep, StuckStep } from "./stuck-step";
+import { LostStep, SaidStep, StuckStep } from "./stuck-step";
 import { BackAction, PRIMARY_ACTION_CLASS, PrimaryAction, TEXT_LINK, TextAction, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
 import { cn } from "@/lib/utils";
 
 /**
  * What the wizard shows once Meta's window is done without a number: a fix
- * card, the stuck and said questions, Meta's report of an unknown code, or a
+ * card, the stuck, lost and said questions, Meta's report of an unknown code, or a
  * console failure.
  */
 export function TroubleStep({
@@ -47,6 +47,8 @@ export function TroubleStep({
   switch (trouble) {
     case "stuck":
       return <StuckStep onPick={onPick} onReopen={() => onRetry()} onOtherNumber={onOtherNumber} />;
+    case "lost":
+      return <LostStep onPick={onPick} onReopen={() => onRetry()} onOtherNumber={onOtherNumber} />;
     case "said":
       return <SaidStep onPick={(blocker) => onPick(blocker)} onBack={onBack ?? onOtherNumber} />;
     case "meta": {

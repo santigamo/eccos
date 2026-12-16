@@ -4,6 +4,7 @@ import {
   isFinishEvent,
   isMetaOrigin,
   loginOptions,
+  lostWindow,
   parseSessionEvent,
   sessionEventResource,
   validateSessionEvent,
@@ -227,5 +228,17 @@ describe("a page's record of Meta's window closing", () => {
     ]) {
       expect(() => validateSessionEvent({ event: "POPUP_CLOSED", ...bad })).toThrow();
     }
+  });
+});
+
+describe("lostWindow: Eccos lost Meta's window rather than the customer cancelling", () => {
+  test("no Meta message and a close under 10 s, or one that left this page without focus", () => {
+    expect(lostWindow({ closedAfterMs: 2_400, focused: true }, 0)).toBe(true);
+    expect(lostWindow({ closedAfterMs: 45_000, focused: false }, 0)).toBe(true);
+  });
+
+  test("any Meta message, or a slow close that handed focus back, is a cancel", () => {
+    expect(lostWindow({ closedAfterMs: 2_400, focused: false }, 1)).toBe(false);
+    expect(lostWindow({ closedAfterMs: 10_000, focused: true }, 0)).toBe(false);
   });
 });

@@ -121,6 +121,14 @@ export const pt: ConnectCopy = {
     other: { action: "Outra coisa" },
   },
 
+  lost: {
+    title: "O Eccos perdeu a janela da Meta",
+    line: "Ela pode continuar aberta. Se estiver, você pode terminar lá.",
+    label: "Você terminou na Meta?",
+    finished: { action: "Sim, terminei" },
+    reopen: { action: "Não, reabrir a Meta" },
+  },
+
   said: {
     title: "O que a Meta disse?",
     line: "Toque no que você viu.",
