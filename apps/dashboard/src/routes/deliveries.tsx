@@ -26,7 +26,7 @@ import type { DeliveryRecord } from "../server/gateway";
 import { FORWARD_MAX_ATTEMPTS, batchEventSummary, deliveryMoment, forwardReading, targetMissing } from "../lib/forwarding";
 import { EMPTY_CELL } from "../lib/logs";
 import { normalizeSearchBefore, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
-import { Page, StatusTag, fmtTs } from "../ui";
+import { Page, StatusTag, Time } from "../ui";
 import { LIVE_STALE_MS } from "../lib/route-stale";
 import { useMessages } from "../i18n/context";
 import { type LogsCopy, logs } from "../messages/logs";
@@ -126,7 +126,7 @@ function deliveryColumns(m: LogsCopy, hasForwardingTarget: boolean, showPhone = 
     columnHelper.accessor("created_at", {
       id: "created_at",
       header: c.enqueued,
-      cell: (info) => <span className="font-mono text-xs">{fmtTs(info.getValue())}</span>,
+      cell: (info) => <Time at={info.getValue()} seconds className="font-mono text-xs" />,
       meta: { cellClassName: "whitespace-nowrap" },
     }),
     // WHAT IS IN IT. A queue whose rows say only "failed" cannot tell an
@@ -188,7 +188,7 @@ function deliveryColumns(m: LogsCopy, hasForwardingTarget: boolean, showPhone = 
         return (
           <span className="whitespace-nowrap">
             <span className="text-muted-foreground">{momentWord(m, moment.label)} </span>
-            <span className="font-mono text-xs">{fmtTs(moment.at)}</span>
+            <Time at={moment.at} seconds className="font-mono text-xs" />
           </span>
         );
       },

@@ -39,6 +39,7 @@ const actorOf = (actor: CopilotActor): McpActor => ({
   actions: Object.values(AGENT_SCOPES).filter((action) => roleHolds(actor.role, action)),
   elevatedUntil: null,
   clientId: COPILOT_CLIENT,
+  timeZone: actor.timeZone,
   scope: [],
 });
 

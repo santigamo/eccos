@@ -4,7 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useMessages } from "../../i18n/context";
 import { DELAYS, dayBounds, delayLabel, dstNote, longDay, type When, zoneName } from "../../lib/schedule-draft";
 import { scheduled } from "../../messages/scheduled";
-import { utcInstant } from "../../lib/send-at";
+import { exactUtc } from "../../i18n/format";
 import { IDENTITY_TIER, MACHINE_CLASS } from "../dashboard/plain-table";
 import { LABEL } from "../templates/send-test-sheet";
 
@@ -18,7 +18,7 @@ export interface WhenDraft {
 
 /**
  * The schedule sheet's "When" group: day and time in the viewer's zone, read back with the
- * zone named and the UTC instant, then the expiry and the key as one-line values.
+ * zone named (the exact UTC instant on hover), then the expiry and the key as one-line values.
  */
 export function ScheduleWhen({
   draft,
@@ -82,10 +82,9 @@ export function ScheduleWhen({
           <p className="m-0 text-sm text-destructive-foreground">{problem}</p>
         ) : sendAt !== null ? (
           <>
-            <p className={`m-0 ${IDENTITY_TIER}`}>
-              {longDay(sendAt, undefined, messages.locale)} <span className="font-normal text-muted-foreground">{zoneName(timeZone, messages)}</span>
+            <p className={`m-0 ${IDENTITY_TIER}`} title={exactUtc(sendAt)}>
+              {longDay(sendAt, timeZone, messages.locale)} <span className="font-normal text-muted-foreground">{zoneName(timeZone, messages)}</span>
             </p>
-            <p className="m-0 font-mono text-xs text-muted-foreground">{utcInstant(sendAt)}</p>
             {note ? <p className="m-0 mt-1 text-xs text-warning-foreground">{note}</p> : null}
           </>
         ) : null}

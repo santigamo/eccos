@@ -51,10 +51,9 @@ describe("ApiKeysView, owner or admin", () => {
     expect(html).toContain('autoComplete="off"');
   });
 
-  test("key dates read as the UTC day, with the exact instant on hover", () => {
-    expect(html).toContain('<time dateTime="2026-11-09T08:46:10.000Z" title="2026-11-09 08:46:10 UTC"');
-    expect(html).toContain(">2026-11-09</time>");
-    expect(html).not.toContain(">2026-11-09 08:46:10 UTC<");
+  test("key dates read as the day, with the exact instant on hover", () => {
+    expect(html).toContain('<time dateTime="2026-11-09T08:46:10Z" title="2026-11-09T08:46:10Z"');
+    expect(html).toContain(">9 Nov 2026</time>");
   });
 
   test("the send snippet keeps placeholders without a gateway URL or a WABA", () => {

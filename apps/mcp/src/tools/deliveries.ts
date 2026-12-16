@@ -3,7 +3,8 @@ import { forwardFailure } from "@eccos/gateway-contract/forward-failure";
 import { z } from "zod";
 import { type Step, offer } from "./next";
 import { ToolError, defineTool } from "./registry";
-import { cursorInput, cursorOf, isoInput, isoTime, timeInput, trafficWaba, wabaIdInput } from "./scope";
+import { cursorInput, cursorOf, isoInput, timeInput, trafficWaba, wabaIdInput } from "./scope";
+import { isoAt, isoTime } from "./time";
 
 const deliveryRow = z.object({
   id: z.number(),
@@ -33,7 +34,7 @@ function eventsOf(payload: string): Record<string, unknown>[] | null {
 }
 
 /** Metadata only: the batch's event types are counted, its events never returned. */
-function delivery(row: DeliveryRecord): Delivery {
+function delivery(row: DeliveryRecord, zone: string | null): Delivery {
   const events: Record<string, number> = {};
   for (const event of eventsOf(row.payload) ?? []) {
     const type = typeof event.type === "string" ? event.type : "unknown";
@@ -47,9 +48,9 @@ function delivery(row: DeliveryRecord): Delivery {
     attempts: row.attempts,
     lastHttpStatus: httpStatus,
     error,
-    createdAt: new Date(row.created_at).toISOString(),
-    finishedAt: isoTime(row.finished_at),
-    nextAttemptAt: row.status === "pending" ? new Date(row.next_attempt_at).toISOString() : null,
+    createdAt: isoAt(row.created_at, zone),
+    finishedAt: isoTime(row.finished_at, zone),
+    nextAttemptAt: row.status === "pending" ? isoAt(row.next_attempt_at, zone) : null,
     events,
     retryable: row.payload !== "",
   };
@@ -94,7 +95,7 @@ export const deliveriesList = defineTool({
       { wabaId: waba.wabaId, status: input.status, before: cursorOf(input.cursor), limit: input.limit },
       actor.accountId,
     );
-    const deliveries = rows.map(delivery);
+    const deliveries = rows.map((row) => delivery(row, actor.timeZone));
     const last = rows.at(-1);
     const next = rows.length === input.limit && last ? String(last.id) : null;
     const fact = `${deliveries.length} forward${deliveries.length === 1 ? "" : "s"} on WABA ${waba.wabaId}.${next ? " Pass nextCursor for older ones." : ""}`;
@@ -130,7 +131,7 @@ export const deliveryGet = defineTool({
         offer(deps, actor, `WABA ${waba.wabaId} has no forward ${input.deliveryId}.`, { tool: "deliveries_list", call: "Call deliveries_list to see its ids." }).detail,
       );
     }
-    const found = delivery(row);
+    const found = delivery(row, actor.timeZone);
     // A batch can carry several statuses of one send.
     const messageIds = [
       ...new Set(

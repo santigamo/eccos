@@ -336,15 +336,13 @@ describe("RetryFailedFields", () => {
     expect(html).toContain("Older events arrive late.");
   });
 
-  test("reads the window back in UTC, the way the Enqueued column does", () => {
+  test("reads the window back to the second, the way the Enqueued column does", () => {
     const html = render();
     const read = readWindow("2026-10-19T08:00", "2026-10-26T10:30");
     expect(read.ok).toBe(true);
     if (read.ok) {
       expect(html).toContain(describeWindow(read.window));
-      expect(describeWindow(read.window)).toMatch(
-        /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC to \d{4}-\d{2}-\d{2} \d{2}:\d{2}:59 UTC$/,
-      );
+      expect(describeWindow(read.window)).toMatch(/^\d{1,2} Oct 2026 at \d{2}:\d{2}:00 to \d{1,2} Oct 2026 at \d{2}:\d{2}:59$/);
     }
     expect(html).toContain("Both are your local time");
   });

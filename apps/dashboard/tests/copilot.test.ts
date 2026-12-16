@@ -94,6 +94,7 @@ describe("POST /api/copilot/token", () => {
         role: "owner",
         sessionId: sessionId(),
         stepUpUntil: null,
+        timeZone: null,
       },
       expiresAt,
     });

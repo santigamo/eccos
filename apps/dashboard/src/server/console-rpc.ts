@@ -54,7 +54,7 @@ function actionsOf(role: string, scope: string[]): AgentAction[] {
 }
 
 type Live =
-  | { ok: true; role: MemberRole; accountId: string; elevatedUntil: number | null; scopes: string[] }
+  | { ok: true; role: MemberRole; accountId: string; elevatedUntil: number | null; scopes: string[]; timeZone: string | null }
   | { ok: false; code: GrantRefusalCode };
 
 /**
@@ -70,7 +70,7 @@ async function liveGrant(deps: ConsoleDeps, grant: GrantRef, check: { accountId?
   const link = await deps.gateway.getOrganizationAccountLink(grant.organizationId);
   if (link?.status !== "active" || (check.accountId !== undefined && link.accountId !== check.accountId)) return { ok: false, code: "no_account" };
   // An elevation stands only while its user is still owner or admin.
-  return { ok: true, role, accountId: link.accountId, elevatedUntil: mayElevate(role) ? state.elevatedUntil : null, scopes: state.consent.scopes };
+  return { ok: true, role, accountId: link.accountId, elevatedUntil: mayElevate(role) ? state.elevatedUntil : null, scopes: state.consent.scopes, timeZone: state.timeZone };
 }
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
@@ -100,7 +100,7 @@ export async function authorize(deps: ConsoleDeps, resource: string, token: stri
   const scope = (typeof payload.scope === "string" ? payload.scope.split(" ").filter(Boolean) : []).filter((name) => live.scopes.includes(name));
   return {
     ok: true,
-    actor: { ...grant, accountId: live.accountId, role: live.role, actions: actionsOf(live.role, scope), elevatedUntil: live.elevatedUntil },
+    actor: { ...grant, accountId: live.accountId, role: live.role, actions: actionsOf(live.role, scope), elevatedUntil: live.elevatedUntil, timeZone: live.timeZone },
     audience: resource,
     expiresAt: Number(payload.exp),
     scope,

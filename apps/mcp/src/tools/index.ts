@@ -39,6 +39,7 @@ export const instructions = (workspaceGet: boolean) => [
     ? "Call workspace_get first and follow its nextTool; every result's detail and nextTool say what to do next."
     : "Every result's detail and nextTool say what to do next.",
   "URLs in results are for a person to open in a browser; never fetch them yourself.",
+  "Times in results are ISO 8601 in the person's time zone, offset included; show them as the person reads dates, in their language, never as raw ISO or UTC.",
   "Sends reach real phones and Meta charges the business for them, so confirm with the person before sending.",
 ].join(" ");
 

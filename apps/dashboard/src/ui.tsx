@@ -9,38 +9,37 @@ import {
   FrameTitle,
 } from "@/components/reui/frame"
 import { cn } from "@/lib/utils"
-import { useMessages } from "./i18n/context"
+import { useMessages, useTimes } from "./i18n/context"
+import { exactUtc } from "./i18n/format"
 import { errors } from "./messages/errors"
 import { shell } from "./messages/shell"
 import { status as statusMessages, type StatusCopy } from "./messages/status"
 
-/** Format an epoch-ms timestamp as an ISO string, tolerating null / garbage. */
-export function fmtTs(ms: number | string | null | undefined): string {
-  if (ms == null || ms === "") return "\u2014"
-  const n = Number(ms)
-  if (!Number.isFinite(n)) return "\u2014"
-  return new Date(n).toISOString()
-}
-
 /**
- * The same instant, minus the milliseconds and the `T`, for prose and for
- * facts cells where a full ISO string is a wall of punctuation.
- *
- * Still EXACT and still UTC — the console never shows a relative time on its
- * own (data rule: no relative-only timestamps on evidence), and it never
- * localizes one either, because an operator comparing a console reading against
- * a log line needs the two to be the same string. The full ISO value goes on
- * `title` wherever this is used.
+ * An instant as a person reads it: in their zone and language ("14 Dec 2026, 11:42"), the exact
+ * UTC instant on hover and in `dateTime`, so a reading can still be matched against a log line.
+ * `seconds` for evidence, `dateOnly` where the time adds nothing. A missing value reads as a dash.
  */
-export function fmtTsShort(ms: number | string | null | undefined): string {
-  const iso = fmtTs(ms)
-  if (iso === "—") return iso
-  return `${iso.slice(0, 10)} ${iso.slice(11, 19)} UTC`
-}
-
-/** A count as the console prints it in prose and funnels: `1,241`. */
-export function fmtCount(n: number): string {
-  return n.toLocaleString("en-US")
+export function Time({
+  at,
+  seconds = false,
+  dateOnly = false,
+  className,
+}: {
+  at: number | string | null | undefined
+  seconds?: boolean
+  dateOnly?: boolean
+  className?: string
+}) {
+  const times = useTimes()
+  const ms = at == null || at === "" ? Number.NaN : Number(at)
+  if (!Number.isFinite(ms)) return <>{"\u2014"}</>
+  const exact = exactUtc(ms)
+  return (
+    <time dateTime={exact} title={exact} className={cn("tabular-nums", className)}>
+      {dateOnly ? times.date(ms) : times.dateTime(ms, seconds)}
+    </time>
+  )
 }
 
 /**

@@ -2,7 +2,8 @@ import { z } from "zod";
 import { callable, offer } from "./next";
 import { reconnectAdvice, whyDisconnected } from "./disconnect";
 import { ToolError, defineTool } from "./registry";
-import { isoTime, ownedWaba, wabaIdInput } from "./scope";
+import { ownedWaba, wabaIdInput } from "./scope";
+import { isoTime } from "./time";
 
 /** Where events go stays console-only (eccos-sqtv.3), so every missing target points there. */
 const SET_IN_CONSOLE = "A workspace owner or admin sets it on the console's Webhooks screen.";
@@ -82,8 +83,8 @@ export const webhookGet = defineTool({
       lastForward: last && {
         status: last.status,
         attempts: last.attempts,
-        createdAt: isoTime(last.createdAt) as string,
-        finishedAt: isoTime(last.finishedAt),
+        createdAt: isoTime(last.createdAt, actor.timeZone) as string,
+        finishedAt: isoTime(last.finishedAt, actor.timeZone),
         lastError: last.lastError,
       },
       detail:

@@ -9,7 +9,7 @@ import {
 } from "../components/reui/frame";
 import { cn } from "@/lib/utils";
 import { healthReading, type HealthBanner, type HealthReading } from "../lib/health";
-import { useMessages } from "../i18n/context";
+import { useMessages, useTimes } from "../i18n/context";
 import { status as statusMessages } from "../messages/status";
 import { humanMessageCount } from "../lib/setup-checklist";
 import type { DashboardScope, GatewayStatus } from "../server/gateway";
@@ -34,6 +34,7 @@ export const Route = createFileRoute("/")({
 function StatusPage() {
   const result = useLoaderData({ from: "__root__" });
   const messages = useMessages(statusMessages);
+  const times = useTimes();
   const { page: m } = messages;
   useFreshRootOnMount();
 
@@ -58,6 +59,7 @@ function StatusPage() {
     result.deployment.contentRetentionDays,
     scope.resources.wabas.find((waba) => waba.wabaId === scope.selectedWabaId)?.readiness,
     messages,
+    (at) => times.clock(at),
   );
 
   return (

@@ -22,7 +22,7 @@ import { SendAtCell } from "../components/scheduled/send-at-cell";
 import { FirstRun } from "../components/sending/first-run";
 import { Callout } from "../components/ui/callout";
 import { useLiveRefresh } from "../hooks/use-live-refresh";
-import { useMessages } from "../i18n/context";
+import { useMessages, useTimes, useTimeZone } from "../i18n/context";
 import { scheduledCurl, tomorrowAtNine } from "../lib/curl";
 import { loaderFailure } from "../lib/failure";
 import { invalidatePage } from "../lib/invalidate";
@@ -46,7 +46,7 @@ import { capabilities } from "../messages/capabilities";
 import { type ScheduledCopy, scheduled as scheduledMessages } from "../messages/scheduled";
 import { gatewayOriginOrNull, listScheduled } from "../server/gateway";
 import type { ScheduledSend, ScheduledStatus } from "../server/gateway";
-import { Page, StatusTag, fmtTs } from "../ui";
+import { Page, StatusTag } from "../ui";
 
 /**
  * ── SCHEDULED ───────────────────────────────────────────────────────────────
@@ -87,6 +87,16 @@ function ScheduledPending() {
   return <GridPending title={m.title} kicker={m.kicker} columns={scheduledColumns(m, held)} />;
 }
 
+/** The idempotency key, with when it was created and last updated on hover. */
+function KeyCell({ row, m }: { row: ScheduledSend; m: ScheduledCopy }) {
+  const times = useTimes();
+  return (
+    <span className="font-mono text-xs break-all" title={m.keyTitle(times.dateTime(row.createdAt, true), times.dateTime(row.updatedAt, true))}>
+      {row.key}
+    </span>
+  );
+}
+
 function scheduledColumns(
   m: ScheduledCopy,
   held: Record<BulkSendRefusal, string>,
@@ -102,14 +112,7 @@ function scheduledColumns(
     columnHelper.accessor("key", {
       id: "key",
       header: m.columns.key,
-      cell: (info) => (
-        <span
-          className="font-mono text-xs break-all"
-          title={m.keyTitle(fmtTs(info.row.original.createdAt), fmtTs(info.row.original.updatedAt))}
-        >
-          {info.getValue()}
-        </span>
-      ),
+      cell: (info) => <KeyCell row={info.row.original} m={m} />,
     }),
     columnHelper.accessor("to", {
       id: "to",
@@ -211,6 +214,7 @@ function ScheduledPage() {
   const router = useRouter();
   const navigate = Route.useNavigate();
   const m = useMessages(scheduledMessages);
+  const zone = useTimeZone();
   const caps = useMessages(capabilities);
   const liveRefresh = useLiveRefresh("scheduled");
   const refreshControls = <RefreshControls {...liveRefresh} />;
@@ -256,7 +260,7 @@ function ScheduledPage() {
         onOpenChange={setScheduling}
         onScheduled={(created) => {
           setScheduling(false);
-          toast(m.scheduledFor(shortWhen(created.sendAt, undefined, m.locale)));
+          toast(m.scheduledFor(shortWhen(created.sendAt, zone, m.locale)));
           // The new row is pending: show that tab from its first page, or re-read the one on screen.
           if (status !== "pending" || cursor !== undefined) navigate({ search: () => (wabaId ? { wabaId } : {}) });
           else void invalidatePage(router);

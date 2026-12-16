@@ -9,12 +9,13 @@ import { failureCopy } from "../../lib/failure";
 import { disconnectedCopy, failedWabaCopy, recheckNotice, syncUnavailableCopy } from "../../lib/provisioning-copy";
 import { wabaLabel } from "../../lib/wabas";
 import { nextStep, readinessTag } from "../../lib/capabilities";
-import { INLINE_LINK, StatusTag, fmtTs, fmtTsShort } from "../../ui";
+import { INLINE_LINK, StatusTag } from "../../ui";
+import { exactUtc } from "../../i18n/format";
 import { CapabilityLine } from "../numbers/capability-line";
 import { RemoveNumberDialog } from "./remove-number-dialog";
 import { SupportText } from "./support-text";
 import { CELL, ROW, Th } from "./plain-table";
-import { useMessages } from "../../i18n/context";
+import { useMessages, useTimes } from "../../i18n/context";
 import { errors } from "../../messages/errors";
 import { numbers } from "../../messages/numbers";
 import { capabilities } from "../../messages/capabilities";
@@ -334,6 +335,7 @@ function DisconnectedNote({
   onRemove?: (waba: Waba) => void;
 }) {
   const m = useMessages(numbers);
+  const times = useTimes();
   return (
     <div className="flex flex-col gap-1.5 border-t border-(--line) pt-3">
       <p className="text-[11px] font-medium tracking-wider text-muted-foreground uppercase">{m.notes.disconnected}</p>
@@ -345,8 +347,8 @@ function DisconnectedNote({
               {waba.disconnection ? (
                 <>
                   {" "}
-                  <span className="font-mono text-xs" title={fmtTs(waba.disconnection.at)}>
-                    {m.table.since(fmtTsShort(waba.disconnection.at))}
+                  <span className="font-mono text-xs" title={exactUtc(waba.disconnection.at)}>
+                    {m.table.since(times.dateTime(waba.disconnection.at))}
                   </span>
                 </>
               ) : null}

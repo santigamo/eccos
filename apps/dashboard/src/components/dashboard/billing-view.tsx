@@ -5,8 +5,7 @@ import { openPortal, startCheckout, type BillingPage } from "../../server/gatewa
 import type { Payment } from "../../billing/creem";
 import { formatEuros, formatPayment } from "../../billing/money";
 import { nextNumberNote, numberPriceEuros, tierNote } from "../../billing/plan";
-import { useHydrated } from "../../hooks/use-hydrated";
-import { useLocale, useMessages } from "../../i18n/context";
+import { useLocale, useMessages, useTimes, useTimeZone } from "../../i18n/context";
 import { longDate, weekdayDate, weekdayTime } from "../../i18n/format";
 import { daysUntil } from "../../billing/dates";
 import { countdown, earlyAccessEnding, windowOpen } from "../../lib/setup-window";
@@ -173,13 +172,13 @@ const TONES = {
 function StatusBlock({ page, stage, now }: { page: BillingPage; stage: BillingStage; now: number }) {
   const { billing, window, charge, canManage } = page;
   const { locale } = useLocale();
+  const zone = useTimeZone();
   const all = useMessages(billingMessages);
   const m = all.stages;
-  const local = useHydrated();
   const euros = billing.monthlyEuros;
-  const ends = charge?.periodEndsAt ? longDate(locale, charge.periodEndsAt) : null;
-  const longTime = (at: number) => weekdayTime(locale, at, local, (date, time) => `${date} ${all.at} ${time}`);
-  const dayOf = (at: number) => weekdayDate(locale, at, local);
+  const ends = charge?.periodEndsAt ? longDate(locale, zone, charge.periodEndsAt) : null;
+  const longTime = (at: number) => weekdayTime(locale, zone, at, (date, time) => `${date} ${all.at} ${time}`);
+  const dayOf = (at: number) => weekdayDate(locale, zone, at);
   let tone: keyof typeof TONES = "neutral";
   let icon: ReactNode = null;
   let label: string;
@@ -240,7 +239,7 @@ function StatusBlock({ page, stage, now }: { page: BillingPage; stage: BillingSt
       icon = <CheckIcon />;
       label = m.active.label;
       title = canManage ? m.active.titleManager : m.active.titleMember;
-      body = m.active.body(billing.numbers, formatEuros(locale, euros), charge?.nextChargeAt ? longDate(locale, charge.nextChargeAt) : null);
+      body = m.active.body(billing.numbers, formatEuros(locale, euros), charge?.nextChargeAt ? longDate(locale, zone, charge.nextChargeAt) : null);
       break;
     }
     case "past_due":
@@ -444,6 +443,7 @@ function LabelRow({ label, children, first }: { label: string; children: ReactNo
 }
 
 function NextChargeSection({ page, stage }: { page: BillingPage; stage: BillingStage }) {
+  const times = useTimes();
   const { locale } = useLocale();
   const m = useMessages(billingMessages).nextCharge;
   const next = page.charge?.nextChargeAt;
@@ -458,7 +458,7 @@ function NextChargeSection({ page, stage }: { page: BillingPage; stage: BillingS
       <Section id="next-charge" title={m.title} description={m.cancelledDescription}>
         <dl className="m-0 flex flex-col">
           <LabelRow label={m.date} first>
-            <span className={STRONG}>{ends ? m.noneEnds(longDate(locale, ends)) : m.none}</span>
+            <span className={STRONG}>{ends ? m.noneEnds(times.date(ends)) : m.none}</span>
           </LabelRow>
           <LabelRow label={m.amount}>{m.nothingMore}</LabelRow>
         </dl>
@@ -473,7 +473,7 @@ function NextChargeSection({ page, stage }: { page: BillingPage; stage: BillingS
           {retrying ? (
             <span className={STRONG}>{m.retryDate}</span>
           ) : next ? (
-            <span className={MONO}>{longDate(locale, next)}</span>
+            <span className={MONO}>{times.date(next)}</span>
           ) : (
             m.onSecurePage
           )}
@@ -502,6 +502,7 @@ function PaymentMethodSection() {
 }
 
 function InvoicesSection({ payments }: { payments: Payment[] | null }) {
+  const times = useTimes();
   const { locale } = useLocale();
   const all = useMessages(billingMessages);
   const m = all.invoices;
@@ -523,7 +524,7 @@ function InvoicesSection({ payments }: { payments: Payment[] | null }) {
               const status = paymentStatusWord(payment.status, all.payment);
               return (
                 <tr key={payment.id} className="border-b border-(--line)">
-                  <td className={cn(MONO, "py-3.5")}>{longDate(locale, payment.at)}</td>
+                  <td className={cn(MONO, "py-3.5")}>{times.date(payment.at)}</td>
                   <td className={cn("py-3.5 text-sm", status.warn ? "font-medium text-warning-foreground" : "text-foreground")}>
                     {status.word}
                   </td>
@@ -543,6 +544,7 @@ function InvoicesSection({ payments }: { payments: Payment[] | null }) {
 }
 
 function ChangeSection({ page, stage }: { page: BillingPage; stage: BillingStage }) {
+  const times = useTimes();
   const { locale } = useLocale();
   const m = useMessages(billingMessages).change;
   const follows = (
@@ -558,7 +560,7 @@ function ChangeSection({ page, stage }: { page: BillingPage; stage: BillingStage
       </Section>
     );
   }
-  const until = page.charge?.nextChargeAt ? m.untilDate(longDate(locale, page.charge.nextChargeAt)) : m.untilEnd;
+  const until = page.charge?.nextChargeAt ? m.untilDate(times.date(page.charge.nextChargeAt)) : m.untilEnd;
   return (
     <Section id="change" title={m.title} description={m.description}>
       {follows}

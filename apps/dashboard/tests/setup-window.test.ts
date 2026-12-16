@@ -35,14 +35,8 @@ describe("whole-day deadlines round up", () => {
 describe("deadlines", () => {
   const at = Date.UTC(2026, 10, 28, 9, 42);
 
-  test("before hydration: the date only, with no time zone to mismatch", () => {
-    expect(weekdayTime(at)).toBe("Sat 28 Nov");
-  });
-
-  test("after hydration: the viewer's local time, never labelled UTC", () => {
-    const local = weekdayTime(at, true);
-    const hours = String(new Date(at).getHours()).padStart(2, "0");
-    expect(local).toMatch(new RegExp(` at ${hours}:42$`));
-    expect(local).not.toContain("UTC");
+  test("the day and the time in the viewer's zone, never labelled", () => {
+    expect(weekdayTime(at)).toBe("Sat 28 Nov at 09:42");
+    expect(weekdayTime(at, "America/Sao_Paulo")).toBe("Sat 28 Nov at 06:42");
   });
 });

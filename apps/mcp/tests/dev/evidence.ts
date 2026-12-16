@@ -68,6 +68,7 @@ const actor = {
   actions: ["view", "operate", "send", "configure", "administer"],
   elevatedUntil: null,
   clientId: "evidence-client",
+  timeZone: null,
 };
 await control("reset");
 await control("grant", token, {

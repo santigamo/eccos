@@ -2,7 +2,7 @@ import { type FormEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePoll } from "../../hooks/use-poll";
-import { useLocale, useMessages } from "../../i18n/context";
+import { useLocale, useMessages, useTimeZone } from "../../i18n/context";
 import { rich } from "../../lib/rich-text";
 import { errors } from "../../messages/errors";
 import { setup } from "../../messages/setup";
@@ -45,6 +45,7 @@ export type InboxTestProps = {
 export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now = Date.now }: InboxTestProps) {
   const m = useMessages(setup);
   const { locale } = useLocale();
+  const zone = useTimeZone();
   const { meta } = useMessages(errors);
   const [since] = useState(now);
   const [arrived, setArrived] = useState<Arrived | null>(null);
@@ -69,7 +70,7 @@ export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now
           { key: "in", direction: "in", text: arrived.text, at: arrived.at },
           { key: "out", direction: "out", text: sent.text, at: next.at, delivered: true },
         ],
-        note: rich(m.proof.delivered(plusNumber(arrived.waId), shortTime(next.at, locale)), CLOCK),
+        note: rich(m.proof.delivered(plusNumber(arrived.waId), shortTime(next.at, locale, zone)), CLOCK),
       });
     }
   }, sent !== null && outcome.state === "waiting");
@@ -106,13 +107,13 @@ export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now
         <Stepper
           className="w-full shrink-0 sm:w-57"
           steps={[
-            { key: "arrived", text: m.inbox.stepArrived, state: "done", aside: shortTime(arrived.at, locale) },
+            { key: "arrived", text: m.inbox.stepArrived, state: "done", aside: shortTime(arrived.at, locale, zone) },
             {
               key: "answer",
               text: m.inbox.stepAnswer,
               note: sent ? undefined : m.inbox.stepAnswerNote,
               state: sent ? "done" : "now",
-              aside: sent ? shortTime(sent.at, locale) : undefined,
+              aside: sent ? shortTime(sent.at, locale, zone) : undefined,
             },
             { key: "reached", text: m.inbox.stepReached, state: sent ? "now" : "next" },
           ]}

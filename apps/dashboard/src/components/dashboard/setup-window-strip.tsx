@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { ClockIcon } from "lucide-react";
-import { useHydrated } from "../../hooks/use-hydrated";
-import { useMessages } from "../../i18n/context";
+import { useMessages, useTimeZone } from "../../i18n/context";
 import { type SetupCopy, setup } from "../../messages/setup";
 import { en } from "../../messages/setup/en";
 import { startCheckout } from "../../server/gateway";
@@ -11,11 +10,11 @@ import { cn } from "@/lib/utils";
 import { useBillingRedirect } from "./billing-redirect";
 
 /** What the strip says after the countdown. No extension is offered: the window cannot be made longer. */
-export function stripMessage(pausesAt: number, now: number, local = false, m: SetupCopy["window"] = en.window): string {
+export function stripMessage(pausesAt: number, now: number, zone = "UTC", m: SetupCopy["window"] = en.window): string {
   const phase = windowPhase(pausesAt - now);
   if (phase === "hour") return m.subscribeNow;
-  if (phase === "day") return m.pausesOn(weekdayTime(pausesAt, local, m));
-  return m.pausesUnless(weekdayTime(pausesAt, local, m));
+  if (phase === "day") return m.pausesOn(weekdayTime(pausesAt, zone, m));
+  return m.pausesUnless(weekdayTime(pausesAt, zone, m));
 }
 
 /**
@@ -31,7 +30,7 @@ export function SetupWindowStrip({ window, canManage, now: initial }: { window: 
     return () => clearInterval(timer);
   }, []);
   const { busy, leaveTo } = useBillingRedirect();
-  const local = useHydrated();
+  const zone = useTimeZone();
   const early = earlyAccessEnding(window, now);
   if (!early && !windowOpen(window, now)) return null;
   const pausesAt = window.pausesAt as number;
@@ -54,7 +53,7 @@ export function SetupWindowStrip({ window, canManage, now: initial }: { window: 
           </span>
         )}
         <span className={cn("text-[13px] leading-4.5", warn ? "text-foreground" : "text-muted-foreground")}>
-          {early ? earlyAccessMessage(pausesAt, now, m) : stripMessage(pausesAt, now, local, m)}
+          {early ? earlyAccessMessage(pausesAt, now, m) : stripMessage(pausesAt, now, zone, m)}
         </span>
       </p>
       {canManage ? (

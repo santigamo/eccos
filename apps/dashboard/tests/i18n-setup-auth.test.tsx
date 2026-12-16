@@ -120,8 +120,8 @@ describe("the setup window in each language", () => {
 
   test("a date reads in the language's own order and words", () => {
     const at = Date.UTC(2026, 10, 28, 10, 42);
-    expect(weekdayTime(at, false, setup.es.window)).toBe("sáb 28 nov");
-    expect(weekdayTime(at, false)).toBe("Sat 28 Nov");
+    expect(weekdayTime(at, "Europe/Madrid", setup.es.window)).toMatch(/^sáb 28 nov\D+11:42$/);
+    expect(weekdayTime(at)).toBe("Sat 28 Nov at 10:42");
   });
 });
 

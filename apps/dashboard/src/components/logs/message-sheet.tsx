@@ -19,7 +19,7 @@ import {
 import { useMessages } from "../../i18n/context";
 import { errors } from "../../messages/errors";
 import { logs } from "../../messages/logs";
-import { COUNT_LINK, INLINE_LINK, StatusTag, fmtTsShort } from "../../ui";
+import { COUNT_LINK, INLINE_LINK, StatusTag, Time } from "../../ui";
 
 /**
  * ONE MESSAGE, HOP BY HOP — the console's forensic answer to "what happened to
@@ -79,7 +79,7 @@ export function MessageDetail({ row, hasForwardingTarget, wabaId }: MessageDetai
           <FactRow label={m.fromNumber} value={row.phone_number_id ?? EMPTY_CELL} mono />
           <FactRow
             label={m.sentAt}
-            value={<span title={String(row.created_at)}>{fmtTsShort(row.created_at)}</span>}
+            value={<Time at={row.created_at} seconds />}
             mono
           />
           {/* The full wamid, once, where there is room for it — the log itself
@@ -271,9 +271,7 @@ function TrailRow({
         </span>
       ) : null}
       <span className="flex items-center gap-3">
-        <span className="font-mono text-muted-foreground text-xs" title={String(event.at)}>
-          {fmtTsShort(event.at)}
-        </span>
+        <Time at={event.at} seconds className="font-mono text-muted-foreground text-xs" />
         {/* The forward state of the batch that carried THIS event — the second
             hop, named in its own vocabulary so `delivered` above (Meta → phone)
             and `forwarded` here (Eccos → subscriber) can never be confused. */}

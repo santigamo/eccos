@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react"
+import { useCallback, useEffect, type ReactNode } from "react"
 import {
   Outlet,
   createRootRouteWithContext,
@@ -39,10 +39,12 @@ import { PRE_WORKSPACE_ROUTES, hasWabaScope, requirementSatisfied } from "../lib
 import type { Bootstrap } from "../lib/bootstrap"
 import { THEME_STORAGE_KEY, syncThemeColor } from "../lib/theme"
 import { SupportEmail } from "../components/dashboard/failure-action"
-import { LocaleProvider, useLocale, useMessages } from "../i18n/context"
+import { LocaleProvider, TimeZoneProvider, useLocale, useMessages } from "../i18n/context"
 import { shell } from "../messages/shell"
 import { browserLocale, type Locale } from "../i18n/locales"
-import { getRequestLocale } from "../server/locale"
+import { getRequestLocale, getRequestTimeZone } from "../server/locale"
+import { cookieTimeZone } from "../i18n/time-zones"
+import { rememberUserTimeZone } from "../server/user-time-zone"
 import { rememberUserLocale } from "../server/user-locale"
 import appCss from "../app.css?url"
 
@@ -119,7 +121,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // The checklist read is deliberately NOT folded into `getDashboardState`:
     // that shape drives the root redirect and the stage machine, and display
     // data has no business deciding where an operator lands.
-    const [user, forwardingTarget, analytics, deployment, heldMessages, locale, copilot] = await Promise.all([
+    const [user, forwardingTarget, analytics, deployment, heldMessages, locale, timeZone, copilot] = await Promise.all([
       getSessionUser(),
       // Without a workspace there is no target, without asking the gateway; before the
       // first number it is the account's. `null` is a read that failed: unknown, never "no target".
@@ -136,10 +138,11 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
         : Promise.resolve(null),
       // Read from the request on the server so the first paint is in it; the browser has the same cookie.
       typeof window === "undefined" ? getRequestLocale().catch(() => "en" as const) : browserLocale(),
+      typeof window === "undefined" ? getRequestTimeZone().catch(() => null) : (cookieTimeZone(document.cookie) ?? null),
       // The support widget, behind COPILOT_ENABLED, only where it mounts: the workspace chrome.
       rootChrome(state, location.pathname) === "tenant" ? loadCopilotWidget() : Promise.resolve(null),
     ])
-    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale, copilot }
+    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale, timeZone, copilot }
   },
   head: () => ({
     meta: [
@@ -282,6 +285,11 @@ function rememberLocale(locale: Locale) {
   void rememberUserLocale({ data: { locale } }).catch(() => {})
 }
 
+/** Mail and agents write times in the zone stored here; a failed save changes nothing on screen. */
+function rememberTimeZone(timeZone: string) {
+  void rememberUserTimeZone({ data: { timeZone } }).catch(() => {})
+}
+
 /**
  * What wraps the page: the tenant chrome for a session with a workspace; else the bare page,
  * which still carries the step-up and backup-code sheets for a signed-in user, so a page
@@ -317,8 +325,16 @@ function RootComponent() {
     ) : null
   useRootRefresh()
   useEffect(() => watchUnhandledSignIn(window), [])
+  const storedZone = state.user ? state.user.timeZone : undefined
+  const detectZone = useCallback(
+    (zone: string) => {
+      if (storedZone !== undefined && storedZone !== zone) rememberTimeZone(zone)
+    },
+    [storedZone],
+  )
   return (
     <LocaleProvider initial={state.locale} onChange={state.user ? rememberLocale : undefined}>
+    <TimeZoneProvider initial={state.timeZone} onDetect={detectZone}>
     <SupportEmail.Provider value={state.deployment.supportEmail}>
     <RootDocument
       lanternExempt={LANTERN_EXEMPT_PATHS.has(pathname)}
@@ -352,6 +368,7 @@ function RootComponent() {
       )}
     </RootDocument>
     </SupportEmail.Provider>
+    </TimeZoneProvider>
     </LocaleProvider>
   )
 }

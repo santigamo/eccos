@@ -87,11 +87,12 @@ describe("copilot_context_get", () => {
         },
       },
     });
-    const result = await run(copilotActor({ role: "viewer" }), "copilot_context_get");
+    const result = await run(copilotActor({ role: "viewer", timeZone: "Europe/Madrid" }), "copilot_context_get");
 
     expect(result.structuredContent).toEqual({
       signals: ["131005", "131042", "141006", "2593184"],
       context: {
+        timeZone: "Europe/Madrid",
         wabas: [
           {
             wabaId: "waba-a",

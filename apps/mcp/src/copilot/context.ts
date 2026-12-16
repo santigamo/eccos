@@ -63,7 +63,8 @@ async function diagnosisOf({ actor, clients }: CopilotCall, wabaId: string): Pro
 export const copilotContextGet = defineCopilotTool({
   name: "copilot_context_get",
   title: "Copilot context",
-  description: "The account's WABAs, numbers, sanitized diagnosis and approved templates, and the codes present now. For the host, not the model.",
+  description:
+    "The account's WABAs, numbers, sanitized diagnosis and approved templates, the codes present now, and the person's time zone (diagnosis times are epoch ms). For the host, not the model.",
   inputSchema: z.object({}),
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   run: async (_input, call) => {
@@ -80,6 +81,7 @@ export const copilotContextGet = defineCopilotTool({
     return {
       signals: signalsOf(read, Date.now()),
       context: {
+        timeZone: call.actor.timeZone,
         wabas: read.map(({ waba, diagnosis, templates }) => ({
           wabaId: waba.wabaId,
           status: waba.status,

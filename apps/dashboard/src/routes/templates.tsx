@@ -12,7 +12,7 @@ import { LogGrid } from "../components/grid/log-grid";
 import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { listTemplates } from "../server/gateway";
 import { Frame, FrameDescription, FrameHeader, FramePanel, FrameTitle } from "../components/reui/frame";
-import { COUNT_LINK, Page, StatusTag } from "../ui";
+import { COUNT_LINK, Page, StatusTag, Time } from "../ui";
 import { FailureView } from "../components/dashboard/failure";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -165,9 +165,7 @@ const updatedColumn = (m: TemplatesCopy) =>
     cell: (info) => {
       const date = lastUpdated(info.row.original);
       return date ? (
-        <span className="font-mono text-xs" title={date.toISOString()}>
-          {date.toISOString().slice(0, 10)}
-        </span>
+        <Time at={date.getTime()} dateOnly className="font-mono text-xs" />
       ) : (
         <span className="text-muted-foreground">—</span>
       );

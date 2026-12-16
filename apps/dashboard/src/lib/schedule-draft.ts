@@ -10,7 +10,7 @@ import { dateOf, localTime } from "./send-at";
 
 /**
  * The "Schedule a send" sheet's rules, pure so they run under plain `bun test`. Times are
- * the viewer's (`timeZone` undefined), the stated exception to the UTC rule.
+ * typed and read in the viewer's zone.
  */
 
 const MINUTE = 60_000;

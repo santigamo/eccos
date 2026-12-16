@@ -16,8 +16,7 @@ import {
   StatusCounts,
   StatusTag,
   countTotal,
-  fmtTs,
-  fmtTsShort,
+  Time,
   statusWord,
 } from "../ui";
 import { cn } from "@/lib/utils";
@@ -253,9 +252,7 @@ function ForwardingFacts({
                 something the gateway never recorded. */}
             <p className="m-0 text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
               {m.moment[last.moment]}{" "}
-              <time dateTime={fmtTs(last.at)} title={fmtTs(last.at)}>
-                {fmtTsShort(last.at)}
-              </time>
+              <Time at={last.at} seconds />
               {" · "}
               <span className="tabular-nums">{last.attempts}</span>{" "}
               {m.attemptWord(last.attempts)}
@@ -383,9 +380,7 @@ export function ReceiverNotices({
       {circuit?.state === "paused" ? (
         <Callout tone="warning">
           {m.paused(
-            <time key="until" dateTime={fmtTs(circuit.until)} title={fmtTs(circuit.until)}>
-              {fmtTsShort(circuit.until)}
-            </time>,
+            <Time key="until" at={circuit.until} />,
             m.failedAttempts(circuit.failures),
             waiting,
           )}

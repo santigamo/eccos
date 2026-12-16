@@ -20,7 +20,7 @@ import { listOutbound } from "../server/gateway";
 import type { OutboundRow, OutboundTrailEvent } from "../server/gateway";
 import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
 import { EMPTY_CELL, eventKindNoun, messageSummary, messageSummaryText } from "../lib/logs";
-import { COUNT_LINK, Page, StatusCounts, StatusTag, fmtTs, statusWord } from "../ui";
+import { COUNT_LINK, Page, StatusCounts, StatusTag, Time, statusWord } from "../ui";
 import {
   Select,
   SelectContent,
@@ -29,7 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { LIVE_STALE_MS } from "../lib/route-stale";
-import { useMessages } from "../i18n/context";
+import { useMessages, useTimes } from "../i18n/context";
 import { type ErrorCopy, errors } from "../messages/errors";
 import { en as enErrors } from "../messages/errors/en";
 import { status as statusMessages } from "../messages/status";
@@ -145,6 +145,20 @@ function messageColumn(m: LogsCopy, onOpen?: (row: OutboundRow) => void) {
  * than by delay. The trail's own `failed` takes red; `delivered` and `read` are
  * ordinary progress and stay muted (data rule 1).
  */
+/** One step of the trail, its moment on hover. */
+function TrailWord({ event, m }: { event: OutboundTrailEvent; m: LogsCopy }) {
+  const times = useTimes();
+  return (
+    <span
+      className={event.type === "failed" ? "text-destructive-foreground" : "text-muted-foreground"}
+      title={times.dateTime(event.at, true)}
+    >
+      {eventKindNoun(event.type, 1, m.kinds)}
+      {event.errorCode ? ` ${event.errorCode}` : ""}
+    </span>
+  );
+}
+
 const trailColumn = (m: LogsCopy) => columnHelper.accessor("trail", {
   id: "trail",
   header: m.messages.columns.trail,
@@ -160,15 +174,7 @@ const trailColumn = (m: LogsCopy) => columnHelper.accessor("trail", {
                 ·
               </span>
             ) : null}
-            <span
-              className={
-                event.type === "failed" ? "text-destructive-foreground" : "text-muted-foreground"
-              }
-              title={fmtTs(event.at)}
-            >
-              {eventKindNoun(event.type, 1, m.kinds)}
-              {event.errorCode ? ` ${event.errorCode}` : ""}
-            </span>
+            <TrailWord event={event} m={m} />
           </span>
         ))}
       </span>
@@ -204,7 +210,7 @@ function messageColumns(m: LogsCopy, onOpen?: (row: OutboundRow) => void, showPh
     columnHelper.accessor("created_at", {
       id: "created_at",
       header: m.messages.columns.created,
-      cell: (info) => <span className="font-mono text-xs">{fmtTs(info.getValue())}</span>,
+      cell: (info) => <Time at={info.getValue()} seconds className="font-mono text-xs" />,
       meta: { cellClassName: "align-top whitespace-nowrap" },
     }),
     columnHelper.accessor("recipient", {

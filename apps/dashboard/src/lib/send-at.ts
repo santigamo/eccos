@@ -2,12 +2,7 @@ import { dateLocale } from "../i18n/format";
 import type { Locale } from "../i18n/locales";
 import { type ScheduledCopy, en } from "../messages/scheduled/en";
 
-/**
- * A pending send's time in the viewer's zone, named: the one stated exception to
- * the console's UTC rule (docs/DASHBOARD-DESIGN.md), because it is a plan a person
- * checks, not evidence matched against a log. `timeZone` undefined is the viewer's;
- * read it only after hydration, since the server does not know it.
- */
+/** A scheduled send's time in `timeZone`, named, because it is a plan a person checks. `timeZone` undefined is the runtime's. */
 
 export type LocalTime = { day: string; clock: string; zone: string };
 
@@ -39,11 +34,6 @@ export function localTime(at: number, timeZone?: string, width: "short" | "long"
 /** `28 Nov`: the date alone. */
 export function dateOf(at: number, timeZone?: string, locale: Locale = "en"): string {
   return new Intl.DateTimeFormat(dateLocale(locale), { day: "numeric", month: "short", timeZone }).format(new Date(at));
-}
-
-/** `2026-11-28T08:00:00Z`: the exact instant, without milliseconds. */
-export function utcInstant(at: number): string {
-  return new Date(at).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
 /** `expires 10:00`, with the day when it is not the send's own. */

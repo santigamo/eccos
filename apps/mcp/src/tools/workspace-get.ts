@@ -5,6 +5,7 @@ import { z } from "zod";
 import { forbiddenMessage } from "../permissions";
 import { type NextTool, type Step, callable, offer } from "./next";
 import { type McpActor, type ToolDeps, actorRef, defineTool, isElevated } from "./registry";
+import { isoAt } from "./time";
 
 const STEP_IDS = ["subscription", "number", "webhook", "api_key", "template"] as const;
 const step = z.object({
@@ -206,7 +207,7 @@ export const workspaceGet = defineTool({
   stepUp: false,
   title: "Get the workspace and its setup checklist",
   description: [
-    "Call this first. Returns who you act as (user, role), the actions this connection allows, whether sensitive actions are approved",
+    "Call this first. Returns who you act as (user, role, time zone), the actions this connection allows, whether sensitive actions are approved",
     "(elevatedUntil) and the setup checklist: subscription, number, webhook, API key, approved template. nextTool is the next step's tool;",
     "call it again after each step.",
   ].join(" "),
@@ -217,6 +218,7 @@ export const workspaceGet = defineTool({
     scopes: z.array(z.string()),
     actions: z.array(z.enum(["view", "operate", "send", "configure", "administer"])),
     elevatedUntil: z.string().nullable(),
+    timeZone: z.string().nullable().describe("The person's IANA time zone; every time in a result is in it, offset included. Null when unknown: times are UTC."),
     setup: z.object({ complete: z.boolean(), steps: z.array(step) }),
     detail: z.string(),
     nextTool: z.string().nullable(),
@@ -283,7 +285,8 @@ export const workspaceGet = defineTool({
       workspace: { organizationId: actor.organizationId },
       scopes: actor.scope,
       actions: actor.actions,
-      elevatedUntil: actor.elevatedUntil !== null && isElevated(actor) ? new Date(actor.elevatedUntil).toISOString() : null,
+      elevatedUntil: actor.elevatedUntil !== null && isElevated(actor) ? isoAt(actor.elevatedUntil, actor.timeZone) : null,
+      timeZone: actor.timeZone,
       setup: { complete, steps },
       detail: complete
         ? `Setup is complete${unchecked > 0 ? ` for the ${probed.length} active WABAs checked` : ""}.${uncheckedNote}`

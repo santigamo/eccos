@@ -130,6 +130,10 @@ on), under your agreement with them. Eccos keeps it to what the job needs:
   unless the assistant asks for it in the result.
 - **Links are for you:** results carry links for a person to open (the connection link, the payment
   link, approval and claim pages). The assistant is told never to open them itself.
+- **Times read on your clock:** every time a tool returns is in the time zone your browser last
+  reported in the console, offset included (`2026-12-14T11:42:05.000+01:00`), and `workspace_get`
+  names that zone. The assistant is told to show times as you read dates, never as raw ISO or UTC.
+  Until you have opened the console once, times are UTC.
 
 ## Revoking an assistant
 
@@ -156,7 +160,7 @@ tools.
 
 | Tool | Scopes | Approval | What it does |
 | --- | --- | --- | --- |
-| `workspace_get` | view | No | Who the assistant acts as, what it may do, and the setup checklist: subscription, number, webhook, API key, approved template |
+| `workspace_get` | view | No | Who the assistant acts as and in which time zone, what it may do, and the setup checklist: subscription, number, webhook, API key, approved template |
 | `connect_link_create` | administer | Yes | Makes the single-use link, valid 7 days, that a person opens to connect a WhatsApp number |
 | `connect_link_get` | administer | No | Where the connection link stands: pending, opened, connected, unconfirmed or expired |
 | `connect_session_create` | administer | Yes | Starts a connect session for a platform's customer, with your reference |

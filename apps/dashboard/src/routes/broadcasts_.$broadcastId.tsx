@@ -45,7 +45,7 @@ import { rootSendsPaused } from "../lib/sends-paused";
 import { broadcasts, type BroadcastsCopy } from "../messages/broadcasts";
 import { getBroadcast } from "../server/gateway";
 import type { BroadcastRecipientRow } from "../server/gateway";
-import { FactCell, FactsStrip, Page, StatusTag, fmtTs } from "../ui";
+import { FactCell, FactsStrip, Page, StatusTag, Time } from "../ui";
 
 /**
  * ── ONE BROADCAST ───────────────────────────────────────────────────────────
@@ -308,11 +308,9 @@ function BroadcastPage() {
         />
       </FactsStrip>
       <p className="mt-3 text-sm text-muted-foreground">
-        {d.created} <span className="font-mono text-xs">{fmtTs(broadcast.createdAt)}</span> ·{" "}
+        {d.created} <Time at={broadcast.createdAt} seconds className="font-mono text-xs" /> ·{" "}
         {d.paced(broadcastPace(broadcast.ratePerMinute))} · {d.finished}{" "}
-        <span className="font-mono text-xs">
-          {broadcast.finishedAt === null ? EMPTY_CELL : fmtTs(broadcast.finishedAt)}
-        </span>{" "}
+        <Time at={broadcast.finishedAt} seconds className="font-mono text-xs" />{" "}
         · {d.phone} <span className="font-mono text-xs">{broadcast.phoneNumberId}</span> · {d.id}{" "}
         <span className="font-mono text-xs select-all">{broadcast.id}</span>
       </p>

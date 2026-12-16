@@ -1,4 +1,4 @@
-import { formatDate, plural } from "../../i18n/format";
+import { longDate, plural } from "../../i18n/format";
 import type { ConversationsCopy } from "./en";
 
 export const es: ConversationsCopy = {
@@ -75,7 +75,7 @@ export const es: ConversationsCopy = {
   dates: {
     today: "Hoy",
     yesterday: "Ayer",
-    day: (at: number) => formatDate("es", at, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }),
+    day: (at: number, zone: string) => longDate("es", zone, at),
   },
   relative: {
     now: "ahora mismo",

@@ -88,11 +88,22 @@ describe("authorize", () => {
         role: "owner",
         actions: ["view", "send", "administer"],
         elevatedUntil: null,
+        timeZone: null,
       },
       audience: resource,
       expiresAt: expect.any(Number),
       scope: ["eccos:view", "eccos:send", "eccos:administer", "offline_access"],
     });
+  });
+
+  test("the actor carries the zone the user's browser reported, and none the runtime does not know", async () => {
+    const { db, deps, token, ref, resource } = await connectedAgent();
+    db.query(`UPDATE "user" SET "timeZone" = 'Europe/Madrid' WHERE "id" = ?`).run(ref.userId);
+    const zoned = await rpc.authorize(deps, resource, token);
+    expect(zoned.ok && zoned.actor.timeZone).toBe("Europe/Madrid");
+    db.query(`UPDATE "user" SET "timeZone" = 'Mars/Olympus' WHERE "id" = ?`).run(ref.userId);
+    const unknown = await rpc.authorize(deps, resource, token);
+    expect(unknown.ok && unknown.actor.timeZone).toBeNull();
   });
 
   test("another resource, a tampered token and a refresh token are invalid_token", async () => {

@@ -35,7 +35,6 @@ mock.module("@tanstack/react-router", () => ({
 
 const screen = await import("../src/routes/scheduled");
 const { cancelScheduledCopy } = await import("../src/components/scheduled/cancel-scheduled-dialog");
-const { fmtTs } = await import("../src/ui");
 const { LocaleProvider } = await import("../src/i18n/context");
 const { scheduled } = await import("../src/messages/scheduled");
 
@@ -85,8 +84,8 @@ function render(
 describe("/scheduled", () => {
   test("a pending row shows the time with its expiry, the key, the full number, the template and Cancel", () => {
     const html = render([row()], { counts: { pending: 1 } });
-    expect(html).toContain(fmtTs(SEND_AT));
-    expect(html).toContain(`expires ${fmtTs(SEND_AT + 3_600_000)}`);
+    expect(html).toContain("Thu 9 Oct, 08:53");
+    expect(html).toContain("expires 09:53");
     expect(html).toContain("appt-1042");
     expect(html).toContain("34600000001");
     expect(html).toContain("reminder_24h");

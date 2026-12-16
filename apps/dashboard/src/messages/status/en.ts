@@ -89,7 +89,7 @@ export const en = {
     },
     circuitOpen: "Forwarding to your server is failing; retrying automatically.",
     checkWebhooks: "Check webhooks",
-    batchFailed: (time: string) => `The forwarding batch at ${time} UTC failed after every retry. Check your server, then retry it.`,
+    batchFailed: (time: string) => `The forwarding batch at ${time} failed after every retry. Check your server, then retry it.`,
     openQueue: "Open forwarding queue",
     forwardingDelayed: "Forwarding to your server is delayed and retrying.",
     sendsFailing: (count: number) =>

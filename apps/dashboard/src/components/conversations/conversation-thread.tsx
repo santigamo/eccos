@@ -2,13 +2,13 @@ import { Fragment, useEffect, useLayoutEffect, useRef, type ReactNode } from "re
 import { Link } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button";
-import { useMessages } from "../../i18n/context";
+import { useMessages, useTimeZone } from "../../i18n/context";
 import { conversations as conversationsMessages } from "../../messages/conversations";
 import { errors } from "../../messages/errors";
 import { canActOn, CONVERSATION_THREAD_ID, dividerBefore, senderLabelOf, type ThreadEntry } from "../../lib/conversations";
 import { metaErrorCopy, WINDOW_CLOSED_CODE } from "../../lib/failure";
 import { FailureActionLink } from "../dashboard/failure-action";
-import { INLINE_LINK, fmtTs, fmtTsShort } from "../../ui";
+import { INLINE_LINK, Time } from "../../ui";
 import { GridEmptyState } from "../grid/empty-state";
 import { MessageActions } from "./message-actions";
 import { MessageBody } from "./message-body";
@@ -56,6 +56,7 @@ export function ConversationThread({
   now,
 }: ConversationThreadProps) {
   const m = useMessages(conversationsMessages);
+  const zone = useTimeZone();
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   // A reader at the bottom is followed as the content settles (images arrive
@@ -153,7 +154,7 @@ export function ConversationThread({
               </div>
               <ol aria-label={m.thread.messages} className="m-0 flex list-none flex-col gap-3 p-0">
                 {entries.map((entry, i) => {
-                  const divider = dividerBefore(entries[i - 1], entry, now, m);
+                  const divider = dividerBefore(entries[i - 1], entry, now, m, zone);
                   return (
                     <Fragment key={entry.message.id}>
                       {divider ? (
@@ -225,9 +226,7 @@ function MessageBubble({
             <MessageBody entry={entry} wabaId={wabaId} />
           </div>
           <footer className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
-            <time dateTime={fmtTs(message.at)} title={fmtTs(message.at)} className="tabular-nums">
-              {fmtTsShort(message.at)}
-            </time>
+            <Time at={message.at} />
             {outgoing && message.status ? (
               <span className={message.status === "failed" ? "text-destructive-foreground" : undefined}>
                 {message.status}

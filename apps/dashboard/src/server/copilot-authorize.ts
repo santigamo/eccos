@@ -2,6 +2,7 @@ import type { CopilotAuthorizeResult } from "@eccos/console-contract";
 import type { GatewayApi } from "@eccos/gateway-contract";
 import { highestRole } from "../auth/identity";
 import { stepUpDeadline } from "../auth/step-up";
+import { isTimeZone } from "../i18n/time-zones";
 import { type CopilotKey, verifyCopilotToken } from "./copilot-jwt";
 
 export interface CopilotAuthorizeDeps {
@@ -27,10 +28,10 @@ export async function authorizeCopilot(deps: CopilotAuthorizeDeps, resource: str
   if (!deps.key || resource !== deps.key.resource) return INVALID;
   const claims = await verifyCopilotToken(deps.key, token, now);
   if (!claims) return INVALID;
-  const [session, member] = await deps.db.batch<{ userId?: string; expiresAt?: unknown; stepUpAt?: unknown; twoFactorEnabled?: unknown; role?: string }>([
+  const [session, member] = await deps.db.batch<{ userId?: string; expiresAt?: unknown; stepUpAt?: unknown; twoFactorEnabled?: unknown; timeZone?: unknown; role?: string }>([
     deps.db
       .prepare(
-        `SELECT s."userId" AS userId, s."expiresAt" AS expiresAt, s."stepUpAt" AS stepUpAt, u."twoFactorEnabled" AS twoFactorEnabled
+        `SELECT s."userId" AS userId, s."expiresAt" AS expiresAt, s."stepUpAt" AS stepUpAt, u."twoFactorEnabled" AS twoFactorEnabled, u."timeZone" AS timeZone
          FROM "session" s JOIN "user" u ON u."id" = s."userId" WHERE s."id" = ?`,
       )
       .bind(claims.sid),
@@ -52,6 +53,7 @@ export async function authorizeCopilot(deps: CopilotAuthorizeDeps, resource: str
       role,
       sessionId: claims.sid,
       stepUpUntil: deadline > now ? deadline : null,
+      timeZone: isTimeZone(live.timeZone) ? live.timeZone : null,
     },
     expiresAt: claims.exp,
   };

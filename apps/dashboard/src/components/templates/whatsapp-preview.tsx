@@ -11,9 +11,7 @@ import {
   ReplyIcon,
   StoreIcon,
 } from "lucide-react";
-import { useLocale, useMessages } from "../../i18n/context";
-import { formatDate } from "../../i18n/format";
-import type { Locale } from "../../i18n/locales";
+import { useMessages, useTimes } from "../../i18n/context";
 import { parseWhatsApp, type WaNode } from "../../lib/whatsapp-format";
 import { templates } from "../../messages/templates";
 import type { ButtonKind, TemplateHeader } from "../../lib/template-view";
@@ -65,11 +63,13 @@ function visibleButtons(buttons: PreviewButton[], seeAll: string): PreviewButton
 /** Reserves room at the end of the last line for the time, as WhatsApp does. */
 const TIME_SPACER = <span aria-hidden="true" className="inline-block w-11" />;
 
-function useClock(locale: Locale): string {
+/** The time now, set after mount so the server and the first client render agree. */
+function useClock(): string {
+  const times = useTimes();
   const [time, setTime] = useState("");
   useEffect(() => {
-    setTime(formatDate(locale, new Date(), { hour: "2-digit", minute: "2-digit" }));
-  }, [locale]);
+    setTime(times.clock(Date.now()));
+  }, [times]);
   return time;
 }
 
@@ -182,8 +182,7 @@ export function WhatsAppPreview({
   headerImageUrl,
 }: WhatsAppPreviewProps) {
   const m = useMessages(templates).preview;
-  const { locale } = useLocale();
-  const time = useClock(locale);
+  const time = useClock();
   const shown = visibleButtons(buttons, m.seeAll);
 
   return (

@@ -2,7 +2,7 @@ import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePoll } from "../../hooks/use-poll";
-import { useLocale, useMessages } from "../../i18n/context";
+import { useLocale, useMessages, useTimeZone } from "../../i18n/context";
 import { rich } from "../../lib/rich-text";
 import { errors } from "../../messages/errors";
 import { setup } from "../../messages/setup";
@@ -45,6 +45,7 @@ export function SendTest({
   const m = useMessages(setup);
   const e = useMessages(errors);
   const { locale } = useLocale();
+  const zone = useTimeZone();
   const [since] = useState(now);
   const [to, setTo] = useState("");
   const [outcome, setOutcome] = useState<SendOutcome>({ state: "waiting" });
@@ -65,7 +66,7 @@ export function SendTest({
       onSuccess({
         title: plusNumber(digits),
         messages: [{ key: "out", direction: "out", text: "Hello World", at: next.at, delivered: true }],
-        note: rich(m.proof.delivered(plusNumber(digits), shortTime(next.at, locale)), CLOCK),
+        note: rich(m.proof.delivered(plusNumber(digits), shortTime(next.at, locale, zone)), CLOCK),
       });
     }
   }, valid && outcome.state !== "delivered");

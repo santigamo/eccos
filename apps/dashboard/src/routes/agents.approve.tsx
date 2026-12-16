@@ -4,8 +4,7 @@ import { type ApprovalView, type ApproveResult, approveAgentRequest, getAgentApp
 import { SectionFrame, SectionsSkeleton } from "../components/dashboard/settings-section";
 import { ERROR_CLASS, MACHINE_CLASS } from "../components/dashboard/plain-table";
 import { Button } from "../components/ui/button";
-import { useLocale, useMessages } from "../i18n/context";
-import { utcDateTime } from "../i18n/format";
+import { useMessages, useTimes } from "../i18n/context";
 import { followSignIn } from "../lib/follow-sign-in";
 import { withStepUp } from "../lib/step-up";
 import { agents } from "../messages/agents";
@@ -42,7 +41,7 @@ function ApprovePage() {
 
 export function ApproveView({ view, approve }: { view: ApprovalView; approve: () => Promise<ApproveResult> }) {
   const m = useMessages(agents).approve;
-  const { locale } = useLocale();
+  const times = useTimes();
   const [pending, setPending] = useState(false);
   const [until, setUntil] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +65,7 @@ export function ApproveView({ view, approve }: { view: ApprovalView; approve: ()
   }
 
   if (until !== null) {
-    const when = utcDateTime(locale, until);
+    const when = times.dateTime(until);
     return (
       <Page title={m.done.title}>
         <SectionFrame>

@@ -8,7 +8,7 @@ import { isOwnerRole, roleLabel } from "../../lib/member-roles";
 import { membersError } from "../../lib/members-error";
 import { errors } from "../../messages/errors";
 import { members as membersMessages } from "../../messages/members";
-import { StatusTag, fmtTsShort } from "../../ui";
+import { StatusTag, Time } from "../../ui";
 import { ChangeRoleDialog } from "./change-role-dialog";
 import { RemoveMemberDialog } from "./remove-member-dialog";
 import { IDENTITY_TIER, MACHINE_CLASS, ROW, SECONDARY_TIER, SUPPORT_TIER, TALL_CELL, Th } from "./plain-table";
@@ -71,7 +71,7 @@ export function MembersTable({
                   <td className={`${TALL_CELL}`}>
                     <StatusTag status={roleLabel(member.role, all.roles)} tone="neutral" />
                   </td>
-                  <td className={`${TALL_CELL} whitespace-nowrap ${SUPPORT_TIER}`}>{fmtTsShort(member.joinedAt)}</td>
+                  <td className={`${TALL_CELL} whitespace-nowrap ${SUPPORT_TIER}`}><Time at={member.joinedAt} /></td>
                   <td className={`${TALL_CELL} text-right`}>
                     {canChangeRole || canRemove ? (
                       <DropdownMenu>

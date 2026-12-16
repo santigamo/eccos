@@ -11,7 +11,7 @@ import { members } from "../../messages/members";
 import { INVITATION_LIFETIME_DAYS, expiresIn } from "../../lib/invitation-expiry";
 import { followSignIn } from "../../lib/follow-sign-in";
 import { withStepUp } from "../../lib/step-up";
-import { StatusTag, fmtTsShort } from "../../ui";
+import { StatusTag, Time } from "../../ui";
 import { IDENTITY_TIER, MACHINE_CLASS, ROW, SECONDARY_TIER, SUPPORT_TIER, TALL_CELL, Th } from "./plain-table";
 
 /**
@@ -97,7 +97,7 @@ export function InvitationsTable({
                   <span className={`block text-sm ${invitation.expired ? "text-warning-foreground" : "text-foreground"}`}>
                     {invitation.expired ? all.expiry.expired : expiresIn(invitation.expiresAt, now, all.expiry)}
                   </span>
-                  <span className={`block font-mono ${SECONDARY_TIER}`}>{fmtTsShort(invitation.expiresAt)}</span>
+                  <Time at={invitation.expiresAt} className={`block font-mono ${SECONDARY_TIER}`} />
                 </td>
                 <td className={`${TALL_CELL} text-right`}>
                   <DropdownMenu>

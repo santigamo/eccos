@@ -49,10 +49,10 @@ function deps(overrides: Partial<FunnelDeps> = {}): FunnelDeps {
 
 beforeEach(() => {
   sqlite = new Database(":memory:");
-  sqlite.exec(`create table "user" ("id" text primary key, "name" text, "email" text, "emailVerified" integer, "locale" text);
+  sqlite.exec(`create table "user" ("id" text primary key, "name" text, "email" text, "emailVerified" integer, "locale" text, "timeZone" text);
     create table "member" ("id" text primary key, "organizationId" text, "userId" text, "role" text);`);
   sqlite.exec(readFileSync(new URL("../migrations/0007_funnel_mail.sql", import.meta.url), "utf8"));
-  const user = sqlite.prepare(`insert into "user" values (?, ?, ?, ?, null)`);
+  const user = sqlite.prepare(`insert into "user" values (?, ?, ?, ?, null, null)`);
   const member = sqlite.prepare(`insert into "member" values (?, ?, ?, ?)`);
   user.run("u1", "Marta López", "marta@clinicanorte.es", 1);
   user.run("u2", "Leo", "leo@clinicanorte.es", 1);
@@ -143,8 +143,8 @@ describe("templates", () => {
 describe("recipients", () => {
   test("owners and admins with a verified address, by first name", async () => {
     expect(await funnelRecipients(d1(sqlite), "org_1")).toEqual([
-      { email: "marta@clinicanorte.es", name: "Marta", locale: "en" },
-      { email: "leo@clinicanorte.es", name: "Leo", locale: "en" },
+      { email: "marta@clinicanorte.es", name: "Marta", locale: "en", timeZone: "Europe/Madrid" },
+      { email: "leo@clinicanorte.es", name: "Leo", locale: "en", timeZone: "Europe/Madrid" },
     ]);
   });
 
@@ -253,6 +253,14 @@ describe("recipient language", () => {
     });
   });
 
+  test("times read in the zone stored on the user, Madrid without one", async () => {
+    sqlite.query(`update "user" set "timeZone" = 'America/Sao_Paulo' where "id" = 'u2'`).run();
+    await sendFunnelEmail(deps(), activated);
+    const [marta, leo] = mail.sent;
+    expect(marta.variables.first_message).toBe("Your first message went through Eccos today at 10:42.");
+    expect(leo.variables.first_message).toBe("Your first message went through Eccos today at 06:42.");
+  });
+
   test("dates follow the language", async () => {
     sqlite.query(`update "user" set "locale" = 'it' where "id" = 'u1'`).run();
     sqlite.query(`update "user" set "locale" = 'pt' where "id" = 'u2'`).run();
@@ -281,7 +289,7 @@ describe("recipient language", () => {
 
   test("a user with no name is greeted in their language", async () => {
     sqlite.query(`update "user" set "name" = ' ', "locale" = 'it' where "id" = 'u1'`).run();
-    expect((await funnelRecipients(d1(sqlite), "org_1"))[0]).toEqual({ email: "marta@clinicanorte.es", name: "a tutti", locale: "it" });
+    expect((await funnelRecipients(d1(sqlite), "org_1"))[0]).toEqual({ email: "marta@clinicanorte.es", name: "a tutti", locale: "it", timeZone: "Europe/Madrid" });
   });
 });
 

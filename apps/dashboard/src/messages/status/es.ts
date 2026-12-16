@@ -82,7 +82,7 @@ export const es: StatusCopy = {
     },
     circuitOpen: "Falla el reenvío a tu servidor; se reintenta automáticamente.",
     checkWebhooks: "Revisar webhooks",
-    batchFailed: (time: string) => `El lote de reenvío de las ${time} UTC falló tras todos los reintentos. Revisa tu servidor y reinténtalo.`,
+    batchFailed: (time: string) => `El lote de reenvío de las ${time} falló tras todos los reintentos. Revisa tu servidor y reinténtalo.`,
     openQueue: "Abrir la cola de reenvío",
     forwardingDelayed: "El reenvío a tu servidor se retrasa y se está reintentando.",
     sendsFailing: (count: number) =>
