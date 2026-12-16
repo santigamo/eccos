@@ -506,7 +506,7 @@ export async function runClaim(
     coexistence.error ??= syncUnavailableError(coexistence);
     // Never fails the saga: a WABA whose owner Meta does not give gets it from the daily check (`meta-check.ts`).
     const owner = await readWabaOwner(appConfig, claim.wabaId, claim.metaAccessToken);
-    await controlPlane.recordWabaOwner(claim.accountId, claim.wabaId, owner).catch(() => undefined);
+    if (owner) await controlPlane.recordWabaOwner(claim.accountId, claim.wabaId, owner).catch(() => undefined);
     const waba = await controlPlane.completeWabaProvisioning({
       accountId: claim.accountId,
       wabaId: claim.wabaId,

@@ -54,7 +54,7 @@ async function readQuality(env: Env, accountId: string, wabaId: string, token: s
 /** Best effort, like the quality read: keeps the WABA's owner portfolio current, and fills it for one connected before it was read. */
 async function readOwner(env: Env, accountId: string, wabaId: string, token: string): Promise<void> {
   const owner = await readWabaOwner(getAppConfig(env), wabaId, token);
-  await getControlPlaneStub(env).recordWabaOwner(accountId, wabaId, owner).catch(() => undefined);
+  if (owner) await getControlPlaneStub(env).recordWabaOwner(accountId, wabaId, owner).catch(() => undefined);
 }
 
 async function record(env: Env, accountId: string, wabaId: string, verdict: MetaCheckVerdict): Promise<void> {

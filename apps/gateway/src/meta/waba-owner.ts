@@ -5,8 +5,9 @@ import { type Cfg, read } from "./waba-diagnostics";
 export function ownerOf(value: unknown): OwnerBusiness | null {
   const owner = value && typeof value === "object" ? (value as Record<string, unknown>) : null;
   if (typeof owner?.id !== "string" || !/^\d{1,32}$/.test(owner.id)) return null;
-  const name = typeof owner.name === "string" ? owner.name.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim().slice(0, 80) : "";
-  return { id: owner.id, name: name || null };
+  const name = typeof owner.name === "string" ? owner.name.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim() : "";
+  const shown = Array.from(name).slice(0, 80).join("").trimEnd();
+  return { id: owner.id, name: shown || null };
 }
 
 /** The portfolio that owns the WABA, read with its own token; null when Meta does not say, never a throw. */

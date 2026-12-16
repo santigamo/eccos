@@ -305,7 +305,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
           pt: ["Configurações do negócio", "Cobrança e pagamentos", "Linhas de crédito"],
         },
       },
-      { ...OPEN_ACCOUNT_BILLING, do: `Once the line shows as revoked: ${OPEN_ACCOUNT_BILLING.do}` },
+      { ...OPEN_ACCOUNT_BILLING, do: `Once the line shows as revoked, go on. ${OPEN_ACCOUNT_BILLING.do}` },
       SET_CARD_AS_DEFAULT,
     ],
     doNotTouch: [
@@ -315,6 +315,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     ],
     knownDeadEnds: [
       "Adding another card while the line is attached: Meta ignores it.",
+      "Cards that sit on an ad account: they do not pay for WhatsApp.",
       "Creating a new WhatsApp account in the same portfolio: in coexistence Meta reuses the app's account.",
       "Moving to a new portfolio: sending stops being refused but deliveries still fail with code 10.",
       "Error 10 on the coexistence syncs (contacts and history): the credit line neither causes it nor clears it.",
