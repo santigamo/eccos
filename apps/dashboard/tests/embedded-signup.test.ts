@@ -5,6 +5,8 @@ import {
   isMetaOrigin,
   loginOptions,
   parseSessionEvent,
+  sessionEventResource,
+  validateSessionEvent,
 } from "../src/lib/embedded-signup";
 
 /**
@@ -194,5 +196,36 @@ describe("the v4 FB.login options", () => {
     expect({ ...app, extras: null }).toEqual({ ...fresh, extras: null });
     expect(app.extras.sessionInfoVersion).toBe(fresh.extras.sessionInfoVersion);
     expect(app.extras.version).toBe(fresh.extras.version);
+  });
+});
+
+describe("a page's record of Meta's window closing", () => {
+  const close = { event: "POPUP_CLOSED", closedAfterMs: 2400, focused: false, sdkStatus: "unknown", popupObserved: true, metaEvents: 0 };
+
+  test("is kept as sent, and audited with nulls only for Meta's own fields", () => {
+    expect(validateSessionEvent(close)).toEqual(close);
+    expect(sessionEventResource(validateSessionEvent(close))).toEqual({
+      ...close,
+      currentStep: null,
+      errorCode: null,
+      sessionId: null,
+      wabaId: null,
+    });
+    expect(sessionEventResource({ event: "CANCEL" })).toEqual({ event: "CANCEL", currentStep: null, errorCode: null, sessionId: null, wabaId: null });
+  });
+
+  test("refuses facts of the wrong type", () => {
+    for (const bad of [
+      { closedAfterMs: -1 },
+      { closedAfterMs: 1.5 },
+      { closedAfterMs: "2400" },
+      { metaEvents: -1 },
+      { metaEvents: null },
+      { focused: "false" },
+      { popupObserved: 1 },
+      { sdkStatus: 42 },
+    ]) {
+      expect(() => validateSessionEvent({ event: "POPUP_CLOSED", ...bad })).toThrow();
+    }
   });
 });

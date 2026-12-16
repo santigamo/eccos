@@ -6,11 +6,13 @@ import { connectAudit, judgeExchange } from "../lib/connect-result";
 import {
   type EmbeddedSignupConfig,
   embeddedSignupConfig,
+  sessionEventResource,
   validateCodeAndState,
   validateSessionEvent,
 } from "../lib/embedded-signup";
 import { type AttemptLimiter, attemptLimiter } from "./attempt-limit";
 import { auditEvent } from "./audit";
+import { type ClientFacts, clientFacts } from "./client-facts";
 import { mailLinkOutcome } from "./connect-link-mail";
 import { type LinkPeople, linkPeople } from "./connect-link-people";
 
@@ -45,6 +47,8 @@ export interface ConnectLinkDeps {
   /** Runs work after the response, as `waitUntil` does. */
   defer(work: Promise<unknown>): void;
   signup: EmbeddedSignupConfig | null;
+  /** The caller's browser, coarsely, for the session events' audit lines. */
+  client: ClientFacts;
   /** The console's own origin, for the link in the outcome mail. */
   origin: string;
 }
@@ -241,14 +245,7 @@ const ACTIONS: Record<string, Action> = {
         actorUserId: grant.creatorUserId,
         organizationId: grant.organizationId,
         accountId: grant.accountId,
-        resource: {
-          via: "connect_link",
-          event: event.event,
-          currentStep: event.currentStep ?? null,
-          errorCode: event.errorCode ?? null,
-          sessionId: event.sessionId ?? null,
-          wabaId: event.wabaId ?? null,
-        },
+        resource: { via: "connect_link", ...sessionEventResource(event), ...deps.client },
         outcome: event.errorCode ? "failed" : "success",
       });
       // Counts towards the proactive alert; telemetry, so it never fails the link.
@@ -338,6 +335,7 @@ export function connectLinkApi(
         mail: createMailSenderFromEnv(env),
         defer,
         signup: embeddedSignupConfig(env),
+        client: clientFacts(request.headers),
         origin: new URL(request.url).origin,
       }),
     );

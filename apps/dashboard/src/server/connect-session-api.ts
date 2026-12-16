@@ -1,9 +1,10 @@
 import type { ConnectSessionGrant, GatewayApi } from "@eccos/gateway-contract";
 import { CONNECT_SESSION_API, type LinkView, type SessionOutcome } from "../lib/connect-link/api";
 import { connectAudit } from "../lib/connect-result";
-import { type EmbeddedSignupConfig, embeddedSignupConfig, validateSessionEvent } from "../lib/embedded-signup";
+import { type EmbeddedSignupConfig, embeddedSignupConfig, sessionEventResource, validateSessionEvent } from "../lib/embedded-signup";
 import { type AttemptLimiter, attemptLimiter } from "./attempt-limit";
 import { auditEvent } from "./audit";
+import { type ClientFacts, clientFacts } from "./client-facts";
 import { exchangeOutcome } from "./connect-link-api";
 import { workspaceName } from "./connect-link-people";
 
@@ -22,6 +23,8 @@ export interface ConnectSessionDeps {
   /** Session events per caller: each one writes an audit line. */
   events: AttemptLimiter;
   signup: EmbeddedSignupConfig | null;
+  /** The caller's browser, coarsely, for the session events' audit lines. */
+  client: ClientFacts;
 }
 
 const json = (body: unknown, status = 200): Response =>
@@ -98,14 +101,7 @@ async function event(state: string, input: unknown, caller: string, deps: Connec
     actorUserId: "platform",
     organizationId: grant.organizationId,
     accountId: grant.accountId,
-    resource: {
-      via: "connect_session",
-      event: parsed.event,
-      currentStep: parsed.currentStep ?? null,
-      errorCode: parsed.errorCode ?? null,
-      sessionId: parsed.sessionId ?? null,
-      wabaId: parsed.wabaId ?? null,
-    },
+    resource: { via: "connect_session", ...sessionEventResource(parsed), ...deps.client },
     outcome: parsed.errorCode ? "failed" : "success",
   });
   if (parsed.errorCode) await deps.gateway.recordConnectFailure(grant.accountId, parsed.errorCode, parsed.sessionId ?? null).catch(() => {});
@@ -153,6 +149,7 @@ export function connectSessionApi(request: Request, pathname: string, env: Conne
         failures: attemptLimiter(env.DB, "connect-session", 10, 10 * MINUTE_MS),
         events: attemptLimiter(env.DB, "connect-session-event", 120, 10 * MINUTE_MS),
         signup: embeddedSignupConfig(env),
+        client: clientFacts(request.headers),
       }),
     );
 }

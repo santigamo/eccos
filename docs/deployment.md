@@ -612,7 +612,10 @@ The SDK path exists because Meta's coexistence requirements end with *"You must 
 with session logging"* — a `message` listener on the page that spawned the flow, which a server-side
 redirect has no way to provide. It captures the screen a customer abandoned on and the error code
 and session id they report, which nothing else does; those land in the dashboard audit log as
-`connect_session_event`. The authorization code from `FB.login()` lives **30 seconds** and is posted
+`connect_session_event`. A window that closes with no code adds a `POPUP_CLOSED` line: how soon it
+closed, whether the page had focus, the SDK's status, whether the page could watch the window and how
+many Meta messages arrived. These lines and `connect_start` also carry the browser, system and form factor, derived from
+the request's headers; the raw User-Agent is never kept. The authorization code from `FB.login()` lives **30 seconds** and is posted
 straight to a session-authenticated server function, which forwards it over the private `GATEWAY`
 binding — no account API key ever exists in the browser.
 

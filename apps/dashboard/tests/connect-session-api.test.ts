@@ -54,6 +54,7 @@ function harness(over: { grant?: ConnectSessionGrant | null; exchange?: ConnectS
     failures: { strike: async (key) => strike(`failures:${key}`) },
     events: { strike: async (key) => strike(`events:${key}`) },
     signup: SIGNUP,
+    client: { browser: "in-app", os: "android", mobile: true },
   };
   const call = async (action: string, body: unknown) => {
     const res = await handleConnectSession(action, body, "203.0.113.9", deps);
@@ -140,6 +141,24 @@ describe("handleConnectSession", () => {
     const event = { event: "ERROR", errorCode: "3441072", sessionId: "01a276b8" };
     expect((await call("event", { state: STATE, event })).status).toBe(200);
     expect(calls).toContainEqual(["failure", "acc_platform", "3441072", "01a276b8"]);
+  });
+
+  test("event: a closed Meta window is audited with what the page saw and the caller's browser", async () => {
+    const logged: string[] = [];
+    const info = console.info;
+    console.info = (line: string) => void logged.push(String(line));
+    try {
+      await harness().call("event", { state: STATE, event: { event: "POPUP_CLOSED", closedAfterMs: 2400, focused: false, sdkStatus: "unknown", popupObserved: true, metaEvents: 0 } });
+    } finally {
+      console.info = info;
+    }
+    const audit = JSON.parse(logged.find((line) => line.includes('"action":"connect_session_event"')) ?? "{}");
+    expect(audit.resource).toMatchObject({ via: "connect_session", ...{ event: "POPUP_CLOSED", closedAfterMs: 2400, focused: false, sdkStatus: "unknown", popupObserved: true, metaEvents: 0 }, browser: "in-app", os: "android", mobile: true });
+  });
+
+  test("event: malformed close facts are a bad request", async () => {
+    const { call } = harness();
+    expect((await call("event", { state: STATE, event: { event: "POPUP_CLOSED", focused: "no" } })).status).toBe(400);
   });
 
   test("refuses a request with no state, an empty code or an unknown action", async () => {
