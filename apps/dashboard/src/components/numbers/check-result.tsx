@@ -73,10 +73,18 @@ export function VerifiedResult({
   );
 }
 
-/** Meta refused the number itself: its code, and how to fix it in Meta. */
-export function BlockedResult({ code, onRetest }: { code: string | null; onRetest: () => void }) {
+/** Meta refused the number itself: its code, how to fix it in Meta, and for billing the portfolio to fix it in. */
+export function BlockedResult({
+  code,
+  owner,
+  onRetest,
+}: {
+  code: string | null;
+  owner?: AccountWabaResource["ownerBusiness"];
+  onRetest: () => void;
+}) {
   const { blocked: m } = useMessages(testSending);
-  const fix = blockFix(code, useMessages(capabilities));
+  const fix = blockFix(code, useMessages(capabilities), owner);
   return (
     <div className="flex flex-col gap-5">
       <Head
@@ -96,6 +104,7 @@ export function BlockedResult({ code, onRetest }: { code: string | null; onRetes
             </li>
           ))}
         </ol>
+        {fix.owner ? <p className="m-0 text-sm text-pretty text-muted-foreground">{fix.owner}</p> : null}
       </div>
       <div className="flex flex-wrap items-center gap-4">
         <Button type="button" onClick={onRetest}>

@@ -315,6 +315,16 @@ describe("proactive alerts (eccos-vocc.14)", () => {
     expect(mail.sent[1].variables.url).toBe("https://console.eccos.chat/numbers?wabaId=1001&test=2002");
   });
 
+  test("a billing alert's action names the portfolio that owns the account, only once Meta has said", async () => {
+    await sendFunnelEmail(deps(), { ...blocked, alert: { ...blocked.alert, ownerBusiness: { id: "900100200", name: "Example Group" } } });
+    expect(mail.sent[1].variables.action).toBe(
+      "The steps to fix it in Meta are on your number in Eccos. Fix the billing in the portfolio Example Group (ID 900100200), the one that owns this WhatsApp account.",
+    );
+    mail.sent.length = 0;
+    await sendFunnelEmail(deps(), { ...blocked, alert: { ...blocked.alert, raisedAt: NOW + 1 } });
+    expect(mail.sent[1].variables.action).toBe("The steps to fix it in Meta are on your number in Eccos.");
+  });
+
   test("is sent once per raise, whatever the billing status, and a week's later raise is a new email", async () => {
     billingStatus = "active";
     expect(await sendFunnelEmail(deps(), blocked)).toEqual({ status: "sent", recipients: 2 });

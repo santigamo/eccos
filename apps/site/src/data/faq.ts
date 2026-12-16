@@ -174,7 +174,7 @@ export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
         },
         {
           q: "¿Necesito verificar mi empresa en Meta para empezar?",
-          a: "No. Sin verificar, Meta deja a una empresa iniciar conversaciones con hasta 250 clientes distintos en 24 horas móviles, con mensajes de plantilla, compartidos por todos los números de su portfolio de empresa. Verificar la empresa, o entregar 2.000 mensajes de plantilla de buena calidad en 30 días, lo sube a 2.000. Después sube solo a medida que lo usas. Cada empresa se verifica ella misma, en su propio portfolio de empresa de Meta; Eccos no tiene que hacer nada.",
+          a: "No. Sin verificar, Meta deja a una empresa iniciar conversaciones con hasta 250 clientes distintos en 24 horas móviles, con mensajes de plantilla, compartidos por todos los números de su portfolio comercial. Verificar la empresa, o entregar 2.000 mensajes de plantilla de buena calidad en 30 días, lo sube a 2.000. Después sube solo a medida que lo usas. Cada empresa se verifica ella misma, en su propio portfolio comercial de Meta; Eccos no tiene que hacer nada.",
         },
         esOfficial,
         {

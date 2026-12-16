@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { LucideIcon } from "lucide-react";
+import type { OwnerBusiness } from "@eccos/gateway-contract";
 import {
   ArrowRightIcon,
   BanIcon,
@@ -114,23 +115,29 @@ export function LiveStep({
   );
 }
 
-/** Meta refused this number's history import with #10, so its sends may be refused too. Null until read. */
-function useSendSuspect(phoneNumberId: string | undefined): boolean | null {
-  const [suspect, setSuspect] = useState<boolean | null>(phoneNumberId ? null : false);
+/**
+ * `suspect`: Meta refused this number's history import with #10, so its sends may be refused too; null until read.
+ * `owner`: the portfolio its billing is fixed in, once Meta has said.
+ */
+function useConnectedWaba(phoneNumberId: string | undefined): { suspect: boolean | null; owner: OwnerBusiness | null } {
+  const [read, setRead] = useState<{ suspect: boolean | null; owner: OwnerBusiness | null }>({
+    suspect: phoneNumberId ? null : false,
+    owner: null,
+  });
   useEffect(() => {
     if (!phoneNumberId) return;
     let current = true;
     void getAccountResources()
       .then((res) => {
         const waba = res.ok ? res.data.wabas.find((w) => w.phones.some((p) => p.phoneNumberId === phoneNumberId)) : undefined;
-        if (current) setSuspect(waba?.capabilities.send.suspect === true);
+        if (current) setRead({ suspect: waba?.capabilities.send.suspect === true, owner: waba?.ownerBusiness ?? null });
       })
-      .catch(() => current && setSuspect(false));
+      .catch(() => current && setRead({ suspect: false, owner: null }));
     return () => {
       current = false;
     };
   }, [phoneNumberId]);
-  return suspect;
+  return read;
 }
 
 /**
@@ -140,7 +147,7 @@ function useSendSuspect(phoneNumberId: string | undefined): boolean | null {
 export function ConnectedStep({ live, onContinue }: { live: ConnectLive; onContinue: () => void }) {
   const { connected: t } = useConnectCopy();
   const connected = live.connected;
-  const suspect = useSendSuspect(connected?.phoneNumberId);
+  const { suspect, owner } = useConnectedWaba(connected?.phoneNumberId);
   const [delivered, setDelivered] = useState(false);
   const canTest = Boolean(connected?.phoneNumberId && connected.wabaId);
   return (
@@ -159,6 +166,7 @@ export function ConnectedStep({ live, onContinue }: { live: ConnectLive; onConti
           wabaId={connected.wabaId}
           phoneNumberId={connected.phoneNumberId}
           business={connected.phone}
+          owner={owner}
           onDelivered={() => setDelivered(true)}
         />
       ) : null}

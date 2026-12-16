@@ -14,6 +14,7 @@ import {
   initiateHistorySync,
 } from "./meta/smb-app-data";
 import { classifyGraphError } from "./meta/graph-error";
+import { readWabaOwner } from "./meta/waba-owner";
 import {
   HISTORY_SYNC_EXPIRED_ERROR,
   NOT_COEXISTENCE_ERROR,
@@ -503,6 +504,9 @@ export async function runClaim(
     stage = "coexistence";
     await runCoexistenceSync(env, { ...claim, phones }, coexistence, spend);
     coexistence.error ??= syncUnavailableError(coexistence);
+    // Never fails the saga: a WABA whose owner Meta does not give gets it from the daily check (`meta-check.ts`).
+    const owner = await readWabaOwner(appConfig, claim.wabaId, claim.metaAccessToken);
+    if (owner) await controlPlane.recordWabaOwner(claim.accountId, claim.wabaId, owner).catch(() => undefined);
     const waba = await controlPlane.completeWabaProvisioning({
       accountId: claim.accountId,
       wabaId: claim.wabaId,

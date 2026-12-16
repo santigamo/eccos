@@ -1,3 +1,5 @@
+import type { OwnerBusiness } from "./index";
+
 /**
  * Proactive alerts (eccos-vocc.14): Meta blockers the gateway's cron notices before the
  * customer does. Each is a console banner and one email, at most once per WABA and
@@ -29,6 +31,8 @@ export interface ProactiveAlert {
   /** The Meta code behind it (a block code, `131005`, a connect error), or the disconnect reason. */
   code: string | null;
   raisedAt: number;
+  /** The WABA's owner portfolio, where a billing fix is made; absent from an older gateway. */
+  ownerBusiness?: OwnerBusiness | null;
 }
 
 /** What a dismiss names: the alert raised at `raisedAt`, so a later raise shows again. */

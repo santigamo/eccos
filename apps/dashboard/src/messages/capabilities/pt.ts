@@ -39,6 +39,8 @@ export const pt: CapabilityCopy = {
       link: "Abrir cobrança da Meta",
     },
   },
+  owner: (name: string | null, id: string) =>
+    `Corrija a cobrança no portfólio ${name ? `${name} (ID ${id})` : `com ID ${id}`}, o dono desta conta do WhatsApp.`,
   marks: {
     receive: "Receber",
     send: "Enviar",

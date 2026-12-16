@@ -791,6 +791,12 @@ export interface CoexistenceResource {
   error: string | null;
 }
 
+/** The business portfolio that owns a WABA, as Meta last reported it (`owner_business_info`). */
+export interface OwnerBusiness {
+  id: string;
+  name: string | null;
+}
+
 export interface AccountWabaResource {
   accountId: string;
   wabaId: string;
@@ -812,6 +818,8 @@ export interface AccountWabaResource {
   disconnection: WabaDisconnection | null;
   readiness: WabaReadiness;
   capabilities: WabaCapabilities;
+  /** Where its billing is fixed; null until read from Meta, absent from an older gateway. */
+  ownerBusiness?: OwnerBusiness | null;
 }
 
 /** Whether Meta lets this number send, as Eccos last saw it: `verified` only once Meta

@@ -1,7 +1,8 @@
+import type { OwnerBusiness } from "@eccos/gateway-contract";
 import { PROACTIVE_ALERT_CATEGORIES, type ProactiveAlert, type ProactiveAlertRef } from "@eccos/gateway-contract/proactive-alerts";
 import { type AlertsCopy, en } from "../messages/alerts/en";
 import { type CapabilityCopy, en as capabilityEn } from "../messages/capabilities/en";
-import { blockKind, blockLine } from "./capabilities";
+import { blockKind, blockLine, ownerLine } from "./capabilities";
 import { BY_CODE } from "./connect-trouble";
 
 /** Where a banner's action goes: the fix card or the evidence for that blocker. */
@@ -43,6 +44,12 @@ export function alertPlaybook(alert: ProactiveAlert): string | null {
   }
 }
 
+/** The portfolio to name beside an alert whose fix is in billing; null for any other, or while Meta has not said. */
+export function alertOwner(alert: ProactiveAlert): OwnerBusiness | null {
+  const billing = alert.category === "access_denied" || (alert.category === "send_blocked" && blockKind(alert.code) !== "restricted");
+  return billing ? (alert.ownerBusiness ?? null) : null;
+}
+
 /** The banner's two lines, in the active language. */
 export function alertCopy(
   alert: ProactiveAlert,
@@ -50,11 +57,12 @@ export function alertCopy(
   capabilities: CapabilityCopy = capabilityEn,
 ): { title: string; line: string; action: string } {
   const phone = alert.displayPhoneNumber ?? m.yourNumber;
+  const withOwner = (line: string) => [line, ownerLine(alertOwner(alert), capabilities)].filter(Boolean).join(" ");
   switch (alert.category) {
     case "send_blocked":
-      return { title: m.send_blocked.title(phone), line: blockLine(alert.code, capabilities), action: m.send_blocked.action };
+      return { title: m.send_blocked.title(phone), line: withOwner(blockLine(alert.code, capabilities)), action: m.send_blocked.action };
     case "access_denied":
-      return { title: m.access_denied.title(phone), line: m.access_denied.line, action: m.access_denied.action };
+      return { title: m.access_denied.title(phone), line: withOwner(m.access_denied.line), action: m.access_denied.action };
     case "webhook_failing":
       return { title: m.webhook_failing.title, line: m.webhook_failing.line(phone), action: m.webhook_failing.action };
     case "waba_disconnected":

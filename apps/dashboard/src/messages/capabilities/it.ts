@@ -39,6 +39,8 @@ export const it: CapabilityCopy = {
       link: "Apri fatturazione Meta",
     },
   },
+  owner: (name: string | null, id: string) =>
+    `Sistema la fatturazione nel portfolio ${name ? `${name} (ID ${id})` : `con ID ${id}`}, quello che possiede questo account WhatsApp.`,
   marks: {
     receive: "Ricevi",
     send: "Invia",
