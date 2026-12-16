@@ -7,13 +7,13 @@ import { errors } from "../../messages/errors";
 import { CopilotEntry } from "../copilot";
 import { useConnectCopy } from "./copy";
 import { FixCardView, Refs } from "./fix-card";
-import { SaidStep, StuckStep } from "./stuck-step";
+import { LostFinishedStep, LostStep, SaidStep, StuckStep } from "./stuck-step";
 import { BackAction, PRIMARY_ACTION_CLASS, PrimaryAction, TEXT_LINK, TextAction, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
 import { cn } from "@/lib/utils";
 
 /**
  * What the wizard shows once Meta's window is done without a number: a fix
- * card, the stuck and said questions, Meta's report of an unknown code, or a
+ * card, the stuck, lost and said questions, Meta's report of an unknown code, or a
  * console failure.
  */
 export function TroubleStep({
@@ -24,6 +24,7 @@ export function TroubleStep({
   onOtherNumber,
   onPick,
   onShow,
+  onWrite,
   checking = false,
 }: {
   trouble: Trouble;
@@ -36,6 +37,8 @@ export function TroubleStep({
   onPick: (picked: PickedBlocker) => void;
   /** Show another blocker's card. */
   onShow: (blocker: ExclusiveBlocker) => void;
+  /** Open the message to the founder. */
+  onWrite: () => void;
   /** Reached from the start screen's checklist: the card explains, and Back returns to it. */
   checking?: boolean;
 }) {
@@ -47,6 +50,10 @@ export function TroubleStep({
   switch (trouble) {
     case "stuck":
       return <StuckStep onPick={onPick} onReopen={() => onRetry()} onOtherNumber={onOtherNumber} />;
+    case "lost":
+      return <LostStep onPick={onPick} onReopen={() => onRetry()} onOtherNumber={onOtherNumber} />;
+    case "lost-finished":
+      return <LostFinishedStep onBack={onBack ?? onOtherNumber} onWrite={onWrite} />;
     case "said":
       return <SaidStep onPick={(blocker) => onPick(blocker)} onBack={onBack ?? onOtherNumber} />;
     case "meta": {

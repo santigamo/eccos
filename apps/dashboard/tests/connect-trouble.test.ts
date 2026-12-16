@@ -32,6 +32,10 @@ describe("troubleFor", () => {
     expect(troubleFor({ tone: "error", text: "x" })).toBe("error");
   });
 
+  test("a window Eccos lost to the browser has its own screen, whatever step Meta last named", () => {
+    expect(troubleFor({ tone: "notice", text: "x", lost: { afterMs: 2400, focused: true } })).toBe("lost");
+  });
+
   test("a window that may be behind this one is not a problem yet", () => {
     expect(troubleFor({ tone: "slow", text: "x" })).toBeNull();
     expect(troubleFor(null)).toBeNull();
@@ -51,6 +55,12 @@ describe("help to the founder", () => {
       "Closed at the QR code screen",
     );
     expect(closedAt({ tone: "notice", text: "x", step: "PHONE_NUMBER_SETUP" })).toBeNull();
+  });
+
+  test("says when Eccos lost Meta's window, how soon, and whether this page had focus", () => {
+    const lost = (afterMs: number, focused: boolean) => helpContext({ path: "business-app", stage: "Meta", feedback: { tone: "notice", text: "x", lost: { afterMs, focused } } });
+    expect(lost(2400, true)).toContain("Lost Meta's window 2.4 s after opening, no Meta message");
+    expect(lost(31_000, false)).toContain("Lost Meta's window 31.0 s after opening, no Meta message, page without focus");
   });
 
   test("the context carries the path, the step, and Meta's references", () => {

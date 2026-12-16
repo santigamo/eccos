@@ -53,6 +53,16 @@ describe("the connect flow stays within its word budget", () => {
   });
 });
 
+describe("what follows a lost Meta window stays within the same budget", () => {
+  test.each(LOCALES)("%s", (locale) => {
+    const { lost } = connectLink[locale];
+    expect(overBudget(lost, locale, [])).toEqual([]);
+    expect(overBudget(connectFlow[locale].lost, locale, [])).toEqual([]);
+    for (const told of [lost.told, connectFlow[locale].lost.told]) expect(words(told.detail)).toBeLessThanOrEqual(16);
+    expect(words(lost.told.again("Ana"))).toBeLessThanOrEqual(8);
+  });
+});
+
 describe("the console's locale", () => {
   test("the browser's highest ranked of English, Spanish, Italian and Portuguese", () => {
     expect(preferredLanguage("it-IT,it;q=0.9,en;q=0.8", LOCALES)).toBe("it");

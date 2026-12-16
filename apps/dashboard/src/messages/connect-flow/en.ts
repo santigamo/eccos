@@ -140,6 +140,26 @@ export const en = {
     other: { action: "Something else" },
   },
 
+  /** The SDK said Meta's window closed, but nothing shows it did: it may still be open. */
+  lost: {
+    title: "Eccos lost contact with Meta's window",
+    line: "It may still be open. If so, you can finish there.",
+    label: "Did you finish in Meta?",
+    finished: { action: "Yes, I finished" },
+    reopen: { action: "No, open Meta again" },
+    /** They said they finished there: nothing reached Eccos, and the remedy is to repeat it elsewhere. */
+    told: {
+      title: "Your number is not connected yet",
+      line: "What you did in Meta did not reach Eccos.",
+      detail: "Try repeating the connection in another browser.",
+      copy: { action: "Copy address" },
+      back: { action: "Back, I didn't finish" },
+      /** Read as: again, then the link. */
+      again: "If it happens again,",
+      write: { action: "write to us" },
+    },
+  },
+
   said: {
     title: "What did Meta say?",
     line: "Tap the one you saw.",

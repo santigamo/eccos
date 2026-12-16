@@ -6,6 +6,7 @@ import type { ConnectPath } from "../../lib/embedded-signup";
 import type { ConnectBlock } from "../../server/connect-block";
 import { type Answers, checklistEvent } from "../../lib/connect-checklist";
 import { type PickedBlocker, type Trouble, helpContext, troubleFor } from "../../lib/connect-trouble";
+import { recordConnectSessionEvent } from "../../server/gateway";
 import { useEmbeddedSignup } from "../dashboard/use-embedded-signup";
 import { Callout } from "../ui/callout";
 import { Checklist } from "./checklist";
@@ -20,7 +21,7 @@ import { WriteStep } from "./write-step";
 export const SETUP_PATH = "/setup";
 
 
-/** Where a pick on the stuck and said screens leads; `reopen` and `other` are handled where they are pressed. */
+/** Where a pick on the stuck, lost and said screens leads; `reopen` and `other` are handled where they are pressed. */
 const PICKED_SCREEN: Partial<Record<PickedBlocker, Trouble>> = {
   login: "login",
   qr: "qr",
@@ -29,6 +30,7 @@ const PICKED_SCREEN: Partial<Record<PickedBlocker, Trouble>> = {
   page: "page",
   provider: "provider",
   unverified: "unverified",
+  finished: "lost-finished",
 };
 
 /**
@@ -108,6 +110,8 @@ export function ConnectWizard({
   }, [live.openedAt]);
 
   // Each new screen moves focus to its heading, so a reader hears where they are. Not on first paint.
+  // A trouble that changes behind another view, as a late CANCEL does while writing, is not a new screen.
+  const screenKey = view === "trouble" ? trouble : view;
   const root = useRef<HTMLDivElement>(null);
   const painted = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs on each new screen to move focus; reads only refs.
@@ -118,7 +122,7 @@ export function ConnectWizard({
     }
     const target = root.current?.querySelector<HTMLElement>("h2") ?? root.current?.querySelector<HTMLElement>("section");
     target?.focus();
-  }, [view, trouble]);
+  }, [screenKey]);
 
   function open(next: ConnectPath) {
     if (!canOpen && !signup.block) return;
@@ -147,6 +151,8 @@ export function ConnectWizard({
   function pick(picked: PickedBlocker) {
     track("es_blocker_picked", { blocker: picked });
     if (picked === "other") setWriting(true);
+    // Recorded so whoever looks into the number sees the customer said they finished in Meta.
+    if (picked === "finished") void recordConnectSessionEvent({ data: { event: "LOST_WINDOW_FINISHED" } }).catch(() => {});
     const screen = PICKED_SCREEN[picked];
     if (screen) show(screen);
   }
@@ -176,6 +182,7 @@ export function ConnectWizard({
           onOtherNumber={startOver}
           onPick={pick}
           onShow={show}
+          onWrite={() => setWriting(true)}
           checking={checking && !launched}
         />
       ) : null;
@@ -232,7 +239,8 @@ export function ConnectWizard({
         <LanguageSwitch label={copy.languageLabel} />
         {inDialog ? null : <WizardProgress step={progress} />}
         {screen}
-        {view === "write" ? null : <FounderNote onWrite={() => setWriting(true)} />}
+        {/* The lost-finished screen carries its own line to the founder. */}
+        {view === "write" || (view === "trouble" && trouble === "lost-finished") ? null : <FounderNote onWrite={() => setWriting(true)} />}
       </div>
     </WizardFramed.Provider>
   );

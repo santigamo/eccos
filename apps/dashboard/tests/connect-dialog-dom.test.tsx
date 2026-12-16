@@ -147,6 +147,7 @@ const APP = "In WhatsApp Business";
 const BRIEF = "Connect your WhatsApp";
 const SLOW = "Don't see the window? Look behind this one.";
 const PICKER = "Where did you get stuck?";
+const LOST = "Eccos lost contact with Meta's window";
 const FAILED = "The connection did not finish";
 
 /** A button whose text is exactly `label`, or a path card whose text starts with it. */
@@ -172,6 +173,26 @@ const openMeta = (host: HTMLElement) => act(() => button(host, "Open Meta").clic
 async function launch(host: HTMLElement, path = NEW) {
   await choose(host, path);
   await act(async () => button(host, "Open Meta").click());
+}
+
+/** Meta's CANCEL from a window this page could not match: it counts for the current attempt. */
+const metaCancels = () =>
+  act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "https://www.facebook.com",
+        data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: {} }),
+      }),
+    );
+  });
+
+/** A customer's cancel: Meta posts CANCEL, then its window closes with no code. */
+async function cancelFlow(host: HTMLElement) {
+  await launch(host);
+  await settle();
+  await metaCancels();
+  await act(async () => loginCallback?.({ authResponse: null }));
+  await settle();
 }
 
 /** Open Meta for a new number, then have Meta's window report `response`. */
@@ -291,7 +312,7 @@ describe("the add-number dialog in a real DOM", () => {
 
   test("closing Meta's window is a neutral question, not a navigation", async () => {
     const host = await mountDialog();
-    await runFlow(host, { authResponse: null });
+    await cancelFlow(host);
     expect(navigated).toEqual([]);
     expect(heading(host)).toBe(PICKER);
     expect(text(host)).toContain("Nothing changed");
@@ -439,6 +460,7 @@ describe("the add-number dialog in a real DOM", () => {
     await act(async () => answer({ ok: true, data: { ready: false, reason: "no-public-origin" } }));
     expect(text(host)).not.toContain("it has no public address");
     expect(isLive(host)).toBe(true);
+    await metaCancels();
     await act(async () => loginCallback?.({ authResponse: null }));
     expect(heading(host)).toBe(PICKER);
     expect(button(host, "Open Meta again").disabled).toBe(false);
@@ -453,7 +475,8 @@ describe("the add-number dialog in a real DOM", () => {
     await launch(host);
     await wait(60);
     expect(handoffs).toBe(0);
-    expect(text(host)).toContain("Nothing changed");
+    // An instant close with no word from Meta: Eccos lost the window.
+    expect(heading(host)).toBe(LOST);
     expect(text(host)).not.toContain(SLOW);
   });
 
@@ -812,6 +835,7 @@ describe("the add-number dialog in a real DOM", () => {
 
   test("a late CANCEL from an older window does not rewrite a newer attempt", async () => {
     const { host, post } = await openObserved();
+    await post("CANCEL", {});
     await act(async () => loginCallback?.({ authResponse: null }));
     await act(async () => button(host, "Open Meta again").click());
     await post("CANCEL", QR);
@@ -845,6 +869,7 @@ describe("the add-number dialog in a real DOM", () => {
 
   test("a message from an older attempt's window does not clear a newer attempt's hint", async () => {
     const { host, post } = await openObserved(20);
+    await post("CANCEL", {});
     await act(async () => loginCallback?.({ authResponse: null }));
     const original = window.open;
     window.open = (() => ({ closed: false })) as unknown as typeof window.open;
@@ -861,7 +886,7 @@ describe("the add-number dialog in a real DOM", () => {
 
   test("a retry after a cancel logs in again and exchanges with its own handoff", async () => {
     const host = await mountDialog();
-    await runFlow(host, { authResponse: null });
+    await cancelFlow(host);
     expect(handoffs).toBe(1);
 
     act(() => button(host, "Open Meta again").click());

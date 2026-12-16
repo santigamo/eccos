@@ -132,6 +132,24 @@ async function answer(response: Parameters<LoginCallback>[0]) {
   await settle();
 }
 
+/** Meta posts `event` to the page, as its window (`source`, when given) does. */
+const metaPosts = (event: string, data: Record<string, unknown> = {}, source?: object) =>
+  act(async () => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: "https://www.facebook.com",
+        ...(source ? { source: source as MessageEventSource } : {}),
+        data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event, data }),
+      }),
+    );
+  });
+
+/** A customer's cancel: Meta posts CANCEL, then its window closes with no code. */
+async function cancel() {
+  await metaPosts("CANCEL");
+  await answer({ authResponse: null });
+}
+
 describe("a platform's connect session", () => {
   const SESSION: LinkView = { ...READY, workspace: "Neuromia", inviter: "Neuromia", session: true, back: "https://platform.example/done?session=cs_1&connectError=denied" };
   const byText = (host: HTMLElement, text: string) =>
@@ -156,7 +174,7 @@ describe("a platform's connect session", () => {
     await settle();
     expect(login?.options.extras?.featureType).toBe(COEXISTENCE_FEATURE_TYPE);
 
-    await answer({ authResponse: null });
+    await cancel();
     await act(async () => byText(host, en.newNumber.action)?.click());
     await settle();
     expect(login?.options.extras?.featureType).toBeUndefined();
@@ -233,7 +251,7 @@ describe("the landing", () => {
   test("closing Meta's window connects nothing and leaves the link usable", async () => {
     const host = await mount();
     await click(host);
-    await answer({ authResponse: null });
+    await cancel();
     expect(host.textContent).toContain(en.cancelled);
     expect(host.textContent).not.toContain(en.notConnected);
     expect(host.textContent).toContain(en.release.lead);
@@ -280,6 +298,215 @@ describe("the landing", () => {
     ]);
   });
 
+  describe("Eccos lost Meta's window", () => {
+    const realNow = Date.now;
+    const realFocus = document.hasFocus;
+    const realLogin = sdk.login;
+    afterEach(() => {
+      Date.now = realNow;
+      document.hasFocus = realFocus;
+      sdk.login = realLogin;
+    });
+    const byText = (host: HTMLElement, text: string) =>
+      [...host.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
+
+    let openedAt = 0;
+    /** Opens Meta with the clock frozen, so the close is timed from the click exactly; `label` presses that button instead. */
+    async function opens(host: HTMLElement, label?: string) {
+      openedAt = realNow();
+      Date.now = () => openedAt;
+      if (label) act(() => byText(host, label)?.click());
+      else await act(async () => button(host)?.click());
+      await settle();
+    }
+
+    /** Meta's window is reported closed `after` ms after it opened, with this page's focus as given. */
+    async function closes({ after = 0, focused = true } = {}) {
+      Date.now = () => openedAt + after;
+      document.hasFocus = () => focused;
+      await answer({ authResponse: null });
+      Date.now = realNow;
+    }
+
+    async function lost(copy = en) {
+      const host = await mount(copy);
+      await opens(host);
+      await closes();
+      return host;
+    }
+
+    test("a quick close with no Meta message: it may still be open, did they finish there?", async () => {
+      const host = await lost(es);
+      expect(host.textContent).toContain(es.lost.title);
+      expect(host.textContent).toContain(es.lost.line);
+      expect(host.textContent).toContain(es.lost.question);
+      expect(host.textContent).not.toContain(es.cancelled);
+      expect(host.textContent).not.toContain(es.release.lead);
+      const title = host.querySelector("h2");
+      expect(document.activeElement).toBe(title);
+      expect(title?.textContent).toBe(es.lost.title);
+      expect(document.getElementById(title?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(es.lost.line);
+    });
+
+    /** Presses "Yes, I finished" with the clipboard captured; `run` gets what was copied. */
+    async function withClipboard(run: (copied: string[]) => Promise<void>) {
+      const copied: string[] = [];
+      const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async (text: string) => void copied.push(text) },
+      });
+      try {
+        await run(copied);
+      } finally {
+        if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+        else delete (navigator as { clipboard?: unknown }).clipboard;
+      }
+    }
+
+    test("Yes, I finished is recorded and gives the next step: repeat it in another browser; a way back undoes a click too soon", async () => {
+      const host = await lost(es);
+      await act(async () => byText(host, es.lost.finished)?.click());
+      const told = es.lost.told;
+      const title = host.querySelector("h2");
+      expect(title?.textContent).toBe(told.title);
+      expect(document.activeElement).toBe(title);
+      const described = (title?.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+      expect(described).toEqual([told.line, told.detail]);
+      expect(host.textContent).toContain(told.again("Rubén"));
+      // Nothing promises that anyone can finish it from Eccos's side.
+      expect(host.querySelector("blockquote")).toBeNull();
+      expect(host.textContent).not.toContain(es.connectedTitle);
+      expect(host.querySelector("a")).toBeNull();
+      expect(events.at(-1)).toEqual({ event: "LOST_WINDOW_FINISHED" });
+      expect(calls).not.toContain("exchange");
+      await act(async () => byText(host, told.notFinished)?.click());
+      expect(host.textContent).toContain(es.lost.question);
+      expect(document.activeElement?.textContent).toBe(es.lost.title);
+    });
+
+    test("Copy link copies this page's link as it was issued, token included, for the other browser", async () => {
+      await withClipboard(async (copied) => {
+        const host = await lost(pt);
+        await act(async () => byText(host, pt.lost.finished)?.click());
+        const copy = byText(host, pt.lost.told.copy.action);
+        await act(async () => copy?.click());
+        await settle();
+        expect(copied).toEqual([`${window.location.origin}/connect#tok`]);
+        expect(copy?.textContent).toBe(pt.copyLabels.copied);
+        // The token stays out of the page itself.
+        expect(host.innerHTML).not.toContain("#tok");
+      });
+    });
+
+    test("a platform's session copies its own link, names the platform and keeps both ways back", async () => {
+      view = { ...READY, inviter: "Neuromia", session: true, back: "https://platform.example/done?session=cs_1&connectError=denied" };
+      await withClipboard(async (copied) => {
+        const host = await mount(en, "session=st%2F1");
+        await opens(host);
+        await closes();
+        await act(async () => byText(host, en.lost.finished)?.click());
+        expect(host.querySelector("h2")?.textContent).toBe(en.lost.told.title);
+        expect(host.textContent).toContain(en.lost.told.again("Neuromia"));
+        expect(host.querySelector("a")?.getAttribute("href")).toBe("https://platform.example/done?session=cs_1&connectError=denied");
+        expect(host.querySelector("a")?.textContent).toBe(en.back);
+        expect(navigated).toEqual([]);
+        await act(async () => byText(host, en.lost.told.copy.action)?.click());
+        await settle();
+        expect(copied).toEqual([`${window.location.origin}/connect#session=st%2F1`]);
+        await act(async () => byText(host, en.lost.told.notFinished)?.click());
+        expect(host.textContent).toContain(en.lost.question);
+      });
+    });
+
+    test("No, open Meta again opens it inside the click", async () => {
+      const host = await lost(pt);
+      act(() => byText(host, pt.lost.reopen)?.click());
+      expect(calls.filter((c) => c === "login")).toHaveLength(2);
+    });
+
+    test("a platform's session keeps its way back on the lost screen", async () => {
+      view = { ...READY, session: true, back: "https://platform.example/done?session=cs_1&connectError=denied" };
+      const host = await lost();
+      expect(host.textContent).toContain(en.lost.title);
+      expect(host.querySelector("a")?.getAttribute("href")).toBe("https://platform.example/done?session=cs_1&connectError=denied");
+      expect(host.querySelector("a")?.textContent).toBe(en.back);
+    });
+
+    test("a slow close that left this page without focus is lost too; one that handed focus back is a cancel", async () => {
+      const host = await mount();
+      await opens(host);
+      await closes({ after: 45_000, focused: false });
+      expect(host.textContent).toContain(en.lost.title);
+      act(() => unmount?.());
+      const again = await mount();
+      await opens(again);
+      await closes({ after: 45_000, focused: true });
+      expect(again.textContent).toContain(en.cancelled);
+    });
+
+    test("a quick close after Meta posted a step is the ordinary cancel", async () => {
+      const host = await mount();
+      await opens(host);
+      await metaPosts("STEP", { current_step: "ASSET_SELECTION" });
+      await closes();
+      expect(host.textContent).toContain(en.cancelled);
+      expect(host.textContent).not.toContain(en.lost.title);
+    });
+
+    test("Meta's CANCEL landing just after the close turns it back into the ordinary cancel", async () => {
+      const host = await lost();
+      expect(host.textContent).toContain(en.lost.title);
+      await metaPosts("CANCEL");
+      expect(host.textContent).toContain(en.cancelled);
+      expect(host.textContent).not.toContain(en.lost.title);
+    });
+
+    test.each([
+      ["a step", "STEP", { current_step: "ASSET_SELECTION" }],
+      ["FINISH", "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING", {}],
+    ])("%s after the close shows the window alive: it stays lost", async (_, event, data) => {
+      const host = await lost();
+      await metaPosts(event, data);
+      expect(host.textContent).toContain(en.lost.title);
+      expect(host.textContent).not.toContain(en.cancelled);
+    });
+
+    test("Meta's CANCEL after a FINISH is its last screen closing, not a cancel: it stays lost", async () => {
+      const host = await lost();
+      await metaPosts("FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING");
+      await metaPosts("CANCEL");
+      expect(host.textContent).toContain(en.lost.title);
+      expect(host.textContent).not.toContain(en.cancelled);
+      await act(async () => byText(host, en.lost.finished)?.click());
+      await metaPosts("CANCEL");
+      await act(async () => byText(host, en.lost.told.notFinished)?.click());
+      expect(host.textContent).toContain(en.lost.title);
+    });
+
+    test("Meta's error landing just after the close replaces it", async () => {
+      const host = await lost();
+      await metaPosts("ERROR", { error_code: "3441067", session_id: "f34b51d" });
+      expect(host.textContent).not.toContain(en.lost.title);
+      expect(host.textContent).toContain(en.notConnected);
+    });
+
+    test("an earlier attempt's window posting while the next one is lost leaves it lost", async () => {
+      const popups: object[] = [];
+      sdk.login = (callback, options) => {
+        realLogin(callback, options);
+        popups.push(window.open("https://www.facebook.com/", "_blank") as object);
+      };
+      const host = await lost();
+      await opens(host, en.lost.reopen);
+      await closes();
+      expect(popups).toHaveLength(2);
+      await metaPosts("CANCEL", {}, popups[0]);
+      await metaPosts("ERROR", { error_code: "3441067" }, popups[0]);
+      expect(host.textContent).toContain(en.lost.title);
+    });
+  });
+
   test("a window the page could not observe is recorded as such, with no Meta message", async () => {
     const host = await mount();
     await click(host);
@@ -300,7 +527,7 @@ describe("the landing", () => {
   test("an error Meta reports just after its window closed still replaces the cancel note", async () => {
     const host = await mount(es);
     await click(host);
-    await answer({ authResponse: null });
+    await cancel();
     expect(host.querySelector("output")?.textContent).toContain(es.cancelled);
     await reportError("3441067");
     const said = host.querySelector("output")?.textContent ?? "";
@@ -396,7 +623,7 @@ describe("the landing", () => {
     unmount = () => root.unmount();
     await settle();
     await click(host);
-    await answer({ authResponse: null });
+    await cancel();
     expect(host.querySelector("output")?.textContent).toContain(en.cancelled);
     expect(host.querySelector("[lang]")?.getAttribute("lang")).toBe("en");
 

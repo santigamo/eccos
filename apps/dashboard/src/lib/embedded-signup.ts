@@ -272,6 +272,17 @@ export function closeFacts(openedAt: number, sdkStatus: string | undefined, popu
   };
 }
 
+/** Real cancels took 20 s and more: a quicker close with no Meta message never reached a Meta screen. */
+export const LOST_WINDOW_MS = 10_000;
+
+/**
+ * The SDK said Meta's window closed, yet Meta posted nothing and the close was too quick or left
+ * this page without focus: the browser most likely cut this page off from a window still open.
+ */
+export function lostWindow({ closedAfterMs, focused }: { closedAfterMs: number; focused: boolean }, metaEvents: number): boolean {
+  return metaEvents === 0 && (closedAfterMs < LOST_WINDOW_MS || !focused);
+}
+
 /** A validated session event as an audit line's resource: the close facts only when the page sent them. */
 export function sessionEventResource(e: SessionEvent): Record<string, string | number | boolean | null> {
   return {

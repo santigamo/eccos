@@ -96,6 +96,22 @@ export const en = {
   busy: "A connection with this link is already in progress. Wait a minute, then start again.",
   notPrepared: "The connection could not be prepared. Close Meta's window and start again.",
   cancelled: "Nothing was connected. You can start again with the same link.",
+  /** The SDK said Meta's window closed, but nothing shows it did: it may still be open. */
+  lost: {
+    title: "Eccos lost contact with Meta's window",
+    line: "It may still be open. If so, you can finish there.",
+    question: "Did you finish in Meta?",
+    finished: "Yes, I finished",
+    reopen: "No, open Meta again",
+    told: {
+      title: "Your number is not connected yet",
+      line: "What you did in Meta did not reach Eccos.",
+      detail: "Try opening the link again in another browser and repeating the connection.",
+      copy: { action: "Copy link" },
+      notFinished: "Back, I didn't finish",
+      again: (inviter: string) => `If it happens again, tell ${inviter}.`,
+    },
+  },
   signupErrors,
   unknownError: "Meta didn't connect the number",
   notConnected: "Not connected",

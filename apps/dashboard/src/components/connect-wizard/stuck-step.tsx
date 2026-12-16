@@ -1,9 +1,11 @@
 import type { LucideIcon } from "lucide-react";
-import { BanIcon, BotIcon, Building2Icon, FlagIcon, LogInIcon, QrCodeIcon } from "lucide-react";
+import { BanIcon, BotIcon, Building2Icon, CopyIcon, FlagIcon, LogInIcon, QrCodeIcon } from "lucide-react";
 import type { ExclusiveBlocker, PickedBlocker } from "../../lib/connect-trouble";
 import { CopilotEntry } from "../copilot";
+import { CopyButton } from "../dashboard/copy-button";
 import { useConnectCopy } from "./copy";
-import { BackAction, PrimaryAction, TEXT_LINK, Tile, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
+import { Button } from "@/components/ui/button";
+import { BackAction, PRIMARY_ACTION_CLASS, PrimaryAction, TEXT_LINK, TextAction, Tile, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
 
 const STUCK: ["login" | "qr" | "refused", LucideIcon][] = [
   ["login", LogInIcon],
@@ -56,6 +58,79 @@ export function StuckStep({
         >
           {t.reopen.action}
         </PrimaryAction>
+      </WizardFooter>
+    </WizardCard>
+  );
+}
+
+/** 3b: Meta's window was lost to this page, not closed by the customer, and may still be open: did they finish there? */
+export function LostStep({
+  onPick,
+  onReopen,
+  onOtherNumber,
+}: {
+  onPick: (picked: PickedBlocker) => void;
+  onReopen: () => void;
+  onOtherNumber: () => void;
+}) {
+  const { lost: t, stuck } = useConnectCopy();
+  return (
+    <WizardCard>
+      <WizardHeading title={t.title}>{t.line}</WizardHeading>
+      <p className="m-0 text-sm font-medium text-foreground">{t.label}</p>
+      <WizardFooter>
+        <TextAction onClick={onOtherNumber}>{stuck.otherNumber.action}</TextAction>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              onPick("reopen");
+              onReopen();
+            }}
+            className="h-12 w-full px-5 text-[15px] leading-5 font-medium sm:h-11 sm:w-auto"
+          >
+            {t.reopen.action}
+          </Button>
+          <PrimaryAction onClick={() => onPick("finished")} icon={null}>
+            {t.finished.action}
+          </PrimaryAction>
+        </div>
+      </WizardFooter>
+    </WizardCard>
+  );
+}
+
+/**
+ * 3c: they finished in the lost window, yet nothing reached Eccos. Nobody can finish it from here
+ * without Meta's code, so the step is to repeat the connection in another browser: the link is this page.
+ */
+export function LostFinishedStep({ onBack, onWrite }: { onBack: () => void; onWrite: () => void }) {
+  const {
+    lost: { told: t },
+    copyLabels,
+  } = useConnectCopy();
+  return (
+    <WizardCard>
+      <WizardHeading title={t.title}>{t.line}</WizardHeading>
+      <p className="m-0 text-sm text-pretty text-foreground">{t.detail}</p>
+      <WizardFooter>
+        <div className="flex flex-col gap-3">
+          <BackAction onClick={onBack}>{t.back.action}</BackAction>
+          <p className="m-0 text-[13px] leading-4.5 text-muted-foreground">
+            {t.again}{" "}
+            <button type="button" onClick={onWrite} className="font-medium text-foreground underline decoration-1 underline-offset-3">
+              {t.write.action}
+            </button>
+          </p>
+        </div>
+        <CopyButton
+          value={`${window.location.origin}${window.location.pathname}`}
+          label={t.copy.action}
+          labels={copyLabels}
+          icon={<CopyIcon aria-hidden="true" className="size-4" />}
+          className={PRIMARY_ACTION_CLASS}
+        />
       </WizardFooter>
     </WizardCard>
   );

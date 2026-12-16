@@ -9,7 +9,7 @@ import {
   startConnect,
 } from "../../server/gateway";
 import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk, postingWindows } from "../../lib/facebook-sdk";
-import { type ConnectPath, closeFacts, isFinishEvent, loginOptions, parseSessionEvent } from "../../lib/embedded-signup";
+import { type ConnectPath, closeFacts, isFinishEvent, loginOptions, lostWindow, parseSessionEvent } from "../../lib/embedded-signup";
 import { track, trackSessionEvent } from "../../lib/analytics";
 import { failureCopy } from "../../lib/failure";
 import type { ConnectBlock } from "../../server/connect-block";
@@ -66,6 +66,8 @@ type Session = {
   attempt: number;
   count: number;
   step?: string;
+  /** A FINISH came: the CANCEL Meta sends as its last screen closes is no cancel. */
+  finished?: boolean;
   /** The error the customer reported from inside the flow, while nothing but a CANCEL has followed it. */
   error?: { code?: string; sessionId?: string };
   openedAt: number;
@@ -73,6 +75,8 @@ type Session = {
   cancelled?: boolean;
   /** `window.open` returned the window, so its messages are matched to it. */
   observed?: boolean;
+  /** Measured when the SDK said the window closed with no code. */
+  closed?: { closedAfterMs: number; focused: boolean };
 };
 type Prepared = { config: EsConfig; sdk: FacebookSdk | null };
 /** What a click needs to open Meta with no awaiting. */
@@ -97,17 +101,19 @@ export type Feedback =
       tone: "error" | "notice" | "blocked" | "slow";
       text: Said;
       step?: string;
+      /** A cancel with no Meta message that `lostWindow` reads as Eccos losing the window, which may still be open. */
+      lost?: { afterMs: number; focused: boolean };
       /** The user's other workspace that already holds the number: the way out is to open it. */
       workspace?: OwnerWorkspace;
     }
   /** Meta reported an error before its window closed: a problem to fix, not a change of mind. */
   | { tone: "meta"; error: ReportedSignupError; code: string };
 
-function cancelledFeedback({ step, error }: Session): Feedback {
+function cancelledFeedback({ step, error, count, closed }: Session): Feedback {
   const reported = reportedSignupError(step, error);
-  return reported && error?.code
-    ? { tone: "meta", error: reported, code: error.code }
-    : { tone: "notice", text: (m) => connectCancelledMessage(step, m), step };
+  if (reported && error?.code) return { tone: "meta", error: reported, code: error.code };
+  const lost = closed && lostWindow(closed, count) ? { afterMs: closed.closedAfterMs, focused: closed.focused } : undefined;
+  return { tone: "notice", text: (m) => connectCancelledMessage(step, m), step, ...(lost ? { lost } : {}) };
 }
 
 /**
@@ -218,13 +224,16 @@ export function useEmbeddedSignup({
       if (mine) {
         mine.count += 1;
         if (parsed.currentStep) mine.step = parsed.currentStep;
+        if (isFinishEvent(parsed.event)) mine.finished = true;
         // An error the customer got past is not why the window closed.
         if (parsed.errorCode) mine.error = { code: parsed.errorCode, sessionId: parsed.sessionId };
         else if (parsed.event !== "CANCEL") mine.error = undefined;
-        // Meta's CANCEL can land just after the window closed: the notice catches up.
+        // Meta's CANCEL can land just after the window closed: the notice catches up. Only a CANCEL
+        // or an error replaces a lost window; any other message shows it alive, as does a CANCEL after a FINISH.
+        const lostStays = !parsed.errorCode && (parsed.event !== "CANCEL" || mine.finished === true);
         if (mine.cancelled && mine.attempt === attempt.current) {
           setFeedback((now) =>
-            now?.tone === "notice" || now?.tone === "meta" ? cancelledFeedback(mine) : now,
+            (now?.tone === "notice" && !(now.lost && lostStays)) || now?.tone === "meta" ? cancelledFeedback(mine) : now,
           );
         }
       }
@@ -395,6 +404,7 @@ export function useEmbeddedSignup({
       // Closing the popup before the final screen is a cancel, not a failure.
       // Meta's CANCEL can land just after this callback, so the abandonment is recorded after a short wait.
       const closed = closeFacts(mySession.openedAt, response.status, mySession.observed === true);
+      mySession.closed = closed;
       setTimeout(() => {
         const { count, step } = mySession;
         track("es_abandon", { step: step ?? "none", events: count, after: secondsBucket(closed.closedAfterMs) });

@@ -121,6 +121,23 @@ export const it: ConnectCopy = {
     other: { action: "Altro" },
   },
 
+  lost: {
+    title: "Eccos ha perso la finestra di Meta",
+    line: "Potrebbe essere ancora aperta. Se sì, puoi finire lì.",
+    label: "Hai finito su Meta?",
+    finished: { action: "Sì, ho finito" },
+    reopen: { action: "No, riapri Meta" },
+    told: {
+      title: "Il tuo numero non è ancora collegato",
+      line: "Quello che hai fatto su Meta non è arrivato a Eccos.",
+      detail: "Prova a ripetere il collegamento in un altro browser.",
+      copy: { action: "Copia indirizzo" },
+      back: { action: "Indietro, non ho finito" },
+      again: "Se succede di nuovo,",
+      write: { action: "scrivici" },
+    },
+  },
+
   said: {
     title: "Cosa diceva Meta?",
     line: "Tocca quello che hai visto.",
