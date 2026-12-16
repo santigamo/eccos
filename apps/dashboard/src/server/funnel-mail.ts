@@ -1,7 +1,7 @@
 import type { BillingStatus, GatewayApi } from "@eccos/gateway-contract";
 import type { FunnelMailInput, FunnelMailResult } from "@eccos/gateway-contract/funnel-mail";
 import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts";
-import { alertLink } from "../lib/proactive-alerts";
+import { alertLink, alertOwner } from "../lib/proactive-alerts";
 import { LOCAL_ORIGIN } from "../auth/config";
 import { ConsoleMailSender, deriveIdempotencyKey, mailLocale, MailProviderError, type MailSender, type MailTemplate } from "../auth/mail";
 import { ReccadoMailSender } from "../auth/mail-reccado";
@@ -157,7 +157,9 @@ function compose(input: FunnelMailInput, phone: string | undefined, origin: stri
         variables: (locale) => {
           const m = mailCopy[locale].funnel.alert;
           const number = input.alert.displayPhoneNumber ?? mailCopy[locale].yourNumber;
-          return { situation: m.situation[input.alert.category](number, input.alert.code), action: m.action[input.alert.category], url: url.href };
+          const owner = alertOwner(input.alert);
+          const action = [m.action[input.alert.category], owner && m.owner(owner.name, owner.id)].filter(Boolean).join(" ");
+          return { situation: m.situation[input.alert.category](number, input.alert.code), action, url: url.href };
         },
       };
     }

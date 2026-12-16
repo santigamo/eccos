@@ -48,6 +48,7 @@ export const pt: MailCopy = {
         waba_disconnected: "Conectá-lo de novo leva uns dois minutos.",
         connect_failed: "Tente de novo em Números no Eccos: se a Meta mostrar o erro de novo, o Eccos mostra como resolver.",
       },
+      owner: (name, id) => `Corrija a cobrança no portfólio ${name ? `${name} (ID ${id})` : `com ID ${id}`}, o dono desta conta do WhatsApp.`,
     },
   },
 

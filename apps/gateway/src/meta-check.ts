@@ -1,6 +1,7 @@
 import { getControlPlaneStub } from "./control-plane-stub";
 import { MetaGraphError, readPhoneQuality, readWaba } from "./meta/connect-api";
 import { classifyGraphError } from "./meta/graph-error";
+import { readWabaOwner } from "./meta/waba-owner";
 import { sendOpsAlert } from "./ops-alert";
 import { getAppConfig } from "./tenant-config";
 import type { MetaCheckVerdict } from "./waba-disconnect";
@@ -28,6 +29,7 @@ async function readVerdict(env: Env, accountId: string, wabaId: string): Promise
     if (!waba) return null;
     await readWaba(getAppConfig(env), wabaId, waba.metaAccessToken);
     await readQuality(env, accountId, wabaId, waba.metaAccessToken);
+    await readOwner(env, accountId, wabaId, waba.metaAccessToken);
     return "ok";
   } catch (error) {
     return metaCheckVerdict(error);
@@ -47,6 +49,12 @@ async function readQuality(env: Env, accountId: string, wabaId: string, token: s
     const code = error instanceof MetaGraphError ? error.code : null;
     console.warn(JSON.stringify({ level: "warn", event: "waba_quality_read_failed", accountId, wabaId, code, errorType: error instanceof Error ? error.name : "unknown" }));
   }
+}
+
+/** Best effort, like the quality read: keeps the WABA's owner portfolio current, and fills it for one connected before it was read. */
+async function readOwner(env: Env, accountId: string, wabaId: string, token: string): Promise<void> {
+  const owner = await readWabaOwner(getAppConfig(env), wabaId, token);
+  await getControlPlaneStub(env).recordWabaOwner(accountId, wabaId, owner).catch(() => undefined);
 }
 
 async function record(env: Env, accountId: string, wabaId: string, verdict: MetaCheckVerdict): Promise<void> {

@@ -10,6 +10,7 @@ import { GRAPH_CODE_OAUTH, metaErrorCodes } from "@eccos/core/send";
 import { type CoexistenceState, syncUnavailableReason } from "./coexistence";
 import { extractTokenTargetIds, healthFromDebugData } from "./meta/connect-api";
 import { type Cfg, read } from "./meta/waba-diagnostics";
+import { ownerOf } from "./meta/waba-owner";
 
 type Raw = Record<string, unknown>;
 
@@ -79,13 +80,6 @@ function healthOf(raw: unknown, appId: string | undefined): CopilotHealthEntity[
       .filter((error): error is Raw => error !== null)
       .map((error) => ({ code: num(error.error_code), subcode: num(error.error_subcode) })),
   }));
-}
-
-function ownerOf(value: unknown) {
-  const owner = record(value);
-  if (typeof owner?.id !== "string" || !/^\d{1,32}$/.test(owner.id)) return null;
-  const name = typeof owner.name === "string" ? owner.name.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim().slice(0, 80) : "";
-  return { id: owner.id, name: name || null };
 }
 
 /** A stored failed send (`outbound_messages.error`) as codes; the recipient, request and Meta message stay behind. */

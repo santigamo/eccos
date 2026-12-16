@@ -20,9 +20,9 @@ mock.module("@tanstack/react-router", () => ({
 const { SendCheck } = await import("../src/components/numbers/test-sending-sheet");
 
 const phone = { phoneNumberId: "200", displayPhoneNumber: "+34 622 940 513" };
-const render = (send: Parameters<typeof readinessOf>[1]) =>
+const render = (send: Parameters<typeof readinessOf>[1], ownerBusiness: { id: string; name: string | null } | null = null) =>
   renderToStaticMarkup(
-    <SendCheck waba={{ wabaId: "100", status: "active", ...readinessOf("active", send) }} phone={phone} onDone={() => {}} />,
+    <SendCheck waba={{ wabaId: "100", status: "active", ownerBusiness, ...readinessOf("active", send) }} phone={phone} onDone={() => {}} />,
   );
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 
@@ -56,6 +56,12 @@ describe("Test sending", () => {
     expect(body).toContain("2 · Payment methods → Set as default on your card");
     expect(body).toContain("3 · If the old provider&#x27;s line isn&#x27;t shown as removed, ask them to revoke it");
     expect(body).toContain("I fixed it, test again");
+    expect(body).not.toContain("portfolio");
+  });
+
+  test("a billing block names the portfolio that owns the account, once Meta has said", () => {
+    const body = text(render({ status: "blocked", blockCode: "10" }, { id: "900100200", name: "Example Group" }));
+    expect(body).toContain("Fix the billing in the portfolio Example Group (ID 900100200), the one that owns this WhatsApp account.");
   });
 
   test("stays square", () => {

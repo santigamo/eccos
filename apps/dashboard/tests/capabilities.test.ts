@@ -82,6 +82,18 @@ describe("the status tag reads readiness", () => {
     expect(blockFix("131031").title).toBe("Meta restricted this number");
     expect(blockFix("368").title).toBe("Meta restricted this number");
   });
+
+  test("a billing fix names the portfolio that owns the account, once Meta has said; a restriction never does", () => {
+    const owner = { id: "900100200", name: "Example Group" };
+    expect(blockFix("10", undefined, owner).owner).toBe(
+      "Fix the billing in the portfolio Example Group (ID 900100200), the one that owns this WhatsApp account.",
+    );
+    expect(blockFix("131042", undefined, { ...owner, name: null }).owner).toBe(
+      "Fix the billing in the portfolio with ID 900100200, the one that owns this WhatsApp account.",
+    );
+    expect(blockFix("10").owner).toBeNull();
+    expect(blockFix("131031", undefined, owner).owner).toBeNull();
+  });
 });
 
 describe("the test verifies on delivered, never on sent", () => {

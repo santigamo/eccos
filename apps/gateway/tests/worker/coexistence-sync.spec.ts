@@ -375,6 +375,7 @@ describe("coexistence synchronisation as a saga step", () => {
             : new Response(JSON.stringify({ success: true }), { status: 200 });
         }
         if (url.includes("is_on_biz_app")) return verifiedCoexistence();
+        if (url.includes("owner_business_info")) return accepted();
         const body = JSON.parse(String(init?.body ?? "{}")) as { sync_type?: string };
         syncCalls.push({ url, syncType: body.sync_type ?? "" });
         return accepted();

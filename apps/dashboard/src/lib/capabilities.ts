@@ -1,4 +1,4 @@
-import type { AccountWabaResource, BulkSendRefusal } from "@eccos/gateway-contract";
+import type { AccountWabaResource, BulkSendRefusal, OwnerBusiness } from "@eccos/gateway-contract";
 import type { StatusTone as Tone } from "../ui";
 import type { SendOutcome } from "./setup-test";
 import { type CapabilityCopy, en } from "../messages/capabilities/en";
@@ -31,14 +31,26 @@ const FIX_LINK: Record<BlockKind, string> = {
   credit_line: META_BILLING,
 };
 
-/** The blocked result: what Meta says, and how to fix it there. */
+/** The portfolio a billing fix is made in, by name only: no Meta link guesses its id. Null while Meta has not said. */
+export function ownerLine(owner: OwnerBusiness | null | undefined, m: CapabilityCopy = en): string | null {
+  return owner ? m.owner(owner.name, owner.id) : null;
+}
+
+/** The blocked result: what Meta says, how to fix it there, and for billing the portfolio to do it in. */
 export function blockFix(
   code: string | null,
   m: CapabilityCopy = en,
-): { title: string; line: string; steps: string[]; link: { href: string; label: string } } {
+  owner?: OwnerBusiness | null,
+): { title: string; line: string; steps: string[]; owner: string | null; link: { href: string; label: string } } {
   const kind = blockKind(code);
   const fix = m.fix[kind];
-  return { title: fix.title, line: m.blockLine[kind], steps: fix.steps, link: { href: FIX_LINK[kind], label: fix.link } };
+  return {
+    title: fix.title,
+    line: m.blockLine[kind],
+    steps: fix.steps,
+    owner: kind === "restricted" ? null : ownerLine(owner, m),
+    link: { href: FIX_LINK[kind], label: fix.link },
+  };
 }
 
 export const SUSPECT_LINE = en.suspect;

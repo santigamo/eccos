@@ -11,6 +11,7 @@ import type {
   ConnectLinkSummary,
   IssuedConnectLink,
   IssuedSecretClaim,
+  OwnerBusiness,
   PlatformSettings,
   ProvisioningStatus,
   SecretClaim,
@@ -282,6 +283,8 @@ export interface WabaAccess {
   disconnection: WabaDisconnection | null;
   readiness: WabaReadiness;
   capabilities: WabaCapabilities;
+  /** The portfolio that owns it, as Meta last reported it; null until read. */
+  ownerBusiness: OwnerBusiness | null;
 }
 
 export interface WabaCapabilityRow {
@@ -705,6 +708,8 @@ const WABA_ACCESS_COLUMN_NAMES = [
   "disconnect_reason",
   "reference",
   "session_id",
+  "owner_business_id",
+  "owner_business_name",
   ...COEXISTENCE_COLUMN_NAMES,
   ...(Object.keys(CAPABILITY_COLUMNS) as (keyof typeof CAPABILITY_COLUMNS)[]),
 ];
@@ -738,6 +743,9 @@ function wabaAccessOf(row: Record<string, unknown>, phones: PhoneRecord[]): Waba
     disconnection: disconnectionOf(row),
     readiness: readinessOf(status, capabilities.send.status),
     capabilities,
+    ownerBusiness: row.owner_business_id
+      ? { id: row.owner_business_id as string, name: (row.owner_business_name as string | null) ?? null }
+      : null,
   };
 }
 
@@ -993,7 +1001,9 @@ export class EccosControlPlane extends DurableObject<Env> {
         reference TEXT,
         session_id TEXT,
         session_reference TEXT,
-        reprovision TEXT
+        reprovision TEXT,
+        owner_business_id TEXT,
+        owner_business_name TEXT
       );`);
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_wabas_account
         ON wabas (account_id);`);
@@ -1147,7 +1157,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           this.sql.exec(`ALTER TABLE wabas ADD COLUMN ${column} ${type}`);
         }
       }
-      for (const column of ["reference", "session_id", "session_reference", "reprovision"]) {
+      for (const column of ["reference", "session_id", "session_reference", "reprovision", "owner_business_id", "owner_business_name"]) {
         if (!wabaColumns.some((row) => row.name === column)) {
           this.sql.exec(`ALTER TABLE wabas ADD COLUMN ${column} TEXT`);
         }
@@ -1508,6 +1518,13 @@ export class EccosControlPlane extends DurableObject<Env> {
     const now = Date.now();
     const change = this.ctx.storage.transactionSync(() => applyQualityPause(this.sql, id, storeQuality(this.sql, id, read, now), now));
     if (change) await this.reportBulkPause(id, accountId, change, "quality_red", "meta_check");
+  }
+
+  /** Keeps the portfolio Meta says owns the WABA; null (an unanswered read) keeps what was known. */
+  recordWabaOwner(accountId: string, wabaId: string, owner: OwnerBusiness | null): void {
+    const id = validateWabaId(wabaId, "wabaId");
+    if (!owner || !this.ownsWaba(accountId, id)) return;
+    this.sql.exec("UPDATE wabas SET owner_business_id = ?, owner_business_name = ? WHERE waba_id = ?", owner.id, owner.name, id);
   }
 
   /** Operator-only: lifts the WABA's bulk pause, whatever its reason; null when no WABA has the id. */

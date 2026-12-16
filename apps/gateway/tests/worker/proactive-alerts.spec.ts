@@ -128,11 +128,21 @@ describe("the flag", () => {
 });
 
 describe("send blocked by Meta", () => {
+  it("names the portfolio that owns the WABA, for the banner and the email", async () => {
+    const owner = { id: "700800900", name: "Example Group" };
+    await cp((i) => i.recordWabaOwner(TEST_ACCOUNT_ID, TEST_WABA_ID, owner));
+    await setSendState("blocked", "10");
+    await scan();
+    expect((await alerts()).map((a) => a.ownerBusiness)).toEqual([owner]);
+    await scan(T0 + 5 * MINUTE);
+    expect(alertMails().map((mail) => (mail.kind === "proactive_alert" ? mail.alert.ownerBusiness : undefined))).toEqual([owner]);
+  });
+
   it("raises once with its code and number, mails once, and clears when a send is delivered", async () => {
     await setSendState("blocked", "10");
     await scan();
     expect(await alerts()).toEqual([
-      { category: "send_blocked", wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", displayPhoneNumber: "+34600000000", code: "10", raisedAt: T0 },
+      { category: "send_blocked", wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", displayPhoneNumber: "+34600000000", code: "10", raisedAt: T0, ownerBusiness: null },
     ]);
     await scan(T0 + 5 * MINUTE);
     await scan(T0 + 10 * MINUTE);
@@ -414,7 +424,7 @@ describe("two failed connect attempts", () => {
     await fail("3441067", "session-2");
     await scan(T0 + 3 * MINUTE);
     expect(await alerts()).toEqual([
-      { category: "connect_failed", wabaId: null, phoneNumberId: null, displayPhoneNumber: null, code: "3441067", raisedAt: T0 + 3 * MINUTE },
+      { category: "connect_failed", wabaId: null, phoneNumberId: null, displayPhoneNumber: null, code: "3441067", raisedAt: T0 + 3 * MINUTE, ownerBusiness: null },
     ]);
 
     await cp((i) => i.sql.exec("UPDATE wabas SET last_connected_at = ?", T0 + HOUR));

@@ -38,6 +38,9 @@ export const en = {
       link: "Open Meta billing",
     },
   },
+  /** Beside a billing fix, once Meta has said which business portfolio owns the account. */
+  owner: (name: string | null, id: string) =>
+    `Fix the billing in the portfolio ${name ? `${name} (ID ${id})` : `with ID ${id}`}, the one that owns this WhatsApp account.`,
   marks: {
     receive: "Receive",
     send: "Send",

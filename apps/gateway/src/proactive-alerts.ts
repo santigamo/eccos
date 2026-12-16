@@ -281,12 +281,15 @@ export function alertMailKind(alert: { category: ProactiveAlertCategory; wabaId:
   return raisedAt === undefined ? base : `${base}:${raisedAt}`;
 }
 
-/** The alert as the console and the email read it, with the WABA's first number. */
+/** The alert as the console and the email read it, with the WABA's first number and its owner portfolio. */
 export function alertView(sql: SqlStorage, row: { category: string; waba_id: string; code: unknown; raised_at: unknown }): ProactiveAlert {
   const phone = row.waba_id
     ? sql
         .exec("SELECT phone_number_id, display_phone_number FROM phones WHERE waba_id = ? ORDER BY phone_number_id LIMIT 1", row.waba_id)
         .toArray()[0]
+    : undefined;
+  const owner = row.waba_id
+    ? sql.exec("SELECT owner_business_id, owner_business_name FROM wabas WHERE waba_id = ?", row.waba_id).toArray()[0]
     : undefined;
   return {
     category: row.category as ProactiveAlertCategory,
@@ -295,6 +298,9 @@ export function alertView(sql: SqlStorage, row: { category: string; waba_id: str
     displayPhoneNumber: (phone?.display_phone_number as string | undefined) || null,
     code: (row.code as string | null) ?? null,
     raisedAt: Number(row.raised_at),
+    ownerBusiness: owner?.owner_business_id
+      ? { id: String(owner.owner_business_id), name: (owner.owner_business_name as string | null) ?? null }
+      : null,
   };
 }
 
