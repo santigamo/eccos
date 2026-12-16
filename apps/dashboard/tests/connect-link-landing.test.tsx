@@ -531,7 +531,7 @@ describe("the landing", () => {
     expect(host.querySelector("output")?.textContent).toContain(es.cancelled);
     await reportError("3441067");
     const said = host.querySelector("output")?.textContent ?? "";
-    expect(said).toContain("Otro porfolio empresarial tiene este número");
+    expect(said).toContain("Otro portfolio comercial tiene este número");
     expect(said).toContain("Error de Meta 3441067 · sesión f34b51d");
   });
 
@@ -542,7 +542,7 @@ describe("the landing", () => {
     await answer({ authResponse: null });
     const said = host.querySelector("output")?.textContent ?? "";
     expect(said).toContain("No conectado");
-    expect(said).toContain("Otro porfolio empresarial tiene este número");
+    expect(said).toContain("Otro portfolio comercial tiene este número");
     expect(said).toContain("Suele ser tu proveedor de WhatsApp anterior. Pide que libere el número y vuelve a este mismo enlace.");
     expect(said).toContain("Error de Meta 3441067 · sesión f34b51d");
     // The error replaces the intro, the list and the heads-up; the button stays.

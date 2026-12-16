@@ -126,7 +126,7 @@ describe("the banner", () => {
     const ownerBusiness = { id: "900100200", name: "Example Group" };
     const denied = await mount([alert({ category: "access_denied", code: "131005", ownerBusiness })], { locale: "es" });
     expect(denied.textContent).toContain(
-      "Arregla la facturación en el porfolio Example Group (ID 900100200), el propietario de esta cuenta de WhatsApp.",
+      "Arregla la facturación en el portfolio Example Group (ID 900100200), el propietario de esta cuenta de WhatsApp.",
     );
     unmount?.();
     const unnamed = await mount([alert({ code: "10", ownerBusiness: { id: "900100200", name: null } })]);

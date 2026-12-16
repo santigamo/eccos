@@ -40,7 +40,7 @@ export const es: CapabilityCopy = {
     },
   },
   owner: (name: string | null, id: string) =>
-    `Arregla la facturación en el porfolio ${name ? `${name} (ID ${id})` : `con ID ${id}`}, el propietario de esta cuenta de WhatsApp.`,
+    `Arregla la facturación en el portfolio ${name ? `${name} (ID ${id})` : `con ID ${id}`}, el propietario de esta cuenta de WhatsApp.`,
   marks: {
     receive: "Recibir",
     send: "Enviar",
