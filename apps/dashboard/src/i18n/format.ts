@@ -59,8 +59,3 @@ export const clock = (locale: Locale, zone: string, at: number, seconds = false)
 export const weekdayTime = (locale: Locale, zone: string, at: number, join: (date: string, time: string) => string): string =>
   join(weekdayDate(locale, zone, at), clock(locale, zone, at));
 
-/** The zone as the locale abbreviates it at that instant: "CET", "GMT-3", "UTC". */
-export function zoneLabel(locale: Locale, zone: string, at: number): string {
-  const parts = new Intl.DateTimeFormat(dateLocale(locale), { timeZone: zone, timeZoneName: "short" }).formatToParts(at);
-  return parts.find((p) => p.type === "timeZoneName")?.value ?? zone;
-}

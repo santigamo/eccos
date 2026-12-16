@@ -16,6 +16,7 @@ import { CaptureMailSender, mailLocale, providerTemplateId, TEMPLATE_VARIABLES }
 import { ReccadoMailSender } from "../src/auth/mail-reccado";
 import { getAuthForRequest } from "../src/auth/request-auth";
 import { saveUserLocale } from "../src/auth/user-locale";
+import { saveUserTimeZone } from "../src/auth/user-time-zone";
 import { detectLocale, LOCALES, type Locale } from "../src/i18n/locales";
 import { mail } from "../src/messages/mail";
 import type { AccountTemplateKey, MailTemplateKey } from "../src/messages/mail";
@@ -252,6 +253,8 @@ const post = (auth: { handler: (r: Request) => Promise<Response> }, path: string
     }),
   );
 const signUp = (auth: Parameters<typeof post>[0], email: string) => post(auth, "/sign-up/email", { email, password: PASSWORD, name: "Ana López" });
+const storedTimeZone = (db: Database, email: string) =>
+  (db.query("select timeZone from user where email = ?").get(email) as { timeZone: string | null }).timeZone;
 const storedLocale = (db: Database, email: string) => (db.query("select locale from user where email = ?").get(email) as { locale: string | null }).locale;
 
 describe("sign-up", () => {
@@ -414,5 +417,21 @@ describe("the switchers", () => {
     expect(await saveUserLocale(auth, request, "fr")).toBe(false);
     expect(await saveUserLocale(auth, new Request(`${BASE_URL}/`), "it")).toBe(false);
     expect(storedLocale(db, "ned@example.com")).toBe("es");
+  });
+
+  test("the browser's zone is stored canonically for the signed-in user", async () => {
+    const { db, auth, request } = await member();
+    expect(await saveUserTimeZone(auth, request, "america/sao_paulo")).toBe(true);
+    expect(storedTimeZone(db, "ned@example.com")).toBe("America/Sao_Paulo");
+    expect(await saveUserTimeZone(auth, request, "America/Sao_Paulo")).toBe(true);
+    expect(storedTimeZone(db, "ned@example.com")).toBe("America/Sao_Paulo");
+  });
+
+  test("a fixed offset, an unknown zone, or nobody signed in stores nothing", async () => {
+    const { db, auth, request } = await member();
+    expect(await saveUserTimeZone(auth, request, "+02:00")).toBe(false);
+    expect(await saveUserTimeZone(auth, request, "Mars/Olympus")).toBe(false);
+    expect(await saveUserTimeZone(auth, new Request(`${BASE_URL}/`), "Europe/Madrid")).toBe(false);
+    expect(storedTimeZone(db, "ned@example.com")).toBeNull();
   });
 });

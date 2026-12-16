@@ -500,7 +500,7 @@ describe("FromMetaPanel", () => {
     expect(html).toContain("Callback URL");
     expect(html).toContain("https://gateway.example/webhook/waba-a");
     expect(html).toContain("Connected at");
-    expect(html).toContain("2026-09-01T10:00:00.000Z");
+    expect(html).toContain('dateTime="2026-09-01T10:00:00Z"');
     expect(html).toContain("Re-subscribe");
   });
 

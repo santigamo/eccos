@@ -6,6 +6,12 @@ import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry"
 import { ownedWaba, wabaIdInput } from "./scope";
 import { isoAt, isoTime } from "./time";
 
+/** The gateway's UTC ISO time on the person's clock; null when unset or unreadable. */
+const zoned = (iso: string | null, zone: string | null) => {
+  const ms = iso === null ? Number.NaN : Date.parse(iso);
+  return Number.isFinite(ms) ? isoAt(ms, zone) : null;
+};
+
 const UNAVAILABLE_REASON = /^unavailable:(already_synced|history_sharing_off|not_permitted)(?:\||$)/;
 
 const REFUSED = "not imported: Meta refused the import for this number. The number receives messages; if sending fails with Meta error 10 or 2593184, the person should check Meta billing for a credit line left by a previous provider.";
@@ -381,7 +387,7 @@ export const numberHealthGet = defineTool({
       quality: quality ? quality.map((phone) => ({ ...phone, updatedAt: isoAt(phone.updatedAt, actor.timeZone) })) : null,
       phoneNumberId: status.connection.phoneNumberId,
       displayPhoneNumber: status.connection.displayPhone,
-      connectedAt: status.connection.connectedAt,
+      connectedAt: zoned(status.connection.connectedAt, actor.timeZone),
       counts: {
         inbound: status.counts.inbound,
         inboundByType: status.counts.inboundByType ?? {},

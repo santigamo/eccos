@@ -253,6 +253,12 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const dayIn = (at: number, zone: string) =>
   new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: zone }).format(at);
 
+/** The calendar day before a `YYYY-MM-DD` day: a day minus 24 hours lands elsewhere across a DST change. */
+const dayBefore = (day: string) => {
+  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+};
+
 /**
  * The date divider printed before an entry, or null while the day goes on. A gap of a day
  * or more since the previous message starts a new conversation; the first entry always gets its date.
@@ -268,8 +274,9 @@ export function dividerBefore(
   const day = dayIn(at, zone);
   if (previous && dayIn(previous.message.at, zone) === day) return null;
   let label = m.dates.day(at, zone);
-  if (day === dayIn(now, zone)) label = m.dates.today;
-  else if (day === dayIn(now - DAY_MS, zone)) label = m.dates.yesterday;
+  const today = dayIn(now, zone);
+  if (day === today) label = m.dates.today;
+  else if (day === dayBefore(today)) label = m.dates.yesterday;
   return { label, newConversation: previous !== undefined && at - previous.message.at >= DAY_MS };
 }
 

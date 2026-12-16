@@ -81,7 +81,7 @@ export const copilotContextGet = defineCopilotTool({
     return {
       signals: signalsOf(read, Date.now()),
       context: {
-        timeZone: call.actor.timeZone,
+        timeZone: call.actor.timeZone ?? null,
         wabas: read.map(({ waba, diagnosis, templates }) => ({
           wabaId: waba.wabaId,
           status: waba.status,

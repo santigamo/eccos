@@ -268,6 +268,17 @@ describe("date dividers", () => {
     expect(dividerBefore(undefined, after, NOON, undefined, "America/Sao_Paulo")?.label).toBe("Yesterday");
   });
 
+  test("Yesterday is the calendar day before, across a DST change", () => {
+    const madrid = (now: number, time: number) => dividerBefore(undefined, at(time), now, undefined, "Europe/Madrid")?.label;
+    // Monday 30 Mar 00:30 CEST, after the 23-hour Sunday.
+    const afterSpring = Date.UTC(2026, 2, 29, 22, 30);
+    expect(madrid(afterSpring, Date.UTC(2026, 2, 29, 10))).toBe("Yesterday");
+    expect(madrid(afterSpring, Date.UTC(2026, 2, 28, 22, 10))).toBe("28 Mar 2026");
+    // Sunday 25 Oct 23:30 CET, the 25-hour day.
+    const afterFall = Date.UTC(2026, 9, 25, 22, 30);
+    expect(madrid(afterFall, Date.UTC(2026, 9, 24, 10))).toBe("Yesterday");
+  });
+
   test("a gap of a day or more starts a new conversation, and just under it does not", () => {
     const start = Date.UTC(2026, 10, 1, 10);
     expect(dividerBefore(at(start), at(start + DAY), NOON)).toMatchObject({ newConversation: true });

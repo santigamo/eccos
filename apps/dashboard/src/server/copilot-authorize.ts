@@ -2,7 +2,7 @@ import type { CopilotAuthorizeResult } from "@eccos/console-contract";
 import type { GatewayApi } from "@eccos/gateway-contract";
 import { highestRole } from "../auth/identity";
 import { stepUpDeadline } from "../auth/step-up";
-import { isTimeZone } from "../i18n/time-zones";
+import { canonicalTimeZone } from "../i18n/time-zones";
 import { type CopilotKey, verifyCopilotToken } from "./copilot-jwt";
 
 export interface CopilotAuthorizeDeps {
@@ -53,7 +53,7 @@ export async function authorizeCopilot(deps: CopilotAuthorizeDeps, resource: str
       role,
       sessionId: claims.sid,
       stepUpUntil: deadline > now ? deadline : null,
-      timeZone: isTimeZone(live.timeZone) ? live.timeZone : null,
+      timeZone: canonicalTimeZone(live.timeZone),
     },
     expiresAt: claims.exp,
   };

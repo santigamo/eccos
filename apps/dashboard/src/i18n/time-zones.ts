@@ -4,14 +4,13 @@ export const TIME_ZONE_COOKIE = "eccos-tz";
 /** What the server renders in before the browser has said its zone (a first visit). */
 export const FALLBACK_TIME_ZONE = "UTC";
 
-/** An IANA zone this runtime can format in. */
-export function isTimeZone(value: unknown): value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > 64) return false;
+/** The IANA zone `value` names, spelled as this runtime spells it; null for a fixed offset or an unknown zone. */
+export function canonicalTimeZone(value: unknown): string | null {
+  if (typeof value !== "string" || value.length === 0 || value.length > 64 || /^[+-]/.test(value)) return null;
   try {
-    new Intl.DateTimeFormat("en", { timeZone: value });
-    return true;
+    return new Intl.DateTimeFormat("en", { timeZone: value }).resolvedOptions().timeZone;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -21,10 +20,10 @@ export function cookieTimeZone(cookieHeader: string | null | undefined): string 
     const [name, value = ""] = part.trim().split("=");
     if (name !== TIME_ZONE_COOKIE) continue;
     try {
-      const zone = decodeURIComponent(value);
-      if (isTimeZone(zone)) return zone;
+      const zone = canonicalTimeZone(decodeURIComponent(value));
+      if (zone) return zone;
     } catch {
-      return undefined;
+      // A malformed value: a later cookie of the same name may still hold one.
     }
   }
   return undefined;
@@ -33,8 +32,7 @@ export function cookieTimeZone(cookieHeader: string | null | undefined): string 
 /** The zone the browser runs in, when it says one. */
 export function browserTimeZone(): string | undefined {
   try {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return isTimeZone(zone) ? zone : undefined;
+    return canonicalTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone) ?? undefined;
   } catch {
     return undefined;
   }

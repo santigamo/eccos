@@ -429,7 +429,7 @@ export function FromMetaPanel({
         </FrameHeader>
         <dl className="my-0 -mx-(--frame-panel-px) mt-5 divide-y divide-(--line) border-y border-(--line)">
           <ReferenceRow label={m.callbackUrl} value={callbackUrl} mono />
-          <ReferenceRow label={m.connectedAt} value={connectedAt} mono />
+          <ReferenceRow label={m.connectedAt} value={<Time at={connectedAt} />} mono />
         </dl>
         <div className="mt-5">
           <ResubscribeAction wabaId={wabaId} />

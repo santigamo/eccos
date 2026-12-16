@@ -286,7 +286,7 @@ export const workspaceGet = defineTool({
       scopes: actor.scope,
       actions: actor.actions,
       elevatedUntil: actor.elevatedUntil !== null && isElevated(actor) ? isoAt(actor.elevatedUntil, actor.timeZone) : null,
-      timeZone: actor.timeZone,
+      timeZone: actor.timeZone ?? null,
       setup: { complete, steps },
       detail: complete
         ? `Setup is complete${unchecked > 0 ? ` for the ${probed.length} active WABAs checked` : ""}.${uncheckedNote}`

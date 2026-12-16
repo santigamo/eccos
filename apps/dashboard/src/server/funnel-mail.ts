@@ -7,7 +7,7 @@ import { ConsoleMailSender, deriveIdempotencyKey, mailLocale, MailProviderError,
 import { ReccadoMailSender } from "../auth/mail-reccado";
 import { dateLocale } from "../i18n/format";
 import type { Locale } from "../i18n/locales";
-import { isTimeZone } from "../i18n/time-zones";
+import { canonicalTimeZone } from "../i18n/time-zones";
 import { mail as mailCopy } from "../messages/mail";
 
 /**
@@ -112,7 +112,7 @@ export async function funnelRecipients(db: D1Database, organizationId: string): 
     .filter((row) => row.role.split(",").some((role) => MAY_RECEIVE.has(role.trim())))
     .map((row) => {
       const locale = mailLocale(undefined, row.locale);
-      const timeZone = isTimeZone(row.timeZone) ? row.timeZone : DEFAULT_MAIL_TIME_ZONE;
+      const timeZone = canonicalTimeZone(row.timeZone) ?? DEFAULT_MAIL_TIME_ZONE;
       return { email: row.email, name: row.name.trim().split(/\s+/)[0] || mailCopy[locale].fallbackName, locale, timeZone };
     });
 }

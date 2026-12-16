@@ -79,7 +79,7 @@ export function ScheduleSendSheet({
   }, []);
   const guarded = dirty || busy;
   const sendAt = instantOf(draft.when);
-  const problem = whenProblem(sendAt, Date.now(), m);
+  const problem = whenProblem(sendAt, Date.now(), m, timeZone);
 
   // The key follows the time the send will go out at, until it is typed over.
   function change(next: WhenDraft) {
@@ -101,7 +101,7 @@ export function ScheduleSendSheet({
         if (isSameSend(existing, data)) return { scheduled: existing };
         onStale();
       }
-      return { failure: scheduleFailureCopy({ ...result.data, phoneNumberId: data.phoneNumberId }, template, undefined, m, refusals) };
+      return { failure: scheduleFailureCopy({ ...result.data, phoneNumberId: data.phoneNumberId }, template, timeZone, m, refusals) };
     } catch {
       return {
         failure: { title: m.sheet.notScheduled, detail: m.sheet.couldNotComplete },
@@ -111,7 +111,7 @@ export function ScheduleSendSheet({
 
   async function submit(payload: SendTestPayload): Promise<FailureNotice | null> {
     const at = instantOf(draft.when);
-    const refused = recipientProblem(payload.to, m) ?? whenProblem(at, Date.now(), m);
+    const refused = recipientProblem(payload.to, m) ?? whenProblem(at, Date.now(), m, timeZone);
     if (refused !== null || at === null) return { title: m.sheet.notScheduled, detail: refused ?? "" };
     setBusy(true);
     const outcome = await request({ ...payload, key: draft.key, sendAt: at, expiresAt: at + draft.delayMs });

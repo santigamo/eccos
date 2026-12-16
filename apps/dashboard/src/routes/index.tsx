@@ -22,6 +22,7 @@ import {
   Page,
   StatusCounts,
   StatusTag,
+  Time,
 } from "../ui";
 import { FailureView } from "../components/dashboard/failure";
 
@@ -122,7 +123,7 @@ function StatusView({ status, scope }: { status: GatewayStatus; scope: Dashboard
           <Field label={m.wabaId} value={connection.wabaId} />
           <Field label={m.phoneNumberId} value={connection.phoneNumberId} />
           <Field label={m.displayPhone} value={connection.displayPhone} />
-          <Field label={m.connectedAt} value={connection.connectedAt} />
+          <Field label={m.connectedAt} value={connection.connectedAt ? <Time at={connection.connectedAt} /> : null} />
         </dl>
       </StatusPanel>
 
@@ -283,7 +284,7 @@ function StatusPanel({
   );
 }
 
-function Field({ label, value }: { label: string; value: string | null }) {
+function Field({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="flex justify-between gap-4 py-2">
       <dt className="text-muted-foreground text-sm">{label}</dt>

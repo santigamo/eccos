@@ -6,7 +6,7 @@
  */
 
 import { roleAllows } from "../auth/identity";
-import { isTimeZone } from "../i18n/time-zones";
+import { canonicalTimeZone } from "../i18n/time-zones";
 import { DELETE_CODES } from "../auth/oauth-grants";
 
 export interface GrantRef {
@@ -72,7 +72,7 @@ export async function readGrant(db: D1Database, grant: GrantRef, now = Date.now(
     consent: consentOf(consent?.results[0]),
     role: member?.results[0]?.role ?? null,
     elevatedUntil: until !== null && until > now ? until : null,
-    timeZone: isTimeZone(timeZone) ? timeZone : null,
+    timeZone: canonicalTimeZone(timeZone),
   };
 }
 

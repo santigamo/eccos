@@ -18,6 +18,15 @@ describe("isoAt", () => {
     expect(Date.parse(isoAt(late, "Pacific/Honolulu"))).toBe(late);
   });
 
+  it("takes the offset in force on each side of a DST change", () => {
+    const beforeSpring = Date.UTC(2026, 2, 29, 0, 59, 59);
+    expect(isoAt(beforeSpring, "Europe/Madrid")).toBe("2026-03-29T01:59:59.000+01:00");
+    expect(isoAt(beforeSpring + 1000, "Europe/Madrid")).toBe("2026-03-29T03:00:00.000+02:00");
+    // 02:30 happens twice on 25 Oct; the offset tells them apart.
+    expect(isoAt(Date.UTC(2026, 9, 25, 0, 30), "Europe/Madrid")).toBe("2026-10-25T02:30:00.000+02:00");
+    expect(isoAt(Date.UTC(2026, 9, 25, 1, 30), "Europe/Madrid")).toBe("2026-10-25T02:30:00.000+01:00");
+  });
+
   it("is UTC without a zone, or with one the runtime does not know", () => {
     expect(isoAt(WINTER, null)).toBe("2026-12-14T10:42:05.120Z");
     expect(isoAt(WINTER, "Mars/Olympus")).toBe("2026-12-14T10:42:05.120Z");

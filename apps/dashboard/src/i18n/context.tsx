@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
-import { clock, dateTime, longDate, weekdayDate, weekdayTime, zoneLabel } from "./format";
+import { clock, dateTime, longDate, weekdayDate, weekdayTime } from "./format";
 import { type Catalog, type Locale, localeCookie } from "./locales";
 import { browserTimeZone, FALLBACK_TIME_ZONE, timeZoneCookie } from "./time-zones";
 
@@ -80,7 +80,6 @@ export function useTimes() {
       weekdayDate: (at: number) => weekdayDate(locale, zone, at),
       weekdayTime: (at: number, join: (date: string, time: string) => string) => weekdayTime(locale, zone, at, join),
       clock: (at: number, seconds = false) => clock(locale, zone, at, seconds),
-      zoneLabel: (at: number) => zoneLabel(locale, zone, at),
     }),
     [locale, zone],
   );

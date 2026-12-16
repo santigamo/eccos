@@ -32,7 +32,7 @@ export function Time({
   className?: string
 }) {
   const times = useTimes()
-  const ms = at == null || at === "" ? Number.NaN : Number(at)
+  const ms = typeof at === "string" && !/^-?\d+$/.test(at) ? Date.parse(at) : at == null || at === "" ? Number.NaN : Number(at)
   if (!Number.isFinite(ms)) return <>{"\u2014"}</>
   const exact = exactUtc(ms)
   return (
