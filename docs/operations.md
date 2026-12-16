@@ -641,8 +641,13 @@ mark it, both only on an `active` row:
   is about an earlier onboarding and is ignored. A `DISABLED_UPDATE` with `REINSTATE` makes a WABA
   disconnected for `account_disabled` active again and records the lift's time (`reinstated_at`); a
   `DISABLE` older than that, delivered late, changes nothing. Every other event
-  (`ACCOUNT_VIOLATION`, `ACCOUNT_RESTRICTION`, `PARTNER_ADDED`, `ACCOUNT_OFFBOARDED`, ...) changes
+  (`ACCOUNT_VIOLATION`, `ACCOUNT_RESTRICTION`, `ACCOUNT_OFFBOARDED`, ...) changes
   nothing, and every one is logged as `webhook_account_update`.
+- **A signup that lost its code.** `PARTNER_ADDED` or `PARTNER_APP_INSTALLED` (naming this app, or
+  no app) for a WABA no account registers is recorded (`orphan_partner_recorded`). Registering it
+  clears the row; still unregistered 30 minutes later, the cron posts one Telegram ops alert with
+  the accounts that had an open connect attempt (`orphan_partner_alert`). Healthy signups get
+  `PARTNER_ADDED` up to 7 minutes before the code exchange, hence the delay. Rows go after 7 days.
 - **The daily Graph read**, in the five-minute cron after the funnel's timers and mail: up to 20
   active WABAs per run, each read with `GET /<wabaId>?fields=id` and its own token, about once a day
   (a day plus up to six hours, so WABAs connected together drift apart; skipped in the day after it

@@ -24,6 +24,7 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `webhook_hold_failed` | Holding a batch failed (answered 503, Meta retries) | `wabaIds`, `bodyBytes`, `errorType` |
 | `webhook_sync_captured` | A coexistence sync payload was stored | `wabaId`, `fields`, and what was stored |
 | `webhook_account_update` | One per `account_update` change, acted on or not (a webhook carrying only these logs no `webhook_ignored`) | `wabaId` (`value.waba_info.waba_id` when present, else the entry id), `metaEvent` (Meta's `value.event`, e.g. `PARTNER_REMOVED`; `?` when absent), `details` (the rest of `value`: key paths, with a value only when it looks like a Meta enum, e.g. `disconnection_info.reason=PRIMARY_INACTIVITY`; `actor` keeps its key names only), `at` (Meta's event time, ms), `action` (`disconnect`, `reinstate`, `check` for a partner event that does not name this app: Graph is read for that WABA at once, or null), `changed` (the WABA's status moved). A failed write is logged with `status` 503 and `errorType`, and Meta retries |
+| `orphan_partner_recorded` | A `PARTNER_ADDED` or `PARTNER_APP_INSTALLED` (naming this app, or no app) for a WABA no account registers was recorded; the cron alerts if it stays unregistered (see `orphan_partner_alert`) | `wabaId`, `metaEvent` |
 | `waba_disconnected` | An active WABA became `disconnected` | `accountId`, `wabaId`, `reason`, `source` (`webhook`, or `meta_check` from the cron). Not a `logEvent` line: no `status` or `correlationId` |
 
 `webhook_ignored.reason`:
@@ -90,6 +91,7 @@ These lines carry no `area` or `status`.
 | `waba_disconnected` | See the webhook table above | `source: meta_check` here |
 | `waba_removed` | A WABA was removed from its account, or the account did not own it (`changed: false`) | `accountId`, `wabaId`, `by` (`operator` or `console`), `changed`, `phoneNumberIds`, `unsubscribed` (Meta accepted the `DELETE subscribed_apps`), `stopped` (`{ scheduled, broadcasts }` cancelled or stopped; null when that call failed) |
 | `waba_remove_refused` | A removal changed nothing | `accountId`, `wabaId`, `by`, `error` (`provisioning`, or the operator guard's message) |
+| `orphan_partner_alert` | A WABA recorded by `orphan_partner_recorded` was still unregistered 30 minutes later: one Telegram ops alert, never repeated; the row is purged after 7 days (`level: warn`) | `wabaId`, `metaEvent` (the last one), `firstSeen` (ms), `candidates` (accounts with an unconsumed connect state when the events arrived), `result` (`sent`, `failed` or `disabled`) |
 | `waba_meta_check_suspended` | Two or more WABAs of one run were refused definitively: none was counted, and one Telegram ops alert goes out at most once a day (`level: warn`) | `refused`, `checked`, `verdicts` |
 | `waba_phone_reconcile` | An active WABA got a batch for a number it does not register, so its numbers were read from Graph (at most once per 15 minutes per WABA) | `accountId`, `wabaId`, `phoneNumberId` (the one that started it), `outcome` (`adopted`, or why not: `subscription_required` the plan allows no more numbers, `registered_elsewhere` another WABA has it, `not_listed` Meta does not list it, `failed` the read or the adoption failed; or Graph's list is not used: `waba_inactive` the WABA is no longer the account's and active, `reconnecting` a reconnect waits and its token may replace the stored one, so Graph is not asked and what is held waits for the reconnect's release; in both, the next batch may start another), `released`, `discarded` (held events) |
 | `waba_phone_reconcile_failed` | Ending a phone reconcile failed; its held batches wait for the next release or expire (`level: warn`) | `accountId`, `wabaId`, `phoneNumberId`, `outcome` |
@@ -116,6 +118,10 @@ and logs an `area = ops-alert` warning.
 - **Daily Meta check refused several WABAs at once:** two or more definitive refusals in one cron
   run, so nothing was marked disconnected. At most once a day. Matching logs:
   `waba_meta_check_suspended`. A single WABA disconnected raises no alert.
+- **Meta added the app to a WABA nobody registered:** a signup finished at Meta but the console
+  never got its code, so no account has the WABA 30 minutes after `PARTNER_ADDED` or
+  `PARTNER_APP_INSTALLED`. Once per WABA, naming the accounts with an open connect attempt.
+  Matching logs: `orphan_partner_recorded`, `orphan_partner_alert`.
 - **A number could not be adopted:** an active WABA gets messages for a number Eccos could not
   adopt (`waba_phone_reconcile` outcome `subscription_required`, `registered_elsewhere`, `not_listed`
   or `failed`), so they are discarded. At most once a

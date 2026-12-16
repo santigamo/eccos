@@ -36,6 +36,7 @@ import { exportStream } from "./export-stream";
 import { exportCooldownMs } from "./export-usage";
 import { isSubscriptionRequired, SEND_REFUSED_ERROR, SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { reconcileWabaPhones } from "./phone-reconcile";
+import { alertOrphanPartners, ORPHAN_PARTNER_EVENTS } from "./orphan-partners";
 import { reconcilePendingWabas, reconcileWaba } from "./provisioning";
 import { syncFieldsByWaba } from "./sync-capture";
 import { parseAccountUpdates } from "@eccos/core/account-update";
@@ -323,11 +324,12 @@ const PARTNER_REASONS: ReadonlySet<string> = new Set(["partner_removed", "app_un
 async function applyAccountUpdates(c: AppContext, cid: string, payload: unknown): Promise<number> {
   const cp = getControlPlane(c.env);
   const updates = parseAccountUpdates(payload);
+  const appId = getAppConfig(c.env).META_APP_ID;
   for (const update of updates) {
     const wabaId = update.wabaId !== null && WABA_ID_PATTERN.test(update.wabaId) ? update.wabaId : null;
     // A partner event that does not name this app may be about another partner: Graph decides.
     const partnerEvent = update.action?.kind === "disconnect" && PARTNER_REASONS.has(update.action.reason);
-    const ours = !partnerEvent || update.partnerAppId === getAppConfig(c.env).META_APP_ID;
+    const ours = !partnerEvent || update.partnerAppId === appId;
     const action = update.action === null ? null : ours ? update.action.kind : "check";
     const meta = { wabaId, metaEvent: update.event, details: update.details, at: update.at, action };
     let accountId: string | null = null;
@@ -340,6 +342,8 @@ async function applyAccountUpdates(c: AppContext, cid: string, payload: unknown)
         if (waba?.status === "active") c.executionCtx.waitUntil(checkWaba(c.env, waba.accountId, wabaId).catch(() => undefined));
       } else if (wabaId && update.action?.kind === "reinstate") {
         accountId = await cp.reinstateDisabledWaba(wabaId, update.at);
+      } else if (wabaId && ORPHAN_PARTNER_EVENTS.has(update.event) && (update.partnerAppId ?? appId) === appId) {
+        if (await cp.recordOrphanPartner(wabaId, update.event)) logEvent("orphan_partner_recorded", cid, 200, { wabaId, metaEvent: update.event });
       }
     } catch (error) {
       logEvent("webhook_account_update", cid, 503, { ...meta, changed: false, errorType: error instanceof Error ? error.name : "unknown" });
@@ -1557,6 +1561,9 @@ const worker = {
     // Last: up to 20 Graph reads must not delay the funnel's timers and mail.
     await checkActiveWabas(env).catch(() =>
       console.warn(JSON.stringify({ level: "warn", area: "meta_check", event: "meta-check-error" })),
+    );
+    await alertOrphanPartners(env).catch(() =>
+      console.warn(JSON.stringify({ level: "warn", area: "orphan_partners", event: "alert-error" })),
     );
     await purgeRemovedWabas(env).catch(() =>
       console.warn(JSON.stringify({ level: "warn", area: "purge", event: "purge-error" })),

@@ -100,6 +100,7 @@ import {
 import { opsAlertsEnabled, sendOpsAlert } from "./ops-alert";
 import { type TokenHealth, tokenFingerprint } from "./token-health";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
+import { ORPHAN_PARTNERS_SCHEMA, type OrphanPartner, claimOrphanAlerts, clearOrphanPartner, recordOrphanPartner } from "./orphan-partners";
 import { WABA_REMOVALS_SCHEMA, cancelOwnRemoval, clearRemoval, duePurges, recordRemoval, removedOwnerOf } from "./waba-removals";
 import { parseWabaReference } from "./waba-reference";
 import {
@@ -1024,6 +1025,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       for (const statement of PROACTIVE_ALERTS_SCHEMA) this.sql.exec(statement);
       this.sql.exec(SECRET_CLAIMS_SCHEMA);
       this.sql.exec(WABA_REMOVALS_SCHEMA);
+      this.sql.exec(ORPHAN_PARTNERS_SCHEMA);
       this.sql.exec(META_CHECK_STATE_SCHEMA);
       const secretClaimColumns = this.sql.exec("PRAGMA table_info(secret_claims)").toArray();
       for (const column of SECRET_CLAIMS_ADDED_COLUMNS) {
@@ -2221,6 +2223,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           );
         }
         cancelOwnRemoval(this.sql, item.accountId, item.wabaId);
+        clearOrphanPartner(this.sql, item.wabaId);
         if (item.phones.length > 0) this.markConnected(item.accountId, registeredAt);
       }
       return outcome;
@@ -2405,6 +2408,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           );
         }
         cancelOwnRemoval(this.sql, item.accountId, item.wabaId);
+        clearOrphanPartner(this.sql, item.wabaId);
         if (item.phones.length > 0) this.markConnected(item.accountId, now);
         this.recordSession(item.wabaId, item.session);
       }
@@ -2941,6 +2945,15 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   dueWabaPurges(limit: number): string[] {
     return duePurges(this.sql, limit);
+  }
+
+  /** False when an account registers the WABA (`orphan-partners.ts`). */
+  recordOrphanPartner(wabaId: string, event: string): boolean {
+    return recordOrphanPartner(this.sql, validateWabaId(wabaId, "wabaId"), event, Date.now());
+  }
+
+  claimOrphanPartnerAlerts(now = Date.now()): OrphanPartner[] {
+    return claimOrphanAlerts(this.sql, now);
   }
 
   /** True at most once a day: the daily check's mass-failure alert (`meta-check.ts`). */
