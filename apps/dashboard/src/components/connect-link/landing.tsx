@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AuthCard } from "../auth/auth-page";
 import { FrameDescription, FrameHeader, FrameTitle } from "../reui/frame";
 import { Button } from "../ui/button";
@@ -25,7 +25,8 @@ type Screen =
   | { at: "loading" }
   | { at: "message"; text: Say }
   | { at: "ready"; view: Ready }
-  | { at: "done"; title?: Say; text: Say };
+  /** `undo` leads back from an answer the reader may have given too soon. */
+  | { at: "done"; title?: Say; text: Say; undo?: () => void };
 
 /**
  * The connection link's landing page: Meta Embedded Signup for a number on the
@@ -116,24 +117,24 @@ export function ConnectLinkLanding({
     function onMessage(event: MessageEvent) {
       const parsed = parseSessionEvent(event.origin, event.data);
       if (!parsed) return;
-      const meta = posted.current;
-      // A window from an earlier attempt must not count toward this one.
-      if (!meta.window || postingWindows(event.source).includes(meta.window)) {
-        meta.count += 1;
-        if (parsed.currentStep) meta.step = parsed.currentStep;
-      }
-      if (parsed.errorCode) reported.current = parsed;
-      else if (parsed.event !== "CANCEL") reported.current = null;
       const link = token.current;
       // Meta can report an error before `start` stored the attempt the gateway charges it to.
       if (link && parsed.errorCode && pendingStart.current) void pendingStart.current.catch(() => null).then(() => api.event(link, parsed));
       else if (link) api.event(link, parsed);
-      // Meta's word after the close: its error, or proof the window was used and the close was a cancel.
+      const meta = posted.current;
+      // A window from an earlier attempt must not touch this one.
+      if (meta.window && !postingWindows(event.source).includes(meta.window)) return;
+      meta.count += 1;
+      if (parsed.currentStep) meta.step = parsed.currentStep;
+      if (parsed.errorCode) reported.current = parsed;
+      else if (parsed.event !== "CANCEL") reported.current = null;
+      // Meta's word after the close: its error, or its CANCEL proving the lost window was a cancel.
+      // Any other message shows the lost window alive, so it stays lost.
       if (cancelledAt.current === attempt.current) {
         setNote((now) =>
           parsed.errorCode && (now?.tone === "notice" || now?.tone === "lost")
             ? { tone: "meta", event: parsed }
-            : now?.tone === "lost"
+            : now?.tone === "lost" && parsed.event === "CANCEL"
               ? { text: (c) => c.cancelled, tone: "notice" }
               : now,
         );
@@ -142,6 +143,14 @@ export function ConnectLinkLanding({
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, [api]);
+
+  // The lost screen replaces the page: focus its title, so a reader hears where they are.
+  const lostTitle = useRef<HTMLHeadingElement>(null);
+  const lostLine = useId();
+  const lostShown = screen.at === "ready" && note?.tone === "lost";
+  useEffect(() => {
+    if (lostShown) lostTitle.current?.focus();
+  }, [lostShown]);
 
   if (screen.at === "loading" || screen.at === "message") {
     return (
@@ -157,6 +166,11 @@ export function ConnectLinkLanding({
           {screen.title ? <FrameTitle>{screen.title(copy)}</FrameTitle> : null}
           <FrameDescription>{screen.text(copy)}</FrameDescription>
         </FrameHeader>
+        {screen.undo ? (
+          <Button type="button" variant="outline" size="lg" className="h-12 text-[15px] font-medium" onClick={screen.undo}>
+            {copy.lost.notFinished}
+          </Button>
+        ) : null}
       </Card>
     );
   }
@@ -317,27 +331,48 @@ export function ConnectLinkLanding({
         ? copy.scriptBlocked
         : null;
   const error = note?.tone === "meta" ? reportedError(copy, note.event, lastPath.current) : null;
+  const backLink = view.back ? (
+    <a href={view.back} className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">
+      {copy.back}
+    </a>
+  ) : null;
   if (note?.tone === "lost" && !blocked) {
+    // Recorded so whoever looks into the number sees the customer said they finished in Meta.
+    const finished = () => {
+      if (token.current) api.event(token.current, { event: "LOST_WINDOW_FINISHED" });
+      setScreen({ at: "done", text: (c) => c.lost.told(view.inviter), undo: () => setScreen({ at: "ready", view }) });
+    };
     return (
       <Card copy={copy}>
         <FrameHeader className="gap-1.5 p-0">
-          <FrameTitle>{copy.lost.title}</FrameTitle>
-          <FrameDescription>{copy.lost.line}</FrameDescription>
+          <h2
+            ref={lostTitle}
+            tabIndex={-1}
+            aria-describedby={lostLine}
+            data-slot="frame-panel-title"
+            className="m-0 text-sm font-semibold outline-none"
+          >
+            {copy.lost.title}
+          </h2>
+          <FrameDescription id={lostLine}>{copy.lost.line}</FrameDescription>
         </FrameHeader>
         <div className="flex flex-col gap-3">
           <p className="m-0 text-sm font-medium text-foreground">{copy.lost.question}</p>
-          <Button
-            type="button"
-            size="lg"
-            className="h-12 text-[15px] font-semibold"
-            onClick={() => setScreen({ at: "done", text: (c) => c.lost.told(view.inviter) })}
-          >
+          <Button type="button" size="lg" className="h-12 text-[15px] font-semibold" onClick={finished}>
             {copy.lost.finished}
           </Button>
-          <Button type="button" variant="outline" onClick={() => connect(lastPath.current ?? "business-app")} disabled={!sdk}>
+          <Button
+            type="button"
+            variant="outline"
+            size="lg"
+            className="h-12 text-[15px] font-medium"
+            onClick={() => connect(lastPath.current ?? "business-app")}
+            disabled={!sdk}
+          >
             {copy.lost.reopen}
           </Button>
         </div>
+        {backLink}
       </Card>
     );
   }
@@ -417,11 +452,7 @@ export function ConnectLinkLanding({
           ) : null}
         </div>
       )}
-      {view.back ? (
-        <a href={view.back} className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">
-          {copy.back}
-        </a>
-      ) : null}
+      {backLink}
     </Card>
   );
 }

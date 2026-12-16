@@ -823,9 +823,10 @@ describe("Eccos lost Meta's window", () => {
   /** Meta's window is reported closed `after` ms after opening, with this page's focus as given and no Meta message. */
   async function lost({ after = 0, focused = true, locale = "en" as Locale } = {}) {
     const host = await wizard({ locale });
+    const opened = realNow();
+    Date.now = () => opened;
     await press(host, connectFlow[locale].start.open.action);
     await settle();
-    const opened = realNow();
     Date.now = () => opened + after;
     document.hasFocus = () => focused;
     await act(async () => loginCallback?.({ authResponse: null }));
@@ -885,6 +886,31 @@ describe("Eccos lost Meta's window", () => {
     expect(heading(host)).toBe(LOST);
     await post("CANCEL", { current_step: "ASSET_SELECTION" });
     expect(heading(host)).toBe("Where did you get stuck?");
+  });
+
+  test.each([
+    ["a step", "STEP", { current_step: "ASSET_SELECTION" }],
+    ["FINISH", "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING", {}],
+  ])("%s after the close shows the window alive: it stays lost", async (_, event, data) => {
+    const host = await lost();
+    await post(event, data);
+    expect(heading(host)).toBe(LOST);
+  });
+
+  test("Meta's error landing just after the close replaces it", async () => {
+    const host = await lost();
+    await post("ERROR", { error_code: "3441067", session_id: "f34b51d" });
+    expect(heading(host)).not.toBe(LOST);
+    expect(host.textContent).toContain("f34b51d");
+  });
+
+  test("a late CANCEL while writing to Santi leaves focus in the message", async () => {
+    const host = await lost();
+    await press(host, "Yes, I finished");
+    const message = host.querySelector("textarea");
+    act(() => message?.focus());
+    await post("CANCEL");
+    expect(document.activeElement).toBe(message);
   });
 
   test.each(["es", "pt"] as const)("speaks the console's language: %s", async (locale) => {

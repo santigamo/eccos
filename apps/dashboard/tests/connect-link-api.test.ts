@@ -371,6 +371,13 @@ describe("the boundary", () => {
     });
   });
 
+  test("a customer who says they finished in a window Eccos lost is audited", async () => {
+    await harness().call("event", { event: { event: "LOST_WINDOW_FINISHED" } });
+    const audit = JSON.parse(logged.find((line) => line.includes('"action":"connect_session_event"')) ?? "{}");
+    expect(audit.outcome).toBe("success");
+    expect(audit.resource).toMatchObject({ via: "connect_link", event: "LOST_WINDOW_FINISHED" });
+  });
+
   test("only a wrong token can be refused for trying too often", async () => {
     const wrong = harness({ grant: null });
     wrong.block();

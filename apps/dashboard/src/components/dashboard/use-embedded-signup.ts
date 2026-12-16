@@ -225,10 +225,12 @@ export function useEmbeddedSignup({
         // An error the customer got past is not why the window closed.
         if (parsed.errorCode) mine.error = { code: parsed.errorCode, sessionId: parsed.sessionId };
         else if (parsed.event !== "CANCEL") mine.error = undefined;
-        // Meta's CANCEL can land just after the window closed: the notice catches up.
+        // Meta's CANCEL can land just after the window closed: the notice catches up. Only a CANCEL
+        // or an error replaces a lost window; any other message shows it alive.
+        const lostStays = !parsed.errorCode && parsed.event !== "CANCEL";
         if (mine.cancelled && mine.attempt === attempt.current) {
           setFeedback((now) =>
-            now?.tone === "notice" || now?.tone === "meta" ? cancelledFeedback(mine) : now,
+            (now?.tone === "notice" && !(now.lost && lostStays)) || now?.tone === "meta" ? cancelledFeedback(mine) : now,
           );
         }
       }

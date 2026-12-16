@@ -108,6 +108,8 @@ export function ConnectWizard({
   }, [live.openedAt]);
 
   // Each new screen moves focus to its heading, so a reader hears where they are. Not on first paint.
+  // A trouble that changes behind another view, as a late CANCEL does while writing, is not a new screen.
+  const screenKey = view === "trouble" ? trouble : view;
   const root = useRef<HTMLDivElement>(null);
   const painted = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs on each new screen to move focus; reads only refs.
@@ -118,7 +120,7 @@ export function ConnectWizard({
     }
     const target = root.current?.querySelector<HTMLElement>("h2") ?? root.current?.querySelector<HTMLElement>("section");
     target?.focus();
-  }, [view, trouble]);
+  }, [screenKey]);
 
   function open(next: ConnectPath) {
     if (!canOpen && !signup.block) return;
