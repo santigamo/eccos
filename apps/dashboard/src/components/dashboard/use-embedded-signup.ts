@@ -8,7 +8,7 @@ import {
   recordConnectSessionEvent,
   startConnect,
 } from "../../server/gateway";
-import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk } from "../../lib/facebook-sdk";
+import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk, postingWindows } from "../../lib/facebook-sdk";
 import { type ConnectPath, closeFacts, isFinishEvent, loginOptions, parseSessionEvent } from "../../lib/embedded-signup";
 import { track, trackSessionEvent } from "../../lib/analytics";
 import { failureCopy } from "../../lib/failure";
@@ -195,8 +195,13 @@ export function useEmbeddedSignup({
     function onMessage(event: MessageEvent) {
       const parsed = parseSessionEvent(event.origin, event.data);
       if (!parsed) return;
-      const matched = event.source ? sessions.current.get(event.source) : undefined;
-      if (!matched || matched.attempt === attempt.current) {
+      const matched = postingWindows(event.source)
+        .map((source) => sessions.current.get(source))
+        .find((session) => session !== undefined);
+      const latest = current.current;
+      // An unmatched message counts only while the current attempt's own window could not be observed.
+      const mine = matched ?? (latest?.attempt === attempt.current && !latest.observed ? latest : undefined);
+      if (mine?.attempt === attempt.current) {
         stopWatch.current?.();
         setFeedback((now) => (now?.tone === "slow" ? null : now));
         // Meta's window is demonstrably open, and FINISH says its screens are done.
@@ -210,8 +215,6 @@ export function useEmbeddedSignup({
               },
         );
       }
-      const latest = current.current;
-      const mine = matched ?? (latest?.attempt === attempt.current && !latest.observed ? latest : undefined);
       if (mine) {
         mine.count += 1;
         if (parsed.currentStep) mine.step = parsed.currentStep;
@@ -412,6 +415,7 @@ export function useEmbeddedSignup({
         (opened) => {
           refused = opened === null;
           mySession.observed = opened !== null;
+          if (opened) sessions.current.set(opened, mySession);
         },
       );
     } catch (err) {
@@ -428,7 +432,6 @@ export function useEmbeddedSignup({
     if (settled) return;
     // `undefined` means `window.open` was not observable: a window may exist.
     if (popup) {
-      sessions.current.set(popup, mySession);
       setLive((now) => ({ ...now, openedAt: now.openedAt ?? Date.now() }));
       track("es_popup_open");
     }

@@ -617,6 +617,61 @@ describe("the add-number dialog in a real DOM", () => {
     expect(events).not.toContainEqual(expect.objectContaining({ event: "POPUP_CLOSED", currentStep: "PHONE_NUMBER_SETUP" }));
   });
 
+  test("a message Meta posts from a frame inside its window counts toward that window's attempt", async () => {
+    const events: unknown[] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: unknown }).data);
+      return { ok: true };
+    };
+    const { popup } = await openObserved();
+    await settle();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.facebook.com",
+          source: { top: popup } as unknown as MessageEventSource,
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "PHONE_NUMBER_SETUP" } }),
+        }),
+      );
+    });
+    await act(async () => loginCallback?.({ authResponse: null }));
+    await wait(40);
+    expect(events).toContainEqual(
+      expect.objectContaining({ event: "POPUP_CLOSED", currentStep: "PHONE_NUMBER_SETUP", popupObserved: true, metaEvents: 1 }),
+    );
+  });
+
+  test("an answer inside login still counts the CANCEL its window posts just after", async () => {
+    const events: unknown[] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: unknown }).data);
+      return { ok: true };
+    };
+    const popup = { closed: false };
+    const original = window.open;
+    window.open = (() => popup) as unknown as typeof window.open;
+    (window as unknown as { FB: { login: unknown } }).FB.login = (cb: LoginCallback) => {
+      window.open("https://www.facebook.com/", "_blank");
+      cb({ authResponse: null });
+    };
+    const host = await mountDialog(undefined, { abandonDelayMs: 100 });
+    await launch(host, APP);
+    window.open = original;
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.facebook.com",
+          source: popup as unknown as MessageEventSource,
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "PHONE_NUMBER_SETUP" } }),
+        }),
+      );
+    });
+    await wait(150);
+    expect(events).toContainEqual(
+      expect.objectContaining({ event: "POPUP_CLOSED", currentStep: "PHONE_NUMBER_SETUP", popupObserved: true, metaEvents: 1 }),
+    );
+  });
+
   test("closing the window after Meta reported a step records that step", async () => {
     const events: unknown[] = [];
     const tracked: [string, unknown][] = [];
@@ -680,7 +735,7 @@ describe("the add-number dialog in a real DOM", () => {
           }),
         );
       });
-    return { host, post };
+    return { host, post, popup };
   }
 
   const QR = { current_step: "WHATSAPP_BUSINESS_APP_ONBOARDING_QR_CODE" };

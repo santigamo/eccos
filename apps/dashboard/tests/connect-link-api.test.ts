@@ -186,6 +186,7 @@ describe("start", () => {
       ["start", "acc_agency"],
     ]);
     expect(h.strikes).toEqual(["starts:link_1"]);
+    expect(JSON.parse(logged.at(-1) ?? "{}").resource).toMatchObject({ step: "start", browser: "safari", os: "ios", mobile: true });
   });
 
   test("refuses a closed workspace and a dead link without minting a state", async () => {

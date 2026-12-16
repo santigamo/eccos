@@ -8,7 +8,7 @@ import type { ConnectLinkCopy } from "../../messages/connect-link/en";
 import { forgetLinkToken, takeLinkToken } from "../../lib/connect-link/token";
 import { type ReportedSignupError, isSignupErrorCode } from "../../lib/connect-result";
 import { type ConnectPath, type SessionEvent, closeFacts, loginOptions, parseSessionEvent } from "../../lib/embedded-signup";
-import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk } from "../../lib/facebook-sdk";
+import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk, postingWindows } from "../../lib/facebook-sdk";
 import { LanguageSwitch } from "../connect-wizard/language-switch";
 import { cn } from "@/lib/utils";
 
@@ -116,7 +116,7 @@ export function ConnectLinkLanding({
       if (!parsed) return;
       const meta = posted.current;
       // A window from an earlier attempt must not count toward this one.
-      if (!meta.window || event.source === meta.window) {
+      if (!meta.window || postingWindows(event.source).includes(meta.window)) {
         meta.count += 1;
         if (parsed.currentStep) meta.step = parsed.currentStep;
       }
