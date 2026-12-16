@@ -66,6 +66,8 @@ type Session = {
   attempt: number;
   count: number;
   step?: string;
+  /** A FINISH came: the CANCEL Meta sends as its last screen closes is no cancel. */
+  finished?: boolean;
   /** The error the customer reported from inside the flow, while nothing but a CANCEL has followed it. */
   error?: { code?: string; sessionId?: string };
   openedAt: number;
@@ -222,12 +224,13 @@ export function useEmbeddedSignup({
       if (mine) {
         mine.count += 1;
         if (parsed.currentStep) mine.step = parsed.currentStep;
+        if (isFinishEvent(parsed.event)) mine.finished = true;
         // An error the customer got past is not why the window closed.
         if (parsed.errorCode) mine.error = { code: parsed.errorCode, sessionId: parsed.sessionId };
         else if (parsed.event !== "CANCEL") mine.error = undefined;
         // Meta's CANCEL can land just after the window closed: the notice catches up. Only a CANCEL
-        // or an error replaces a lost window; any other message shows it alive.
-        const lostStays = !parsed.errorCode && parsed.event !== "CANCEL";
+        // or an error replaces a lost window; any other message shows it alive, as does a CANCEL after a FINISH.
+        const lostStays = !parsed.errorCode && (parsed.event !== "CANCEL" || mine.finished === true);
         if (mine.cancelled && mine.attempt === attempt.current) {
           setFeedback((now) =>
             (now?.tone === "notice" && !(now.lost && lostStays)) || now?.tone === "meta" ? cancelledFeedback(mine) : now,

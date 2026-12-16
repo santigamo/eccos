@@ -147,6 +147,17 @@ export const en = {
     label: "Did you finish in Meta?",
     finished: { action: "Yes, I finished" },
     reopen: { action: "No, open Meta again" },
+    /** They said they finished there: nothing reached Eccos, and the remedy is to repeat it elsewhere. */
+    told: {
+      title: "Your number is not connected yet",
+      line: "What you did in Meta did not reach Eccos.",
+      detail: "Try repeating the connection in another browser.",
+      copy: { action: "Copy link" },
+      back: { action: "Back, I didn't finish" },
+      /** Read as: again, then the link. */
+      again: "If it happens again,",
+      write: { action: "write to us" },
+    },
   },
 
   said: {

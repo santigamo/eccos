@@ -127,6 +127,15 @@ export const es: ConnectCopy = {
     label: "¿Has terminado en Meta?",
     finished: { action: "Sí, he terminado" },
     reopen: { action: "No, reabrir Meta" },
+    told: {
+      title: "Tu número aún no está conectado",
+      line: "Lo que hiciste en Meta no llegó a Eccos.",
+      detail: "Prueba a repetir la conexión en otro navegador.",
+      copy: { action: "Copiar enlace" },
+      back: { action: "Volver, no he terminado" },
+      again: "Si vuelve a pasar,",
+      write: { action: "escríbenos" },
+    },
   },
 
   said: {

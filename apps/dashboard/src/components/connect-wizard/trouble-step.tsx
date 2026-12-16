@@ -7,7 +7,7 @@ import { errors } from "../../messages/errors";
 import { CopilotEntry } from "../copilot";
 import { useConnectCopy } from "./copy";
 import { FixCardView, Refs } from "./fix-card";
-import { LostStep, SaidStep, StuckStep } from "./stuck-step";
+import { LostFinishedStep, LostStep, SaidStep, StuckStep } from "./stuck-step";
 import { BackAction, PRIMARY_ACTION_CLASS, PrimaryAction, TEXT_LINK, TextAction, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
 import { cn } from "@/lib/utils";
 
@@ -24,6 +24,7 @@ export function TroubleStep({
   onOtherNumber,
   onPick,
   onShow,
+  onWrite,
   checking = false,
 }: {
   trouble: Trouble;
@@ -36,6 +37,8 @@ export function TroubleStep({
   onPick: (picked: PickedBlocker) => void;
   /** Show another blocker's card. */
   onShow: (blocker: ExclusiveBlocker) => void;
+  /** Open the message to the founder. */
+  onWrite: () => void;
   /** Reached from the start screen's checklist: the card explains, and Back returns to it. */
   checking?: boolean;
 }) {
@@ -49,6 +52,8 @@ export function TroubleStep({
       return <StuckStep onPick={onPick} onReopen={() => onRetry()} onOtherNumber={onOtherNumber} />;
     case "lost":
       return <LostStep onPick={onPick} onReopen={() => onRetry()} onOtherNumber={onOtherNumber} />;
+    case "lost-finished":
+      return <LostFinishedStep onBack={onBack ?? onOtherNumber} onWrite={onWrite} />;
     case "said":
       return <SaidStep onPick={(blocker) => onPick(blocker)} onBack={onBack ?? onOtherNumber} />;
     case "meta": {

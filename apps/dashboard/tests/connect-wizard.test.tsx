@@ -813,6 +813,7 @@ describe("Meta's window closed without a code", () => {
 
 describe("Eccos lost Meta's window", () => {
   const LOST = "Eccos lost contact with Meta's window";
+  const TOLD = connectFlow.en.lost.told;
   const realNow = Date.now;
   const realFocus = document.hasFocus;
   afterEach(() => {
@@ -844,15 +845,50 @@ describe("Eccos lost Meta's window", () => {
     expect(host.textContent).toContain("Use another number");
   });
 
-  test("Yes, I finished writes to Santi with how soon the window was lost", async () => {
+  test("Yes, I finished is recorded and gives the next step: repeat it in another browser", async () => {
+    const recorded: unknown[] = [];
+    stubs.recordConnectSessionEvent = async (input) => {
+      recorded.push((input as { data: unknown }).data);
+      return { ok: true };
+    };
+    const copied: string[] = [];
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
+    try {
+      const host = await lost({ after: 2_400 });
+      await press(host, "Yes, I finished");
+      const title = host.querySelector("h2");
+      expect(title?.textContent).toBe(TOLD.title);
+      expect(document.activeElement).toBe(title);
+      expect(host.textContent).toContain(TOLD.line);
+      expect(host.textContent).toContain(TOLD.detail);
+      expect(recorded).toContainEqual({ event: "LOST_WINDOW_FINISHED" });
+      expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "finished" }]);
+      // Its own line to the founder stands in for the one under every other screen.
+      expect(host.textContent).not.toContain("Stuck? Write to Santi");
+      const copy = control(host, TOLD.copy.action);
+      await act(async () => copy.click());
+      await settle();
+      expect(copied).toEqual([`${window.location.origin}${window.location.pathname}`]);
+      expect(copy.textContent).toBe("Copied");
+      await press(host, TOLD.back.action);
+      expect(heading(host)).toBe(LOST);
+      expect(document.activeElement).toBe(host.querySelector("h2"));
+    } finally {
+      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+      else delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+
+  test("if it happens again, the line to Santi carries how soon the window was lost", async () => {
     const host = await lost({ after: 2_400 });
     await press(host, "Yes, I finished");
+    await press(host, TOLD.write.action);
     expect(heading(host)).toBe("Write to me, we'll fix it");
     expect(host.textContent).toContain("Lost Meta's window 2.4 s after opening, no Meta message");
-    expect(host.textContent).toContain("Last screen: lost");
-    expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "finished" }]);
+    expect(host.textContent).toContain("Last screen: lost-finished");
     await press(host, "Back");
-    expect(heading(host)).toBe(LOST);
+    expect(heading(host)).toBe(TOLD.title);
   });
 
   test("No, open Meta again opens it inside the click", async () => {
@@ -866,6 +902,7 @@ describe("Eccos lost Meta's window", () => {
     const host = await lost({ after: 45_000, focused: false });
     expect(heading(host)).toBe(LOST);
     await press(host, "Yes, I finished");
+    await press(host, TOLD.write.action);
     expect(host.textContent).toContain("Lost Meta's window 45.0 s after opening, no Meta message, page without focus");
     act(() => unmount?.());
     resetConnectGuards();
@@ -897,6 +934,16 @@ describe("Eccos lost Meta's window", () => {
     expect(heading(host)).toBe(LOST);
   });
 
+  test("Meta's CANCEL after a FINISH is its last screen closing, not a cancel: it stays lost", async () => {
+    const host = await lost();
+    await post("FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING");
+    await post("CANCEL");
+    expect(heading(host)).toBe(LOST);
+    await press(host, "Yes, I finished");
+    await post("CANCEL");
+    expect(heading(host)).toBe(TOLD.title);
+  });
+
   test("Meta's error landing just after the close replaces it", async () => {
     const host = await lost();
     await post("ERROR", { error_code: "3441067", session_id: "f34b51d" });
@@ -907,6 +954,7 @@ describe("Eccos lost Meta's window", () => {
   test("a late CANCEL while writing to Santi leaves focus in the message", async () => {
     const host = await lost();
     await press(host, "Yes, I finished");
+    await press(host, TOLD.write.action);
     const message = host.querySelector("textarea");
     act(() => message?.focus());
     await post("CANCEL");
@@ -917,6 +965,9 @@ describe("Eccos lost Meta's window", () => {
     const host = await lost({ locale });
     expect(heading(host)).toBe(connectFlow[locale].lost.title);
     expect(host.textContent).toContain(connectFlow[locale].lost.finished.action);
+    await press(host, connectFlow[locale].lost.finished.action);
+    expect(heading(host)).toBe(connectFlow[locale].lost.told.title);
+    expect(host.textContent).toContain(connectFlow[locale].lost.told.detail);
   });
 });
 

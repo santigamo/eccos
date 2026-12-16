@@ -1,10 +1,11 @@
 import type { LucideIcon } from "lucide-react";
-import { BanIcon, BotIcon, Building2Icon, FlagIcon, LogInIcon, QrCodeIcon } from "lucide-react";
+import { BanIcon, BotIcon, Building2Icon, CopyIcon, FlagIcon, LogInIcon, QrCodeIcon } from "lucide-react";
 import type { ExclusiveBlocker, PickedBlocker } from "../../lib/connect-trouble";
 import { CopilotEntry } from "../copilot";
+import { CopyButton } from "../dashboard/copy-button";
 import { useConnectCopy } from "./copy";
 import { Button } from "@/components/ui/button";
-import { BackAction, PrimaryAction, TEXT_LINK, TextAction, Tile, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
+import { BackAction, PRIMARY_ACTION_CLASS, PrimaryAction, TEXT_LINK, TextAction, Tile, WizardCard, WizardFooter, WizardHeading } from "./wizard-frame";
 
 const STUCK: ["login" | "qr" | "refused", LucideIcon][] = [
   ["login", LogInIcon],
@@ -95,6 +96,41 @@ export function LostStep({
             {t.finished.action}
           </PrimaryAction>
         </div>
+      </WizardFooter>
+    </WizardCard>
+  );
+}
+
+/**
+ * 3c: they finished in the lost window, yet nothing reached Eccos. Nobody can finish it from here
+ * without Meta's code, so the step is to repeat the connection in another browser: the link is this page.
+ */
+export function LostFinishedStep({ onBack, onWrite }: { onBack: () => void; onWrite: () => void }) {
+  const {
+    lost: { told: t },
+    copyLabels,
+  } = useConnectCopy();
+  return (
+    <WizardCard>
+      <WizardHeading title={t.title}>{t.line}</WizardHeading>
+      <p className="m-0 text-sm text-pretty text-foreground">{t.detail}</p>
+      <WizardFooter>
+        <div className="flex flex-col gap-3">
+          <BackAction onClick={onBack}>{t.back.action}</BackAction>
+          <p className="m-0 text-[13px] leading-4.5 text-muted-foreground">
+            {t.again}{" "}
+            <button type="button" onClick={onWrite} className="font-medium text-foreground underline decoration-1 underline-offset-3">
+              {t.write.action}
+            </button>
+          </p>
+        </div>
+        <CopyButton
+          value={`${window.location.origin}${window.location.pathname}`}
+          label={t.copy.action}
+          labels={copyLabels}
+          icon={<CopyIcon aria-hidden="true" className="size-4" />}
+          className={PRIMARY_ACTION_CLASS}
+        />
       </WizardFooter>
     </WizardCard>
   );

@@ -14,9 +14,10 @@ export type Fix = (typeof FIXES)[number];
 /**
  * What the wizard shows after Meta's window: a fix card, "where did you get
  * stuck" (`stuck`), "what did Meta say" (`said`), Eccos losing Meta's window
- * (`lost`), Meta's report of a code with no card (`meta`), or a console failure (`error`).
+ * (`lost`) and the customer saying they finished in it (`lost-finished`), Meta's
+ * report of a code with no card (`meta`), or a console failure (`error`).
  */
-export type Trouble = Fix | "stuck" | "said" | "lost" | "meta" | "error";
+export type Trouble = Fix | "stuck" | "said" | "lost" | "lost-finished" | "meta" | "error";
 
 /** What a customer answers on the stuck, said and lost screens, counted as `es_blocker_picked`. */
 export type PickedBlocker = "reopen" | "login" | "qr" | "refused" | ExclusiveBlocker | "other" | "finished";

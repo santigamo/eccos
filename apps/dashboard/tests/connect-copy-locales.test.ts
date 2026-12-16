@@ -56,9 +56,10 @@ describe("the connect flow stays within its word budget", () => {
 describe("what follows a lost Meta window stays within the same budget", () => {
   test.each(LOCALES)("%s", (locale) => {
     const { lost } = connectLink[locale];
-    const told = { ...lost.told, title: lost.told.title("Ana") };
-    expect(overBudget({ ...lost, told }, locale, [])).toEqual([]);
-    expect(words(told.message)).toBeLessThanOrEqual(20);
+    expect(overBudget(lost, locale, [])).toEqual([]);
+    expect(overBudget(connectFlow[locale].lost, locale, [])).toEqual([]);
+    for (const told of [lost.told, connectFlow[locale].lost.told]) expect(words(told.detail)).toBeLessThanOrEqual(16);
+    expect(words(lost.told.again("Ana"))).toBeLessThanOrEqual(8);
   });
 });
 
