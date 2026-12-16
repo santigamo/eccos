@@ -348,15 +348,58 @@ describe("the landing", () => {
       expect(document.getElementById(title?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(es.lost.line);
     });
 
-    test("Yes, I finished is recorded and says who to tell; a way back undoes a click too soon", async () => {
+    test("Yes, I finished is recorded and says who to tell, never that the number is connected; a way back undoes a click too soon", async () => {
       const host = await lost(es);
       await act(async () => byText(host, es.lost.finished)?.click());
-      expect(host.textContent).toContain(es.lost.told("Rubén"));
+      const told = es.lost.told;
+      const title = host.querySelector("h2");
+      expect(title?.textContent).toBe(told.title("Rubén"));
+      expect(document.activeElement).toBe(title);
+      expect(document.getElementById(title?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(told.line);
+      expect(host.textContent).toContain(told.status);
+      const message = host.querySelector("blockquote");
+      expect(message?.textContent).toBe(told.message);
+      expect(byText(host, told.copy.action)?.getAttribute("aria-describedby")).toBe(message?.id);
+      expect(host.textContent).not.toContain(es.connectedTitle);
+      expect(host.querySelector("a")).toBeNull();
       expect(events.at(-1)).toEqual({ event: "LOST_WINDOW_FINISHED" });
       expect(calls).not.toContain("exchange");
-      await act(async () => byText(host, es.lost.notFinished)?.click());
+      await act(async () => byText(host, told.notFinished)?.click());
       expect(host.textContent).toContain(es.lost.question);
       expect(document.activeElement?.textContent).toBe(es.lost.title);
+    });
+
+    test("the message for the inviter is copied in the page's language", async () => {
+      const copied: string[] = [];
+      const clipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: { writeText: async (text: string) => void copied.push(text) },
+      });
+      try {
+        const host = await lost(pt);
+        await act(async () => byText(host, pt.lost.finished)?.click());
+        const copy = byText(host, pt.lost.told.copy.action);
+        await act(async () => copy?.click());
+        await settle();
+        expect(copied).toEqual([pt.lost.told.message]);
+        expect(copy?.textContent).toBe(pt.copyLabels.copied);
+      } finally {
+        if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
+        else delete (navigator as { clipboard?: unknown }).clipboard;
+      }
+    });
+
+    test("a platform's session names the platform and keeps both ways back once they say they finished", async () => {
+      view = { ...READY, inviter: "Neuromia", session: true, back: "https://platform.example/done?session=cs_1&connectError=denied" };
+      const host = await lost();
+      await act(async () => byText(host, en.lost.finished)?.click());
+      expect(host.querySelector("h2")?.textContent).toBe(en.lost.told.title("Neuromia"));
+      expect(host.querySelector("a")?.getAttribute("href")).toBe("https://platform.example/done?session=cs_1&connectError=denied");
+      expect(host.querySelector("a")?.textContent).toBe(en.back);
+      expect(navigated).toEqual([]);
+      await act(async () => byText(host, en.lost.told.notFinished)?.click());
+      expect(host.textContent).toContain(en.lost.question);
     });
 
     test("No, open Meta again opens it inside the click", async () => {

@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { ArrowLeftIcon, CopyIcon } from "lucide-react";
 import { AuthCard } from "../auth/auth-page";
 import { FrameDescription, FrameHeader, FrameTitle } from "../reui/frame";
 import { Button } from "../ui/button";
 import { Callout, ErrorReport } from "../ui/callout";
+import { CopyButton } from "../dashboard/copy-button";
 import { type LinkStart, type LinkView, type SessionOutcome, connectLinkApi } from "../../lib/connect-link/api";
 import type { ConnectLinkCopy } from "../../messages/connect-link/en";
 import { forgetLinkToken, takeLinkToken } from "../../lib/connect-link/token";
@@ -25,8 +27,9 @@ type Screen =
   | { at: "loading" }
   | { at: "message"; text: Say }
   | { at: "ready"; view: Ready }
-  /** `undo` leads back from an answer the reader may have given too soon. */
-  | { at: "done"; title?: Say; text: Say; undo?: () => void };
+  /** The reader said they finished in the lost window: Eccos has not connected the number. */
+  | { at: "told"; view: Ready }
+  | { at: "done"; title?: Say; text: Say };
 
 /**
  * The connection link's landing page: Meta Embedded Signup for a number on the
@@ -151,6 +154,13 @@ export function ConnectLinkLanding({
   useEffect(() => {
     if (lostShown) lostTitle.current?.focus();
   }, [lostShown]);
+  const toldTitle = useRef<HTMLHeadingElement>(null);
+  const toldLine = useId();
+  const toldMessage = useId();
+  const toldShown = screen.at === "told";
+  useEffect(() => {
+    if (toldShown) toldTitle.current?.focus();
+  }, [toldShown]);
 
   if (screen.at === "loading" || screen.at === "message") {
     return (
@@ -166,11 +176,58 @@ export function ConnectLinkLanding({
           {screen.title ? <FrameTitle>{screen.title(copy)}</FrameTitle> : null}
           <FrameDescription>{screen.text(copy)}</FrameDescription>
         </FrameHeader>
-        {screen.undo ? (
-          <Button type="button" variant="outline" size="lg" className="h-12 text-[15px] font-medium" onClick={screen.undo}>
-            {copy.lost.notFinished}
-          </Button>
-        ) : null}
+      </Card>
+    );
+  }
+  if (screen.at === "told") {
+    const { view } = screen;
+    const t = copy.lost.told;
+    return (
+      <Card copy={copy}>
+        <div className="flex flex-col gap-2">
+          <p className="m-0 text-[11px] font-semibold tracking-wider text-warning-foreground uppercase">{t.status}</p>
+          <h2
+            ref={toldTitle}
+            tabIndex={-1}
+            aria-describedby={toldLine}
+            className="m-0 text-lg leading-6 font-semibold tracking-[-0.01em] text-balance text-foreground outline-none"
+          >
+            {t.title(view.inviter)}
+          </h2>
+          <p id={toldLine} className="m-0 text-sm text-pretty text-muted-foreground">
+            {t.line}
+          </p>
+        </div>
+        <div className="flex flex-col gap-4">
+          <blockquote id={toldMessage} className="m-0 border-l-2 border-l-(--line-strong) py-0.5 pl-5 text-sm text-pretty text-foreground">
+            {t.message}
+          </blockquote>
+          <CopyButton
+            key={t.message}
+            value={t.message}
+            aria-describedby={toldMessage}
+            label={t.copy.action}
+            labels={copy.copyLabels}
+            icon={<CopyIcon aria-hidden="true" className="size-4" />}
+            size="lg"
+            className="h-12 gap-2 text-[15px] font-semibold"
+          />
+        </div>
+        <div className="flex flex-col gap-4 border-t border-border pt-6 sm:flex-row sm:items-center sm:justify-between">
+          <button
+            type="button"
+            onClick={() => setScreen({ at: "ready", view })}
+            className="flex items-center gap-1.5 self-start text-sm font-medium text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeftIcon aria-hidden="true" className="size-3.5" />
+            {t.notFinished}
+          </button>
+          {view.back ? (
+            <a href={view.back} className="text-sm text-muted-foreground underline underline-offset-4 hover:text-foreground">
+              {copy.back}
+            </a>
+          ) : null}
+        </div>
       </Card>
     );
   }
@@ -340,7 +397,7 @@ export function ConnectLinkLanding({
     // Recorded so whoever looks into the number sees the customer said they finished in Meta.
     const finished = () => {
       if (token.current) api.event(token.current, { event: "LOST_WINDOW_FINISHED" });
-      setScreen({ at: "done", text: (c) => c.lost.told(view.inviter), undo: () => setScreen({ at: "ready", view }) });
+      setScreen({ at: "told", view });
     };
     return (
       <Card copy={copy}>
