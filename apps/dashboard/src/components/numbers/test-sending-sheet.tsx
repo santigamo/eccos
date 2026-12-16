@@ -30,7 +30,7 @@ import { capabilities } from "../../messages/capabilities";
 import { errors } from "../../messages/errors";
 import { testSending } from "../../messages/test-sending";
 
-type Waba = Pick<AccountWabaResource, "wabaId" | "status" | "readiness" | "capabilities">;
+type Waba = Pick<AccountWabaResource, "wabaId" | "status" | "readiness" | "capabilities" | "ownerBusiness">;
 type Phone = Pick<AccountPhoneResource, "phoneNumberId" | "displayPhoneNumber">;
 
 /**
@@ -116,6 +116,7 @@ export function SendCheck({
     return (
       <BlockedResult
         code={result.code || null}
+        owner={waba.ownerBusiness}
         onRetest={() => {
           setRun((n) => n + 1);
           setResult({ state: "waiting" });

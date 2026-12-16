@@ -104,6 +104,7 @@ cannot happen.
 | Every message catalog carries English's keys in every locale, every string filled in | `apps/dashboard/tests/i18n-catalogs.test.ts` |
 | The console has no hard-coded user-facing text (JSX text, `title`/`placeholder`/`aria-label`…) in the console's components, routes and `ui.tsx` | `apps/dashboard/tests/i18n-hardcoded-text.test.ts` over the paths in `apps/dashboard/tests/i18n-allowlist.ts` |
 | The connect flow's copy stays within its word budget (headline ≤7 words, one line ≤12, labels ≤5, buttons ≤4, ≤4 path chips, detail ≤40) | `apps/dashboard/tests/connect-copy-locales.test.ts` |
+| The console's Spanish and the site name Meta's business portfolio as Meta does: «portfolio comercial», never «porfolio» | `apps/dashboard/tests/i18n-meta-labels.test.ts` |
 | Every email exists in every language with the same variables and links, and the funnel notes keep Santi's voice (no em dashes, no angle quotes) | `apps/dashboard/tests/mail-locale.test.ts` |
 | An email is written in the request's language, else the user's stored one, else English | `apps/dashboard/tests/mail-locale.test.ts` |
 | The link duration the screens and the emails quote is one table | `apps/dashboard/tests/mail-locale.test.ts` |

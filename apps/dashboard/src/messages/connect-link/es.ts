@@ -11,7 +11,7 @@ const NOT_FROM_APP = {
 
 const signupErrors: ConnectLinkCopy["signupErrors"] = {
   "3441067": {
-    title: "Otro porfolio empresarial tiene este número",
+    title: "Otro portfolio comercial tiene este número",
     body: "Suele ser tu proveedor de WhatsApp anterior. Pide que libere el número y vuelve a este mismo enlace.",
   },
   "3441069": {
@@ -21,12 +21,12 @@ const signupErrors: ConnectLinkCopy["signupErrors"] = {
   "3441070": NOT_FROM_APP,
   "3441072": NOT_FROM_APP,
   "3441090": {
-    title: "Otra cuenta de tu porfolio tiene este número",
+    title: "Otra cuenta de tu portfolio tiene este número",
     body: "Quítalo de esa cuenta en el Administrador de WhatsApp y vuelve a este mismo enlace.",
   },
   "3441071": {
     title: "Tu cuenta de Facebook necesita autenticación en dos pasos",
-    body: "La exige el porfolio de este número. Actívala en la configuración de seguridad de Facebook y vuelve a este mismo enlace.",
+    body: "La exige el portfolio de este número. Actívala en la configuración de seguridad de Facebook y vuelve a este mismo enlace.",
   },
   "3441075": {
     title: "Este número tiene activada la verificación en dos pasos",

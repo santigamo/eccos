@@ -18,14 +18,14 @@ const ACCOUNT_BILLING = {
 
 const OPEN_ACCOUNT_BILLING: Step = {
   where: "computer",
-  do: "Open the billing of your WhatsApp account in Meta's Business Settings.",
+  do: "In the portfolio that owns the WhatsApp account (the diagnosis names it), open the billing of the WhatsApp account. If Meta shows that you don't have edit permission, someone with the admin and finance editor roles must do it.",
   path: ACCOUNT_BILLING,
   privacyPause: true,
 };
 
 const SET_CARD_AS_DEFAULT: Step = {
   where: "computer",
-  do: "Set your own card as the default payment method. It needs the admin and finance editor roles.",
+  do: "Set your own card as Default on the WhatsApp account itself: adding it as the business's payment method is not enough. It needs the admin and finance editor roles.",
   path: {
     en: ["Payment methods", "Set as default"],
     es: ["Métodos de pago", "Establecer como predeterminado"],
@@ -33,6 +33,9 @@ const SET_CARD_AS_DEFAULT: Step = {
     pt: ["Formas de pagamento", "Definir como padrão"],
   },
 };
+
+const DO_NOT_MOVE_THE_NUMBER =
+  "Do not link the WhatsApp account to another portfolio from WhatsApp accounts → Add: it moves the number, and Meta warns it may lose Meta Verified.";
 
 /** Ordered: where two entries share a code, the first is checked first. */
 export const PLAYBOOKS: readonly Playbook[] = [
@@ -294,7 +297,7 @@ export const PLAYBOOKS: readonly Playbook[] = [
     steps: [
       {
         where: "computer",
-        do: "Find the credit line allocated from the previous provider. Go on only if it shows as revoked (Access removed); if not, the previous provider must revoke it first.",
+        do: "In the portfolio that owns the WhatsApp account, find the credit line allocated from the previous provider. Go on only if it shows as revoked (Access removed); if not, the previous provider must revoke it first. Without the finance editor role the page can look empty: that proves nothing.",
         path: {
           en: ["Business Settings", "Billing and payments", "Credit lines"],
           es: ["Configuración del negocio", "Facturación y pagos", "Líneas de crédito"],
@@ -302,15 +305,17 @@ export const PLAYBOOKS: readonly Playbook[] = [
           pt: ["Configurações do negócio", "Cobrança e pagamentos", "Linhas de crédito"],
         },
       },
-      { ...OPEN_ACCOUNT_BILLING, do: `Once the line shows as revoked: ${OPEN_ACCOUNT_BILLING.do}` },
+      { ...OPEN_ACCOUNT_BILLING, do: `Once the line shows as revoked, go on. ${OPEN_ACCOUNT_BILLING.do}` },
       SET_CARD_AS_DEFAULT,
     ],
     doNotTouch: [
       "Do not try to remove the previous provider's credit line yourself: customers cannot, even as finance editor. Set your own card as default instead.",
       "Do not delete the old WhatsApp account before a new one works.",
+      DO_NOT_MOVE_THE_NUMBER,
     ],
     knownDeadEnds: [
       "Adding another card while the line is attached: Meta ignores it.",
+      "Cards that sit on an ad account: they do not pay for WhatsApp.",
       "Creating a new WhatsApp account in the same portfolio: in coexistence Meta reuses the app's account.",
       "Moving to a new portfolio: sending stops being refused but deliveries still fail with code 10.",
       "Error 10 on the coexistence syncs (contacts and history): the credit line neither causes it nor clears it.",
@@ -353,8 +358,14 @@ export const PLAYBOOKS: readonly Playbook[] = [
     doNotTouch: [
       "Do not reconnect to change the token's scopes: they are not the cause.",
       "Do not try to remove the previous partner's billing yourself. Set your own card as default instead.",
+      DO_NOT_MOVE_THE_NUMBER,
     ],
-    knownDeadEnds: [],
+    knownDeadEnds: [
+      "Adding the card as the business's payment method without setting it as Default on the WhatsApp account: sends keep failing.",
+      "Cards that sit on an ad account: they do not pay for WhatsApp.",
+      "Looking in another portfolio of the same customer: its WhatsApp accounts and Credit lines are empty. Only the one that owns the WhatsApp account counts.",
+      "An empty Credit lines page while Meta shows that you don't have edit permission: it proves nothing.",
+    ],
     verify: "send-ok",
     escalate:
       "Set as default does not take: Meta says it usually means unpaid invoices on the previous partner's line, which only that partner can settle.",

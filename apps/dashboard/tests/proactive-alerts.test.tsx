@@ -122,6 +122,20 @@ describe("the banner", () => {
     ]);
   });
 
+  test("a billing alert names the portfolio that owns the account, once Meta has said; a restriction never does", async () => {
+    const ownerBusiness = { id: "900100200", name: "Example Group" };
+    const denied = await mount([alert({ category: "access_denied", code: "131005", ownerBusiness })], { locale: "es" });
+    expect(denied.textContent).toContain(
+      "Arregla la facturación en el portfolio Example Group (ID 900100200), el propietario de esta cuenta de WhatsApp.",
+    );
+    unmount?.();
+    const unnamed = await mount([alert({ code: "10", ownerBusiness: { id: "900100200", name: null } })]);
+    expect(unnamed.textContent).toContain("Fix the billing in the portfolio with ID 900100200, the one that owns this WhatsApp account.");
+    unmount?.();
+    const unknown = await mount([alert({ code: "10" }), alert({ code: "131031", ownerBusiness, raisedAt: 2 })]);
+    expect(unknown.textContent).not.toContain("portfolio");
+  });
+
   test("an alert without a number names none", async () => {
     const host = await mount([alert({ category: "waba_disconnected", displayPhoneNumber: null })], { locale: "es" });
     expect(titles(host)).toEqual(["tu número está desconectado"]);

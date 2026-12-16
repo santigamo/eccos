@@ -75,7 +75,8 @@ describe("scheduled handler", () => {
 
     await runScheduled();
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The subscription, then the owner portfolio's read.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/WABA_CRON_ACTIVATE/subscribed_apps");
 
     await runInDurableObject(getControlPlaneStub(env), async (instance: EccosControlPlane) => {
@@ -133,7 +134,7 @@ describe("scheduled handler", () => {
 
     await runScheduled();
 
-    expect(fetchMock).toHaveBeenCalledTimes(wabas.length);
+    expect(fetchMock).toHaveBeenCalledTimes(wabas.length * 2);
     for (const wabaId of wabas) {
       const subscribedCalls = fetchMock.mock.calls.filter(([url]) =>
         String(url).includes(`/${wabaId}/subscribed_apps`),

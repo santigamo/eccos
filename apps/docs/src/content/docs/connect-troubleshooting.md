@@ -243,16 +243,30 @@ Meta's window, and Meta may refuse it again. Email support if you want to try.
 
 **What it means.** Meta does not accept your payment method for this WhatsApp account. The usual
 cause is a credit line from a previous WhatsApp provider still attached to it, even after you
-added your own card.
+added your own card. The same fix applies when sends fail with #131005 (Access denied) and the
+WhatsApp Business app shows no restriction.
+
+**Before you start, check three things:**
+
+- **The right portfolio.** Work in the business portfolio that owns this WhatsApp account; the
+  console names it, with its ID, beside the error. Another portfolio of yours shows no WhatsApp
+  accounts and no credit lines.
+- **The right role.** You need the admin and finance editor roles there. If Meta says you don't
+  have edit permission, ask someone who has them: an empty **Credit lines** page then proves
+  nothing.
+- **Default on the WhatsApp account.** Adding your card to the portfolio, or having it on an ad
+  account, is not enough: it must be the default on the WhatsApp account itself.
 
 **Fix it:**
 
 1. In Meta Business Settings, open **Billing and payments**, then **Credit lines**. If a line
    "Allocated from" your previous provider is listed, ask that provider to revoke it.
 2. If it already shows as revoked, go to **Accounts**, pick your WhatsApp account, open
-   **Payment methods** and choose **Set as default** on your own card. You need admin and finance
-   editor roles.
+   **Payment methods** and choose **Set as default** on your own card.
 3. Send a test message again.
+
+Do not link the WhatsApp account to another portfolio from **WhatsApp accounts** → **Add**: that
+moves the number, and Meta warns it may lose Meta Verified.
 
 ## "Eccos asked Meta to import … and could not confirm that Meta started it"
 

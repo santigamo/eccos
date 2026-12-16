@@ -507,6 +507,6 @@ describe("routes", () => {
     await runInDurableObject(getGatewayStubForWaba(env, "WABA_TRANSITION"), async (instance: EccosGateway) => {
       expect(instance.getCounts().inbound).toBe(2);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1); // only the subscribed_apps provisioning call
+    expect(fetchMock).toHaveBeenCalledTimes(2); // only provisioning: subscribed_apps and the owner read
   });
 });

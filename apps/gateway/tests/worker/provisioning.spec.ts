@@ -77,9 +77,11 @@ describe("WABA provisioning saga", () => {
 
     await provisionWaba(env, accountId, wabaId);
 
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The subscription, then the read of the portfolio that owns the WABA.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toContain(`/${wabaId}/subscribed_apps`);
+    expect(String(fetchMock.mock.calls[1]![0])).toContain(`/${wabaId}?fields=owner_business_info`);
     expect(init?.headers).toMatchObject({ authorization: "Bearer token-v1" });
     expect((init?.body as URLSearchParams).get("override_callback_uri")).toBe(CALLBACK_URL);
 
@@ -93,6 +95,28 @@ describe("WABA provisioning saga", () => {
       expect(instance.getConfigValue("META_WEBHOOK_CALLBACK_URL")).toBe(CALLBACK_URL);
       expect(instance.getConfigValue("CONNECTED_AT")).toEqual(expect.any(String));
     });
+  });
+
+  it("keeps the portfolio Meta says owns the WABA, and exposes it; a failed read leaves it null and the WABA active", async () => {
+    const accountId = "acc-provision-owner";
+    await createAccount(accountId);
+    const owner = { id: "100200300", name: "Example\u200b Trading\n SL" };
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+      String(input).includes("WABA_OWNER_DOWN?fields=owner_business_info")
+        ? new Response(JSON.stringify({ error: { code: 200 } }), { status: 403 })
+        : new Response(JSON.stringify(String(input).includes("owner_business_info") ? { owner_business_info: owner } : { success: true })),
+    );
+
+    await begin(accountId, "WABA_OWNER_READ");
+    await provisionWaba(env, accountId, "WABA_OWNER_READ");
+    await begin(accountId, "WABA_OWNER_DOWN", "token-v1", [{ phoneNumberId: "PN_2", displayPhoneNumber: "+34 600 000 002" }]);
+    await provisionWaba(env, accountId, "WABA_OWNER_DOWN");
+
+    const wabas = await cp((instance) => instance.listAccountResources(accountId).wabas);
+    expect(wabas.map((w) => [w.wabaId, w.status, w.ownerBusiness]).sort()).toEqual([
+      ["WABA_OWNER_DOWN", "active", null],
+      ["WABA_OWNER_READ", "active", { id: "100200300", name: "Example Trading SL" }],
+    ]);
   });
 
   it("keeps retryable failures pending and resumes them after the backoff", async () => {
@@ -122,7 +146,7 @@ describe("WABA provisioning saga", () => {
     });
 
     await provisionWaba(env, accountId, wabaId);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     await cp(async (instance) => expect((await instance.getWabaRecord(accountId, wabaId))?.status).toBe("active"));
   });
 
@@ -217,7 +241,8 @@ describe("WABA provisioning saga", () => {
       expect((await instance.getWabaRecord(accountId, wabaId))?.status).toBe("active");
     });
     await provisionWaba(env, accountId, wabaId);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // Each connection: the subscription and the owner read.
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     await cp(async (instance) => {
       const waba = await instance.getWabaRecord(accountId, wabaId);
       expect(waba?.status).toBe("active");
@@ -419,7 +444,7 @@ describe("WABA provisioning saga", () => {
     });
     const retried = await provisionWaba(env, accountId, wabaId);
     expect(retried.attempted).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(await cp(async (instance) => (await instance.getWabaRecord(accountId, wabaId))?.status)).toBe("active");
   });
 

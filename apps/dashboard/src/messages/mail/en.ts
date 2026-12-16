@@ -66,6 +66,7 @@ export interface MailCopy {
     alert: {
       situation: Record<ProactiveAlertCategory, (phone: string, code: string | null) => string>;
       action: Record<ProactiveAlertCategory, string>;
+      owner: (name: string | null, id: string) => string;
     };
   };
   account: AccountCommon;
@@ -127,6 +128,8 @@ export const en: MailCopy = {
         waba_disconnected: "Reconnecting it takes a couple of minutes.",
         connect_failed: "Try again from Numbers in Eccos: if Meta shows the error again, Eccos shows you how to fix it.",
       },
+      /** Said after a billing alert's action, once Meta has said which portfolio owns the account. */
+      owner: (name, id) => `Fix the billing in the portfolio ${name ? `${name} (ID ${id})` : `with ID ${id}`}, the one that owns this WhatsApp account.`,
     },
   },
 

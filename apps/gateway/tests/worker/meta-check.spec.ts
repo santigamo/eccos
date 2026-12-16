@@ -62,8 +62,34 @@ describe("checkActiveWabas", () => {
     expect(await row()).toMatchObject({ status: "active", meta_check_failures: 0 });
     expect(Number((await row()).meta_check_next_at)).toBeGreaterThan(Date.now() + DAY - 60_000);
     await checkActiveWabas(env);
-    // The WABA read, then its numbers' quality; nothing on the second run.
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // The WABA read, its numbers' quality and its owner; nothing on the second run.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it("fills and refreshes the owner portfolio of a WABA connected before it was read, and keeps it when a read fails", async () => {
+    const owner = () => cp((i) => i.listAccountResources(TEST_ACCOUNT_ID).wabas[0]?.ownerBusiness);
+    const answer = (ownerAnswer: () => Response) =>
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+        String(input).includes("owner_business_info") ? ownerAnswer() : new Response(JSON.stringify({ id: TEST_WABA_ID, data: [] })),
+      );
+    expect(await owner()).toBeNull();
+
+    answer(() => new Response(JSON.stringify({ owner_business_info: { id: "555000111", name: "Example Shop" } })));
+    await due();
+    await checkActiveWabas(env);
+    expect(await owner()).toEqual({ id: "555000111", name: "Example Shop" });
+
+    answer(() => new Response(JSON.stringify({ error: { code: 200 } }), { status: 403 }));
+    await due();
+    await checkActiveWabas(env);
+    expect(await owner()).toEqual({ id: "555000111", name: "Example Shop" });
+    // The owner read never counts toward a disconnect.
+    expect(await row()).toMatchObject({ status: "active", meta_check_failures: 0 });
+
+    answer(() => new Response(JSON.stringify({ owner_business_info: { id: "555000222" } })));
+    await due();
+    await checkActiveWabas(env);
+    expect(await owner()).toEqual({ id: "555000222", name: null });
   });
 
   it("skips a WABA connected in the last day", async () => {

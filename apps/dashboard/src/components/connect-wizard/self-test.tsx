@@ -1,5 +1,6 @@
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { CheckIcon } from "lucide-react";
+import type { OwnerBusiness } from "@eccos/gateway-contract";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePoll } from "../../hooks/use-poll";
@@ -45,6 +46,7 @@ export function SelfTest({
   wabaId,
   phoneNumberId,
   business,
+  owner,
   onDelivered,
   waitMs = TEST_WAITS.delivery,
 }: {
@@ -52,6 +54,8 @@ export function SelfTest({
   phoneNumberId: string;
   /** The number just connected, as Meta displays it. */
   business: string;
+  /** Where its billing is fixed, should Meta refuse it for billing. */
+  owner?: OwnerBusiness | null;
   onDelivered: () => void;
   waitMs?: number;
 }) {
@@ -192,7 +196,7 @@ export function SelfTest({
   if (state.step === "blocked") {
     return (
       <div ref={blocked} tabIndex={-1} className="outline-none">
-        <BlockedResult code={state.code} onRetest={() => setState({ step: "idle" })} />
+        <BlockedResult code={state.code} owner={owner} onRetest={() => setState({ step: "idle" })} />
       </div>
     );
   }

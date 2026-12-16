@@ -2,11 +2,11 @@ import type { SignupErrorCode, SignupErrorCopy } from "../../lib/connect-result"
 import type { ConnectCopy } from "./en";
 
 const signupErrors: Record<SignupErrorCode, SignupErrorCopy> = {
-  "3441067": { title: "Otro porfolio empresarial tiene este número", body: "Pide a tu proveedor de WhatsApp anterior que lo libere y vuelve a empezar." },
+  "3441067": { title: "Otro portfolio comercial tiene este número", body: "Pide a tu proveedor de WhatsApp anterior que lo libere y vuelve a empezar." },
   "3441069": { title: "Este número está en la app normal de WhatsApp", body: "Pásalo a la app WhatsApp Business o usa otro número." },
   "3441070": { title: "Este número ya se usa en WhatsApp", body: "Vuelve a empezar con la opción de la app Business o usa otro número." },
   "3441072": { title: "Este número está en la app WhatsApp Business", body: "Vuelve a empezar con la opción de la app Business o usa otro número." },
-  "3441090": { title: "Otra cuenta de tu porfolio tiene este número", body: "Quítalo de esa cuenta en el Administrador de WhatsApp y vuelve a empezar." },
+  "3441090": { title: "Otra cuenta de tu portfolio tiene este número", body: "Quítalo de esa cuenta en el Administrador de WhatsApp y vuelve a empezar." },
   "3441071": { title: "Tu cuenta de Facebook necesita la autenticación en dos pasos", body: "Actívala en la configuración de seguridad de Facebook y vuelve a empezar." },
   "3441075": { title: "La verificación en dos pasos está activada en este número", body: "Desactiva el PIN de WhatsApp del número y vuelve a empezar." },
   "2655145": { title: "Meta ha restringido tu cuenta de Facebook", body: "Revísalo en el servicio de ayuda para empresas de Meta o pide a un compañero que conecte el número." },
@@ -51,8 +51,8 @@ export const es: ConnectCopy = {
       release: { action: "Pedir que lo liberen" },
       items: {
         admin: {
-          line: "Mi Facebook es admin del porfolio empresarial",
-          detail: "En Configuración del negocio, en Personas, tu acceso debe ser “Acceso total”. ¿Aún no tienes porfolio? Meta te deja crear uno.",
+          line: "Mi Facebook es admin del portfolio comercial",
+          detail: "En Configuración del negocio, en Personas, tu acceso debe ser “Acceso total”. ¿Aún no tienes portfolio? Meta te deja crear uno.",
         },
         app: { line: "WhatsApp Business está actualizado", detail: "Actualízalo desde App Store o Google Play." },
         "meta-ai": { line: "Meta Business Agent está desactivado en la app" },
@@ -144,7 +144,7 @@ export const es: ConnectCopy = {
     tiles: {
       "meta-ai": { label: "Meta Business Agent" },
       page: { label: "Página de Facebook" },
-      provider: { label: "Otro porfolio empresarial" },
+      provider: { label: "Otro portfolio comercial" },
       unverified: { label: "Número en gris / No apto" },
     },
   },
@@ -165,7 +165,7 @@ export const es: ConnectCopy = {
     openFacebook: { action: "Abrir facebook.com" },
     copyRelease: { action: "Copiar un mensaje" },
     release:
-      "Hola. Vamos a pasar nuestro número de WhatsApp a otro proveedor. ¿Podéis liberarlo de vuestra cuenta de WhatsApp Business para que podamos conectarlo allí? Meta indica que sigue en vuestro porfolio empresarial (error 3441067). Muchas gracias.",
+      "Hola. Vamos a pasar nuestro número de WhatsApp a otro proveedor. ¿Podéis liberarlo de vuestra cuenta de WhatsApp Business para que podamos conectarlo allí? Meta indica que sigue en vuestro portfolio comercial (error 3441067). Muchas gracias.",
     failTitle: "La conexión no terminó",
     workspaceTitle: "Este número está en tu otro espacio",
   },
@@ -222,10 +222,10 @@ export const es: ConnectCopy = {
       detail: "Instala WhatsApp Business, entra con el mismo número y trae tus chats. Meta suele pedir una semana de uso normal antes de conectar.",
     },
     "portfolio-limit": {
-      title: "Elige el porfolio empresarial que ya tienes",
+      title: "Elige el portfolio comercial que ya tienes",
       line: "Meta no te deja crear otro.",
       where: "meta",
-      detail: "Meta limita cuántos porfolios puede crear una persona. Cuando Meta pida el porfolio empresarial, elige uno que ya exista. ¿No te sirve ninguno? Borra uno sin uso en Configuración del negocio; el borrado tarda 24 horas en ser definitivo.",
+      detail: "Meta limita cuántos portfolios puede crear una persona. Cuando Meta pida el portfolio comercial, elige uno que ya exista. ¿No te sirve ninguno? Borra uno sin uso en Configuración del negocio; el borrado tarda 24 horas en ser definitivo.",
     },
     popup: {
       title: "Tu navegador bloqueó a Meta",
