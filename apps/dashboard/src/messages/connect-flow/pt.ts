@@ -131,7 +131,7 @@ export const pt: ConnectCopy = {
       title: "Seu número ainda não está conectado",
       line: "O que você fez na Meta não chegou ao Eccos.",
       detail: "Tente repetir a conexão em outro navegador.",
-      copy: { action: "Copiar link" },
+      copy: { action: "Copiar endereço" },
       back: { action: "Voltar, não terminei" },
       again: "Se acontecer de novo,",
       write: { action: "escreva para nós" },

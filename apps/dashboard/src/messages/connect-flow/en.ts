@@ -152,7 +152,7 @@ export const en = {
       title: "Your number is not connected yet",
       line: "What you did in Meta did not reach Eccos.",
       detail: "Try repeating the connection in another browser.",
-      copy: { action: "Copy link" },
+      copy: { action: "Copy address" },
       back: { action: "Back, I didn't finish" },
       /** Read as: again, then the link. */
       again: "If it happens again,",
