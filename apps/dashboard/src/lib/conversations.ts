@@ -249,8 +249,15 @@ export function canActOn(entry: ThreadEntry): boolean {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** The UTC day a time falls on: the dividers and the timestamps under each message agree on it. */
-const utcDay = (at: number) => Math.floor(at / DAY_MS);
+/** The calendar day a time falls on in `zone`: the dividers and the timestamps under each message agree on it. */
+const dayIn = (at: number, zone: string) =>
+  new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone: zone }).format(at);
+
+/** The calendar day before a `YYYY-MM-DD` day: a day minus 24 hours lands elsewhere across a DST change. */
+const dayBefore = (day: string) => {
+  const [y, m, d] = day.split("-").map(Number) as [number, number, number];
+  return new Date(Date.UTC(y, m - 1, d - 1)).toISOString().slice(0, 10);
+};
 
 /**
  * The date divider printed before an entry, or null while the day goes on. A gap of a day
@@ -261,13 +268,15 @@ export function dividerBefore(
   entry: ThreadEntry,
   now: number,
   m: ConversationsCopy = en,
+  zone = "UTC",
 ): { label: string; newConversation: boolean } | null {
   const at = entry.message.at;
-  if (previous && utcDay(previous.message.at) === utcDay(at)) return null;
-  const day = utcDay(at);
-  let label = m.dates.day(at);
-  if (day === utcDay(now)) label = m.dates.today;
-  else if (day === utcDay(now) - 1) label = m.dates.yesterday;
+  const day = dayIn(at, zone);
+  if (previous && dayIn(previous.message.at, zone) === day) return null;
+  let label = m.dates.day(at, zone);
+  const today = dayIn(now, zone);
+  if (day === today) label = m.dates.today;
+  else if (day === dayBefore(today)) label = m.dates.yesterday;
   return { label, newConversation: previous !== undefined && at - previous.message.at >= DAY_MS };
 }
 
@@ -317,10 +326,10 @@ export function previewOf(last: ConversationSummary["lastMessage"], m: Conversat
 }
 
 /**
- * How long ago, in words short enough for a list. Evidence keeps its exact
- * time (`fmtTsShort` on the thread); this is only the list's at-a-glance read.
+ * How long ago, in words short enough for a list. The thread keeps the exact
+ * time (`Time`); this is only the list's at-a-glance read.
  */
-export function relativeTime(at: number, now: number, m: ConversationsCopy = en): string {
+export function relativeTime(at: number, now: number, m: ConversationsCopy = en, zone = "UTC"): string {
   const minutes = Math.floor(Math.max(0, now - at) / 60_000);
   if (minutes < 1) return m.relative.now;
   if (minutes < 60) return m.relative.minutes(minutes);
@@ -328,7 +337,7 @@ export function relativeTime(at: number, now: number, m: ConversationsCopy = en)
   if (hours < 24) return m.relative.hours(hours);
   const days = Math.floor(hours / 24);
   if (days < 30) return m.relative.days(days);
-  return new Date(at).toISOString().slice(0, 10);
+  return m.dates.day(at, zone);
 }
 
 /** Meta's customer service window: free text only within this long after the customer's last message. */

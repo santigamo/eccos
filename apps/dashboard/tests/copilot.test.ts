@@ -94,9 +94,22 @@ describe("POST /api/copilot/token", () => {
         role: "owner",
         sessionId: sessionId(),
         stepUpUntil: null,
+        timeZone: null,
       },
       expiresAt,
     });
+  });
+
+  test("the actor carries the user's stored zone, and drops one the runtime does not know", async () => {
+    const token = await minted();
+    const zone = async () => {
+      const result = await authorizeCopilot(authDeps(), RESOURCE, token);
+      return result.ok ? result.actor.timeZone : "refused";
+    };
+    flow.db.query(`UPDATE "user" SET "timeZone" = 'Europe/Madrid'`).run();
+    expect(await zone()).toBe("Europe/Madrid");
+    flow.db.query(`UPDATE "user" SET "timeZone" = '+02:00'`).run();
+    expect(await zone()).toBeNull();
   });
 
   const sessions = () => flow.db.query(`SELECT COUNT(*) AS n FROM "copilotSession"`).get();

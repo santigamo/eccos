@@ -20,10 +20,6 @@ export function dateLocale(locale: Locale): string {
   return DATE_LOCALE[locale];
 }
 
-export function formatDate(locale: Locale, at: number | Date, options?: Intl.DateTimeFormatOptions): string {
-  return new Intl.DateTimeFormat(locale, options).format(at);
-}
-
 /** "in 3 hours", "2 days ago": the largest unit that fits. */
 export function formatRelative(locale: Locale, ms: number): string {
   const format = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
@@ -38,27 +34,29 @@ export function formatRelative(locale: Locale, ms: number): string {
   return format.format(Math.round(ms / 1000), "second");
 }
 
-/**
- * Dates read in UTC on the server and in the first client render, so hydration matches;
- * `local` is the viewer's own zone, for after hydration (`useHydrated`).
- */
-const part = (locale: Locale, at: number, options: Intl.DateTimeFormatOptions, local: boolean) =>
-  new Date(at).toLocaleString(dateLocale(locale), local ? options : { ...options, timeZone: "UTC" });
+/** The exact instant in UTC, for a `dateTime` attribute, a hover or a log search: "2026-12-14T10:42:05Z". */
+export const exactUtc = (at: number): string => new Date(at).toISOString().replace(/\.\d{3}Z$/, "Z");
 
-/** "25 Dec 2026" */
-export const longDate = (locale: Locale, at: number): string =>
-  part(locale, at, { day: "numeric", month: "short", year: "numeric" }, false);
+const inZone = (locale: Locale, zone: string, at: number, options: Intl.DateTimeFormatOptions) =>
+  new Intl.DateTimeFormat(dateLocale(locale), { ...options, timeZone: zone }).format(at);
+
+
+/** "14 Dec 2026" */
+export const longDate = (locale: Locale, zone: string, at: number): string => inZone(locale, zone, at, { dateStyle: "medium" });
 
 /** "Fri 4 Dec" */
-export const weekdayDate = (locale: Locale, at: number, local = false): string =>
-  part(locale, at, { weekday: "short", day: "numeric", month: "short" }, local).replace(",", "");
+export const weekdayDate = (locale: Locale, zone: string, at: number): string =>
+  inZone(locale, zone, at, { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
 
-/** "Sat 28 Nov at 10:42" in the viewer's zone once `local`; just "Sat 28 Nov" before, with no time to mismatch. `join` words the two. */
-export function weekdayTime(locale: Locale, at: number, local: boolean, join: (date: string, time: string) => string): string {
-  if (!local) return weekdayDate(locale, at, false);
-  return join(weekdayDate(locale, at, true), part(locale, at, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, true));
-}
+/** "11:42"; `seconds` adds them. */
+export const clock = (locale: Locale, zone: string, at: number, seconds = false): string =>
+  inZone(locale, zone, at, { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}), hourCycle: "h23" });
 
-/** "14 Dec 2026 at 10:42 UTC": an exact instant, read the same on the server and in every browser. */
-export const utcDateTime = (locale: Locale, at: number): string =>
-  `${part(locale, at, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, false)} UTC`;
+/** "14 Dec 2026, 11:42" in `zone`; `seconds` adds them, for evidence read against a log. Joined here: ICU builds join with "at" or "," as they please. */
+export const dateTime = (locale: Locale, zone: string, at: number, seconds = false): string =>
+  `${longDate(locale, zone, at)}, ${clock(locale, zone, at, seconds)}`;
+
+/** "Sat 28 Nov at 10:42"; `join` words the two. */
+export const weekdayTime = (locale: Locale, zone: string, at: number, join: (date: string, time: string) => string): string =>
+  join(weekdayDate(locale, zone, at), clock(locale, zone, at));
+

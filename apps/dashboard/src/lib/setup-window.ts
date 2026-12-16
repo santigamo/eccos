@@ -73,7 +73,7 @@ export function earlyAccessMessage(pausesAt: number, now: number, m: WindowCopy 
   return m.earlyAccess(wholeDays(pausesAt - now, m));
 }
 
-/** "Sat 28 Nov at 10:42" in the viewer's zone once `local`; just "Sat 28 Nov" before, with no time to mismatch. */
-export function weekdayTime(at: number, local = false, m: WindowCopy = en.window): string {
-  return formatWeekdayTime(m.locale, at, local, m.at);
+/** "Sat 28 Nov at 10:42" in `zone`. */
+export function weekdayTime(at: number, zone = "UTC", m: WindowCopy = en.window): string {
+  return formatWeekdayTime(m.locale, zone, at, m.at);
 }

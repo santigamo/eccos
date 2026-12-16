@@ -10,19 +10,18 @@ import { templates } from "../src/messages/templates";
 describe("one date implementation for every locale", () => {
   const at = Date.UTC(2026, 10, 28, 9, 42);
 
-  test("the day reads in the language, in UTC before hydration", () => {
-    expect(longDate("en", at)).toBe("28 Nov 2026");
-    expect(longDate("es", at)).toContain("2026");
-    expect(weekdayDate("en", at)).toBe("Sat 28 Nov");
-    expect(weekdayDate("es", at)).toMatch(/^sáb/);
-    expect(weekdayDate("it", at)).toMatch(/^sab/);
-    expect(weekdayDate("pt", at)).toMatch(/^sáb/);
+  test("the day reads in the language and the zone", () => {
+    expect(longDate("en", "UTC", at)).toBe("28 Nov 2026");
+    expect(longDate("es", "UTC", at)).toContain("2026");
+    expect(weekdayDate("en", "UTC", at)).toBe("Sat 28 Nov");
+    expect(weekdayDate("es", "UTC", at)).toMatch(/^sáb/);
+    expect(weekdayDate("it", "UTC", at)).toMatch(/^sab/);
+    expect(weekdayDate("pt", "UTC", at)).toMatch(/^sáb/);
+    expect(weekdayDate("en", "Pacific/Kiritimati", Date.UTC(2026, 10, 28, 23))).toBe("Sun 29 Nov");
   });
 
   test("the joiner words the day and the time", () => {
-    const hours = String(new Date(at).getHours()).padStart(2, "0");
-    expect(weekdayTime("es", at, true, (day, time) => `${day} a las ${time}`)).toMatch(new RegExp(` a las ${hours}:42$`));
-    expect(weekdayTime("es", at, false, () => "never")).toMatch(/^sáb/);
+    expect(weekdayTime("es", "Europe/Madrid", at, (day, time) => `${day} a las ${time}`)).toBe("sáb 28 nov a las 10:42");
   });
 });
 

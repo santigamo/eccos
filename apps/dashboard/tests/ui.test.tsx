@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Page, StatusTag, fmtTs } from "../src/ui";
+import type { ReactNode } from "react";
+import { Page, StatusTag, Time } from "../src/ui";
+import { LocaleProvider, TimeZoneProvider } from "../src/i18n/context";
 
 /**
  * Lightweight render smoke tests for the primitives every operator view is
@@ -68,14 +70,30 @@ describe("StatusTag (the status column on every log and table)", () => {
   });
 });
 
-describe("fmtTs (timestamp formatting used across every log view)", () => {
-  test("formats a numeric epoch-ms timestamp as ISO", () => {
-    expect(fmtTs(0)).toBe(new Date(0).toISOString());
+describe("Time (every timestamp the console shows)", () => {
+  const AT = Date.UTC(2026, 11, 14, 10, 42, 5);
+  const render = (node: ReactNode, zone: string | null = null, locale: "en" | "es" = "en") =>
+    renderToStaticMarkup(
+      <LocaleProvider initial={locale}>
+        <TimeZoneProvider initial={zone}>{node}</TimeZoneProvider>
+      </LocaleProvider>,
+    );
+
+  test("reads in the viewer's zone and language, the exact UTC instant on hover", () => {
+    const html = render(<Time at={AT} seconds />, "Europe/Madrid", "es");
+    expect(html).toContain('dateTime="2026-12-14T10:42:05Z"');
+    expect(html).toContain('title="2026-12-14T10:42:05Z"');
+    expect(html).toContain(">14 dic 2026, 11:42:05<");
+  });
+
+  test("a first visit, with no zone yet, reads in UTC", () => {
+    expect(render(<Time at={AT} />)).toContain(">14 Dec 2026, 10:42<");
+    expect(render(<Time at={AT} dateOnly />, "America/Sao_Paulo")).toContain(">14 Dec 2026<");
   });
 
   test("falls back to an em dash for null/undefined/garbage", () => {
-    expect(fmtTs(null)).toBe("—");
-    expect(fmtTs(undefined)).toBe("—");
-    expect(fmtTs("not-a-number")).toBe("—");
+    expect(render(<Time at={null} />)).toBe("—");
+    expect(render(<Time at={undefined} />)).toBe("—");
+    expect(render(<Time at="not-a-number" />)).toBe("—");
   });
 });

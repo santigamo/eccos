@@ -3,8 +3,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { estimateMinutes, fmtMinutes } from "../../lib/broadcast-draft";
 import { type ListCheck, skippedCount } from "../../lib/recipient-list";
 import { categoryLabel } from "../../lib/template-view";
-import { useMessages } from "../../i18n/context";
-import { dateLocale, formatNumber } from "../../i18n/format";
+import { useMessages, useTimes } from "../../i18n/context";
+import { formatNumber } from "../../i18n/format";
 import { broadcasts } from "../../messages/broadcasts";
 import { FactCell, FactsStrip, StatusTag } from "../../ui";
 import {
@@ -48,14 +48,12 @@ export function ReviewFacts({
 }) {
   const messages = useMessages(broadcasts);
   const m = messages.review;
+  const times = useTimes();
   const count = (value: number) => formatNumber(messages.locale, value);
   const recipients = check.counts.send;
   const skipped = skippedCount(check);
   const minutes = estimateMinutes(recipients, pacePerMinute);
-  const doneAt = new Date(Date.now() + minutes * 60_000).toLocaleTimeString(
-    dateLocale(messages.locale),
-    { hour: "2-digit", minute: "2-digit" },
-  );
+  const doneAt = times.clock(Date.now() + minutes * 60_000);
   const reasons = [
     check.counts.duplicate ? m.reasons.duplicate(check.counts.duplicate) : null,
     check.counts.invalid ? m.reasons.invalid(check.counts.invalid) : null,

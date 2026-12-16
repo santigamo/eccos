@@ -2,7 +2,7 @@ import type { IssuedSecretClaim } from "@eccos/gateway-contract";
 import { z } from "zod";
 import { offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps } from "./registry";
-import { isoTime } from "./scope";
+import { isoTime } from "./time";
 
 /** The console's claim page and API (design § 3.6, contract § 10). */
 const CLAIM_PAGE = "/claim";
@@ -22,7 +22,7 @@ export const claimFields = {
 const quoted = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /** An API key claim (design § 3.6): the only secret an agent mints. */
-export function claimReady(consoleOrigin: string, claim: IssuedSecretClaim) {
+export function claimReady(consoleOrigin: string, claim: IssuedSecretClaim, zone: string | null) {
   const api = quoted(`${consoleOrigin}${CLAIM_API}`);
   const body = quoted(`token=${claim.token}`);
   return {
@@ -31,7 +31,7 @@ export function claimReady(consoleOrigin: string, claim: IssuedSecretClaim) {
     claimUrl: `${consoleOrigin}${CLAIM_PAGE}#${claim.token}`,
     // A POST with the token in the body; a refused claim writes nothing to .env.
     command: `secret="$(curl -fsS -X POST ${api} --data-urlencode ${body})" && printf '${VARIABLE}=%s\\n' "$secret" >> .env && unset secret`,
-    expiresAt: isoTime(claim.expiresAt) as string,
+    expiresAt: isoTime(claim.expiresAt, zone) as string,
     detail:
       "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
     nextTool: null,

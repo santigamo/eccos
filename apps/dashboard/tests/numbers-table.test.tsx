@@ -470,7 +470,7 @@ describe("NumbersTable", () => {
     expect(html).toContain("disconnected");
     expect(body).toContain("Disconnected from Meta");
     expect(body).toContain("Eccos was removed as a partner of this WhatsApp Business account in Meta.");
-    expect(body).toContain("Since 2026-11-20 09:30:00 UTC.");
+    expect(body).toContain("Since 20 Nov 2026, 09:30.");
     expect(body).toContain("Reconnect");
     expect(html).toContain('aria-label="Remove +34 600 000 000"');
     // Not a phone-less account waiting on a number; a member without the menu still gets Re-check.

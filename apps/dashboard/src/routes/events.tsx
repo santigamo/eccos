@@ -37,7 +37,7 @@ import {
   wamidTail,
 } from "../lib/logs";
 import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
-import { COUNT_LINK, Page, StatusTag, fmtTs } from "../ui";
+import { COUNT_LINK, Page, StatusTag, Time } from "../ui";
 import { cn } from "@/lib/utils";
 import { LIVE_STALE_MS } from "../lib/route-stale";
 import { useMessages } from "../i18n/context";
@@ -305,7 +305,7 @@ function eventColumns(m: LogsCopy, options?: {
     columnHelper.accessor("received_at", {
       id: "received_at",
       header: m.events.columns.received,
-      cell: (info) => <span className="font-mono text-xs">{fmtTs(info.getValue())}</span>,
+      cell: (info) => <Time at={info.getValue()} seconds className="font-mono text-xs" />,
       meta: { cellClassName: "align-top whitespace-nowrap" },
     }),
     kindColumn(m, options?.onOpen),

@@ -46,6 +46,7 @@ describe("workspace_get", () => {
       scopes: ["eccos:view", "eccos:administer", "offline_access"],
       actions: ["view", "administer"],
       elevatedUntil: null,
+      timeZone: null,
       setup: {
         complete: false,
         steps: [
@@ -96,6 +97,21 @@ describe("workspace_get", () => {
       detail: "Setup steps left: subscription, number, webhook, api_key, template. Next: the subscription step.",
       nextTool: "billing_link_create",
     });
+  });
+
+  it("names the person's time zone and writes its times in it", async () => {
+    const until = Date.now() + 60 * 60 * 1000;
+    const actor = makeActor({ elevatedUntil: until, timeZone: "America/Sao_Paulo" });
+    await gatewayStub.seed("acct-a", { resources: account("acct-a") });
+    await consoleStub.setBilling("acct-a", CLOSED);
+    const client = await connect(await grantToken(actor));
+    const result = await workspaceGet(client);
+    await client.close();
+
+    const { timeZone, elevatedUntil } = result.structuredContent as { timeZone: string; elevatedUntil: string };
+    expect(timeZone).toBe("America/Sao_Paulo");
+    expect(elevatedUntil).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}-03:00$/);
+    expect(Date.parse(elevatedUntil)).toBe(until);
   });
 
   it("reports a fully set-up workspace", async () => {

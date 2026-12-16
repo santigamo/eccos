@@ -419,6 +419,17 @@ describe("number_health_get", () => {
     expect((await gatewayStub.calls()).map((entry) => entry.method)).not.toContain("getSubscriberConfig");
   });
 
+  it("writes the connection time on the person's clock", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a", [activeWaba("waba-1", "acct-a", ["111"])]),
+      status: { "waba-1": STATUS },
+    });
+    const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"], timeZone: "Europe/Madrid" }), ["eccos:view"]));
+    const result = await call(client, "number_health_get");
+    await client.close();
+    expect(result.structuredContent).toMatchObject({ connectedAt: "2026-11-20T11:00:00.000+01:00" });
+  });
+
   it.each([
     ["batch_failed", "deliveries_list", "Call deliveries_list with status failed to see each failed forward."],
     ["circuit_open", "deliveries_list", "Call deliveries_list to see the forwards waiting on retries and their last error."],

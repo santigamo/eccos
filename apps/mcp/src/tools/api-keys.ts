@@ -2,7 +2,7 @@ import { z } from "zod";
 import { claimFields, claimReady, tooManyPending } from "./claim";
 import { offer } from "./next";
 import { ToolError, defineTool } from "./registry";
-import { isoTime } from "./scope";
+import { isoTime } from "./time";
 
 /** The console's key label rule (validateIssueKeyInput). */
 const MAX_LABEL_LENGTH = 200;
@@ -65,15 +65,15 @@ export const apiKeysList = defineTool({
       keys: keys.map((key) => ({
         keyId: key.keyId,
         label: key.label,
-        createdAt: isoTime(key.createdAt) as string,
-        revokedAt: isoTime(key.revokedAt),
+        createdAt: isoTime(key.createdAt, actor.timeZone) as string,
+        revokedAt: isoTime(key.revokedAt, actor.timeZone),
       })),
       pendingClaims: claims.map((claim) => ({
         kind: claim.kind,
         label: claim.kind === "api_key" ? claim.label : null,
         wabaId: claim.kind === "subscriber_secret" ? claim.wabaId : null,
-        createdAt: isoTime(claim.createdAt) as string,
-        expiresAt: isoTime(claim.expiresAt) as string,
+        createdAt: isoTime(claim.createdAt, actor.timeZone) as string,
+        expiresAt: isoTime(claim.expiresAt, actor.timeZone) as string,
         createdByYou: claim.creatorUserId === actor.userId,
       })),
       ...offer(
@@ -141,7 +141,7 @@ export const apiKeyCreate = defineTool({
     if (claim === "too_many_pending")
       throw tooManyPending(deps, actor, "No key and no claim was made.");
     trail.note({ claimId: claim.claimId });
-    return claimReady(deps.consoleOrigin, claim);
+    return claimReady(deps.consoleOrigin, claim, actor.timeZone);
   },
 });
 

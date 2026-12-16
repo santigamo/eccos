@@ -175,7 +175,7 @@ export const pt: LogsCopy = {
     introAfter: ", assim o seu servidor pode descartar os repetidos. Os eventos mais antigos chegam com atraso.",
     from: "De",
     to: "Até",
-    windowBefore: "Os dois horários são no seu fuso local e o minuto escolhido está incluído. A coluna Na fila desde mostra UTC, então esta janela abrange",
+    windowBefore: "Os dois horários são no seu fuso local e o minuto escolhido está incluído, então esta janela abrange",
     windowAfter: ".",
     range: (from: string, to: string) => `${from} a ${to}`,
     submit: "Tentar de novo os reenvios com falha",

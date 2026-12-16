@@ -14,9 +14,6 @@ export const wabaIdInput = z
   .optional()
   .describe("The WABA id from numbers_list. Omit it when the workspace has exactly one.");
 
-/** Epoch ms as an ISO time, keeping null. */
-export const isoTime = (ms: number | null) =>
-  ms === null ? null : new Date(ms).toISOString();
 
 const refusal =
   (deps: ToolDeps, actor: McpActor) =>

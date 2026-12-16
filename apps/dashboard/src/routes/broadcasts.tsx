@@ -27,7 +27,7 @@ import { broadcasts, type BroadcastsCopy } from "../messages/broadcasts";
 import { capabilities } from "../messages/capabilities";
 import { gatewayOriginOrNull, listBroadcasts } from "../server/gateway";
 import type { BroadcastSummary } from "../server/gateway";
-import { COUNT_LINK, Page, StatusTag, fmtTs } from "../ui";
+import { COUNT_LINK, Page, StatusTag, Time } from "../ui";
 import { Button, buttonVariants } from "@/components/ui/button";
 
 /**
@@ -125,7 +125,7 @@ function broadcastColumns({
     columnHelper.accessor("createdAt", {
       id: "created",
       header: columns.created,
-      cell: (info) => <span className="font-mono text-xs">{fmtTs(info.getValue())}</span>,
+      cell: (info) => <Time at={info.getValue()} seconds className="font-mono text-xs" />,
       meta: { cellClassName: "whitespace-nowrap" },
     }),
     columnHelper.accessor("status", {

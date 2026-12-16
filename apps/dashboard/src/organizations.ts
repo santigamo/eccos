@@ -493,6 +493,8 @@ export interface SessionUserView {
   name: string;
   email: string;
   twoFactorEnabled: boolean;
+  /** The zone stored for mail and agents; the root updates it when the browser's differs. */
+  timeZone: string | null;
   /**
    * The organizations this user belongs to, for the shell's workspace control.
    * Display data: the list an operator may CHOOSE from, never proof they hold
@@ -533,6 +535,7 @@ export const getSessionUser = createServerFn({ method: "GET" }).handler(
         name: session.name,
         email: session.email,
         twoFactorEnabled: session.twoFactorEnabled,
+        timeZone: session.timeZone,
         workspaces,
         activeWorkspaceId: activeWorkspace(workspaces, session.activeOrganizationId)?.id ?? null,
       };

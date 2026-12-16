@@ -11,7 +11,7 @@ import { failureCopy } from "../../lib/failure";
 import { useMessages } from "../../i18n/context";
 import { apiKeys } from "../../messages/api-keys";
 import { errors } from "../../messages/errors";
-import { INLINE_LINK, fmtTs, fmtTsShort } from "../../ui";
+import { INLINE_LINK, Time } from "../../ui";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -241,13 +241,8 @@ export function KeyTable({
   );
 }
 
-/** The UTC day, with the exact instant on hover: never relative, never localized. */
 function KeyDate({ at }: { at: number }) {
-  return (
-    <time dateTime={fmtTs(at)} title={fmtTsShort(at)} className="tabular-nums">
-      {fmtTs(at).slice(0, 10)}
-    </time>
-  );
+  return <Time at={at} dateOnly />;
 }
 
 function RevokeKeyDialog({

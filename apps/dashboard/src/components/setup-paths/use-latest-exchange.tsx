@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { MessageRecord } from "@eccos/gateway-contract";
-import { useLocale, useMessages } from "../../i18n/context";
+import { useLocale, useMessages, useTimeZone } from "../../i18n/context";
 import type { Locale } from "../../i18n/locales";
 import { rich } from "../../lib/rich-text";
 import { plusNumber, shortTime } from "../../lib/setup-test";
@@ -13,7 +13,7 @@ import type { Proof } from "./activation-paywall";
 export const CLOCK = { code: "font-mono text-xs text-foreground" };
 
 /** The newest few written messages of one conversation, oldest first, as the paywall's proof. */
-export function exchangeProof(waId: string, records: MessageRecord[], words: SetupCopy["proof"] = en.proof, locale?: Locale): Proof | null {
+export function exchangeProof(waId: string, records: MessageRecord[], words: SetupCopy["proof"] = en.proof, locale?: Locale, zone?: string): Proof | null {
   const written = records
     .filter((m) => (m.direction === "in" || m.direction === "out") && m.text)
     .sort((a, b) => a.at - b.at)
@@ -22,7 +22,7 @@ export function exchangeProof(waId: string, records: MessageRecord[], words: Set
   if (!last) return null;
   const who = plusNumber(waId);
   const delivered = (m: MessageRecord) => m.status === "delivered" || m.status === "read";
-  const time = shortTime(last.at, locale);
+  const time = shortTime(last.at, locale, zone);
   return {
     title: who,
     messages: written.map((m) => ({
@@ -44,6 +44,7 @@ export function exchangeProof(waId: string, records: MessageRecord[], words: Set
 export function useLatestExchange(wabaId: string | undefined, active: boolean): Proof | null {
   const { proof: words } = useMessages(setup);
   const { locale } = useLocale();
+  const zone = useTimeZone();
   const [thread, setThread] = useState<{ waId: string; records: MessageRecord[] } | null>(null);
   useEffect(() => {
     if (!active || !wabaId) return;
@@ -61,5 +62,5 @@ export function useLatestExchange(wabaId: string | undefined, active: boolean): 
       current = false;
     };
   }, [wabaId, active]);
-  return useMemo(() => (thread ? exchangeProof(thread.waId, thread.records, words, locale) : null), [thread, words, locale]);
+  return useMemo(() => (thread ? exchangeProof(thread.waId, thread.records, words, locale, zone) : null), [thread, words, locale, zone]);
 }

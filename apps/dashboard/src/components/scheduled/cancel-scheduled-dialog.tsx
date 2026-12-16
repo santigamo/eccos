@@ -1,6 +1,6 @@
 import { isBsuid } from "@eccos/core/bsuid";
 import type { ScheduledSend } from "@eccos/gateway-contract";
-import { useMessages } from "../../i18n/context";
+import { useMessages, useTimeZone } from "../../i18n/context";
 import { cancelScheduled } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
 import { formatCustomerId } from "../../lib/customer-id";
@@ -41,6 +41,7 @@ export function CancelScheduledDialog({
 }) {
   const m = useMessages(scheduledMessages);
   const errorMessages = useMessages(errors);
+  const zone = useTimeZone();
   return (
     <CancelDialog
       title={m.cancelDialog.title}
@@ -49,7 +50,7 @@ export function CancelScheduledDialog({
           <span className="block font-mono text-[11px] break-all text-foreground">
             {scheduled.key} {"·"} {scheduled.template.name} {"·"} {scheduled.template.language}
           </span>
-          <span className="mt-1 block">{cancelScheduledCopy(scheduled, undefined, m)}</span>
+          <span className="mt-1 block">{cancelScheduledCopy(scheduled, zone, m)}</span>
         </>
       }
       keepLabel={m.cancelDialog.keep}

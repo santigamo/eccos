@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import type { ScheduledSend, ScheduleSendInput } from "@eccos/gateway-contract";
 import { analyzeTemplate } from "@eccos/core/template-rules";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { useMessages } from "../../i18n/context";
+import { useMessages, useTimeZone } from "../../i18n/context";
 import { failureCopy } from "../../lib/failure";
 import { capabilities } from "../../messages/capabilities";
 import { errors } from "../../messages/errors";
@@ -60,7 +60,7 @@ export function ScheduleSendSheet({
   const e = useMessages(errors);
   const refusals = useMessages(capabilities).bulkRefusal;
   const [now] = useState(() => new Date());
-  const [timeZone] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const timeZone = useTimeZone();
   const [suffix] = useState(randomSuffix);
   const [draft, setDraft] = useState<WhenDraft>(() => {
     const when = tomorrowAtNine(now);
@@ -79,7 +79,7 @@ export function ScheduleSendSheet({
   }, []);
   const guarded = dirty || busy;
   const sendAt = instantOf(draft.when);
-  const problem = whenProblem(sendAt, Date.now(), m);
+  const problem = whenProblem(sendAt, Date.now(), m, timeZone);
 
   // The key follows the time the send will go out at, until it is typed over.
   function change(next: WhenDraft) {
@@ -101,7 +101,7 @@ export function ScheduleSendSheet({
         if (isSameSend(existing, data)) return { scheduled: existing };
         onStale();
       }
-      return { failure: scheduleFailureCopy({ ...result.data, phoneNumberId: data.phoneNumberId }, template, undefined, m, refusals) };
+      return { failure: scheduleFailureCopy({ ...result.data, phoneNumberId: data.phoneNumberId }, template, timeZone, m, refusals) };
     } catch {
       return {
         failure: { title: m.sheet.notScheduled, detail: m.sheet.couldNotComplete },
@@ -111,13 +111,13 @@ export function ScheduleSendSheet({
 
   async function submit(payload: SendTestPayload): Promise<FailureNotice | null> {
     const at = instantOf(draft.when);
-    const refused = recipientProblem(payload.to, m) ?? whenProblem(at, Date.now(), m);
+    const refused = recipientProblem(payload.to, m) ?? whenProblem(at, Date.now(), m, timeZone);
     if (refused !== null || at === null) return { title: m.sheet.notScheduled, detail: refused ?? "" };
     setBusy(true);
     const outcome = await request({ ...payload, key: draft.key, sendAt: at, expiresAt: at + draft.delayMs });
     if (!mounted.current) {
       if ("scheduled" in outcome) {
-        toast(m.scheduledFor(shortWhen(outcome.scheduled.sendAt, undefined, m.locale)));
+        toast(m.scheduledFor(shortWhen(outcome.scheduled.sendAt, timeZone, m.locale)));
         onStale();
       } else {
         toast.warning(outcome.failure.title, { description: outcome.failure.detail });
@@ -171,7 +171,7 @@ export function ScheduleSendSheet({
                 phones={phones}
                 view={templateView(chosen)}
                 schedule={{
-                  label: sendAt !== null && problem === null ? m.sheet.submitFor(shortWhen(sendAt, undefined, m.locale)) : m.sheet.submit,
+                  label: sendAt !== null && problem === null ? m.sheet.submitFor(shortWhen(sendAt, timeZone, m.locale)) : m.sheet.submit,
                   submit,
                   fields: (
                     <ScheduleWhen

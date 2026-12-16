@@ -2,7 +2,7 @@ import type { ConnectLinkSummary } from "@eccos/gateway-contract";
 import { z } from "zod";
 import { type Step, offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
-import { isoTime } from "./scope";
+import { isoAt, isoTime } from "./time";
 
 /** The console's public connection page (apps/dashboard lib/connect-link/api.ts). */
 const CONNECT_LINK_PATH = "/connect";
@@ -10,11 +10,11 @@ const CONNECT_LINK_PATH = "/connect";
 const linkState = z.enum(["pending", "opened", "connected", "unconfirmed", "expired"]);
 
 /** Where a link stands and the steps that move it on; the console's `linkStatusLine`, for an agent. */
-function linkPlan(link: ConnectLinkSummary): { fact: string; steps: Step[] } {
+function linkPlan(link: ConnectLinkSummary, zone: string | null): { fact: string; steps: Step[] } {
   switch (link.state) {
     case "pending":
       return {
-        fact: `The link has not been opened yet. It works until ${isoTime(link.expiresAt)}.`,
+        fact: `The link has not been opened yet. It works until ${isoTime(link.expiresAt, zone)}.`,
         steps: [{ tool: "connect_link_get", call: "Make sure the person has it, then call connect_link_get again later." }],
       };
     case "opened":
@@ -48,13 +48,13 @@ const ANOTHER_LINK: Record<ConnectLinkSummary["state"], string> = {
 
 /** `replacing` adds the step that makes another link in place of the plan's own connect_link_create. */
 const linkView = (link: ConnectLinkSummary, actor: McpActor, deps: ToolDeps, replacing = false) => {
-  const { fact, steps } = linkPlan(link);
+  const { fact, steps } = linkPlan(link, actor.timeZone);
   const offered = replacing
     ? [...steps.filter((step) => step.tool !== "connect_link_create"), { tool: "connect_link_create" as const, call: ANOTHER_LINK[link.state] }]
     : steps;
   return {
     state: link.state,
-    expiresAt: isoTime(link.expiresAt),
+    expiresAt: isoTime(link.expiresAt, actor.timeZone),
     connectedPhone: link.connectedPhone,
     createdByYou: link.creatorUserId === actor.userId,
     ...offer(deps, actor, fact, ...offered),
@@ -149,13 +149,13 @@ export const connectLinkCreate = defineTool({
       // In the fragment, so the token reaches no server log and no Referer.
       url: `${deps.consoleOrigin}${CONNECT_LINK_PATH}#${issued.token}`,
       state: "pending" as const,
-      expiresAt: isoTime(issued.expiresAt),
+      expiresAt: isoTime(issued.expiresAt, actor.timeZone),
       connectedPhone: null,
       createdByYou: true,
       ...offer(
         deps,
         actor,
-        `Give this link to the person who manages the business's WhatsApp; they open it in a browser and follow Meta's steps. It works once, until ${isoTime(issued.expiresAt)}.`,
+        `Give this link to the person who manages the business's WhatsApp; they open it in a browser and follow Meta's steps. It works once, until ${isoTime(issued.expiresAt, actor.timeZone)}.`,
         { tool: "connect_link_get", call: "Then call connect_link_get to follow their progress." },
       ),
     };
@@ -213,8 +213,8 @@ export const connectSessionCreate = defineTool({
     return {
       sessionId: result.sessionId,
       url: result.url,
-      expiresAt: new Date(result.expiresAt).toISOString(),
-      ...offer(deps, actor, `Give this link to the customer; it works once, until ${isoTime(result.expiresAt)}.`, {
+      expiresAt: isoAt(result.expiresAt, actor.timeZone),
+      ...offer(deps, actor, `Give this link to the customer; it works once, until ${isoAt(result.expiresAt, actor.timeZone)}.`, {
         tool: "numbers_list",
         call: `Once they are back, call numbers_list and look for sessionId ${result.sessionId}.`,
       }),

@@ -7,7 +7,7 @@ const status = (word: string): Kind => ({ one: word, other: word });
 /**
  * The three logs (Messages, Events, the forwarding queue), their inspection
  * sheets, the cursor pager, the live controls and the Retry failed sheet.
- * Timestamps stay ISO UTC in every language: an operator compares them against a log line.
+ * Timestamps read in the viewer's zone and language; the exact UTC instant is on hover.
  */
 export const en = {
   kicker: "Logs",
@@ -182,7 +182,7 @@ export const en = {
     introAfter: ", so your server can drop repeats. Older events arrive late.",
     from: "From",
     to: "To",
-    windowBefore: "Both are your local time, and the minute you pick is included. The Enqueued column shows UTC, so this window covers",
+    windowBefore: "Both are your local time, and the minute you pick is included, so this window covers",
     windowAfter: ".",
     range: (from: string, to: string) => `${from} to ${to}`,
     submit: "Retry failed deliveries",

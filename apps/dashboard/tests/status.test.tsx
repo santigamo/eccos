@@ -65,7 +65,7 @@ describe("healthReading", () => {
     ]);
   });
 
-  test("a failed latest batch names its time in UTC", () => {
+  test("a failed latest batch names its time", () => {
     const failedBatchAt = Date.UTC(2026, 10, 29, 14, 2, 30);
     const reading = healthReading(
       status({ health: "unhealthy" }, { reason: "batch_failed", failedBatchAt, retryableFailed: 1 }),
@@ -73,7 +73,7 @@ describe("healthReading", () => {
     );
     expect(reading.banners).toEqual([
       {
-        detail: "The forwarding batch at 14:02 UTC failed after every retry. Check your server, then retry it.",
+        detail: "The forwarding batch at 14:02 failed after every retry. Check your server, then retry it.",
         rail: "border-l-destructive",
         action: { to: "/deliveries", label: "Open forwarding queue", search: { status: "failed" } },
       },

@@ -1,4 +1,5 @@
 import type { WabaReadiness } from "@eccos/gateway-contract";
+import { clock } from "../i18n/format";
 import { en, type StatusCopy } from "../messages/status/en";
 import type { GatewayStatus, Health } from "../server/gateway";
 import { targetMissing } from "./forwarding";
@@ -39,11 +40,7 @@ function genericBanner(health: Health, m: StatusCopy["health"]): HealthBanner | 
   return null;
 }
 
-function hhmmUtc(ms: number): string {
-  return new Date(ms).toISOString().slice(11, 16);
-}
-
-function reasonBanner(status: GatewayStatus, m: StatusCopy["health"]): HealthBanner | null {
+function reasonBanner(status: GatewayStatus, m: StatusCopy["health"], time: (at: number) => string): HealthBanner | null {
   const signals = status.signals;
   if (!signals) return genericBanner(status.health, m);
   switch (signals.reason) {
@@ -56,7 +53,7 @@ function reasonBanner(status: GatewayStatus, m: StatusCopy["health"]): HealthBan
     case "batch_failed":
       if (signals.failedBatchAt === null) return genericBanner("unhealthy", m);
       return {
-        detail: m.batchFailed(hhmmUtc(signals.failedBatchAt)),
+        detail: m.batchFailed(time(signals.failedBatchAt)),
         rail: "border-l-destructive",
         action: failedQueue(m),
       };
@@ -88,10 +85,11 @@ export function healthReading(
   retentionDays?: number | null,
   readiness?: WabaReadiness,
   messages: StatusCopy = en,
+  time: (at: number) => string = (at) => clock("en", "UTC", at),
 ): HealthReading {
   const m = messages.health;
   const banners: HealthBanner[] = [];
-  const reason = reasonBanner(status, m);
+  const reason = reasonBanner(status, m, time);
   if (reason) banners.push(reason);
   const retryable = status.signals?.retryableFailed ?? 0;
   if (status.health === "healthy" && retryable > 0) {

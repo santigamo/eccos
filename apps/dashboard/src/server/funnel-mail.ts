@@ -7,6 +7,7 @@ import { ConsoleMailSender, deriveIdempotencyKey, mailLocale, MailProviderError,
 import { ReccadoMailSender } from "../auth/mail-reccado";
 import { dateLocale } from "../i18n/format";
 import type { Locale } from "../i18n/locales";
+import { canonicalTimeZone } from "../i18n/time-zones";
 import { mail as mailCopy } from "../messages/mail";
 
 /**
@@ -62,25 +63,29 @@ export const SETUP_PATH = "/setup";
 /** The billing page (eccos-dbb3.7), where the subscription starts. */
 export const SUBSCRIBE_PATH = "/billing";
 
-/** Customers are Spanish small businesses; the copy names a wall-clock time without a zone. */
-const TIME_ZONE = "Europe/Madrid";
-const formats = (locale: Locale) => {
+/**
+ * The copy names a wall-clock time without a zone, so it is the recipient's stored zone; a user
+ * whose browser never reported one gets the customers' usual zone (Spanish small businesses).
+ */
+export const DEFAULT_MAIL_TIME_ZONE = "Europe/Madrid";
+const formats = (locale: Locale, zone: string) => {
   const tag = dateLocale(locale);
   return {
-    day: new Intl.DateTimeFormat(tag, { weekday: "short", day: "numeric", month: "short", timeZone: TIME_ZONE }),
-    date: new Intl.DateTimeFormat(tag, { day: "numeric", month: "short", timeZone: TIME_ZONE }),
-    clock: new Intl.DateTimeFormat(tag, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: TIME_ZONE }),
+    day: new Intl.DateTimeFormat(tag, { weekday: "short", day: "numeric", month: "short", timeZone: zone }),
+    date: new Intl.DateTimeFormat(tag, { day: "numeric", month: "short", timeZone: zone }),
+    clock: new Intl.DateTimeFormat(tag, { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: zone }),
   };
 };
 
 /** "Sat 28 Nov" */
-export const formatDay = (ms: number, locale: Locale = "en") => formats(locale).day.format(ms).replace(",", "");
+export const formatDay = (ms: number, locale: Locale = "en", zone = DEFAULT_MAIL_TIME_ZONE) => formats(locale, zone).day.format(ms).replace(",", "");
 /** "28 Nov" */
-export const formatDate = (ms: number, locale: Locale = "en") => formats(locale).date.format(ms);
+export const formatDate = (ms: number, locale: Locale = "en", zone = DEFAULT_MAIL_TIME_ZONE) => formats(locale, zone).date.format(ms);
 /** "10:42" */
-export const formatTime = (ms: number, locale: Locale = "en") => formats(locale).clock.format(ms);
+export const formatTime = (ms: number, locale: Locale = "en", zone = DEFAULT_MAIL_TIME_ZONE) => formats(locale, zone).clock.format(ms);
 /** "Sat 28 Nov at 10:42" */
-export const formatMoment = (ms: number, locale: Locale = "en") => mailCopy[locale].moment(formatDay(ms, locale), formatTime(ms, locale));
+export const formatMoment = (ms: number, locale: Locale = "en", zone = DEFAULT_MAIL_TIME_ZONE) =>
+  mailCopy[locale].moment(formatDay(ms, locale, zone), formatTime(ms, locale, zone));
 
 const MAY_RECEIVE = new Set(["owner", "admin"]);
 
@@ -89,28 +94,31 @@ export interface Recipient {
   name: string;
   /** The language the user last chose in the console; English until they have. */
   locale: Locale;
+  /** The zone the user's browser last reported; `DEFAULT_MAIL_TIME_ZONE` until it has. */
+  timeZone: string;
 }
 
 /** The workspace's owners and admins with a verified address. */
 export async function funnelRecipients(db: D1Database, organizationId: string): Promise<Recipient[]> {
   const { results } = await db
     .prepare(
-      `SELECT u."email" AS email, u."name" AS name, u."locale" AS locale, m."role" AS role
+      `SELECT u."email" AS email, u."name" AS name, u."locale" AS locale, u."timeZone" AS timeZone, m."role" AS role
        FROM "member" m JOIN "user" u ON u."id" = m."userId"
        WHERE m."organizationId" = ? AND u."emailVerified" = 1`,
     )
     .bind(organizationId)
-    .all<{ email: string; name: string; locale: string | null; role: string }>();
+    .all<{ email: string; name: string; locale: string | null; timeZone: string | null; role: string }>();
   return results
     .filter((row) => row.role.split(",").some((role) => MAY_RECEIVE.has(role.trim())))
     .map((row) => {
       const locale = mailLocale(undefined, row.locale);
-      return { email: row.email, name: row.name.trim().split(/\s+/)[0] || mailCopy[locale].fallbackName, locale };
+      const timeZone = canonicalTimeZone(row.timeZone) ?? DEFAULT_MAIL_TIME_ZONE;
+      return { email: row.email, name: row.name.trim().split(/\s+/)[0] || mailCopy[locale].fallbackName, locale, timeZone };
     });
 }
 
-/** What one language's email fills into the template's placeholders. */
-type Compose = (locale: Locale) => Record<string, string>;
+/** What one recipient's email fills into the template's placeholders, in their language and zone. */
+type Compose = (locale: Locale, zone: string) => Record<string, string>;
 
 function compose(input: FunnelMailInput, phone: string | undefined, origin: string): { template: MailTemplate; variables: Compose } {
   const subscribe = new URL(SUBSCRIBE_PATH, origin).href;
@@ -118,27 +126,27 @@ function compose(input: FunnelMailInput, phone: string | undefined, origin: stri
     case "activated":
       return {
         template: "funnel-activated",
-        variables: (locale) => {
+        variables: (locale, zone) => {
           const m = mailCopy[locale].funnel;
-          const time = formatTime(input.activatedAt, locale);
+          const time = formatTime(input.activatedAt, locale, zone);
           return {
             first_message: input.via === "webhook" ? m.firstMessage.webhook(time) : m.firstMessage.outbound(time),
             phone: phone ?? mailCopy[locale].yourNumber,
-            window_ends: formatMoment(input.windowEndsAt, locale),
+            window_ends: formatMoment(input.windowEndsAt, locale, zone),
             url: subscribe,
           };
         },
       };
     case "window_ending":
-      return { template: "funnel-window-ending", variables: (locale) => ({ window_ends: formatMoment(input.windowEndsAt, locale), url: subscribe }) };
+      return { template: "funnel-window-ending", variables: (locale, zone) => ({ window_ends: formatMoment(input.windowEndsAt, locale, zone), url: subscribe }) };
     case "paused":
       return {
         template: "funnel-paused",
-        variables: (locale) => {
+        variables: (locale, zone) => {
           const m = mailCopy[locale].funnel.pausedOpening;
           const number = phone ?? mailCopy[locale].yourNumber;
           return {
-            opening: input.reason === "window_ended" ? m.windowEnded(formatTime(input.pausedAt, locale), number) : m.neverActivated(number),
+            opening: input.reason === "window_ended" ? m.windowEnded(formatTime(input.pausedAt, locale, zone), number) : m.neverActivated(number),
             url: subscribe,
           };
         },
@@ -166,10 +174,10 @@ function compose(input: FunnelMailInput, phone: string | undefined, origin: stri
     case "never_activated_warning":
       return {
         template: "funnel-never-activated",
-        variables: (locale) => ({
+        variables: (locale, zone) => ({
           phone: phone ?? mailCopy[locale].yourNumber,
-          connected_on: formatDate(input.connectedAt, locale),
-          pauses_on: formatDay(input.pausesAt, locale),
+          connected_on: formatDate(input.connectedAt, locale, zone),
+          pauses_on: formatDay(input.pausesAt, locale, zone),
           url: new URL(NUMBERS_PATH, origin).href,
         }),
       };
@@ -238,7 +246,7 @@ export async function deliver(
         template,
         locale: to.locale,
         to: to.email,
-        variables: { name: to.name, ...variables(to.locale) },
+        variables: { name: to.name, ...variables(to.locale, to.timeZone) },
         // A recurring kind keys on its row too, or the provider would dedupe next week's alert into this one.
         idempotencyKey: await deriveIdempotencyKey(template, to.email, row.kind.startsWith("alert:") ? `${row.accountId}:${row.kind}` : row.accountId),
       });

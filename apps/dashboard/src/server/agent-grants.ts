@@ -6,6 +6,7 @@
  */
 
 import { roleAllows } from "../auth/identity";
+import { canonicalTimeZone } from "../i18n/time-zones";
 import { DELETE_CODES } from "../auth/oauth-grants";
 
 export interface GrantRef {
@@ -31,6 +32,8 @@ export interface GrantState {
   role: string | null;
   /** Epoch ms of the live elevation, or null. Never a lapsed one. */
   elevatedUntil: number | null;
+  /** The zone the user's browser last reported (`user.timeZone`), or null when unknown. */
+  timeZone: string | null;
 }
 
 /** Owner or admin: the roles that may approve sensitive actions and redeem the secrets they mint. */
@@ -51,7 +54,7 @@ function consentOf(row: { scopes?: unknown; createdAt?: unknown } | undefined): 
 }
 
 export async function readGrant(db: D1Database, grant: GrantRef, now = Date.now()): Promise<GrantState> {
-  const [consent, member, elevation] = await db.batch<{ scopes?: unknown; createdAt?: unknown; role?: string; until?: number | null }>([
+  const [consent, member, elevation, user] = await db.batch<{ scopes?: unknown; createdAt?: unknown; role?: string; until?: number | null; timeZone?: unknown }>([
     db
       .prepare(`SELECT "scopes", "createdAt" FROM "oauthConsent" WHERE "userId" = ? AND "clientId" = ? AND "referenceId" = ?`)
       .bind(grant.userId, grant.clientId, grant.organizationId),
@@ -61,12 +64,15 @@ export async function readGrant(db: D1Database, grant: GrantRef, now = Date.now(
         `SELECT MAX("elevatedUntil") AS until FROM "agentElevation" WHERE "userId" = ? AND "clientId" = ? AND "organizationId" = ?`,
       )
       .bind(grant.userId, grant.clientId, grant.organizationId),
+    db.prepare(`SELECT "timeZone" AS timeZone FROM "user" WHERE "id" = ?`).bind(grant.userId),
   ]);
   const until = elevation?.results[0]?.until ?? null;
+  const timeZone = user?.results[0]?.timeZone;
   return {
     consent: consentOf(consent?.results[0]),
     role: member?.results[0]?.role ?? null,
     elevatedUntil: until !== null && until > now ? until : null,
+    timeZone: canonicalTimeZone(timeZone),
   };
 }
 

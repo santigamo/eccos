@@ -20,6 +20,8 @@ export interface SessionUser {
   /** Active organization from the session row — UX default only, NEVER
    * authorization evidence (contract §1). */
   activeOrganizationId: string | null;
+  /** The IANA zone the user's browser last reported (`user.timeZone`); null until it has. */
+  timeZone: string | null;
 }
 
 /** Typed error used by route guards (wired into responses by eccos-0x0.4). */
@@ -39,6 +41,7 @@ function toSessionUser(session: unknown): SessionUser | null {
       emailVerified?: unknown;
       name?: unknown;
       twoFactorEnabled?: unknown;
+      timeZone?: unknown;
     };
     session?: { id?: unknown; activeOrganizationId?: unknown };
   };
@@ -54,6 +57,7 @@ function toSessionUser(session: unknown): SessionUser | null {
     sessionId: String(sess.id),
     activeOrganizationId:
       sess.activeOrganizationId == null ? null : String(sess.activeOrganizationId),
+    timeZone: typeof user.timeZone === "string" ? user.timeZone : null,
   };
 }
 

@@ -62,6 +62,7 @@ export function makeActor(overrides: Partial<Actor> = {}): Actor {
     actions: ["view", "operate", "send", "configure", "administer"] satisfies AgentAction[],
     elevatedUntil: null,
     clientId: "client-1",
+    timeZone: null,
     ...overrides,
   };
 }

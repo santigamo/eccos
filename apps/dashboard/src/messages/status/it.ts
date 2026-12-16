@@ -82,7 +82,7 @@ export const it: StatusCopy = {
     },
     circuitOpen: "L'inoltro al tuo server non sta funzionando; nuovo tentativo automatico.",
     checkWebhooks: "Controlla i webhook",
-    batchFailed: (time: string) => `Il lotto di inoltro delle ${time} UTC è fallito dopo tutti i tentativi. Controlla il tuo server, poi riprovalo.`,
+    batchFailed: (time: string) => `Il lotto di inoltro delle ${time} è fallito dopo tutti i tentativi. Controlla il tuo server, poi riprovalo.`,
     openQueue: "Apri la coda di inoltro",
     forwardingDelayed: "L'inoltro al tuo server è in ritardo e sta riprovando.",
     sendsFailing: (count: number) =>

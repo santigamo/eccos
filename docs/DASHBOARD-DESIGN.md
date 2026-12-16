@@ -525,10 +525,12 @@ Eccos system — the practices, not the brand):
     is the outstanding case (eccos-1ri). Where the console *can* read a payload, the
     disclosure is where the payload lives.
 
-11. **Timestamps are exact UTC**, so a reading matches a log line. One exception: a pending
-    scheduled send's time is a plan a person checks, not evidence, so `/scheduled` reads it in
-    the viewer's zone with the zone named and the UTC instant beneath, rendered after hydration
-    (`lib/send-at.ts`); every other row stays UTC first.
+11. **Timestamps read in the viewer's zone and language** (`14 Dec 2026 at 11:42`; seconds on
+    log evidence), never raw ISO and never labelled UTC. The exact UTC instant sits on hover and
+    in `dateTime`, so a reading can still be matched against a log line: render instants with
+    `<Time>` (`ui.tsx`) or `useTimes()` (`i18n/context.tsx`). The zone is the browser's, kept in
+    the `eccos-tz` cookie so the server renders the first paint in it; a first visit renders UTC
+    until hydration. A pending scheduled send also names its zone (`lib/send-at.ts`).
 
 ## Component base
 

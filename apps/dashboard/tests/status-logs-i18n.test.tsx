@@ -104,9 +104,9 @@ describe("the log sheets in Spanish", () => {
     expect(html).toContain("Fuera de la ventana de 24 horas");
     expect(html).toContain(">Abrir Plantillas<");
     for (const word of ENGLISH) expect(html).not.toContain(word);
-    // Evidence stays as it is: the wamid and the ISO timestamps.
+    // Evidence stays as it is: the wamid; the time reads in Spanish, never ISO.
     expect(html).toContain("wamid.X");
-    expect(html).toContain("UTC");
+    expect(html).not.toContain("UTC");
   });
 
   test("the event sheet words the forward hop and the batch's moment", () => {
@@ -147,7 +147,7 @@ describe("the log sheets in Spanish", () => {
     );
     expect(html).toContain("Reintentar reenvíos fallidos");
     expect(html).toContain("x-idempotency-key");
-    expect(html).toContain("a 2026-11-08");
+    expect(html).toMatch(/ a \d{1,2} nov 2026, \d{2}:\d{2}:59/);
     expect(renderToStaticMarkup(es(<NoticeBody notice={{ ok: true, requeued: 3, skippedRedacted: 1 }} />))).toContain(
       "3 reenvíos puestos en cola de nuevo",
     );

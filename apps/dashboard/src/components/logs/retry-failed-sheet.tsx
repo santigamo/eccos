@@ -11,10 +11,10 @@ import {
   submitRetryFailed,
   type RetryFailedNotice,
 } from "../../lib/retry-window";
-import { useMessages } from "../../i18n/context";
+import { useMessages, useTimes } from "../../i18n/context";
+import { dateTime } from "../../i18n/format";
 import { errors } from "../../messages/errors";
 import { type LogsCopy, logs } from "../../messages/logs";
-import { fmtTsShort } from "../../ui";
 
 const LABEL = "mb-1 block text-[11px] font-medium tracking-wider text-muted-foreground uppercase";
 const HELP = "mt-1 m-0 max-w-prose text-xs text-pretty text-muted-foreground";
@@ -29,18 +29,20 @@ const DATE_TIME_INPUT = "dark:[color-scheme:dark]";
  * composes a window, and the composition is the confirmation, so there is no
  * second "are you sure" stacked on a form they just filled in. What keeps the
  * act honest is what is on screen before the press: the sentence about
- * idempotency keys, and the exact UTC window the typed local times resolve to.
+ * idempotency keys, and the window the typed local times resolve to, to the second.
  *
  * Like the other sheets, the inner fields are exported on their own: a closed
  * Base UI dialog renders nothing, so a static render of `RetryFailedSheet`
  * would assert against an empty string.
  */
 
-/** The window as the console writes every other instant: UTC, to the second.
- * The Enqueued column reads in UTC, so this is what lets an operator check a
- * window typed in local time against the rows it is meant to cover. */
-export function describeWindow(window: { from: number; to: number }, m: LogsCopy["retryFailed"] = en.retryFailed): string {
-  return m.range(fmtTsShort(window.from), fmtTsShort(window.to));
+/** The window as the Enqueued column reads it, to the second, so an operator can check it against the rows it covers. */
+export function describeWindow(
+  window: { from: number; to: number },
+  m: LogsCopy["retryFailed"] = en.retryFailed,
+  format: (at: number) => string = (at) => dateTime("en", "UTC", at, true),
+): string {
+  return m.range(format(window.from), format(window.to));
 }
 
 export interface RetryFailedFieldsProps {
@@ -67,6 +69,7 @@ export function RetryFailedFields({
   onSubmit,
 }: RetryFailedFieldsProps) {
   const m = useMessages(logs).retryFailed;
+  const times = useTimes();
   const reading = readWindow(from, to, m);
 
   return (
@@ -109,7 +112,7 @@ export function RetryFailedFields({
       {reading.ok ? (
         <p id="retry-failed-window" className={`${HELP} mt-0`}>
           {m.windowBefore}{" "}
-          <span className="font-mono break-words">{describeWindow(reading.window, m)}</span>
+          <span className="font-mono break-words">{describeWindow(reading.window, m, (at) => times.dateTime(at, true))}</span>
           {m.windowAfter}
         </p>
       ) : (

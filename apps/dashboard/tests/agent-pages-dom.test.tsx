@@ -1,7 +1,7 @@
 /**
  * The person's agent pages in a real DOM (happy-dom): the claim page keeps its token out of the
  * address bar and does not flash "incomplete" before it reads it, the approval page has a
- * pending state and reads times in UTC, and Connected agents confirms a revoke, keeps it open
+ * pending state and reads times in the viewer's zone, and Connected agents confirms a revoke, keeps it open
  * while it runs, and names the workspace it lists.
  */
 
@@ -95,11 +95,11 @@ describe("the approval page", () => {
     expect(approveOptions.pendingComponent).toBeDefined();
   });
 
-  test("says until when in UTC once approved", async () => {
+  test("says until when once approved", async () => {
     const view = { state: "pending" as const, clientName: "Claude", workspaceName: "Shop", tool: "api_key_create" };
     const host = await mount("/agents/approve", <ApproveView view={view} approve={async () => ({ ok: true, until: UNTIL })} />);
     await act(async () => buttonIn(host, "Approve for 24 hours").click());
-    expect(host.textContent).toMatch(/14 Dec 2026\D+10:42 UTC/);
+    expect(host.textContent).toMatch(/until 14 Dec 2026\D+\d{2}:42\./);
   });
 });
 
@@ -120,12 +120,13 @@ describe("Connected agents", () => {
     }
   });
 
-  test("reads its times in UTC, and End names the workspace listed", async () => {
+  test("reads its times in the viewer's zone, and End names the workspace listed", async () => {
     const calls: unknown[] = [];
     const actions = { end: async (input: unknown) => void calls.push(input), revoke: async () => {} };
     const host = await mount("/settings", <ConnectedAgentsPanel list={list} actions={actions} />);
-    expect(host.textContent).toMatch(/Connected 13 Dec 2026\D+10:42 UTC/);
-    expect(host.textContent).toMatch(/until 14 Dec 2026\D+10:42 UTC/);
+    expect(host.textContent).toMatch(/Connected 13 Dec 2026\D+\d{2}:42/);
+    expect(host.textContent).toMatch(/until 14 Dec 2026\D+\d{2}:42/);
+    expect(host.textContent).not.toContain("UTC");
     await act(async () => buttonIn(host, "End sensitive actions").click());
     expect(calls).toEqual([{ data: { clientId: "client-1", organizationId: "org-shown" } }]);
   });

@@ -352,7 +352,13 @@ export function createAuth(config: AuthConfig) {
     account: { accountLinking: { enabled: true, requireLocalEmailVerified: false } },
     // The language mail is written in when no request says one. Written by the hooks below and
     // by `saveUserLocale`, never by a client (`input: false`); null until the first of those.
-    user: { additionalFields: { locale: { type: "string" as const, required: false, input: false } } },
+    // The time zone mail and agents write times in, from the browser (`saveUserTimeZone`).
+    user: {
+      additionalFields: {
+        locale: { type: "string" as const, required: false, input: false },
+        timeZone: { type: "string" as const, required: false, input: false },
+      },
+    },
     databaseHooks: {
       user: {
         create: {

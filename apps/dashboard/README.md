@@ -92,8 +92,10 @@ included).
   `Accept-Language`, then English). The root loader resolves it on the server so the first paint is
   already in the right language; `src/i18n/context.tsx` holds it (`LocaleProvider`, `useLocale`,
   `useMessages`). The user menu's Language row and the connect flow's switcher both call `setLocale`.
-- `src/i18n/format.ts` — `plural`, `formatNumber`, `formatDate`, `formatRelative`, all `Intl` in a
-  given locale. Evidence timestamps stay exact ISO/UTC (`fmtTs`), as the data rules require.
+- `src/i18n/format.ts` — `plural`, `formatNumber`, `formatRelative` and the date helpers, all `Intl`
+  in a given locale and time zone. A screen shows an instant with `<Time>` (`src/ui.tsx`) or
+  `useTimes()`, in the viewer's zone (`TimeZoneProvider`, the `eccos-tz` cookie), the exact UTC
+  instant on hover (docs/DASHBOARD-DESIGN.md, data rule 11).
 - `src/messages/<area>/` — one folder per area: `en.ts` (exports `en` and its type), `es.ts`,
   `it.ts`, `pt.ts` typed as English's, and `index.ts` exporting the `Catalog`.
 - `src/messages/errors/` — the words for codes the gateway and server functions return. A server

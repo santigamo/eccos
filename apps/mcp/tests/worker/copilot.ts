@@ -23,6 +23,7 @@ export function copilotActor(overrides: Partial<CopilotActor> = {}): CopilotActo
     accountId: "acct-a",
     role: "owner",
     sessionId: `session-${sequence}`,
+    timeZone: null,
     stepUpUntil: null,
     ...overrides,
   };

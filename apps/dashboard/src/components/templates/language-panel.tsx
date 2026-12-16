@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useMessages } from "../../i18n/context";
+import { useMessages, useTimes } from "../../i18n/context";
 import type { TemplatesCopy } from "../../messages/templates/en";
 import { templates } from "../../messages/templates";
 import { StatusTag } from "../../ui";
@@ -15,11 +15,11 @@ import { authoringReading, lastUpdated, managerUrl, qualityReading, rejectionRea
 import { LanguageFields, LanguageReadOnly } from "./language-fields";
 
 /** The line beside an existing language's status tag. */
-function metaLine(tab: LanguageTab, m: TemplatesCopy): string {
+function metaLine(tab: LanguageTab, m: TemplatesCopy, date: (at: number) => string): string {
   if (!tab.row) return m.panel.submittedHere;
   const quality = qualityReading(tab.row, m);
   const updated = lastUpdated(tab.row);
-  return [quality ? m.quality.inLine(quality.label) : null, updated ? m.panel.updated(updated.toISOString().slice(0, 10)) : null]
+  return [quality ? m.quality.inLine(quality.label) : null, updated ? m.panel.updated(date(updated.getTime())) : null]
     .filter(Boolean)
     .join(" · ");
 }
@@ -53,6 +53,7 @@ export function LanguagePanel({
   onDelete?: () => void;
 }) {
   const m = useMessages(templates);
+  const times = useTimes();
   const label = m.languageName(tab.language);
   const rejected = tab.status === "REJECTED" && tab.row ? rejectionReason(tab.row, m) : null;
   const isDraft = tab.status === null;
@@ -91,7 +92,7 @@ export function LanguagePanel({
       ) : (
         <div className="flex items-center gap-3">
           {tab.status ? <StatusTag status={statusTag(tab.status, m).label} tone={statusTag(tab.status, m).tone} /> : null}
-          <span className={`min-w-0 flex-1 ${SECONDARY_TIER}`}>{metaLine(tab, m)}</span>
+          <span className={`min-w-0 flex-1 ${SECONDARY_TIER}`}>{metaLine(tab, m, times.date)}</span>
           {onSend || onSendList || onDelete ? (
             <DropdownMenu>
               <DropdownMenuTrigger

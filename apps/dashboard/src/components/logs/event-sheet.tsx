@@ -18,7 +18,7 @@ import {
 } from "../../lib/logs";
 import { useMessages } from "../../i18n/context";
 import { logs } from "../../messages/logs";
-import { INLINE_LINK, StatusTag, fmtTsShort } from "../../ui";
+import { INLINE_LINK, StatusTag, Time } from "../../ui";
 
 /**
  * ONE EVENT, AND WHAT THE RECEIVER GOT.
@@ -100,13 +100,13 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
           {reading.at !== null ? (
             <FactRow
               label={m.happenedAt}
-              value={<span title={String(reading.at)}>{fmtTsShort(reading.at)}</span>}
+              value={<Time at={reading.at} seconds />}
               mono
             />
           ) : null}
           <FactRow
             label={m.received}
-            value={<span title={String(row.received_at)}>{fmtTsShort(row.received_at)}</span>}
+            value={<Time at={row.received_at} seconds />}
             mono
           />
           <FactRow label={m.kind} value={kind} />
@@ -202,7 +202,7 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
                 label={m.moment[moment.label]}
                 // A held batch has no next time and the console does not invent
                 // one: the label IS the answer.
-                value={moment.at === null ? EMPTY_CELL : fmtTsShort(moment.at)}
+                value={<Time at={moment.at} seconds />}
                 mono
               />
             ) : null}

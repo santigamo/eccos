@@ -18,6 +18,7 @@ import {
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { type AuditResource, auditEvent } from "../audit";
+import { isoAt } from "./time";
 import { CONSOLE_METHODS, type ClientsFor, type OneAction, LEAST_ROLE, forbiddenMessage, gatewayFor, methodsFor } from "../permissions";
 
 /** The actor `authorize` returned for this request, plus the scopes the token carries. */
@@ -194,14 +195,14 @@ const ELEVATION_REFUSED: Record<Extract<ElevationResult, { ok: false }>["code"],
   ...GRANT_REFUSED,
 };
 
-function approvalResult(tool: string, request: ElevationRequest) {
+function approvalResult(tool: string, request: ElevationRequest, zone: string | null) {
   return structured(
     {
       status: "approval_required",
       reason: "elevation_required",
       message: `A person must approve sensitive actions for this agent. Ask them to open the link, then call ${tool} again with the same arguments.`,
       approvalUrl: request.url,
-      expiresAt: new Date(request.expiresAt).toISOString(),
+      expiresAt: isoAt(request.expiresAt, zone),
       retry: { tool, when: "after_approval", sameArguments: true },
     } satisfies z.input<typeof approvalRequired>,
     true,
@@ -284,7 +285,7 @@ async function guard(
       JSON.stringify({ level: "warn", area: "mcp", event: "url_elicitation_unavailable", tool: tool.name, reason: "REQUEST_STATE_KEY is unset or shorter than 32 bytes" }),
     );
   }
-  return denied(approvalResult(tool.name, request), "elevation_required");
+  return denied(approvalResult(tool.name, request, actor.timeZone), "elevation_required");
 }
 
 async function invoke(

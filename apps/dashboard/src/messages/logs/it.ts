@@ -175,7 +175,7 @@ export const it: LogsCopy = {
     introAfter: ", così il tuo server può scartare i duplicati. Gli eventi più vecchi arrivano in ritardo.",
     from: "Da",
     to: "A",
-    windowBefore: "Entrambe sono nel tuo orario locale e il minuto scelto è incluso. La colonna In coda dal mostra UTC, quindi questa finestra copre",
+    windowBefore: "Entrambe sono nel tuo orario locale e il minuto scelto è incluso, quindi questa finestra copre",
     windowAfter: ".",
     range: (from: string, to: string) => `${from} a ${to}`,
     submit: "Riprova gli inoltri falliti",

@@ -64,6 +64,8 @@ export interface Actor {
    */
   elevatedUntil: number | null;
   clientId: string;
+  /** The IANA zone the user's browser last reported in the console, or null; times are written in it. */
+  timeZone: string | null;
 }
 
 /**
@@ -161,6 +163,8 @@ export interface CopilotActor {
   sessionId: string;
   /** Epoch ms until which that session's step-up stands, or null when it is not fresh now. */
   stepUpUntil: number | null;
+  /** The IANA zone the user's browser last reported in the console, or null. */
+  timeZone: string | null;
 }
 
 export type CopilotAuthorizeResult =

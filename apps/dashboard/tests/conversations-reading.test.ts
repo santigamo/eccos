@@ -245,7 +245,7 @@ describe("date dividers", () => {
   const NOON = Date.UTC(2026, 10, 9, 12);
   const at = (time: number) => threadEntries([message({ id: String(time), at: time })])[0]!;
 
-  test("no divider while the UTC day goes on", () => {
+  test("no divider while the day goes on", () => {
     expect(dividerBefore(at(Date.UTC(2026, 10, 9, 1)), at(NOON), NOON)).toBeNull();
   });
 
@@ -258,9 +258,25 @@ describe("date dividers", () => {
     expect(dividerBefore(undefined, at(Date.UTC(2026, 10, 1, 10)), NOON)?.label).toBe("1 Nov 2026");
   });
 
-  test("days are UTC, so the divider agrees with the UTC timestamp under the message", () => {
+  test("days are the viewer's, so the divider agrees with the time under the message", () => {
     const before = at(Date.UTC(2026, 10, 8, 23, 59));
-    expect(dividerBefore(before, at(Date.UTC(2026, 10, 9, 0, 1)), NOON)).toEqual({ label: "Today", newConversation: false });
+    const after = at(Date.UTC(2026, 10, 9, 0, 1));
+    expect(dividerBefore(before, after, NOON)).toEqual({ label: "Today", newConversation: false });
+    // 00:59 and 01:01 in Madrid: the same day there.
+    expect(dividerBefore(before, after, NOON, undefined, "Europe/Madrid")).toBeNull();
+    // 20:59 the 8th and 21:01 the 8th in São Paulo, a day before its noon.
+    expect(dividerBefore(undefined, after, NOON, undefined, "America/Sao_Paulo")?.label).toBe("Yesterday");
+  });
+
+  test("Yesterday is the calendar day before, across a DST change", () => {
+    const madrid = (now: number, time: number) => dividerBefore(undefined, at(time), now, undefined, "Europe/Madrid")?.label;
+    // Monday 30 Mar 00:30 CEST, after the 23-hour Sunday.
+    const afterSpring = Date.UTC(2026, 2, 29, 22, 30);
+    expect(madrid(afterSpring, Date.UTC(2026, 2, 29, 10))).toBe("Yesterday");
+    expect(madrid(afterSpring, Date.UTC(2026, 2, 28, 22, 10))).toBe("28 Mar 2026");
+    // Sunday 25 Oct 23:30 CET, the 25-hour day.
+    const afterFall = Date.UTC(2026, 9, 25, 22, 30);
+    expect(madrid(afterFall, Date.UTC(2026, 9, 24, 10))).toBe("Yesterday");
   });
 
   test("a gap of a day or more starts a new conversation, and just under it does not", () => {
@@ -291,7 +307,7 @@ describe("previews and times", () => {
     expect(relativeTime(now - 5 * 60_000, now)).toBe("5 min ago");
     expect(relativeTime(now - 3 * 3_600_000, now)).toBe("3 h ago");
     expect(relativeTime(now - 2 * 86_400_000, now)).toBe("2 d ago");
-    expect(relativeTime(now - 90 * 86_400_000, now)).toBe(new Date(now - 90 * 86_400_000).toISOString().slice(0, 10));
+    expect(relativeTime(now - 90 * 86_400_000, now)).toBe("16 Aug 2023");
   });
 
   test("a timestamp in the future reads as just now, not as a negative age", () => {

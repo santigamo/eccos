@@ -1,5 +1,5 @@
 import { cn } from "@/lib/utils";
-import { useLocale, useMessages } from "../../i18n/context";
+import { useLocale, useMessages, useTimeZone } from "../../i18n/context";
 import { shortTime } from "../../lib/setup-test";
 import { setup } from "../../messages/setup";
 
@@ -23,11 +23,12 @@ function Ticks() {
 
 function Bubble({ message }: { message: ChatMessage }) {
   const { locale } = useLocale();
+  const zone = useTimeZone();
   if (message.direction === "in") {
     return (
       <div className="flex max-w-[85%] items-end gap-2.5 self-start rounded-[8px] bg-(--wa-bubble) px-2.5 py-1.75">
         <span className="text-sm leading-4.75 break-words text-(--wa-ink)">{message.text}</span>
-        <span className="shrink-0 text-[11px] leading-3.5 text-(--wa-muted)">{shortTime(message.at, locale)}</span>
+        <span className="shrink-0 text-[11px] leading-3.5 text-(--wa-muted)">{shortTime(message.at, locale, zone)}</span>
       </div>
     );
   }
@@ -35,7 +36,7 @@ function Bubble({ message }: { message: ChatMessage }) {
     <div className="flex max-w-[85%] flex-col items-end gap-0.5 self-end rounded-[8px] bg-(--wa-out) px-2.5 py-1.75">
       <span className="text-sm leading-4.75 break-words text-(--wa-ink)">{message.text}</span>
       <span className="flex items-center gap-1 text-[11px] leading-3.5 text-(--wa-out-muted)">
-        {shortTime(message.at, locale)}
+        {shortTime(message.at, locale, zone)}
         {message.delivered ? <Ticks /> : null}
       </span>
     </div>

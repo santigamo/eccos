@@ -10,7 +10,7 @@ import { dateOf, localTime } from "./send-at";
 
 /**
  * The "Schedule a send" sheet's rules, pure so they run under plain `bun test`. Times are
- * the viewer's (`timeZone` undefined), the stated exception to the UTC rule.
+ * typed and read in the viewer's zone.
  */
 
 const MINUTE = 60_000;
@@ -87,11 +87,11 @@ export function randomSuffix(): string {
 }
 
 /** Why this time cannot be scheduled, or null. */
-export function whenProblem(sendAt: number | null, now: number, m: ScheduledCopy = en): string | null {
+export function whenProblem(sendAt: number | null, now: number, m: ScheduledCopy = en, timeZone = "UTC"): string | null {
   if (sendAt === null) return m.problems.pickWhen;
   if (sendAt <= now) return m.problems.past;
   if (sendAt > now + MAX_AHEAD_MS) {
-    const until = new Intl.DateTimeFormat(dateLocale(m.locale), { day: "numeric", month: "short", year: "numeric" }).format(
+    const until = new Intl.DateTimeFormat(dateLocale(m.locale), { day: "numeric", month: "short", year: "numeric", timeZone }).format(
       new Date(now + MAX_AHEAD_MS),
     );
     return m.problems.tooFar(until);

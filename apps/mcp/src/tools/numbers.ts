@@ -3,7 +3,14 @@ import { z } from "zod";
 import { reconnectAdvice, whyDisconnected } from "./disconnect";
 import { type Guidance, type Step, offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
-import { isoTime, ownedWaba, wabaIdInput } from "./scope";
+import { ownedWaba, wabaIdInput } from "./scope";
+import { isoAt, isoTime } from "./time";
+
+/** The gateway's UTC ISO time on the person's clock; null when unset or unreadable. */
+const zoned = (iso: string | null, zone: string | null) => {
+  const ms = iso === null ? Number.NaN : Date.parse(iso);
+  return Number.isFinite(ms) ? isoAt(ms, zone) : null;
+};
 
 const UNAVAILABLE_REASON = /^unavailable:(already_synced|history_sharing_off|not_permitted)(?:\||$)/;
 
@@ -179,21 +186,21 @@ export const numbersList = defineTool({
         reason: listed.get(waba.wabaId)?.reason ?? null,
         sessionId: listed.get(waba.wabaId)?.sessionId ?? null,
         phones: waba.phones.map(({ phoneNumberId, displayPhoneNumber }) => ({ phoneNumberId, displayPhoneNumber })),
-        createdAt: new Date(waba.createdAt).toISOString(),
-        connectedAt: isoTime(waba.provisionedAt),
+        createdAt: isoAt(waba.createdAt, actor.timeZone),
+        connectedAt: isoTime(waba.provisionedAt, actor.timeZone),
         provisioningError: waba.provisioningError,
         tokenExpiry: waba.tokenExpiresAt === 0 ? ("never" as const) : waba.tokenExpiresAt === null ? ("unknown" as const) : ("expires" as const),
-        tokenExpiresAt: waba.tokenExpiresAt ? isoTime(waba.tokenExpiresAt) : null,
+        tokenExpiresAt: waba.tokenExpiresAt ? isoTime(waba.tokenExpiresAt, actor.timeZone) : null,
         coexistence: {
           onboardingType: waba.coexistence.onboardingType,
           verifiedOnboardingType: waba.coexistence.verifiedOnboardingType,
           status: waba.coexistence.status,
-          historyDeadlineAt: isoTime(waba.coexistence.deadlineAt),
+          historyDeadlineAt: isoTime(waba.coexistence.deadlineAt, actor.timeZone),
         },
         readiness: waba.readiness,
         capabilities: {
-          receive: { status: waba.capabilities.receive.status, verifiedAt: isoTime(waba.capabilities.receive.verifiedAt) },
-          send: { ...waba.capabilities.send, changedAt: isoTime(waba.capabilities.send.changedAt) },
+          receive: { status: waba.capabilities.receive.status, verifiedAt: isoTime(waba.capabilities.receive.verifiedAt, actor.timeZone) },
+          send: { ...waba.capabilities.send, changedAt: isoTime(waba.capabilities.send.changedAt, actor.timeZone) },
           import: waba.capabilities.import,
         },
         ...wabaGuidance(waba, actor, deps),
@@ -370,17 +377,17 @@ export const numberHealthGet = defineTool({
       target: health.target,
       lastForward: lastForward && {
         ...lastForward,
-        queuedAt: new Date(lastForward.queuedAt).toISOString(),
-        finishedAt: isoTime(lastForward.finishedAt),
+        queuedAt: isoAt(lastForward.queuedAt, actor.timeZone),
+        finishedAt: isoTime(lastForward.finishedAt, actor.timeZone),
       },
       held: health.held,
       sendState: health.sendState,
       blockCode: health.blockCode,
-      bulkPause: bulkPause && { reason: bulkPause.reason, at: new Date(bulkPause.at).toISOString() },
-      quality: quality ? quality.map((phone) => ({ ...phone, updatedAt: new Date(phone.updatedAt).toISOString() })) : null,
+      bulkPause: bulkPause && { reason: bulkPause.reason, at: isoAt(bulkPause.at, actor.timeZone) },
+      quality: quality ? quality.map((phone) => ({ ...phone, updatedAt: isoAt(phone.updatedAt, actor.timeZone) })) : null,
       phoneNumberId: status.connection.phoneNumberId,
       displayPhoneNumber: status.connection.displayPhone,
-      connectedAt: status.connection.connectedAt,
+      connectedAt: zoned(status.connection.connectedAt, actor.timeZone),
       counts: {
         inbound: status.counts.inbound,
         inboundByType: status.counts.inboundByType ?? {},

@@ -17,10 +17,10 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { useLoadOnScroll } from "../../hooks/use-load-on-scroll";
-import { useMessages } from "../../i18n/context";
+import { useMessages, useTimes } from "../../i18n/context";
 import { conversations as conversationsMessages } from "../../messages/conversations";
 import { CONVERSATION_THREAD_ID, conversationTitle, previewOf, relativeTime } from "../../lib/conversations";
-import { fmtTs, fmtTsShort } from "../../ui";
+import { exactUtc } from "../../i18n/format";
 import type { ConversationSummary } from "../../server/gateway";
 import { GridEmptyState } from "../grid/empty-state";
 
@@ -166,6 +166,7 @@ function ConversationRow({
   now: number;
 }) {
   const m = useMessages(conversationsMessages);
+  const times = useTimes();
   const { waId, name, unreadCount, markedUnread, messageCount, lastMessage } = conversation;
   const unread = unreadCount > 0 || markedUnread;
   const Icon = TYPE_ICON[lastMessage.type] ?? MessageSquareTextIcon;
@@ -186,11 +187,11 @@ function ConversationRow({
             {conversationTitle(waId, name)}
           </span>
           <time
-            dateTime={fmtTs(lastMessage.at)}
-            title={fmtTsShort(lastMessage.at)}
+            dateTime={exactUtc(lastMessage.at)}
+            title={times.dateTime(lastMessage.at)}
             className="shrink-0 text-xs tabular-nums text-muted-foreground"
           >
-            {relativeTime(lastMessage.at, now, m)}
+            {relativeTime(lastMessage.at, now, m, times.zone)}
           </time>
         </span>
         <span className="mt-1 flex items-center justify-between gap-3 text-sm text-muted-foreground">

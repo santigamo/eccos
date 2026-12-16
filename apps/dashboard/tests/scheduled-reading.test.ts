@@ -8,7 +8,8 @@ import {
   scheduledFirstRun,
   scheduledOutcome,
 } from "../src/lib/scheduled";
-import { expiresPhrase, localTime, utcInstant } from "../src/lib/send-at";
+import { exactUtc } from "../src/i18n/format";
+import { expiresPhrase, localTime } from "../src/lib/send-at";
 
 describe("normalizeScheduledStatus", () => {
   test("accepts the six statuses and nothing else", () => {
@@ -107,7 +108,7 @@ describe("send-at readings", () => {
 
   test("the local reading names its zone; the instant stays UTC without milliseconds", () => {
     expect(localTime(SEND_AT, "Europe/Madrid")).toEqual({ day: "Sat 28 Nov", clock: "09:00", zone: "CET" });
-    expect(utcInstant(SEND_AT)).toBe("2026-11-28T08:00:00Z");
+    expect(exactUtc(SEND_AT)).toBe("2026-11-28T08:00:00Z");
   });
 
   test("expiry reads as a clock, with the day when it falls on another one", () => {

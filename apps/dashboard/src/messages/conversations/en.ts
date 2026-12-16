@@ -1,4 +1,4 @@
-import { plural } from "../../i18n/format";
+import { longDate, plural } from "../../i18n/format";
 
 /** The Conversations page: the list, the thread, the reply box and the template sheet it opens. */
 export const en = {
@@ -76,9 +76,8 @@ export const en = {
   dates: {
     today: "Today",
     yesterday: "Yesterday",
-    /** "3 Oct 2026": a UTC day, so the dividers and the timestamps under each message agree. */
-    day: (at: number) =>
-      new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }),
+    /** "3 Oct 2026", in the viewer's zone like the timestamps under each message. */
+    day: (at: number, zone: string) => longDate("en", zone, at),
   },
   relative: {
     now: "just now",

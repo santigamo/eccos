@@ -4,6 +4,7 @@ import { metaErrorTitle } from "./meta-errors";
 import { offer } from "./next";
 import { ToolError, defineTool } from "./registry";
 import { cursorInput, cursorOf, timeInput, trafficWaba, wabaIdInput } from "./scope";
+import { isoAt } from "./time";
 
 const OUTBOUND_STATUSES = ["sent", "failed"];
 const FORWARD_STATUSES = ["pending", "delivered", "failed", "held"];
@@ -54,7 +55,7 @@ function parsed(json: string | null): Record<string, unknown> | null {
  * Ids, kinds, times and the counterpart only: the event's text, media and payloads never leave here,
  * nor its errorMessage, which carries Meta's error details.
  */
-function inbound(row: InboundRow): MessageRow {
+function inbound(row: InboundRow, zone: string | null): MessageRow {
   const event = parsed(row.payload);
   const failed = row.type === "failed" || row.type === "scheduled_failed";
   const errorCode = failed ? text(event?.errorCode) : null;
@@ -65,7 +66,7 @@ function inbound(row: InboundRow): MessageRow {
     messageId: row.message_id ?? row.transport_message_id,
     phoneNumberId: row.phone_number_id,
     contact: text(event?.from) ?? text(event?.to),
-    at: new Date(row.received_at).toISOString(),
+    at: isoAt(row.received_at, zone),
     status: null,
     errorCode,
     errorTitle: metaErrorTitle(errorCode),
@@ -77,7 +78,7 @@ function inbound(row: InboundRow): MessageRow {
 }
 
 /** The request's type and template name, never its parameters; Meta's error code and title, never its message or details. */
-function outbound(row: OutboundRow): MessageRow {
+function outbound(row: OutboundRow, zone: string | null): MessageRow {
   const request = parsed(row.request);
   const template = record(request?.template);
   const error = record(parsed(row.error)?.error);
@@ -89,12 +90,12 @@ function outbound(row: OutboundRow): MessageRow {
     messageId: row.transport_message_id,
     phoneNumberId: row.phone_number_id,
     contact: row.recipient,
-    at: new Date(row.created_at).toISOString(),
+    at: isoAt(row.created_at, zone),
     status: row.status,
     errorCode,
     errorTitle: clip(text(error?.error_user_title)) ?? metaErrorTitle(errorCode),
     template: text(template?.name),
-    trail: (row.trail ?? []).map((event) => ({ type: event.type, at: new Date(event.at).toISOString(), errorCode: event.errorCode })),
+    trail: (row.trail ?? []).map((event) => ({ type: event.type, at: isoAt(event.at, zone), errorCode: event.errorCode })),
     deliveryId: null,
     forwardStatus: null,
   };
@@ -200,7 +201,7 @@ export const messagesList = defineTool({
     if (!inboundCall && input.messageId !== undefined) {
       const read = await gateway.readOutboundMessage({ organizationId: actor.organizationId, wabaId: waba.wabaId }, { messageId: input.messageId });
       if (read.scope.accountId !== actor.accountId) throw new Error("the outbound read resolved another account");
-      const row = read.data && outbound(read.data);
+      const row = read.data && outbound(read.data, actor.timeZone);
       // The other filters still apply to the one send this wamid names.
       const kept =
         row &&
@@ -228,12 +229,12 @@ export const messagesList = defineTool({
     const page = inboundCall
       ? await scan(
           async (cursor, limit) =>
-            (await gateway.listInbound({ wabaId: waba.wabaId, before: cursor, limit, type: input.type, deliveryStatus: input.status }, actor.accountId)).map(inbound),
+            (await gateway.listInbound({ wabaId: waba.wabaId, before: cursor, limit, type: input.type, deliveryStatus: input.status }, actor.accountId)).map((row) => inbound(row, actor.timeZone)),
           options,
         )
       : await scan(
           async (cursor, limit) =>
-            (await gateway.listOutbound({ wabaId: waba.wabaId, before: cursor, limit, status: input.status }, actor.accountId)).map(outbound),
+            (await gateway.listOutbound({ wabaId: waba.wabaId, before: cursor, limit, status: input.status }, actor.accountId)).map((row) => outbound(row, actor.timeZone)),
           options,
         );
     return result(page.rows, page.next, page.scanned);

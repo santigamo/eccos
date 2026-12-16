@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { TriangleAlertIcon } from "lucide-react";
 import { usePoll } from "../../hooks/use-poll";
-import { formatDate } from "../../i18n/format";
-import { useLocale, useMessages } from "../../i18n/context";
+import { clock as formatClock } from "../../i18n/format";
+import { useLocale, useMessages, useTimeZone } from "../../i18n/context";
 import { rich } from "../../lib/rich-text";
 import { forwardOutcome, type ForwardOutcome, plusNumber, shortTime } from "../../lib/setup-test";
 import { setup } from "../../messages/setup";
@@ -49,11 +49,12 @@ export function ToolTest({
 }) {
   const m = useMessages(setup);
   const { locale } = useLocale();
+  const zone = useTimeZone();
   const guide = m.guides[tool];
   const named = tool === "other" ? null : guide.name;
   const [since, setSince] = useState(savedAt);
   const [outcome, setOutcome] = useState<ForwardOutcome>({ state: "waiting" });
-  const clock = (at: number) => formatDate(locale, at, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  const clock = (at: number) => formatClock(locale, zone, at, true);
 
   usePoll(async () => {
     const res = await listInbound({ data: { wabaId, limit: 20 } });
@@ -64,7 +65,7 @@ export function ToolTest({
       onSuccess({
         title: next.message.from ? plusNumber(next.message.from) : m.test.fallbackChat,
         messages: [{ key: "in", direction: "in", text: next.message.text || m.test.fallbackText, at: next.message.at }],
-        note: rich(m.proof.accepted(guide.nameCap, shortTime(next.at, locale)), CLOCK),
+        note: rich(m.proof.accepted(guide.nameCap, shortTime(next.at, locale, zone)), CLOCK),
       });
     }
   }, outcome.state === "waiting" || outcome.state === "arrived");
@@ -127,9 +128,9 @@ export function ToolTest({
           <p className="m-0 text-[11px] leading-3.5 font-medium tracking-wider text-muted-foreground uppercase">{m.test.live}</p>
           <Stepper
             steps={[
-              { key: "saved", text: m.test.saved, state: "done", aside: shortTime(savedAt, locale) },
+              { key: "saved", text: m.test.saved, state: "done", aside: shortTime(savedAt, locale, zone) },
               arrived
-                ? { key: "message", text: m.test.messageArrived, state: "done", aside: shortTime(outcome.message.at, locale) }
+                ? { key: "message", text: m.test.messageArrived, state: "done", aside: shortTime(outcome.message.at, locale, zone) }
                 : {
                     key: "message",
                     text: m.test.waitingMessage,
