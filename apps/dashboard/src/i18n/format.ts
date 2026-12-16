@@ -40,9 +40,6 @@ export const exactUtc = (at: number): string => new Date(at).toISOString().repla
 const inZone = (locale: Locale, zone: string, at: number, options: Intl.DateTimeFormatOptions) =>
   new Intl.DateTimeFormat(dateLocale(locale), { ...options, timeZone: zone }).format(at);
 
-/** "14 Dec 2026, 11:42" in `zone`; `seconds` adds them, for evidence read against a log. */
-export const dateTime = (locale: Locale, zone: string, at: number, seconds = false): string =>
-  inZone(locale, zone, at, { dateStyle: "medium", timeStyle: seconds ? "medium" : "short" });
 
 /** "14 Dec 2026" */
 export const longDate = (locale: Locale, zone: string, at: number): string => inZone(locale, zone, at, { dateStyle: "medium" });
@@ -54,6 +51,10 @@ export const weekdayDate = (locale: Locale, zone: string, at: number): string =>
 /** "11:42"; `seconds` adds them. */
 export const clock = (locale: Locale, zone: string, at: number, seconds = false): string =>
   inZone(locale, zone, at, { hour: "2-digit", minute: "2-digit", ...(seconds ? { second: "2-digit" } : {}), hourCycle: "h23" });
+
+/** "14 Dec 2026, 11:42" in `zone`; `seconds` adds them, for evidence read against a log. Joined here: ICU builds join with "at" or "," as they please. */
+export const dateTime = (locale: Locale, zone: string, at: number, seconds = false): string =>
+  `${longDate(locale, zone, at)}, ${clock(locale, zone, at, seconds)}`;
 
 /** "Sat 28 Nov at 10:42"; `join` words the two. */
 export const weekdayTime = (locale: Locale, zone: string, at: number, join: (date: string, time: string) => string): string =>

@@ -230,7 +230,7 @@ describe("ReceiverNotices", () => {
       30,
     );
     expect(html).toContain("Forwarding paused until");
-    expect(html).toContain("15 Jan 2027 at 08:01");
+    expect(html).toContain("15 Jan 2027, 08:01");
     expect(html).toContain("after 5 failed attempts");
     expect(html).toContain("forwarding resumes if it answers");
     // `pruneExpired` deletes waiting rows, so the copy states the bound.

@@ -84,7 +84,7 @@ describe("pending invitations", () => {
   test("expiry leads with words and keeps the exact time under them", () => {
     expect(html).toContain(">in 7 days<");
     expect(html).toContain(">Expired<");
-    expect(html).toContain('class="tabular-nums block font-mono text-xs text-muted-foreground">21 Nov 2023 at 22:13</time>');
+    expect(html).toContain('class="tabular-nums block font-mono text-xs text-muted-foreground">21 Nov 2023, 22:13</time>');
   });
 
   test("Resend and Cancel share one kebab per row", () => {

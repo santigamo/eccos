@@ -342,7 +342,7 @@ describe("RetryFailedFields", () => {
     expect(read.ok).toBe(true);
     if (read.ok) {
       expect(html).toContain(describeWindow(read.window));
-      expect(describeWindow(read.window)).toMatch(/^\d{1,2} Oct 2026 at \d{2}:\d{2}:00 to \d{1,2} Oct 2026 at \d{2}:\d{2}:59$/);
+      expect(describeWindow(read.window)).toMatch(/^\d{1,2} Oct 2026, \d{2}:\d{2}:00 to \d{1,2} Oct 2026, \d{2}:\d{2}:59$/);
     }
     expect(html).toContain("Both are your local time");
   });

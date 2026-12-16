@@ -87,7 +87,7 @@ describe("Time (every timestamp the console shows)", () => {
   });
 
   test("a first visit, with no zone yet, reads in UTC", () => {
-    expect(render(<Time at={AT} />)).toContain(">14 Dec 2026 at 10:42<");
+    expect(render(<Time at={AT} />)).toContain(">14 Dec 2026, 10:42<");
     expect(render(<Time at={AT} dateOnly />, "America/Sao_Paulo")).toContain(">14 Dec 2026<");
   });
 
