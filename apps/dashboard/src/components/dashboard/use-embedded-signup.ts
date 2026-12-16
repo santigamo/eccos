@@ -211,7 +211,7 @@ export function useEmbeddedSignup({
         );
       }
       const latest = current.current;
-      const mine = matched ?? (latest?.attempt === attempt.current ? latest : undefined);
+      const mine = matched ?? (latest?.attempt === attempt.current && !latest.observed ? latest : undefined);
       if (mine) {
         mine.count += 1;
         if (parsed.currentStep) mine.step = parsed.currentStep;
@@ -411,6 +411,7 @@ export function useEmbeddedSignup({
         () => (currentFacebookSdk() ?? ready.sdk).login(onLogin, loginOptions(ready.configId, path)),
         (opened) => {
           refused = opened === null;
+          mySession.observed = opened !== null;
         },
       );
     } catch (err) {
@@ -427,7 +428,6 @@ export function useEmbeddedSignup({
     if (settled) return;
     // `undefined` means `window.open` was not observable: a window may exist.
     if (popup) {
-      mySession.observed = true;
       sessions.current.set(popup, mySession);
       setLive((now) => ({ ...now, openedAt: now.openedAt ?? Date.now() }));
       track("es_popup_open");

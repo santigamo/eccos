@@ -39,7 +39,7 @@ export function clientFacts(headers: Headers): ClientFacts {
   const ua = headers.get("user-agent") ?? "";
   const platform = headers.get("sec-ch-ua-platform")?.replaceAll('"', "").trim().toLowerCase();
   const hintMobile = headers.get("sec-ch-ua-mobile");
-  const os = (platform && PLATFORMS[platform]) || osFrom(ua);
+  const os = (platform && Object.hasOwn(PLATFORMS, platform) && PLATFORMS[platform]) || osFrom(ua);
   return {
     browser: BROWSERS.find(([pattern]) => pattern.test(ua))?.[1] ?? "other",
     os,

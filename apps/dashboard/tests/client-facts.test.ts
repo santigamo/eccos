@@ -50,6 +50,13 @@ describe("clientFacts", () => {
     expect(facts(reduced, { "sec-ch-ua-platform": '"Chrome OS"', "sec-ch-ua-mobile": "?0" })).toMatchObject({ os: "linux" });
   });
 
+  test("a platform hint naming an object property falls back to the User-Agent", () => {
+    const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    for (const platform of ['"constructor"', '"__proto__"', '"toString"']) {
+      expect(facts(mac, { "sec-ch-ua-platform": platform }).os).toBe("macos");
+    }
+  });
+
   test("never hands back the User-Agent itself", () => {
     const ua = "Mozilla/5.0 (Macintosh) Secret/1.2.3 Safari/605";
     expect(JSON.stringify(facts(ua))).not.toContain("Secret");

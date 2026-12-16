@@ -71,7 +71,7 @@ export function ConnectLinkLanding({
   /** The attempt's `start` while it is in flight: an error Meta reports first waits for it. */
   const pendingStart = useRef<Promise<unknown> | null>(null);
   /** What Meta posted during the latest click, for the record of its window closing. */
-  const posted = useRef<{ count: number; step?: string }>({ count: 0 });
+  const posted = useRef<{ count: number; step?: string; window?: Window }>({ count: 0 });
 
   // The first request that carries the token, and the one that marks the link opened: a
   // link preview fetches the page but never runs this.
@@ -114,8 +114,12 @@ export function ConnectLinkLanding({
     function onMessage(event: MessageEvent) {
       const parsed = parseSessionEvent(event.origin, event.data);
       if (!parsed) return;
-      posted.current.count += 1;
-      if (parsed.currentStep) posted.current.step = parsed.currentStep;
+      const meta = posted.current;
+      // A window from an earlier attempt must not count toward this one.
+      if (!meta.window || event.source === meta.window) {
+        meta.count += 1;
+        if (parsed.currentStep) meta.step = parsed.currentStep;
+      }
       if (parsed.errorCode) reported.current = parsed;
       else if (parsed.event !== "CANCEL") reported.current = null;
       const link = token.current;
@@ -223,7 +227,7 @@ export function ConnectLinkLanding({
     setNote(null);
     reported.current = null;
     cancelledAt.current = 0;
-    const meta: { count: number; step?: string } = { count: 0 };
+    const meta: { count: number; step?: string; window?: Window } = { count: 0 };
     posted.current = meta;
     const openedAt = Date.now();
     let observed = false;
@@ -271,6 +275,7 @@ export function ConnectLinkLanding({
         (opened) => {
           refused = opened === null;
           observed = opened !== null;
+          if (opened) meta.window = opened;
         },
       );
     } catch {

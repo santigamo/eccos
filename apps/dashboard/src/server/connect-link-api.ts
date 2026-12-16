@@ -76,7 +76,7 @@ const json = (body: unknown, status = 200): Response =>
 
 function audit(
   grant: ConnectLinkGrant,
-  resource: Record<string, string | number | null>,
+  resource: Record<string, string | number | boolean | null>,
   outcome: "success" | "denied" | "failed",
   detail?: string,
 ): void {
@@ -217,7 +217,7 @@ const ACTIONS: Record<string, Action> = {
       }
       try {
         const started = await deps.gateway.startConnectForAccountId(grant.accountId);
-        audit(grant, { step: "start" }, "success");
+        audit(grant, { step: "start", ...deps.client }, "success");
         return { ok: true, state: started.state };
       } catch {
         audit(grant, { step: "start" }, "failed");

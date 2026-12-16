@@ -595,6 +595,28 @@ describe("the add-number dialog in a real DOM", () => {
     delete (window as unknown as { umami?: unknown }).umami;
   });
 
+  test("a message from another window does not count toward an attempt whose window is observed", async () => {
+    const events: unknown[] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: unknown }).data);
+      return { ok: true };
+    };
+    await openObserved();
+    await settle();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.facebook.com",
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "PHONE_NUMBER_SETUP" } }),
+        }),
+      );
+    });
+    await act(async () => loginCallback?.({ authResponse: null }));
+    await wait(40);
+    expect(events).toContainEqual(expect.objectContaining({ event: "POPUP_CLOSED", popupObserved: true, metaEvents: 0 }));
+    expect(events).not.toContainEqual(expect.objectContaining({ event: "POPUP_CLOSED", currentStep: "PHONE_NUMBER_SETUP" }));
+  });
+
   test("closing the window after Meta reported a step records that step", async () => {
     const events: unknown[] = [];
     const tracked: [string, unknown][] = [];

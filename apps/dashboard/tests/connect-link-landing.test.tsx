@@ -243,23 +243,30 @@ describe("the landing", () => {
 
   test("closing Meta's window records what the page saw: how soon, focus, the SDK's status and Meta's messages", async () => {
     const login = sdk.login;
+    let popup: Window | null = null;
     sdk.login = (callback, options) => {
       login(callback, options);
-      window.open("https://www.facebook.com/", "_blank");
+      popup = window.open("https://www.facebook.com/", "_blank");
     };
     const host = await mount();
     await click(host);
     sdk.login = login;
-    await act(async () => {
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          origin: "https://www.facebook.com",
-          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "QR" } }),
-        }),
-      );
-    });
+    const post = (source: Window | null) =>
+      act(async () => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            origin: "https://www.facebook.com",
+            ...(source ? { source: source as unknown as MessageEventSource } : {}),
+            data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "QR" } }),
+          }),
+        );
+      });
+    await post(popup);
+    // A window from an earlier attempt does not count toward this one.
+    await post(null);
     await answer({ authResponse: null, status: "unknown" });
     expect(events).toEqual([
+      { event: "CANCEL", currentStep: "QR" },
       { event: "CANCEL", currentStep: "QR" },
       {
         event: "POPUP_CLOSED",
