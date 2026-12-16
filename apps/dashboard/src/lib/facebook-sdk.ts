@@ -166,3 +166,14 @@ export function captureWindowOpen(
   }
   return result;
 }
+
+/** The window a message came from, then the top window it sits in: Meta may post from a frame inside its window. */
+export function postingWindows(source: MessageEventSource | null): object[] {
+  if (!source) return [];
+  try {
+    const top = (source as Window).top;
+    return top && top !== source ? [source, top] : [source];
+  } catch {
+    return [source];
+  }
+}

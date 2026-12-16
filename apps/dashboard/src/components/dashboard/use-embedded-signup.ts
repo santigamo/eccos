@@ -8,8 +8,8 @@ import {
   recordConnectSessionEvent,
   startConnect,
 } from "../../server/gateway";
-import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk } from "../../lib/facebook-sdk";
-import { type ConnectPath, isFinishEvent, loginOptions, parseSessionEvent } from "../../lib/embedded-signup";
+import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk, postingWindows } from "../../lib/facebook-sdk";
+import { type ConnectPath, closeFacts, isFinishEvent, loginOptions, parseSessionEvent } from "../../lib/embedded-signup";
 import { track, trackSessionEvent } from "../../lib/analytics";
 import { failureCopy } from "../../lib/failure";
 import type { ConnectBlock } from "../../server/connect-block";
@@ -71,6 +71,8 @@ type Session = {
   openedAt: number;
   /** The window closed with no code, so the cancel notice is showing. */
   cancelled?: boolean;
+  /** `window.open` returned the window, so its messages are matched to it. */
+  observed?: boolean;
 };
 type Prepared = { config: EsConfig; sdk: FacebookSdk | null };
 /** What a click needs to open Meta with no awaiting. */
@@ -177,6 +179,8 @@ export function useEmbeddedSignup({
   const preparing = useRef<Promise<Prepared> | null>(null);
   /** Each attempt's session, keyed by the window it opened, so a message counts for the attempt that posted it. */
   const sessions = useRef(new WeakMap<object, Session>());
+  /** The current attempt's session: a message from a window that is not in `sessions` counts for it. */
+  const current = useRef<Session | null>(null);
   /** The attempt's `startConnect` while it is in flight: an error Meta reports first waits for it. */
   const pendingStart = useRef<Promise<unknown> | null>(null);
   /** Why Connect cannot start at all, found on mount. */
@@ -191,8 +195,13 @@ export function useEmbeddedSignup({
     function onMessage(event: MessageEvent) {
       const parsed = parseSessionEvent(event.origin, event.data);
       if (!parsed) return;
-      const mine = event.source ? sessions.current.get(event.source) : undefined;
-      if (!mine || mine.attempt === attempt.current) {
+      const matched = postingWindows(event.source)
+        .map((source) => sessions.current.get(source))
+        .find((session) => session !== undefined);
+      const latest = current.current;
+      // An unmatched message counts only while the current attempt's own window could not be observed.
+      const mine = matched ?? (latest?.attempt === attempt.current && !latest.observed ? latest : undefined);
+      if (mine?.attempt === attempt.current) {
         stopWatch.current?.();
         setFeedback((now) => (now?.tone === "slow" ? null : now));
         // Meta's window is demonstrably open, and FINISH says its screens are done.
@@ -345,6 +354,7 @@ export function useEmbeddedSignup({
     const isCurrent = () => attempt.current === mine;
     const { host } = window.location;
     const mySession: Session = { attempt: mine, count: 0, openedAt: Date.now() };
+    current.current = mySession;
     setLive({ launchedAt: mySession.openedAt });
     // Set inside `window.open`, before the SDK sees its result, so a callback for a refused window is ignored.
     let refused = false;
@@ -361,7 +371,7 @@ export function useEmbeddedSignup({
       setFeedback({ text: (m) => `${text(m)} ${m.connect.closeAndRetry}`, tone: "error" });
       setStarting(null);
     };
-    const onLogin = (response: { authResponse?: { code?: string } | null }) => {
+    const onLogin = (response: { authResponse?: { code?: string } | null; status?: string }) => {
       if (guards.left || refused) return;
       settled = true;
       if (isCurrent()) stopWatch.current?.();
@@ -384,11 +394,12 @@ export function useEmbeddedSignup({
       }
       // Closing the popup before the final screen is a cancel, not a failure.
       // Meta's CANCEL can land just after this callback, so the abandonment is recorded after a short wait.
+      const closed = closeFacts(mySession.openedAt, response.status, mySession.observed === true);
       setTimeout(() => {
-        const { count, step, openedAt } = mySession;
-        track("es_abandon", { step: step ?? "none", events: count, after: secondsBucket(Date.now() - openedAt) });
+        const { count, step } = mySession;
+        track("es_abandon", { step: step ?? "none", events: count, after: secondsBucket(closed.closedAfterMs) });
         void recordConnectSessionEvent({
-          data: { event: "POPUP_CLOSED", ...(step ? { currentStep: step } : {}) },
+          data: { event: "POPUP_CLOSED", ...(step ? { currentStep: step } : {}), ...closed, metaEvents: count },
         }).catch(() => {});
       }, abandonDelayMs);
       if (!isCurrent()) return;
@@ -403,6 +414,8 @@ export function useEmbeddedSignup({
         () => (currentFacebookSdk() ?? ready.sdk).login(onLogin, loginOptions(ready.configId, path)),
         (opened) => {
           refused = opened === null;
+          mySession.observed = opened !== null;
+          if (opened) sessions.current.set(opened, mySession);
         },
       );
     } catch (err) {
@@ -419,7 +432,6 @@ export function useEmbeddedSignup({
     if (settled) return;
     // `undefined` means `window.open` was not observable: a window may exist.
     if (popup) {
-      sessions.current.set(popup, mySession);
       setLive((now) => ({ ...now, openedAt: now.openedAt ?? Date.now() }));
       track("es_popup_open");
     }

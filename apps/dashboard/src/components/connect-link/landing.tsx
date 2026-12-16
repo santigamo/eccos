@@ -7,8 +7,8 @@ import { type LinkStart, type LinkView, type SessionOutcome, connectLinkApi } fr
 import type { ConnectLinkCopy } from "../../messages/connect-link/en";
 import { forgetLinkToken, takeLinkToken } from "../../lib/connect-link/token";
 import { type ReportedSignupError, isSignupErrorCode } from "../../lib/connect-result";
-import { type ConnectPath, type SessionEvent, loginOptions, parseSessionEvent } from "../../lib/embedded-signup";
-import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk } from "../../lib/facebook-sdk";
+import { type ConnectPath, type SessionEvent, closeFacts, loginOptions, parseSessionEvent } from "../../lib/embedded-signup";
+import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk, postingWindows } from "../../lib/facebook-sdk";
 import { LanguageSwitch } from "../connect-wizard/language-switch";
 import { cn } from "@/lib/utils";
 
@@ -41,6 +41,7 @@ export function ConnectLinkLanding({
   forgetToken = forgetLinkToken,
   loadSdk = loadFacebookSdk,
   busyRetryMs = 2_000,
+  abandonDelayMs = 1_500,
   navigate = (url: string) => window.location.assign(url),
 }: {
   copy: ConnectLinkCopy;
@@ -50,6 +51,8 @@ export function ConnectLinkLanding({
   forgetToken?: () => void;
   loadSdk?: typeof loadFacebookSdk;
   busyRetryMs?: number;
+  /** How long a closed window waits for a racing CANCEL message before the close is recorded. */
+  abandonDelayMs?: number;
   navigate?: (url: string) => void;
 }) {
   const [screen, setScreen] = useState<Screen>({ at: "loading" });
@@ -67,6 +70,8 @@ export function ConnectLinkLanding({
   const cancelledAt = useRef(0);
   /** The attempt's `start` while it is in flight: an error Meta reports first waits for it. */
   const pendingStart = useRef<Promise<unknown> | null>(null);
+  /** What Meta posted during the latest click, for the record of its window closing. */
+  const posted = useRef<{ count: number; step?: string; window?: Window }>({ count: 0 });
 
   // The first request that carries the token, and the one that marks the link opened: a
   // link preview fetches the page but never runs this.
@@ -109,6 +114,12 @@ export function ConnectLinkLanding({
     function onMessage(event: MessageEvent) {
       const parsed = parseSessionEvent(event.origin, event.data);
       if (!parsed) return;
+      const meta = posted.current;
+      // A window from an earlier attempt must not count toward this one.
+      if (!meta.window || postingWindows(event.source).includes(meta.window)) {
+        meta.count += 1;
+        if (parsed.currentStep) meta.step = parsed.currentStep;
+      }
       if (parsed.errorCode) reported.current = parsed;
       else if (parsed.event !== "CANCEL") reported.current = null;
       const link = token.current;
@@ -216,14 +227,24 @@ export function ConnectLinkLanding({
     setNote(null);
     reported.current = null;
     cancelledAt.current = 0;
+    const meta: { count: number; step?: string; window?: Window } = { count: 0 };
+    posted.current = meta;
+    const openedAt = Date.now();
+    let observed = false;
     let refused = false;
     let settled = false;
     let started: Promise<LinkStart | "limited" | "unreachable"> | null = null;
-    const onLogin = (response: { authResponse?: { code?: string } | null }) => {
+    const onLogin = (response: { authResponse?: { code?: string } | null; status?: string }) => {
       if (refused || mine !== attempt.current) return;
       settled = true;
       const code = response.authResponse?.code;
       if (!code) {
+        const closed = closeFacts(openedAt, response.status, observed);
+        // Meta's CANCEL can land just after this callback.
+        setTimeout(
+          () => api.event(linkToken, { event: "POPUP_CLOSED", ...(meta.step ? { currentStep: meta.step } : {}), ...closed, metaEvents: meta.count }),
+          abandonDelayMs,
+        );
         setBusy(false);
         const event = reported.current?.errorCode ? reported.current : null;
         if (!event) cancelledAt.current = mine;
@@ -253,6 +274,8 @@ export function ConnectLinkLanding({
         () => (currentFacebookSdk() ?? sdk).login(onLogin, loginOptions(signup.configId, path)),
         (opened) => {
           refused = opened === null;
+          observed = opened !== null;
+          if (opened) meta.window = opened;
         },
       );
     } catch {

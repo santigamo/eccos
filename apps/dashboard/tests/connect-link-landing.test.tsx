@@ -22,7 +22,7 @@ const { LocaleProvider, useMessages } = await import("../src/i18n/context");
 const { connectLink } = await import("../src/messages/connect-link");
 const { COEXISTENCE_FEATURE_TYPE } = await import("../src/lib/embedded-signup");
 
-type LoginCallback = (response: { authResponse?: { code?: string } | null }) => void;
+type LoginCallback = (response: { authResponse?: { code?: string } | null; status?: string }) => void;
 type Api = Parameters<typeof ConnectLinkLanding>[0]["api"];
 
 const READY: LinkView = {
@@ -108,6 +108,7 @@ async function mount(copy = en, token: string | null = "tok"): Promise<HTMLEleme
         forgetToken={() => void forgotten.push(true)}
         loadSdk={async () => sdk}
         busyRetryMs={1}
+        abandonDelayMs={1}
         navigate={(url) => void navigated.push(url)}
       />,
     ),
@@ -240,6 +241,52 @@ describe("the landing", () => {
     expect(button(host)?.disabled).toBe(false);
   });
 
+  test("closing Meta's window records what the page saw: how soon, focus, the SDK's status and Meta's messages", async () => {
+    const login = sdk.login;
+    let popup: Window | null = null;
+    sdk.login = (callback, options) => {
+      login(callback, options);
+      popup = window.open("https://www.facebook.com/", "_blank");
+    };
+    const host = await mount();
+    await click(host);
+    sdk.login = login;
+    const post = (source: Window | null) =>
+      act(async () => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            origin: "https://www.facebook.com",
+            ...(source ? { source: source as unknown as MessageEventSource } : {}),
+            data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "QR" } }),
+          }),
+        );
+      });
+    await post(popup);
+    // A window from an earlier attempt does not count toward this one.
+    await post(null);
+    await answer({ authResponse: null, status: "unknown" });
+    expect(events).toEqual([
+      { event: "CANCEL", currentStep: "QR" },
+      { event: "CANCEL", currentStep: "QR" },
+      {
+        event: "POPUP_CLOSED",
+        currentStep: "QR",
+        closedAfterMs: expect.any(Number),
+        focused: expect.any(Boolean),
+        sdkStatus: "unknown",
+        popupObserved: true,
+        metaEvents: 1,
+      },
+    ]);
+  });
+
+  test("a window the page could not observe is recorded as such, with no Meta message", async () => {
+    const host = await mount();
+    await click(host);
+    await answer({ authResponse: null });
+    expect(events).toEqual([expect.objectContaining({ event: "POPUP_CLOSED", popupObserved: false, metaEvents: 0 })]);
+  });
+
   const reportError = (code: string) =>
     act(async () => {
       window.dispatchEvent(
@@ -334,7 +381,7 @@ describe("the landing", () => {
     const readToken = () => "tok";
     const loadSdk = async () => sdk;
     function Page() {
-      return <ConnectLinkLanding copy={useMessages(connectLink)} api={api} readToken={readToken} loadSdk={loadSdk} busyRetryMs={1} />;
+      return <ConnectLinkLanding copy={useMessages(connectLink)} api={api} readToken={readToken} loadSdk={loadSdk} busyRetryMs={1} abandonDelayMs={1} />;
     }
     const host = document.createElement("div");
     document.body.append(host);

@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { Auth } from "../auth/auth";
 import { getAuthForRequest } from "../auth/request-auth";
 import { auditEvent } from "./audit";
+import { clientFacts } from "./client-facts";
 import { funnelLedgerFailed, noteConnectError, scheduleRecovery } from "./funnel-recovery";
 import { billingPage, billingReturnUrl, billingState, checkoutUrl, portalUrl, type BillingPage, type BillingState } from "../billing/account";
 import { syncSubscription } from "../billing/webhook";
@@ -23,6 +24,7 @@ import { linkIsLive } from "../lib/connect-link/status";
 import {
   type EmbeddedSignupConfig,
   embeddedSignupConfig,
+  sessionEventResource,
   validateCodeAndState,
   validateSessionEvent,
 } from "../lib/embedded-signup";
@@ -1165,7 +1167,8 @@ export const startConnect = createServerFn({ method: "POST" }).handler(
       // Embedded Signup is an admin+ mutation without step-up (contract §4); the
       // account comes from the organization link. The state it issues lives 2 hours.
       const actor = await requireActor("administer");
-      const returnTo = connectReturnTo(getRequest());
+      const request = getRequest();
+      const returnTo = connectReturnTo(request);
       let link = await gateway.getOrganizationAccountLink(actor.organizationId);
       if (!link) {
         const ensured = await gateway.ensureOrganizationAccount(actor.organizationId);
@@ -1180,6 +1183,7 @@ export const startConnect = createServerFn({ method: "POST" }).handler(
         actorUserId: actor.session.userId,
         organizationId: actor.organizationId,
         accountId: link.accountId,
+        resource: { ...clientFacts(request.headers) },
         outcome: "success",
       });
       await scheduleRecovery(env.DB, { accountId: link.accountId, organizationId: actor.organizationId }).catch(
@@ -1421,13 +1425,7 @@ export const recordConnectSessionEvent = createServerFn({ method: "POST" })
           actorUserId: actor.session.userId,
           organizationId: actor.organizationId,
           accountId,
-          resource: {
-            event: data.event,
-            currentStep: data.currentStep ?? null,
-            errorCode: data.errorCode ?? null,
-            sessionId: data.sessionId ?? null,
-            wabaId: data.wabaId ?? null,
-          },
+          resource: { ...sessionEventResource(data), ...clientFacts(getRequest().headers) },
           outcome: data.errorCode ? "failed" : "success",
         });
         if (data.errorCode) {

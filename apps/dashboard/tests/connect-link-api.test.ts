@@ -104,6 +104,7 @@ function harness(over: Over = {}) {
     mail,
     defer: (work) => void deferred.push(work),
     signup: SIGNUP,
+    client: { browser: "safari", os: "ios", mobile: true },
     origin: "https://app.eccos.test",
   };
   const call = async (action: string, body: Record<string, unknown> = {}) => {
@@ -185,6 +186,7 @@ describe("start", () => {
       ["start", "acc_agency"],
     ]);
     expect(h.strikes).toEqual(["starts:link_1"]);
+    expect(JSON.parse(logged.at(-1) ?? "{}").resource).toMatchObject({ step: "start", browser: "safari", os: "ios", mobile: true });
   });
 
   test("refuses a closed workspace and a dead link without minting a state", async () => {
@@ -355,6 +357,18 @@ describe("the boundary", () => {
     expect(audit).toContain('"actorUserId":"user_ruben"');
     expect(audit).toContain('"via":"connect_link"');
     expect(audit).toContain('"sessionId":"sess-9"');
+  });
+
+  test("a closed Meta window is audited with what the page saw and the caller's browser", async () => {
+    await harness().call("event", { event: { event: "POPUP_CLOSED", closedAfterMs: 2400, focused: false, sdkStatus: "unknown", popupObserved: true, metaEvents: 0 } });
+    const audit = JSON.parse(logged.find((line) => line.includes('"action":"connect_session_event"')) ?? "{}");
+    expect(audit.resource).toMatchObject({
+      via: "connect_link",
+      ...{ event: "POPUP_CLOSED", closedAfterMs: 2400, focused: false, sdkStatus: "unknown", popupObserved: true, metaEvents: 0 },
+      browser: "safari",
+      os: "ios",
+      mobile: true,
+    });
   });
 
   test("only a wrong token can be refused for trying too often", async () => {

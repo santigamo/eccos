@@ -41,6 +41,16 @@ export interface SessionEvent {
   sessionId?: string;
   wabaId?: string;
   phoneNumberId?: string;
+  /** The page's own `POPUP_CLOSED`, to tell a window the browser cut off from a real cancel. */
+  closedAfterMs?: number;
+  /** Whether this page had focus when the SDK said the window closed: a closed window hands it back. */
+  focused?: boolean;
+  /** The SDK response's `status`. */
+  sdkStatus?: string;
+  /** Whether `window.open` returned a window this page could watch. */
+  popupObserved?: boolean;
+  /** How many Meta messages reached this page for the attempt. */
+  metaEvents?: number;
 }
 
 /** https, and `facebook.com` or a subdomain of it. Deliberately stricter than Meta's sample. */
@@ -207,7 +217,7 @@ export function validateSessionEvent(input: unknown): SessionEvent {
     throw new Error("event must be a non-empty string");
   }
   const field = (
-    key: "currentStep" | "errorCode" | "sessionId" | "wabaId" | "phoneNumberId",
+    key: "currentStep" | "errorCode" | "sessionId" | "wabaId" | "phoneNumberId" | "sdkStatus",
   ): string | undefined => {
     const value = record[key];
     if (value === undefined || value === null) return undefined;
@@ -219,6 +229,23 @@ export function validateSessionEvent(input: unknown): SessionEvent {
   const sessionId = field("sessionId");
   const wabaId = field("wabaId");
   const phoneNumberId = field("phoneNumberId");
+  const sdkStatus = field("sdkStatus");
+  const count = (key: "closedAfterMs" | "metaEvents"): number | undefined => {
+    const value = record[key];
+    if (value === undefined) return undefined;
+    if (!Number.isSafeInteger(value) || (value as number) < 0) throw new Error(`${key} must be a non-negative integer`);
+    return value as number;
+  };
+  const flag = (key: "focused" | "popupObserved"): boolean | undefined => {
+    const value = record[key];
+    if (value === undefined) return undefined;
+    if (typeof value !== "boolean") throw new Error(`${key} must be a boolean`);
+    return value;
+  };
+  const closedAfterMs = count("closedAfterMs");
+  const metaEvents = count("metaEvents");
+  const focused = flag("focused");
+  const popupObserved = flag("popupObserved");
   return {
     event: event.trim(),
     ...(currentStep ? { currentStep } : {}),
@@ -226,6 +253,38 @@ export function validateSessionEvent(input: unknown): SessionEvent {
     ...(sessionId ? { sessionId } : {}),
     ...(wabaId ? { wabaId } : {}),
     ...(phoneNumberId ? { phoneNumberId } : {}),
+    ...(closedAfterMs !== undefined ? { closedAfterMs } : {}),
+    ...(focused !== undefined ? { focused } : {}),
+    ...(sdkStatus ? { sdkStatus } : {}),
+    ...(popupObserved !== undefined ? { popupObserved } : {}),
+    ...(metaEvents !== undefined ? { metaEvents } : {}),
+  };
+}
+
+/** What a page can tell when the SDK says Meta's window closed with no code, measured at that callback. */
+export function closeFacts(openedAt: number, sdkStatus: string | undefined, popupObserved: boolean) {
+  return {
+    closedAfterMs: Math.max(0, Date.now() - openedAt),
+    // A window that really closed hands focus back; one the browser cut off from this page keeps it.
+    focused: document.hasFocus(),
+    ...(sdkStatus ? { sdkStatus } : {}),
+    popupObserved,
+  };
+}
+
+/** A validated session event as an audit line's resource: the close facts only when the page sent them. */
+export function sessionEventResource(e: SessionEvent): Record<string, string | number | boolean | null> {
+  return {
+    event: e.event,
+    currentStep: e.currentStep ?? null,
+    errorCode: e.errorCode ?? null,
+    sessionId: e.sessionId ?? null,
+    wabaId: e.wabaId ?? null,
+    ...(e.closedAfterMs !== undefined ? { closedAfterMs: e.closedAfterMs } : {}),
+    ...(e.focused !== undefined ? { focused: e.focused } : {}),
+    ...(e.sdkStatus ? { sdkStatus: e.sdkStatus } : {}),
+    ...(e.popupObserved !== undefined ? { popupObserved: e.popupObserved } : {}),
+    ...(e.metaEvents !== undefined ? { metaEvents: e.metaEvents } : {}),
   };
 }
 

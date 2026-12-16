@@ -40,7 +40,7 @@ const { createRoot } = await import("react-dom/client");
 const { ConnectWizard } = await import("../src/components/connect-wizard/connect-wizard");
 const { resetConnectGuards } = await import("../src/components/dashboard/use-embedded-signup");
 
-type LoginCallback = (response: { authResponse?: { code?: string } | null }) => void;
+type LoginCallback = (response: { authResponse?: { code?: string } | null; status?: string }) => void;
 
 const phone = { waba_id: "100", phone_number_id: "200", display_phone_number: "+1 555 0100" };
 const exchanged = (over: Record<string, unknown> = {}) => ({
@@ -545,11 +545,131 @@ describe("the add-number dialog in a real DOM", () => {
     };
     (window as unknown as { umami: unknown }).umami = { track: (n: string, d: unknown) => tracked.push([n, d]) };
     const host = await mountDialog();
-    await runFlow(host, { authResponse: null });
+    await runFlow(host, { authResponse: null, status: "unknown" });
     await wait(40);
-    expect(events).toEqual([{ event: "POPUP_CLOSED" }]);
+    expect(events).toEqual([
+      { event: "POPUP_CLOSED", closedAfterMs: expect.any(Number), focused: expect.any(Boolean), sdkStatus: "unknown", popupObserved: false, metaEvents: 0 },
+    ]);
     expect(tracked.find(([n]) => n === "es_abandon")?.[1]).toEqual({ step: "none", events: 0, after: "<10s" });
     delete (window as unknown as { umami?: unknown }).umami;
+  });
+
+  test("the close is timed at the SDK's callback, not after the wait for a racing CANCEL", async () => {
+    const events: { closedAfterMs?: number }[] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: { closedAfterMs?: number } }).data);
+      return { ok: true };
+    };
+    const host = await mountDialog(3_000, { abandonDelayMs: 300 });
+    await runFlow(host, { authResponse: null });
+    await wait(350);
+    expect(events).toHaveLength(1);
+    expect(events[0]?.closedAfterMs).toBeLessThan(300);
+  });
+
+  test("Meta's messages count for the current attempt when its window could not be observed", async () => {
+    const events: unknown[] = [];
+    const tracked: [string, unknown][] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: unknown }).data);
+      return { ok: true };
+    };
+    (window as unknown as { umami: unknown }).umami = { track: (n: string, d: unknown) => tracked.push([n, d]) };
+    const host = await mountDialog();
+    await launch(host);
+    await settle();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.facebook.com",
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "PHONE_NUMBER_SETUP" } }),
+        }),
+      );
+    });
+    await act(async () => loginCallback?.({ authResponse: null }));
+    await wait(40);
+    expect(events).toContainEqual(
+      expect.objectContaining({ event: "POPUP_CLOSED", currentStep: "PHONE_NUMBER_SETUP", popupObserved: false, metaEvents: 1 }),
+    );
+    expect(tracked.find(([n]) => n === "es_abandon")?.[1]).toMatchObject({ step: "PHONE_NUMBER_SETUP", events: 1 });
+    delete (window as unknown as { umami?: unknown }).umami;
+  });
+
+  test("a message from another window does not count toward an attempt whose window is observed", async () => {
+    const events: unknown[] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: unknown }).data);
+      return { ok: true };
+    };
+    await openObserved();
+    await settle();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.facebook.com",
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "PHONE_NUMBER_SETUP" } }),
+        }),
+      );
+    });
+    await act(async () => loginCallback?.({ authResponse: null }));
+    await wait(40);
+    expect(events).toContainEqual(expect.objectContaining({ event: "POPUP_CLOSED", popupObserved: true, metaEvents: 0 }));
+    expect(events).not.toContainEqual(expect.objectContaining({ event: "POPUP_CLOSED", currentStep: "PHONE_NUMBER_SETUP" }));
+  });
+
+  test("a message Meta posts from a frame inside its window counts toward that window's attempt", async () => {
+    const events: unknown[] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: unknown }).data);
+      return { ok: true };
+    };
+    const { popup } = await openObserved();
+    await settle();
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.facebook.com",
+          source: { top: popup } as unknown as MessageEventSource,
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "PHONE_NUMBER_SETUP" } }),
+        }),
+      );
+    });
+    await act(async () => loginCallback?.({ authResponse: null }));
+    await wait(40);
+    expect(events).toContainEqual(
+      expect.objectContaining({ event: "POPUP_CLOSED", currentStep: "PHONE_NUMBER_SETUP", popupObserved: true, metaEvents: 1 }),
+    );
+  });
+
+  test("an answer inside login still counts the CANCEL its window posts just after", async () => {
+    const events: unknown[] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: unknown }).data);
+      return { ok: true };
+    };
+    const popup = { closed: false };
+    const original = window.open;
+    window.open = (() => popup) as unknown as typeof window.open;
+    (window as unknown as { FB: { login: unknown } }).FB.login = (cb: LoginCallback) => {
+      window.open("https://www.facebook.com/", "_blank");
+      cb({ authResponse: null });
+    };
+    const host = await mountDialog(undefined, { abandonDelayMs: 100 });
+    await launch(host, APP);
+    window.open = original;
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.facebook.com",
+          source: popup as unknown as MessageEventSource,
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "PHONE_NUMBER_SETUP" } }),
+        }),
+      );
+    });
+    await wait(150);
+    expect(events).toContainEqual(
+      expect.objectContaining({ event: "POPUP_CLOSED", currentStep: "PHONE_NUMBER_SETUP", popupObserved: true, metaEvents: 1 }),
+    );
   });
 
   test("closing the window after Meta reported a step records that step", async () => {
@@ -566,7 +686,9 @@ describe("the add-number dialog in a real DOM", () => {
     await act(async () => loginCallback?.({ authResponse: null }));
     await wait(40);
     expect(events).toContainEqual({ event: "CANCEL", currentStep: "PHONE_NUMBER_SETUP" });
-    expect(events).toContainEqual({ event: "POPUP_CLOSED", currentStep: "PHONE_NUMBER_SETUP" });
+    expect(events).toContainEqual(
+      expect.objectContaining({ event: "POPUP_CLOSED", currentStep: "PHONE_NUMBER_SETUP", popupObserved: true, metaEvents: 1 }),
+    );
     expect(tracked.find(([n]) => n === "es_abandon")?.[1]).toMatchObject({ step: "PHONE_NUMBER_SETUP", events: 1 });
     delete (window as unknown as { umami?: unknown }).umami;
   });
@@ -613,7 +735,7 @@ describe("the add-number dialog in a real DOM", () => {
           }),
         );
       });
-    return { host, post };
+    return { host, post, popup };
   }
 
   const QR = { current_step: "WHATSAPP_BUSINESS_APP_ONBOARDING_QR_CODE" };
@@ -918,7 +1040,7 @@ describe("the add-number dialog in a real DOM", () => {
     await act(async () => stale?.({ authResponse: null }));
     await wait(40);
     expect(heading(host)).toBe(BRIEF);
-    expect(events).toEqual([{ event: "POPUP_CLOSED" }]);
+    expect(events).toEqual([expect.objectContaining({ event: "POPUP_CLOSED" })]);
   });
 
   test("an old window's cancel does not stop the watchdog of the newer attempt", async () => {

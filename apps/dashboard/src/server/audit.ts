@@ -176,7 +176,7 @@ export interface AuditEvent {
   accountId: string | null;
   /** Resource selectors (wabaId, deliveryId…). Values must be non-sensitive
    * identifiers only. */
-  resource?: Record<string, string | number | null>;
+  resource?: Record<string, string | number | boolean | null>;
   outcome: "success" | "denied" | "failed";
   detail?: string;
   /** Set when an agent acted through MCP, with its OAuth client id. */
