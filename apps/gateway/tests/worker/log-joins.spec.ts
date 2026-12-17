@@ -1,6 +1,6 @@
 import { runInDurableObject, reset } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type EccosGateway, REFUSED_SENDS_SQL } from "../../src/gateway";
+import { type EccosGateway, RECENT_SENDS_SQL, REFUSED_SENDS_SQL } from "../../src/gateway";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import { bootstrapAccount, gatewayStub } from "./helpers";
 
@@ -358,6 +358,70 @@ describe("one customer's traffic (`to`)", () => {
       i.sql.exec("INSERT INTO inbound_events (type, payload, received_at) VALUES ('scheduled_failed', 'null', 6)");
       i.sql.exec("INSERT INTO inbound_events (type, payload, received_at) VALUES ('scheduled_failed', '{', 7)");
       expect(i.listInbound({ to: "15550100001" }).map((row) => row.type)).toEqual(["scheduled_failed"]);
+    });
+  });
+});
+
+describe("the last 24 hours of sends", () => {
+  it("counts accepted sends and their later failures by code and by line", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.logOutbound("wamid.R1", "34600000001", "{}", "sent", null, "api", "PN1");
+      i.logOutbound("wamid.R2", "34600000002", "{}", "sent", null, "api", "PN1");
+      i.logOutbound("wamid.R3", "34600000003", "{}", "sent", null, "api", "PN2");
+      i.logOutbound(null, "34600000004", "{}", "failed", '{"code":131030}', "api", "PN1");
+      i.logOutbound("wamid.OLD", "34600000005", "{}", "sent", null, "api", "PN1");
+      i.sql.exec("UPDATE outbound_messages SET created_at = ? WHERE transport_message_id = 'wamid.OLD'", Date.now() - 2 * 86_400_000);
+      i.ingest([
+        { type: "failed", transportMessageId: "wamid.R1", at: 1, errorCode: "131026" },
+        { type: "failed", transportMessageId: "wamid.R3", at: 1, errorCode: "131049" },
+        { type: "failed", transportMessageId: "wamid.OLD", at: 1, errorCode: "131026" },
+        statusEvent("delivered", "wamid.R2", 1),
+      ]);
+      expect(i.getCounts().recent).toEqual({
+        sends: 3,
+        undelivered: 2,
+        byCode: { "131026": 1, "131049": 1 },
+        byPhone: { PN1: { sends: 2, undelivered: 1 }, PN2: { sends: 1, undelivered: 1 } },
+      });
+    });
+  });
+
+  it("names a send with no line, a failure with no code, and ignores failures about other sends", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      expect(i.getCounts().recent).toEqual({ sends: 0, undelivered: 0, byCode: {}, byPhone: {} });
+      i.logOutbound("wamid.N1", "34600000001", "{}", "sent", null, "api", null);
+      i.logOutbound("wamid.N2", "34600000002", "{}", "sent", null, "api", null);
+      i.logOutbound("wamid.N3", "34600000003", "{}", "sent", null, "api", null);
+      i.logOutbound("wamid.N4", "34600000004", "{}", "sent", null, "api", null);
+      i.ingest([
+        { type: "failed", transportMessageId: "wamid.N1", at: 1 },
+        { type: "failed", transportMessageId: "wamid.N2", at: 1, errorCode: "131026" },
+        { type: "failed", transportMessageId: "wamid.N4", at: 1, errorCode: "131026" },
+        { type: "failed", transportMessageId: "wamid.ELSEWHERE", at: 1, errorCode: "131026" },
+      ]);
+      // A number stored as a JSON number and an unreadable payload still land in their buckets.
+      i.sql.exec(
+        "INSERT INTO inbound_events (type, transport_message_id, payload, received_at) VALUES ('failed', 'wamid.N3', '{bad', 1)",
+      );
+      i.sql.exec("UPDATE inbound_events SET payload = '{\"errorCode\":131026}' WHERE transport_message_id = 'wamid.N2'");
+      expect(i.getCounts().recent).toEqual({
+        sends: 4,
+        undelivered: 4,
+        byCode: { "": 2, "131026": 2 },
+        byPhone: { "": { sends: 4, undelivered: 4 } },
+      });
+    });
+  });
+
+  it("reads the day's sends through their indexes", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      const plan = i.sql
+        .exec(`EXPLAIN QUERY PLAN ${RECENT_SENDS_SQL}`, 1)
+        .toArray()
+        .map((row) => String(row.detail))
+        .join(" | ");
+      expect(plan).toContain("idx_outbound_created");
+      expect(plan).toContain("uq_inbound_status");
     });
   });
 });

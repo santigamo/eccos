@@ -12,6 +12,9 @@ import { healthReading, type HealthBanner, type HealthReading } from "../lib/hea
 import { useMessages, useTimes } from "../i18n/context";
 import { status as statusMessages } from "../messages/status";
 import { humanMessageCount } from "../lib/setup-checklist";
+import { knownMetaError } from "../lib/failure";
+import { errors } from "../messages/errors";
+import type { RecentSends } from "@eccos/gateway-contract";
 import type { DashboardScope, GatewayStatus } from "../server/gateway";
 import {
   COUNT_LINK,
@@ -114,7 +117,12 @@ function StatusView({ status, scope }: { status: GatewayStatus; scope: Dashboard
   const { connection: m } = useMessages(statusMessages).page;
   return (
     <>
-      <FactsStripSection counts={counts} selectedWabaId={scope.selectedWabaId} quiet={status.health === "healthy"} />
+      <FactsStripSection
+        counts={counts}
+        selectedWabaId={scope.selectedWabaId}
+        phones={scope.resources.wabas.find((waba) => waba.wabaId === scope.selectedWabaId)?.phones ?? []}
+        quiet={status.health === "healthy"}
+      />
 
       {/* `fit`: the connection panel sizes to its four fields. Without it the
           panel grows to fill its frame and opens a hole under the list. */}
@@ -183,10 +191,12 @@ function ScopePanel({ scope }: { scope: DashboardScope }) {
 function FactsStripSection({
   counts,
   selectedWabaId,
+  phones,
   quiet,
 }: {
   counts: GatewayStatus["counts"];
   selectedWabaId: string;
+  phones: { phoneNumberId: string; displayPhoneNumber: string }[];
   /** A healthy gateway's failed counts are history: muted ink, not red. */
   quiet: boolean;
 }) {
@@ -196,7 +206,7 @@ function FactsStripSection({
   const humanEvents = humanMessageCount(byType);
   const m = useMessages(statusMessages).page;
   return (
-    <FactsStrip label={m.traffic}>
+    <FactsStrip label={m.traffic} columns={counts.recent ? 4 : 3}>
       <FactCell
         kicker={m.events.kicker}
         caption={m.events.caption}
@@ -262,7 +272,85 @@ function FactsStripSection({
           quiet={quiet}
         />
       </FactCell>
+      {counts.recent ? <RecentUndelivered recent={counts.recent} selectedWabaId={selectedWabaId} phones={phones} /> : null}
     </FactsStrip>
+  );
+}
+
+/**
+ * The last 24 hours of sends Meta accepted and then failed to deliver, so a wave (a coexistence
+ * switch, a template that breaks) shows here without anyone opening the log. Recent by
+ * construction, so it keeps its red under a healthy gateway (data rule 1). Reasons in words; by
+ * line only when more than one line sent.
+ */
+export function RecentUndelivered({
+  recent,
+  selectedWabaId,
+  phones,
+}: {
+  recent: RecentSends;
+  selectedWabaId: string;
+  phones: { phoneNumberId: string; displayPhoneNumber: string }[];
+}) {
+  const m = useMessages(statusMessages).page.undelivered;
+  const meta = useMessages(errors).meta;
+  const reasons = new Map<string, number>();
+  for (const [code, n] of Object.entries(recent.byCode)) {
+    const reason = knownMetaError(code || null, meta)?.title ?? m.otherReason;
+    reasons.set(reason, (reasons.get(reason) ?? 0) + n);
+  }
+  // Every line that sent today, the WABA's own numbers first, so the lines add up to the figure.
+  const ids = Object.keys(recent.byPhone);
+  const known = phones.filter((phone) => phone.phoneNumberId in recent.byPhone).map((phone) => phone.phoneNumberId);
+  const lines = ids.length > 1 ? [...known, ...ids.filter((id) => !known.includes(id))] : [];
+  const label = (id: string) =>
+    phones.find((phone) => phone.phoneNumberId === id)?.displayPhoneNumber || id || m.noNumber;
+  return (
+    <FactCell
+      kicker={m.kicker}
+      caption={m.caption(recent.sends)}
+      value={
+        <Link
+          to="/messages"
+          search={{ outcome: "undelivered", wabaId: selectedWabaId }}
+          aria-label={m.aria(recent.undelivered, recent.sends)}
+          className={cn(COUNT_LINK, recent.undelivered > 0 && "text-destructive-foreground")}
+        >
+          {recent.undelivered}
+        </Link>
+      }
+    >
+      {reasons.size > 0 ? (
+        <ul aria-label={m.byReason} className="m-0 mt-3 list-none space-y-1 p-0 text-sm">
+          {[...reasons].sort((a, b) => b[1] - a[1]).map(([reason, n]) => (
+            <li key={reason} className="flex justify-between gap-3">
+              <span className="text-foreground/80">{reason}</span>
+              <span className="shrink-0 tabular-nums text-muted-foreground">{n}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {lines.length > 0 ? (
+        <ul aria-label={m.byNumber} className="m-0 mt-3 list-none space-y-1 border-t border-(--line) p-0 pt-3 text-xs">
+          {lines.map((id) => {
+            const line = recent.byPhone[id] ?? { sends: 0, undelivered: 0 };
+            return (
+              <li key={id} className="flex justify-between gap-3">
+                <span className={cn("min-w-0 truncate text-muted-foreground", id && "font-mono")}>{label(id)}</span>
+                <span
+                  className={cn(
+                    "shrink-0 whitespace-nowrap tabular-nums",
+                    line.undelivered > 0 ? "text-destructive-foreground" : "text-muted-foreground",
+                  )}
+                >
+                  {m.ratio(line.undelivered, line.sends)}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </FactCell>
   );
 }
 

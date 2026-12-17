@@ -35,6 +35,7 @@ const { eventCountEntries } = await import("../src/lib/logs");
 const { errors } = await import("../src/messages/errors");
 const { logs } = await import("../src/messages/logs");
 const { status: statusMessages } = await import("../src/messages/status");
+const { RecentUndelivered } = await import("../src/routes/index");
 
 const es = <T,>(node: T) => <LocaleProvider initial="es">{node as never}</LocaleProvider>;
 
@@ -167,6 +168,59 @@ describe("status words and counts", () => {
   test("an empty count row names its noun in Spanish", () => {
     const html = renderToStaticMarkup(es(<StatusCounts label="messages" counts={{}} target="messages" />));
     expect(html).toContain("Aún no hay mensajes registrados.");
+  });
+
+  test("the last day's undelivered sends read in Spanish, with reasons in words and a line per number", () => {
+    const recent = {
+      sends: 180,
+      undelivered: 41,
+      byCode: { "131026": 38, "131049": 3 },
+      byPhone: { PN1: { sends: 120, undelivered: 38 }, PN2: { sends: 60, undelivered: 3 } },
+    };
+    const phones = [
+      { phoneNumberId: "PN1", displayPhoneNumber: "+34 911 22 33 44" },
+      { phoneNumberId: "PN2", displayPhoneNumber: "+34 911 55 66 77" },
+    ];
+    const html = renderToStaticMarkup(es(<RecentUndelivered recent={recent} selectedWabaId="W" phones={phones} />));
+    expect(html).toContain("No entregados · 24 h");
+    expect(html).toContain("de 180 envíos");
+    expect(html).toContain(">El destinatario no puede recibir mensajes<");
+    expect(html).toContain(">38 de 120<");
+    expect(html).not.toContain("131026");
+    // The value link's name carries the caption, which is hidden from assistive tech.
+    expect(statusMessages.es.page.undelivered.aria(41, 180)).toBe("Sin entregar en las últimas 24 horas: 41 de 180 envíos");
+    expect(statusMessages.es.page.undelivered.aria(1, 1)).toBe("Sin entregar en las últimas 24 horas: 1 de 1 envío");
+    // Largest first.
+    expect(html.indexOf("El destinatario no puede recibir mensajes")).toBeLessThan(html.indexOf("Mensaje no entregado por Meta"));
+
+    const single = { ...recent, byPhone: { PN1: { sends: 180, undelivered: 41 } } };
+    expect(renderToStaticMarkup(es(<RecentUndelivered recent={single} selectedWabaId="W" phones={phones} />))).not.toContain(
+      "+34 911 22 33 44",
+    );
+  });
+
+  test("an unknown code is another reason, every line that sent is named, and a quiet day is not red", () => {
+    const recent = {
+      sends: 10,
+      undelivered: 2,
+      byCode: { "999999": 1, "": 1 },
+      byPhone: { PN1: { sends: 6, undelivered: 1 }, PN_GONE: { sends: 3, undelivered: 1 }, "": { sends: 1, undelivered: 0 } },
+    };
+    const phones = [{ phoneNumberId: "PN1", displayPhoneNumber: "" }];
+    const html = renderToStaticMarkup(es(<RecentUndelivered recent={recent} selectedWabaId="W" phones={phones} />));
+    expect(html).toContain(">Otro motivo<");
+    expect(html).toMatch(/>Otro motivo<\/span><span[^>]*>2<\/span>/);
+    expect(html).toContain('aria-label="No entregados, por número"');
+    expect(html).not.toContain("No se ha podido enviar el mensaje");
+    expect(html).toContain(">PN1<");
+    expect(html).toContain(">PN_GONE<");
+    expect(html).toContain(">sin número<");
+    const quiet = renderToStaticMarkup(
+      es(<RecentUndelivered recent={{ sends: 0, undelivered: 0, byCode: {}, byPhone: {} }} selectedWabaId="W" phones={[]} />),
+    );
+    expect(quiet).toContain("sin envíos");
+    expect(quiet).not.toContain("destructive");
+    expect(quiet).not.toContain("<ul");
   });
 
   test("the count row names the sends Meta did not deliver", () => {

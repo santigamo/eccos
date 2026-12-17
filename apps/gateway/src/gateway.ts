@@ -24,6 +24,7 @@ import type {
   OutboundRow,
   OutboundSource,
   OutboundTrailEvent,
+  RecentSends,
   RetryDeliveryResult,
   ScheduledCancelResult,
   SetSubscriberConfigInput,
@@ -239,6 +240,17 @@ const OUTBOUND_COLUMNS =
 /** Refused sends below a page cursor. `+id` keeps SQLite on the partial `idx_outbound_failed`: a plain
  * `id < ?` would make it walk the rowid, which reads every send. */
 export const REFUSED_SENDS_SQL = "SELECT id, recipient FROM outbound_messages WHERE status = 'failed' AND +id < ?";
+/** Accepted sends since `?` by line and by their `failed` callback's code (NULL: no failure, "": none given),
+ * through `idx_outbound_created` and `uq_inbound_status`. Grouped here so a busy day returns a handful of rows. */
+export const RECENT_SENDS_SQL = `SELECT COALESCE(o.phone_number_id, '') AS phone,
+    CASE WHEN e.id IS NULL THEN NULL
+         WHEN json_valid(e.payload) THEN COALESCE(json_extract(e.payload, '$.errorCode'), '')
+         ELSE '' END AS code,
+    COUNT(*) AS c
+  FROM outbound_messages o
+  LEFT JOIN inbound_events e ON e.transport_message_id = o.transport_message_id AND e.type = 'failed'
+  WHERE o.created_at >= ? AND o.status = 'sent'
+  GROUP BY phone, code`;
 /** The recipient as Meta knows them, from the send's own conversation message. */
 const RECIPIENT_JOIN = "LEFT JOIN messages m ON m.id = o.transport_message_id AND m.direction != 'in'";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -1946,8 +1958,27 @@ export class EccosGateway extends DurableObject<Env> {
       inboundByType,
       outbound: byStatus("outbound_messages"),
       undelivered: Number(undelivered?.c ?? 0),
+      recent: this.recentSends(Date.now() - DAY_MS),
       deliveries: byStatus("deliveries"),
     };
+  }
+
+  /** Sends Meta accepted since `since`, counted in SQL by line and by the code of their `failed` callback. */
+  private recentSends(since: number): RecentSends {
+    const recent: RecentSends = { sends: 0, undelivered: 0, byCode: {}, byPhone: {} };
+    for (const row of this.sql.exec(RECENT_SENDS_SQL, since)) {
+      const count = Number(row.c);
+      const line = recent.byPhone[row.phone as string] ?? { sends: 0, undelivered: 0 };
+      recent.byPhone[row.phone as string] = line;
+      recent.sends += count;
+      line.sends += count;
+      if (row.code === null) continue;
+      const code = String(row.code);
+      recent.undelivered += count;
+      line.undelivered += count;
+      recent.byCode[code] = (recent.byCode[code] ?? 0) + count;
+    }
+    return recent;
   }
 
   /** `accountTarget`: the account has a target, which this WABA uses unless it has its own. */
