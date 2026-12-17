@@ -396,6 +396,7 @@ describe("customer ids and dedupe", () => {
     expect(formatCustomerId("+34 600 000 001")).toBe("+34 600 000 001");
     expect(formatCustomerId("US.13491208655302741918")).toBe("US.13491208655302741918");
     expect(shortCustomerId("34600000001")).toBe("+34600000001");
+    expect(shortCustomerId("+34 600 000 001")).toBe("+34 600 000 001");
     expect(shortCustomerId("US.13491208655302741918")).toBe("US.…741918");
     expect(shortCustomerId("CC.ENT.abcdefghijk")).toBe("CC.ENT.…fghijk");
     expect(shortCustomerId("US.1234")).toBe("US.1234");

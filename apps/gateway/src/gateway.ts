@@ -4423,12 +4423,12 @@ function erasureTargetsEvent(ev: unknown, keys: Set<string>, wamids: Set<string>
 }
 
 /**
- * The two facts a trail entry needs out of a stored event payload: WHEN Meta
- * says it happened, and — on a `failed` status — the Graph error code.
+ * What a trail entry needs out of a stored event payload: WHEN Meta says it
+ * happened, and — on a `failed` status — the Graph error code and Meta's sentence.
  *
  * Parsed here rather than shipped as raw payloads over the binding: a trail is
  * a handful of scalars per message, and sending whole event JSONs so the
- * console could pluck two fields would multiply a page's wire size for nothing.
+ * console could pluck a few fields would multiply a page's wire size for nothing.
  * A payload that will not parse falls back to `received_at`, Eccos' own clock —
  * later than Meta's by the callback's flight time, and honest about it.
  */
@@ -4441,7 +4441,7 @@ function readEventMoment(
     return {
       at: typeof event.at === "number" && Number.isFinite(event.at) ? event.at : receivedAt,
       errorCode: typeof event.errorCode === "string" ? event.errorCode : null,
-      errorMessage: typeof event.errorMessage === "string" && event.errorMessage ? event.errorMessage : null,
+      errorMessage: typeof event.errorMessage === "string" ? event.errorMessage.trim() || null : null,
     };
   } catch {
     return { at: receivedAt, errorCode: null, errorMessage: null };

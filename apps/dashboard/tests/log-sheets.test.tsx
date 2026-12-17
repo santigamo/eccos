@@ -93,6 +93,24 @@ describe("MessageDetail", () => {
     expect(html).toContain(">Open Templates<");
   });
 
+  test("a failed trail event with a code the console does not know keeps Meta's sentence", () => {
+    const failed: OutboundRow = {
+      ...message,
+      trail: [
+        {
+          type: "failed",
+          at: 1_700_000_001_000,
+          errorCode: "131030",
+          errorMessage: "Recipient phone number not in allowed list",
+          deliveryStatus: null,
+          deliveryAttempts: null,
+        },
+      ],
+    };
+    const html = renderToStaticMarkup(<MessageDetail row={failed} hasForwardingTarget={true} />);
+    expect(html).toContain("Recipient phone number not in allowed list");
+  });
+
   test("a refused send explains why it has no trail, instead of showing a gap", () => {
     // Two different silences: no wamid means no callback can ever be about it,
     // which is not the same as "nothing back yet".
