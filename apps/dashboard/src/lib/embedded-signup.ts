@@ -38,8 +38,8 @@ const OBSERVED_EVENTS: ReadonlySet<string> = new Set([
   "ERROR",
 ]);
 
-/** Meta error codes are 6-8 digits (not personal data); accepting any discovers new codes. */
-const META_ERROR_CODE = /^\d{6,8}$/;
+/** Meta error codes are 6-7 digits (not personal data); accepting any discovers new codes. 8+ digits could be a phone number. */
+const META_ERROR_CODE = /^\d{6,7}$/;
 /** Strict lower-snake key without dots or digits: discovers new Meta keys while excluding tokens, IDs, phone numbers, and emails. */
 const SAFE_KEY = /^[a-z][a-z_]{0,31}$/;
 
@@ -551,7 +551,7 @@ function validateObservedMessage(input: unknown): ObservedMetaMessage {
     }
   }
   if (errorCode !== undefined && (typeof errorCode !== "string" || !META_ERROR_CODE.test(errorCode))) {
-    throw new Error("message errorCode must be a 6-8 digit Meta code");
+    throw new Error("message errorCode must be a 6-7 digit Meta code");
   }
   return {
     origin,

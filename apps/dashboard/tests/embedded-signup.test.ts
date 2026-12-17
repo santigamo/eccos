@@ -294,7 +294,7 @@ describe("observing every message Meta's window posts, including dropped ones", 
     expect(isMetaRelatedHost("www.facebook.com:443")).toBe(false);
   });
 
-  test("records coarse facts using literal type/event allowlists, lower-snake keys, and 6-8 digit error codes", () => {
+  test("records coarse facts using literal type/event allowlists, lower-snake keys, and 6-7 digit error codes", () => {
     const parsed = observeMetaMessage(
       "https://www.facebook.com",
       JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "QR", extra: "secret" } }),
@@ -353,13 +353,13 @@ describe("observing every message Meta's window posts, including dropped ones", 
     expect(JSON.stringify(metaHost)).not.toContain("Private prose");
     expect(JSON.stringify(metaHost)).not.toContain("sess-1");
 
-    // Unknown types/events (even enum-shaped), non-lower-snake/dotted keys, and non-6-8-digit codes are collapsed/omitted.
+    // Unknown types/events (even enum-shaped), non-lower-snake/dotted keys, and non-6-7-digit codes are collapsed/omitted.
     const adversarial = observeMetaMessage(
       "https://www.facebook.com",
       {
         type: "WA_CUSTOM_INTERNAL",
         event: "UNKNOWN_STEP",
-        error_code: "34612345678", // 11-digit phone number: omitted
+        error_code: "34612345", // 8 digits, could be a local phone number: omitted
         "john.doe": "dotted",
         "camelKey": "camel",
         "34612345678": "phone-as-key",
