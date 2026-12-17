@@ -633,6 +633,15 @@ describe("log pages", () => {
     await settle();
     expect(searched).toEqual(["346", undefined, "600", "6001"]);
 
+    // Back or Forward to an entry with the same number: the box shows it, without the too-short hint.
+    input.focus();
+    await typeInto(input, "34");
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(input.value).toBe("34600111222");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+
     // Too short, and the box left before the widened log lands: what was typed, and why, stay.
     input.focus();
     await typeInto(input, "34");

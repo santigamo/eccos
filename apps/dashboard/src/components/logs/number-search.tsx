@@ -29,6 +29,8 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
   const asked = useRef(to);
   const latestSearch = useRef(onSearch);
   latestSearch.current = onSearch;
+  const latestTo = useRef(to);
+  latestTo.current = to;
 
   // While the box has focus, what is typed wins: a `to` arriving then is one of its own searches
   // landing, as is the one it last sent arriving after it lost focus. Any other change (a number
@@ -42,16 +44,20 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
     setValue(to ?? "");
     setInvalid(false);
   }, [to]);
-  // Back and Forward leave the focus where it was: they drop the pending search and the focus.
+  // Back and Forward leave the focus where it was: they drop the pending search and the focus, and
+  // the box shows the search on screen until the entry they reach lands (often the same one).
   useEffect(() => {
     const onHistory = () => {
       stopTimer(timer);
       if (document.activeElement?.id === INPUT_ID) (document.activeElement as HTMLElement).blur();
+      asked.current = latestTo.current;
+      setValue(latestTo.current ?? "");
+      setInvalid(false);
     };
     window.addEventListener("popstate", onHistory);
     return () => {
       window.removeEventListener("popstate", onHistory);
-      clearTimeout(timer.current);
+      stopTimer(timer);
     };
   }, []);
 
@@ -103,7 +109,7 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
         <span
           id="log-number-search-hint"
           role="alert"
-          className="absolute top-full left-0 z-10 mt-1 whitespace-nowrap bg-background px-1 text-destructive-foreground text-xs"
+          className="absolute top-full left-0 z-10 mt-0.5 whitespace-nowrap bg-background px-1 text-destructive-foreground text-xs"
         >
           {m.search.invalid}
         </span>
