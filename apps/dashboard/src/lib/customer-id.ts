@@ -10,14 +10,17 @@ const PHONE_PATTERN = /^\+?[0-9][0-9 ()-]{3,31}$/;
 
 /**
  * A customer id as the URL and the server both take it: a BSUID verbatim, a
- * number as digits only, so "+34 600 ..." reads the same as "34600...", or
- * undefined.
+ * number as digits only, so "+34 600 ...", "0034600..." and "34600..." read the
+ * same, or undefined. A query string's bare digits arrive as a number.
  */
 export function normalizeCustomerId(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const trimmed = value.trim();
+  const text = typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? String(value) : value;
+  if (typeof text !== "string") return undefined;
+  const trimmed = text.trim();
   if (isBsuid(trimmed)) return trimmed;
-  return PHONE_PATTERN.test(trimmed) ? trimmed.replace(/\D/g, "") : undefined;
+  if (!PHONE_PATTERN.test(trimmed)) return undefined;
+  const digits = trimmed.replace(/\D/g, "").replace(/^00/, "");
+  return digits.length >= 5 ? digits : undefined;
 }
 
 /** The full id as evidence shows it: a number the way a person dials it, a BSUID as Meta wrote it. */

@@ -234,6 +234,13 @@ const OPERATOR_MAX_PAGE = 200;
 // Durable Object SQL binds at most 100 variables per statement, so a list of ids
 // goes in as one JSON array: `IN ${JSON_IDS}` bound to `JSON.stringify(ids)`.
 const JSON_IDS = "(SELECT value FROM json_each(?))";
+const OUTBOUND_COLUMNS =
+  "o.id, o.transport_message_id, o.recipient, o.phone_number_id, o.request, o.status, o.error, o.created_at, m.wa_id AS recipient_wa_id";
+/** Refused sends below a page cursor. `+id` keeps SQLite on the partial `idx_outbound_failed`: a plain
+ * `id < ?` would make it walk the rowid, which reads every send. */
+export const REFUSED_SENDS_SQL = "SELECT id, recipient FROM outbound_messages WHERE status = 'failed' AND +id < ?";
+/** The recipient as Meta knows them, from the send's own conversation message. */
+const RECIPIENT_JOIN = "LEFT JOIN messages m ON m.id = o.transport_message_id AND m.direction != 'in'";
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Well under the 2 MB DO SQLite row limit; history webhooks can be many MB. */
 export const SYNC_PART_BYTES = 512 * 1024;
@@ -1432,10 +1439,25 @@ export class EccosGateway extends DurableObject<Env> {
    * waiting nor forwarded nor failed, so it belongs in none of those views.
    */
   listInbound(
-    opts: { limit?: number; before?: number; type?: string; deliveryStatus?: string } = {},
+    opts: { limit?: number; before?: number; type?: string; deliveryStatus?: string; to?: string } = {},
   ): InboundRow[] {
     const where = ["e.id < ?"];
     const params: unknown[] = [opts.before ?? Number.MAX_SAFE_INTEGER];
+    if (opts.to !== undefined) {
+      const customer = this.customerKeys(opts.to);
+      if (!customer) return [];
+      // Driven from the customer's conversation: its message ids name their events. A failed
+      // scheduled send has no message, only its `to`.
+      where.push(`e.id IN (
+        SELECT x.id FROM messages m JOIN inbound_events x ON x.message_id = m.id WHERE m.wa_id = ?
+        UNION ALL
+        SELECT x.id FROM messages m JOIN inbound_events x ON x.transport_message_id = m.id WHERE m.wa_id = ?
+        UNION ALL
+        SELECT value FROM json_each(?))`);
+      const scheduled =
+        !opts.type || opts.type === "scheduled_failed" ? this.scheduledFailuresTo(customer.all, opts.before) : [];
+      params.push(customer.key, customer.key, JSON.stringify(scheduled));
+    }
     if (opts.type) {
       where.push("e.type = ?");
       params.push(opts.type);
@@ -1487,39 +1509,102 @@ export class EccosGateway extends DurableObject<Env> {
     return rows;
   }
 
-  listOutbound(opts: { limit?: number; before?: number; status?: string; outcome?: "undelivered" } = {}): OutboundRow[] {
-    if (opts.outcome === "undelivered") return this.withTrails(this.listUndelivered(opts.before, opts.limit));
-    const where = ["id < ?"];
+  listOutbound(
+    opts: { limit?: number; before?: number; status?: string; outcome?: "undelivered"; to?: string } = {},
+  ): OutboundRow[] {
+    const customer = opts.to === undefined ? undefined : this.customerKeys(opts.to);
+    if (customer === null) return [];
+    if (opts.outcome === "undelivered") {
+      return this.withTrails(this.listUndelivered(opts.before, opts.limit, customer?.key));
+    }
+    const where = ["o.id < ?"];
     const params: unknown[] = [opts.before ?? Number.MAX_SAFE_INTEGER];
+    if (customer) {
+      // The customer's sends from their conversation, plus the sends Meta refused, which never reach it.
+      const sources: string[] = [];
+      if (opts.status !== "failed") {
+        sources.push("SELECT x.id FROM messages m JOIN outbound_messages x ON x.transport_message_id = m.id WHERE m.wa_id = ?");
+        params.push(customer.key);
+      }
+      if (opts.status !== "sent") {
+        sources.push("SELECT value FROM json_each(?)");
+        params.push(JSON.stringify(this.refusedSendsTo(customer.all, opts.before)));
+      }
+      where.push(`o.id IN (${sources.join(" UNION ALL ")})`);
+    }
     if (opts.status) {
-      where.push("status = ?");
+      where.push("o.status = ?");
       params.push(opts.status);
     }
     params.push(clampPage(opts.limit));
     const rows = this.sql
       .exec(
-        `SELECT id, transport_message_id, recipient, phone_number_id, request, status, error, created_at
-         FROM outbound_messages WHERE ${where.join(" AND ")} ORDER BY id DESC LIMIT ?`,
+        `SELECT ${OUTBOUND_COLUMNS} FROM outbound_messages o ${RECIPIENT_JOIN}
+         WHERE ${where.join(" AND ")} ORDER BY o.id DESC LIMIT ?`,
         ...params,
       )
       .toArray() as unknown as OutboundRow[];
     return this.withTrails(rows);
   }
 
-  /** Sends Meta reported `failed` after accepting them: `idx_inbound_type` walks the failures, `idx_outbound_transport` finds each send. */
-  private listUndelivered(before?: number, limit?: number): OutboundRow[] {
+  /** Sends Meta reported `failed` after accepting them: `idx_inbound_type` walks the failures, `idx_outbound_transport`
+   * finds each send. For one customer, their conversation's failures drive it instead. */
+  private listUndelivered(before?: number, limit?: number, key?: string): OutboundRow[] {
+    const customer =
+      key === undefined
+        ? ""
+        : `AND e.id IN (SELECT x.id FROM messages c JOIN inbound_events x
+             ON x.transport_message_id = c.id AND x.type = 'failed' WHERE c.wa_id = ?)`;
     return this.sql
       .exec(
-        `SELECT o.id, o.transport_message_id, o.recipient, o.phone_number_id, o.request, o.status, o.error, o.created_at,
-                e.id AS failed_event_id
+        `SELECT ${OUTBOUND_COLUMNS}, e.id AS failed_event_id
          FROM inbound_events e
          JOIN outbound_messages o ON o.transport_message_id = e.transport_message_id
-         WHERE e.type = 'failed' AND e.id < ?
+         ${RECIPIENT_JOIN}
+         WHERE e.type = 'failed' AND e.id < ? ${customer}
          ORDER BY e.id DESC LIMIT ?`,
         before ?? Number.MAX_SAFE_INTEGER,
+        ...(key === undefined ? [] : [key]),
         clampPage(limit),
       )
       .toArray() as unknown as OutboundRow[];
+  }
+
+  /** A searched customer: the key their conversation is stored under, and every id they are known by. */
+  private customerKeys(to: string): { key: string; all: Set<string> } | null {
+    const typed = searchKeyOf(to);
+    if (!typed) return null;
+    const key = this.customerKey(typed);
+    const all = new Set([typed, key]);
+    for (const row of this.sql.exec("SELECT user_id FROM customer_ids WHERE wa_id = ?", key).toArray()) {
+      all.add(row.user_id as string);
+    }
+    return { key, all };
+  }
+
+  /** Sends Meta refused to the customer: they have no wamid, so only their typed recipient names them. */
+  private refusedSendsTo(keys: Set<string>, before = Number.MAX_SAFE_INTEGER): number[] {
+    return this.sql
+      .exec(REFUSED_SENDS_SQL, before)
+      .toArray()
+      .filter((row) => keys.has(searchKeyOf(row.recipient as string) ?? ""))
+      .map((row) => Number(row.id));
+  }
+
+  /** Scheduled sends to the customer that Eccos gave up on: an event with a `to` and no message. */
+  private scheduledFailuresTo(keys: Set<string>, before = Number.MAX_SAFE_INTEGER): number[] {
+    return this.sql
+      .exec("SELECT id, payload FROM inbound_events WHERE type = 'scheduled_failed' AND id < ?", before)
+      .toArray()
+      .filter((row) => {
+        try {
+          const to = (JSON.parse(row.payload as string) as { to?: unknown } | null)?.to;
+          return typeof to === "string" && keys.has(searchKeyOf(to) ?? "");
+        } catch {
+          return false;
+        }
+      })
+      .map((row) => Number(row.id));
   }
 
   /**
@@ -4427,6 +4512,12 @@ export function normalizePhoneNumber(input: string): string | null {
 function customerKeyOf(id: string): string | null {
   const trimmed = id.trim();
   return isBsuid(trimmed) ? trimmed : normalizePhoneNumber(trimmed);
+}
+
+/** A searched customer id as stored: a BSUID whole, a number's digits with "00" read as the international prefix. */
+function searchKeyOf(id: string): string | null {
+  const trimmed = id.trim();
+  return isBsuid(trimmed) ? trimmed : normalizePhoneNumber(trimmed.replace(/\D/g, "").replace(/^00/, ""));
 }
 
 /** True when a normalized event names one of the erased customer's keys. */

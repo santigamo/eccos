@@ -31,6 +31,17 @@ export const en = {
     update: "Update every 5 seconds",
   },
 
+  search: {
+    label: "Search by phone number",
+    placeholder: "Phone number",
+    invalid: "Type a phone number with its country code, or a BSUID.",
+    clear: "Clear the number",
+    showing: "Showing one number:",
+    filterBy: (number: string) => `Show only ${number}`,
+    openConversation: "Open the conversation →",
+    noMatches: "Nothing for this number in the stored history. Include the country code, for example +34.",
+  },
+
   /** What an event kind is called, in a cell and in a count. Keyed by the kind Meta's callback carries. */
   kinds: {
     reply: { one: "reply", other: "replies" },

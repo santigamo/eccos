@@ -67,6 +67,7 @@ const { RefreshControls, refreshControlsView } = await import("../src/components
 const { en: logsEn } = await import("../src/messages/logs/en");
 const { Route: EventsRoute } = await import("../src/routes/events");
 const { Route: MessagesRoute } = await import("../src/routes/messages");
+const { NumberSearch } = await import("../src/components/logs/number-search");
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -506,6 +507,139 @@ describe("log pages", () => {
       expect(failedAt).toBeLessThan(html.indexOf(">Created<"));
       expect(html).toContain("not delivered");
       expect(html).toContain(">Recipient cannot receive messages<");
+    } finally {
+      searchData = {};
+    }
+  });
+
+
+  test("a log narrowed to one number says so, links to the conversation, and explains an empty result", () => {
+    searchData = { to: "34600111222" };
+    rootData = root;
+    try {
+      for (const Route of [EventsRoute, MessagesRoute]) {
+        loaderData = { ok: true, data: [] };
+        const html = renderToStaticMarkup(<Route.component />);
+        expect(html).toContain("Showing one number:");
+        expect(html).toContain("+34600111222");
+        expect(html).toContain('href="/conversations"');
+        expect(html).toContain("Include the country code");
+      }
+    } finally {
+      searchData = {};
+    }
+  });
+
+  test("the number box sends digits, keeps a typo, and an empty box widens the log", async () => {
+    const searched: (string | undefined)[] = [];
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () => root.render(<NumberSearch onSearch={(to) => searched.push(to)} />));
+    const input = host.querySelector("input") as HTMLInputElement;
+    const submit = async (value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      await act(async () => {
+        setter?.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        host.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+    };
+    await submit("+34 600 111 222");
+    await submit("hola");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(host.querySelector("[role=alert]")?.textContent).toContain("country code");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "hol");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    // Not narrowed: an empty Enter must not navigate (it would drop the page and close a sheet).
+    await submit("");
+    expect(searched).toEqual(["34600111222"]);
+    await act(async () => root.unmount());
+  });
+
+
+  test("the browser's clear button widens a narrowed log", async () => {
+    const searched: (string | undefined)[] = [];
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () => root.render(<NumberSearch to="34600111222" onSearch={(to) => searched.push(to)} />));
+    const input = host.querySelector("input") as HTMLInputElement;
+    expect(input.value).toBe("+34600111222");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(searched).toEqual([undefined]);
+
+    // Typing again before the log widens: the widened filter must not wipe it.
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "+346");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => root.render(<NumberSearch onSearch={(to) => searched.push(to)} />));
+    expect(input.value).toBe("+346");
+
+    // A clear made in the box, overtaken by another number, does not outlive it.
+    await act(async () => root.render(<NumberSearch to="34600111222" onSearch={(to) => searched.push(to)} />));
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => root.render(<NumberSearch to="34600333444" onSearch={(to) => searched.push(to)} />));
+    await act(async () => root.render(<NumberSearch onSearch={(to) => searched.push(to)} />));
+    expect(input.value).toBe("");
+    await act(async () => root.unmount());
+  });
+
+  test("a number chosen elsewhere replaces the box and its error", async () => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const box = (to?: string) => <NumberSearch to={to} onSearch={() => {}} />;
+    await act(async () => root.render(box("34600111222")));
+    const input = host.querySelector("input") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "hola");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      host.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    await act(async () => root.render(box("34600333444")));
+    expect(input.value).toBe("+34600333444");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    await act(async () => root.unmount());
+  });
+
+  test("a bare number in the URL still narrows both logs", () => {
+    expect(EventsRoute.validateSearch({ to: 34600111222 }).to).toBe("34600111222");
+    expect(MessagesRoute.validateSearch({ to: 34600111222 }).to).toBe("34600111222");
+  });
+
+  test("a row's number is the one Meta knows, a malformed one is not a door, and a combined filter keeps its own empty text", () => {
+    const send = { phone_number_id: "PN1", request: "{}", error: null, created_at: 1, trail: [] };
+    loaderData = {
+      ok: true,
+      data: [
+        { ...send, id: 2, transport_message_id: "wamid.MX", recipient: "+52 55 1234 5678", recipient_wa_id: "5215512345678", status: "sent" },
+        { ...send, id: 1, transport_message_id: null, recipient: "123", status: "failed" },
+      ],
+    };
+    rootData = root;
+    const html = renderToStaticMarkup(<MessagesRoute.component />);
+    expect(html).toContain("+5215512345678");
+    expect(html).toContain('<span class="font-mono text-xs">123</span>');
+
+    searchData = { to: "34600111222", outcome: "undelivered" };
+    loaderData = { ok: true, data: [] };
+    try {
+      const empty = renderToStaticMarkup(<MessagesRoute.component />);
+      expect(empty).not.toContain("Include the country code");
+      expect(empty).toContain("No messages match this view.");
     } finally {
       searchData = {};
     }
