@@ -35,4 +35,4 @@ Preconditions:
 - The stack sets `GATEWAY_PUBLIC_URL` to `https://gateway.eccos-verify.example`. With an `http` value, attaching fails with `invalid callbackUrl: must use https`.
 - The console refuses a token shorter than a real one with the alert `that does not look like a Meta access token`, before it asks for step-up. The fake accepts any token that gets past that, and always confirms the subscription. The `failed` state, an expired token and a refused subscription are not reachable. `provisioning.spec.ts` and `token-connect.spec.ts` cover them.
 - The admin register route answers `400 invalid callbackUrl: must use https` when the body has no `callbackUrl`, because it defaults to the request's own `http://localhost` origin.
-- Connection links (`Copy connection link`) and the public `/connect` page are not mapped yet.
+- Connection links (`Link for someone else`) and the public `/connect` page are not mapped yet.

@@ -141,8 +141,8 @@ export const it: NumbersCopy = {
   },
 
   link: {
-    open: "Copia link di collegamento",
-    title: "Link di collegamento",
+    open: "Link per un'altra persona",
+    title: "Link di collegamento per un'altra persona",
     description:
       "Invia questo link a chi ha il telefono. Collega il numero dal suo computer, senza un account Eccos. Vale 7 giorni, per un collegamento.",
     sentAlready: "Questo link è già stato inviato. Creane uno nuovo per vederne di nuovo l'indirizzo; quello vecchio smette di funzionare.",
@@ -150,8 +150,30 @@ export const it: NumbersCopy = {
     status: "Stato",
     loading: "Caricamento…",
     copy: "Copia link",
+    copyLabels: { copy: "Copia", copied: "Copiato", failed: "Copia non riuscita" },
     newLink: "Nuovo link",
     replaces: "Un nuovo link sostituisce questo, che smette di funzionare.",
+    stepUp: {
+      ownTitle: "Stai collegando il tuo numero?",
+      ownBody: {
+        "totp-required":
+          "Non ti serve la verifica in due passaggi per questo. Collegalo qui, oppure copia l'indirizzo di questa pagina per aprirla su un altro dispositivo.",
+        "reauth-required":
+          "Non ti serve un codice di verifica per questo. Collegalo qui, oppure copia l'indirizzo di questa pagina per aprirla su un altro dispositivo.",
+      },
+      connectHere: "Collega qui",
+      copyPage: "Copia indirizzo della pagina",
+      otherBody: {
+        "totp-required":
+          "Un link di collegamento permette a chiunque lo abbia di aggiungere un numero a questo spazio di lavoro senza accedere, quindi per crearne uno serve la verifica in due passaggi.",
+        "reauth-required":
+          "Un link di collegamento permette a chiunque lo abbia di aggiungere un numero a questo spazio di lavoro senza accedere, quindi per crearne uno serve di nuovo il tuo codice di verifica.",
+      },
+      proceed: {
+        "totp-required": "Configura verifica in due passaggi",
+        "reauth-required": "Conferma con codice",
+      },
+    },
     states: {
       pending: "Non ancora aperto",
       opened: "Aperto, non completato",

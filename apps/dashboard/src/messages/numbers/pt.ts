@@ -141,8 +141,8 @@ export const pt: NumbersCopy = {
   },
 
   link: {
-    open: "Copiar link de conexão",
-    title: "Link de conexão",
+    open: "Link para outra pessoa",
+    title: "Link de conexão para outra pessoa",
     description:
       "Envie este link para quem está com o celular. A pessoa conecta o número do próprio computador, sem conta no Eccos. Vale por 7 dias, para uma conexão.",
     sentAlready: "Este link já foi enviado. Crie um novo para ver o endereço de novo; o antigo para de funcionar.",
@@ -150,8 +150,30 @@ export const pt: NumbersCopy = {
     status: "Status",
     loading: "Carregando…",
     copy: "Copiar link",
+    copyLabels: { copy: "Copiar", copied: "Copiado", failed: "Não foi possível copiar" },
     newLink: "Novo link",
     replaces: "Um link novo substitui este, que para de funcionar.",
+    stepUp: {
+      ownTitle: "Conectando seu próprio número?",
+      ownBody: {
+        "totp-required":
+          "Você não precisa da verificação em duas etapas para isso. Conecte aqui ou copie o endereço desta página para abri-la em outro dispositivo.",
+        "reauth-required":
+          "Você não precisa de um código de verificação para isso. Conecte aqui ou copie o endereço desta página para abri-la em outro dispositivo.",
+      },
+      connectHere: "Conectar aqui",
+      copyPage: "Copiar endereço da página",
+      otherBody: {
+        "totp-required":
+          "Um link de conexão permite que qualquer pessoa com ele adicione um número a este espaço de trabalho sem entrar na conta, então criar um exige a verificação em duas etapas.",
+        "reauth-required":
+          "Um link de conexão permite que qualquer pessoa com ele adicione um número a este espaço de trabalho sem entrar na conta, então criar um precisa do seu código de verificação de novo.",
+      },
+      proceed: {
+        "totp-required": "Configurar verificação em duas etapas",
+        "reauth-required": "Confirmar com código",
+      },
+    },
     states: {
       pending: "Ainda não aberto",
       opened: "Aberto, não concluído",

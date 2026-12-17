@@ -16,7 +16,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 
 const { ConnectWizard } = await import("../src/components/connect-wizard/connect-wizard");
-const { AddNumberButton, FirstRunConnect, NumbersView } = await import("../src/routes/numbers");
+const { AddNumberButton, FirstRunConnect, FirstRunNumbersView, NumbersView } = await import("../src/routes/numbers");
 const ASK_AN_ADMIN = (await import("../src/messages/numbers/en")).en.page.askAnAdmin;
 
 function render(): string {
@@ -104,9 +104,18 @@ describe("AddNumberButton", () => {
     expect(html).not.toContain("<button");
     const resources = { account: null, keys: [], wabas: [], phones: [] } as unknown as Parameters<typeof NumbersView>[0]["resources"];
     expect(renderToStaticMarkup(<NumbersView resources={resources} canConnect={false} />)).not.toContain(
-      "Copy connection link",
+      "Link for someone else",
     );
-    expect(renderToStaticMarkup(<NumbersView resources={resources} />)).toContain("Copy connection link");
+    expect(renderToStaticMarkup(<NumbersView resources={resources} />)).toContain("Link for someone else");
+  });
+
+  test("first run names the link for someone else and hides it while Meta's window is open", () => {
+    expect(renderToStaticMarkup(<FirstRunNumbersView closed={false} />)).toContain("Link for someone else");
+    expect(renderToStaticMarkup(<FirstRunNumbersView closed={false} busy />)).not.toContain("Link for someone else");
+    expect(renderToStaticMarkup(<FirstRunNumbersView closed />)).not.toContain("Link for someone else");
+    expect(renderToStaticMarkup(<FirstRunNumbersView closed={false} canConnect={false} />)).not.toContain(
+      "Link for someone else",
+    );
   });
 
   test("the button never points at the token route", () => {
