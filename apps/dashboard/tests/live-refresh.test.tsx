@@ -616,6 +616,16 @@ describe("log pages", () => {
     await settle();
     expect(searched).toEqual(["346", undefined, "346", "3460"]);
 
+    // Back to the search on screen before the clear landed: no echo comes, so a later clear is not taken for one.
+    await act(async () => root.render(box("346")));
+    await typeInto(input, "");
+    await enter(input);
+    await typeInto(input, "346");
+    await enter(input);
+    await act(async () => root.render(box()));
+    expect(input.value).toBe("");
+    expect(searched.splice(4)).toEqual([undefined, "346"]);
+
     // A pause that ends on another screen sends nothing.
     const home = window.location.pathname;
     await typeInto(input, "999");
@@ -652,6 +662,12 @@ async function typeInto(input: HTMLInputElement, value: string) {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
     input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function enter(input: HTMLInputElement) {
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
   });
 }
 

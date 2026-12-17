@@ -1,14 +1,19 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, describe, expect, test } from "bun:test";
-import { act } from "react";
-import { createRoot } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
 installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
-GlobalRegistrator.register();
+// React DOM reads the DOM when it loads, so it is imported after the DOM exists.
+GlobalRegistrator.register({ url: "http://localhost:3000/" });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-afterAll(() => GlobalRegistrator.unregister());
+afterAll(async () => {
+  delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+  await GlobalRegistrator.unregister();
+});
+
+const { act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { renderToStaticMarkup } = await import("react-dom/server");
 
 const { useAddressedRow } = await import("../src/lib/addressed-row");
 const { RowAbsent } = await import("../src/components/logs/sheet-parts");
@@ -115,6 +120,36 @@ describe("a log narrowed by its number search", () => {
     // Refresh and Live reload the page's data, and the search with it.
     await show("346", "failed", {});
     expect(asked).toEqual(["346:all", "346:failed", "346:failed"]);
+
+    // A cleared search is forgotten: the next one loads from nothing, never from old rows.
+    await show(undefined, "failed", page);
+    const from = answers.length;
+    await show("999", "failed", page);
+    const next = answers.slice(from);
+    expect(next[0]).toEqual({ result: undefined, loading: true });
+    expect(next.every((answer) => !JSON.stringify(answer).includes('"note":"346"'))).toBe(true);
+    await act(async () => root.unmount());
+  });
+
+  test("a failed search never stands in for the next query", async () => {
+    let fail = true;
+    const answers: { result?: unknown; loading: boolean }[] = [];
+    function Probe({ to }: { to: string }) {
+      answers.push(
+        useSearchedRows(to, "all", null, async () => {
+          if (fail) throw new Error("gateway down");
+          return { ok: true, data: [] };
+        }),
+      );
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    await act(async () => root.render(<Probe to="346" />));
+    expect(answers.at(-1)?.result).toMatchObject({ ok: false });
+    fail = false;
+    await act(async () => root.render(<Probe to="999" />));
+    expect(answers.some((answer) => answer.loading && answer.result === undefined)).toBe(true);
+    expect(answers.at(-1)).toEqual({ result: { ok: true, data: [] }, loading: false });
     await act(async () => root.unmount());
   });
 });

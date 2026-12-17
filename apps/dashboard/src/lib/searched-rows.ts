@@ -22,7 +22,10 @@ export function useSearchedRows<T>(
   const [done, setDone] = useState<{ to: string; key: string; result: Result<T[]> } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `read` is a new closure every render; `refreshed` is a trigger
   useEffect(() => {
-    if (to === undefined) return;
+    if (to === undefined) {
+      setDone(null);
+      return;
+    }
     let current = true;
     read(to)
       .catch(loaderFailure)
@@ -34,5 +37,7 @@ export function useSearchedRows<T>(
     };
   }, [to, key, refreshed]);
   if (to === undefined) return { loading: false };
-  return { result: done?.result, loading: !done || done.to !== to || done.key !== key };
+  const current = done !== null && done.to === to && done.key === key;
+  // Another query's rows stay on screen while this one loads; its failure does not.
+  return { result: current || done?.result.ok ? done?.result : undefined, loading: !current };
 }

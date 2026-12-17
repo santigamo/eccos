@@ -191,8 +191,9 @@ component" is therefore never the question. The register is.
    Inspection sheets are **URL-addressable** (`/messages?message=1042`,
    `/events?event=77`): a forensic finding is worth nothing if it cannot be pasted to a
    colleague, and the address is not a loader dep, so opening one never re-paints the
-   list underneath it. An addressed row that is not on the current page says so and
-   offers the page that holds it — it never silently opens nothing.
+   list underneath it. An addressed row that is not on the current page is read on its
+   own (`useAddressedRow`), so a link into an older row opens it; only a row the account
+   no longer stores says "not found" — it never silently opens nothing.
    The event sheet carries **exactly one act**, Retry on a failed batch, and that does not
    move it out of the inspection register: it is the same act its row already offers,
    placed where the operator has just read the evidence for it. Sending them back out to

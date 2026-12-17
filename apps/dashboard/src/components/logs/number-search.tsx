@@ -24,6 +24,8 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
   const pending = useRef<(string | undefined)[]>([]);
   const latestSearch = useRef(onSearch);
   latestSearch.current = onSearch;
+  const shownTo = useRef(to);
+  shownTo.current = to;
 
   // A `to` this box did not send (a number clicked in a row, the clear, the back button) replaces
   // what is typed and drops the search it was about to send.
@@ -46,7 +48,8 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
     const needle = typed.trim() ? normalizeNumberSearch(typed) : undefined;
     if (needle === asked.current) return;
     asked.current = needle;
-    pending.current.push(needle);
+    // Back to the search already shown: the router drops what was in flight, and no echo comes.
+    pending.current = needle === shownTo.current ? [] : [...pending.current, needle];
     latestSearch.current(needle);
   };
   const check = (typed: string) => setInvalid(Boolean(typed.trim()) && !normalizeNumberSearch(typed));

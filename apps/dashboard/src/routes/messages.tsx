@@ -20,7 +20,7 @@ import { loaderFailure, outboundErrorReading } from "../lib/failure";
 import { listOutbound } from "../server/gateway";
 import { useAddressedRow } from "../lib/addressed-row";
 import { NOTHING_YET, useSearchedRows } from "../lib/searched-rows";
-import type { OutboundRow, OutboundTrailEvent, Result } from "../server/gateway";
+import type { OutboundRow, OutboundTrailEvent } from "../server/gateway";
 import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
 import { normalizeNumberSearch } from "../lib/customer-id";
 import { NumberContext, NumberLink, NumberSearch, numberNoMatches } from "../components/logs/number-search";
@@ -98,17 +98,16 @@ export const Route = createFileRoute("/messages")({
   },
   // `message` is deliberately NOT a loader dep: opening the inspection sheet
   // reads a row the page already has, so addressing one must not re-run the
-  // loader and re-paint the list underneath it. The number search is read by
-  // the page (`useSearchedRows`), so typing never re-runs this either.
+  // loader and re-paint the list underneath it. Neither is the number search:
+  // the page reads it (`useSearchedRows`), so typing or clearing it never re-runs
+  // this, and the unfiltered page is in hand when it clears.
   loaderDeps: ({ search }) => ({
     status: search.status,
     outcome: search.outcome,
     before: search.before,
     wabaId: search.wabaId,
-    searching: search.to !== undefined,
   }),
-  loader: ({ deps: { searching, ...query } }): Promise<Result<OutboundRow[]>> =>
-    searching ? Promise.resolve({ ok: true, data: [] }) : readMessages(query),
+  loader: ({ deps }) => readMessages(deps),
   component: MessagesPage,
   pendingComponent: MessagesPending,
 });
@@ -314,7 +313,7 @@ function MessagesPage() {
     [shown, outcome],
   );
   // The id is the page cursor's bound, so the read is that one row through the primary key.
-  const addressed = useAddressedRow(message, rows, (id) => listOutbound({ data: { wabaId, before: id + 1, limit: 1 } }));
+  const addressed = useAddressedRow(shown.ok ? message : undefined, rows, (id) => listOutbound({ data: { wabaId, before: id + 1, limit: 1 } }));
   const liveRefresh = useLiveRefresh("messages", awaitingMeta(rows, Date.now()));
   const refreshControls = <RefreshControls {...liveRefresh} />;
 

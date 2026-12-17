@@ -126,17 +126,16 @@ export const Route = createFileRoute("/events")({
     };
   },
   // `event` stays out of the deps for the same reason `message` does on
-  // /messages: opening a sheet reads a row the page already has. The number
-  // search is read by the page (`useSearchedRows`), so typing never re-runs this.
+  // /messages: opening a sheet reads a row the page already has. Neither is the
+  // number search: the page reads it (`useSearchedRows`), so typing or clearing
+  // it never re-runs this, and the unfiltered page is in hand when it clears.
   loaderDeps: ({ search }) => ({
     kind: search.kind,
     forward: search.forward,
     before: search.before,
     wabaId: search.wabaId,
-    searching: search.to !== undefined,
   }),
-  loader: ({ deps }): Promise<Result<InboundRow[]>> =>
-    deps.searching ? Promise.resolve({ ok: true, data: [] }) : readEvents(deps),
+  loader: ({ deps }) => readEvents(deps),
   component: EventsPage,
   pendingComponent: EventsPending,
 });
@@ -356,7 +355,7 @@ function EventsPage() {
     [shown],
   );
   // The id is the page cursor's bound, so the read is that one row through the primary key.
-  const addressed = useAddressedRow(event, rows, (id) => listInbound({ data: { wabaId, before: id + 1, limit: 1 } }));
+  const addressed = useAddressedRow(shown.ok ? event : undefined, rows, (id) => listInbound({ data: { wabaId, before: id + 1, limit: 1 } }));
 
   if (!shown.ok) {
     return (

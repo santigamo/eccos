@@ -19,6 +19,11 @@ export function useAddressedRow<T extends { id: number }>(
   // biome-ignore lint/correctness/useExhaustiveDependencies: `read` is a new closure every render
   useEffect(() => {
     if (id === undefined || onPage) return;
+    // Past the last safe id there is no row, and no cursor to read it by.
+    if (!Number.isSafeInteger(id + 1)) {
+      setFetched({ id, result: { ok: true, data: null } });
+      return;
+    }
     let current = true;
     read(id)
       .then((result): Result<T | null> => (result.ok ? { ok: true, data: result.data.find((row) => row.id === id) ?? null } : result))

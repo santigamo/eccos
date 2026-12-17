@@ -258,7 +258,7 @@ const RECIPIENT_JOIN = "LEFT JOIN messages m ON m.id = o.transport_message_id AN
 /** The failed events of the conversations named in `?` (JSON). CROSS JOIN keeps SQLite walking from
  * those conversations (`idx_messages_wa_at`), not from every failed event in the WABA. */
 export const CUSTOMER_FAILURES_SQL = `SELECT x.id FROM messages c CROSS JOIN inbound_events x
-  ON x.transport_message_id = c.id AND x.type = 'failed' WHERE c.wa_id IN ${JSON_IDS}`;
+  ON x.transport_message_id = c.id AND x.type = 'failed' WHERE c.wa_id IN ${JSON_IDS} AND c.direction != 'in'`;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Well under the 2 MB DO SQLite row limit; history webhooks can be many MB. */
 export const SYNC_PART_BYTES = 512 * 1024;
