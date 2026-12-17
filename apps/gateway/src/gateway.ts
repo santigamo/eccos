@@ -255,6 +255,10 @@ export const RECENT_SENDS_SQL = `SELECT COALESCE(o.phone_number_id, '') AS phone
   GROUP BY phone, code`;
 /** The recipient as Meta knows them, from the send's own conversation message. */
 const RECIPIENT_JOIN = "LEFT JOIN messages m ON m.id = o.transport_message_id AND m.direction != 'in'";
+/** The failed events of the conversations named in `?` (JSON). CROSS JOIN keeps SQLite walking from
+ * those conversations (`idx_messages_wa_at`), not from every failed event in the WABA. */
+export const CUSTOMER_FAILURES_SQL = `SELECT x.id FROM messages c CROSS JOIN inbound_events x
+  ON x.transport_message_id = c.id AND x.type = 'failed' WHERE c.wa_id IN ${JSON_IDS}`;
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Well under the 2 MB DO SQLite row limit; history webhooks can be many MB. */
 export const SYNC_PART_BYTES = 512 * 1024;
@@ -1538,7 +1542,8 @@ export class EccosGateway extends DurableObject<Env> {
       const sources: string[] = [];
       if (opts.status !== "failed") {
         sources.push(
-          `SELECT x.id FROM messages m JOIN outbound_messages x ON x.transport_message_id = m.id WHERE m.wa_id IN ${JSON_IDS}`,
+          `SELECT x.id FROM messages m JOIN outbound_messages x ON x.transport_message_id = m.id
+           WHERE m.wa_id IN ${JSON_IDS} AND m.direction != 'in'`,
         );
         params.push(customer.keys);
       }
@@ -1566,11 +1571,8 @@ export class EccosGateway extends DurableObject<Env> {
   /** Sends Meta reported `failed` after accepting them: `idx_inbound_type` walks the failures, `idx_outbound_transport`
    * finds each send. For a number search, the matching conversations' failures drive it instead. */
   private listUndelivered(before?: number, limit?: number, keys?: string): OutboundRow[] {
-    const customer =
-      keys === undefined
-        ? ""
-        : `AND e.id IN (SELECT x.id FROM messages c JOIN inbound_events x
-             ON x.transport_message_id = c.id AND x.type = 'failed' WHERE c.wa_id IN ${JSON_IDS})`;
+    if (keys === "[]") return [];
+    const customer = keys === undefined ? "" : `AND e.id IN (${CUSTOMER_FAILURES_SQL})`;
     return this.sql
       .exec(
         `SELECT ${OUTBOUND_COLUMNS}, e.id AS failed_event_id
@@ -1597,7 +1599,13 @@ export class EccosGateway extends DurableObject<Env> {
     const keys = isBsuid(needle)
       ? [this.customerKey(needle)]
       : this.sql
-          .exec("SELECT DISTINCT wa_id FROM messages WHERE wa_id LIKE ? LIMIT ?", `%${needle}%`, MAX_NUMBER_MATCHES)
+          // The most recent conversations first, so a short search never drops today's customers.
+          .exec(
+            `SELECT wa_id FROM messages WHERE wa_id LIKE ? AND wa_id NOT LIKE '%.%'
+             GROUP BY wa_id ORDER BY MAX(at) DESC LIMIT ?`,
+            `%${needle}%`,
+            MAX_NUMBER_MATCHES,
+          )
           .toArray()
           .map((row) => row.wa_id as string);
     // The BSUIDs paired with a matching phone name its refused and scheduled sends too.
@@ -4569,7 +4577,8 @@ function numberNeedleOf(id: string): string | null {
   const trimmed = id.trim();
   if (isBsuid(trimmed)) return trimmed;
   if (!/^[+\d\s().-]+$/.test(trimmed)) return null;
-  const digits = trimmed.replace(/\D/g, "").replace(/^00(?=\d{3})/, "");
+  // "00" before a country code (never 0) and a number is the international prefix; "00002" is a number's tail.
+  const digits = trimmed.replace(/\D/g, "").replace(/^00(?=[1-9]\d{4})/, "");
   return digits.length >= 3 ? digits : null;
 }
 

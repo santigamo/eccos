@@ -914,8 +914,10 @@ describe("listInbound (Events view)", () => {
     const bsuid = `US.${"a".repeat(120)}`;
     await listInbound({ data: { to: bsuid } });
     expect(args[2]).toEqual({ to: bsuid, wabaId: "waba-a" });
-    await listInbound({ data: { to: "00 600" } });
-    expect(args[4]).toEqual({ to: "600", wabaId: "waba-a" });
+    await listInbound({ data: { to: "0034 600 11" } });
+    expect(args[4]).toEqual({ to: "3460011", wabaId: "waba-a" });
+    await listInbound({ data: { to: "00002" } });
+    expect(args[6]).toEqual({ to: "00002", wabaId: "waba-a" });
     expect(() => listInbound({ data: { to: "hola" } })).toThrow("to must be at least 3 digits");
     expect(() => listInbound({ data: { to: "34" } })).toThrow("to must be at least 3 digits");
   });

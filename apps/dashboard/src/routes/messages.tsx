@@ -19,10 +19,11 @@ import { FailureView } from "../components/dashboard/failure";
 import { loaderFailure, outboundErrorReading } from "../lib/failure";
 import { listOutbound } from "../server/gateway";
 import { useAddressedRow } from "../lib/addressed-row";
-import type { OutboundRow, OutboundTrailEvent } from "../server/gateway";
+import { NOTHING_YET, useSearchedRows } from "../lib/searched-rows";
+import type { OutboundRow, OutboundTrailEvent, Result } from "../server/gateway";
 import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
 import { normalizeNumberSearch } from "../lib/customer-id";
-import { NumberContext, NumberLink, NumberSearch } from "../components/logs/number-search";
+import { NumberContext, NumberLink, NumberSearch, numberNoMatches } from "../components/logs/number-search";
 import { EMPTY_CELL, eventKindNoun, messageSummary, messageSummaryText } from "../lib/logs";
 import { COUNT_LINK, FILTER_BAR, Page, StatusCounts, StatusTag, Time, statusWord } from "../ui";
 import {
@@ -75,6 +76,10 @@ type MessagesSearch = {
   to?: string;
 };
 
+function readMessages(query: Pick<MessagesSearch, "status" | "outcome" | "before" | "wabaId" | "to">) {
+  return listOutbound({ data: { ...query, limit: PAGE_SIZE + 1 } }).catch(loaderFailure);
+}
+
 export const Route = createFileRoute("/messages")({
   staleTime: LIVE_STALE_MS,
   validateSearch: (search: Record<string, unknown>): MessagesSearch => {
@@ -93,15 +98,17 @@ export const Route = createFileRoute("/messages")({
   },
   // `message` is deliberately NOT a loader dep: opening the inspection sheet
   // reads a row the page already has, so addressing one must not re-run the
-  // loader and re-paint the list underneath it.
+  // loader and re-paint the list underneath it. The number search is read by
+  // the page (`useSearchedRows`), so typing never re-runs this either.
   loaderDeps: ({ search }) => ({
     status: search.status,
     outcome: search.outcome,
     before: search.before,
     wabaId: search.wabaId,
-    to: search.to,
+    searching: search.to !== undefined,
   }),
-  loader: ({ deps }) => listOutbound({ data: { ...deps, limit: PAGE_SIZE + 1 } }).catch(loaderFailure),
+  loader: ({ deps: { searching, ...query } }): Promise<Result<OutboundRow[]>> =>
+    searching ? Promise.resolve({ ok: true, data: [] }) : readMessages(query),
   component: MessagesPage,
   pendingComponent: MessagesPending,
 });
@@ -298,19 +305,23 @@ function MessagesPage() {
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
   const turning = usePageTurning();
+  const searched = useSearchedRows(to, JSON.stringify([status, outcome, before, wabaId]), result, (needle) =>
+    readMessages({ status, outcome, before, wabaId, to: needle }),
+  );
+  const shown = to === undefined ? result : searched.result ?? NOTHING_YET;
   const { rows, nextCursor } = useMemo(
-    () => pageOfRows(result.ok ? result.data : [], PAGE_SIZE, outcome ? (row) => row.failed_event_id ?? row.id : undefined),
-    [result, outcome],
+    () => pageOfRows(shown.ok ? shown.data : [], PAGE_SIZE, outcome ? (row) => row.failed_event_id ?? row.id : undefined),
+    [shown, outcome],
   );
   // The id is the page cursor's bound, so the read is that one row through the primary key.
   const addressed = useAddressedRow(message, rows, (id) => listOutbound({ data: { wabaId, before: id + 1, limit: 1 } }));
   const liveRefresh = useLiveRefresh("messages", awaitingMeta(rows, Date.now()));
   const refreshControls = <RefreshControls {...liveRefresh} />;
 
-  if (!result.ok) {
+  if (!shown.ok) {
     return (
       <Page title={m.messages.title} kicker={m.kicker} actions={refreshControls}>
-        <FailureView failure={result} />
+        <FailureView failure={shown} />
       </Page>
     );
   }
@@ -382,7 +393,7 @@ function MessagesPage() {
   const emptyState = isNarrowed ? (
     <GridEmptyState
       label={m.noMatches}
-      description={to && !status && !outcome && !before ? m.search.noMatches : m.messages.noMatches}
+      description={to && !status && !outcome && !before ? numberNoMatches(m, to) : m.messages.noMatches}
       action={
         <Button
           type="button"
@@ -417,7 +428,8 @@ function MessagesPage() {
       <div className="mt-4">
         {filterBar}
         <LogGrid
-          busy={turning}
+          busy={turning || searched.loading}
+          isLoading={shown === NOTHING_YET}
           key={before ?? "first"}
           columns={columns}
           data={rows}

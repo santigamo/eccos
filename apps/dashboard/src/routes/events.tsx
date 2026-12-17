@@ -26,9 +26,10 @@ import { FailureView } from "../components/dashboard/failure";
 import { loaderFailure, metaReason } from "../lib/failure";
 import { listInbound, retryDelivery } from "../server/gateway";
 import { useAddressedRow } from "../lib/addressed-row";
-import type { InboundRow } from "../server/gateway";
+import { NOTHING_YET, useSearchedRows } from "../lib/searched-rows";
+import type { InboundRow, Result } from "../server/gateway";
 import { normalizeNumberSearch } from "../lib/customer-id";
-import { NumberContext, NumberLink, NumberSearch } from "../components/logs/number-search";
+import { NumberContext, NumberLink, NumberSearch, numberNoMatches } from "../components/logs/number-search";
 import { forwardReading, targetMissing } from "../lib/forwarding";
 import {
   EMPTY_CELL,
@@ -92,6 +93,21 @@ type EventsSearch = {
   to?: string;
 };
 
+type EventsQuery = Pick<EventsSearch, "kind" | "forward" | "before" | "wabaId" | "to">;
+
+function readEvents(query: EventsQuery): Promise<Result<InboundRow[]>> {
+  return listInbound({
+    data: {
+      wabaId: query.wabaId,
+      type: query.kind,
+      deliveryStatus: query.forward ? FORWARD_FILTERS[query.forward] : undefined,
+      before: query.before,
+      to: query.to,
+      limit: PAGE_SIZE + 1,
+    },
+  }).catch(loaderFailure);
+}
+
 export const Route = createFileRoute("/events")({
   staleTime: LIVE_STALE_MS,
   validateSearch: (search: Record<string, unknown>): EventsSearch => {
@@ -110,25 +126,17 @@ export const Route = createFileRoute("/events")({
     };
   },
   // `event` stays out of the deps for the same reason `message` does on
-  // /messages: opening a sheet reads a row the page already has.
+  // /messages: opening a sheet reads a row the page already has. The number
+  // search is read by the page (`useSearchedRows`), so typing never re-runs this.
   loaderDeps: ({ search }) => ({
     kind: search.kind,
     forward: search.forward,
     before: search.before,
     wabaId: search.wabaId,
-    to: search.to,
+    searching: search.to !== undefined,
   }),
-  loader: ({ deps }) =>
-    listInbound({
-      data: {
-        wabaId: deps.wabaId,
-        type: deps.kind,
-        deliveryStatus: deps.forward ? FORWARD_FILTERS[deps.forward] : undefined,
-        before: deps.before,
-        to: deps.to,
-        limit: PAGE_SIZE + 1,
-      },
-    }).catch(loaderFailure),
+  loader: ({ deps }): Promise<Result<InboundRow[]>> =>
+    deps.searching ? Promise.resolve({ ok: true, data: [] }) : readEvents(deps),
   component: EventsPage,
   pendingComponent: EventsPending,
 });
@@ -339,17 +347,21 @@ function EventsPage() {
   const refreshControls = <RefreshControls {...liveRefresh} />;
   const [retrying, setRetrying] = useState<number | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const searched = useSearchedRows(to, JSON.stringify([kind, forward, before, wabaId]), result, (needle) =>
+    readEvents({ kind, forward, before, wabaId, to: needle }),
+  );
+  const shown = to === undefined ? result : searched.result ?? NOTHING_YET;
   const { rows, nextCursor } = useMemo(
-    () => pageOfRows(result.ok ? result.data : [], PAGE_SIZE),
-    [result],
+    () => pageOfRows(shown.ok ? shown.data : [], PAGE_SIZE),
+    [shown],
   );
   // The id is the page cursor's bound, so the read is that one row through the primary key.
   const addressed = useAddressedRow(event, rows, (id) => listInbound({ data: { wabaId, before: id + 1, limit: 1 } }));
 
-  if (!result.ok) {
+  if (!shown.ok) {
     return (
       <Page title={m.events.title} kicker={m.kicker} actions={refreshControls}>
-        <FailureView failure={result} />
+        <FailureView failure={shown} />
       </Page>
     );
   }
@@ -487,7 +499,7 @@ function EventsPage() {
   const emptyState = isNarrowed ? (
     <GridEmptyState
       label={m.noMatches}
-      description={to && !kind && !forward && !before ? m.search.noMatches : m.events.noMatches}
+      description={to && !kind && !forward && !before ? numberNoMatches(m, to) : m.events.noMatches}
       action={
         <Button
           type="button"
@@ -534,7 +546,8 @@ function EventsPage() {
       ) : null}
       {filterBar}
       <LogGrid
-        busy={turning}
+        busy={turning || searched.loading}
+        isLoading={shown === NOTHING_YET}
         key={before ?? "first"}
         columns={columns}
         data={rows}

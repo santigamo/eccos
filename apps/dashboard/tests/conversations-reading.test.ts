@@ -394,6 +394,8 @@ describe("customer ids and dedupe", () => {
     expect(normalizeNumberSearch(346)).toBe("346");
     expect(normalizeNumberSearch("0034 600")).toBe("34600");
     expect(normalizeNumberSearch("00 6")).toBe("006");
+    expect(normalizeNumberSearch("00002")).toBe("00002");
+    expect(normalizeNumberSearch("00123")).toBe("00123");
     expect(normalizeNumberSearch("34")).toBeUndefined();
     expect(normalizeNumberSearch("hola")).toBeUndefined();
     expect(normalizeNumberSearch("US.13491208655302741918")).toBe("US.13491208655302741918");

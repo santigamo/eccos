@@ -28,13 +28,16 @@ export const it: LogsCopy = {
 
   search: {
     label: "Cerca per numero di telefono",
-    placeholder: "Cerca un numero",
+    placeholder: "Cerca per numero",
     invalid: "Scrivi almeno 3 cifre, o un BSUID.",
     clear: "Togli il numero",
-    showing: (needle: string) => `Numeri che contengono ${needle}`,
+    showing: "Numeri che contengono",
+    showingOne: "Stai vedendo",
     filterBy: (number: string) => `Mostra solo ${number}`,
-    openConversation: "Apri le loro conversazioni →",
+    openConversations: "Apri le conversazioni →",
+    openConversation: "Apri la conversazione →",
     noMatches: "Nessun numero nella cronologia salvata contiene queste cifre.",
+    noMatchesOne: "Niente per questo BSUID nella cronologia salvata.",
   },
 
   kinds: {

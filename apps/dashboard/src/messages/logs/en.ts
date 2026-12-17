@@ -34,13 +34,16 @@ export const en = {
 
   search: {
     label: "Search by phone number",
-    placeholder: "Search a number",
+    placeholder: "Search by number",
     invalid: "Type at least 3 digits, or a BSUID.",
     clear: "Clear the number",
-    showing: (needle: string) => `Numbers containing ${needle}`,
+    showing: "Numbers containing",
+    showingOne: "Showing",
     filterBy: (number: string) => `Show only ${number}`,
-    openConversation: "Open their conversations →",
+    openConversations: "Open the conversations →",
+    openConversation: "Open the conversation →",
     noMatches: "No stored number contains these digits.",
+    noMatchesOne: "Nothing for this BSUID in the stored history.",
   },
 
   /** What an event kind is called, in a cell and in a count. Keyed by the kind Meta's callback carries. */

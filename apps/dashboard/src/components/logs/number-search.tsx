@@ -5,38 +5,54 @@ import { Input } from "@/components/ui/input";
 import { isBsuid } from "@eccos/core/bsuid";
 import { useMessages } from "../../i18n/context";
 import { formatCustomerId, normalizeCustomerId, normalizeNumberSearch } from "../../lib/customer-id";
-import { logs } from "../../messages/logs";
+import { logs, type LogsCopy } from "../../messages/logs";
 import { COUNT_LINK, INLINE_LINK } from "../../ui";
 
-/** The number box above a log: narrows it as you type to numbers containing the digits, or to one BSUID. */
+const SEARCH_PAUSE_MS = 250;
+
+/**
+ * The number box above a log: narrows it as you type to numbers containing the digits, or to one
+ * BSUID. Fewer than 3 digits shows the whole log; the box says why on Enter or when it loses focus.
+ */
 export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: string | undefined) => void }) {
   const m = useMessages(logs);
   const [value, setValue] = useState(to ?? "");
   const [invalid, setInvalid] = useState(false);
-  const sent = useRef(to);
-  // A `to` this box did not send (a number clicked in a row, the clear, the back button) replaces what is typed.
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // What the log is narrowed to, or about to be; and the searches sent whose echo has not come back.
+  const asked = useRef(to);
+  const pending = useRef<(string | undefined)[]>([]);
+  const latestSearch = useRef(onSearch);
+  latestSearch.current = onSearch;
+
+  // A `to` this box did not send (a number clicked in a row, the clear, the back button) replaces
+  // what is typed and drops the search it was about to send.
   useEffect(() => {
-    if (to === sent.current) return;
-    sent.current = to;
+    const echo = pending.current.indexOf(to);
+    if (echo >= 0) {
+      pending.current = pending.current.slice(echo + 1);
+      return;
+    }
+    clearTimeout(timer.current);
+    pending.current = [];
+    asked.current = to;
     setValue(to ?? "");
     setInvalid(false);
   }, [to]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: only typing debounces; `to` is read as it stands
-  useEffect(() => {
-    const typed = value.trim();
-    const needle = typed ? normalizeNumberSearch(typed) : undefined;
-    const timer = setTimeout(() => {
-      setInvalid(Boolean(typed) && !needle);
-      // Too few digits to narrow by shows the whole log, as an empty box does.
-      if (needle !== to) {
-        sent.current = needle;
-        onSearch(needle);
-      }
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [value]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const send = (typed: string) => {
+    clearTimeout(timer.current);
+    const needle = typed.trim() ? normalizeNumberSearch(typed) : undefined;
+    if (needle === asked.current) return;
+    asked.current = needle;
+    pending.current.push(needle);
+    latestSearch.current(needle);
+  };
+  const check = (typed: string) => setInvalid(Boolean(typed.trim()) && !normalizeNumberSearch(typed));
+
   return (
-    <div>
+    <div className="flex items-center gap-2">
       <label className="sr-only" htmlFor="log-number-search">
         {m.search.label}
       </label>
@@ -46,17 +62,30 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
         inputMode="tel"
         value={value}
         onChange={(event) => {
-          setValue(event.target.value);
+          const typed = event.target.value;
+          setValue(typed);
           setInvalid(false);
+          clearTimeout(timer.current);
+          // A pause that ends on another screen (the sidebar was clicked) sends nothing.
+          const path = window.location.pathname;
+          timer.current = setTimeout(() => {
+            if (window.location.pathname === path) send(typed);
+          }, SEARCH_PAUSE_MS);
         }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          send(value);
+          check(value);
+        }}
+        onBlur={() => check(value)}
         placeholder={m.search.placeholder}
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? "log-number-search-hint" : undefined}
-        title={invalid ? m.search.invalid : undefined}
         className="h-7 w-44"
       />
       {invalid ? (
-        <span id="log-number-search-hint" role="alert" className="sr-only">
+        <span id="log-number-search-hint" role="alert" className="text-destructive-foreground text-xs">
           {m.search.invalid}
         </span>
       ) : null}
@@ -64,25 +93,29 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
   );
 }
 
-/** What a narrowed log is showing, with the way to those customers' conversations and the way back out. */
+/** What a narrowed log is showing, with the way to the matching conversations and the way back out. */
 export function NumberContext({ to, wabaId, onClear }: { to: string; wabaId?: string; onClear: () => void }) {
   const m = useMessages(logs);
   const scope = wabaId ? { wabaId } : {};
+  const one = isBsuid(to);
   return (
     <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
-      <span className="text-muted-foreground">{m.search.showing(to)}</span>
-      <Link
-        to="/conversations"
-        search={isBsuid(to) ? { waId: to, ...scope } : { q: to, ...scope }}
-        className={INLINE_LINK}
-      >
-        {m.search.openConversation}
+      <span className="text-muted-foreground">
+        {one ? m.search.showingOne : m.search.showing} <span className="font-mono text-foreground text-xs">{to}</span>
+      </span>
+      <Link to="/conversations" search={one ? { waId: to, ...scope } : { q: to, ...scope }} className={INLINE_LINK}>
+        {one ? m.search.openConversation : m.search.openConversations}
       </Link>
       <button type="button" onClick={onClear} className={`text-muted-foreground hover:text-foreground ${COUNT_LINK}`}>
         {m.search.clear}
       </button>
     </p>
   );
+}
+
+/** A log narrowed only by its number search and empty: what that search found nothing of. */
+export function numberNoMatches(m: LogsCopy, to: string): string {
+  return isBsuid(to) ? m.search.noMatchesOne : m.search.noMatches;
 }
 
 /** A customer's number in a log row, and the door to that log narrowed to them. One that is not a

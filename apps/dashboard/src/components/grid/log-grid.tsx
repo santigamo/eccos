@@ -35,9 +35,9 @@ export function LogGrid<TData extends object>({
   /** Render the pending skeleton instead of rows — what a route's
    *  `pendingComponent` mounts while its loader is in flight. */
   isLoading?: boolean
-  /** The rows on screen are being replaced (`usePageTurning`): dimmed and marked busy until the next
-   *  page lands. A load within the same screen runs in a React transition, so the route's skeleton
-   *  never replaces rows already shown. */
+  /** The rows on screen are being replaced (a page turn, a filter, a number search): dimmed and
+   *  marked busy at once, where the top rail is easy to miss. A route load slower than
+   *  `defaultPendingMs` still hands over to the route's skeleton. */
   busy?: boolean
   /**
    * Opens the row's own surface. The grid puts this on a bare `<tr>` with no

@@ -12,6 +12,7 @@ afterAll(() => GlobalRegistrator.unregister());
 
 const { useAddressedRow } = await import("../src/lib/addressed-row");
 const { RowAbsent } = await import("../src/components/logs/sheet-parts");
+const { useSearchedRows } = await import("../src/lib/searched-rows");
 type Result<T> = import("../src/server/gateway").Result<T>;
 
 type Row = { id: number; note: string };
@@ -78,5 +79,42 @@ describe("a sheet opened by its URL", () => {
       <RowAbsent addressed={{ ok: false, kind: "forbidden", error: "x", reason: "no-organization" }} missing="gone" />,
     );
     expect(failed).not.toContain("NOT FOUND");
+  });
+});
+
+describe("a log narrowed by its number search", () => {
+  test("is read by the page, again when its filters or the page's data change, and keeps the last rows while it loads", async () => {
+    const asked: string[] = [];
+    const answers: { result?: unknown; loading: boolean }[] = [];
+    function Probe({ to, filters, refreshed }: { to?: string; filters: string; refreshed: unknown }) {
+      answers.push(
+        useSearchedRows(to, filters, refreshed, async (needle) => {
+          asked.push(`${needle}:${filters}`);
+          return { ok: true, data: [{ id: asked.length, note: needle }] };
+        }),
+      );
+      return null;
+    }
+    const root = createRoot(document.createElement("div"));
+    const show = (to: string | undefined, filters: string, refreshed: unknown) =>
+      act(async () => root.render(<Probe to={to} filters={filters} refreshed={refreshed} />));
+    const page = {};
+
+    await show(undefined, "all", page);
+    expect(asked).toEqual([]);
+    expect(answers.at(-1)).toEqual({ loading: false });
+
+    await show("346", "all", page);
+    expect(answers.at(-1)).toEqual({ result: { ok: true, data: [{ id: 1, note: "346" }] }, loading: false });
+
+    // Another filter: the last rows stay, marked loading, until the new read lands.
+    await act(async () => root.render(<Probe to="346" filters="failed" refreshed={page} />));
+    expect(answers.some((answer) => answer.loading && (answer.result as { data: unknown[] })?.data.length === 1)).toBe(true);
+    expect(asked).toEqual(["346:all", "346:failed"]);
+
+    // Refresh and Live reload the page's data, and the search with it.
+    await show("346", "failed", {});
+    expect(asked).toEqual(["346:all", "346:failed", "346:failed"]);
+    await act(async () => root.unmount());
   });
 });

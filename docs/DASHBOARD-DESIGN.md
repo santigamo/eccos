@@ -439,8 +439,10 @@ Eccos system — the practices, not the brand):
    column stays unsized so the leftover lands there and the kebab keeps the right edge.
    A log's filters sit on their own row above its grid (`FILTER_BAR`), never in the
    header beside Refresh and Live. A load within the same log (a page, a filter, a
-   search) dims its rows at once (`usePageTurning`): it runs in a React transition, so
-   the route's skeleton only ever covers arriving from another screen.
+   search) dims its rows at once (`usePageTurning`), before the route's skeleton would
+   take over at 300 ms. A box that filters as you type never re-runs the route: its
+   rows are read by the page (`useSearchedRows`), or the skeleton would take the box
+   from under the typing.
 5. **Actions only where they mean something.** Row actions render only on rows
    where they apply (Retry on `failed`); other rows hold the rhythm with a muted
    em-dash. No dead buttons — and a row with nothing to offer shows the em-dash, not an

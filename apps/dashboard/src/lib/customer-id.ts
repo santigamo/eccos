@@ -25,7 +25,7 @@ export function normalizeCustomerId(value: unknown): string | undefined {
 
 /**
  * What a log's number search sends: a BSUID whole, or at least 3 digits of a number in any format
- * ("00" read as the international prefix). The gateway matches the digits anywhere in a number.
+ * ("00" before a country code read as the international prefix). The gateway matches the digits anywhere in a number.
  */
 export function normalizeNumberSearch(value: unknown): string | undefined {
   const text = typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? String(value) : value;
@@ -33,7 +33,7 @@ export function normalizeNumberSearch(value: unknown): string | undefined {
   const trimmed = text.trim();
   if (isBsuid(trimmed)) return trimmed;
   if (!/^[+\d\s().-]+$/.test(trimmed)) return undefined;
-  const digits = trimmed.replace(/\D/g, "").replace(/^00(?=\d{3})/, "");
+  const digits = trimmed.replace(/\D/g, "").replace(/^00(?=[1-9]\d{4})/, "");
   return digits.length >= 3 ? digits : undefined;
 }
 
