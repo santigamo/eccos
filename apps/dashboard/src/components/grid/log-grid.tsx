@@ -19,6 +19,7 @@ export function LogGrid<TData extends object>({
   footer,
   getRowId,
   isLoading = false,
+  busy = false,
   onRowClick,
 }: {
   // biome-ignore lint/suspicious/noExplicitAny: TanStack v9 keeps ColumnDef TValue invariant across accessor columns.
@@ -34,6 +35,10 @@ export function LogGrid<TData extends object>({
   /** Render the pending skeleton instead of rows — what a route's
    *  `pendingComponent` mounts while its loader is in flight. */
   isLoading?: boolean
+  /** The rows on screen are being replaced (`usePageTurning`): dimmed and marked busy until the next
+   *  page lands. A load within the same screen runs in a React transition, so the route's skeleton
+   *  never replaces rows already shown. */
+  busy?: boolean
   /**
    * Opens the row's own surface. The grid puts this on a bare `<tr>` with no
    * role and no tab stop, so a caller that uses it owes the row a focusable
@@ -118,7 +123,9 @@ export function LogGrid<TData extends object>({
         scrollbar.
       */}
       <DataGridScrollArea
-        className="w-full min-h-0 max-h-[calc(100svh-var(--header-height,3rem)-16rem)] border border-border bg-card"
+        aria-busy={busy || undefined}
+        // The short delay keeps a near-instant load from blinking the rows.
+        className="w-full min-h-0 transition-opacity aria-busy:opacity-50 aria-busy:delay-100 max-h-[calc(100svh-var(--header-height,3rem)-16rem)] border border-border bg-card"
         orientation="vertical"
       >
         <DataGridContainer className="overflow-visible">

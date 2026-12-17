@@ -27,13 +27,13 @@ export const es: LogsCopy = {
 
   search: {
     label: "Buscar por número de teléfono",
-    placeholder: "Número de teléfono",
-    invalid: "Escribe un número con el prefijo del país, o un BSUID.",
+    placeholder: "Buscar un número",
+    invalid: "Escribe al menos 3 dígitos, o un BSUID.",
     clear: "Quitar el número",
-    showing: "Mostrando un número:",
+    showing: (needle: string) => `Números que contienen ${needle}`,
     filterBy: (number: string) => `Mostrar solo ${number}`,
-    openConversation: "Abrir la conversación →",
-    noMatches: "No hay nada de este número en el historial guardado. Incluye el prefijo del país, por ejemplo +34.",
+    openConversation: "Abrir sus conversaciones →",
+    noMatches: "Ningún número del historial guardado contiene estos dígitos.",
   },
 
   kinds: {

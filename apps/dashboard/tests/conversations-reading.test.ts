@@ -14,7 +14,7 @@ import {
   threadEntries,
   uniqueBy,
 } from "../src/lib/conversations";
-import { formatCustomerId, normalizeCustomerId, shortCustomerId } from "../src/lib/customer-id";
+import { formatCustomerId, normalizeCustomerId, normalizeNumberSearch, shortCustomerId } from "../src/lib/customer-id";
 import { keepLastGood } from "../src/hooks/use-last-good";
 import { absorbNewest, appendOlder, bridgeTo, findInPages, startWalk } from "../src/lib/history";
 import type { CursorPage, MessageRecord, Result } from "../src/server/gateway";
@@ -386,6 +386,18 @@ describe("customer ids and dedupe", () => {
     expect(normalizeCustomerId("1 - 2")).toBeUndefined();
     expect(normalizeCustomerId("00123")).toBeUndefined();
     expect(normalizeCustomerId(undefined)).toBeUndefined();
+  });
+
+  test("a log's number search takes 3 digits or more of a number in any format, or a BSUID whole", () => {
+    expect(normalizeNumberSearch(" 600 ")).toBe("600");
+    expect(normalizeNumberSearch("+34 (600) 11")).toBe("3460011");
+    expect(normalizeNumberSearch(346)).toBe("346");
+    expect(normalizeNumberSearch("0034 600")).toBe("34600");
+    expect(normalizeNumberSearch("00 6")).toBe("006");
+    expect(normalizeNumberSearch("34")).toBeUndefined();
+    expect(normalizeNumberSearch("hola")).toBeUndefined();
+    expect(normalizeNumberSearch("US.13491208655302741918")).toBe("US.13491208655302741918");
+    expect(normalizeNumberSearch(undefined)).toBeUndefined();
   });
 
   test("a BSUID is kept verbatim, never stripped to its digits", () => {

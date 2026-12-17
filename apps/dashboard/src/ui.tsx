@@ -174,6 +174,9 @@ export const COUNT_LINK =
 /** A link inside a sentence: green ink, underlined on hover, green ring on focus. */
 export const INLINE_LINK = `text-ink ${COUNT_LINK}`
 
+/** A log's filters, on their own row above its rows; the header keeps the page's own controls (refresh, live). */
+export const FILTER_BAR = "mb-3 flex flex-wrap items-center gap-x-4 gap-y-2"
+
 /** Sum of a per-status count map — the headline number of a facts cell. */
 export function countTotal(counts: Record<string, number>): number {
   let total = 0

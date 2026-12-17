@@ -75,5 +75,19 @@ export function isNavigating(
   return state.isLoading && state.location.href !== state.resolvedLocation?.href
 }
 
+/**
+ * A load headed to another page OF THE SAME SCREEN (paging, a filter, a search). The rail at the
+ * top edge is far from the rows being replaced, so a log dims them as well.
+ */
+export function isTurningPage(
+  state: Pick<RouterState, "isLoading" | "location" | "resolvedLocation">,
+): boolean {
+  return isNavigating(state) && state.location.pathname === state.resolvedLocation?.pathname
+}
+
+export function usePageTurning(): boolean {
+  return useRouterState({ select: isTurningPage })
+}
+
 /** Once up, the rail stays up this long — see the effect above. */
 const MIN_VISIBLE_MS = 320

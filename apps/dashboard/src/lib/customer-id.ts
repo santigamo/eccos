@@ -23,6 +23,20 @@ export function normalizeCustomerId(value: unknown): string | undefined {
   return digits.length >= 5 ? digits : undefined;
 }
 
+/**
+ * What a log's number search sends: a BSUID whole, or at least 3 digits of a number in any format
+ * ("00" read as the international prefix). The gateway matches the digits anywhere in a number.
+ */
+export function normalizeNumberSearch(value: unknown): string | undefined {
+  const text = typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? String(value) : value;
+  if (typeof text !== "string") return undefined;
+  const trimmed = text.trim();
+  if (isBsuid(trimmed)) return trimmed;
+  if (!/^[+\d\s().-]+$/.test(trimmed)) return undefined;
+  const digits = trimmed.replace(/\D/g, "").replace(/^00(?=\d{3})/, "");
+  return digits.length >= 3 ? digits : undefined;
+}
+
 /** The full id as evidence shows it: a number the way a person dials it, a BSUID as Meta wrote it. */
 export function formatCustomerId(id: string): string {
   return isBsuid(id) || id.startsWith("+") ? id : `+${id}`;

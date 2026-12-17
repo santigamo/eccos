@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { GridEmptyState } from "../components/grid/empty-state";
 import { GridPending } from "../components/grid/grid-pending";
 import { LogGrid } from "../components/grid/log-grid";
+import { usePageTurning } from "../components/dashboard/route-progress";
 import { LogPager } from "../components/logs/log-pager";
 import { targetMissing } from "../lib/forwarding";
 import { normalizeSearchTrail, pageOfRows, type PageTrail } from "../lib/page-trail";
@@ -19,10 +20,10 @@ import { loaderFailure, outboundErrorReading } from "../lib/failure";
 import { listOutbound } from "../server/gateway";
 import type { OutboundRow, OutboundTrailEvent } from "../server/gateway";
 import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
-import { normalizeCustomerId } from "../lib/customer-id";
+import { normalizeNumberSearch } from "../lib/customer-id";
 import { NumberContext, NumberLink, NumberSearch } from "../components/logs/number-search";
 import { EMPTY_CELL, eventKindNoun, messageSummary, messageSummaryText } from "../lib/logs";
-import { COUNT_LINK, Page, StatusCounts, StatusTag, Time, statusWord } from "../ui";
+import { COUNT_LINK, FILTER_BAR, Page, StatusCounts, StatusTag, Time, statusWord } from "../ui";
 import {
   Select,
   SelectContent,
@@ -86,7 +87,7 @@ export const Route = createFileRoute("/messages")({
       trail: normalizeSearchTrail(search.trail, search.before),
       message: normalizeSearchRowId(search.message),
       wabaId: normalizeSearchWabaId(search.wabaId),
-      to: normalizeCustomerId(search.to),
+      to: normalizeNumberSearch(search.to),
     };
   },
   // `message` is deliberately NOT a loader dep: opening the inspection sheet
@@ -295,6 +296,7 @@ function MessagesPage() {
   const { status, outcome, before, trail, message, wabaId, to } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
+  const turning = usePageTurning();
   const { rows, nextCursor } = useMemo(
     () => pageOfRows(result.ok ? result.data : [], PAGE_SIZE, outcome ? (row) => row.failed_event_id ?? row.id : undefined),
     [result, outcome],
@@ -328,48 +330,50 @@ function MessagesPage() {
   ).sort();
 
   const isNarrowed = status !== undefined || outcome !== undefined || before !== undefined || to !== undefined;
-  const searchNumber = (number: string | undefined) =>
-    navigate({ search: (prev) => ({ ...prev, to: number, before: undefined, message: undefined }) });
+  const searchNumber = (number: string | undefined, replace = false) =>
+    navigate({ replace, search: (prev) => ({ ...prev, to: number, before: undefined, message: undefined }) });
 
-  const filterControl = (
-    <>
-      <NumberSearch to={to} onSearch={searchNumber} />
-      <label className="sr-only" htmlFor="message-status-filter">
-        {m.messages.filterLabel}
-      </label>
-      {/* The fixed width and the label-rendering `SelectValue` are the house
-          idiom from the forwarding queue — see the comments there for why each
-          exists. */}
-      <Select
-        value={activeFilter}
-        onValueChange={(value) =>
-          navigate({
-            search: (prev) => ({
-              ...prev,
-              status: !value || value === "all" || value === "undelivered" ? undefined : value,
-              outcome: value === "undelivered" ? "undelivered" : undefined,
-              before: undefined,
-            }),
-          })
-        }
-      >
-        <SelectTrigger id="message-status-filter" size="sm" className="w-36">
-          <SelectValue>
-            {(value: string | null) => (value === "all" ? m.messages.all : statusWord(sw, value ?? ""))}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent align="end">
-          <SelectItem value="all">{m.messages.all}</SelectItem>
-          {statuses.map((value) => (
-            <SelectItem key={value} value={value}>
-              {statusWord(sw, value)}
-            </SelectItem>
-          ))}
-          <SelectItem value="undelivered">{statusWord(sw, "undelivered")}</SelectItem>
-        </SelectContent>
-      </Select>
-      {refreshControls}
-    </>
+  const filterBar = (
+    <div className={FILTER_BAR}>
+      <div className="flex items-center gap-2">
+        <NumberSearch to={to} onSearch={(number) => searchNumber(number, true)} />
+        <label className="sr-only" htmlFor="message-status-filter">
+          {m.messages.filterLabel}
+        </label>
+        {/* The fixed width and the label-rendering `SelectValue` are the house
+            idiom from the forwarding queue — see the comments there for why each
+            exists. */}
+        <Select
+          value={activeFilter}
+          onValueChange={(value) =>
+            navigate({
+              search: (prev) => ({
+                ...prev,
+                status: !value || value === "all" || value === "undelivered" ? undefined : value,
+                outcome: value === "undelivered" ? "undelivered" : undefined,
+                before: undefined,
+              }),
+            })
+          }
+        >
+          <SelectTrigger id="message-status-filter" size="sm" className="w-36">
+            <SelectValue>
+              {(value: string | null) => (value === "all" ? m.messages.all : statusWord(sw, value ?? ""))}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent align="start">
+            <SelectItem value="all">{m.messages.all}</SelectItem>
+            {statuses.map((value) => (
+              <SelectItem key={value} value={value}>
+                {statusWord(sw, value)}
+              </SelectItem>
+            ))}
+            <SelectItem value="undelivered">{statusWord(sw, "undelivered")}</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      {to ? <NumberContext to={to} wabaId={selectedWabaId} onClear={() => searchNumber(undefined)} /> : null}
+    </div>
   );
 
   const emptyState = isNarrowed ? (
@@ -396,7 +400,7 @@ function MessagesPage() {
   );
 
   return (
-    <Page title={m.messages.title} kicker={m.kicker} actions={filterControl}>
+    <Page title={m.messages.title} kicker={m.kicker} actions={refreshControls}>
       {/* Data rule 3's count row, above the evidence it counts. Every entry is
           a door into this same page, filtered — the counts and the rows can
           never disagree because they are the same list. */}
@@ -408,8 +412,9 @@ function MessagesPage() {
         undelivered={ready?.status.counts.undelivered ?? 0}
       />
       <div className="mt-4">
-        {to ? <NumberContext to={to} wabaId={selectedWabaId} onClear={() => searchNumber(undefined)} /> : null}
+        {filterBar}
         <LogGrid
+          busy={turning}
           key={before ?? "first"}
           columns={columns}
           data={rows}

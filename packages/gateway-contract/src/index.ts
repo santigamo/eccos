@@ -461,7 +461,7 @@ export type DeliveryListOpts = ListOpts & { status?: string };
  * gateway stays free of console words — a filter that spoke UI would have to
  * change every time the UI renames something.
  */
-/** `to`: one customer's traffic, a phone number in any format (with its country code) or a BSUID. */
+/** `to`: the traffic of every number containing these digits (3 or more, any format), or of one BSUID. */
 export type InboundListOpts = ListOpts & { type?: string; deliveryStatus?: string; to?: string };
 
 /** `status` is an `outbound_messages.status` value (`sent` / `failed`) — what

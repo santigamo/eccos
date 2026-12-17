@@ -2,36 +2,41 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 
 import { Input } from "@/components/ui/input";
+import { isBsuid } from "@eccos/core/bsuid";
 import { useMessages } from "../../i18n/context";
-import { formatCustomerId, normalizeCustomerId } from "../../lib/customer-id";
+import { formatCustomerId, normalizeCustomerId, normalizeNumberSearch } from "../../lib/customer-id";
 import { logs } from "../../messages/logs";
 import { COUNT_LINK, INLINE_LINK } from "../../ui";
 
-/** The number box beside a log's filter: Enter narrows the log to one customer, an empty box widens it. */
+/** The number box above a log: narrows it as you type to numbers containing the digits, or to one BSUID. */
 export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: string | undefined) => void }) {
   const m = useMessages(logs);
-  const [value, setValue] = useState(to ? formatCustomerId(to) : "");
+  const [value, setValue] = useState(to ?? "");
   const [invalid, setInvalid] = useState(false);
-  const clearedHere = useRef(false);
-  // A number clicked in a row, or the bar's clear, changes the filter under the box. A clear made
-  // in the box leaves whatever was typed since.
+  const sent = useRef(to);
+  // A `to` this box did not send (a number clicked in a row, the clear, the back button) replaces what is typed.
   useEffect(() => {
-    const fromHere = clearedHere.current;
-    clearedHere.current = false;
+    if (to === sent.current) return;
+    sent.current = to;
+    setValue(to ?? "");
     setInvalid(false);
-    if (!to && fromHere) return;
-    setValue(to ? formatCustomerId(to) : "");
   }, [to]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: only typing debounces; `to` is read as it stands
+  useEffect(() => {
+    const typed = value.trim();
+    const needle = typed ? normalizeNumberSearch(typed) : undefined;
+    const timer = setTimeout(() => {
+      setInvalid(Boolean(typed) && !needle);
+      // Too few digits to narrow by shows the whole log, as an empty box does.
+      if (needle !== to) {
+        sent.current = needle;
+        onSearch(needle);
+      }
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [value]);
   return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        const typed = value.trim();
-        const id = typed ? normalizeCustomerId(typed) : undefined;
-        setInvalid(Boolean(typed) && !id);
-        if (id ? id !== to : !typed && to !== undefined) onSearch(id);
-      }}
-    >
+    <div>
       <label className="sr-only" htmlFor="log-number-search">
         {m.search.label}
       </label>
@@ -43,35 +48,34 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
         onChange={(event) => {
           setValue(event.target.value);
           setInvalid(false);
-          // The browser's own clear button empties the box without submitting it.
-          if (!event.target.value && to) {
-            clearedHere.current = true;
-            onSearch(undefined);
-          }
         }}
         placeholder={m.search.placeholder}
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? "log-number-search-hint" : undefined}
         title={invalid ? m.search.invalid : undefined}
-        className="h-7 w-40"
+        className="h-7 w-44"
       />
       {invalid ? (
         <span id="log-number-search-hint" role="alert" className="sr-only">
           {m.search.invalid}
         </span>
       ) : null}
-    </form>
+    </div>
   );
 }
 
-/** What a narrowed log is showing, with the way to the customer's conversation and the way back out. */
+/** What a narrowed log is showing, with the way to those customers' conversations and the way back out. */
 export function NumberContext({ to, wabaId, onClear }: { to: string; wabaId?: string; onClear: () => void }) {
   const m = useMessages(logs);
+  const scope = wabaId ? { wabaId } : {};
   return (
-    <p className="mb-4 flex flex-wrap items-baseline gap-x-3 gap-y-1 border border-border bg-card px-3 py-2 text-sm">
-      <span className="text-muted-foreground">{m.search.showing}</span>
-      <span className="font-mono text-xs">{formatCustomerId(to)}</span>
-      <Link to="/conversations" search={{ waId: to, ...(wabaId ? { wabaId } : {}) }} className={INLINE_LINK}>
+    <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
+      <span className="text-muted-foreground">{m.search.showing(to)}</span>
+      <Link
+        to="/conversations"
+        search={isBsuid(to) ? { waId: to, ...scope } : { q: to, ...scope }}
+        className={INLINE_LINK}
+      >
         {m.search.openConversation}
       </Link>
       <button type="button" onClick={onClear} className={`text-muted-foreground hover:text-foreground ${COUNT_LINK}`}>

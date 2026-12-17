@@ -33,13 +33,13 @@ export const en = {
 
   search: {
     label: "Search by phone number",
-    placeholder: "Phone number",
-    invalid: "Type a phone number with its country code, or a BSUID.",
+    placeholder: "Search a number",
+    invalid: "Type at least 3 digits, or a BSUID.",
     clear: "Clear the number",
-    showing: "Showing one number:",
+    showing: (needle: string) => `Numbers containing ${needle}`,
     filterBy: (number: string) => `Show only ${number}`,
-    openConversation: "Open the conversation →",
-    noMatches: "Nothing for this number in the stored history. Include the country code, for example +34.",
+    openConversation: "Open their conversations →",
+    noMatches: "No stored number contains these digits.",
   },
 
   /** What an event kind is called, in a cell and in a count. Keyed by the kind Meta's callback carries. */

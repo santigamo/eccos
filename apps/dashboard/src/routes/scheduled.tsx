@@ -10,6 +10,7 @@ import { FailureView } from "../components/dashboard/failure";
 import { GridEmptyState } from "../components/grid/empty-state";
 import { GridPending } from "../components/grid/grid-pending";
 import { LogGrid } from "../components/grid/log-grid";
+import { usePageTurning } from "../components/dashboard/route-progress";
 import { LogPager } from "../components/logs/log-pager";
 import { normalizeSearchTrail, type PageTrail } from "../lib/page-trail";
 import { RefreshControls } from "../components/logs/refresh-controls";
@@ -213,6 +214,7 @@ function ScheduledPage() {
   const root = useLoaderData({ from: "__root__" });
   const router = useRouter();
   const navigate = Route.useNavigate();
+  const turning = usePageTurning();
   const m = useMessages(scheduledMessages);
   const zone = useTimeZone();
   const caps = useMessages(capabilities);
@@ -373,6 +375,7 @@ function ScheduledPage() {
       {gate}
       <ScheduledStatusTabs counts={counts} status={status} wabaId={wabaId} />
       <LogGrid
+        busy={turning}
         key={cursor ?? "first"}
         columns={scheduledColumns(m, caps.held, {
           showPhone: phones.length > 1,

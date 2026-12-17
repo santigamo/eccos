@@ -14,6 +14,7 @@ import {
 import { GridEmptyState } from "../components/grid/empty-state";
 import { GridPending } from "../components/grid/grid-pending";
 import { LogGrid } from "../components/grid/log-grid";
+import { usePageTurning } from "../components/dashboard/route-progress";
 import { EventSheet } from "../components/logs/event-sheet";
 import { HeldNotice } from "../components/logs/held-notice";
 import { LogPager } from "../components/logs/log-pager";
@@ -25,7 +26,7 @@ import { FailureView } from "../components/dashboard/failure";
 import { loaderFailure, metaReason } from "../lib/failure";
 import { listInbound, retryDelivery } from "../server/gateway";
 import type { InboundRow } from "../server/gateway";
-import { normalizeCustomerId } from "../lib/customer-id";
+import { normalizeNumberSearch } from "../lib/customer-id";
 import { NumberContext, NumberLink, NumberSearch } from "../components/logs/number-search";
 import { forwardReading, targetMissing } from "../lib/forwarding";
 import {
@@ -38,7 +39,7 @@ import {
   wamidTail,
 } from "../lib/logs";
 import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
-import { COUNT_LINK, Page, StatusTag, Time } from "../ui";
+import { COUNT_LINK, FILTER_BAR, Page, StatusTag, Time } from "../ui";
 import { cn } from "@/lib/utils";
 import { LIVE_STALE_MS } from "../lib/route-stale";
 import { useMessages } from "../i18n/context";
@@ -104,7 +105,7 @@ export const Route = createFileRoute("/events")({
       trail: normalizeSearchTrail(search.trail, search.before),
       event: normalizeSearchRowId(search.event),
       wabaId: normalizeSearchWabaId(search.wabaId),
-      to: normalizeCustomerId(search.to),
+      to: normalizeNumberSearch(search.to),
     };
   },
   // `event` stays out of the deps for the same reason `message` does on
@@ -332,6 +333,7 @@ function EventsPage() {
   const { kind, forward, before, trail, event, wabaId, to } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
+  const turning = usePageTurning();
   const liveRefresh = useLiveRefresh("events");
   const refreshControls = <RefreshControls {...liveRefresh} />;
   const [retrying, setRetrying] = useState<number | null>(null);
@@ -433,8 +435,8 @@ function EventsPage() {
   ];
 
   const isNarrowed = kind !== undefined || forward !== undefined || before !== undefined || to !== undefined;
-  const searchNumber = (number: string | undefined) =>
-    navigate({ search: (prev) => ({ ...prev, to: number, before: undefined, event: undefined }) });
+  const searchNumber = (number: string | undefined, replace = false) =>
+    navigate({ replace, search: (prev) => ({ ...prev, to: number, before: undefined, event: undefined }) });
   const activeForward = forward ?? "all";
 
   // The row the URL addresses, if it is on this page. `null` is a real answer —
@@ -444,40 +446,42 @@ function EventsPage() {
   const retryableBatch =
     addressed?.delivery_status === "failed" ? addressed.delivery_id ?? null : null;
 
-  const filterControl = (
-    <>
-      <NumberSearch to={to} onSearch={searchNumber} />
-      <label className="sr-only" htmlFor="event-forward-filter">
-        {m.events.filterLabel}
-      </label>
-      <Select
-        value={activeForward}
-        onValueChange={(value) =>
-          navigate({
-            search: (prev) => ({
-              ...prev,
-              forward: !value || value === "all" ? undefined : value,
-              before: undefined,
-            }),
-          })
-        }
-      >
-        <SelectTrigger id="event-forward-filter" size="sm" className="w-36">
-          <SelectValue>
-            {(value: string | null) => (value === "all" ? m.events.allForwards : (m.states as Record<string, string>)[value ?? ""] ?? value)}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent align="end">
-          <SelectItem value="all">{m.events.allForwards}</SelectItem>
-          {Object.keys(FORWARD_FILTERS).map((value) => (
-            <SelectItem key={value} value={value}>
-              {m.states[value as keyof typeof m.states]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {refreshControls}
-    </>
+  const filterBar = (
+    <div className={FILTER_BAR}>
+      <div className="flex items-center gap-2">
+        <NumberSearch to={to} onSearch={(number) => searchNumber(number, true)} />
+        <label className="sr-only" htmlFor="event-forward-filter">
+          {m.events.filterLabel}
+        </label>
+        <Select
+          value={activeForward}
+          onValueChange={(value) =>
+            navigate({
+              search: (prev) => ({
+                ...prev,
+                forward: !value || value === "all" ? undefined : value,
+                before: undefined,
+              }),
+            })
+          }
+        >
+          <SelectTrigger id="event-forward-filter" size="sm" className="w-36">
+            <SelectValue>
+              {(value: string | null) => (value === "all" ? m.events.allForwards : (m.states as Record<string, string>)[value ?? ""] ?? value)}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent align="start">
+            <SelectItem value="all">{m.events.allForwards}</SelectItem>
+            {Object.keys(FORWARD_FILTERS).map((value) => (
+              <SelectItem key={value} value={value}>
+                {m.states[value as keyof typeof m.states]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {to ? <NumberContext to={to} wabaId={selectedWabaId} onClear={() => searchNumber(undefined)} /> : null}
+    </div>
   );
 
   const emptyState = isNarrowed ? (
@@ -504,7 +508,7 @@ function EventsPage() {
   );
 
   return (
-    <Page title={m.events.title} kicker={m.kicker} actions={filterControl}>
+    <Page title={m.events.title} kicker={m.kicker} actions={refreshControls}>
       <EventCounts
         byType={counts?.inboundByType ?? {}}
         total={counts?.inbound ?? 0}
@@ -528,8 +532,9 @@ function EventsPage() {
           {retryError}
         </p>
       ) : null}
-      {to ? <NumberContext to={to} wabaId={selectedWabaId} onClear={() => searchNumber(undefined)} /> : null}
+      {filterBar}
       <LogGrid
+        busy={turning}
         key={before ?? "first"}
         columns={columns}
         data={rows}

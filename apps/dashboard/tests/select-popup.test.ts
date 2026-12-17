@@ -67,11 +67,11 @@ describe("select popup width", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("the deliveries filter opens inward from the page's right edge", async () => {
+  test("the deliveries filter opens from its left edge, at the start of the filter bar", async () => {
     const route = await Bun.file(
       new URL("../src/routes/deliveries.tsx", import.meta.url),
     ).text();
-    expect(route).toContain('<SelectContent align="end">');
+    expect(route).toContain('<SelectContent align="start">');
   });
 
   test("its trigger holds one width and says what the menu says", async () => {
@@ -89,7 +89,7 @@ describe("select popup width", () => {
   });
 
   test("every log filter uses the same trigger idiom", async () => {
-    // Three header selects now (queue, messages, events) and one idiom: a fixed
+    // Three filter-bar selects (queue, messages, events) and one idiom: a fixed
     // trigger width and a `SelectValue` render prop, so none of them re-flows
     // on use or shows the raw value where the menu shows a phrase.
     for (const name of ["deliveries", "messages", "events"]) {
@@ -98,7 +98,7 @@ describe("select popup width", () => {
       ).text();
       const trigger = route.slice(route.indexOf("<SelectTrigger"));
       expect(trigger.slice(0, 200), name).toMatch(/className="w-\d/);
-      expect(route, name).toContain('<SelectContent align="end">');
+      expect(route, name).toContain('<SelectContent align="start">');
     }
   });
 });

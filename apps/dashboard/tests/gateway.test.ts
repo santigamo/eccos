@@ -901,7 +901,7 @@ describe("retryFailedDeliveries (bulk retry)", () => {
 // --- Events view (routes/events.tsx) ---
 
 describe("listInbound (Events view)", () => {
-  test("one customer's number reaches the gateway as digits; a BSUID of any length passes; a word does not", async () => {
+  test("a number search reaches the gateway as digits, from 3; a BSUID of any length passes; a word does not", async () => {
     const args: unknown[] = [];
     withResources({
       listInbound: async (...received: unknown[]) => {
@@ -914,7 +914,10 @@ describe("listInbound (Events view)", () => {
     const bsuid = `US.${"a".repeat(120)}`;
     await listInbound({ data: { to: bsuid } });
     expect(args[2]).toEqual({ to: bsuid, wabaId: "waba-a" });
-    expect(() => listInbound({ data: { to: "hola" } })).toThrow("to must be a phone number");
+    await listInbound({ data: { to: "00 600" } });
+    expect(args[4]).toEqual({ to: "600", wabaId: "waba-a" });
+    expect(() => listInbound({ data: { to: "hola" } })).toThrow("to must be at least 3 digits");
+    expect(() => listInbound({ data: { to: "34" } })).toThrow("to must be at least 3 digits");
   });
 
   test("reachable: returns inbound rows", async () => {

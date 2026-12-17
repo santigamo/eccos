@@ -27,13 +27,13 @@ export const pt: LogsCopy = {
 
   search: {
     label: "Buscar por número de telefone",
-    placeholder: "Número de telefone",
-    invalid: "Digite um número com o código do país, ou um BSUID.",
+    placeholder: "Buscar um número",
+    invalid: "Digite pelo menos 3 dígitos, ou um BSUID.",
     clear: "Remover o número",
-    showing: "Mostrando um número:",
+    showing: (needle: string) => `Números que contêm ${needle}`,
     filterBy: (number: string) => `Mostrar só ${number}`,
-    openConversation: "Abrir a conversa →",
-    noMatches: "Não há nada deste número no histórico salvo. Inclua o código do país, por exemplo +55.",
+    openConversation: "Abrir as conversas →",
+    noMatches: "Nenhum número do histórico salvo contém estes dígitos.",
   },
 
   kinds: {

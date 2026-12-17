@@ -323,6 +323,20 @@ describe("one customer's traffic (`to`)", () => {
     });
   });
 
+  it("matches a few digits anywhere in a number, across customers and however Meta wrote it", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.logOutbound("wamid.A", "34600000001", "{}", "sent", null, "api", "PNID1", "34600000001");
+      i.logOutbound("wamid.B", "34600000002", "{}", "sent", null, "api", "PNID1", "34600000002");
+      i.logOutbound("wamid.MX", "+52 55 1234 5678", "{}", "sent", null, "api", "PNID1", "5215512345678");
+      i.logOutbound(null, "+52 55 1234 5678", "{}", "failed", '{"code":131030}', "api", "PNID1");
+      const sent = (to: string) => i.listOutbound({ to }).map((row) => row.transport_message_id);
+      expect(sent("346000")).toEqual(["wamid.B", "wamid.A"]);
+      expect(sent("0002")).toEqual(["wamid.B"]);
+      expect(sent("55 1234 5678")).toEqual([null, "wamid.MX"]);
+      expect(sent("34")).toEqual([]);
+    });
+  });
+
   it("names a send's recipient as Meta knows them, so its row's number finds it again", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       i.logOutbound("wamid.MX", "+52 55 1234 5678", "{}", "sent", null, "api", "PNID1", "5215512345678");
