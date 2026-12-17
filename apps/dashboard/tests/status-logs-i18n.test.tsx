@@ -209,7 +209,7 @@ describe("status words and counts", () => {
     const phones = [{ phoneNumberId: "PN1", displayPhoneNumber: "" }];
     const html = renderToStaticMarkup(es(<RecentUndelivered recent={recent} selectedWabaId="W" phones={phones} />));
     expect(html).toContain(">Otro motivo<");
-    expect(html).toContain(">2<");
+    expect(html).toMatch(/>Otro motivo<\/span><span[^>]*>2<\/span>/);
     expect(html).toContain('aria-label="No entregados, por número"');
     expect(html).not.toContain("No se ha podido enviar el mensaje");
     expect(html).toContain(">PN1<");
