@@ -448,13 +448,14 @@ export type DeliveryListOpts = ListOpts & { status?: string };
  * gateway stays free of console words — a filter that spoke UI would have to
  * change every time the UI renames something.
  */
-export type InboundListOpts = ListOpts & { type?: string; deliveryStatus?: string };
+/** `to`: one customer's traffic, a phone number in any format (with its country code) or a BSUID. */
+export type InboundListOpts = ListOpts & { type?: string; deliveryStatus?: string; to?: string };
 
 /** `status` is an `outbound_messages.status` value (`sent` / `failed`) — what
  * META answered, never a forward state. */
 /** `outcome: "undelivered"`: sends Meta accepted and later reported `failed`, newest failure first,
  * paged on {@link OutboundRow.failed_event_id}. It ignores `status`. */
-export type OutboundListOpts = ListOpts & { status?: string; outcome?: "undelivered" };
+export type OutboundListOpts = ListOpts & { status?: string; outcome?: "undelivered"; to?: string };
 
 /** `cursor` is the `nextCursor` of the previous page; omit it for the first page. */
 export type ConversationListOpts = Omit<ListOpts, "before"> & { cursor?: string; q?: string };

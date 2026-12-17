@@ -286,3 +286,37 @@ describe("getCounts splits inbound by kind", () => {
     });
   });
 });
+
+describe("one customer's traffic (`to`)", () => {
+  const REPLY_FROM = (from: string, messageId: string): WhatsAppCallbackEvent => ({
+    type: "reply",
+    from,
+    messageId,
+    text: "hola",
+    at: 1_700_000_000_000,
+  });
+
+  it("finds a number's sends, refusals and events in any format, and nobody else's", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.logOutbound("wamid.S1", "+34 600 000 001", "{}", "sent", null, "api", "PNID1", "34600000001");
+      i.logOutbound(null, "+34 600-000-001", "{}", "failed", '{"code":131030}', "api", "PNID1");
+      i.logOutbound("wamid.S2", "34600000002", "{}", "sent", null, "api", "PNID1", "34600000002");
+      i.ingest([REPLY_FROM("34600000001", "wamid.R1"), REPLY_FROM("34600000002", "wamid.R2")]);
+      i.ingest([statusEvent("delivered", "wamid.S1", 2), statusEvent("delivered", "wamid.S2", 3)]);
+      i.ingest([{ type: "failed", transportMessageId: "wamid.S1", at: 4, errorCode: "131026" }]);
+
+      for (const to of ["+34 600 000 001", "0034600000001", "34600000001"]) {
+        expect(i.listOutbound({ to }).map((row) => row.status)).toEqual(["failed", "sent"]);
+        const events = i.listInbound({ to });
+        expect(events.map((row) => row.type)).toEqual(["failed", "delivered", "reply"]);
+      }
+      expect(i.listOutbound({ to: "34600000001", outcome: "undelivered" }).map((row) => row.transport_message_id)).toEqual([
+        "wamid.S1",
+      ]);
+      expect(i.listOutbound({ to: "34600000002", outcome: "undelivered" })).toEqual([]);
+      expect(i.listInbound({ to: "34600000001", type: "reply" }).map((row) => row.message_id)).toEqual(["wamid.R1"]);
+      expect(i.listOutbound({ to: "123" })).toEqual([]);
+      expect(i.listInbound({ to: "34699999999" })).toEqual([]);
+    });
+  });
+});

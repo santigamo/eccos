@@ -383,12 +383,14 @@ function validateInboundInput(input: unknown): (DashboardInboundOpts & Dashboard
   const wabaId = optionalWabaId(record.wabaId);
   const type = optionalFilter(record.type, "type");
   const deliveryStatus = optionalFilter(record.deliveryStatus, "deliveryStatus");
+  const to = optionalFilter(record.to, "to");
   const limit = optionalCursor(record.limit, "limit");
   const before = optionalCursor(record.before, "before");
   return {
     ...(wabaId ? { wabaId } : {}),
     ...(type !== undefined ? { type } : {}),
     ...(deliveryStatus !== undefined ? { deliveryStatus } : {}),
+    ...(to !== undefined ? { to } : {}),
     ...(limit !== undefined ? { limit } : {}),
     ...(before !== undefined ? { before } : {}),
   };
@@ -466,12 +468,14 @@ function validateOutboundInput(input: unknown): (DashboardOutboundOpts & Dashboa
   const record = inputRecord(input);
   const wabaId = optionalWabaId(record.wabaId);
   const status = optionalFilter(record.status, "status");
+  const to = optionalFilter(record.to, "to");
   const limit = optionalCursor(record.limit, "limit");
   const before = optionalCursor(record.before, "before");
   if (record.outcome !== undefined && record.outcome !== "undelivered") throw new Error("outcome must be undelivered");
   return {
     ...(wabaId ? { wabaId } : {}),
     ...(status !== undefined ? { status } : {}),
+    ...(to !== undefined ? { to } : {}),
     ...(record.outcome === "undelivered" ? { outcome: "undelivered" as const } : {}),
     ...(limit !== undefined ? { limit } : {}),
     ...(before !== undefined ? { before } : {}),

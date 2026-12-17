@@ -25,6 +25,16 @@ export const it: LogsCopy = {
     update: "Aggiorna ogni 5 secondi",
   },
 
+  search: {
+    label: "Cerca per numero di telefono",
+    placeholder: "Numero di telefono",
+    clear: "Togli il numero",
+    showing: "Stai vedendo un numero:",
+    filterBy: (number: string) => `Mostra solo ${number}`,
+    openConversation: "Apri la conversazione →",
+    noMatches: "Non c'è niente per questo numero nella cronologia salvata. Includi il prefisso del paese, per esempio +39.",
+  },
+
   kinds: {
     reply: { one: "risposta", other: "risposte" },
     echo: { one: "eco", other: "echi" },

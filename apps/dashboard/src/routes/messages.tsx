@@ -19,6 +19,8 @@ import { loaderFailure, outboundErrorReading } from "../lib/failure";
 import { listOutbound } from "../server/gateway";
 import type { OutboundRow, OutboundTrailEvent } from "../server/gateway";
 import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
+import { normalizeCustomerId } from "../lib/customer-id";
+import { NumberContext, NumberLink, NumberSearch } from "../components/logs/number-search";
 import { EMPTY_CELL, eventKindNoun, messageSummary, messageSummaryText } from "../lib/logs";
 import { COUNT_LINK, Page, StatusCounts, StatusTag, Time, statusWord } from "../ui";
 import {
@@ -68,6 +70,7 @@ type MessagesSearch = {
   trail?: PageTrail;
   message?: number;
   wabaId?: string;
+  to?: string;
 };
 
 export const Route = createFileRoute("/messages")({
@@ -83,6 +86,7 @@ export const Route = createFileRoute("/messages")({
       trail: normalizeSearchTrail(search.trail, search.before),
       message: normalizeSearchRowId(search.message),
       wabaId: normalizeSearchWabaId(search.wabaId),
+      to: normalizeCustomerId(search.to),
     };
   },
   // `message` is deliberately NOT a loader dep: opening the inspection sheet
@@ -93,6 +97,7 @@ export const Route = createFileRoute("/messages")({
     outcome: search.outcome,
     before: search.before,
     wabaId: search.wabaId,
+    to: search.to,
   }),
   loader: ({ deps }) => listOutbound({ data: { ...deps, limit: PAGE_SIZE + 1 } }).catch(loaderFailure),
   component: MessagesPage,
@@ -250,7 +255,7 @@ function messageColumns(
     columnHelper.accessor("recipient", {
       id: "recipient",
       header: m.messages.columns.to,
-      cell: (info) => <span className="font-mono text-xs">{info.getValue()}</span>,
+      cell: (info) => <NumberLink id={normalizeCustomerId(info.getValue()) ?? info.getValue()} log="/messages" />,
       meta: { cellClassName: "whitespace-nowrap" },
     }),
     messageColumn(m, onOpen),
@@ -287,7 +292,7 @@ function MessagesPage() {
   const m = useMessages(logs);
   const meta = useMessages(errors).meta;
   const sw = useMessages(statusMessages).words;
-  const { status, outcome, before, trail, message, wabaId } = Route.useSearch();
+  const { status, outcome, before, trail, message, wabaId, to } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
   const { rows, nextCursor } = useMemo(
@@ -322,10 +327,13 @@ function MessagesPage() {
     new Set<string>([...META_STATUSES, ...rows.map((row) => row.status), ...(status ? [status] : [])]),
   ).sort();
 
-  const isNarrowed = status !== undefined || outcome !== undefined || before !== undefined;
+  const isNarrowed = status !== undefined || outcome !== undefined || before !== undefined || to !== undefined;
+  const searchNumber = (number: string | undefined) =>
+    navigate({ search: (prev) => ({ ...prev, to: number, before: undefined, message: undefined }) });
 
   const filterControl = (
     <>
+      <NumberSearch key={to ?? ""} to={to} onSearch={searchNumber} />
       <label className="sr-only" htmlFor="message-status-filter">
         {m.messages.filterLabel}
       </label>
@@ -367,7 +375,7 @@ function MessagesPage() {
   const emptyState = isNarrowed ? (
     <GridEmptyState
       label={m.noMatches}
-      description={m.messages.noMatches}
+      description={to ? m.search.noMatches : m.messages.noMatches}
       action={
         <Button
           type="button"
@@ -400,6 +408,7 @@ function MessagesPage() {
         undelivered={ready?.status.counts.undelivered ?? 0}
       />
       <div className="mt-4">
+        {to ? <NumberContext to={to} wabaId={selectedWabaId} onClear={() => searchNumber(undefined)} /> : null}
         <LogGrid
           key={before ?? "first"}
           columns={columns}

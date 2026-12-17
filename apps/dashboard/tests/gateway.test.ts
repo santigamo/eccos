@@ -934,8 +934,8 @@ describe("listOutbound (Messages view)", () => {
         return [];
       },
     });
-    await listOutbound({ data: { outcome: "undelivered", limit: 51, before: 9 } });
-    expect(args[0]).toEqual({ outcome: "undelivered", limit: 51, before: 9, wabaId: "waba-a" });
+    await listOutbound({ data: { outcome: "undelivered", limit: 51, before: 9, to: "34600111222" } });
+    expect(args[0]).toEqual({ outcome: "undelivered", limit: 51, before: 9, to: "34600111222", wabaId: "waba-a" });
     expect(() => listOutbound({ data: { outcome: "read" } as never })).toThrow("outcome must be undelivered");
   });
 

@@ -25,7 +25,8 @@ import { FailureView } from "../components/dashboard/failure";
 import { loaderFailure, metaReason } from "../lib/failure";
 import { listInbound, retryDelivery } from "../server/gateway";
 import type { InboundRow } from "../server/gateway";
-import { formatCustomerId } from "../lib/customer-id";
+import { normalizeCustomerId } from "../lib/customer-id";
+import { NumberContext, NumberLink, NumberSearch } from "../components/logs/number-search";
 import { forwardReading, targetMissing } from "../lib/forwarding";
 import {
   EMPTY_CELL,
@@ -86,6 +87,7 @@ type EventsSearch = {
   trail?: PageTrail;
   event?: number;
   wabaId?: string;
+  to?: string;
 };
 
 export const Route = createFileRoute("/events")({
@@ -102,6 +104,7 @@ export const Route = createFileRoute("/events")({
       trail: normalizeSearchTrail(search.trail, search.before),
       event: normalizeSearchRowId(search.event),
       wabaId: normalizeSearchWabaId(search.wabaId),
+      to: normalizeCustomerId(search.to),
     };
   },
   // `event` stays out of the deps for the same reason `message` does on
@@ -111,6 +114,7 @@ export const Route = createFileRoute("/events")({
     forward: search.forward,
     before: search.before,
     wabaId: search.wabaId,
+    to: search.to,
   }),
   loader: ({ deps }) =>
     listInbound({
@@ -119,6 +123,7 @@ export const Route = createFileRoute("/events")({
         type: deps.kind,
         deliveryStatus: deps.forward ? FORWARD_FILTERS[deps.forward] : undefined,
         before: deps.before,
+        to: deps.to,
         limit: PAGE_SIZE + 1,
       },
     }).catch(loaderFailure),
@@ -201,7 +206,7 @@ function partyColumn(m: LogsCopy, wabaId?: string) {
         return (
           <span className="whitespace-nowrap">
             <span className="text-muted-foreground">{reading.party.direction === "from" ? m.events.from : m.events.to} </span>
-            <span className="font-mono text-xs">{formatCustomerId(reading.party.id)}</span>
+            <NumberLink id={reading.party.id} log="/events" />
           </span>
         );
       }
@@ -228,7 +233,7 @@ function partyColumn(m: LogsCopy, wabaId?: string) {
         <span className="flex flex-col items-start whitespace-nowrap">
           <span>
             <span className="text-muted-foreground">{m.events.to} </span>
-            <span className="font-mono text-xs">{formatCustomerId(row.outbound_recipient)}</span>
+            <NumberLink id={normalizeCustomerId(row.outbound_recipient) ?? row.outbound_recipient} log="/events" />
           </span>
           {ref}
         </span>
@@ -324,7 +329,7 @@ function eventColumns(m: LogsCopy, options?: {
 function EventsPage() {
   const result = Route.useLoaderData();
   const m = useMessages(logs);
-  const { kind, forward, before, trail, event, wabaId } = Route.useSearch();
+  const { kind, forward, before, trail, event, wabaId, to } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
   const liveRefresh = useLiveRefresh("events");
@@ -427,7 +432,9 @@ function EventsPage() {
     actionColumn,
   ];
 
-  const isNarrowed = kind !== undefined || forward !== undefined || before !== undefined;
+  const isNarrowed = kind !== undefined || forward !== undefined || before !== undefined || to !== undefined;
+  const searchNumber = (number: string | undefined) =>
+    navigate({ search: (prev) => ({ ...prev, to: number, before: undefined, event: undefined }) });
   const activeForward = forward ?? "all";
 
   // The row the URL addresses, if it is on this page. `null` is a real answer —
@@ -439,6 +446,7 @@ function EventsPage() {
 
   const filterControl = (
     <>
+      <NumberSearch key={to ?? ""} to={to} onSearch={searchNumber} />
       <label className="sr-only" htmlFor="event-forward-filter">
         {m.events.filterLabel}
       </label>
@@ -475,7 +483,7 @@ function EventsPage() {
   const emptyState = isNarrowed ? (
     <GridEmptyState
       label={m.noMatches}
-      description={m.events.noMatches}
+      description={to ? m.search.noMatches : m.events.noMatches}
       action={
         <Button
           type="button"
@@ -520,6 +528,7 @@ function EventsPage() {
           {retryError}
         </p>
       ) : null}
+      {to ? <NumberContext to={to} wabaId={selectedWabaId} onClear={() => searchNumber(undefined)} /> : null}
       <LogGrid
         key={before ?? "first"}
         columns={columns}

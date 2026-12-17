@@ -1432,10 +1432,20 @@ export class EccosGateway extends DurableObject<Env> {
    * waiting nor forwarded nor failed, so it belongs in none of those views.
    */
   listInbound(
-    opts: { limit?: number; before?: number; type?: string; deliveryStatus?: string } = {},
+    opts: { limit?: number; before?: number; type?: string; deliveryStatus?: string; to?: string } = {},
   ): InboundRow[] {
     const where = ["e.id < ?"];
     const params: unknown[] = [opts.before ?? Number.MAX_SAFE_INTEGER];
+    if (opts.to !== undefined) {
+      const key = this.searchKey(opts.to);
+      if (!key) return [];
+      // Driven from the customer's conversation: its message ids name their events.
+      where.push(`e.id IN (
+        SELECT x.id FROM messages m JOIN inbound_events x ON x.message_id = m.id WHERE m.wa_id = ?
+        UNION ALL
+        SELECT x.id FROM messages m JOIN inbound_events x ON x.transport_message_id = m.id WHERE m.wa_id = ?)`);
+      params.push(key, key);
+    }
     if (opts.type) {
       where.push("e.type = ?");
       params.push(opts.type);
@@ -1487,10 +1497,22 @@ export class EccosGateway extends DurableObject<Env> {
     return rows;
   }
 
-  listOutbound(opts: { limit?: number; before?: number; status?: string; outcome?: "undelivered" } = {}): OutboundRow[] {
-    if (opts.outcome === "undelivered") return this.withTrails(this.listUndelivered(opts.before, opts.limit));
+  listOutbound(
+    opts: { limit?: number; before?: number; status?: string; outcome?: "undelivered"; to?: string } = {},
+  ): OutboundRow[] {
+    const key = opts.to === undefined ? undefined : this.searchKey(opts.to);
+    if (key === null) return [];
+    if (opts.outcome === "undelivered") return this.withTrails(this.listUndelivered(opts.before, opts.limit, key));
     const where = ["id < ?"];
     const params: unknown[] = [opts.before ?? Number.MAX_SAFE_INTEGER];
+    if (key !== undefined) {
+      // The customer's sends from their conversation, plus the sends Meta refused, which never reach it.
+      where.push(`id IN (
+        SELECT o.id FROM messages m JOIN outbound_messages o ON o.transport_message_id = m.id WHERE m.wa_id = ?
+        UNION ALL
+        SELECT value FROM json_each(?))`);
+      params.push(key, JSON.stringify(this.refusedSendsTo(key)));
+    }
     if (opts.status) {
       where.push("status = ?");
       params.push(opts.status);
@@ -1507,19 +1529,36 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** Sends Meta reported `failed` after accepting them: `idx_inbound_type` walks the failures, `idx_outbound_transport` finds each send. */
-  private listUndelivered(before?: number, limit?: number): OutboundRow[] {
+  private listUndelivered(before?: number, limit?: number, key?: string): OutboundRow[] {
+    const customer = key === undefined ? "" : "AND o.transport_message_id IN (SELECT id FROM messages WHERE wa_id = ?)";
     return this.sql
       .exec(
         `SELECT o.id, o.transport_message_id, o.recipient, o.phone_number_id, o.request, o.status, o.error, o.created_at,
                 e.id AS failed_event_id
          FROM inbound_events e
          JOIN outbound_messages o ON o.transport_message_id = e.transport_message_id
-         WHERE e.type = 'failed' AND e.id < ?
+         WHERE e.type = 'failed' AND e.id < ? ${customer}
          ORDER BY e.id DESC LIMIT ?`,
         before ?? Number.MAX_SAFE_INTEGER,
+        ...(key === undefined ? [] : [key]),
         clampPage(limit),
       )
       .toArray() as unknown as OutboundRow[];
+  }
+
+  /** The conversation key a searched number is stored under: a BSUID's known phone, "0034…" as "34…". */
+  private searchKey(to: string): string | null {
+    const key = customerKeyOf(to);
+    return key && this.customerKey(isBsuid(key) ? key : key.replace(/^00/, ""));
+  }
+
+  /** Sends Meta refused to the customer: they have no wamid, so only their typed recipient names them. */
+  private refusedSendsTo(key: string): number[] {
+    return this.sql
+      .exec("SELECT id, recipient FROM outbound_messages WHERE status = 'failed'")
+      .toArray()
+      .filter((row) => customerKeyOf(row.recipient as string)?.replace(/^00/, "") === key)
+      .map((row) => Number(row.id));
   }
 
   /**

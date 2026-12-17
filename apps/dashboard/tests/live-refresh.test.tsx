@@ -67,6 +67,7 @@ const { RefreshControls, refreshControlsView } = await import("../src/components
 const { en: logsEn } = await import("../src/messages/logs/en");
 const { Route: EventsRoute } = await import("../src/routes/events");
 const { Route: MessagesRoute } = await import("../src/routes/messages");
+const { NumberSearch } = await import("../src/components/logs/number-search");
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -509,6 +510,48 @@ describe("log pages", () => {
     } finally {
       searchData = {};
     }
+  });
+
+
+  test("a log narrowed to one number says so, links to the conversation, and explains an empty result", () => {
+    searchData = { to: "34600111222" };
+    rootData = root;
+    try {
+      for (const Route of [EventsRoute, MessagesRoute]) {
+        loaderData = { ok: true, data: [] };
+        const html = renderToStaticMarkup(<Route.component />);
+        expect(html).toContain("Showing one number:");
+        expect(html).toContain("+34600111222");
+        expect(html).toContain('href="/conversations"');
+        expect(html).toContain("Include the country code");
+      }
+    } finally {
+      searchData = {};
+    }
+  });
+
+  test("the number box sends digits, keeps a typo, and an empty box widens the log", async () => {
+    const searched: (string | undefined)[] = [];
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    await act(async () => root.render(<NumberSearch onSearch={(to) => searched.push(to)} />));
+    const input = host.querySelector("input") as HTMLInputElement;
+    const submit = async (value: string) => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      await act(async () => {
+        setter?.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await act(async () => {
+        host.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+      });
+    };
+    await submit("+34 600 111 222");
+    await submit("hola");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    await submit("");
+    expect(searched).toEqual(["34600111222", undefined]);
+    await act(async () => root.unmount());
   });
 
 });
