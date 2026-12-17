@@ -20,7 +20,7 @@ export type Fix = (typeof FIXES)[number];
 export type Trouble = Fix | "stuck" | "said" | "lost" | "lost-finished" | "meta" | "error";
 
 /** What a customer answers on the stuck, said and lost screens, counted as `es_blocker_picked`. */
-export type PickedBlocker = "reopen" | "login" | "qr" | "refused" | ExclusiveBlocker | "other" | "finished";
+export type PickedBlocker = "reopen" | "login" | "qr" | "refused" | ExclusiveBlocker | "other" | "lost" | "finished";
 
 export const BY_CODE: Record<string, Fix> = {
   "3441060": "meta-ai",
@@ -52,8 +52,9 @@ export function otherBlockers(fix: Fix): ExclusiveBlocker[] {
 /** Where Meta's window was closed, when the console knows the screen. */
 export function closedAt(feedback: Feedback | null): string | null {
   if (feedback?.tone !== "notice") return null;
-  const { lost } = feedback;
+  const { lost, silentClose } = feedback;
   if (lost) return `Lost Meta's window ${(lost.afterMs / 1000).toFixed(1)} s after opening, no Meta message${lost.focused ? "" : ", page without focus"}`;
+  if (silentClose) return `Closed ${(silentClose.afterMs / 1000).toFixed(1)} s after opening, no Meta message`;
   return feedback.step === QR_CODE_STEP ? "Closed at the QR code screen" : null;
 }
 

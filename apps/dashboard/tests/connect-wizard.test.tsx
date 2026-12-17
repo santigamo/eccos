@@ -909,6 +909,45 @@ describe("Eccos lost Meta's window", () => {
     expect(heading(await lost({ after: 45_000, focused: true }))).toBe("Where did you get stuck?");
   });
 
+  test("a slow focused silent close (Marco's case) offers the lost-window escape hatch and records it", async () => {
+    const recorded: unknown[] = [];
+    stubs.recordConnectSessionEvent = async (input) => {
+      recorded.push((input as { data: unknown }).data);
+      return { ok: true };
+    };
+    const host = await lost({ after: 45_000, focused: true });
+    expect(heading(host)).toBe("Where did you get stuck?");
+    expect(host.textContent).toContain(connectFlow.en.stuck.stillOpen.line);
+    await press(host, connectFlow.en.stuck.stillOpen.action);
+    expect(heading(host)).toBe(LOST);
+    expect(recorded).toContainEqual({ event: "LOST_WINDOW_REPORTED" });
+    expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "lost" }]);
+    // Back returns to StuckStep, and Yes, I finished leads through to the other-browser screen + Santi context.
+    await press(host, "Back");
+    expect(heading(host)).toBe("Where did you get stuck?");
+    await press(host, connectFlow.en.stuck.stillOpen.action);
+    await press(host, "Yes, I finished");
+    expect(heading(host)).toBe(TOLD.title);
+    expect(recorded).toContainEqual({ event: "LOST_WINDOW_FINISHED" });
+    await press(host, TOLD.write.action);
+    expect(host.textContent).toContain("Closed 45.0 s after opening, no Meta message");
+  });
+
+  test("a confirmed Meta CANCEL hides the still-in-Meta escape hatch", async () => {
+    const host = await closedQuietly();
+    expect(heading(host)).toBe("Where did you get stuck?");
+    expect(host.textContent).not.toContain(connectFlow.en.stuck.stillOpen.line);
+  });
+
+  test("a FINISH arriving after a slow focused close proves the window stayed open and promotes to lost", async () => {
+    const host = await lost({ after: 45_000, focused: true });
+    expect(heading(host)).toBe("Where did you get stuck?");
+    await post("FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING");
+    expect(heading(host)).toBe(LOST);
+    await post("CANCEL");
+    expect(heading(host)).toBe(LOST);
+  });
+
   test("a quick close after Meta posted a step is the ordinary cancel", async () => {
     const host = await wizard();
     await openMeta(host);

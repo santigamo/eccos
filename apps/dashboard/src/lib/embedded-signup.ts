@@ -25,6 +25,55 @@
 /** The `type` Meta stamps on every Embedded Signup session message. */
 export const SESSION_EVENT_TYPE = "WA_EMBEDDED_SIGNUP";
 
+/** Meta-owned domains observed for diagnostic message facts (never widened for `parseSessionEvent` without evidence). */
+export const META_RELATED_DOMAINS = ["facebook.com", "meta.com", "whatsapp.com", "facebook.net", "fb.com"] as const;
+
+/** Meta signup error codes Eccos already handles (union of `SIGNUP_ERRORS` and `BY_CODE`, pinned by test). */
+export const HANDLED_SIGNUP_ERROR_CODES: ReadonlySet<string> = new Set([
+  "3441067",
+  "3441069",
+  "3441070",
+  "3441072",
+  "3441090",
+  "3441071",
+  "3441075",
+  "2655145",
+  "2655123",
+  "2655082",
+  "3441093",
+  "2494064",
+  "3441060",
+  "2655122",
+  "4563004",
+  "1690114",
+]);
+
+export const MAX_OBSERVED_MESSAGES = 20;
+export const MAX_OBSERVED_KEYS = 20;
+const MAX_OBSERVED_AT_MS = 86_400_000;
+const MAX_OBSERVED_DROPPED = 10_000;
+
+export type ObservedMessageShape = "json" | "object" | "string" | "other";
+export type ObservedMessageSource = "popup" | "other" | "none";
+
+/**
+ * Coarse structural facts of one `message` event from a Meta-owned origin (or the attempt's popup)
+ * while an Embedded Signup attempt is live, including ones `parseSessionEvent` drops.
+ * Never carries raw payloads, prose, tokens, authorization codes, or phone numbers.
+ */
+export interface ObservedMetaMessage {
+  /** Meta-owned hostname (e.g. `www.facebook.com`, `business.meta.com`), or `"other"` when from the popup on a non-Meta host. */
+  origin: string;
+  shape: ObservedMessageShape;
+  source: ObservedMessageSource;
+  atMs: number;
+  parsed: boolean;
+  type?: string;
+  event?: string;
+  keys?: string[];
+  errorCode?: string;
+}
+
 /**
  * A parsed session event, reduced to fields that are safe to record: the flow
  * outcome, the screen a customer stopped on, Meta's support references, and the
@@ -51,6 +100,10 @@ export interface SessionEvent {
   popupObserved?: boolean;
   /** How many Meta messages reached this page for the attempt. */
   metaEvents?: number;
+  /** Coarse facts of Meta-origin messages observed during the attempt, including dropped ones. */
+  messages?: ObservedMetaMessage[];
+  /** How many observed messages were dropped after hitting `MAX_OBSERVED_MESSAGES`. */
+  messagesDropped?: number;
 }
 
 /** https, and `facebook.com` or a subdomain of it. Deliberately stricter than Meta's sample. */
@@ -64,6 +117,161 @@ export function isMetaOrigin(origin: string): boolean {
   if (url.protocol !== "https:") return false;
   const host = url.hostname.toLowerCase();
   return host === "facebook.com" || host.endsWith(".facebook.com");
+}
+
+const HOST_PATTERN = /^[a-z0-9-]+(\.[a-z0-9-]+)*$/;
+
+/** Lowercase hostname under a Meta-owned domain (`facebook.com`, `meta.com`, `whatsapp.com`, `facebook.net`, `fb.com`). */
+export function isMetaRelatedHost(host: string): boolean {
+  if (!HOST_PATTERN.test(host) || host.length > 128) return false;
+  return META_RELATED_DOMAINS.some((domain) => host === domain || host.endsWith(`.${domain}`));
+}
+
+/** Lowercase Meta-owned hostname for an `https:` origin, or null for anything else. */
+export function metaRelatedHost(origin: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(origin);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:") return null;
+  const host = url.hostname.toLowerCase();
+  return isMetaRelatedHost(host) ? host : null;
+}
+
+const UPPER_ENUM = /^[A-Z][A-Z0-9_.:-]{0,63}$/;
+const LOWER_ENUM = /^[a-z][a-z0-9_.:-]{0,47}$/;
+const CAMEL_ENUM = /^[A-Za-z][a-z]{1,23}([A-Z][a-z]{1,15}){1,5}$/;
+const LONG_DIGITS = /\d{6,}/;
+
+/** Enum-like identifier token only: refuses prose, base64 tokens/codes, and 6+ digit numbers. */
+export function isSafeEnumToken(value: string): boolean {
+  if (value.length === 0 || value.length > 64 || LONG_DIGITS.test(value)) return false;
+  return UPPER_ENUM.test(value) || LOWER_ENUM.test(value) || CAMEL_ENUM.test(value);
+}
+
+const SAFE_KEY_SEGMENT = /^(_*[a-z][a-z0-9_]{0,31}|_*[A-Z][A-Z0-9_]{0,31}|[a-z][a-z0-9]*([A-Z][a-z0-9]+){1,4})$/;
+
+/** Safe JSON key name (`key` or `data.key`), refusing dynamic tokens/IDs/phone numbers. */
+export function isSafeKeyName(key: string): boolean {
+  if (key.length === 0 || key.length > 48 || LONG_DIGITS.test(key)) return false;
+  const segment = key.startsWith("data.") ? key.slice(5) : key;
+  return SAFE_KEY_SEGMENT.test(segment);
+}
+
+/**
+ * Reduce one `message` event to coarse, non-sensitive facts if it came from a Meta-owned
+ * origin or the attempt's own popup window; null for everything else.
+ */
+export function observeMetaMessage(
+  origin: string,
+  data: unknown,
+  context: { source: ObservedMessageSource; atMs: number; parsed: boolean },
+): ObservedMetaMessage | null {
+  const host = metaRelatedHost(origin);
+  if (!host && context.source !== "popup") return null;
+
+  let shape: ObservedMessageShape;
+  let record: Record<string, unknown> | null = null;
+  if (typeof data === "string") {
+    try {
+      const parsedJson: unknown = JSON.parse(data);
+      const asObj = asRecord(parsedJson);
+      if (asObj) {
+        shape = "json";
+        record = asObj;
+      } else {
+        shape = "string";
+      }
+    } catch {
+      shape = "string";
+    }
+  } else {
+    const asObj = asRecord(data);
+    if (asObj) {
+      shape = "object";
+      record = asObj;
+    } else {
+      shape = "other";
+    }
+  }
+
+  let type: string | undefined;
+  let event: string | undefined;
+  let keys: string[] | undefined;
+  let errorCode: string | undefined;
+
+  if (record) {
+    if (record.type !== undefined && record.type !== null) {
+      const raw = str(record.type);
+      type = raw && isSafeEnumToken(raw) ? raw : "other";
+    }
+    if (record.event !== undefined && record.event !== null) {
+      const raw = str(record.event);
+      event = raw && isSafeEnumToken(raw) ? raw : "other";
+    }
+    const keySet = new Set<string>();
+    const inner = asRecord(record.data);
+    for (const key of Object.keys(record)) {
+      if (key === "data" && inner) {
+        const innerKeys = Object.keys(inner);
+        if (innerKeys.length === 0) keySet.add("data");
+        else {
+          for (const innerKey of innerKeys) {
+            const candidate = `data.${innerKey}`;
+            keySet.add(isSafeKeyName(candidate) ? candidate : "other");
+          }
+        }
+      } else {
+        keySet.add(isSafeKeyName(key) ? key : "other");
+      }
+    }
+    if (keySet.size > 0) keys = [...keySet].sort().slice(0, MAX_OBSERVED_KEYS);
+    const rawCode = str(inner?.error_code ?? inner?.error_id ?? record.error_code ?? record.error_id);
+    if (rawCode && HANDLED_SIGNUP_ERROR_CODES.has(rawCode)) errorCode = rawCode;
+  }
+
+  return {
+    origin: host ?? "other",
+    shape,
+    source: context.source,
+    atMs: Math.min(MAX_OBSERVED_AT_MS, Math.max(0, Math.round(context.atMs))),
+    parsed: context.parsed,
+    ...(type ? { type } : {}),
+    ...(event ? { event } : {}),
+    ...(keys ? { keys } : {}),
+    ...(errorCode ? { errorCode } : {}),
+  };
+}
+
+/** Per-attempt bounded aggregator for coarse Meta message facts. */
+export interface MessageCollector {
+  record(origin: string, data: unknown, source: ObservedMessageSource, parsed: boolean): ObservedMetaMessage | null;
+  take(): { messages?: ObservedMetaMessage[]; messagesDropped?: number };
+}
+
+export function createMessageCollector(openedAt: number): MessageCollector {
+  let items: ObservedMetaMessage[] = [];
+  let dropped = 0;
+  return {
+    record(origin, data, source, parsed) {
+      const observed = observeMetaMessage(origin, data, { source, atMs: Date.now() - openedAt, parsed });
+      if (!observed) return null;
+      if (items.length < MAX_OBSERVED_MESSAGES) items.push(observed);
+      else if (dropped < MAX_OBSERVED_DROPPED) dropped += 1;
+      return observed;
+    },
+    take() {
+      const result = {
+        ...(items.length > 0 ? { messages: items } : {}),
+        ...(dropped > 0 ? { messagesDropped: dropped } : {}),
+      };
+      items = [];
+      dropped = 0;
+      return result;
+    },
+  };
 }
 
 function str(value: unknown): string | undefined {
@@ -209,6 +417,75 @@ export function loginOptions(configId: string, path: ConnectPath): EmbeddedSignu
   };
 }
 
+const OBSERVED_SHAPES: ReadonlySet<string> = new Set<ObservedMessageShape>(["json", "object", "string", "other"]);
+const OBSERVED_SOURCES: ReadonlySet<string> = new Set<ObservedMessageSource>(["popup", "other", "none"]);
+const OBSERVED_FIELDS: ReadonlySet<string> = new Set([
+  "origin",
+  "shape",
+  "source",
+  "atMs",
+  "parsed",
+  "type",
+  "event",
+  "keys",
+  "errorCode",
+]);
+
+function validateObservedMessage(input: unknown): ObservedMetaMessage {
+  const item = asRecord(input);
+  if (!item) throw new Error("message entry must be an object");
+  for (const key of Object.keys(item)) {
+    if (!OBSERVED_FIELDS.has(key)) throw new Error(`unexpected message field: ${key}`);
+  }
+  const { origin, shape, source, atMs, parsed, type, event, keys, errorCode } = item;
+  if (typeof origin !== "string" || (origin !== "other" && !isMetaRelatedHost(origin))) {
+    throw new Error("message origin must be a Meta host or other");
+  }
+  if (typeof shape !== "string" || !OBSERVED_SHAPES.has(shape)) {
+    throw new Error("message shape is invalid");
+  }
+  if (typeof source !== "string" || !OBSERVED_SOURCES.has(source)) {
+    throw new Error("message source is invalid");
+  }
+  if (!Number.isSafeInteger(atMs) || (atMs as number) < 0 || (atMs as number) > MAX_OBSERVED_AT_MS) {
+    throw new Error("message atMs must be a bounded non-negative integer");
+  }
+  if (typeof parsed !== "boolean") throw new Error("message parsed must be a boolean");
+  if (type !== undefined && (typeof type !== "string" || (type !== "other" && !isSafeEnumToken(type)))) {
+    throw new Error("message type must be an enum token");
+  }
+  if (event !== undefined && (typeof event !== "string" || (event !== "other" && !isSafeEnumToken(event)))) {
+    throw new Error("message event must be an enum token");
+  }
+  let validKeys: string[] | undefined;
+  if (keys !== undefined) {
+    if (!Array.isArray(keys) || keys.length > MAX_OBSERVED_KEYS) {
+      throw new Error("message keys must be a bounded array");
+    }
+    validKeys = [];
+    for (const k of keys) {
+      if (typeof k !== "string" || (k !== "other" && !isSafeKeyName(k))) {
+        throw new Error("message key is invalid");
+      }
+      validKeys.push(k);
+    }
+  }
+  if (errorCode !== undefined && (typeof errorCode !== "string" || !HANDLED_SIGNUP_ERROR_CODES.has(errorCode))) {
+    throw new Error("message errorCode must be a handled Meta signup error code");
+  }
+  return {
+    origin,
+    shape: shape as ObservedMessageShape,
+    source: source as ObservedMessageSource,
+    atMs: atMs as number,
+    parsed,
+    ...(type ? { type } : {}),
+    ...(event ? { event } : {}),
+    ...(validKeys?.length ? { keys: validKeys } : {}),
+    ...(errorCode ? { errorCode } : {}),
+  };
+}
+
 /** A session event as a server accepts it: it came from another window's `postMessage`, so it is re-checked. */
 export function validateSessionEvent(input: unknown): SessionEvent {
   const record = (input !== null && typeof input === "object" ? input : {}) as Record<string, unknown>;
@@ -230,10 +507,12 @@ export function validateSessionEvent(input: unknown): SessionEvent {
   const wabaId = field("wabaId");
   const phoneNumberId = field("phoneNumberId");
   const sdkStatus = field("sdkStatus");
-  const count = (key: "closedAfterMs" | "metaEvents"): number | undefined => {
+  const count = (key: "closedAfterMs" | "metaEvents" | "messagesDropped", max?: number): number | undefined => {
     const value = record[key];
     if (value === undefined) return undefined;
-    if (!Number.isSafeInteger(value) || (value as number) < 0) throw new Error(`${key} must be a non-negative integer`);
+    if (!Number.isSafeInteger(value) || (value as number) < 0 || (max !== undefined && (value as number) > max)) {
+      throw new Error(`${key} must be a non-negative integer`);
+    }
     return value as number;
   };
   const flag = (key: "focused" | "popupObserved"): boolean | undefined => {
@@ -244,8 +523,17 @@ export function validateSessionEvent(input: unknown): SessionEvent {
   };
   const closedAfterMs = count("closedAfterMs");
   const metaEvents = count("metaEvents");
+  const messagesDropped = count("messagesDropped", MAX_OBSERVED_DROPPED);
   const focused = flag("focused");
   const popupObserved = flag("popupObserved");
+  let messages: ObservedMetaMessage[] | undefined;
+  if (record.messages !== undefined) {
+    if (!Array.isArray(record.messages) || record.messages.length > MAX_OBSERVED_MESSAGES) {
+      throw new Error("messages must be a bounded array");
+    }
+    const validated = record.messages.map(validateObservedMessage);
+    if (validated.length > 0) messages = validated;
+  }
   return {
     event: event.trim(),
     ...(currentStep ? { currentStep } : {}),
@@ -258,6 +546,8 @@ export function validateSessionEvent(input: unknown): SessionEvent {
     ...(sdkStatus ? { sdkStatus } : {}),
     ...(popupObserved !== undefined ? { popupObserved } : {}),
     ...(metaEvents !== undefined ? { metaEvents } : {}),
+    ...(messages ? { messages } : {}),
+    ...(messagesDropped !== undefined ? { messagesDropped } : {}),
   };
 }
 
@@ -283,8 +573,15 @@ export function lostWindow({ closedAfterMs, focused }: { closedAfterMs: number; 
   return metaEvents === 0 && (closedAfterMs < LOST_WINDOW_MS || !focused);
 }
 
+type SessionResourceValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly Record<string, string | number | boolean | null | readonly string[]>[];
+
 /** A validated session event as an audit line's resource: the close facts only when the page sent them. */
-export function sessionEventResource(e: SessionEvent): Record<string, string | number | boolean | null> {
+export function sessionEventResource(e: SessionEvent): Record<string, SessionResourceValue> {
   return {
     event: e.event,
     currentStep: e.currentStep ?? null,
@@ -296,6 +593,8 @@ export function sessionEventResource(e: SessionEvent): Record<string, string | n
     ...(e.sdkStatus ? { sdkStatus: e.sdkStatus } : {}),
     ...(e.popupObserved !== undefined ? { popupObserved: e.popupObserved } : {}),
     ...(e.metaEvents !== undefined ? { metaEvents: e.metaEvents } : {}),
+    ...(e.messages?.length ? { messages: e.messages.map((m) => ({ ...m })) } : {}),
+    ...(e.messagesDropped ? { messagesDropped: e.messagesDropped } : {}),
   };
 }
 

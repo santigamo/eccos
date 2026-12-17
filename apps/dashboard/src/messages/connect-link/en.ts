@@ -103,6 +103,7 @@ export const en = {
     question: "Did you finish in Meta?",
     finished: "Yes, I finished",
     reopen: "No, open Meta again",
+    stillOpen: { line: "Still in Meta's window, or finished there?", action: "See what to do" },
     told: {
       title: "Your number is not connected yet",
       line: "What you did in Meta did not reach Eccos.",

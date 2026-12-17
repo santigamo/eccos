@@ -294,6 +294,28 @@ describe("the landing", () => {
         sdkStatus: "unknown",
         popupObserved: true,
         metaEvents: 1,
+        messages: [
+          {
+            origin: "www.facebook.com",
+            shape: "json",
+            source: "popup",
+            atMs: expect.any(Number),
+            parsed: true,
+            type: "WA_EMBEDDED_SIGNUP",
+            event: "CANCEL",
+            keys: ["data.current_step", "event", "type"],
+          },
+          {
+            origin: "www.facebook.com",
+            shape: "json",
+            source: "none",
+            atMs: expect.any(Number),
+            parsed: true,
+            type: "WA_EMBEDDED_SIGNUP",
+            event: "CANCEL",
+            keys: ["data.current_step", "event", "type"],
+          },
+        ],
       },
     ]);
   });
@@ -443,6 +465,81 @@ describe("the landing", () => {
       await opens(again);
       await closes({ after: 45_000, focused: true });
       expect(again.textContent).toContain(en.cancelled);
+      expect(again.textContent).toContain(en.lost.stillOpen.line);
+    });
+
+    test("a slow focused silent close offers the lost-window escape hatch; a confirmed CANCEL hides it", async () => {
+      const host = await mount(es);
+      await opens(host);
+      await closes({ after: 45_000, focused: true });
+      expect(host.textContent).toContain(es.lost.stillOpen.line);
+      await act(async () => byText(host, es.lost.stillOpen.action)?.click());
+      expect(host.textContent).toContain(es.lost.title);
+      expect(events).toContainEqual({ event: "LOST_WINDOW_REPORTED" });
+      await act(async () => byText(host, es.lost.finished)?.click());
+      expect(host.textContent).toContain(es.lost.told.title);
+
+      // A confirmed CANCEL hides the escape hatch.
+      act(() => unmount?.());
+      const confirmed = await mount(en);
+      await opens(confirmed);
+      await closes({ after: 45_000, focused: true });
+      expect(confirmed.textContent).toContain(en.lost.stillOpen.line);
+      await metaPosts("CANCEL");
+      expect(confirmed.textContent).not.toContain(en.lost.stillOpen.line);
+    });
+
+    test("a FINISH arriving after a slow focused close promotes the cancel notice to the lost screen", async () => {
+      const host = await mount();
+      await opens(host);
+      await closes({ after: 45_000, focused: true });
+      expect(host.textContent).toContain(en.cancelled);
+      await metaPosts("FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING");
+      expect(host.textContent).toContain(en.lost.title);
+    });
+
+    test("dropped Meta messages are recorded on POPUP_CLOSED and post-close drops flush as META_MESSAGES", async () => {
+      const host = await mount();
+      await opens(host);
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent("message", { origin: "https://evil.test", data: { type: "NOISE" } }));
+        window.dispatchEvent(new MessageEvent("message", { origin: "https://connect.facebook.net", data: "cb=1&code=AQB-secret" }));
+      });
+      await closes({ after: 45_000, focused: true });
+      await act(async () => void (await new Promise((r) => setTimeout(r, 25))));
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          event: "POPUP_CLOSED",
+          metaEvents: 0,
+          messages: [{ origin: "connect.facebook.net", shape: "string", source: "none", atMs: expect.any(Number), parsed: false }],
+        }),
+      );
+      expect(JSON.stringify(events)).not.toContain("AQB-secret");
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            origin: "https://business.meta.com",
+            data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "4563004" } }),
+          }),
+        );
+      });
+      await act(async () => void (await new Promise((r) => setTimeout(r, 25))));
+      expect(events).toContainEqual({
+        event: "META_MESSAGES",
+        messages: [
+          {
+            origin: "business.meta.com",
+            shape: "json",
+            source: "none",
+            atMs: expect.any(Number),
+            parsed: false,
+            type: "WA_EMBEDDED_SIGNUP",
+            event: "ERROR",
+            keys: ["data.error_code", "event", "type"],
+            errorCode: "4563004",
+          },
+        ],
+      });
     });
 
     test("a quick close after Meta posted a step is the ordinary cancel", async () => {

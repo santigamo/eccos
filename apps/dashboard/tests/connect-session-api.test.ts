@@ -159,6 +159,39 @@ describe("handleConnectSession", () => {
   test("event: malformed close facts are a bad request", async () => {
     const { call } = harness();
     expect((await call("event", { state: STATE, event: { event: "POPUP_CLOSED", focused: "no" } })).status).toBe(400);
+    expect(
+      (
+        await call("event", {
+          state: STATE,
+          event: { event: "POPUP_CLOSED", messages: [{ origin: "evil.test", shape: "string", source: "other", atMs: 10, parsed: false }] },
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await call("event", {
+          state: STATE,
+          event: {
+            event: "META_MESSAGES",
+            messages: [{ origin: "www.facebook.com", shape: "json", source: "popup", atMs: 100, parsed: false, type: "EAAGm0PX4ZCpsSecret" }],
+          },
+        })
+      ).status,
+    ).toBe(400);
+  });
+
+  test("event: observed Meta messages are audited on connect sessions too", async () => {
+    const logged: string[] = [];
+    const info = console.info;
+    console.info = (line: string) => void logged.push(String(line));
+    const messages = [{ origin: "staticxx.facebook.com", shape: "string", source: "other", atMs: 250, parsed: false }];
+    try {
+      expect((await harness().call("event", { state: STATE, event: { event: "POPUP_CLOSED", closedAfterMs: 35_000, focused: true, metaEvents: 0, messages } })).status).toBe(200);
+    } finally {
+      console.info = info;
+    }
+    const audit = JSON.parse(logged.find((line) => line.includes('"action":"connect_session_event"')) ?? "{}");
+    expect(audit.resource).toMatchObject({ via: "connect_session", event: "POPUP_CLOSED", messages });
   });
 
   test("refuses a request with no state, an empty code or an unknown action", async () => {

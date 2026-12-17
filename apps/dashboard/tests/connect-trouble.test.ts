@@ -61,6 +61,9 @@ describe("help to the founder", () => {
     const lost = (afterMs: number, focused: boolean) => helpContext({ path: "business-app", stage: "Meta", feedback: { tone: "notice", text: "x", lost: { afterMs, focused } } });
     expect(lost(2400, true)).toContain("Lost Meta's window 2.4 s after opening, no Meta message");
     expect(lost(31_000, false)).toContain("Lost Meta's window 31.0 s after opening, no Meta message, page without focus");
+    expect(
+      helpContext({ path: "business-app", stage: "Meta", feedback: { tone: "notice", text: "x", silentClose: { afterMs: 35_000, focused: true } } }),
+    ).toContain("Closed 35.0 s after opening, no Meta message");
   });
 
   test("the context carries the path, the step, and Meta's references", () => {

@@ -735,6 +735,85 @@ describe("the add-number dialog in a real DOM", () => {
     expect(events).toMatchObject([{ event: "ERROR", errorCode: "3441067", sessionId: "f34b51d" }]);
   });
 
+  test("records dropped Meta-origin messages on POPUP_CLOSED without counting them as metaEvents, and flushes post-close drops once", async () => {
+    const events: Record<string, unknown>[] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: Record<string, unknown> }).data);
+      return { ok: true };
+    };
+    const { popup } = await openObserved();
+    await settle();
+    await act(async () => {
+      // Unrelated same-origin noise: ignored.
+      window.dispatchEvent(new MessageEvent("message", { origin: "https://app.eccos.chat", data: { type: "devtools" } }));
+      // FB SDK xd_arbiter string with a code: shape recorded, code never kept.
+      window.dispatchEvent(
+        new MessageEvent("message", { origin: "https://staticxx.facebook.com", data: "cb=f123&code=AQB-secret" }),
+      );
+      // Dropped message from business.meta.com on the popup with a handled Meta error code.
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://business.meta.com",
+          source: popup as unknown as MessageEventSource,
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "3441067", error_message: "secret" } }),
+        }),
+      );
+    });
+    await act(async () => loginCallback?.({ authResponse: null, status: "unknown" }));
+    await wait(40);
+    expect(events).toEqual([
+      expect.objectContaining({
+        event: "POPUP_CLOSED",
+        metaEvents: 0,
+        messages: [
+          { origin: "staticxx.facebook.com", shape: "string", source: "none", atMs: expect.any(Number), parsed: false },
+          {
+            origin: "business.meta.com",
+            shape: "json",
+            source: "popup",
+            atMs: expect.any(Number),
+            parsed: false,
+            type: "WA_EMBEDDED_SIGNUP",
+            event: "ERROR",
+            keys: ["data.error_code", "data.error_message", "event", "type"],
+            errorCode: "3441067",
+          },
+        ],
+      }),
+    ]);
+    expect(JSON.stringify(events)).not.toContain("AQB-secret");
+    expect(JSON.stringify(events)).not.toContain("secret");
+
+    // A dropped Meta message arriving AFTER POPUP_CLOSED flushed (e.g. "Report the error" in a still-open window)
+    // is debounced into one META_MESSAGES event.
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://www.facebook.com",
+          source: popup as unknown as MessageEventSource,
+          data: { type: "WA_REPORT_ERROR", error_code: "4563004" },
+        }),
+      );
+    });
+    await wait(40);
+    expect(events).toHaveLength(2);
+    expect(events[1]).toEqual({
+      event: "META_MESSAGES",
+      messages: [
+        {
+          origin: "www.facebook.com",
+          shape: "object",
+          source: "popup",
+          atMs: expect.any(Number),
+          parsed: false,
+          type: "WA_REPORT_ERROR",
+          keys: ["error_code", "type"],
+          errorCode: "4563004",
+        },
+      ],
+    });
+  });
+
   /** Open an observable Meta window on the Business app path; returns the window and a way to post as it. */
   async function openObserved(popupWatchdogMs?: number) {
     const popup = { closed: false };

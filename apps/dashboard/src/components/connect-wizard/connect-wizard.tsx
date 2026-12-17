@@ -30,6 +30,7 @@ const PICKED_SCREEN: Partial<Record<PickedBlocker, Trouble>> = {
   page: "page",
   provider: "provider",
   unverified: "unverified",
+  lost: "lost",
   finished: "lost-finished",
 };
 
@@ -151,7 +152,8 @@ export function ConnectWizard({
   function pick(picked: PickedBlocker) {
     track("es_blocker_picked", { blocker: picked });
     if (picked === "other") setWriting(true);
-    // Recorded so whoever looks into the number sees the customer said they finished in Meta.
+    // Recorded so whoever looks into the number sees a late-severed window or finished flow.
+    if (picked === "lost") void recordConnectSessionEvent({ data: { event: "LOST_WINDOW_REPORTED" } }).catch(() => {});
     if (picked === "finished") void recordConnectSessionEvent({ data: { event: "LOST_WINDOW_FINISHED" } }).catch(() => {});
     const screen = PICKED_SCREEN[picked];
     if (screen) show(screen);
