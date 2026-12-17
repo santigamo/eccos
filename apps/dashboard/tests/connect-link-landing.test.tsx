@@ -294,6 +294,32 @@ describe("the landing", () => {
         sdkStatus: "unknown",
         popupObserved: true,
         metaEvents: 1,
+        messages: [
+          {
+            origin: "www.facebook.com",
+            shape: "json",
+            source: "popup",
+            count: 1,
+            firstAtMs: expect.any(Number),
+            lastAtMs: expect.any(Number),
+            parsed: true,
+            type: "WA_EMBEDDED_SIGNUP",
+            event: "CANCEL",
+            keys: ["current_step", "data", "event", "type"],
+          },
+          {
+            origin: "www.facebook.com",
+            shape: "json",
+            source: "none",
+            count: 1,
+            firstAtMs: expect.any(Number),
+            lastAtMs: expect.any(Number),
+            parsed: true,
+            type: "WA_EMBEDDED_SIGNUP",
+            event: "CANCEL",
+            keys: ["current_step", "data", "event", "type"],
+          },
+        ],
       },
     ]);
   });
@@ -443,6 +469,166 @@ describe("the landing", () => {
       await opens(again);
       await closes({ after: 45_000, focused: true });
       expect(again.textContent).toContain(en.cancelled);
+      expect(again.textContent).toContain(en.lost.stillOpen.line);
+    });
+
+    test("a slow focused silent close offers the lost-window escape hatch without block markup inside output; a confirmed CANCEL hides it", async () => {
+      const host = await mount(es);
+      await opens(host);
+      await closes({ after: 45_000, focused: true });
+      expect(host.textContent).toContain(es.lost.stillOpen.line);
+      expect(host.querySelector("output p")).toBeNull();
+      await act(async () => byText(host, es.lost.stillOpen.action)?.click());
+      expect(host.textContent).toContain(es.lost.title);
+      expect(events).toContainEqual({ event: "LOST_WINDOW_REPORTED" });
+      await act(async () => byText(host, es.lost.finished)?.click());
+      expect(host.textContent).toContain(es.lost.told.title);
+
+      // A confirmed CANCEL hides the escape hatch.
+      act(() => unmount?.());
+      const confirmed = await mount(en);
+      await opens(confirmed);
+      await closes({ after: 45_000, focused: true });
+      expect(confirmed.textContent).toContain(en.lost.stillOpen.line);
+      await metaPosts("CANCEL");
+      expect(confirmed.textContent).not.toContain(en.lost.stillOpen.line);
+    });
+
+    test("a FINISH arriving after a slow focused close skips Did you finish? straight to told and records LOST_WINDOW_FINISHED", async () => {
+      const host = await mount();
+      await opens(host);
+      await closes({ after: 45_000, focused: true });
+      expect(host.textContent).toContain(en.cancelled);
+      await metaPosts("FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING");
+      expect(host.textContent).toContain(en.lost.told.title);
+      expect(host.textContent).not.toContain(en.lost.question);
+      expect(events.filter((e) => (e as { event?: string }).event === "LOST_WINDOW_FINISHED")).toHaveLength(1);
+      await metaPosts("CANCEL");
+      expect(host.textContent).toContain(en.lost.told.title);
+    });
+
+    test("dropped Meta messages are recorded on POPUP_CLOSED, post-close drops cap at 2 META_MESSAGES, and focus timing is captured", async () => {
+      const host = await mount();
+      await opens(host);
+      Date.now = () => openedAt + 350;
+      window.dispatchEvent(new Event("blur"));
+      Date.now = () => openedAt + 44_900;
+      window.dispatchEvent(new Event("focus"));
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent("message", { origin: "https://evil.test", data: { type: "NOISE" } }));
+        window.dispatchEvent(new MessageEvent("message", { origin: "https://connect.facebook.net", data: "cb=1&code=AQB-secret" }));
+        window.dispatchEvent(new MessageEvent("message", { origin: "https://connect.facebook.net", data: "cb=2&code=AQB-secret" }));
+      });
+      await closes({ after: 45_000, focused: true });
+      await act(async () => void (await new Promise((r) => setTimeout(r, 25))));
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          event: "POPUP_CLOSED",
+          lastBlurMs: 350,
+          lastFocusMs: 44_900,
+          metaEvents: 0,
+          messages: [
+            {
+              origin: "connect.facebook.net",
+              shape: "string",
+              source: "none",
+              count: 2,
+              firstAtMs: expect.any(Number),
+              lastAtMs: expect.any(Number),
+              parsed: false,
+            },
+          ],
+        }),
+      );
+      expect(JSON.stringify(events)).not.toContain("AQB-secret");
+      for (const code of ["4563004", "3441067", "9876543"]) {
+        await act(async () => {
+          window.dispatchEvent(
+            new MessageEvent("message", {
+              origin: "https://business.meta.com",
+              data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: code } }),
+            }),
+          );
+        });
+        await act(async () => void (await new Promise((r) => setTimeout(r, 25))));
+      }
+      const late = events.filter((e) => (e as { event?: string }).event === "META_MESSAGES");
+      expect(late).toHaveLength(2);
+      expect(late[0]).toEqual({
+        event: "META_MESSAGES",
+        messages: [
+          {
+            origin: "business.meta.com",
+            shape: "json",
+            source: "none",
+            count: 1,
+            firstAtMs: expect.any(Number),
+            lastAtMs: expect.any(Number),
+            parsed: false,
+            type: "WA_EMBEDDED_SIGNUP",
+            event: "ERROR",
+            keys: ["data", "error_code", "event", "type"],
+            errorCode: "4563004",
+          },
+        ],
+      });
+    });
+
+    test("success sends one META_MESSAGES baseline (even with 0 messages) and ignores late drops afterward", async () => {
+      const host = await mount();
+      await opens(host);
+      Date.now = () => openedAt + 12_000;
+      await answer({ authResponse: { code: "c-ok" }, status: "connected" });
+      Date.now = realNow;
+      expect(events).toEqual([
+        expect.objectContaining({
+          event: "META_MESSAGES",
+          sdkStatus: "connected",
+          popupObserved: false,
+          metaEvents: 0,
+          closedAfterMs: 12_000,
+        }),
+      ]);
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent("message", { origin: "https://connect.facebook.net", data: "cb=late" }));
+      });
+      await act(async () => void (await new Promise((r) => setTimeout(r, 25))));
+      expect(events).toHaveLength(1);
+    });
+
+    test("dropped messages from an earlier attempt's popup are excluded from the new attempt's collector", async () => {
+      const popups: object[] = [];
+      sdk.login = (callback, options) => {
+        realLogin(callback, options);
+        popups.push(window.open("https://www.facebook.com/", "_blank") as object);
+      };
+      const host = await mount();
+      await opens(host);
+      await closes();
+      await act(async () => void (await new Promise((r) => setTimeout(r, 25))));
+      events = [];
+      await opens(host, en.lost.reopen);
+      expect(popups).toHaveLength(2);
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            origin: "https://business.meta.com",
+            source: popups[0] as unknown as MessageEventSource,
+            data: { type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "3441067" } },
+          }),
+        );
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            origin: "https://business.meta.com",
+            source: popups[1] as unknown as MessageEventSource,
+            data: { type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "4563004" } },
+          }),
+        );
+      });
+      await closes();
+      await act(async () => void (await new Promise((r) => setTimeout(r, 25))));
+      const closed = events.find((e) => (e as { event?: string }).event === "POPUP_CLOSED") as { messages?: Array<{ errorCode?: string }> };
+      expect(closed?.messages?.map((m) => m.errorCode)).toEqual(["4563004"]);
     });
 
     test("a quick close after Meta posted a step is the ordinary cancel", async () => {
@@ -462,24 +648,21 @@ describe("the landing", () => {
       expect(host.textContent).not.toContain(en.lost.title);
     });
 
-    test.each([
-      ["a step", "STEP", { current_step: "ASSET_SELECTION" }],
-      ["FINISH", "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING", {}],
-    ])("%s after the close shows the window alive: it stays lost", async (_, event, data) => {
+    test("a step after the close shows the window alive: it stays lost", async () => {
       const host = await lost();
-      await metaPosts(event, data);
+      await metaPosts("STEP", { current_step: "ASSET_SELECTION" });
       expect(host.textContent).toContain(en.lost.title);
       expect(host.textContent).not.toContain(en.cancelled);
     });
 
-    test("Meta's CANCEL after a FINISH is its last screen closing, not a cancel: it stays lost", async () => {
+    test("a late FINISH on the lost screen skips Did you finish? straight to told, and CANCEL after FINISH keeps it there", async () => {
       const host = await lost();
       await metaPosts("FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING");
+      expect(host.textContent).toContain(en.lost.told.title);
+      expect(events.filter((e) => (e as { event?: string }).event === "LOST_WINDOW_FINISHED")).toHaveLength(1);
       await metaPosts("CANCEL");
-      expect(host.textContent).toContain(en.lost.title);
+      expect(host.textContent).toContain(en.lost.told.title);
       expect(host.textContent).not.toContain(en.cancelled);
-      await act(async () => byText(host, en.lost.finished)?.click());
-      await metaPosts("CANCEL");
       await act(async () => byText(host, en.lost.told.notFinished)?.click());
       expect(host.textContent).toContain(en.lost.title);
     });

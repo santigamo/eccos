@@ -49,9 +49,16 @@ export function TroubleStep({
 
   switch (trouble) {
     case "stuck":
-      return <StuckStep onPick={onPick} onReopen={() => onRetry()} onOtherNumber={onOtherNumber} />;
+      return (
+        <StuckStep
+          silent={Boolean(feedback?.tone === "notice" && feedback.silentClose)}
+          onPick={onPick}
+          onReopen={() => onRetry()}
+          onOtherNumber={onOtherNumber}
+        />
+      );
     case "lost":
-      return <LostStep onPick={onPick} onReopen={() => onRetry()} onOtherNumber={onOtherNumber} />;
+      return <LostStep onPick={onPick} onReopen={() => onRetry()} onBack={onBack} onOtherNumber={onOtherNumber} />;
     case "lost-finished":
       return <LostFinishedStep onBack={onBack ?? onOtherNumber} onWrite={onWrite} />;
     case "said":

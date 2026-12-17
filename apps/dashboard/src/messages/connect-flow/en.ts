@@ -138,6 +138,7 @@ export const en = {
     reopen: { action: "Open Meta again" },
     otherNumber: { action: "Use another number" },
     other: { action: "Something else" },
+    stillOpen: { line: "Still in Meta's window, or finished there?", action: "See what to do" },
   },
 
   /** The SDK said Meta's window closed, but nothing shows it did: it may still be open. */

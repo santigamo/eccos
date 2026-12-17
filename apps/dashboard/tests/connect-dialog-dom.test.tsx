@@ -735,6 +735,208 @@ describe("the add-number dialog in a real DOM", () => {
     expect(events).toMatchObject([{ event: "ERROR", errorCode: "3441067", sessionId: "f34b51d" }]);
   });
 
+  test("records deduped Meta messages on POPUP_CLOSED and caps post-close META_MESSAGES at 2", async () => {
+    const events: Record<string, unknown>[] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: Record<string, unknown> }).data);
+      return { ok: true };
+    };
+    const { popup } = await openObserved();
+    await settle();
+    await act(async () => {
+      // Unrelated same-origin noise: ignored.
+      window.dispatchEvent(new MessageEvent("message", { origin: "https://app.eccos.chat", data: { type: "devtools" } }));
+      // FB SDK xd_arbiter strings with a code: deduped to count: 2, code never kept.
+      window.dispatchEvent(new MessageEvent("message", { origin: "https://staticxx.facebook.com", data: "cb=f1&code=AQB-secret" }));
+      window.dispatchEvent(new MessageEvent("message", { origin: "https://staticxx.facebook.com", data: "cb=f2&code=AQB-secret" }));
+      // Dropped message from business.meta.com on the popup with a Meta error code.
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://business.meta.com",
+          source: popup as unknown as MessageEventSource,
+          data: JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "3441067", error_message: "secret" } }),
+        }),
+      );
+    });
+    await act(async () => loginCallback?.({ authResponse: null, status: "unknown" }));
+    await wait(40);
+    expect(events).toEqual([
+      expect.objectContaining({
+        event: "POPUP_CLOSED",
+        metaEvents: 0,
+        messages: [
+          {
+            origin: "staticxx.facebook.com",
+            shape: "string",
+            source: "none",
+            count: 2,
+            firstAtMs: expect.any(Number),
+            lastAtMs: expect.any(Number),
+            parsed: false,
+          },
+          {
+            origin: "business.meta.com",
+            shape: "json",
+            source: "popup",
+            count: 1,
+            firstAtMs: expect.any(Number),
+            lastAtMs: expect.any(Number),
+            parsed: false,
+            type: "WA_EMBEDDED_SIGNUP",
+            event: "ERROR",
+            keys: ["data", "error_code", "error_message", "event", "type"],
+            errorCode: "3441067",
+          },
+        ],
+      }),
+    ]);
+    expect(JSON.stringify(events)).not.toContain("AQB-secret");
+    expect(JSON.stringify(events)).not.toContain("secret");
+
+    // Three separate post-close batches: debounced and capped at 2 META_MESSAGES sends.
+    for (const code of ["4563004", "3441067", "9876543"]) {
+      await act(async () => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            origin: "https://www.facebook.com",
+            source: popup as unknown as MessageEventSource,
+            data: { type: "WA_REPORT_ERROR", error_code: code },
+          }),
+        );
+      });
+      await wait(40);
+    }
+    expect(events).toHaveLength(3);
+    expect(events[1]).toEqual({
+      event: "META_MESSAGES",
+      messages: [
+        {
+          origin: "www.facebook.com",
+          shape: "object",
+          source: "popup",
+          count: 1,
+          firstAtMs: expect.any(Number),
+          lastAtMs: expect.any(Number),
+          parsed: false,
+          type: "other",
+          keys: ["error_code", "type"],
+          errorCode: "4563004",
+        },
+      ],
+    });
+    expect(events[2]).toMatchObject({ event: "META_MESSAGES", messages: [expect.objectContaining({ errorCode: "3441067" })] });
+  });
+
+  test("success sends one META_MESSAGES healthy baseline and ignores late drops afterward", async () => {
+    const events: Record<string, unknown>[] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: Record<string, unknown> }).data);
+      return { ok: true };
+    };
+    const { popup } = await openObserved();
+    await settle();
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { origin: "https://staticxx.facebook.com", data: "cb=ok" }));
+    });
+    await act(async () => {
+      loginCallback?.({ authResponse: { code: "code-1" }, status: "connected" });
+      loginCallback?.({ authResponse: { code: "code-1" }, status: "connected" });
+    });
+    await settle();
+    expect(events).toEqual([
+      expect.objectContaining({
+        event: "META_MESSAGES",
+        sdkStatus: "connected",
+        popupObserved: true,
+        metaEvents: 0,
+        closedAfterMs: expect.any(Number),
+        messages: [
+          {
+            origin: "staticxx.facebook.com",
+            shape: "string",
+            source: "none",
+            count: 1,
+            firstAtMs: expect.any(Number),
+            lastAtMs: expect.any(Number),
+            parsed: false,
+          },
+        ],
+      }),
+    ]);
+
+    // Late dropped Meta messages after success never trigger another META_MESSAGES send.
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          origin: "https://business.meta.com",
+          source: popup as unknown as MessageEventSource,
+          data: { type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "4563004" } },
+        }),
+      );
+    });
+    await wait(40);
+    expect(events).toHaveLength(1);
+  });
+
+  test("records lastBlurMs and lastFocusMs relative to opening on POPUP_CLOSED", async () => {
+    const events: Record<string, unknown>[] = [];
+    stubs.recordConnectSessionEvent = async (input: unknown) => {
+      events.push((input as { data: Record<string, unknown> }).data);
+      return { ok: true };
+    };
+    const realNow = Date.now;
+    let now = realNow();
+    Date.now = () => now;
+    try {
+      await openObserved();
+      await settle();
+      now += 400;
+      window.dispatchEvent(new Event("blur"));
+      now += 29_500;
+      window.dispatchEvent(new Event("focus"));
+      now += 100;
+      await act(async () => loginCallback?.({ authResponse: null, status: "unknown" }));
+      // Blur/focus after the callback must not overwrite the recorded timing.
+      now += 5_000;
+      window.dispatchEvent(new Event("blur"));
+      Date.now = realNow;
+      await wait(40);
+      expect(events).toEqual([
+        expect.objectContaining({
+          event: "POPUP_CLOSED",
+          closedAfterMs: 30_000,
+          lastBlurMs: 400,
+          lastFocusMs: 29_900,
+        }),
+      ]);
+
+      // Severed popup pattern: opener blurred when popup opened, never regained focus before callback.
+      events.length = 0;
+      act(() => unmount?.());
+      document.body.innerHTML = "";
+      now = realNow();
+      Date.now = () => now;
+      await openObserved();
+      await settle();
+      now += 300;
+      window.dispatchEvent(new Event("blur"));
+      now += 29_700;
+      await act(async () => loginCallback?.({ authResponse: null, status: "unknown" }));
+      Date.now = realNow;
+      await wait(40);
+      expect(events).toEqual([
+        expect.objectContaining({
+          event: "POPUP_CLOSED",
+          closedAfterMs: 30_000,
+          lastBlurMs: 300,
+        }),
+      ]);
+      expect(events[0]?.lastFocusMs).toBeUndefined();
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
   /** Open an observable Meta window on the Business app path; returns the window and a way to post as it. */
   async function openObserved(popupWatchdogMs?: number) {
     const popup = { closed: false };

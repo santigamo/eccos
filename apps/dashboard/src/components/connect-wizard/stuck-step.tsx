@@ -15,10 +15,13 @@ const STUCK: ["login" | "qr" | "refused", LucideIcon][] = [
 
 /** 3: Meta's window closed with no word from Meta. One click names where; the green button is the answer to a slip. */
 export function StuckStep({
+  silent = false,
   onPick,
   onReopen,
   onOtherNumber,
 }: {
+  /** Meta posted nothing before the window closed: it may have been cut off after 10 s instead of cancelled. */
+  silent?: boolean;
   onPick: (picked: PickedBlocker) => void;
   onReopen: () => void;
   onOtherNumber: () => void;
@@ -38,6 +41,14 @@ export function StuckStep({
           />
         ))}
       </div>
+      {silent ? (
+        <p className="m-0 border-l-2 border-(--line-strong) py-0.5 pl-4 text-sm text-muted-foreground">
+          {t.stillOpen.line}{" "}
+          <button type="button" onClick={() => onPick("lost")} className={TEXT_LINK}>
+            {t.stillOpen.action}
+          </button>
+        </p>
+      ) : null}
       <WizardFooter>
         <p className="m-0 text-sm text-muted-foreground">
           <button type="button" onClick={onOtherNumber} className={TEXT_LINK}>
@@ -67,10 +78,12 @@ export function StuckStep({
 export function LostStep({
   onPick,
   onReopen,
+  onBack,
   onOtherNumber,
 }: {
   onPick: (picked: PickedBlocker) => void;
   onReopen: () => void;
+  onBack?: () => void;
   onOtherNumber: () => void;
 }) {
   const { lost: t, stuck } = useConnectCopy();
@@ -79,7 +92,7 @@ export function LostStep({
       <WizardHeading title={t.title}>{t.line}</WizardHeading>
       <p className="m-0 text-sm font-medium text-foreground">{t.label}</p>
       <WizardFooter>
-        <TextAction onClick={onOtherNumber}>{stuck.otherNumber.action}</TextAction>
+        {onBack ? <BackAction onClick={onBack} /> : <TextAction onClick={onOtherNumber}>{stuck.otherNumber.action}</TextAction>}
         <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
           <Button
             type="button"

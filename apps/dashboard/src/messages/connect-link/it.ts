@@ -94,6 +94,7 @@ export const it: ConnectLinkCopy = {
     question: "Hai finito su Meta?",
     finished: "Sì, ho finito",
     reopen: "No, riapri Meta",
+    stillOpen: { line: "Sei ancora nella finestra di Meta o hai finito?", action: "Vedi cosa fare" },
     told: {
       title: "Il tuo numero non è ancora collegato",
       line: "Quello che hai fatto su Meta non è arrivato a Eccos.",

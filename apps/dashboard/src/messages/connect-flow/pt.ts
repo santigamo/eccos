@@ -119,6 +119,7 @@ export const pt: ConnectCopy = {
     reopen: { action: "Reabrir a Meta" },
     otherNumber: { action: "Usar outro número" },
     other: { action: "Outra coisa" },
+    stillOpen: { line: "Ainda está na janela da Meta ou já terminou?", action: "Ver o que fazer" },
   },
 
   lost: {

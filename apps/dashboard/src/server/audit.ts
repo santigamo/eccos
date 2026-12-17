@@ -167,6 +167,11 @@ export type SensitiveAction =
   /** A support copilot host token minted, which starts one session of the account's quota. */
   | "copilot_session_start";
 
+export type AuditResourceScalar = string | number | boolean | null;
+export type AuditResourceValue =
+  | AuditResourceScalar
+  | readonly Record<string, AuditResourceScalar | readonly string[]>[];
+
 export interface AuditEvent {
   action: SensitiveAction;
   /** Who acted. Email domain only is acceptable when the address itself is
@@ -176,7 +181,7 @@ export interface AuditEvent {
   accountId: string | null;
   /** Resource selectors (wabaId, deliveryId…). Values must be non-sensitive
    * identifiers only. */
-  resource?: Record<string, string | number | boolean | null>;
+  resource?: Record<string, AuditResourceValue>;
   outcome: "success" | "denied" | "failed";
   detail?: string;
   /** Set when an agent acted through MCP, with its OAuth client id. */
