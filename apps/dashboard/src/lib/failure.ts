@@ -186,11 +186,16 @@ export function outboundErrorReading(
   raw: string | null,
   failedCode: string | null | undefined,
   m: ErrorCopy["meta"] = en.meta,
-): { code: string | null; title: string | null; detail: string } | null {
+): { code: string | null; title: string | null; detail: string; reason: string } | null {
   if (!raw && failedCode === undefined) return null;
   const reading = raw ? errorReading(raw) : null;
-  if (reading && !reading.code) return { code: null, title: null, detail: reading.text };
+  if (reading && !reading.code) return { code: null, title: null, detail: reading.text, reason: reading.text };
   const code = reading ? reading.code : (failedCode ?? null);
   const copy = metaErrorCopy(code, reading?.text ?? null, m);
-  return { code, title: copy.title, detail: copy.detail };
+  return { code, title: copy.title, detail: copy.detail, reason: metaReason(code, reading?.text ?? null, m) };
+}
+
+/** A failure in a few words, for a log row: the console's title for a code it knows, else Meta's own sentence. */
+export function metaReason(code: string | null, message: string | null, m: ErrorCopy["meta"] = en.meta): string {
+  return knownMetaError(code, m)?.title ?? message ?? m.unknown.title;
 }

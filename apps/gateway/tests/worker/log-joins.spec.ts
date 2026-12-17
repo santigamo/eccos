@@ -79,7 +79,7 @@ describe("ingest links every event to the batch that carries it", () => {
   });
 });
 
-describe("listInbound resolves both joins", () => {
+describe("listInbound resolves its joins", () => {
   it("carries the batch's state, attempts and moment", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       i.ingest([REPLY]);
@@ -132,6 +132,15 @@ describe("listInbound resolves both joins", () => {
       i.logOutbound(null, "34600000000", "{}", "failed", '{"code":1}', "api", "PNID1");
       i.ingest([REPLY]);
       expect(i.listInbound()[0]?.outbound_id ?? null).toBeNull();
+      expect(i.listInbound()[0]?.outbound_recipient ?? null).toBeNull();
+    });
+  });
+
+  it("a status never takes its recipient from an inbound message", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.ingest([REPLY, statusEvent("delivered", "wamid.M1", 1_700_000_005_000)]);
+      const status = i.listInbound().find((row) => row.type === "delivered");
+      expect(status?.outbound_recipient ?? null).toBeNull();
     });
   });
 

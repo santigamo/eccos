@@ -233,13 +233,12 @@ function messageColumns(m: LogsCopy, onOpen?: (row: OutboundRow) => void, showPh
         const failed = failedEvent(info.row.original);
         const error = outboundErrorReading(info.getValue(), failed ? (failed.errorCode ?? null) : undefined, meta);
         if (!error) return EMPTY_CELL;
-        // The reason in words; the code and the detail stay in the hover and the sheet.
         const line = [error.code, error.title ? `${error.title}. ${error.detail}` : error.detail]
           .filter(Boolean)
           .join(" · ");
         return (
           <span className="line-clamp-2 max-w-sm [overflow-wrap:anywhere]" title={line}>
-            {error.title ?? error.detail}
+            {error.reason}
           </span>
         );
       },

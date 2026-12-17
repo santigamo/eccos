@@ -1414,7 +1414,7 @@ export class EccosGateway extends DurableObject<Env> {
   // --- Operator API (read models + retry trigger; consumed via GatewayRPC) ---
 
   /**
-   * One page of the event log, with both of its joins resolved.
+   * One page of the event log, with its joins resolved.
    *
    * The joins are the point. An event alone answers "what arrived"; an operator
    * asks "what did the relay DO with it", and that needs the batch it went out
@@ -1461,7 +1461,7 @@ export class EccosGateway extends DurableObject<Env> {
          FROM inbound_events e
          LEFT JOIN deliveries d ON d.id = e.delivery_id
          LEFT JOIN outbound_messages o ON o.transport_message_id = e.transport_message_id
-         LEFT JOIN messages m ON m.id = e.transport_message_id
+         LEFT JOIN messages m ON m.id = e.transport_message_id AND m.direction != 'in'
          WHERE ${where.join(" AND ")}
          ORDER BY e.id DESC LIMIT ?`,
         ...params,

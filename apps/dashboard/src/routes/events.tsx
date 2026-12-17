@@ -22,7 +22,7 @@ import { RefreshControls } from "../components/logs/refresh-controls";
 import { useLiveRefresh } from "../hooks/use-live-refresh";
 import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { FailureView } from "../components/dashboard/failure";
-import { loaderFailure, metaErrorCopy } from "../lib/failure";
+import { loaderFailure, metaReason } from "../lib/failure";
 import { listInbound, retryDelivery } from "../server/gateway";
 import type { InboundRow } from "../server/gateway";
 import { formatCustomerId } from "../lib/customer-id";
@@ -205,9 +205,8 @@ function partyColumn(m: LogsCopy, wabaId?: string) {
           </span>
         );
       }
-      if (row.outbound_id != null) {
-        const summary = messageSummary(row.outbound_id, row.outbound_request ?? "");
-        const link = (
+      const ref =
+        row.outbound_id != null ? (
           <Link
             to="/messages"
             search={{ message: row.outbound_id, ...(wabaId ? { wabaId } : {}) }}
@@ -216,31 +215,24 @@ function partyColumn(m: LogsCopy, wabaId?: string) {
             onClick={(event) => event.stopPropagation()}
             className={cn("font-mono text-xs text-foreground hover:text-ink", COUNT_LINK)}
           >
-            ↳ {messageRefText(summary)}
+            ↳ {messageRefText(messageSummary(row.outbound_id, row.outbound_request ?? ""))}
           </Link>
-        );
-        if (!row.outbound_recipient) return link;
-        return (
-          <span className="flex flex-col whitespace-nowrap">
-            <span>
-              <span className="text-muted-foreground">{m.events.to} </span>
-              <span className="font-mono text-xs">{formatCustomerId(row.outbound_recipient)}</span>
-            </span>
-            {link}
-          </span>
-        );
-      }
-      if (row.transport_message_id) {
-        return (
-          <span
-            className="font-mono text-muted-foreground text-xs"
-            title={row.transport_message_id}
-          >
+        ) : row.transport_message_id ? (
+          <span className="font-mono text-muted-foreground text-xs" title={row.transport_message_id}>
             {wamidTail(row.transport_message_id)}
           </span>
-        );
-      }
-      return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
+        ) : null;
+      if (!ref) return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
+      if (!row.outbound_recipient) return ref;
+      return (
+        <span className="flex flex-col items-start whitespace-nowrap">
+          <span>
+            <span className="text-muted-foreground">{m.events.to} </span>
+            <span className="font-mono text-xs">{formatCustomerId(row.outbound_recipient)}</span>
+          </span>
+          {ref}
+        </span>
+      );
     },
     meta: { cellClassName: "whitespace-nowrap" },
   });
@@ -270,7 +262,7 @@ function EventDetailCell({ row }: { row: InboundRow }) {
   const reading = eventReading(row.type, row.payload);
   if (!reading.detail) return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
   const problem = reading.family === "problem";
-  const text = problem ? metaErrorCopy(reading.errorCode, reading.errorMessage, meta).title : reading.detail;
+  const text = problem ? metaReason(reading.errorCode, reading.errorMessage, meta) : reading.detail;
   return (
     <span
       className={cn("line-clamp-2", problem ? "text-destructive-foreground" : "text-foreground/80")}

@@ -22,7 +22,7 @@ export function normalizeCustomerId(value: unknown): string | undefined {
 
 /** The full id as evidence shows it: a number the way a person dials it, a BSUID as Meta wrote it. */
 export function formatCustomerId(id: string): string {
-  return isBsuid(id) ? id : `+${id}`;
+  return isBsuid(id) || id.startsWith("+") ? id : `+${id}`;
 }
 
 /** A BSUID shortened to its country and tail (`US.…741918`), for a title; a number in full. */
