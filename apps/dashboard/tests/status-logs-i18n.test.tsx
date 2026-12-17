@@ -178,6 +178,9 @@ describe("status words and counts", () => {
     expect(renderToStaticMarkup(es(<StatusCounts label="messages" counts={{ sent: 180 }} target="messages" />))).not.toContain(
       "no entregado",
     );
+    expect(
+      renderToStaticMarkup(es(<StatusCounts label="deliveries" counts={{ delivered: 1 }} target="deliveries" undelivered={41} />)),
+    ).not.toContain("no entregado");
   });
 
   test("event kinds take their Spanish plural, and unknown kinds read as themselves", () => {

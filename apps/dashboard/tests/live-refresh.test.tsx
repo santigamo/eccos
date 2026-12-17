@@ -501,7 +501,9 @@ describe("log pages", () => {
     };
     try {
       const html = renderToStaticMarkup(<MessagesRoute.component />);
-      expect(html.indexOf(">Failed<")).toBeLessThan(html.indexOf(">Created<"));
+      const failedAt = html.indexOf(">Failed<");
+      expect(failedAt).toBeGreaterThan(-1);
+      expect(failedAt).toBeLessThan(html.indexOf(">Created<"));
       expect(html).toContain("not delivered");
       expect(html).toContain(">Recipient cannot receive messages<");
     } finally {
