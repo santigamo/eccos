@@ -25,6 +25,7 @@ import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { FailureView } from "../components/dashboard/failure";
 import { loaderFailure, metaReason } from "../lib/failure";
 import { listInbound, retryDelivery } from "../server/gateway";
+import { useAddressedRow } from "../lib/addressed-row";
 import type { InboundRow } from "../server/gateway";
 import { normalizeNumberSearch } from "../lib/customer-id";
 import { NumberContext, NumberLink, NumberSearch } from "../components/logs/number-search";
@@ -342,6 +343,8 @@ function EventsPage() {
     () => pageOfRows(result.ok ? result.data : [], PAGE_SIZE),
     [result],
   );
+  // The id is the page cursor's bound, so the read is that one row through the primary key.
+  const addressed = useAddressedRow(event, rows, (id) => listInbound({ data: { wabaId, before: id + 1, limit: 1 } }));
 
   if (!result.ok) {
     return (
@@ -439,12 +442,9 @@ function EventsPage() {
     navigate({ replace, search: (prev) => ({ ...prev, to: number, before: undefined, event: undefined }) });
   const activeForward = forward ?? "all";
 
-  // The row the URL addresses, if it is on this page. `null` is a real answer —
-  // a pasted link to an older event — and the sheet says so rather than opening
-  // onto nothing.
-  const addressed = rows.find((row) => row.id === event) ?? null;
+  const addressedRow = addressed?.ok ? addressed.data : null;
   const retryableBatch =
-    addressed?.delivery_status === "failed" ? addressed.delivery_id ?? null : null;
+    addressedRow?.delivery_status === "failed" ? addressedRow.delivery_id ?? null : null;
 
   const filterBar = (
     <div className={FILTER_BAR}>
@@ -552,7 +552,7 @@ function EventsPage() {
           onOpenChange={(open) => {
             if (!open) navigate({ search: (prev) => ({ ...prev, event: undefined }) });
           }}
-          row={addressed}
+          addressed={addressed}
           hasForwardingTarget={hasForwardingTarget}
           wabaId={selectedWabaId}
           // Passed only when there is something to retry, so the sheet renders

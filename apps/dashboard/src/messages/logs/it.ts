@@ -7,7 +7,8 @@ export const it: LogsCopy = {
   kicker: "Log",
   noMatches: "NESSUN RISULTATO",
   clearFilters: "Rimuovi i filtri",
-  notInView: "NON È IN QUESTA VISTA",
+  notFound: "NON TROVATO",
+  readingRow: "Caricamento…",
 
   pager: {
     label: "Paginazione",
@@ -113,7 +114,7 @@ export const it: LogsCopy = {
   eventSheet: {
     title: (kind: string, id: number) => `${kind} · evento n. ${id}`,
     titleEmpty: "Evento",
-    notInView: "Questo evento è più vecchio delle righe di questa pagina. Carica gli eventi precedenti per raggiungerlo.",
+    notFound: "Questo evento non è nella cronologia salvata di questo account.",
     facts: "Dati",
     happenedAt: "Avvenuto il",
     received: "Ricevuto",
@@ -155,7 +156,7 @@ export const it: LogsCopy = {
 
   messageSheet: {
     title: "Messaggio",
-    notInView: "Questo messaggio è più vecchio delle righe di questa pagina. Carica i messaggi precedenti per raggiungerlo.",
+    notFound: "Questo messaggio non è nella cronologia salvata di questo account.",
     facts: "Dati",
     to: "A",
     fromNumber: "Dal numero",

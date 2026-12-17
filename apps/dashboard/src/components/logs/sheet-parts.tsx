@@ -1,8 +1,14 @@
 import type { ReactNode } from "react";
 import { ChevronRightIcon } from "lucide-react";
 
+import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
+import { useMessages } from "../../i18n/context";
 import { EMPTY_CELL } from "../../lib/logs";
+import { logs } from "../../messages/logs";
+import type { Result } from "../../server/gateway";
+import { FailureView } from "../dashboard/failure";
+import { GridEmptyState } from "../grid/empty-state";
 
 /**
  * The pieces both log sheets are built from, shared rather than copied.
@@ -18,6 +24,24 @@ import { EMPTY_CELL } from "../../lib/logs";
  * disclosure's shell is the ghost-control anatomy every other square control in
  * the console wears.
  */
+
+/** A sheet opened by its URL whose row is not in hand (`useAddressedRow`): still being read, not
+ * in the account's stored history (`missing` says which kind of row), or unreadable. */
+export function RowAbsent({ addressed, missing }: { addressed: Result<unknown> | undefined; missing: string }) {
+  const m = useMessages(logs);
+  if (addressed === undefined) {
+    return (
+      <div aria-busy="true" className="flex flex-col gap-3 py-2">
+        <span className="sr-only">{m.readingRow}</span>
+        <Skeleton className="h-4 w-2/3" />
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-24 w-full" />
+      </div>
+    );
+  }
+  if (!addressed.ok) return <FailureView failure={addressed} />;
+  return <GridEmptyState label={m.notFound} description={missing} />;
+}
 
 const SECTION_LABEL =
   "mb-2 block text-[11px] font-medium tracking-wider text-muted-foreground uppercase";

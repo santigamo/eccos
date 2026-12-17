@@ -13,7 +13,8 @@ export const en = {
   kicker: "Logs",
   noMatches: "NO MATCHES",
   clearFilters: "Clear filters",
-  notInView: "NOT IN THIS VIEW",
+  notFound: "NOT FOUND",
+  readingRow: "Loading…",
 
   pager: {
     label: "Pagination",
@@ -123,7 +124,7 @@ export const en = {
   eventSheet: {
     title: (kind: string, id: number) => `${kind} · event #${id}`,
     titleEmpty: "Event",
-    notInView: "This event is older than the rows on this page. Load older events to reach it.",
+    notFound: "This event is not in this account's stored history.",
     facts: "Facts",
     happenedAt: "Happened at",
     received: "Received",
@@ -162,7 +163,7 @@ export const en = {
 
   messageSheet: {
     title: "Message",
-    notInView: "This message is older than the rows on this page. Load older messages to reach it.",
+    notFound: "This message is not in this account's stored history.",
     facts: "Facts",
     to: "To",
     fromNumber: "From number",

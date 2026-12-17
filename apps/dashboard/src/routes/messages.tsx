@@ -18,6 +18,7 @@ import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { FailureView } from "../components/dashboard/failure";
 import { loaderFailure, outboundErrorReading } from "../lib/failure";
 import { listOutbound } from "../server/gateway";
+import { useAddressedRow } from "../lib/addressed-row";
 import type { OutboundRow, OutboundTrailEvent } from "../server/gateway";
 import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
 import { normalizeNumberSearch } from "../lib/customer-id";
@@ -301,6 +302,8 @@ function MessagesPage() {
     () => pageOfRows(result.ok ? result.data : [], PAGE_SIZE, outcome ? (row) => row.failed_event_id ?? row.id : undefined),
     [result, outcome],
   );
+  // The id is the page cursor's bound, so the read is that one row through the primary key.
+  const addressed = useAddressedRow(message, rows, (id) => listOutbound({ data: { wabaId, before: id + 1, limit: 1 } }));
   const liveRefresh = useLiveRefresh("messages", awaitingMeta(rows, Date.now()));
   const refreshControls = <RefreshControls {...liveRefresh} />;
 
@@ -433,7 +436,7 @@ function MessagesPage() {
           onOpenChange={(open) => {
             if (!open) closeMessage();
           }}
-          row={rows.find((row) => row.id === message) ?? null}
+          addressed={addressed}
           hasForwardingTarget={hasForwardingTarget}
           wabaId={selectedWabaId}
         />

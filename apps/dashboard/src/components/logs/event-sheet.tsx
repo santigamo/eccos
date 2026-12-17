@@ -2,9 +2,8 @@ import { Link } from "@tanstack/react-router";
 
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { GridEmptyState } from "../grid/empty-state";
-import { FactRow, MessagePanel, RawDisclosure, SheetSection } from "./sheet-parts";
-import type { InboundRow } from "../../server/gateway";
+import { FactRow, MessagePanel, RawDisclosure, RowAbsent, SheetSection } from "./sheet-parts";
+import type { InboundRow, Result } from "../../server/gateway";
 import { formatCustomerId } from "../../lib/customer-id";
 import { FORWARD_MAX_ATTEMPTS, deliveryMoment, forwardReading } from "../../lib/forwarding";
 import {
@@ -243,16 +242,17 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
 export function EventSheet({
   open,
   onOpenChange,
-  row,
+  addressed,
   ...detail
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** `null` when the address in the URL names an event that is not on this page. */
-  row: InboundRow | null;
+  /** The event the URL names (`useAddressedRow`). */
+  addressed: Result<InboundRow | null> | undefined;
 } & Omit<EventDetailProps, "row">) {
   const messages = useMessages(logs);
   const m = messages.eventSheet;
+  const row = addressed?.ok ? addressed.data : null;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
@@ -265,10 +265,7 @@ export function EventSheet({
           <EventDetail row={row} {...detail} />
         ) : (
           <div className="px-4 pb-4">
-            <GridEmptyState
-              label={messages.notInView}
-              description={m.notInView}
-            />
+            <RowAbsent addressed={addressed} missing={m.notFound} />
           </div>
         )}
       </SheetContent>

@@ -7,7 +7,8 @@ export const es: LogsCopy = {
   kicker: "Registros",
   noMatches: "SIN COINCIDENCIAS",
   clearFilters: "Quitar filtros",
-  notInView: "NO ESTÁ EN ESTA VISTA",
+  notFound: "NO ENCONTRADO",
+  readingRow: "Cargando…",
 
   pager: {
     label: "Paginación",
@@ -113,7 +114,7 @@ export const es: LogsCopy = {
   eventSheet: {
     title: (kind: string, id: number) => `${kind} · evento n.º ${id}`,
     titleEmpty: "Evento",
-    notInView: "Este evento es más antiguo que las filas de esta página. Carga eventos anteriores para llegar a él.",
+    notFound: "Este evento no está en el historial guardado de esta cuenta.",
     facts: "Datos",
     happenedAt: "Ocurrió el",
     received: "Recibido",
@@ -155,7 +156,7 @@ export const es: LogsCopy = {
 
   messageSheet: {
     title: "Mensaje",
-    notInView: "Este mensaje es más antiguo que las filas de esta página. Carga mensajes anteriores para llegar a él.",
+    notFound: "Este mensaje no está en el historial guardado de esta cuenta.",
     facts: "Datos",
     to: "Para",
     fromNumber: "Desde el número",

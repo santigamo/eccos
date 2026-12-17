@@ -1,9 +1,8 @@
 import { Link } from "@tanstack/react-router";
 
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { GridEmptyState } from "../grid/empty-state";
-import { FactRow, MessagePanel, RawDisclosure, SheetSection } from "./sheet-parts";
-import type { OutboundRow, OutboundTrailEvent } from "../../server/gateway";
+import { FactRow, MessagePanel, RawDisclosure, RowAbsent, SheetSection } from "./sheet-parts";
+import type { OutboundRow, OutboundTrailEvent, Result } from "../../server/gateway";
 import { metaErrorCopy, WINDOW_CLOSED_CODE } from "../../lib/failure";
 import { FailureActionLink } from "../dashboard/failure-action";
 import { forwardReading } from "../../lib/forwarding";
@@ -284,17 +283,16 @@ function TrailRow({
 export function MessageSheet({
   open,
   onOpenChange,
-  row,
+  addressed,
   ...detail
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  /** `null` when the address in the URL names a message that is not on this
-   * page — a pasted link into an older row. */
-  row: OutboundRow | null;
+  /** The message the URL names (`useAddressedRow`). */
+  addressed: Result<OutboundRow | null> | undefined;
 } & Omit<MessageDetailProps, "row">) {
-  const messages = useMessages(logs);
-  const m = messages.messageSheet;
+  const m = useMessages(logs).messageSheet;
+  const row = addressed?.ok ? addressed.data : null;
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent side="right" className="gap-2 overflow-y-auto data-[side=right]:w-full data-[side=right]:sm:max-w-lg">
@@ -307,10 +305,7 @@ export function MessageSheet({
           <MessageDetail row={row} {...detail} />
         ) : (
           <div className="px-4 pb-4">
-            <GridEmptyState
-              label={messages.notInView}
-              description={m.notInView}
-            />
+            <RowAbsent addressed={addressed} missing={m.notFound} />
           </div>
         )}
       </SheetContent>
