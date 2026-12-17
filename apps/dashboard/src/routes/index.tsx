@@ -336,7 +336,7 @@ export function RecentUndelivered({
             const line = recent.byPhone[id] ?? { sends: 0, undelivered: 0 };
             return (
               <li key={id} className="flex justify-between gap-3">
-                <span className="min-w-0 truncate font-mono text-muted-foreground">{label(id)}</span>
+                <span className={cn("min-w-0 truncate text-muted-foreground", id && "font-mono")}>{label(id)}</span>
                 <span
                   className={cn(
                     "shrink-0 whitespace-nowrap tabular-nums",

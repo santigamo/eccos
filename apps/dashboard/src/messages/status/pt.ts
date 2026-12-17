@@ -55,7 +55,7 @@ export const pt: StatusCopy = {
       kicker: "Não entregues · 24 h",
       caption: (sends: number) => plural("pt", sends, { zero: "nenhum envio", one: "de 1 envio", other: `de ${sends} envios` }),
       aria: (count: number, sends: number) =>
-        `Não entregues nas últimas 24 horas: ${count} de ${sends} ${plural("pt", sends, { one: "envio", other: "envios" })}`,
+        `Não entregues nas últimas 24 horas: ${count} de ${sends} ${plural("pt", sends, { zero: "envios", one: "envio", other: "envios" })}`,
       otherReason: "Outro motivo",
       noNumber: "sem número",
       byReason: "Não entregues, por motivo",

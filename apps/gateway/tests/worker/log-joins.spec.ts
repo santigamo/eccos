@@ -390,15 +390,23 @@ describe("the last 24 hours of sends", () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       expect(i.getCounts().recent).toEqual({ sends: 0, undelivered: 0, byCode: {}, byPhone: {} });
       i.logOutbound("wamid.N1", "34600000001", "{}", "sent", null, "api", null);
+      i.logOutbound("wamid.N2", "34600000002", "{}", "sent", null, "api", null);
+      i.logOutbound("wamid.N3", "34600000003", "{}", "sent", null, "api", null);
       i.ingest([
         { type: "failed", transportMessageId: "wamid.N1", at: 1 },
+        { type: "failed", transportMessageId: "wamid.N2", at: 1, errorCode: "131026" },
         { type: "failed", transportMessageId: "wamid.ELSEWHERE", at: 1, errorCode: "131026" },
       ]);
+      // A number stored as a JSON number and an unreadable payload still land in their buckets.
+      i.sql.exec(
+        "INSERT INTO inbound_events (type, transport_message_id, payload, received_at) VALUES ('failed', 'wamid.N3', '{bad', 1)",
+      );
+      i.sql.exec("UPDATE inbound_events SET payload = '{\"errorCode\":131026}' WHERE transport_message_id = 'wamid.N2'");
       expect(i.getCounts().recent).toEqual({
-        sends: 1,
-        undelivered: 1,
-        byCode: { "": 1 },
-        byPhone: { "": { sends: 1, undelivered: 1 } },
+        sends: 3,
+        undelivered: 3,
+        byCode: { "": 2, "131026": 1 },
+        byPhone: { "": { sends: 3, undelivered: 3 } },
       });
     });
   });
