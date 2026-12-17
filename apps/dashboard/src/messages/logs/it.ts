@@ -7,7 +7,8 @@ export const it: LogsCopy = {
   kicker: "Log",
   noMatches: "NESSUN RISULTATO",
   clearFilters: "Rimuovi i filtri",
-  notInView: "NON È IN QUESTA VISTA",
+  notFound: "NON TROVATO",
+  readingRow: "Caricamento…",
 
   pager: {
     label: "Paginazione",
@@ -27,13 +28,16 @@ export const it: LogsCopy = {
 
   search: {
     label: "Cerca per numero di telefono",
-    placeholder: "Numero di telefono",
-    invalid: "Scrivi un numero con il prefisso del paese, o un BSUID.",
+    placeholder: "Cerca per numero",
+    invalid: "Scrivi almeno 3 cifre, o un BSUID.",
     clear: "Togli il numero",
-    showing: "Stai vedendo un numero:",
+    showing: "Numeri che contengono",
+    showingOne: "Stai vedendo",
     filterBy: (number: string) => `Mostra solo ${number}`,
+    openConversations: "Apri le conversazioni →",
     openConversation: "Apri la conversazione →",
-    noMatches: "Non c'è niente per questo numero nella cronologia salvata. Includi il prefisso del paese, per esempio +39.",
+    noMatches: "Nessun numero nella cronologia salvata contiene queste cifre.",
+    noMatchesOne: "Niente per questo BSUID nella cronologia salvata.",
   },
 
   kinds: {
@@ -113,7 +117,7 @@ export const it: LogsCopy = {
   eventSheet: {
     title: (kind: string, id: number) => `${kind} · evento n. ${id}`,
     titleEmpty: "Evento",
-    notInView: "Questo evento è più vecchio delle righe di questa pagina. Carica gli eventi precedenti per raggiungerlo.",
+    notFound: "Questo evento non è nella cronologia salvata di questo account.",
     facts: "Dati",
     happenedAt: "Avvenuto il",
     received: "Ricevuto",
@@ -155,7 +159,7 @@ export const it: LogsCopy = {
 
   messageSheet: {
     title: "Messaggio",
-    notInView: "Questo messaggio è più vecchio delle righe di questa pagina. Carica i messaggi precedenti per raggiungerlo.",
+    notFound: "Questo messaggio non è nella cronologia salvata di questo account.",
     facts: "Dati",
     to: "A",
     fromNumber: "Dal numero",

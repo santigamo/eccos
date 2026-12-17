@@ -18,6 +18,8 @@ let rootData: unknown;
 const routerModule = await import("@tanstack/react-router");
 mock.module("@tanstack/react-router", () => ({
   ...routerModule,
+  // A log page asks the router whether it is turning a page (`usePageTurning`); here it never is.
+  useRouterState: () => false,
   createFileRoute: () => (opts: unknown) => ({
     ...(opts as object),
     useLoaderData: () => loaderData,

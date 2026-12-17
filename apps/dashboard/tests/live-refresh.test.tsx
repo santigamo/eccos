@@ -18,7 +18,7 @@ import type { ReactElement, ReactNode } from "react";
 installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 
 // The DOM is registered for the `useAlwaysLive` case only, and removed after this file.
-GlobalRegistrator.register();
+GlobalRegistrator.register({ url: "http://localhost:3000/events" });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let loaderData: unknown;
@@ -30,6 +30,8 @@ let invalidations = 0;
 const routerModule = await import("@tanstack/react-router");
 mock.module("@tanstack/react-router", () => ({
   ...routerModule,
+  // A log page asks the router whether it is turning a page (`usePageTurning`); here it never is.
+  useRouterState: () => false,
   createFileRoute: () => (opts: unknown) => ({
     ...(opts as object),
     useLoaderData: () => loaderData,
@@ -67,7 +69,8 @@ const { RefreshControls, refreshControlsView } = await import("../src/components
 const { en: logsEn } = await import("../src/messages/logs/en");
 const { Route: EventsRoute } = await import("../src/routes/events");
 const { Route: MessagesRoute } = await import("../src/routes/messages");
-const { NumberSearch } = await import("../src/components/logs/number-search");
+const { NumberSearch, numberNoMatches } = await import("../src/components/logs/number-search");
+const { logs } = await import("../src/messages/logs");
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -513,106 +516,153 @@ describe("log pages", () => {
   });
 
 
-  test("a log narrowed to one number says so, links to the conversation, and explains an empty result", () => {
+  test("a log narrowed by a number says so, links to the conversations, and loads rather than claim it is empty", () => {
     searchData = { to: "34600111222" };
     rootData = root;
     try {
       for (const Route of [EventsRoute, MessagesRoute]) {
         loaderData = { ok: true, data: [] };
         const html = renderToStaticMarkup(<Route.component />);
-        expect(html).toContain("Showing one number:");
-        expect(html).toContain("+34600111222");
+        expect(html).toContain("Numbers containing");
+        expect(html).toContain('<span class="font-mono text-foreground text-xs">34600111222</span>');
         expect(html).toContain('href="/conversations"');
-        expect(html).toContain("Include the country code");
+        // The search is read by the page; until it lands the grid is busy, never "no matches".
+        expect(html).toContain('aria-busy="true"');
+        expect(html).not.toContain("No stored number contains these digits.");
       }
     } finally {
       searchData = {};
     }
   });
 
-  test("the number box sends digits, keeps a typo, and an empty box widens the log", async () => {
+  test("an empty search says what it found nothing of: digits, or one BSUID", () => {
+    expect(numberNoMatches(logs.en, "346")).toBe("No stored number contains these digits.");
+    expect(numberNoMatches(logs.en, "US.13491208655302741918")).toBe("Nothing for this BSUID in the stored history.");
+  });
+
+  test("the number box searches as you type from 3 digits, says why only on Enter or leaving it, and an empty box widens the log", async () => {
     const searched: (string | undefined)[] = [];
     const host = document.createElement("div");
+    document.body.appendChild(host);
     const root = createRoot(host);
-    await act(async () => root.render(<NumberSearch onSearch={(to) => searched.push(to)} />));
+    const box = (to?: string) => <NumberSearch to={to} onSearch={(next) => searched.push(next)} />;
+    await act(async () => root.render(box()));
     const input = host.querySelector("input") as HTMLInputElement;
-    const submit = async (value: string) => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
-      await act(async () => {
-        setter?.call(input, value);
-        input.dispatchEvent(new Event("input", { bubbles: true }));
-      });
-      await act(async () => {
-        host.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-      });
-    };
-    await submit("+34 600 111 222");
-    await submit("hola");
-    expect(input.getAttribute("aria-invalid")).toBe("true");
-    expect(host.querySelector("[role=alert]")?.textContent).toContain("country code");
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "hol");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
+    input.focus();
+
+    await typeInto(input, "34");
+    await settle();
+    expect(searched).toEqual([]);
     expect(input.hasAttribute("aria-invalid")).toBe(false);
-    // Not narrowed: an empty Enter must not navigate (it would drop the page and close a sheet).
-    await submit("");
-    expect(searched).toEqual(["34600111222"]);
+    await act(async () => input.blur());
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(host.querySelector("[role=alert]")?.textContent).toContain("3 digits");
+    input.focus();
+
+    // Keystrokes inside the pause are one search.
+    await typeInto(input, "+34 600");
+    await typeInto(input, "+34 600 111");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    await settle();
+    expect(searched).toEqual(["34600111"]);
+    await act(async () => root.render(box("34600111")));
+
+    // Enter sends at once.
+    await typeInto(input, "hola");
+    await enter(input);
+    expect(searched).toEqual(["34600111", undefined]);
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    await act(async () => root.render(box()));
+    expect(input.value).toBe("hola");
+
+    await typeInto(input, "");
+    await settle();
+    expect(searched).toEqual(["34600111", undefined]);
     await act(async () => root.unmount());
+    host.remove();
   });
 
-
-  test("the browser's clear button widens a narrowed log", async () => {
+  test("the number box keeps up with its own searches in flight, yields to a number chosen elsewhere, and stays on its screen", async () => {
     const searched: (string | undefined)[] = [];
     const host = document.createElement("div");
+    document.body.appendChild(host);
     const root = createRoot(host);
-    await act(async () => root.render(<NumberSearch to="34600111222" onSearch={(to) => searched.push(to)} />));
+    const box = (to?: string) => <NumberSearch to={to} onSearch={(next) => searched.push(next)} />;
+    await act(async () => root.render(box()));
     const input = host.querySelector("input") as HTMLInputElement;
-    expect(input.value).toBe("+34600111222");
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    expect(searched).toEqual([undefined]);
+    input.focus();
 
-    // Typing again before the log widens: the widened filter must not wipe it.
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "+346");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => root.render(<NumberSearch onSearch={(to) => searched.push(to)} />));
-    expect(input.value).toBe("+346");
+    // Cleared while its search is still loading: the clear is sent, and the late echoes change nothing.
+    await typeInto(input, "346");
+    await settle();
+    await typeInto(input, "");
+    await settle();
+    await typeInto(input, "600");
+    await act(async () => root.render(box("346")));
+    expect(input.value).toBe("600");
+    await act(async () => root.render(box()));
+    expect(input.value).toBe("600");
+    await settle();
+    expect(searched).toEqual(["346", undefined, "600"]);
+    await act(async () => root.render(box("600")));
 
-    // A clear made in the box, overtaken by another number, does not outlive it.
-    await act(async () => root.render(<NumberSearch to="34600111222" onSearch={(to) => searched.push(to)} />));
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => root.render(<NumberSearch to="34600333444" onSearch={(to) => searched.push(to)} />));
-    await act(async () => root.render(<NumberSearch onSearch={(to) => searched.push(to)} />));
-    expect(input.value).toBe("");
-    await act(async () => root.unmount());
-  });
+    // Two searches in flight: the older echo does not take back what was typed since.
+    await typeInto(input, "6001");
+    await settle();
+    await typeInto(input, "60012");
+    await act(async () => root.render(box("6001")));
+    expect(input.value).toBe("60012");
 
-  test("a number chosen elsewhere replaces the box and its error", async () => {
-    const host = document.createElement("div");
-    const root = createRoot(host);
-    const box = (to?: string) => <NumberSearch to={to} onSearch={() => {}} />;
-    await act(async () => root.render(box("34600111222")));
-    const input = host.querySelector("input") as HTMLInputElement;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "hola");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => {
-      host.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    });
-    expect(input.getAttribute("aria-invalid")).toBe("true");
+    // A number chosen elsewhere (focus has left the box) replaces it and drops the search about to be sent.
+    input.blur();
     await act(async () => root.render(box("34600333444")));
-    expect(input.value).toBe("+34600333444");
+    expect(input.value).toBe("34600333444");
+    await settle();
+    expect(searched).toEqual(["346", undefined, "600", "6001"]);
+    await act(async () => root.render(box()));
+    expect(input.value).toBe("");
+
+    // Back or Forward while typing: the pending search is dropped and the box follows the history.
+    input.focus();
+    await typeInto(input, "777");
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await act(async () => root.render(box("34600111222")));
+    expect(input.value).toBe("34600111222");
+    await settle();
+    expect(searched).toEqual(["346", undefined, "600", "6001"]);
+
+    // Back or Forward to an entry with the same number: the box shows it, without the too-short hint.
+    input.focus();
+    await typeInto(input, "34");
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(input.value).toBe("34600111222");
     expect(input.hasAttribute("aria-invalid")).toBe(false);
+
+    // Too short, and the box left before the widened log lands: what was typed, and why, stay.
+    input.focus();
+    await typeInto(input, "34");
+    await act(async () => input.blur());
+    await settle();
+    expect(searched).toEqual(["346", undefined, "600", "6001", undefined]);
+    await act(async () => root.render(box()));
+    expect(input.value).toBe("34");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    searched.pop();
+
+    // A pause that ends on another screen sends nothing.
+    input.focus();
+    const home = window.location.pathname;
+    await typeInto(input, "999");
+    window.history.pushState({}, "", "/messages-elsewhere");
+    await settle();
+    window.history.pushState({}, "", home);
+    expect(searched).toEqual(["346", undefined, "600", "6001"]);
     await act(async () => root.unmount());
+    host.remove();
   });
 
   test("a bare number in the URL still narrows both logs", () => {
@@ -620,7 +670,7 @@ describe("log pages", () => {
     expect(MessagesRoute.validateSearch({ to: 34600111222 }).to).toBe("34600111222");
   });
 
-  test("a row's number is the one Meta knows, a malformed one is not a door, and a combined filter keeps its own empty text", () => {
+  test("a row's number is the one Meta knows, and a malformed one is not a door", () => {
     const send = { phone_number_id: "PN1", request: "{}", error: null, created_at: 1, trail: [] };
     loaderData = {
       ok: true,
@@ -633,16 +683,26 @@ describe("log pages", () => {
     const html = renderToStaticMarkup(<MessagesRoute.component />);
     expect(html).toContain("+5215512345678");
     expect(html).toContain('<span class="font-mono text-xs">123</span>');
-
-    searchData = { to: "34600111222", outcome: "undelivered" };
-    loaderData = { ok: true, data: [] };
-    try {
-      const empty = renderToStaticMarkup(<MessagesRoute.component />);
-      expect(empty).not.toContain("Include the country code");
-      expect(empty).toContain("No messages match this view.");
-    } finally {
-      searchData = {};
-    }
   });
 
 });
+
+async function typeInto(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+}
+
+async function enter(input: HTMLInputElement) {
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+  });
+}
+
+/** Past the number box's pause. */
+async function settle() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  });
+}

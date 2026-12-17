@@ -6,6 +6,7 @@ import { BroadcastExample } from "../components/broadcasts/broadcast-example";
 import { GridEmptyState } from "../components/grid/empty-state";
 import { GridPending } from "../components/grid/grid-pending";
 import { LogGrid } from "../components/grid/log-grid";
+import { usePageTurning } from "../components/dashboard/route-progress";
 import { LogPager } from "../components/logs/log-pager";
 import { normalizeSearchTrail, type PageTrail } from "../lib/page-trail";
 import { RefreshControls } from "../components/logs/refresh-controls";
@@ -217,6 +218,7 @@ function BroadcastsPage() {
   const { wabaId, cursor, trail } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
+  const turning = usePageTurning();
   const m = useMessages(broadcasts);
   const caps = useMessages(capabilities);
   const liveRefresh = useLiveRefresh("broadcasts");
@@ -303,6 +305,7 @@ function BroadcastsPage() {
     >
       {gate}
       <LogGrid
+        busy={turning}
         key={cursor ?? "first"}
         columns={broadcastColumns({ m, wabaId: selectedWabaId, showPhone: phones.length > 1, paused: rootSendsPaused(root) })}
         data={rows}

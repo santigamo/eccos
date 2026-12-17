@@ -191,8 +191,9 @@ component" is therefore never the question. The register is.
    Inspection sheets are **URL-addressable** (`/messages?message=1042`,
    `/events?event=77`): a forensic finding is worth nothing if it cannot be pasted to a
    colleague, and the address is not a loader dep, so opening one never re-paints the
-   list underneath it. An addressed row that is not on the current page says so and
-   offers the page that holds it — it never silently opens nothing.
+   list underneath it. An addressed row that is not on the current page is read on its
+   own (`useAddressedRow`), so a link into an older row opens it; only a row the account
+   no longer stores says "not found" — it never silently opens nothing.
    The event sheet carries **exactly one act**, Retry on a failed batch, and that does not
    move it out of the inspection register: it is the same act its row already offers,
    placed where the operator has just read the evidence for it. Sending them back out to
@@ -437,6 +438,12 @@ Eccos system — the practices, not the brand):
    percentages: `table-auto` hands the leftover to whichever column asks, which on
    /templates left the page reading as a strip down the left quarter. The action
    column stays unsized so the leftover lands there and the kebab keeps the right edge.
+   A log's filters sit on their own row above its grid (`FILTER_BAR`), never in the
+   header beside Refresh and Live. A load within the same log (a page, a filter, a
+   search) dims its rows at once (`usePageTurning`), before the route's skeleton would
+   take over at 300 ms. A box that filters as you type never re-runs the route: its
+   rows are read by the page (`useSearchedRows`), or the skeleton would take the box
+   from under the typing.
 5. **Actions only where they mean something.** Row actions render only on rows
    where they apply (Retry on `failed`); other rows hold the rhythm with a muted
    em-dash. No dead buttons — and a row with nothing to offer shows the em-dash, not an

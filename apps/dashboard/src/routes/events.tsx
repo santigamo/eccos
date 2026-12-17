@@ -14,6 +14,7 @@ import {
 import { GridEmptyState } from "../components/grid/empty-state";
 import { GridPending } from "../components/grid/grid-pending";
 import { LogGrid } from "../components/grid/log-grid";
+import { usePageTurning } from "../components/dashboard/route-progress";
 import { EventSheet } from "../components/logs/event-sheet";
 import { HeldNotice } from "../components/logs/held-notice";
 import { LogPager } from "../components/logs/log-pager";
@@ -24,9 +25,11 @@ import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { FailureView } from "../components/dashboard/failure";
 import { loaderFailure, metaReason } from "../lib/failure";
 import { listInbound, retryDelivery } from "../server/gateway";
-import type { InboundRow } from "../server/gateway";
-import { normalizeCustomerId } from "../lib/customer-id";
-import { NumberContext, NumberLink, NumberSearch } from "../components/logs/number-search";
+import { useAddressedRow } from "../lib/addressed-row";
+import { NOTHING_YET, useSearchedRows } from "../lib/searched-rows";
+import type { InboundRow, Result } from "../server/gateway";
+import { normalizeNumberSearch } from "../lib/customer-id";
+import { NumberContext, NumberLink, NumberSearch, numberNoMatches } from "../components/logs/number-search";
 import { forwardReading, targetMissing } from "../lib/forwarding";
 import {
   EMPTY_CELL,
@@ -38,7 +41,7 @@ import {
   wamidTail,
 } from "../lib/logs";
 import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
-import { COUNT_LINK, Page, StatusTag, Time } from "../ui";
+import { COUNT_LINK, FILTER_BAR, Page, StatusTag, Time } from "../ui";
 import { cn } from "@/lib/utils";
 import { LIVE_STALE_MS } from "../lib/route-stale";
 import { useMessages } from "../i18n/context";
@@ -90,6 +93,21 @@ type EventsSearch = {
   to?: string;
 };
 
+type EventsQuery = Pick<EventsSearch, "kind" | "forward" | "before" | "wabaId" | "to">;
+
+function readEvents(query: EventsQuery): Promise<Result<InboundRow[]>> {
+  return listInbound({
+    data: {
+      wabaId: query.wabaId,
+      type: query.kind,
+      deliveryStatus: query.forward ? FORWARD_FILTERS[query.forward] : undefined,
+      before: query.before,
+      to: query.to,
+      limit: PAGE_SIZE + 1,
+    },
+  }).catch(loaderFailure);
+}
+
 export const Route = createFileRoute("/events")({
   staleTime: LIVE_STALE_MS,
   validateSearch: (search: Record<string, unknown>): EventsSearch => {
@@ -104,29 +122,20 @@ export const Route = createFileRoute("/events")({
       trail: normalizeSearchTrail(search.trail, search.before),
       event: normalizeSearchRowId(search.event),
       wabaId: normalizeSearchWabaId(search.wabaId),
-      to: normalizeCustomerId(search.to),
+      to: normalizeNumberSearch(search.to),
     };
   },
   // `event` stays out of the deps for the same reason `message` does on
-  // /messages: opening a sheet reads a row the page already has.
+  // /messages: opening a sheet reads a row the page already has. Neither is the
+  // number search: the page reads it (`useSearchedRows`), so typing or clearing
+  // it never re-runs this, and the unfiltered page is in hand when it clears.
   loaderDeps: ({ search }) => ({
     kind: search.kind,
     forward: search.forward,
     before: search.before,
     wabaId: search.wabaId,
-    to: search.to,
   }),
-  loader: ({ deps }) =>
-    listInbound({
-      data: {
-        wabaId: deps.wabaId,
-        type: deps.kind,
-        deliveryStatus: deps.forward ? FORWARD_FILTERS[deps.forward] : undefined,
-        before: deps.before,
-        to: deps.to,
-        limit: PAGE_SIZE + 1,
-      },
-    }).catch(loaderFailure),
+  loader: ({ deps }) => readEvents(deps),
   component: EventsPage,
   pendingComponent: EventsPending,
 });
@@ -332,19 +341,26 @@ function EventsPage() {
   const { kind, forward, before, trail, event, wabaId, to } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
+  const turning = usePageTurning();
   const liveRefresh = useLiveRefresh("events");
   const refreshControls = <RefreshControls {...liveRefresh} />;
   const [retrying, setRetrying] = useState<number | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
-  const { rows, nextCursor } = useMemo(
-    () => pageOfRows(result.ok ? result.data : [], PAGE_SIZE),
-    [result],
+  const searched = useSearchedRows(to, JSON.stringify([kind, forward, before, wabaId]), result, (needle) =>
+    readEvents({ kind, forward, before, wabaId, to: needle }),
   );
+  const shown = to === undefined ? result : searched.result ?? NOTHING_YET;
+  const { rows, nextCursor } = useMemo(
+    () => pageOfRows(shown.ok ? shown.data : [], PAGE_SIZE),
+    [shown],
+  );
+  // The id is the page cursor's bound, so the read is that one row through the primary key.
+  const addressed = useAddressedRow(shown.ok ? event : undefined, rows, (id) => listInbound({ data: { wabaId, before: id + 1, limit: 1 } }));
 
-  if (!result.ok) {
+  if (!shown.ok) {
     return (
       <Page title={m.events.title} kicker={m.kicker} actions={refreshControls}>
-        <FailureView failure={result} />
+        <FailureView failure={shown} />
       </Page>
     );
   }
@@ -433,57 +449,56 @@ function EventsPage() {
   ];
 
   const isNarrowed = kind !== undefined || forward !== undefined || before !== undefined || to !== undefined;
-  const searchNumber = (number: string | undefined) =>
-    navigate({ search: (prev) => ({ ...prev, to: number, before: undefined, event: undefined }) });
+  const searchNumber = (number: string | undefined, replace = false) =>
+    navigate({ replace, search: (prev) => ({ ...prev, to: number, before: undefined, event: undefined }) });
   const activeForward = forward ?? "all";
 
-  // The row the URL addresses, if it is on this page. `null` is a real answer —
-  // a pasted link to an older event — and the sheet says so rather than opening
-  // onto nothing.
-  const addressed = rows.find((row) => row.id === event) ?? null;
+  const addressedRow = addressed?.ok ? addressed.data : null;
   const retryableBatch =
-    addressed?.delivery_status === "failed" ? addressed.delivery_id ?? null : null;
+    addressedRow?.delivery_status === "failed" ? addressedRow.delivery_id ?? null : null;
 
-  const filterControl = (
-    <>
-      <NumberSearch to={to} onSearch={searchNumber} />
-      <label className="sr-only" htmlFor="event-forward-filter">
-        {m.events.filterLabel}
-      </label>
-      <Select
-        value={activeForward}
-        onValueChange={(value) =>
-          navigate({
-            search: (prev) => ({
-              ...prev,
-              forward: !value || value === "all" ? undefined : value,
-              before: undefined,
-            }),
-          })
-        }
-      >
-        <SelectTrigger id="event-forward-filter" size="sm" className="w-36">
-          <SelectValue>
-            {(value: string | null) => (value === "all" ? m.events.allForwards : (m.states as Record<string, string>)[value ?? ""] ?? value)}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent align="end">
-          <SelectItem value="all">{m.events.allForwards}</SelectItem>
-          {Object.keys(FORWARD_FILTERS).map((value) => (
-            <SelectItem key={value} value={value}>
-              {m.states[value as keyof typeof m.states]}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {refreshControls}
-    </>
+  const filterBar = (
+    <div className={FILTER_BAR}>
+      <div className="flex items-center gap-2">
+        <NumberSearch to={to} onSearch={(number) => searchNumber(number, true)} />
+        <label className="sr-only" htmlFor="event-forward-filter">
+          {m.events.filterLabel}
+        </label>
+        <Select
+          value={activeForward}
+          onValueChange={(value) =>
+            navigate({
+              search: (prev) => ({
+                ...prev,
+                forward: !value || value === "all" ? undefined : value,
+                before: undefined,
+              }),
+            })
+          }
+        >
+          <SelectTrigger id="event-forward-filter" size="sm" className="w-36">
+            <SelectValue>
+              {(value: string | null) => (value === "all" ? m.events.allForwards : (m.states as Record<string, string>)[value ?? ""] ?? value)}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent align="start">
+            <SelectItem value="all">{m.events.allForwards}</SelectItem>
+            {Object.keys(FORWARD_FILTERS).map((value) => (
+              <SelectItem key={value} value={value}>
+                {m.states[value as keyof typeof m.states]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {to ? <NumberContext to={to} wabaId={selectedWabaId} onClear={() => searchNumber(undefined)} /> : null}
+    </div>
   );
 
   const emptyState = isNarrowed ? (
     <GridEmptyState
       label={m.noMatches}
-      description={to && !kind && !forward && !before ? m.search.noMatches : m.events.noMatches}
+      description={to && !kind && !forward && !before ? numberNoMatches(m, to) : m.events.noMatches}
       action={
         <Button
           type="button"
@@ -504,7 +519,7 @@ function EventsPage() {
   );
 
   return (
-    <Page title={m.events.title} kicker={m.kicker} actions={filterControl}>
+    <Page title={m.events.title} kicker={m.kicker} actions={refreshControls}>
       <EventCounts
         byType={counts?.inboundByType ?? {}}
         total={counts?.inbound ?? 0}
@@ -528,8 +543,10 @@ function EventsPage() {
           {retryError}
         </p>
       ) : null}
-      {to ? <NumberContext to={to} wabaId={selectedWabaId} onClear={() => searchNumber(undefined)} /> : null}
+      {filterBar}
       <LogGrid
+        busy={turning || searched.loading}
+        isLoading={shown === NOTHING_YET}
         key={before ?? "first"}
         columns={columns}
         data={rows}
@@ -547,7 +564,7 @@ function EventsPage() {
           onOpenChange={(open) => {
             if (!open) navigate({ search: (prev) => ({ ...prev, event: undefined }) });
           }}
-          row={addressed}
+          addressed={addressed}
           hasForwardingTarget={hasForwardingTarget}
           wabaId={selectedWabaId}
           // Passed only when there is something to retry, so the sheet renders

@@ -15,6 +15,7 @@ import {
 import { GridEmptyState } from "../components/grid/empty-state";
 import { GridPending } from "../components/grid/grid-pending";
 import { LogGrid } from "../components/grid/log-grid";
+import { usePageTurning } from "../components/dashboard/route-progress";
 import { HeldNotice } from "../components/logs/held-notice";
 import { LogPager } from "../components/logs/log-pager";
 import { normalizeSearchTrail, pageOfRows, type PageTrail } from "../lib/page-trail";
@@ -26,7 +27,7 @@ import type { DeliveryRecord } from "../server/gateway";
 import { FORWARD_MAX_ATTEMPTS, batchEventSummary, deliveryMoment, forwardReading, targetMissing } from "../lib/forwarding";
 import { EMPTY_CELL } from "../lib/logs";
 import { normalizeSearchBefore, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
-import { Page, StatusTag, Time } from "../ui";
+import { FILTER_BAR, Page, StatusTag, Time } from "../ui";
 import { LIVE_STALE_MS } from "../lib/route-stale";
 import { useMessages } from "../i18n/context";
 import { type LogsCopy, logs } from "../messages/logs";
@@ -226,6 +227,7 @@ function DeliveriesPage() {
   const { status, before, trail, wabaId } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
+  const turning = usePageTurning();
   const router = useRouter();
   const [retrying, setRetrying] = useState<number | null>(null);
   const [retryError, setRetryError] = useState<string | null>(null);
@@ -328,8 +330,8 @@ function DeliveriesPage() {
     });
   }
 
-  const filterControl = (
-    <>
+  const filterBar = (
+    <div className={FILTER_BAR}>
       <label className="sr-only" htmlFor="delivery-status-filter">
         {m.deliveries.filterLabel}
       </label>
@@ -338,7 +340,7 @@ function DeliveriesPage() {
         onValueChange={(value) => onFilterChange(value ?? "all")}
       >
         {/* A FIXED WIDTH, not `w-fit`: the trigger's own width would follow
-            whatever is selected, so the one control in this page's header
+            whatever is selected, so this page's one filter
             jumped and re-flowed every time it was used. 9rem holds the longest
             label with room to spare. */}
         <SelectTrigger id="delivery-status-filter" size="sm" className="w-36">
@@ -352,17 +354,14 @@ function DeliveriesPage() {
             }
           </SelectValue>
         </SelectTrigger>
-        {/* `align="end"`: this control sits at the right edge of the page, so
-            the popup has to grow inward.
-
-            NO `min-w` OVERRIDE HERE, and that is the whole bug this replaced.
+        {/* NO `min-w` OVERRIDE HERE, and that is the whole bug this replaced.
             The call site passed `min-w-(--anchor-width)`, which tailwind-merge
             reads as the same key as the component's `min-w-36` and drops it —
             leaving the popup pinned to `w-(--anchor-width)`, 55px, with every
             option clipped mid-word ("all statu…", "delivere…"). The component's
             floor is what makes the list readable; the anchor width was never
             adding anything, since `w-(--anchor-width)` already matches it. */}
-        <SelectContent align="end">
+        <SelectContent align="start">
           <SelectItem value="all">{m.deliveries.allStates}</SelectItem>
           {statuses.map((s) => (
             <SelectItem key={s} value={s}>
@@ -371,7 +370,7 @@ function DeliveriesPage() {
           ))}
         </SelectContent>
       </Select>
-    </>
+    </div>
   );
 
   // The window act, offered where the per-row Retry is, and gated the way it
@@ -418,12 +417,7 @@ function DeliveriesPage() {
     <Page
       title={m.deliveries.title}
       kicker={m.kicker}
-      actions={
-        <>
-          {retryWindowAction}
-          {filterControl}
-        </>
-      }
+      actions={retryWindowAction}
     >
       {/* Always mounted, and silent unless it has something to say — the
           component owns that decision so the queue and the event log cannot
@@ -435,7 +429,9 @@ function DeliveriesPage() {
         retentionDays={root.ok ? root.deployment.contentRetentionDays : null}
       />
       {retryError ? <p className="mb-4 border-l-2 border-destructive px-3 py-2 text-sm text-destructive-foreground" role="alert">{retryError}</p> : null}
+      {filterBar}
       <LogGrid
+        busy={turning}
         key={before ?? "first"}
         columns={deliveriesColumns}
         data={rows}

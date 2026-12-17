@@ -42,7 +42,7 @@ import {
 } from "@eccos/core/template-rules";
 import { isBsuid } from "@eccos/core/bsuid";
 import { parseReturnOrigin } from "@eccos/core/return-origin";
-import { normalizeCustomerId } from "../lib/customer-id";
+import { normalizeCustomerId, normalizeNumberSearch } from "../lib/customer-id";
 import {
   requireAuthContext,
   requireGatewayPermission,
@@ -352,12 +352,12 @@ function optionalFilter(value: unknown, name: string): string | undefined {
   return value;
 }
 
-/** One customer to narrow a log to: a phone number in any format, or a BSUID. */
-function optionalCustomerId(value: unknown): string | undefined {
+/** A log's number search: at least 3 digits of a number, or a BSUID. */
+function optionalNumberSearch(value: unknown): string | undefined {
   if (value === undefined) return undefined;
-  const id = normalizeCustomerId(value);
-  if (!id) throw new Error("to must be a phone number with its country code, or a BSUID");
-  return id;
+  const needle = normalizeNumberSearch(value);
+  if (!needle) throw new Error("to must be at least 3 digits of a phone number, or a BSUID");
+  return needle;
 }
 
 /** The `before` cursor: a row id, so a positive safe integer and nothing else. */
@@ -391,7 +391,7 @@ function validateInboundInput(input: unknown): (DashboardInboundOpts & Dashboard
   const wabaId = optionalWabaId(record.wabaId);
   const type = optionalFilter(record.type, "type");
   const deliveryStatus = optionalFilter(record.deliveryStatus, "deliveryStatus");
-  const to = optionalCustomerId(record.to);
+  const to = optionalNumberSearch(record.to);
   const limit = optionalCursor(record.limit, "limit");
   const before = optionalCursor(record.before, "before");
   return {
@@ -476,7 +476,7 @@ function validateOutboundInput(input: unknown): (DashboardOutboundOpts & Dashboa
   const record = inputRecord(input);
   const wabaId = optionalWabaId(record.wabaId);
   const status = optionalFilter(record.status, "status");
-  const to = optionalCustomerId(record.to);
+  const to = optionalNumberSearch(record.to);
   const limit = optionalCursor(record.limit, "limit");
   const before = optionalCursor(record.before, "before");
   if (record.outcome !== undefined && record.outcome !== "undelivered") throw new Error("outcome must be undelivered");

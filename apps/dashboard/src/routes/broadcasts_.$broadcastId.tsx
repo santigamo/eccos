@@ -19,6 +19,7 @@ import { Callout } from "../components/ui/callout";
 import { GridEmptyState } from "../components/grid/empty-state";
 import { GridPending } from "../components/grid/grid-pending";
 import { LogGrid } from "../components/grid/log-grid";
+import { usePageTurning } from "../components/dashboard/route-progress";
 import { LogPager } from "../components/logs/log-pager";
 import { normalizeSearchTrail, type PageTrail } from "../lib/page-trail";
 import { RefreshControls } from "../components/logs/refresh-controls";
@@ -144,6 +145,7 @@ function BroadcastPage() {
   const { wabaId, status, cursor, trail } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
+  const turning = usePageTurning();
   const router = useRouter();
   const m = useMessages(broadcasts);
   const d = m.detail;
@@ -320,6 +322,7 @@ function BroadcastPage() {
         {filter}
       </div>
       <LogGrid
+        busy={turning}
         key={cursor ?? "first"}
         columns={recipientColumns(m)}
         data={rows}

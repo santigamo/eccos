@@ -1,6 +1,6 @@
 import { runInDurableObject, reset } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type EccosGateway, RECENT_SENDS_SQL, REFUSED_SENDS_SQL } from "../../src/gateway";
+import { CUSTOMER_FAILURES_SQL, type EccosGateway, RECENT_SENDS_SQL, REFUSED_SENDS_SQL } from "../../src/gateway";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import { bootstrapAccount, gatewayStub } from "./helpers";
 
@@ -320,6 +320,47 @@ describe("one customer's traffic (`to`)", () => {
       expect(i.listInbound({ to: "34699999999" })).toEqual([]);
       expect(i.listOutbound({ to: "34600000001", status: "sent" }).map((row) => row.transport_message_id)).toEqual(["wamid.S1"]);
       expect(i.listOutbound({ to: "34600000001", status: "failed" }).map((row) => row.status)).toEqual(["failed"]);
+    });
+  });
+
+  it("matches a few digits anywhere in a number, across customers and however Meta wrote it", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.logOutbound("wamid.A", "34600000001", "{}", "sent", null, "api", "PNID1", "34600000001");
+      i.logOutbound("wamid.B", "34600000002", "{}", "sent", null, "api", "PNID1", "34600000002");
+      i.logOutbound("wamid.MX", "+52 55 1234 5678", "{}", "sent", null, "api", "PNID1", "5215512345678");
+      i.logOutbound(null, "+52 55 1234 5678", "{}", "failed", '{"code":131030}', "api", "PNID1");
+      const sent = (to: string) => i.listOutbound({ to }).map((row) => row.transport_message_id);
+      expect(sent("346000")).toEqual(["wamid.B", "wamid.A"]);
+      expect(sent("0002")).toEqual(["wamid.B"]);
+      expect(sent("55 1234 5678")).toEqual([null, "wamid.MX"]);
+      expect(sent("34")).toEqual([]);
+
+      // Events and the undelivered view narrow on the same digits.
+      i.ingest([REPLY_FROM("34600000002", "wamid.R2")]);
+      i.ingest([{ type: "failed", transportMessageId: "wamid.A", at: 4, errorCode: "131026" }]);
+      expect(i.listInbound({ to: "346000" }).map((row) => row.type)).toEqual(["failed", "reply"]);
+      const undelivered = (to: string) => i.listOutbound({ to, outcome: "undelivered" }).map((row) => row.transport_message_id);
+      expect(undelivered("346000")).toEqual(["wamid.A"]);
+      expect(undelivered("999")).toEqual([]);
+
+      // Digits never match inside a BSUID, and "00" is a prefix only before a country code.
+      i.logOutbound("wamid.U", "US.13491208655302741918", "{}", "sent", null, "api", "PNID1", "US.13491208655302741918");
+      expect(sent("1349")).toEqual([]);
+      expect(sent("US.13491208655302741918")).toEqual(["wamid.U"]);
+      expect(sent("00002")).toEqual(["wamid.B"]);
+    });
+  });
+
+  it("reads a number's undelivered sends from its conversations, not from every failure", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      const plan = i.sql
+        .exec(`EXPLAIN QUERY PLAN ${CUSTOMER_FAILURES_SQL}`, '["34600000001"]')
+        .toArray()
+        .map((row) => String(row.detail))
+        .join(" | ");
+      expect(plan).toContain("idx_messages_wa_at");
+      expect(plan).toContain("uq_inbound_status");
+      expect(plan).not.toContain("idx_inbound_type");
     });
   });
 

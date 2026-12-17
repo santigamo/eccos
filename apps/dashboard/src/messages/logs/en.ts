@@ -13,7 +13,8 @@ export const en = {
   kicker: "Logs",
   noMatches: "NO MATCHES",
   clearFilters: "Clear filters",
-  notInView: "NOT IN THIS VIEW",
+  notFound: "NOT FOUND",
+  readingRow: "Loading…",
 
   pager: {
     label: "Pagination",
@@ -33,13 +34,16 @@ export const en = {
 
   search: {
     label: "Search by phone number",
-    placeholder: "Phone number",
-    invalid: "Type a phone number with its country code, or a BSUID.",
+    placeholder: "Search by number",
+    invalid: "Type at least 3 digits, or a BSUID.",
     clear: "Clear the number",
-    showing: "Showing one number:",
+    showing: "Numbers containing",
+    showingOne: "Showing",
     filterBy: (number: string) => `Show only ${number}`,
+    openConversations: "Open the conversations →",
     openConversation: "Open the conversation →",
-    noMatches: "Nothing for this number in the stored history. Include the country code, for example +34.",
+    noMatches: "No stored number contains these digits.",
+    noMatchesOne: "Nothing for this BSUID in the stored history.",
   },
 
   /** What an event kind is called, in a cell and in a count. Keyed by the kind Meta's callback carries. */
@@ -123,7 +127,7 @@ export const en = {
   eventSheet: {
     title: (kind: string, id: number) => `${kind} · event #${id}`,
     titleEmpty: "Event",
-    notInView: "This event is older than the rows on this page. Load older events to reach it.",
+    notFound: "This event is not in this account's stored history.",
     facts: "Facts",
     happenedAt: "Happened at",
     received: "Received",
@@ -162,7 +166,7 @@ export const en = {
 
   messageSheet: {
     title: "Message",
-    notInView: "This message is older than the rows on this page. Load older messages to reach it.",
+    notFound: "This message is not in this account's stored history.",
     facts: "Facts",
     to: "To",
     fromNumber: "From number",
