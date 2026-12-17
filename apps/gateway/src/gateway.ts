@@ -1487,7 +1487,8 @@ export class EccosGateway extends DurableObject<Env> {
     return rows;
   }
 
-  listOutbound(opts: { limit?: number; before?: number; status?: string } = {}): OutboundRow[] {
+  listOutbound(opts: { limit?: number; before?: number; status?: string; outcome?: "undelivered" } = {}): OutboundRow[] {
+    if (opts.outcome === "undelivered") return this.withTrails(this.listUndelivered(opts.before, opts.limit));
     const where = ["id < ?"];
     const params: unknown[] = [opts.before ?? Number.MAX_SAFE_INTEGER];
     if (opts.status) {
@@ -1503,6 +1504,22 @@ export class EccosGateway extends DurableObject<Env> {
       )
       .toArray() as unknown as OutboundRow[];
     return this.withTrails(rows);
+  }
+
+  /** Sends Meta reported `failed` after accepting them: `idx_inbound_type` walks the failures, `idx_outbound_transport` finds each send. */
+  private listUndelivered(before?: number, limit?: number): OutboundRow[] {
+    return this.sql
+      .exec(
+        `SELECT o.id, o.transport_message_id, o.recipient, o.phone_number_id, o.request, o.status, o.error, o.created_at,
+                e.id AS failed_event_id
+         FROM inbound_events e
+         JOIN outbound_messages o ON o.transport_message_id = e.transport_message_id
+         WHERE e.type = 'failed' AND e.id < ?
+         ORDER BY e.id DESC LIMIT ?`,
+        before ?? Number.MAX_SAFE_INTEGER,
+        clampPage(limit),
+      )
+      .toArray() as unknown as OutboundRow[];
   }
 
   /**
@@ -1832,10 +1849,18 @@ export class EccosGateway extends DurableObject<Env> {
     for (const row of this.sql.exec("SELECT type, COUNT(*) AS c FROM inbound_events GROUP BY type").toArray()) {
       inboundByType[row.type as string] = Number(row.c);
     }
+    const [undelivered] = this.sql
+      .exec(
+        `SELECT COUNT(*) AS c FROM inbound_events e
+         JOIN outbound_messages o ON o.transport_message_id = e.transport_message_id
+         WHERE e.type = 'failed'`,
+      )
+      .toArray();
     return {
       inbound: Number(inboundRow?.c ?? 0),
       inboundByType,
       outbound: byStatus("outbound_messages"),
+      undelivered: Number(undelivered?.c ?? 0),
       deliveries: byStatus("deliveries"),
     };
   }

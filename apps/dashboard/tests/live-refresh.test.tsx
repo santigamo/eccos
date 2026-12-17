@@ -23,6 +23,7 @@ GlobalRegistrator.register();
 
 let loaderData: unknown;
 let rootData: unknown;
+let searchData: Record<string, unknown> = {};
 let invalidations = 0;
 
 // SPREAD, not replaced — see tests/templates-screen.test.tsx.
@@ -32,7 +33,7 @@ mock.module("@tanstack/react-router", () => ({
   createFileRoute: () => (opts: unknown) => ({
     ...(opts as object),
     useLoaderData: () => loaderData,
-    useSearch: () => ({}),
+    useSearch: () => searchData,
     useNavigate: () => () => {},
   }),
   Link: (props: { to: string; children: ReactNode; className?: string }) => (
@@ -463,7 +464,51 @@ describe("log pages", () => {
     rootData = root;
     const html = renderToStaticMarkup(<MessagesRoute.component />);
     expect(html).not.toContain("failed 131030");
+    expect(html).not.toContain(">Failed<");
     expect(html).toContain(">Recipient phone number not in allowed list<");
     expect(html).toMatch(/title="131030 · [^"]*Recipient phone number not in allowed list"/);
   });
+
+  test("/messages reads a guessed or mixed URL as the undelivered view alone", () => {
+    const read = (search: Record<string, unknown>) => MessagesRoute.validateSearch(search);
+    expect(read({ status: "undelivered" })).toMatchObject({ outcome: "undelivered", status: undefined });
+    expect(read({ status: "failed", outcome: "undelivered" })).toMatchObject({ outcome: "undelivered", status: undefined });
+    expect(read({ status: "failed" })).toMatchObject({ outcome: undefined, status: "failed" });
+  });
+
+  test("/messages in the undelivered view leads with when each send failed", () => {
+    searchData = { outcome: "undelivered" };
+    loaderData = {
+      ok: true,
+      data: [
+        {
+          id: 270,
+          transport_message_id: "wamid.SENT",
+          recipient: "34600111222",
+          phone_number_id: "PN1",
+          request: JSON.stringify({ type: "template", template: { name: "recordatorio_cita" } }),
+          status: "sent",
+          error: null,
+          created_at: 1,
+          failed_event_id: 9,
+          trail: [{ type: "failed", at: 2, errorCode: "131026", deliveryStatus: null, deliveryAttempts: null }],
+        },
+      ],
+    };
+    rootData = {
+      ...root,
+      data: { ...root.data, status: { counts: { ...root.data.status.counts, outbound: { sent: 1 }, undelivered: 1 } } },
+    };
+    try {
+      const html = renderToStaticMarkup(<MessagesRoute.component />);
+      const failedAt = html.indexOf(">Failed<");
+      expect(failedAt).toBeGreaterThan(-1);
+      expect(failedAt).toBeLessThan(html.indexOf(">Created<"));
+      expect(html).toContain("not delivered");
+      expect(html).toContain(">Recipient cannot receive messages<");
+    } finally {
+      searchData = {};
+    }
+  });
+
 });

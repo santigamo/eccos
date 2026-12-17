@@ -126,6 +126,8 @@ export interface OutboundRow {
    * there is nothing for a status callback to be about.
    */
   trail?: OutboundTrailEvent[];
+  /** The `failed` event's id in the undelivered view, that view's page cursor. */
+  failed_event_id?: number;
 }
 
 // --- Conversation store (eccos-yqbz.2): every message in and out, per customer number ---
@@ -402,6 +404,8 @@ export interface OperatorCounts {
    */
   inboundByType?: Record<string, number>;
   outbound: Record<string, number>;
+  /** Sends Meta accepted and later reported `failed`; their `outbound` status stays `sent`. */
+  undelivered?: number;
   deliveries: Record<string, number>;
 }
 
@@ -448,7 +452,9 @@ export type InboundListOpts = ListOpts & { type?: string; deliveryStatus?: strin
 
 /** `status` is an `outbound_messages.status` value (`sent` / `failed`) — what
  * META answered, never a forward state. */
-export type OutboundListOpts = ListOpts & { status?: string };
+/** `outcome: "undelivered"`: sends Meta accepted and later reported `failed`, newest failure first,
+ * paged on {@link OutboundRow.failed_event_id}. It ignores `status`. */
+export type OutboundListOpts = ListOpts & { status?: string; outcome?: "undelivered" };
 
 /** `cursor` is the `nextCursor` of the previous page; omit it for the first page. */
 export type ConversationListOpts = Omit<ListOpts, "before"> & { cursor?: string; q?: string };

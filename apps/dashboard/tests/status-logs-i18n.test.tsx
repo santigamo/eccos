@@ -169,6 +169,20 @@ describe("status words and counts", () => {
     expect(html).toContain("Aún no hay mensajes registrados.");
   });
 
+  test("the count row names the sends Meta did not deliver", () => {
+    const html = renderToStaticMarkup(
+      es(<StatusCounts label="messages" counts={{ sent: 180 }} target="messages" undelivered={41} />),
+    );
+    expect(html).toContain("no entregado <span");
+    expect(html).toContain(">41<");
+    expect(renderToStaticMarkup(es(<StatusCounts label="messages" counts={{ sent: 180 }} target="messages" />))).not.toContain(
+      "no entregado",
+    );
+    expect(
+      renderToStaticMarkup(es(<StatusCounts label="deliveries" counts={{ delivered: 1 }} target="deliveries" undelivered={41} />)),
+    ).not.toContain("no entregado");
+  });
+
   test("event kinds take their Spanish plural, and unknown kinds read as themselves", () => {
     const labels = eventCountEntries({ reply: 0, delivered: 2, button: 4 }, logs.es.kinds).map((entry) => entry.label);
     expect(labels).toEqual(["respuestas", "ecos", "entregado", "button"]);

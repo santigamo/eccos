@@ -49,7 +49,7 @@ export const en = {
 
   messages: {
     title: "Messages",
-    columns: { created: "Created", to: "To", message: "Message", meta: "Meta", trail: "Trail", error: "Error", phone: "Phone" },
+    columns: { failedAt: "Failed", created: "Created", to: "To", message: "Message", meta: "Meta", trail: "Trail", error: "Error", phone: "Phone" },
     inspect: (id: number) => `Inspect message ${id}`,
     filterLabel: "Filter messages by what Meta answered",
     all: "all messages",
