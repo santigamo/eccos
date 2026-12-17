@@ -93,12 +93,20 @@ export function ConnectLinkPanel({
   // One request at a time: a second open or a double click must not make a second link.
   const inFlight = useRef(false);
   const request = useCallback(
-    async (fresh: boolean) => {
+    async (fresh: boolean, confirm?: StepUpReason) => {
       if (inFlight.current) return;
       inFlight.current = true;
       setPending(true);
       try {
-        apply(await load({ data: { fresh } }), fresh);
+        if (confirm && !(await promptStepUp(confirm))) return;
+        let next = await load({ data: { fresh } });
+        const reason = stepUpReason(next);
+        // Replacing a link is a deliberate act: ask for the code at once and keep the current link on screen.
+        if (reason && fresh && !confirm) {
+          if (!(await promptStepUp(reason))) return;
+          next = await load({ data: { fresh } });
+        }
+        apply(next, fresh);
       } catch (err) {
         if (!followSignIn(err)) {
           setStepUp(null);
@@ -112,24 +120,6 @@ export function ConnectLinkPanel({
     [apply, load],
   );
   useEffect(() => void request(false), [request]);
-
-  const continueWithStepUp = useCallback(async () => {
-    if (!stepUp || inFlight.current) return;
-    inFlight.current = true;
-    setPending(true);
-    try {
-      if (!(await promptStepUp(stepUp.reason))) return;
-      apply(await load({ data: { fresh: stepUp.fresh } }), stepUp.fresh);
-    } catch (err) {
-      if (!followSignIn(err)) {
-        setStepUp(null);
-        setView({ ok: false, kind: "unreachable", error: String(err) });
-      }
-    } finally {
-      inFlight.current = false;
-      setPending(false);
-    }
-  }, [apply, load, stepUp]);
 
   if (stepUp) {
     const consoleUrl = typeof window === "undefined" ? CONNECT_RETURN_PATH : `${window.location.origin}${CONNECT_RETURN_PATH}`;
@@ -154,7 +144,7 @@ export function ConnectLinkPanel({
         </div>
         <div className="flex flex-col items-start gap-3 border-t border-border pt-4">
           <p className="m-0 text-sm text-muted-foreground">{m.stepUp.otherBody[stepUp.reason]}</p>
-          <Button type="button" variant="outline" disabled={pending} onClick={() => void continueWithStepUp()}>
+          <Button type="button" variant="outline" disabled={pending} onClick={() => stepUp && void request(stepUp.fresh, stepUp.reason)}>
             {m.stepUp.proceed[stepUp.reason]}
           </Button>
         </div>

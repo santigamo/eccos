@@ -168,9 +168,9 @@ export const en = {
       ownTitle: "Connecting your own number?",
       ownBody: {
         "totp-required":
-          "You do not need two-factor authentication for that. Connect here with Open Meta, or copy this page's address to open it on another device.",
+          "You do not need two-factor authentication for that. Connect here, or copy this page's address to open it on another device.",
         "reauth-required":
-          "You do not need a two-factor code for that. Connect here with Open Meta, or copy this page's address to open it on another device.",
+          "You do not need a two-factor code for that. Connect here, or copy this page's address to open it on another device.",
       } satisfies Record<StepUpReason, string>,
       connectHere: "Connect here",
       copyPage: "Copy page address",

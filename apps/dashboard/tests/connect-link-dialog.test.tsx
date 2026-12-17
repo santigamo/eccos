@@ -175,7 +175,6 @@ describe("ConnectLinkPanel", () => {
     expect(document.body.querySelector('[role="alert"]')).toBeNull();
     expect(document.body.textContent).toContain("Connecting your own number?");
     expect(document.body.textContent).toContain("You do not need two-factor authentication for that.");
-    expect(document.body.textContent).toContain("Open Meta");
     expect(document.body.textContent).not.toContain("—");
 
     // Direct way out: continue here, or copy the console address (not a bearer token) for another device.
@@ -225,25 +224,28 @@ describe("ConnectLinkPanel", () => {
     expect(document.body.textContent).toContain(URL_1);
   });
 
-  test("New link on an existing link explains step-up and retries with fresh=true once confirmed", async () => {
-    const shown = mockStepUp(() => true);
+  test("New link with stale two-factor asks for the code at once and keeps the current link on screen", async () => {
+    let answer = false;
+    const shown = mockStepUp(() => answer);
     let freshCalls = 0;
     const asked = await mount((fresh) => {
       if (!fresh) return { ok: true, data: { link: { ...pending, state: "opened" }, url: null } };
-      return ++freshCalls === 1
+      return ++freshCalls < 3
         ? { ok: false, kind: "forbidden", reason: "reauth-required", error: "reauth" }
         : { ok: true, data: { link: pending, url: URL_2 } };
     });
 
     await act(async () => button("New link").click());
     await settle();
-    expect(shown).toEqual([]);
-    expect(document.body.textContent).toContain("Connecting your own number?");
-
-    await act(async () => button("Confirm with code").click());
-    await settle();
     expect(shown).toEqual(["reauth-required"]);
-    expect(asked).toEqual([false, true, true]);
+    expect(document.body.textContent).not.toContain("Connecting your own number?");
+    expect(document.body.textContent).toContain("Opened");
+
+    answer = true;
+    await act(async () => button("New link").click());
+    await settle();
+    expect(shown).toEqual(["reauth-required", "reauth-required"]);
+    expect(asked).toEqual([false, true, true, true]);
     expect(document.body.textContent).toContain(URL_2);
   });
 
@@ -255,7 +257,6 @@ describe("ConnectLinkPanel", () => {
     });
 
     expect(document.body.textContent).toContain("Stai collegando il tuo numero?");
-    expect(document.body.textContent).toContain("Apri Meta");
     expect(button("Collega qui")).toBeDefined();
     expect(button("Configura verifica in due passaggi")).toBeDefined();
 

@@ -157,9 +157,9 @@ export const it: NumbersCopy = {
       ownTitle: "Stai collegando il tuo numero?",
       ownBody: {
         "totp-required":
-          "Non ti serve la verifica in due passaggi per questo. Collegalo qui con Apri Meta, oppure copia l'indirizzo di questa pagina per aprirla su un altro dispositivo.",
+          "Non ti serve la verifica in due passaggi per questo. Collegalo qui, oppure copia l'indirizzo di questa pagina per aprirla su un altro dispositivo.",
         "reauth-required":
-          "Non ti serve un codice di verifica per questo. Collegalo qui con Apri Meta, oppure copia l'indirizzo di questa pagina per aprirla su un altro dispositivo.",
+          "Non ti serve un codice di verifica per questo. Collegalo qui, oppure copia l'indirizzo di questa pagina per aprirla su un altro dispositivo.",
       },
       connectHere: "Collega qui",
       copyPage: "Copia indirizzo della pagina",
