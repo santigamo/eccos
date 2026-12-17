@@ -939,13 +939,22 @@ describe("Eccos lost Meta's window", () => {
     expect(host.textContent).not.toContain(connectFlow.en.stuck.stillOpen.line);
   });
 
-  test("a FINISH arriving after a slow focused close proves the window stayed open and promotes to lost", async () => {
+  test("a FINISH arriving after a slow focused close skips Did you finish?, records LOST_WINDOW_FINISHED, and updates the help line", async () => {
+    const recorded: unknown[] = [];
+    stubs.recordConnectSessionEvent = async (input) => {
+      recorded.push((input as { data: unknown }).data);
+      return { ok: true };
+    };
     const host = await lost({ after: 45_000, focused: true });
     expect(heading(host)).toBe("Where did you get stuck?");
     await post("FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING");
-    expect(heading(host)).toBe(LOST);
+    expect(heading(host)).toBe(TOLD.title);
+    expect(recorded.filter((e) => (e as { event?: string }).event === "LOST_WINDOW_FINISHED")).toHaveLength(1);
     await post("CANCEL");
-    expect(heading(host)).toBe(LOST);
+    expect(heading(host)).toBe(TOLD.title);
+    await press(host, TOLD.write.action);
+    expect(host.textContent).toContain("Lost Meta's window 45.0 s after opening, Meta sent FINISH after close");
+    expect(host.textContent).not.toContain("no Meta message");
   });
 
   test("a quick close after Meta posted a step is the ordinary cancel", async () => {
@@ -964,21 +973,22 @@ describe("Eccos lost Meta's window", () => {
     expect(heading(host)).toBe("Where did you get stuck?");
   });
 
-  test.each([
-    ["a step", "STEP", { current_step: "ASSET_SELECTION" }],
-    ["FINISH", "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING", {}],
-  ])("%s after the close shows the window alive: it stays lost", async (_, event, data) => {
+  test("a step after the close shows the window alive: it stays lost", async () => {
     const host = await lost();
-    await post(event, data);
+    await post("STEP", { current_step: "ASSET_SELECTION" });
     expect(heading(host)).toBe(LOST);
   });
 
-  test("Meta's CANCEL after a FINISH is its last screen closing, not a cancel: it stays lost", async () => {
+  test("a late FINISH on the lost screen skips Did you finish? straight to lost-finished, and CANCEL after FINISH keeps it there", async () => {
+    const recorded: unknown[] = [];
+    stubs.recordConnectSessionEvent = async (input) => {
+      recorded.push((input as { data: unknown }).data);
+      return { ok: true };
+    };
     const host = await lost();
     await post("FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING");
-    await post("CANCEL");
-    expect(heading(host)).toBe(LOST);
-    await press(host, "Yes, I finished");
+    expect(heading(host)).toBe(TOLD.title);
+    expect(recorded.filter((e) => (e as { event?: string }).event === "LOST_WINDOW_FINISHED")).toHaveLength(1);
     await post("CANCEL");
     expect(heading(host)).toBe(TOLD.title);
   });

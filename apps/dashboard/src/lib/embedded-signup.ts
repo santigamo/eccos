@@ -28,36 +28,33 @@ export const SESSION_EVENT_TYPE = "WA_EMBEDDED_SIGNUP";
 /** Meta-owned domains observed for diagnostic message facts (never widened for `parseSessionEvent` without evidence). */
 export const META_RELATED_DOMAINS = ["facebook.com", "meta.com", "whatsapp.com", "facebook.net", "fb.com"] as const;
 
-/** Meta signup error codes Eccos already handles (union of `SIGNUP_ERRORS` and `BY_CODE`, pinned by test). */
-export const HANDLED_SIGNUP_ERROR_CODES: ReadonlySet<string> = new Set([
-  "3441067",
-  "3441069",
-  "3441070",
-  "3441072",
-  "3441090",
-  "3441071",
-  "3441075",
-  "2655145",
-  "2655123",
-  "2655082",
-  "3441093",
-  "2494064",
-  "3441060",
-  "2655122",
-  "4563004",
-  "1690114",
+/** Known Meta `type` and `event` values; everything else is collapsed to `"other"`. */
+const OBSERVED_TYPES: ReadonlySet<string> = new Set([SESSION_EVENT_TYPE]);
+const OBSERVED_EVENTS: ReadonlySet<string> = new Set([
+  "FINISH",
+  "FINISH_ONLY_WABA",
+  "FINISH_WHATSAPP_BUSINESS_APP_ONBOARDING",
+  "CANCEL",
+  "ERROR",
 ]);
+
+/** Meta error codes are 6-8 digits (not personal data); accepting any discovers new codes. */
+const META_ERROR_CODE = /^\d{6,8}$/;
+/** Strict lower-snake key without dots or digits: discovers new Meta keys while excluding tokens, IDs, phone numbers, and emails. */
+const SAFE_KEY = /^[a-z][a-z_]{0,31}$/;
 
 export const MAX_OBSERVED_MESSAGES = 20;
 export const MAX_OBSERVED_KEYS = 20;
+export const MAX_LATE_MESSAGE_SENDS = 2;
 const MAX_OBSERVED_AT_MS = 86_400_000;
+const MAX_OBSERVED_COUNT = 10_000;
 const MAX_OBSERVED_DROPPED = 10_000;
 
 export type ObservedMessageShape = "json" | "object" | "string" | "other";
 export type ObservedMessageSource = "popup" | "other" | "none";
 
 /**
- * Coarse structural facts of one `message` event from a Meta-owned origin (or the attempt's popup)
+ * Deduplicated coarse structural facts for `message` events from a Meta-owned origin (or the attempt's popup)
  * while an Embedded Signup attempt is live, including ones `parseSessionEvent` drops.
  * Never carries raw payloads, prose, tokens, authorization codes, or phone numbers.
  */
@@ -66,12 +63,19 @@ export interface ObservedMetaMessage {
   origin: string;
   shape: ObservedMessageShape;
   source: ObservedMessageSource;
-  atMs: number;
+  count: number;
+  firstAtMs: number;
+  lastAtMs: number;
   parsed: boolean;
   type?: string;
   event?: string;
   keys?: string[];
   errorCode?: string;
+}
+
+export interface ObservedSummary {
+  messages?: ObservedMetaMessage[];
+  messagesDropped?: number;
 }
 
 /**
@@ -94,6 +98,9 @@ export interface SessionEvent {
   closedAfterMs?: number;
   /** Whether this page had focus when the SDK said the window closed: a closed window hands it back. */
   focused?: boolean;
+  /** When this page last lost and last regained focus relative to opening, if it did. */
+  lastBlurMs?: number;
+  lastFocusMs?: number;
   /** The SDK response's `status`. */
   sdkStatus?: string;
   /** Whether `window.open` returned a window this page could watch. */
@@ -140,24 +147,9 @@ export function metaRelatedHost(origin: string): string | null {
   return isMetaRelatedHost(host) ? host : null;
 }
 
-const UPPER_ENUM = /^[A-Z][A-Z0-9_.:-]{0,63}$/;
-const LOWER_ENUM = /^[a-z][a-z0-9_.:-]{0,47}$/;
-const CAMEL_ENUM = /^[A-Za-z][a-z]{1,23}([A-Z][a-z]{1,15}){1,5}$/;
-const LONG_DIGITS = /\d{6,}/;
-
-/** Enum-like identifier token only: refuses prose, base64 tokens/codes, and 6+ digit numbers. */
-export function isSafeEnumToken(value: string): boolean {
-  if (value.length === 0 || value.length > 64 || LONG_DIGITS.test(value)) return false;
-  return UPPER_ENUM.test(value) || LOWER_ENUM.test(value) || CAMEL_ENUM.test(value);
-}
-
-const SAFE_KEY_SEGMENT = /^(_*[a-z][a-z0-9_]{0,31}|_*[A-Z][A-Z0-9_]{0,31}|[a-z][a-z0-9]*([A-Z][a-z0-9]+){1,4})$/;
-
-/** Safe JSON key name (`key` or `data.key`), refusing dynamic tokens/IDs/phone numbers. */
+/** Safe lower-snake JSON key name without dots or digits. */
 export function isSafeKeyName(key: string): boolean {
-  if (key.length === 0 || key.length > 48 || LONG_DIGITS.test(key)) return false;
-  const segment = key.startsWith("data.") ? key.slice(5) : key;
-  return SAFE_KEY_SEGMENT.test(segment);
+  return SAFE_KEY.test(key);
 }
 
 /**
@@ -205,38 +197,35 @@ export function observeMetaMessage(
   if (record) {
     if (record.type !== undefined && record.type !== null) {
       const raw = str(record.type);
-      type = raw && isSafeEnumToken(raw) ? raw : "other";
+      type = raw && OBSERVED_TYPES.has(raw) ? raw : "other";
     }
     if (record.event !== undefined && record.event !== null) {
       const raw = str(record.event);
-      event = raw && isSafeEnumToken(raw) ? raw : "other";
+      event = raw && OBSERVED_EVENTS.has(raw) ? raw : "other";
     }
     const keySet = new Set<string>();
     const inner = asRecord(record.data);
     for (const key of Object.keys(record)) {
-      if (key === "data" && inner) {
-        const innerKeys = Object.keys(inner);
-        if (innerKeys.length === 0) keySet.add("data");
-        else {
-          for (const innerKey of innerKeys) {
-            const candidate = `data.${innerKey}`;
-            keySet.add(isSafeKeyName(candidate) ? candidate : "other");
-          }
-        }
-      } else {
-        keySet.add(isSafeKeyName(key) ? key : "other");
+      keySet.add(isSafeKeyName(key) ? key : "other");
+    }
+    if (inner) {
+      for (const innerKey of Object.keys(inner)) {
+        keySet.add(isSafeKeyName(innerKey) ? innerKey : "other");
       }
     }
     if (keySet.size > 0) keys = [...keySet].sort().slice(0, MAX_OBSERVED_KEYS);
     const rawCode = str(inner?.error_code ?? inner?.error_id ?? record.error_code ?? record.error_id);
-    if (rawCode && HANDLED_SIGNUP_ERROR_CODES.has(rawCode)) errorCode = rawCode;
+    if (rawCode && META_ERROR_CODE.test(rawCode)) errorCode = rawCode;
   }
 
+  const atMs = Math.min(MAX_OBSERVED_AT_MS, Math.max(0, Math.round(context.atMs)));
   return {
     origin: host ?? "other",
     shape,
     source: context.source,
-    atMs: Math.min(MAX_OBSERVED_AT_MS, Math.max(0, Math.round(context.atMs))),
+    count: 1,
+    firstAtMs: atMs,
+    lastAtMs: atMs,
     parsed: context.parsed,
     ...(type ? { type } : {}),
     ...(event ? { event } : {}),
@@ -245,31 +234,114 @@ export function observeMetaMessage(
   };
 }
 
-/** Per-attempt bounded aggregator for coarse Meta message facts. */
+function dedupeKey(m: ObservedMetaMessage): string {
+  return JSON.stringify([m.origin, m.source, m.shape, m.parsed, m.type ?? "", m.event ?? "", m.errorCode ?? "", m.keys ?? []]);
+}
+
+/** Per-attempt bounded, deduplicating aggregator for coarse Meta message facts, including late post-close flushes. */
 export interface MessageCollector {
   record(origin: string, data: unknown, source: ObservedMessageSource, parsed: boolean): ObservedMetaMessage | null;
-  take(): { messages?: ObservedMetaMessage[]; messagesDropped?: number };
+  /** Drain the current summary and open the post-close late-flush window (unless already closed). */
+  take(): ObservedSummary;
+  /** Debounce a post-close flush, capped at `MAX_LATE_MESSAGE_SENDS` per attempt. */
+  late(send: (summary: ObservedSummary) => void, delayMs: number, isCurrent: () => boolean): void;
+  /** End this attempt: cancel any pending late flush, disable future ones, and optionally flush one final baseline. */
+  close(send?: (summary: ObservedSummary) => void): void;
 }
 
 export function createMessageCollector(openedAt: number): MessageCollector {
   let items: ObservedMetaMessage[] = [];
+  let byKey = new Map<string, ObservedMetaMessage>();
   let dropped = 0;
+  let flushed = false;
+  let closed = false;
+  let lateSends = 0;
+  let lateTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const drain = (): ObservedSummary => {
+    const result: ObservedSummary = {
+      ...(items.length > 0 ? { messages: items } : {}),
+      ...(dropped > 0 ? { messagesDropped: dropped } : {}),
+    };
+    items = [];
+    byKey = new Map();
+    dropped = 0;
+    return result;
+  };
+
   return {
     record(origin, data, source, parsed) {
       const observed = observeMetaMessage(origin, data, { source, atMs: Date.now() - openedAt, parsed });
       if (!observed) return null;
-      if (items.length < MAX_OBSERVED_MESSAGES) items.push(observed);
-      else if (dropped < MAX_OBSERVED_DROPPED) dropped += 1;
+      const key = dedupeKey(observed);
+      const existing = byKey.get(key);
+      if (existing) {
+        if (existing.count < MAX_OBSERVED_COUNT) existing.count += 1;
+        if (observed.firstAtMs < existing.firstAtMs) existing.firstAtMs = observed.firstAtMs;
+        if (observed.lastAtMs > existing.lastAtMs) existing.lastAtMs = observed.lastAtMs;
+        return existing;
+      }
+      if (items.length < MAX_OBSERVED_MESSAGES) {
+        items.push(observed);
+        byKey.set(key, observed);
+      } else if (dropped < MAX_OBSERVED_DROPPED) {
+        dropped += 1;
+      }
       return observed;
     },
     take() {
-      const result = {
-        ...(items.length > 0 ? { messages: items } : {}),
-        ...(dropped > 0 ? { messagesDropped: dropped } : {}),
-      };
-      items = [];
-      dropped = 0;
-      return result;
+      if (!closed) flushed = true;
+      return drain();
+    },
+    late(send, delayMs, isCurrent) {
+      if (!flushed || closed || lateSends >= MAX_LATE_MESSAGE_SENDS || lateTimer || !isCurrent()) return;
+      lateTimer = setTimeout(() => {
+        lateTimer = undefined;
+        if (closed || lateSends >= MAX_LATE_MESSAGE_SENDS || !isCurrent()) return;
+        const summary = drain();
+        if (!summary.messages?.length) return;
+        lateSends += 1;
+        send(summary);
+      }, delayMs);
+    },
+    close(send) {
+      if (closed) return;
+      closed = true;
+      if (lateTimer) {
+        clearTimeout(lateTimer);
+        lateTimer = undefined;
+      }
+      if (send) send(drain());
+    },
+  };
+}
+
+/** Per-attempt tracker of when this page last lost and last regained focus relative to opening. */
+export interface FocusTracker {
+  read(): { lastBlurMs?: number; lastFocusMs?: number };
+  stop(): void;
+}
+
+export function trackAttemptFocus(openedAt: number): FocusTracker {
+  let lastBlurMs: number | undefined;
+  let lastFocusMs: number | undefined;
+  const elapsed = () => Math.min(MAX_OBSERVED_AT_MS, Math.max(0, Math.round(Date.now() - openedAt)));
+  const onBlur = () => {
+    lastBlurMs = elapsed();
+  };
+  const onFocus = () => {
+    lastFocusMs = elapsed();
+  };
+  window.addEventListener("blur", onBlur);
+  window.addEventListener("focus", onFocus);
+  return {
+    read: () => ({
+      ...(lastBlurMs !== undefined ? { lastBlurMs } : {}),
+      ...(lastFocusMs !== undefined ? { lastFocusMs } : {}),
+    }),
+    stop: () => {
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
     },
   };
 }
@@ -423,7 +495,9 @@ const OBSERVED_FIELDS: ReadonlySet<string> = new Set([
   "origin",
   "shape",
   "source",
-  "atMs",
+  "count",
+  "firstAtMs",
+  "lastAtMs",
   "parsed",
   "type",
   "event",
@@ -437,7 +511,7 @@ function validateObservedMessage(input: unknown): ObservedMetaMessage {
   for (const key of Object.keys(item)) {
     if (!OBSERVED_FIELDS.has(key)) throw new Error(`unexpected message field: ${key}`);
   }
-  const { origin, shape, source, atMs, parsed, type, event, keys, errorCode } = item;
+  const { origin, shape, source, count, firstAtMs, lastAtMs, parsed, type, event, keys, errorCode } = item;
   if (typeof origin !== "string" || (origin !== "other" && !isMetaRelatedHost(origin))) {
     throw new Error("message origin must be a Meta host or other");
   }
@@ -447,15 +521,21 @@ function validateObservedMessage(input: unknown): ObservedMetaMessage {
   if (typeof source !== "string" || !OBSERVED_SOURCES.has(source)) {
     throw new Error("message source is invalid");
   }
-  if (!Number.isSafeInteger(atMs) || (atMs as number) < 0 || (atMs as number) > MAX_OBSERVED_AT_MS) {
-    throw new Error("message atMs must be a bounded non-negative integer");
+  if (!Number.isSafeInteger(count) || (count as number) < 1 || (count as number) > MAX_OBSERVED_COUNT) {
+    throw new Error("message count must be a bounded positive integer");
+  }
+  if (!Number.isSafeInteger(firstAtMs) || (firstAtMs as number) < 0 || (firstAtMs as number) > MAX_OBSERVED_AT_MS) {
+    throw new Error("message firstAtMs must be a bounded non-negative integer");
+  }
+  if (!Number.isSafeInteger(lastAtMs) || (lastAtMs as number) < (firstAtMs as number) || (lastAtMs as number) > MAX_OBSERVED_AT_MS) {
+    throw new Error("message lastAtMs must be a bounded integer >= firstAtMs");
   }
   if (typeof parsed !== "boolean") throw new Error("message parsed must be a boolean");
-  if (type !== undefined && (typeof type !== "string" || (type !== "other" && !isSafeEnumToken(type)))) {
-    throw new Error("message type must be an enum token");
+  if (type !== undefined && (typeof type !== "string" || (type !== "other" && !OBSERVED_TYPES.has(type)))) {
+    throw new Error("message type is not allowed");
   }
-  if (event !== undefined && (typeof event !== "string" || (event !== "other" && !isSafeEnumToken(event)))) {
-    throw new Error("message event must be an enum token");
+  if (event !== undefined && (typeof event !== "string" || (event !== "other" && !OBSERVED_EVENTS.has(event)))) {
+    throw new Error("message event is not allowed");
   }
   let validKeys: string[] | undefined;
   if (keys !== undefined) {
@@ -470,14 +550,16 @@ function validateObservedMessage(input: unknown): ObservedMetaMessage {
       validKeys.push(k);
     }
   }
-  if (errorCode !== undefined && (typeof errorCode !== "string" || !HANDLED_SIGNUP_ERROR_CODES.has(errorCode))) {
-    throw new Error("message errorCode must be a handled Meta signup error code");
+  if (errorCode !== undefined && (typeof errorCode !== "string" || !META_ERROR_CODE.test(errorCode))) {
+    throw new Error("message errorCode must be a 6-8 digit Meta code");
   }
   return {
     origin,
     shape: shape as ObservedMessageShape,
     source: source as ObservedMessageSource,
-    atMs: atMs as number,
+    count: count as number,
+    firstAtMs: firstAtMs as number,
+    lastAtMs: lastAtMs as number,
     parsed,
     ...(type ? { type } : {}),
     ...(event ? { event } : {}),
@@ -507,7 +589,10 @@ export function validateSessionEvent(input: unknown): SessionEvent {
   const wabaId = field("wabaId");
   const phoneNumberId = field("phoneNumberId");
   const sdkStatus = field("sdkStatus");
-  const count = (key: "closedAfterMs" | "metaEvents" | "messagesDropped", max?: number): number | undefined => {
+  const count = (
+    key: "closedAfterMs" | "lastBlurMs" | "lastFocusMs" | "metaEvents" | "messagesDropped",
+    max?: number,
+  ): number | undefined => {
     const value = record[key];
     if (value === undefined) return undefined;
     if (!Number.isSafeInteger(value) || (value as number) < 0 || (max !== undefined && (value as number) > max)) {
@@ -522,6 +607,8 @@ export function validateSessionEvent(input: unknown): SessionEvent {
     return value;
   };
   const closedAfterMs = count("closedAfterMs");
+  const lastBlurMs = count("lastBlurMs", MAX_OBSERVED_AT_MS);
+  const lastFocusMs = count("lastFocusMs", MAX_OBSERVED_AT_MS);
   const metaEvents = count("metaEvents");
   const messagesDropped = count("messagesDropped", MAX_OBSERVED_DROPPED);
   const focused = flag("focused");
@@ -543,6 +630,8 @@ export function validateSessionEvent(input: unknown): SessionEvent {
     ...(phoneNumberId ? { phoneNumberId } : {}),
     ...(closedAfterMs !== undefined ? { closedAfterMs } : {}),
     ...(focused !== undefined ? { focused } : {}),
+    ...(lastBlurMs !== undefined ? { lastBlurMs } : {}),
+    ...(lastFocusMs !== undefined ? { lastFocusMs } : {}),
     ...(sdkStatus ? { sdkStatus } : {}),
     ...(popupObserved !== undefined ? { popupObserved } : {}),
     ...(metaEvents !== undefined ? { metaEvents } : {}),
@@ -551,12 +640,19 @@ export function validateSessionEvent(input: unknown): SessionEvent {
   };
 }
 
-/** What a page can tell when the SDK says Meta's window closed with no code, measured at that callback. */
-export function closeFacts(openedAt: number, sdkStatus: string | undefined, popupObserved: boolean) {
+/** What a page can tell when the SDK says Meta's window closed, measured at that callback. */
+export function closeFacts(
+  openedAt: number,
+  sdkStatus: string | undefined,
+  popupObserved: boolean,
+  focus?: { lastBlurMs?: number; lastFocusMs?: number },
+) {
   return {
     closedAfterMs: Math.max(0, Date.now() - openedAt),
     // A window that really closed hands focus back; one the browser cut off from this page keeps it.
     focused: document.hasFocus(),
+    ...(focus?.lastBlurMs !== undefined ? { lastBlurMs: focus.lastBlurMs } : {}),
+    ...(focus?.lastFocusMs !== undefined ? { lastFocusMs: focus.lastFocusMs } : {}),
     ...(sdkStatus ? { sdkStatus } : {}),
     popupObserved,
   };
@@ -590,6 +686,8 @@ export function sessionEventResource(e: SessionEvent): Record<string, SessionRes
     wabaId: e.wabaId ?? null,
     ...(e.closedAfterMs !== undefined ? { closedAfterMs: e.closedAfterMs } : {}),
     ...(e.focused !== undefined ? { focused: e.focused } : {}),
+    ...(e.lastBlurMs !== undefined ? { lastBlurMs: e.lastBlurMs } : {}),
+    ...(e.lastFocusMs !== undefined ? { lastFocusMs: e.lastFocusMs } : {}),
     ...(e.sdkStatus ? { sdkStatus: e.sdkStatus } : {}),
     ...(e.popupObserved !== undefined ? { popupObserved: e.popupObserved } : {}),
     ...(e.metaEvents !== undefined ? { metaEvents: e.metaEvents } : {}),

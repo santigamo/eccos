@@ -11,6 +11,7 @@ import {
 import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk, postingWindows } from "../../lib/facebook-sdk";
 import {
   type ConnectPath,
+  type FocusTracker,
   type MessageCollector,
   type ObservedMessageSource,
   closeFacts,
@@ -19,6 +20,7 @@ import {
   loginOptions,
   lostWindow,
   parseSessionEvent,
+  trackAttemptFocus,
 } from "../../lib/embedded-signup";
 import { track, trackSessionEvent } from "../../lib/analytics";
 import { failureCopy } from "../../lib/failure";
@@ -91,17 +93,12 @@ type Session = {
   closed?: { closedAfterMs: number; focused: boolean };
   /** Coarse facts of every Meta-origin message observed during this attempt, including dropped ones. */
   collector: MessageCollector;
-  /** True once `POPUP_CLOSED` has flushed or the attempt settled with a code. */
-  flushed?: boolean;
-  /** Post-close `META_MESSAGES` summaries already sent for this attempt (capped to respect rate limits). */
-  lateSends: number;
-  lateTimer?: ReturnType<typeof setTimeout>;
+  /** When this page last lost and last regained focus during this attempt. */
+  focus: FocusTracker;
 };
 type Prepared = { config: EsConfig; sdk: FacebookSdk | null };
 /** What a click needs to open Meta with no awaiting. */
 type Ready = { sdk: FacebookSdk; configId: string };
-
-const MAX_LATE_MESSAGE_SENDS = 2;
 
 /**
  * The server-side redirect cannot serve coexistence: Meta ignores `extras` on
@@ -123,7 +120,7 @@ export type Feedback =
       text: Said;
       step?: string;
       /** A cancel with no Meta message that `lostWindow` reads as Eccos losing the window, which may still be open. */
-      lost?: { afterMs: number; focused: boolean };
+      lost?: { afterMs: number; focused: boolean; finished?: boolean };
       /** A cancel past `LOST_WINDOW_MS` with focus and zero Meta messages: could still be a late-severed window. */
       silentClose?: { afterMs: number; focused: boolean };
       /** The user's other workspace that already holds the number: the way out is to open it. */
@@ -137,7 +134,7 @@ function cancelledFeedback({ step, error, count, closed, postCloseFinish }: Sess
   if (reported && error?.code) return { tone: "meta", error: reported, code: error.code };
   const lost =
     closed && (postCloseFinish || lostWindow(closed, count))
-      ? { afterMs: closed.closedAfterMs, focused: closed.focused }
+      ? { afterMs: closed.closedAfterMs, focused: closed.focused, ...(postCloseFinish ? { finished: true } : {}) }
       : undefined;
   const silentClose = !lost && closed && count === 0 ? { afterMs: closed.closedAfterMs, focused: closed.focused } : undefined;
   return {
@@ -244,17 +241,12 @@ export function useEmbeddedSignup({
       if (target) {
         const source: ObservedMessageSource = matched ? "popup" : event.source === null ? "none" : "other";
         const observed = target.collector.record(event.origin, event.data, source, parsed !== null);
-        // After `POPUP_CLOSED` flushed, still capture dropped Meta messages (e.g. a severed window's error report),
-        // debounced and capped so telemetry stays well within rate limits.
-        if (observed && target.flushed && !parsed && target.attempt === attempt.current && target.lateSends < MAX_LATE_MESSAGE_SENDS && !target.lateTimer) {
-          target.lateTimer = setTimeout(() => {
-            target.lateTimer = undefined;
-            if (target.attempt !== attempt.current || target.lateSends >= MAX_LATE_MESSAGE_SENDS) return;
-            const summary = target.collector.take();
-            if (!summary.messages?.length) return;
-            target.lateSends += 1;
-            void recordConnectSessionEvent({ data: { event: "META_MESSAGES", ...summary } }).catch(() => {});
-          }, abandonDelayMsRef.current);
+        if (observed && !parsed) {
+          target.collector.late(
+            (summary) => void recordConnectSessionEvent({ data: { event: "META_MESSAGES", ...summary } }).catch(() => {}),
+            abandonDelayMsRef.current,
+            () => target.attempt === attempt.current,
+          );
         }
       }
       if (!parsed) return;
@@ -279,19 +271,28 @@ export function useEmbeddedSignup({
         if (parsed.currentStep) mine.step = parsed.currentStep;
         if (isFinishEvent(parsed.event)) {
           mine.finished = true;
-          // FINISH after the SDK already reported closed without a code proves the window stayed open.
-          if (mine.cancelled) mine.postCloseFinish = true;
+          // FINISH after the SDK already reported closed without a code proves the customer finished in Meta.
+          if (mine.cancelled && !mine.postCloseFinish) {
+            mine.postCloseFinish = true;
+            if (mine.attempt === attempt.current) {
+              void recordConnectSessionEvent({ data: { event: "LOST_WINDOW_FINISHED" } }).catch(() => {});
+            }
+          }
         }
         // An error the customer got past is not why the window closed.
         if (parsed.errorCode) mine.error = { code: parsed.errorCode, sessionId: parsed.sessionId };
         else if (parsed.event !== "CANCEL") mine.error = undefined;
         // Meta's CANCEL can land just after the window closed: the notice catches up. Only a CANCEL
-        // or an error replaces a lost window; any other message shows it alive, as does a CANCEL after a FINISH.
+        // or an error replaces a lost window; a late FINISH promotes straight to lost-finished, and
+        // a CANCEL after FINISH keeps it there.
         const lostStays = !parsed.errorCode && (parsed.event !== "CANCEL" || mine.finished === true);
         if (mine.cancelled && mine.attempt === attempt.current) {
-          setFeedback((now) =>
-            (now?.tone === "notice" && !(now.lost && lostStays)) || now?.tone === "meta" ? cancelledFeedback(mine) : now,
-          );
+          setFeedback((now) => {
+            const promotesToFinished = isFinishEvent(parsed.event) && now?.tone === "notice" && !now.lost?.finished;
+            return (now?.tone === "notice" && (!(now.lost && lostStays) || promotesToFinished)) || now?.tone === "meta"
+              ? cancelledFeedback(mine)
+              : now;
+          });
         }
       }
       trackSessionEvent(parsed);
@@ -304,7 +305,8 @@ export function useEmbeddedSignup({
     window.addEventListener("message", onMessage);
     return () => {
       window.removeEventListener("message", onMessage);
-      if (current.current?.lateTimer) clearTimeout(current.current.lateTimer);
+      current.current?.collector.close();
+      current.current?.focus.stop();
     };
   }, []);
 
@@ -428,7 +430,7 @@ export function useEmbeddedSignup({
       count: 0,
       openedAt,
       collector: createMessageCollector(openedAt),
-      lateSends: 0,
+      focus: trackAttemptFocus(openedAt),
     };
     current.current = mySession;
     setLive({ launchedAt: mySession.openedAt });
@@ -444,6 +446,8 @@ export function useEmbeddedSignup({
       shown = true;
       attempt.current += 1;
       stopWatch.current?.();
+      mySession.focus.stop();
+      mySession.collector.close();
       setFeedback({ text: (m) => `${text(m)} ${m.connect.closeAndRetry}`, tone: "error" });
       setStarting(null);
     };
@@ -453,9 +457,13 @@ export function useEmbeddedSignup({
       if (isCurrent()) stopWatch.current?.();
       const code = response.authResponse?.code;
       if (code) {
-        mySession.flushed = true;
-        mySession.lateSends = MAX_LATE_MESSAGE_SENDS;
-        if (mySession.lateTimer) clearTimeout(mySession.lateTimer);
+        mySession.focus.stop();
+        const facts = closeFacts(mySession.openedAt, response.status, mySession.observed === true, mySession.focus.read());
+        mySession.collector.close((summary) => {
+          void recordConnectSessionEvent({
+            data: { event: "META_MESSAGES", ...facts, metaEvents: mySession.count, ...summary },
+          }).catch(() => {});
+        });
         if (isCurrent()) {
           setFeedback((now) => (now?.tone === "slow" ? null : now));
           setLive((now) => ({ ...now, openedAt: now.openedAt ?? Date.now(), finishedAt: now.finishedAt ?? Date.now() }));
@@ -473,10 +481,10 @@ export function useEmbeddedSignup({
       }
       // Closing the popup before the final screen is a cancel, not a failure.
       // Meta's CANCEL can land just after this callback, so the abandonment is recorded after a short wait.
-      const closed = closeFacts(mySession.openedAt, response.status, mySession.observed === true);
+      mySession.focus.stop();
+      const closed = closeFacts(mySession.openedAt, response.status, mySession.observed === true, mySession.focus.read());
       mySession.closed = closed;
       setTimeout(() => {
-        mySession.flushed = true;
         const { count, step } = mySession;
         const observed = mySession.collector.take();
         track("es_abandon", { step: step ?? "none", events: count, after: secondsBucket(closed.closedAfterMs) });
@@ -501,11 +509,15 @@ export function useEmbeddedSignup({
         },
       );
     } catch (err) {
+      mySession.focus.stop();
+      mySession.collector.close();
       setError(unexpected(err));
       setStarting(null);
       return;
     }
     if (refused) {
+      mySession.focus.stop();
+      mySession.collector.close();
       track("connect_outcome", { result: "popup_blocked" });
       setFeedback({ text: (m) => m.connect.popupBlocked(host), tone: "blocked" });
       setStarting(null);
@@ -539,10 +551,8 @@ export function useEmbeddedSignup({
   /** Reset the per-attempt state; the returned id tells later callbacks if they are still current. */
   function beginAttempt(path: ConnectPath): number {
     stopWatch.current?.();
-    if (current.current?.lateTimer) {
-      clearTimeout(current.current.lateTimer);
-      current.current.lateTimer = undefined;
-    }
+    current.current?.collector.close();
+    current.current?.focus.stop();
     const mine = ++attempt.current;
     setStarting(path);
     setAwaiting(null);
@@ -608,10 +618,8 @@ export function useEmbeddedSignup({
   function startAgain() {
     if (guards.exchanging) return;
     stopWatch.current?.();
-    if (current.current?.lateTimer) {
-      clearTimeout(current.current.lateTimer);
-      current.current.lateTimer = undefined;
-    }
+    current.current?.collector.close();
+    current.current?.focus.stop();
     attempt.current += 1;
     setAwaiting(null);
     setFeedback(null);

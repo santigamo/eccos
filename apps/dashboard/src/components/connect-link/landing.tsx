@@ -11,6 +11,7 @@ import { forgetLinkToken, takeLinkToken } from "../../lib/connect-link/token";
 import { type ReportedSignupError, isSignupErrorCode } from "../../lib/connect-result";
 import {
   type ConnectPath,
+  type FocusTracker,
   type MessageCollector,
   type ObservedMessageSource,
   type SessionEvent,
@@ -20,13 +21,12 @@ import {
   loginOptions,
   lostWindow,
   parseSessionEvent,
+  trackAttemptFocus,
 } from "../../lib/embedded-signup";
 import { type FacebookSdk, captureWindowOpen, currentFacebookSdk, loadFacebookSdk, postingWindows } from "../../lib/facebook-sdk";
 import { LanguageSwitch } from "../connect-wizard/language-switch";
 import { TEXT_LINK } from "../connect-wizard/wizard-frame";
 import { cn } from "@/lib/utils";
-
-const MAX_LATE_MESSAGE_SENDS = 2;
 
 type Ready = Extract<LinkView, { status: "ready" }>;
 /** A sentence read at render time, so a language switch rewrites what is already on screen. */
@@ -44,10 +44,9 @@ type Posted = {
   step?: string;
   window?: Window;
   finished?: boolean;
+  finishedRecorded?: boolean;
   collector?: MessageCollector;
-  flushed?: boolean;
-  lateSends: number;
-  lateTimer?: ReturnType<typeof setTimeout>;
+  focus?: FocusTracker;
 };
 type Screen =
   | { at: "loading" }
@@ -103,7 +102,7 @@ export function ConnectLinkLanding({
   /** The attempt's `start` while it is in flight: an error Meta reports first waits for it. */
   const pendingStart = useRef<Promise<unknown> | null>(null);
   /** What Meta posted during the latest click, for the record of its window closing. */
-  const posted = useRef<Posted>({ attempt: 0, count: 0, lateSends: 0 });
+  const posted = useRef<Posted>({ attempt: 0, count: 0 });
   /** Popups from earlier attempts, so their messages are not aggregated into a newer attempt. */
   const earlierWindows = useRef(new WeakSet<object>());
   const abandonDelayMsRef = useRef(abandonDelayMs);
@@ -157,23 +156,12 @@ export function ConnectLinkLanding({
         const source: ObservedMessageSource =
           meta.window && sources.includes(meta.window) ? "popup" : event.source === null ? "none" : "other";
         const observed = meta.collector.record(event.origin, event.data, source, parsed !== null);
-        if (
-          observed &&
-          meta.flushed &&
-          !parsed &&
-          link &&
-          meta.attempt === attempt.current &&
-          meta.lateSends < MAX_LATE_MESSAGE_SENDS &&
-          !meta.lateTimer
-        ) {
-          meta.lateTimer = setTimeout(() => {
-            meta.lateTimer = undefined;
-            if (meta.attempt !== attempt.current || meta.lateSends >= MAX_LATE_MESSAGE_SENDS) return;
-            const summary = meta.collector?.take();
-            if (!summary?.messages?.length) return;
-            meta.lateSends += 1;
-            api.event(link, { event: "META_MESSAGES", ...summary });
-          }, abandonDelayMsRef.current);
+        if (observed && !parsed && link) {
+          meta.collector.late(
+            (summary) => api.event(link, { event: "META_MESSAGES", ...summary }),
+            abandonDelayMsRef.current,
+            () => meta.attempt === attempt.current,
+          );
         }
       }
       if (!parsed) return;
@@ -187,26 +175,34 @@ export function ConnectLinkLanding({
       if (isFinishEvent(parsed.event)) meta.finished = true;
       if (parsed.errorCode) reported.current = parsed;
       else if (parsed.event !== "CANCEL") reported.current = null;
-      // Meta's word after the close: its error, a FINISH proving the window stayed open, or its CANCEL
-      // proving the lost window was a cancel. Any other message leaves lost as lost, as does CANCEL after FINISH.
+      // Meta's word after the close: a late FINISH proves the customer finished (skip "Did you finish?" straight
+      // to `told`), an error replaces the notice/lost screen, and a CANCEL (without FINISH) turns lost back to cancel.
       if (cancelledAt.current === attempt.current) {
-        setNote((now) =>
-          parsed.errorCode && (now?.tone === "notice" || now?.tone === "lost")
-            ? { tone: "meta", event: parsed }
-            : isFinishEvent(parsed.event) && now?.tone === "notice"
-              ? { tone: "lost" }
+        if (isFinishEvent(parsed.event)) {
+          if (!meta.finishedRecorded) {
+            meta.finishedRecorded = true;
+            if (link) api.event(link, { event: "LOST_WINDOW_FINISHED" });
+          }
+          setNote((now) => (now?.tone === "notice" ? { tone: "lost" } : now));
+          setScreen((now) => (now.at === "ready" ? { at: "told", view: now.view } : now));
+        } else {
+          setNote((now) =>
+            parsed.errorCode && (now?.tone === "notice" || now?.tone === "lost")
+              ? { tone: "meta", event: parsed }
               : now?.tone === "lost" && parsed.event === "CANCEL" && !meta.finished
                 ? { text: (c) => c.cancelled, tone: "notice" }
                 : now?.tone === "notice" && now.silentClose && parsed.event === "CANCEL"
                   ? { text: (c) => c.cancelled, tone: "notice" }
                   : now,
-        );
+          );
+        }
       }
     }
     window.addEventListener("message", onMessage);
     return () => {
       window.removeEventListener("message", onMessage);
-      if (posted.current.lateTimer) clearTimeout(posted.current.lateTimer);
+      posted.current.collector?.close();
+      posted.current.focus?.stop();
     };
   }, [api]);
 
@@ -347,6 +343,8 @@ export function ConnectLinkLanding({
   /** The handoff failed while Meta's window is open: end the attempt and say so now. */
   function startFailed(handoff: Exclude<LinkStart, { ok: true }> | "limited" | "unreachable") {
     attempt.current += 1;
+    posted.current.collector?.close();
+    posted.current.focus?.stop();
     setBusy(false);
     if (handoff !== "limited" && handoff !== "unreachable" && handoff.code === "gone") return gone();
     const text: Say = (c) =>
@@ -367,7 +365,8 @@ export function ConnectLinkLanding({
     const linkToken = token.current;
     if (!linkToken || !signup || !sdk || sdk === "failed") return;
     if (posted.current.window) earlierWindows.current.add(posted.current.window);
-    if (posted.current.lateTimer) clearTimeout(posted.current.lateTimer);
+    posted.current.collector?.close();
+    posted.current.focus?.stop();
     const mine = ++attempt.current;
     lastPath.current = path;
     setBusy(true);
@@ -375,7 +374,12 @@ export function ConnectLinkLanding({
     reported.current = null;
     cancelledAt.current = 0;
     const openedAt = Date.now();
-    const meta: Posted = { attempt: mine, count: 0, collector: createMessageCollector(openedAt), lateSends: 0 };
+    const meta: Posted = {
+      attempt: mine,
+      count: 0,
+      collector: createMessageCollector(openedAt),
+      focus: trackAttemptFocus(openedAt),
+    };
     posted.current = meta;
     let observed = false;
     let refused = false;
@@ -386,10 +390,10 @@ export function ConnectLinkLanding({
       settled = true;
       const code = response.authResponse?.code;
       if (!code) {
-        const closed = closeFacts(openedAt, response.status, observed);
+        meta.focus?.stop();
+        const closed = closeFacts(openedAt, response.status, observed, meta.focus?.read());
         // Meta's CANCEL can land just after this callback.
         setTimeout(() => {
-          meta.flushed = true;
           const summary = meta.collector?.take() ?? {};
           api.event(linkToken, {
             event: "POPUP_CLOSED",
@@ -411,9 +415,11 @@ export function ConnectLinkLanding({
         );
         return;
       }
-      meta.flushed = true;
-      meta.lateSends = MAX_LATE_MESSAGE_SENDS;
-      if (meta.lateTimer) clearTimeout(meta.lateTimer);
+      meta.focus?.stop();
+      const facts = closeFacts(openedAt, response.status, observed, meta.focus?.read());
+      meta.collector?.close((summary) =>
+        api.event(linkToken, { event: "META_MESSAGES", ...facts, metaEvents: meta.count, ...summary }),
+      );
       // Meta answered inside `login`, before a state was asked for: there is nothing to exchange with.
       if (!started) {
         setBusy(false);
@@ -442,11 +448,15 @@ export function ConnectLinkLanding({
         },
       );
     } catch {
+      meta.focus?.stop();
+      meta.collector?.close();
       setBusy(false);
       setNote({ text: (c) => c.failed, tone: "error" });
       return;
     }
     if (refused) {
+      meta.focus?.stop();
+      meta.collector?.close();
       setBusy(false);
       setNote({ text: (c) => c.popupBlocked(window.location.host), tone: "error" });
       return;
@@ -477,7 +487,10 @@ export function ConnectLinkLanding({
   if (note?.tone === "lost" && !blocked) {
     // Recorded so whoever looks into the number sees the customer said they finished in Meta.
     const finished = () => {
-      if (token.current) api.event(token.current, { event: "LOST_WINDOW_FINISHED" });
+      if (!posted.current.finishedRecorded) {
+        posted.current.finishedRecorded = true;
+        if (token.current) api.event(token.current, { event: "LOST_WINDOW_FINISHED" });
+      }
       setScreen({ at: "told", view });
     };
     return (
@@ -566,7 +579,7 @@ export function ConnectLinkLanding({
           <>
             <span>{note.text(copy)}</span>
             {note.silentClose ? (
-              <p className="m-0 mt-1.5 text-sm text-muted-foreground">
+              <span className="mt-1.5 block text-sm text-muted-foreground">
                 {copy.lost.stillOpen.line}{" "}
                 <button
                   type="button"
@@ -578,7 +591,7 @@ export function ConnectLinkLanding({
                 >
                   {copy.lost.stillOpen.action}
                 </button>
-              </p>
+              </span>
             ) : null}
           </>
         ) : error ? (

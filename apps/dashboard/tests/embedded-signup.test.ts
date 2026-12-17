@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  HANDLED_SIGNUP_ERROR_CODES,
+  MAX_LATE_MESSAGE_SENDS,
   MAX_OBSERVED_MESSAGES,
   SESSION_EVENT_TYPE,
   createMessageCollector,
@@ -15,8 +15,6 @@ import {
   sessionEventResource,
   validateSessionEvent,
 } from "../src/lib/embedded-signup";
-import { SIGNUP_ERRORS } from "../src/lib/connect-result";
-import { BY_CODE } from "../src/lib/connect-trouble";
 
 /**
  * Session logging — the `message` listener Meta's coexistence requirements call
@@ -209,7 +207,16 @@ describe("the v4 FB.login options", () => {
 });
 
 describe("a page's record of Meta's window closing", () => {
-  const close = { event: "POPUP_CLOSED", closedAfterMs: 2400, focused: false, sdkStatus: "unknown", popupObserved: true, metaEvents: 0 };
+  const close = {
+    event: "POPUP_CLOSED",
+    closedAfterMs: 2400,
+    focused: false,
+    lastBlurMs: 120,
+    lastFocusMs: 2350,
+    sdkStatus: "unknown",
+    popupObserved: true,
+    metaEvents: 0,
+  };
 
   test("is kept as sent, and audited with nulls only for Meta's own fields", () => {
     expect(validateSessionEvent(close)).toEqual(close);
@@ -228,6 +235,13 @@ describe("a page's record of Meta's window closing", () => {
       { closedAfterMs: -1 },
       { closedAfterMs: 1.5 },
       { closedAfterMs: "2400" },
+      { lastBlurMs: -1 },
+      { lastBlurMs: 1.5 },
+      { lastBlurMs: "120" },
+      { lastBlurMs: 99_999_999 },
+      { lastFocusMs: -1 },
+      { lastFocusMs: null },
+      { lastFocusMs: 99_999_999 },
       { metaEvents: -1 },
       { metaEvents: null },
       { focused: "false" },
@@ -252,11 +266,6 @@ describe("lostWindow: Eccos lost Meta's window rather than the customer cancelli
 });
 
 describe("observing every message Meta's window posts, including dropped ones", () => {
-  test("HANDLED_SIGNUP_ERROR_CODES matches the exact union of SIGNUP_ERRORS and BY_CODE", () => {
-    const expected = new Set([...Object.keys(SIGNUP_ERRORS), ...Object.keys(BY_CODE)]);
-    expect([...HANDLED_SIGNUP_ERROR_CODES].sort()).toEqual([...expected].sort());
-  });
-
   test("recognizes Meta-owned hosts while rejecting lookalikes and plaintext", () => {
     for (const origin of [
       "https://www.facebook.com",
@@ -285,7 +294,7 @@ describe("observing every message Meta's window posts, including dropped ones", 
     expect(isMetaRelatedHost("www.facebook.com:443")).toBe(false);
   });
 
-  test("records coarse facts for parsed and dropped Meta messages without leaking payload values", () => {
+  test("records coarse facts using literal type/event allowlists, lower-snake keys, and 6-8 digit error codes", () => {
     const parsed = observeMetaMessage(
       "https://www.facebook.com",
       JSON.stringify({ type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "QR", extra: "secret" } }),
@@ -295,11 +304,13 @@ describe("observing every message Meta's window posts, including dropped ones", 
       origin: "www.facebook.com",
       shape: "json",
       source: "popup",
-      atMs: 1200,
+      count: 1,
+      firstAtMs: 1200,
+      lastAtMs: 1200,
       parsed: true,
       type: "WA_EMBEDDED_SIGNUP",
       event: "CANCEL",
-      keys: ["data.current_step", "data.extra", "event", "type"],
+      keys: ["current_step", "data", "event", "extra", "type"],
     });
     expect(JSON.stringify(parsed)).not.toContain("secret");
 
@@ -313,38 +324,44 @@ describe("observing every message Meta's window posts, including dropped ones", 
       origin: "staticxx.facebook.com",
       shape: "string",
       source: "other",
-      atMs: 310,
+      count: 1,
+      firstAtMs: 310,
+      lastAtMs: 310,
       parsed: false,
     });
     expect(JSON.stringify(sdkString)).not.toContain("AQB-super-secret-code");
 
-    // Dropped message from business.meta.com with a handled error code and prose error_message.
+    // Dropped message from business.meta.com with an unhandled 7-digit Meta error code (discovered) and prose.
     const metaHost = observeMetaMessage(
       "https://business.meta.com",
-      { type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "4563004", error_message: "Private prose", session_id: "sess-1" } },
+      { type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "9876543", error_message: "Private prose", session_id: "sess-1" } },
       { source: "popup", atMs: 42_000, parsed: false },
     );
     expect(metaHost).toEqual({
       origin: "business.meta.com",
       shape: "object",
       source: "popup",
-      atMs: 42_000,
+      count: 1,
+      firstAtMs: 42_000,
+      lastAtMs: 42_000,
       parsed: false,
       type: "WA_EMBEDDED_SIGNUP",
       event: "ERROR",
-      keys: ["data.error_code", "data.error_message", "data.session_id", "event", "type"],
-      errorCode: "4563004",
+      keys: ["data", "error_code", "error_message", "event", "session_id", "type"],
+      errorCode: "9876543",
     });
     expect(JSON.stringify(metaHost)).not.toContain("Private prose");
     expect(JSON.stringify(metaHost)).not.toContain("sess-1");
 
-    // Adversarial values in type/event/error_code/keys are collapsed to "other" or omitted.
+    // Unknown types/events (even enum-shaped), non-lower-snake/dotted keys, and non-6-8-digit codes are collapsed/omitted.
     const adversarial = observeMetaMessage(
       "https://www.facebook.com",
       {
-        type: "EAAGm0PX4ZCpsSecretToken1234",
-        event: "Your name violates guidelines",
-        error_code: "9999999",
+        type: "WA_CUSTOM_INTERNAL",
+        event: "UNKNOWN_STEP",
+        error_code: "34612345678", // 11-digit phone number: omitted
+        "john.doe": "dotted",
+        "camelKey": "camel",
         "34612345678": "phone-as-key",
         "AQB3x9K2mN8pQ1234": "code-as-key",
       },
@@ -354,15 +371,19 @@ describe("observing every message Meta's window posts, including dropped ones", 
       origin: "www.facebook.com",
       shape: "object",
       source: "none",
-      atMs: 500,
+      count: 1,
+      firstAtMs: 500,
+      lastAtMs: 500,
       parsed: false,
       type: "other",
       event: "other",
       keys: ["error_code", "event", "other", "type"],
     });
-    expect(JSON.stringify(adversarial)).not.toContain("EAAG");
-    expect(JSON.stringify(adversarial)).not.toContain("9999999");
+    expect(JSON.stringify(adversarial)).not.toContain("WA_CUSTOM_INTERNAL");
+    expect(JSON.stringify(adversarial)).not.toContain("UNKNOWN_STEP");
     expect(JSON.stringify(adversarial)).not.toContain("34612345678");
+    expect(JSON.stringify(adversarial)).not.toContain("john.doe");
+    expect(JSON.stringify(adversarial)).not.toContain("camelKey");
     expect(JSON.stringify(adversarial)).not.toContain("AQB3x9");
   });
 
@@ -373,22 +394,105 @@ describe("observing every message Meta's window posts, including dropped ones", 
       origin: "other",
       shape: "object",
       source: "popup",
-      atMs: 100,
+      count: 1,
+      firstAtMs: 100,
+      lastAtMs: 100,
       parsed: false,
-      type: "LOGIN",
+      type: "other",
       keys: ["type"],
     });
   });
 
-  test("collects per attempt up to MAX_OBSERVED_MESSAGES and counts any overflow", () => {
+  test("deduplicates repeated chatter with count and firstAtMs/lastAtMs so late CANCEL/ERROR are preserved", () => {
+    const realNow = Date.now;
+    let now = 1_000_000;
+    Date.now = () => now;
+    try {
+      const collector = createMessageCollector(now);
+      for (let i = 0; i < MAX_OBSERVED_MESSAGES + 5; i++) {
+        now = 1_000_000 + (i + 1) * 100;
+        collector.record("https://staticxx.facebook.com", `cb=${i}`, "other", false);
+      }
+      now = 1_000_000 + 30_000;
+      collector.record("https://www.facebook.com", { type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "3441067" } }, "popup", true);
+      now = 1_000_000 + 31_000;
+      collector.record("https://www.facebook.com", { type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "4563004" } }, "popup", true);
+      now = 1_000_000 + 32_000;
+      collector.record("https://www.facebook.com", { type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", data: { current_step: "QR" } }, "popup", true);
+
+      const summary = collector.take();
+      expect(summary.messagesDropped).toBeUndefined();
+      expect(summary.messages).toEqual([
+        { origin: "staticxx.facebook.com", shape: "string", source: "other", count: MAX_OBSERVED_MESSAGES + 5, firstAtMs: 100, lastAtMs: (MAX_OBSERVED_MESSAGES + 5) * 100, parsed: false },
+        { origin: "www.facebook.com", shape: "object", source: "popup", count: 1, firstAtMs: 30_000, lastAtMs: 30_000, parsed: true, type: "WA_EMBEDDED_SIGNUP", event: "ERROR", keys: ["data", "error_code", "event", "type"], errorCode: "3441067" },
+        { origin: "www.facebook.com", shape: "object", source: "popup", count: 1, firstAtMs: 31_000, lastAtMs: 31_000, parsed: true, type: "WA_EMBEDDED_SIGNUP", event: "ERROR", keys: ["data", "error_code", "event", "type"], errorCode: "4563004" },
+        { origin: "www.facebook.com", shape: "object", source: "popup", count: 1, firstAtMs: 32_000, lastAtMs: 32_000, parsed: true, type: "WA_EMBEDDED_SIGNUP", event: "CANCEL", keys: ["current_step", "data", "event", "type"] },
+      ]);
+      expect(collector.take()).toEqual({});
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  test("caps distinct buckets at MAX_OBSERVED_MESSAGES while still counting duplicates of kept buckets", () => {
     const collector = createMessageCollector(Date.now());
     for (let i = 0; i < MAX_OBSERVED_MESSAGES + 3; i++) {
-      collector.record("https://staticxx.facebook.com", `cb=${i}`, "other", false);
+      collector.record("https://www.facebook.com", { type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: String(100_000 + i) } }, "popup", false);
     }
+    // Repeating an existing bucket increments its count rather than dropping.
+    collector.record("https://www.facebook.com", { type: "WA_EMBEDDED_SIGNUP", event: "ERROR", data: { error_code: "100000" } }, "popup", false);
     const summary = collector.take();
     expect(summary.messages).toHaveLength(MAX_OBSERVED_MESSAGES);
+    expect(summary.messages?.[0]?.count).toBe(2);
     expect(summary.messagesDropped).toBe(3);
-    expect(collector.take()).toEqual({});
+  });
+
+  test("late flushes debounce, cap at MAX_LATE_MESSAGE_SENDS, respect isCurrent, and stop after close", async () => {
+    const collector = createMessageCollector(Date.now());
+    const sent: unknown[] = [];
+    const send = (summary: unknown) => void sent.push(summary);
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    // Before take(): late() is a no-op.
+    collector.record("https://staticxx.facebook.com", "before", "other", false);
+    collector.late(send, 5, () => true);
+    await wait(20);
+    expect(sent).toEqual([]);
+
+    // Drain initial batch, opening the post-close late window.
+    expect(collector.take().messages).toHaveLength(1);
+
+    // Two messages within delayMs debounce into one send.
+    collector.record("https://staticxx.facebook.com", "a", "other", false);
+    collector.late(send, 10, () => true);
+    collector.record("https://staticxx.facebook.com", "b", "other", false);
+    collector.late(send, 10, () => true);
+    await wait(25);
+    expect(sent).toHaveLength(1);
+
+    // Second late send succeeds; third is dropped by MAX_LATE_MESSAGE_SENDS (2).
+    for (let i = 0; i < MAX_LATE_MESSAGE_SENDS; i++) {
+      collector.record("https://business.meta.com", `late-${i}`, "popup", false);
+      collector.late(send, 5, () => true);
+      await wait(20);
+    }
+    expect(sent).toHaveLength(MAX_LATE_MESSAGE_SENDS);
+
+    // isCurrent returning false suppresses send, and close() sends baseline once and blocks further late sends.
+    const baseline: unknown[] = [];
+    const second = createMessageCollector(Date.now());
+    second.take();
+    second.record("https://staticxx.facebook.com", "stale", "other", false);
+    second.late((s) => void baseline.push(s), 5, () => false);
+    await wait(20);
+    expect(baseline).toEqual([]);
+    second.close((s) => void baseline.push(s));
+    second.close((s) => void baseline.push(s));
+    expect(baseline).toHaveLength(1);
+    second.record("https://staticxx.facebook.com", "after-close", "other", false);
+    second.late((s) => void baseline.push(s), 5, () => true);
+    await wait(20);
+    expect(baseline).toHaveLength(1);
   });
 
   test("server-side validation accepts valid observed messages and rejects tampered ones", () => {
@@ -396,12 +500,14 @@ describe("observing every message Meta's window posts, including dropped ones", 
       origin: "business.meta.com",
       shape: "json" as const,
       source: "popup" as const,
-      atMs: 35_000,
+      count: 3,
+      firstAtMs: 1200,
+      lastAtMs: 35_000,
       parsed: false,
       type: "WA_EMBEDDED_SIGNUP",
       event: "ERROR",
-      keys: ["data.error_code", "event", "type"],
-      errorCode: "3441067",
+      keys: ["data", "error_code", "event", "type"],
+      errorCode: "9876543",
     };
     const validated = validateSessionEvent({ event: "POPUP_CLOSED", messages: [msg], messagesDropped: 2 });
     expect(validated).toEqual({ event: "POPUP_CLOSED", messages: [msg], messagesDropped: 2 });
@@ -418,14 +524,26 @@ describe("observing every message Meta's window posts, including dropped ones", 
       { messages: [{ ...msg, origin: "https://www.facebook.com" }] },
       { messages: [{ ...msg, shape: "xml" }] },
       { messages: [{ ...msg, source: "iframe" }] },
-      { messages: [{ ...msg, atMs: -1 }] },
-      { messages: [{ ...msg, atMs: 99_999_999 }] },
+      { messages: [{ ...msg, count: 0 }] },
+      { messages: [{ ...msg, count: -1 }] },
+      { messages: [{ ...msg, count: 1.5 }] },
+      { messages: [{ ...msg, count: 100_000 }] },
+      { messages: [{ ...msg, firstAtMs: -1 }] },
+      { messages: [{ ...msg, firstAtMs: 99_999_999 }] },
+      { messages: [{ ...msg, firstAtMs: 2000, lastAtMs: 1000 }] },
+      { messages: [{ ...msg, lastAtMs: 99_999_999 }] },
       { messages: [{ ...msg, parsed: "no" }] },
+      { messages: [{ ...msg, type: "WA_REPORT_ERROR" }] },
       { messages: [{ ...msg, type: "EAAGm0PX4ZCpsSecret" }] },
+      { messages: [{ ...msg, event: "UNKNOWN_EVENT" }] },
       { messages: [{ ...msg, event: "prose with spaces" }] },
-      { messages: [{ ...msg, errorCode: "9999999" }] },
+      { messages: [{ ...msg, errorCode: "12345" }] },
+      { messages: [{ ...msg, errorCode: "34612345678" }] },
+      { messages: [{ ...msg, errorCode: "abc123" }] },
+      { messages: [{ ...msg, keys: ["data.error_code"] }] },
+      { messages: [{ ...msg, keys: ["camelCase"] }] },
       { messages: [{ ...msg, keys: ["34612345678"] }] },
-      { messages: [{ ...msg, keys: Array.from({ length: 21 }, (_, i) => `k_${i}`) }] },
+      { messages: [{ ...msg, keys: Array.from({ length: 21 }, (_, i) => `k_${"a".repeat(i + 1)}`) }] },
       { messages: [{ ...msg, extraField: "smuggled" }] },
       { messagesDropped: -1 },
       { messagesDropped: 100_000 },

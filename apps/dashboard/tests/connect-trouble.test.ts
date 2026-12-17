@@ -32,8 +32,9 @@ describe("troubleFor", () => {
     expect(troubleFor({ tone: "error", text: "x" })).toBe("error");
   });
 
-  test("a window Eccos lost to the browser has its own screen, whatever step Meta last named", () => {
+  test("a window Eccos lost to the browser has its own screen, and a late FINISH goes straight to lost-finished", () => {
     expect(troubleFor({ tone: "notice", text: "x", lost: { afterMs: 2400, focused: true } })).toBe("lost");
+    expect(troubleFor({ tone: "notice", text: "x", lost: { afterMs: 45_000, focused: true, finished: true } })).toBe("lost-finished");
   });
 
   test("a window that may be behind this one is not a problem yet", () => {
@@ -57,10 +58,15 @@ describe("help to the founder", () => {
     expect(closedAt({ tone: "notice", text: "x", step: "PHONE_NUMBER_SETUP" })).toBeNull();
   });
 
-  test("says when Eccos lost Meta's window, how soon, and whether this page had focus", () => {
-    const lost = (afterMs: number, focused: boolean) => helpContext({ path: "business-app", stage: "Meta", feedback: { tone: "notice", text: "x", lost: { afterMs, focused } } });
+  test("says when Eccos lost Meta's window, how soon, whether this page had focus, and whether FINISH arrived", () => {
+    const lost = (afterMs: number, focused: boolean, finished?: boolean) =>
+      helpContext({ path: "business-app", stage: "Meta", feedback: { tone: "notice", text: "x", lost: { afterMs, focused, ...(finished ? { finished } : {}) } } });
     expect(lost(2400, true)).toContain("Lost Meta's window 2.4 s after opening, no Meta message");
     expect(lost(31_000, false)).toContain("Lost Meta's window 31.0 s after opening, no Meta message, page without focus");
+    const lateFinish = lost(45_000, true, true);
+    expect(lateFinish).toContain("Lost Meta's window 45.0 s after opening, Meta sent FINISH after close");
+    expect(lateFinish.join("\n")).not.toContain("no Meta message");
+    expect(lost(45_000, false, true)).toContain("Lost Meta's window 45.0 s after opening, Meta sent FINISH after close, page without focus");
     expect(
       helpContext({ path: "business-app", stage: "Meta", feedback: { tone: "notice", text: "x", silentClose: { afterMs: 35_000, focused: true } } }),
     ).toContain("Closed 35.0 s after opening, no Meta message");

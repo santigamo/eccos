@@ -378,18 +378,25 @@ describe("the boundary", () => {
     expect(audit.resource).toMatchObject({ via: "connect_link", event: "LOST_WINDOW_FINISHED" });
   });
 
-  test("observed Meta messages are audited on POPUP_CLOSED and rejected when tampered", async () => {
+  test("observed Meta messages and focus timing are audited on POPUP_CLOSED and rejected when tampered", async () => {
     const messages = [
-      { origin: "staticxx.facebook.com", shape: "string", source: "other", atMs: 400, parsed: false },
-      { origin: "business.meta.com", shape: "json", source: "popup", atMs: 35_000, parsed: false, type: "WA_EMBEDDED_SIGNUP", event: "ERROR", keys: ["data.error_code", "event", "type"], errorCode: "4563004" },
+      { origin: "staticxx.facebook.com", shape: "string", source: "other", count: 4, firstAtMs: 200, lastAtMs: 400, parsed: false },
+      { origin: "business.meta.com", shape: "json", source: "popup", count: 1, firstAtMs: 35_000, lastAtMs: 35_000, parsed: false, type: "WA_EMBEDDED_SIGNUP", event: "ERROR", keys: ["data", "error_code", "event", "type"], errorCode: "9876543" },
     ];
-    expect((await harness().call("event", { event: { event: "POPUP_CLOSED", closedAfterMs: 35_000, focused: true, metaEvents: 0, messages, messagesDropped: 1 } })).status).toBe(200);
+    expect(
+      (
+        await harness().call("event", {
+          event: { event: "POPUP_CLOSED", closedAfterMs: 35_000, focused: true, lastBlurMs: 300, lastFocusMs: 34_900, metaEvents: 0, messages, messagesDropped: 1 },
+        })
+      ).status,
+    ).toBe(200);
     const audit = JSON.parse(logged.find((line) => line.includes('"action":"connect_session_event"')) ?? "{}");
-    expect(audit.resource).toMatchObject({ via: "connect_link", event: "POPUP_CLOSED", messages, messagesDropped: 1 });
+    expect(audit.resource).toMatchObject({ via: "connect_link", event: "POPUP_CLOSED", lastBlurMs: 300, lastFocusMs: 34_900, messages, messagesDropped: 1 });
 
     const h = harness();
+    expect((await h.call("event", { event: { event: "POPUP_CLOSED", lastBlurMs: -5 } })).status).toBe(400);
     expect((await h.call("event", { event: { event: "POPUP_CLOSED", messages: [{ ...messages[0], origin: "evil.test" }] } })).status).toBe(400);
-    expect((await h.call("event", { event: { event: "META_MESSAGES", messages: [{ ...messages[1], errorCode: "9999999" }] } })).status).toBe(400);
+    expect((await h.call("event", { event: { event: "META_MESSAGES", messages: [{ ...messages[1], errorCode: "34612345678" }] } })).status).toBe(400);
     expect((await h.call("event", { event: { event: "META_MESSAGES", messages: [{ ...messages[0], raw: "secret" }] } })).status).toBe(400);
   });
 
