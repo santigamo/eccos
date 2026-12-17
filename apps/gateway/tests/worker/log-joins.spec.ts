@@ -356,6 +356,7 @@ describe("one customer's traffic (`to`)", () => {
       }
       expect(i.listInbound({ to: "15550100001", type: "reply" })).toEqual([]);
       i.sql.exec("INSERT INTO inbound_events (type, payload, received_at) VALUES ('scheduled_failed', 'null', 6)");
+      i.sql.exec("INSERT INTO inbound_events (type, payload, received_at) VALUES ('scheduled_failed', '{', 7)");
       expect(i.listInbound({ to: "15550100001" }).map((row) => row.type)).toEqual(["scheduled_failed"]);
     });
   });

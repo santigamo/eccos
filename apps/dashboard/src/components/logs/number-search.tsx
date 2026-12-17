@@ -16,9 +16,11 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
   // A number clicked in a row, or the bar's clear, changes the filter under the box. A clear made
   // in the box leaves whatever was typed since.
   useEffect(() => {
+    const fromHere = clearedHere.current;
+    clearedHere.current = false;
     setInvalid(false);
-    if (!to && clearedHere.current) clearedHere.current = false;
-    else setValue(to ? formatCustomerId(to) : "");
+    if (!to && fromHere) return;
+    setValue(to ? formatCustomerId(to) : "");
   }, [to]);
   return (
     <form

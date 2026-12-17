@@ -582,6 +582,16 @@ describe("log pages", () => {
     });
     await act(async () => root.render(<NumberSearch onSearch={(to) => searched.push(to)} />));
     expect(input.value).toBe("+346");
+
+    // A clear made in the box, overtaken by another number, does not outlive it.
+    await act(async () => root.render(<NumberSearch to="34600111222" onSearch={(to) => searched.push(to)} />));
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => root.render(<NumberSearch to="34600333444" onSearch={(to) => searched.push(to)} />));
+    await act(async () => root.render(<NumberSearch onSearch={(to) => searched.push(to)} />));
+    expect(input.value).toBe("");
     await act(async () => root.unmount());
   });
 
