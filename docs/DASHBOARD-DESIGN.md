@@ -416,7 +416,11 @@ Eccos system — the practices, not the brand):
    failures do not hold a banner up: under `Healthy`, failed counts on Status are
    muted ink, and dead letters that can still be retried get one line on a neutral
    `--line-strong` rail. A number Meta blocks or disconnected gets one link to
-   /numbers; it never changes the health word.
+   /numbers; it never changes the health word. **The last day's undelivered sends are
+   not history:** the "Not delivered · 24 h" figure on Status is red at any count above
+   zero, under a `Healthy` tag too, because it is recent by construction and is the only
+   place a wave of failed deliveries (131026 after a coexistence switch) shows without
+   opening a log. It never changes the health word either.
 2. **Every metric links to its evidence.** Status is the index; the logs are the
    body. Counts navigate to the filtered log view that explains them
    (`failed 1` → `/deliveries?status=failed`). A number an operator cannot chase

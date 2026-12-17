@@ -54,7 +54,12 @@ export const es: StatusCopy = {
     undelivered: {
       kicker: "No entregados · 24 h",
       caption: (sends: number) => plural("es", sends, { zero: "sin envíos", one: "de 1 envío", other: `de ${sends} envíos` }),
-      aria: (count: number) => `${count} envíos no entregados en las últimas 24 horas`,
+      aria: (count: number, sends: number) =>
+        `Sin entregar en las últimas 24 horas: ${count} de ${sends} ${plural("es", sends, { one: "envío", other: "envíos" })}`,
+      otherReason: "Otro motivo",
+      noNumber: "sin número",
+      byReason: "No entregados, por motivo",
+      byNumber: "No entregados, por número",
       ratio: (count: number, sends: number) => `${count} de ${sends}`,
     },
     forwards: { kicker: "Reenvíos", caption: "lotes a tu servidor", aria: (count: number) => `${count} lotes de reenvío` },

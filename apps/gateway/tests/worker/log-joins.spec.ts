@@ -1,6 +1,6 @@
 import { runInDurableObject, reset } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type EccosGateway, REFUSED_SENDS_SQL } from "../../src/gateway";
+import { type EccosGateway, RECENT_SENDS_SQL, REFUSED_SENDS_SQL } from "../../src/gateway";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import { bootstrapAccount, gatewayStub } from "./helpers";
 
@@ -383,6 +383,35 @@ describe("the last 24 hours of sends", () => {
         byCode: { "131026": 1, "131049": 1 },
         byPhone: { PN1: { sends: 2, undelivered: 1 }, PN2: { sends: 1, undelivered: 1 } },
       });
+    });
+  });
+
+  it("names a send with no line, a failure with no code, and ignores failures about other sends", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      expect(i.getCounts().recent).toEqual({ sends: 0, undelivered: 0, byCode: {}, byPhone: {} });
+      i.logOutbound("wamid.N1", "34600000001", "{}", "sent", null, "api", null);
+      i.ingest([
+        { type: "failed", transportMessageId: "wamid.N1", at: 1 },
+        { type: "failed", transportMessageId: "wamid.ELSEWHERE", at: 1, errorCode: "131026" },
+      ]);
+      expect(i.getCounts().recent).toEqual({
+        sends: 1,
+        undelivered: 1,
+        byCode: { "": 1 },
+        byPhone: { "": { sends: 1, undelivered: 1 } },
+      });
+    });
+  });
+
+  it("reads the day's sends through their indexes", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      const plan = i.sql
+        .exec(`EXPLAIN QUERY PLAN ${RECENT_SENDS_SQL}`, 1)
+        .toArray()
+        .map((row) => String(row.detail))
+        .join(" | ");
+      expect(plan).toContain("idx_outbound_created");
+      expect(plan).toContain("uq_inbound_status");
     });
   });
 });

@@ -60,7 +60,12 @@ export const en = {
     undelivered: {
       kicker: "Not delivered · 24 h",
       caption: (sends: number) => plural("en", sends, { zero: "no sends", one: "of 1 send", other: `of ${sends} sends` }),
-      aria: (count: number) => `${count} sends not delivered in the last 24 hours`,
+      aria: (count: number, sends: number) =>
+        `Not delivered in the last 24 hours: ${count} of ${sends} ${plural("en", sends, { one: "send", other: "sends" })}`,
+      otherReason: "Other reason",
+      noNumber: "no number",
+      byReason: "Not delivered, by reason",
+      byNumber: "Not delivered, by number",
       ratio: (count: number, sends: number) => `${count} of ${sends}`,
     },
     forwards: { kicker: "Forwards", caption: "batches to your server", aria: (count: number) => `${count} forwarding batches` },

@@ -187,8 +187,38 @@ describe("status words and counts", () => {
     expect(html).toContain(">El destinatario no puede recibir mensajes<");
     expect(html).toContain(">38 de 120<");
     expect(html).not.toContain("131026");
-    const single = renderToStaticMarkup(es(<RecentUndelivered recent={recent} selectedWabaId="W" phones={phones.slice(0, 1)} />));
-    expect(single).not.toContain("+34 911 22 33 44");
+    // The value link's name carries the caption, which is hidden from assistive tech.
+    expect(statusMessages.es.page.undelivered.aria(41, 180)).toBe("Sin entregar en las últimas 24 horas: 41 de 180 envíos");
+    expect(statusMessages.es.page.undelivered.aria(1, 1)).toBe("Sin entregar en las últimas 24 horas: 1 de 1 envío");
+    // Largest first.
+    expect(html.indexOf("El destinatario no puede recibir mensajes")).toBeLessThan(html.indexOf("Mensaje no entregado por Meta"));
+
+    const single = { ...recent, byPhone: { PN1: { sends: 180, undelivered: 41 } } };
+    expect(renderToStaticMarkup(es(<RecentUndelivered recent={single} selectedWabaId="W" phones={phones} />))).not.toContain(
+      "+34 911 22 33 44",
+    );
+  });
+
+  test("an unknown code is another reason, every line that sent is named, and a quiet day is not red", () => {
+    const recent = {
+      sends: 10,
+      undelivered: 2,
+      byCode: { "999999": 1, "": 1 },
+      byPhone: { PN1: { sends: 6, undelivered: 1 }, PN_GONE: { sends: 3, undelivered: 1 }, "": { sends: 1, undelivered: 0 } },
+    };
+    const phones = [{ phoneNumberId: "PN1", displayPhoneNumber: "" }];
+    const html = renderToStaticMarkup(es(<RecentUndelivered recent={recent} selectedWabaId="W" phones={phones} />));
+    expect(html).toContain(">Otro motivo<");
+    expect(html).not.toContain("No se ha podido enviar el mensaje");
+    expect(html).toContain(">PN1<");
+    expect(html).toContain(">PN_GONE<");
+    expect(html).toContain(">sin número<");
+    const quiet = renderToStaticMarkup(
+      es(<RecentUndelivered recent={{ sends: 0, undelivered: 0, byCode: {}, byPhone: {} }} selectedWabaId="W" phones={[]} />),
+    );
+    expect(quiet).toContain("sin envíos");
+    expect(quiet).not.toContain("destructive");
+    expect(quiet).not.toContain("<ul");
   });
 
   test("the count row names the sends Meta did not deliver", () => {
