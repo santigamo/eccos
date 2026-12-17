@@ -51,6 +51,12 @@ export const es: StatusCopy = {
       fromPeople: (count: number) => plural("es", count, { zero: "ninguno procede de personas", one: `${count} de una persona`, other: `${count} de personas` }),
     },
     messages: { kicker: "Mensajes", caption: "mensajes enviados", aria: (count: number) => `${count} mensajes enviados` },
+    undelivered: {
+      kicker: "No entregados · 24 h",
+      caption: (sends: number) => plural("es", sends, { zero: "sin envíos", one: "de 1 envío", other: `de ${sends} envíos` }),
+      aria: (count: number) => `${count} envíos no entregados en las últimas 24 horas`,
+      ratio: (count: number, sends: number) => `${count} de ${sends}`,
+    },
     forwards: { kicker: "Reenvíos", caption: "lotes a tu servidor", aria: (count: number) => `${count} lotes de reenvío` },
     connection: {
       title: "Conexión",

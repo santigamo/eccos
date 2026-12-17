@@ -361,3 +361,28 @@ describe("one customer's traffic (`to`)", () => {
     });
   });
 });
+
+describe("the last 24 hours of sends", () => {
+  it("counts accepted sends and their later failures by code and by line", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.logOutbound("wamid.R1", "34600000001", "{}", "sent", null, "api", "PN1");
+      i.logOutbound("wamid.R2", "34600000002", "{}", "sent", null, "api", "PN1");
+      i.logOutbound("wamid.R3", "34600000003", "{}", "sent", null, "api", "PN2");
+      i.logOutbound(null, "34600000004", "{}", "failed", '{"code":131030}', "api", "PN1");
+      i.logOutbound("wamid.OLD", "34600000005", "{}", "sent", null, "api", "PN1");
+      i.sql.exec("UPDATE outbound_messages SET created_at = ? WHERE transport_message_id = 'wamid.OLD'", Date.now() - 2 * 86_400_000);
+      i.ingest([
+        { type: "failed", transportMessageId: "wamid.R1", at: 1, errorCode: "131026" },
+        { type: "failed", transportMessageId: "wamid.R3", at: 1, errorCode: "131049" },
+        { type: "failed", transportMessageId: "wamid.OLD", at: 1, errorCode: "131026" },
+        statusEvent("delivered", "wamid.R2", 1),
+      ]);
+      expect(i.getCounts().recent).toEqual({
+        sends: 3,
+        undelivered: 2,
+        byCode: { "131026": 1, "131049": 1 },
+        byPhone: { PN1: { sends: 2, undelivered: 1 }, PN2: { sends: 1, undelivered: 1 } },
+      });
+    });
+  });
+});

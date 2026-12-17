@@ -21,6 +21,7 @@ import type {
   MessageDirection,
   MessageRecord,
   OperatorCounts,
+  RecentSends,
   OutboundRow,
   OutboundSource,
   OutboundTrailEvent,
@@ -1946,8 +1947,34 @@ export class EccosGateway extends DurableObject<Env> {
       inboundByType,
       outbound: byStatus("outbound_messages"),
       undelivered: Number(undelivered?.c ?? 0),
+      recent: this.recentSends(Date.now() - DAY_MS),
       deliveries: byStatus("deliveries"),
     };
+  }
+
+  /** Sends Meta accepted since `since`, through `idx_outbound_created`, each with its `failed` callback if any. */
+  private recentSends(since: number): RecentSends {
+    const recent: RecentSends = { sends: 0, undelivered: 0, byCode: {}, byPhone: {} };
+    for (const row of this.sql
+      .exec(
+        `SELECT o.phone_number_id, e.payload FROM outbound_messages o
+         LEFT JOIN inbound_events e ON e.transport_message_id = o.transport_message_id AND e.type = 'failed'
+         WHERE o.created_at >= ? AND o.status = 'sent'`,
+        since,
+      )
+      .toArray()) {
+      const phone = (row.phone_number_id as string | null) ?? "";
+      const line = recent.byPhone[phone] ?? { sends: 0, undelivered: 0 };
+      recent.byPhone[phone] = line;
+      recent.sends++;
+      line.sends++;
+      if (row.payload == null) continue;
+      recent.undelivered++;
+      line.undelivered++;
+      const code = readEventMoment(row.payload as string, 0).errorCode ?? "";
+      recent.byCode[code] = (recent.byCode[code] ?? 0) + 1;
+    }
+    return recent;
   }
 
   /** `accountTarget`: the account has a target, which this WABA uses unless it has its own. */

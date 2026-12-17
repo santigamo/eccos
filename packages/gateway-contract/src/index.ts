@@ -409,6 +409,17 @@ export interface OperatorCounts {
   /** Sends Meta accepted and later reported `failed`; their `outbound` status stays `sent`. */
   undelivered?: number;
   deliveries: Record<string, number>;
+  /** The last 24 hours of sends Meta accepted, and how many of them it later reported `failed`. */
+  recent?: RecentSends;
+}
+
+export interface RecentSends {
+  sends: number;
+  undelivered: number;
+  /** Undelivered sends by Meta's error code; `""` when the callback carried none. */
+  byCode: Record<string, number>;
+  /** By the `phone_number_id` that sent them; `""` for sends without one. */
+  byPhone: Record<string, { sends: number; undelivered: number }>;
 }
 
 /** Why `health` is not `healthy`, first match wins: see `apps/gateway/src/health.ts`. */
