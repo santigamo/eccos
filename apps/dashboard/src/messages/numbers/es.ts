@@ -141,8 +141,8 @@ export const es: NumbersCopy = {
   },
 
   link: {
-    open: "Copiar enlace de conexión",
-    title: "Enlace de conexión",
+    open: "Enlace para otra persona",
+    title: "Enlace de conexión para otra persona",
     description:
       "Envía este enlace a quien tenga el móvil. Conecta el número desde su propio ordenador, sin cuenta de Eccos. Vale 7 días, para una conexión.",
     sentAlready: "Este enlace ya se envió. Crea uno nuevo para volver a ver su dirección; el anterior deja de funcionar.",
@@ -150,8 +150,30 @@ export const es: NumbersCopy = {
     status: "Estado",
     loading: "Cargando…",
     copy: "Copiar enlace",
+    copyLabels: { copy: "Copiar", copied: "Copiado", failed: "No se pudo copiar" },
     newLink: "Nuevo enlace",
     replaces: "Un enlace nuevo sustituye a este, que deja de funcionar.",
+    stepUp: {
+      ownTitle: "¿Conectas tu propio número?",
+      ownBody: {
+        "totp-required":
+          "No necesitas la verificación en dos pasos para eso. Conéctalo aquí o copia la dirección de esta página para abrirla en otro dispositivo.",
+        "reauth-required":
+          "No necesitas un código de verificación para eso. Conéctalo aquí o copia la dirección de esta página para abrirla en otro dispositivo.",
+      },
+      connectHere: "Conectar aquí",
+      copyPage: "Copiar dirección de la página",
+      otherBody: {
+        "totp-required":
+          "Un enlace de conexión permite a cualquiera que lo tenga añadir un número a este espacio de trabajo sin iniciar sesión, así que crear uno requiere la verificación en dos pasos.",
+        "reauth-required":
+          "Un enlace de conexión permite a cualquiera que lo tenga añadir un número a este espacio de trabajo sin iniciar sesión, así que crear uno necesita de nuevo tu código de verificación.",
+      },
+      proceed: {
+        "totp-required": "Configurar verificación en dos pasos",
+        "reauth-required": "Confirmar con código",
+      },
+    },
     states: {
       pending: "Aún sin abrir",
       opened: "Abierto, sin terminar",

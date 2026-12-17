@@ -1,3 +1,4 @@
+import type { StepUpReason } from "@eccos/auth-baseline/step-up";
 import type { WabaDisconnectReason } from "@eccos/gateway-contract";
 import type { ReactNode } from "react";
 import { plural } from "../../i18n/format";
@@ -151,8 +152,8 @@ export const en = {
   },
 
   link: {
-    open: "Copy connection link",
-    title: "Connection link",
+    open: "Link for someone else",
+    title: "Connection link for someone else",
     description:
       "Send this link to whoever holds the phone. They connect the number from their own computer, without an Eccos account. Valid for 7 days, for one connection.",
     sentAlready: "This link was sent already. Make a new one to get its address again; the old one stops working.",
@@ -160,8 +161,30 @@ export const en = {
     status: "Status",
     loading: "Loading…",
     copy: "Copy link",
+    copyLabels: { copy: "Copy", copied: "Copied", failed: "Copy failed" },
     newLink: "New link",
     replaces: "A new link replaces this one, which stops working.",
+    stepUp: {
+      ownTitle: "Connecting your own number?",
+      ownBody: {
+        "totp-required":
+          "You do not need two-factor authentication for that. Connect here, or copy this page's address to open it on another device.",
+        "reauth-required":
+          "You do not need a two-factor code for that. Connect here, or copy this page's address to open it on another device.",
+      } satisfies Record<StepUpReason, string>,
+      connectHere: "Connect here",
+      copyPage: "Copy page address",
+      otherBody: {
+        "totp-required":
+          "A connection link lets anyone who holds it add a number to this workspace without signing in, so creating one requires two-factor authentication.",
+        "reauth-required":
+          "A connection link lets anyone who holds it add a number to this workspace without signing in, so creating one needs your two-factor code again.",
+      } satisfies Record<StepUpReason, string>,
+      proceed: {
+        "totp-required": "Set up two-factor",
+        "reauth-required": "Confirm with code",
+      } satisfies Record<StepUpReason, string>,
+    },
     states: {
       pending: "Not opened yet",
       opened: "Opened, not finished",

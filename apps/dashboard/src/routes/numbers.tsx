@@ -91,53 +91,17 @@ function NumbersPage() {
   // narrowing here is what lets the populated view below take a non-null
   // registry.
   if (!resources || wabas.length === 0) {
-    const outcome = (
-      <ConnectOutcome
+    return (
+      <FirstRunNumbersView
+        closed={resources?.account?.canAddNumber === false}
+        billing={billing}
+        subscribed={subscribed}
+        canManageBilling={canManageBilling}
+        canConnect={canConnect}
         connectError={connectError}
         connectSkipped={connectSkipped}
-        billing={billing}
-        canManageBilling={canManageBilling}
+        blocked={blocked}
       />
-    );
-    const closed = resources?.account?.canAddNumber === false;
-    return (
-      <Page title={m.firstRunTitle} kicker={m.firstRunKicker} actions={closed || !canConnect ? undefined : <ConnectLinkButton />}>
-        {/* Centred and LIFTED, the house treatment for a single-purpose frame
-            — the same one `/workspaces/new` uses, and for the same reason: on a
-            tall viewport a top-anchored panel leaves the eye and the cursor far
-            apart. `pb-[10vh]` is what raises it; `items-center` alone would
-            sink it to the true middle, which reads as floating, and the old
-            `pt-16` pinned it to the top of a mostly empty column instead.
-
-            This applies ONLY to first run. In the populated view below, the
-            same fork opens in a centred dialog from the page's primary action,
-            because there it is an occasional decision over a working page
-            rather than the whole point of the screen. Same fork, two
-            containers, and the difference between them is real: this screen
-            exists to be acted on and has nothing behind it to go back to,
-            which is also why it is the one that must NOT be dismissible. */}
-        <div className="flex flex-1 items-center justify-center pb-[10vh]">
-          <div className="flex w-full max-w-3xl flex-col gap-6">
-            {outcome}
-            <FirstRunConnect
-              closed={closed}
-              billing={billing}
-              subscribed={subscribed}
-              canManageBilling={canManageBilling}
-              canConnect={canConnect}
-              blocked={blocked}
-            />
-            {/* NOTHING POINTS AT THE PASTED-TOKEN PATH FROM HERE, on purpose.
-                A sentence used to send operators to it in Settings; it is now
-                an unlisted route (`numbers_.attach-token.tsx`) precisely so the
-                customers it can never serve — every token not issued by this
-                deployment's own Meta app — stop being offered a form that can
-                only refuse them. Re-pointing that sentence at the new URL would
-                make the route discoverable again and undo the decision, so it
-                was removed rather than moved. */}
-          </div>
-        </div>
-      </Page>
     );
   }
 
@@ -277,7 +241,9 @@ export function NumbersView({
       kicker={m.kicker}
       actions={
         <>
-          {resources.account?.canAddNumber === false || !canConnect ? null : <ConnectLinkButton />}
+          {resources.account?.canAddNumber === false || !canConnect ? null : (
+            <ConnectLinkButton onConnectSelf={() => setAdding(true)} />
+          )}
           <AddNumberButton expanded={adding} onToggle={setAdding} />
         </>
       }
@@ -333,6 +299,89 @@ export function NumbersView({
 }
 
 /**
+ * The first-run /numbers page, router-free so tests render it directly.
+ * Hides the connection-link action while Meta's window is open so nothing in
+ * the header competes with an attempt in progress.
+ */
+export function FirstRunNumbersView({
+  closed,
+  billing = false,
+  subscribed = false,
+  canManageBilling = true,
+  canConnect = true,
+  connectError,
+  connectSkipped,
+  blocked,
+  busy: initialBusy = false,
+}: {
+  closed: boolean;
+  billing?: boolean;
+  subscribed?: boolean;
+  canManageBilling?: boolean;
+  canConnect?: boolean;
+  connectError?: ConnectFailureCode;
+  connectSkipped?: number;
+  blocked?: ConnectBlock | null;
+  /** Test seam for rendering an in-progress Meta window directly. */
+  busy?: boolean;
+}) {
+  const [busy, setBusy] = useState(initialBusy);
+  const m = useMessages(numbers).page;
+  const outcome = (
+    <ConnectOutcome
+      connectError={connectError}
+      connectSkipped={connectSkipped}
+      billing={billing}
+      canManageBilling={canManageBilling}
+    />
+  );
+  return (
+    <Page
+      title={m.firstRunTitle}
+      kicker={m.firstRunKicker}
+      actions={closed || !canConnect || busy ? undefined : <ConnectLinkButton />}
+    >
+      {/* Centred and LIFTED, the house treatment for a single-purpose frame
+          — the same one `/workspaces/new` uses, and for the same reason: on a
+          tall viewport a top-anchored panel leaves the eye and the cursor far
+          apart. `pb-[10vh]` is what raises it; `items-center` alone would
+          sink it to the true middle, which reads as floating, and the old
+          `pt-16` pinned it to the top of a mostly empty column instead.
+
+          This applies ONLY to first run. In the populated view below, the
+          same fork opens in a centred dialog from the page's primary action,
+          because there it is an occasional decision over a working page
+          rather than the whole point of the screen. Same fork, two
+          containers, and the difference between them is real: this screen
+          exists to be acted on and has nothing behind it to go back to,
+          which is also why it is the one that must NOT be dismissible. */}
+      <div className="flex flex-1 items-center justify-center pb-[10vh]">
+        <div className="flex w-full max-w-3xl flex-col gap-6">
+          {outcome}
+          <FirstRunConnect
+            closed={closed}
+            billing={billing}
+            subscribed={subscribed}
+            canManageBilling={canManageBilling}
+            canConnect={canConnect}
+            blocked={blocked}
+            onBusyChange={setBusy}
+          />
+          {/* NOTHING POINTS AT THE PASTED-TOKEN PATH FROM HERE, on purpose.
+              A sentence used to send operators to it in Settings; it is now
+              an unlisted route (`numbers_.attach-token.tsx`) precisely so the
+              customers it can never serve — every token not issued by this
+              deployment's own Meta app — stop being offered a form that can
+              only refuse them. Re-pointing that sentence at the new URL would
+              make the route discoverable again and undo the decision, so it
+              was removed rather than moved. */}
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+/**
  * First run. A closed workspace has nothing to reconnect, so the gateway would
  * refuse whatever Meta returned: it is stopped here, before Meta's window. With
  * billing on that means the subscription; without it the fork stays, switched off.
@@ -344,6 +393,7 @@ export function FirstRunConnect({
   canManageBilling = true,
   canConnect = true,
   blocked,
+  onBusyChange,
 }: {
   closed: boolean;
   billing: boolean;
@@ -352,6 +402,7 @@ export function FirstRunConnect({
   canConnect?: boolean;
   /** What stops the signed-in user connecting right now: a role that may not. */
   blocked?: ConnectBlock | null;
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const m = useMessages(numbers).page;
   if (closed && billing) return <SubscriptionGate subscribed={subscribed} canManage={canManageBilling} />;
@@ -359,7 +410,7 @@ export function FirstRunConnect({
   return (
     <>
       {closed ? <SubscriptionNotice billing={false} numbers={0} reconnect={false} className="mb-0" /> : null}
-      <ConnectWizard closed={closed} blocked={blocked} />
+      <ConnectWizard closed={closed} blocked={blocked} onBusyChange={onBusyChange} />
     </>
   );
 }
