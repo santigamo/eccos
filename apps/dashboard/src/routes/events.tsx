@@ -22,7 +22,7 @@ import { RefreshControls } from "../components/logs/refresh-controls";
 import { useLiveRefresh } from "../hooks/use-live-refresh";
 import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { FailureView } from "../components/dashboard/failure";
-import { loaderFailure } from "../lib/failure";
+import { loaderFailure, metaErrorCopy } from "../lib/failure";
 import { listInbound, retryDelivery } from "../server/gateway";
 import type { InboundRow } from "../server/gateway";
 import { formatCustomerId } from "../lib/customer-id";
@@ -41,6 +41,7 @@ import { COUNT_LINK, Page, StatusTag, Time } from "../ui";
 import { cn } from "@/lib/utils";
 import { LIVE_STALE_MS } from "../lib/route-stale";
 import { useMessages } from "../i18n/context";
+import { errors } from "../messages/errors";
 import { type LogsCopy, logs } from "../messages/logs";
 
 /**
@@ -254,29 +255,31 @@ function partyColumn(m: LogsCopy, wabaId?: string) {
  * a header promising a summary.
  *
  * Clamped to two lines: a long reply is a paragraph, and one row of a log is
- * not where it gets read. The sheet holds the whole of it.
+ * not where it gets read. The sheet holds the whole of it. A failure reads as
+ * the console's reason in words; Meta's code and sentence stay in the hover.
  */
 const detailColumn = (m: LogsCopy) => columnHelper.accessor("payload", {
   id: "detail",
   header: m.events.columns.detail,
-  cell: (info) => {
-    const row = info.row.original;
-    const reading = eventReading(row.type, row.payload);
-    if (!reading.detail) return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
-    return (
-      <span
-        className={cn(
-          "line-clamp-2",
-          reading.family === "problem" ? "text-destructive-foreground" : "text-foreground/80",
-        )}
-        title={reading.detail}
-      >
-        {reading.detail}
-      </span>
-    );
-  },
+  cell: (info) => <EventDetailCell row={info.row.original} />,
   meta: { cellClassName: "max-w-md break-words" },
 });
+
+function EventDetailCell({ row }: { row: InboundRow }) {
+  const meta = useMessages(errors).meta;
+  const reading = eventReading(row.type, row.payload);
+  if (!reading.detail) return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
+  const problem = reading.family === "problem";
+  const text = problem ? metaErrorCopy(reading.errorCode, reading.errorMessage, meta).title : reading.detail;
+  return (
+    <span
+      className={cn("line-clamp-2", problem ? "text-destructive-foreground" : "text-foreground/80")}
+      title={reading.detail}
+    >
+      {text}
+    </span>
+  );
+}
 
 function forwardColumn(m: LogsCopy, hasForwardingTarget: boolean) {
   return columnHelper.accessor("delivery_status", {
