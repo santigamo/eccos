@@ -926,6 +926,19 @@ describe("listInbound (Events view)", () => {
 // --- Messages view (routes/messages.tsx) ---
 
 describe("listOutbound (Messages view)", () => {
+  test("the page size and the undelivered view reach the gateway; another outcome does not", async () => {
+    const args: unknown[] = [];
+    withResources({
+      listOutbound: async (...received: unknown[]) => {
+        args.push(...received);
+        return [];
+      },
+    });
+    await listOutbound({ data: { outcome: "undelivered", limit: 51, before: 9 } });
+    expect(args[0]).toEqual({ outcome: "undelivered", limit: 51, before: 9, wabaId: "waba-a" });
+    expect(() => listOutbound({ data: { outcome: "read" } as never })).toThrow("outcome must be undelivered");
+  });
+
   test("reachable: returns outbound rows", async () => {
     withResources({
       listOutbound: async () => [

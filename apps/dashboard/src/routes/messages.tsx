@@ -72,14 +72,19 @@ type MessagesSearch = {
 
 export const Route = createFileRoute("/messages")({
   staleTime: LIVE_STALE_MS,
-  validateSearch: (search: Record<string, unknown>): MessagesSearch => ({
-    status: normalizeSearchStatus(search.status),
-    outcome: search.outcome === "undelivered" ? "undelivered" : undefined,
-    before: normalizeSearchRowId(search.before),
-    trail: normalizeSearchTrail(search.trail, search.before),
-    message: normalizeSearchRowId(search.message),
-    wabaId: normalizeSearchWabaId(search.wabaId),
-  }),
+  validateSearch: (search: Record<string, unknown>): MessagesSearch => {
+    // `status=undelivered` is the guess a reader makes from every other filter here.
+    const status = normalizeSearchStatus(search.status);
+    const outcome = search.outcome === "undelivered" || status === "undelivered" ? "undelivered" : undefined;
+    return {
+      status: outcome ? undefined : status,
+      outcome,
+      before: normalizeSearchRowId(search.before),
+      trail: normalizeSearchTrail(search.trail, search.before),
+      message: normalizeSearchRowId(search.message),
+      wabaId: normalizeSearchWabaId(search.wabaId),
+    };
+  },
   // `message` is deliberately NOT a loader dep: opening the inspection sheet
   // reads a row the page already has, so addressing one must not re-run the
   // loader and re-paint the list underneath it.

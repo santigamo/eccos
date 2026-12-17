@@ -464,8 +464,16 @@ describe("log pages", () => {
     rootData = root;
     const html = renderToStaticMarkup(<MessagesRoute.component />);
     expect(html).not.toContain("failed 131030");
+    expect(html).not.toContain(">Failed<");
     expect(html).toContain(">Recipient phone number not in allowed list<");
     expect(html).toMatch(/title="131030 · [^"]*Recipient phone number not in allowed list"/);
+  });
+
+  test("/messages reads a guessed or mixed URL as the undelivered view alone", () => {
+    const read = (search: Record<string, unknown>) => MessagesRoute.validateSearch(search);
+    expect(read({ status: "undelivered" })).toMatchObject({ outcome: "undelivered", status: undefined });
+    expect(read({ status: "failed", outcome: "undelivered" })).toMatchObject({ outcome: "undelivered", status: undefined });
+    expect(read({ status: "failed" })).toMatchObject({ outcome: undefined, status: "failed" });
   });
 
   test("/messages in the undelivered view leads with when each send failed", () => {

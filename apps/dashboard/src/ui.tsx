@@ -203,13 +203,14 @@ export function StatusCounts({
   /** Log view these counts are evidence for. */
   target: "deliveries" | "messages"
   wabaId?: string
-  /** `failed` in muted ink: past failures on a healthy gateway are not an incident. */
+  /** `failed` and `undelivered` in muted ink: past failures on a healthy gateway are not an incident. */
   quiet?: boolean
   /** Messages only: sends Meta accepted and later reported failed, a door to that view. */
   undelivered?: number
 }) {
   const m = useMessages(statusMessages)
-  const entries = [...Object.entries(counts), ...(undelivered > 0 ? [["undelivered", undelivered] as const] : [])]
+  const door = target === "messages" && undelivered > 0
+  const entries = [...Object.entries(counts), ...(door ? [["undelivered", undelivered] as const] : [])]
   if (entries.length === 0) {
     return (
       <p className="mt-3 text-muted-foreground text-sm">{m.counts.empty[label]}</p>

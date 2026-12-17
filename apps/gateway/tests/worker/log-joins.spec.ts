@@ -266,6 +266,7 @@ describe("the undelivered view: sends Meta accepted and later reported failed", 
       const [first] = i.listOutbound({ outcome: "undelivered", limit: 1 });
       const next = i.listOutbound({ outcome: "undelivered", before: first?.failed_event_id });
       expect(next.map((row) => row.transport_message_id)).toEqual(["wamid.B"]);
+      expect(i.listOutbound({ outcome: "undelivered", status: "failed" })).toHaveLength(2);
 
       expect(i.getCounts().undelivered).toBe(2);
     });

@@ -24,6 +24,8 @@ describe("Status page count maps", () => {
   test("failed counts are red only while the gateway is not healthy", () => {
     expect(countInk("failed")).toBe("text-destructive-foreground");
     expect(countInk("failed", true)).toBe("text-muted-foreground hover:text-foreground");
+    expect(countInk("undelivered")).toBe("text-destructive-foreground");
+    expect(countInk("undelivered", true)).toBe("text-muted-foreground hover:text-foreground");
     expect(countInk("pending", true)).toBe("text-warning-foreground");
   });
 });
