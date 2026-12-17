@@ -180,11 +180,11 @@ function kindColumn(m: LogsCopy, onOpen?: (row: InboundRow) => void) {
  *
  * Three answers, and the third is the one that did not exist. A reply carries
  * `from` and an echo carries `to`, both real phone numbers. A status callback
- * carries neither: it is about one of OUR messages, so the cell points at that
- * message — the join the console never made, even though the wamid was printed
- * in full on both logs. When no message matches the wamid (sent outside Eccos,
- * or aged out) the tail of the wamid is shown instead, muted, because a
- * dead-end id is still better than a blank.
+ * carries neither: it is about one of OUR messages, so the cell names that
+ * message's recipient and points at the message — the join the console never
+ * made, even though the wamid was printed in full on both logs. When no message
+ * matches the wamid (sent outside Eccos, or aged out) the tail of the wamid is
+ * shown instead, muted, because a dead-end id is still better than a blank.
  *
  * The column this replaces was `Phone ID`: the workspace's own number, the same
  * value on every row of every page.
@@ -206,7 +206,7 @@ function partyColumn(m: LogsCopy, wabaId?: string) {
       }
       if (row.outbound_id != null) {
         const summary = messageSummary(row.outbound_id, row.outbound_request ?? "");
-        return (
+        const link = (
           <Link
             to="/messages"
             search={{ message: row.outbound_id, ...(wabaId ? { wabaId } : {}) }}
@@ -217,6 +217,16 @@ function partyColumn(m: LogsCopy, wabaId?: string) {
           >
             ↳ {messageRefText(summary)}
           </Link>
+        );
+        if (!row.outbound_recipient) return link;
+        return (
+          <span className="flex flex-col whitespace-nowrap">
+            <span>
+              <span className="text-muted-foreground">{m.events.to} </span>
+              <span className="font-mono text-xs">{formatCustomerId(row.outbound_recipient)}</span>
+            </span>
+            {link}
+          </span>
         );
       }
       if (row.transport_message_id) {

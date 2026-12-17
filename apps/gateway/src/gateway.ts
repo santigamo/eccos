@@ -1456,10 +1456,12 @@ export class EccosGateway extends DurableObject<Env> {
                 d.next_attempt_at AS delivery_next_attempt_at,
                 d.last_error      AS delivery_last_error,
                 o.id              AS outbound_id,
-                o.request         AS outbound_request
+                o.request         AS outbound_request,
+                COALESCE(m.wa_id, o.recipient) AS outbound_recipient
          FROM inbound_events e
          LEFT JOIN deliveries d ON d.id = e.delivery_id
          LEFT JOIN outbound_messages o ON o.transport_message_id = e.transport_message_id
+         LEFT JOIN messages m ON m.id = e.transport_message_id
          WHERE ${where.join(" AND ")}
          ORDER BY e.id DESC LIMIT ?`,
         ...params,

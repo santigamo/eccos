@@ -77,6 +77,9 @@ export interface InboundRow {
    * console derives its one-line label with the SAME function the message log
    * uses (`lib/messages.ts`), instead of a second summary written here. */
   outbound_request?: string | null;
+  /** Who that message went to: Meta's `wa_id` when the conversation store still has it, else
+   * the recipient as the caller sent it. */
+  outbound_recipient?: string | null;
 }
 
 /**

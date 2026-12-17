@@ -113,6 +113,17 @@ describe("listInbound resolves both joins", () => {
     });
   });
 
+  it("a status event names its recipient: Meta's wa_id, else the number as sent", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.logOutbound("wamid.O1", "525512345678", "{}", "sent", null, "api", "PNID1", "5215512345678");
+      i.ingest([statusEvent("delivered", "wamid.O1", 1_700_000_005_000)]);
+      expect(i.listInbound()[0]?.outbound_recipient).toBe("5215512345678");
+
+      i.sql.exec("DELETE FROM messages");
+      expect(i.listInbound()[0]?.outbound_recipient).toBe("525512345678");
+    });
+  });
+
   it("a reply never claims to be about one of our sends", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       // A reply carries `message_id`, not `transport_message_id`, so the wamid
