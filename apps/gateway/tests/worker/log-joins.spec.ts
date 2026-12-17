@@ -1,6 +1,6 @@
 import { runInDurableObject, reset } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { EccosGateway } from "../../src/gateway";
+import { type EccosGateway, REFUSED_SENDS_SQL } from "../../src/gateway";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import { bootstrapAccount, gatewayStub } from "./helpers";
 
@@ -334,6 +334,17 @@ describe("one customer's traffic (`to`)", () => {
     });
   });
 
+  it("reads refused sends through their partial index, not every send", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      const plan = i.sql
+        .exec(`EXPLAIN QUERY PLAN ${REFUSED_SENDS_SQL}`, 1)
+        .toArray()
+        .map((row) => String(row.detail))
+        .join(" | ");
+      expect(plan).toContain("idx_outbound_failed");
+    });
+  });
+
   it("finds a BSUID's refused sends and failed scheduled sends by the phone it belongs to", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       i.sql.exec("INSERT INTO customer_ids (user_id, wa_id) VALUES (?, ?)", "US.13491208655302741918", "15550100001");
@@ -344,6 +355,8 @@ describe("one customer's traffic (`to`)", () => {
         expect(i.listInbound({ to }).map((row) => row.type)).toEqual(["scheduled_failed"]);
       }
       expect(i.listInbound({ to: "15550100001", type: "reply" })).toEqual([]);
+      i.sql.exec("INSERT INTO inbound_events (type, payload, received_at) VALUES ('scheduled_failed', 'null', 6)");
+      expect(i.listInbound({ to: "15550100001" }).map((row) => row.type)).toEqual(["scheduled_failed"]);
     });
   });
 });

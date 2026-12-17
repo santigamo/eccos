@@ -236,6 +236,9 @@ const OPERATOR_MAX_PAGE = 200;
 const JSON_IDS = "(SELECT value FROM json_each(?))";
 const OUTBOUND_COLUMNS =
   "o.id, o.transport_message_id, o.recipient, o.phone_number_id, o.request, o.status, o.error, o.created_at, m.wa_id AS recipient_wa_id";
+/** Refused sends below a page cursor. `+id` keeps SQLite on the partial `idx_outbound_failed`: a plain
+ * `id < ?` would make it walk the rowid, which reads every send. */
+export const REFUSED_SENDS_SQL = "SELECT id, recipient FROM outbound_messages WHERE status = 'failed' AND +id < ?";
 /** The recipient as Meta knows them, from the send's own conversation message. */
 const RECIPIENT_JOIN = "LEFT JOIN messages m ON m.id = o.transport_message_id AND m.direction != 'in'";
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -1582,7 +1585,7 @@ export class EccosGateway extends DurableObject<Env> {
   /** Sends Meta refused to the customer: they have no wamid, so only their typed recipient names them. */
   private refusedSendsTo(keys: Set<string>, before = Number.MAX_SAFE_INTEGER): number[] {
     return this.sql
-      .exec("SELECT id, recipient FROM outbound_messages WHERE status = 'failed' AND id < ?", before)
+      .exec(REFUSED_SENDS_SQL, before)
       .toArray()
       .filter((row) => keys.has(searchKeyOf(row.recipient as string) ?? ""))
       .map((row) => Number(row.id));
@@ -1594,8 +1597,12 @@ export class EccosGateway extends DurableObject<Env> {
       .exec("SELECT id, payload FROM inbound_events WHERE type = 'scheduled_failed' AND id < ?", before)
       .toArray()
       .filter((row) => {
-        const to = (JSON.parse(row.payload as string) as { to?: unknown }).to;
-        return typeof to === "string" && keys.has(searchKeyOf(to) ?? "");
+        try {
+          const to = (JSON.parse(row.payload as string) as { to?: unknown } | null)?.to;
+          return typeof to === "string" && keys.has(searchKeyOf(to) ?? "");
+        } catch {
+          return false;
+        }
       })
       .map((row) => Number(row.id));
   }

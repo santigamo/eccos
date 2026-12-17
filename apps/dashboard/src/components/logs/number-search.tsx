@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 
 import { Input } from "@/components/ui/input";
@@ -12,8 +12,14 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
   const m = useMessages(logs);
   const [value, setValue] = useState(to ? formatCustomerId(to) : "");
   const [invalid, setInvalid] = useState(false);
-  // A number clicked in a row, or the bar's clear, changes the filter under the box.
-  useEffect(() => setValue(to ? formatCustomerId(to) : ""), [to]);
+  const clearedHere = useRef(false);
+  // A number clicked in a row, or the bar's clear, changes the filter under the box. A clear made
+  // in the box leaves whatever was typed since.
+  useEffect(() => {
+    setInvalid(false);
+    if (!to && clearedHere.current) clearedHere.current = false;
+    else setValue(to ? formatCustomerId(to) : "");
+  }, [to]);
   return (
     <form
       onSubmit={(event) => {
@@ -21,7 +27,7 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
         const typed = value.trim();
         const id = typed ? normalizeCustomerId(typed) : undefined;
         setInvalid(Boolean(typed) && !id);
-        if (!typed || id) onSearch(id);
+        if (id ? id !== to : !typed && to !== undefined) onSearch(id);
       }}
     >
       <label className="sr-only" htmlFor="log-number-search">
@@ -36,7 +42,10 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
           setValue(event.target.value);
           setInvalid(false);
           // The browser's own clear button empties the box without submitting it.
-          if (!event.target.value && to) onSearch(undefined);
+          if (!event.target.value && to) {
+            clearedHere.current = true;
+            onSearch(undefined);
+          }
         }}
         placeholder={m.search.placeholder}
         aria-invalid={invalid || undefined}

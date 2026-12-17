@@ -555,8 +555,9 @@ describe("log pages", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(input.hasAttribute("aria-invalid")).toBe(false);
+    // Not narrowed: an empty Enter must not navigate (it would drop the page and close a sheet).
     await submit("");
-    expect(searched).toEqual(["34600111222", undefined]);
+    expect(searched).toEqual(["34600111222"]);
     await act(async () => root.unmount());
   });
 
@@ -573,6 +574,34 @@ describe("log pages", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect(searched).toEqual([undefined]);
+
+    // Typing again before the log widens: the widened filter must not wipe it.
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "+346");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => root.render(<NumberSearch onSearch={(to) => searched.push(to)} />));
+    expect(input.value).toBe("+346");
+    await act(async () => root.unmount());
+  });
+
+  test("a number chosen elsewhere replaces the box and its error", async () => {
+    const host = document.createElement("div");
+    const root = createRoot(host);
+    const box = (to?: string) => <NumberSearch to={to} onSearch={() => {}} />;
+    await act(async () => root.render(box("34600111222")));
+    const input = host.querySelector("input") as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, "hola");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      host.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    await act(async () => root.render(box("34600333444")));
+    expect(input.value).toBe("+34600333444");
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
     await act(async () => root.unmount());
   });
 
