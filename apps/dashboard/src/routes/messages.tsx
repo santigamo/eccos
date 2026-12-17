@@ -230,8 +230,7 @@ function messageColumns(m: LogsCopy, onOpen?: (row: OutboundRow) => void, showPh
       id: "error",
       header: m.messages.columns.error,
       cell: (info) => {
-        const failed = failedEvent(info.row.original);
-        const error = outboundErrorReading(info.getValue(), failed ? (failed.errorCode ?? null) : undefined, meta);
+        const error = outboundErrorReading(info.getValue(), failedEvent(info.row.original), meta);
         if (!error) return EMPTY_CELL;
         const line = [error.code, error.title ? `${error.title}. ${error.detail}` : error.detail]
           .filter(Boolean)

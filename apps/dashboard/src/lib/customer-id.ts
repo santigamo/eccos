@@ -27,7 +27,7 @@ export function formatCustomerId(id: string): string {
 
 /** A BSUID shortened to its country and tail (`US.…741918`), for a title; a number in full. */
 export function shortCustomerId(id: string): string {
-  if (!isBsuid(id)) return `+${id}`;
+  if (!isBsuid(id)) return formatCustomerId(id);
   const dot = id.lastIndexOf(".");
   const tail = id.slice(dot + 1);
   return tail.length <= 8 ? id : `${id.slice(0, dot + 1)}…${tail.slice(-6)}`;

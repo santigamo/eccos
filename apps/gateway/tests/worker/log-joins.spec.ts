@@ -136,6 +136,18 @@ describe("listInbound resolves its joins", () => {
     });
   });
 
+  it("a status about a Business app send names its recipient without a send row", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.ingest([
+        { type: "echo", to: "34600000002", messageId: "wamid.APP", text: "hola", at: 1_700_000_000_000 },
+        statusEvent("delivered", "wamid.APP", 1_700_000_005_000),
+      ]);
+      const status = i.listInbound().find((row) => row.type === "delivered");
+      expect(status?.outbound_id ?? null).toBeNull();
+      expect(status?.outbound_recipient).toBe("34600000002");
+    });
+  });
+
   it("a status never takes its recipient from an inbound message", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       i.ingest([REPLY, statusEvent("delivered", "wamid.M1", 1_700_000_005_000)]);
@@ -192,7 +204,7 @@ describe("listOutbound hangs the trail off each message", () => {
     });
   });
 
-  it("carries the Graph error code of a failed status", async () => {
+  it("carries the Graph error code and Meta's sentence of a failed status", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       i.logOutbound("wamid.O1", "34600000000", "{}", "sent", null, "api", "PNID1");
       i.ingest([
@@ -205,6 +217,7 @@ describe("listOutbound hangs the trail off each message", () => {
         },
       ]);
       expect(i.listOutbound()[0]?.trail?.[0]?.errorCode).toBe("131047");
+      expect(i.listOutbound()[0]?.trail?.[0]?.errorMessage).toBe("Re-engagement message");
     });
   });
 

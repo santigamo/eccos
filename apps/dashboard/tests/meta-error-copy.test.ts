@@ -71,8 +71,8 @@ describe("outboundErrorReading", () => {
   });
 
   test("an accepted send that failed later reads from the trail's code", () => {
-    expect(outboundErrorReading(null, "131047")?.title).toBe("Outside the 24-hour window");
-    expect(outboundErrorReading(null, null)?.detail).toBe(en.meta.unknown.noReason);
+    expect(outboundErrorReading(null, { errorCode: "131047" })?.title).toBe("Outside the 24-hour window");
+    expect(outboundErrorReading(null, { errorCode: null })?.detail).toBe(en.meta.unknown.noReason);
   });
 });
 
@@ -88,11 +88,14 @@ describe("metaReason, the failure a log row shows", () => {
     );
     expect(metaReason(null, "Something Meta said")).toBe("Something Meta said");
     expect(metaReason("131030", null)).toBe(en.meta.unknown.title);
+    expect(metaReason("131030", "  ")).toBe(en.meta.unknown.title);
   });
 
   test("the Messages error cell reads the same reason", () => {
     const raw = JSON.stringify({ error: { code: 131030, message: "Recipient phone number not in allowed list" } });
     expect(outboundErrorReading(raw, undefined)?.reason).toBe("Recipient phone number not in allowed list");
-    expect(outboundErrorReading(null, "131026")?.reason).toBe("Recipient cannot receive messages");
+    expect(outboundErrorReading(null, { errorCode: "131026" })?.reason).toBe("Recipient cannot receive messages");
+    const later = { errorCode: "131030", errorMessage: "Recipient phone number not in allowed list" };
+    expect(outboundErrorReading(null, later)?.reason).toBe("Recipient phone number not in allowed list");
   });
 });

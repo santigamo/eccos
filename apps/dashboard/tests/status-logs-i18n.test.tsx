@@ -206,7 +206,7 @@ describe("health lines and failure copy in Spanish", () => {
       detail: "Something odd",
     });
     expect(metaErrorCopy("999999", null, errors.es.meta).detail).toBe("La consola todavía no tiene una descripción para este código.");
-    expect(outboundErrorReading(null, "131047", errors.es.meta)?.title).toBe("Fuera de la ventana de 24 horas");
+    expect(outboundErrorReading(null, { errorCode: "131047" }, errors.es.meta)?.title).toBe("Fuera de la ventana de 24 horas");
     expect(tokenConnectFailureCopy("no_access", "Unsupported get request.", errors.es.tokenConnect).detail).toContain("Meta dijo: Unsupported");
     expect(tokenConnectFailureCopy("owned", null, errors.es.tokenConnect).title).toBe("Ya está conectada en otro sitio");
     expect(failureCopy({ ok: false, kind: "unauthenticated", error: "x" }, errors.es.failure).title).toBe("Sesión cerrada");

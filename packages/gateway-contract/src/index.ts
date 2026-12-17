@@ -99,6 +99,8 @@ export interface OutboundTrailEvent {
   at: number;
   /** Graph error code on a `failed` status, e.g. `131047`. Null otherwise. */
   errorCode: string | null;
+  /** Meta's sentence for that code, when it sent one. */
+  errorMessage?: string | null;
   /** `deliveries.status` of the batch that carried this event, or null when it
    * has none. Translated by the console, exactly like
    * {@link InboundRow.delivery_status}. */

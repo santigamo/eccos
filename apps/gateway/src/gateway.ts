@@ -4432,15 +4432,19 @@ function erasureTargetsEvent(ev: unknown, keys: Set<string>, wamids: Set<string>
  * A payload that will not parse falls back to `received_at`, Eccos' own clock —
  * later than Meta's by the callback's flight time, and honest about it.
  */
-function readEventMoment(payload: string, receivedAt: number): { at: number; errorCode: string | null } {
+function readEventMoment(
+  payload: string,
+  receivedAt: number,
+): { at: number; errorCode: string | null; errorMessage: string | null } {
   try {
     const event = JSON.parse(payload) as Record<string, unknown>;
     return {
       at: typeof event.at === "number" && Number.isFinite(event.at) ? event.at : receivedAt,
       errorCode: typeof event.errorCode === "string" ? event.errorCode : null,
+      errorMessage: typeof event.errorMessage === "string" && event.errorMessage ? event.errorMessage : null,
     };
   } catch {
-    return { at: receivedAt, errorCode: null };
+    return { at: receivedAt, errorCode: null, errorMessage: null };
   }
 }
 
