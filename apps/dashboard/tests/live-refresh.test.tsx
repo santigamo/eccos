@@ -569,9 +569,7 @@ describe("log pages", () => {
 
     // Enter sends at once.
     await typeInto(input, "hola");
-    await act(async () => {
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
+    await enter(input);
     expect(searched).toEqual(["34600111", undefined]);
     expect(input.getAttribute("aria-invalid")).toBe("true");
     await act(async () => root.render(box()));
@@ -623,6 +621,28 @@ describe("log pages", () => {
     expect(searched).toEqual(["346", undefined, "600", "6001"]);
     await act(async () => root.render(box()));
     expect(input.value).toBe("");
+
+    // Back or Forward while typing: the pending search is dropped and the box follows the history.
+    input.focus();
+    await typeInto(input, "777");
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await act(async () => root.render(box("34600111222")));
+    expect(input.value).toBe("34600111222");
+    await settle();
+    expect(searched).toEqual(["346", undefined, "600", "6001"]);
+
+    // Too short, and the box left before the widened log lands: what was typed, and why, stay.
+    input.focus();
+    await typeInto(input, "34");
+    await act(async () => input.blur());
+    await settle();
+    expect(searched).toEqual(["346", undefined, "600", "6001", undefined]);
+    await act(async () => root.render(box()));
+    expect(input.value).toBe("34");
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    searched.pop();
 
     // A pause that ends on another screen sends nothing.
     input.focus();

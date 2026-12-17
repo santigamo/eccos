@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,11 @@ import { logs, type LogsCopy } from "../../messages/logs";
 import { COUNT_LINK, INLINE_LINK } from "../../ui";
 
 const SEARCH_PAUSE_MS = 250;
+
+function stopTimer(timer: RefObject<ReturnType<typeof setTimeout> | undefined>) {
+  clearTimeout(timer.current);
+  timer.current = undefined;
+}
 const INPUT_ID = "log-number-search";
 
 /**
@@ -26,19 +31,32 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
   latestSearch.current = onSearch;
 
   // While the box has focus, what is typed wins: a `to` arriving then is one of its own searches
-  // landing. Any other change (a number clicked in a row, the clear, the back button) takes the
-  // focus elsewhere first, and replaces what is typed, dropping the search about to be sent.
+  // landing, as is the one it last sent arriving after it lost focus. Any other change (a number
+  // clicked in a row, the clear) takes the focus elsewhere first, and replaces what is typed,
+  // dropping the search about to be sent.
   useEffect(() => {
     if (document.activeElement?.id === INPUT_ID) return;
-    clearTimeout(timer.current);
+    if (to === asked.current && timer.current === undefined) return;
+    stopTimer(timer);
     asked.current = to;
     setValue(to ?? "");
     setInvalid(false);
   }, [to]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // Back and Forward leave the focus where it was: they drop the pending search and the focus.
+  useEffect(() => {
+    const onHistory = () => {
+      stopTimer(timer);
+      if (document.activeElement?.id === INPUT_ID) (document.activeElement as HTMLElement).blur();
+    };
+    window.addEventListener("popstate", onHistory);
+    return () => {
+      window.removeEventListener("popstate", onHistory);
+      clearTimeout(timer.current);
+    };
+  }, []);
 
   const send = (typed: string) => {
-    clearTimeout(timer.current);
+    stopTimer(timer);
     const needle = typed.trim() ? normalizeNumberSearch(typed) : undefined;
     if (needle === asked.current) return;
     asked.current = needle;
@@ -47,7 +65,7 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
   const check = (typed: string) => setInvalid(Boolean(typed.trim()) && !normalizeNumberSearch(typed));
 
   return (
-    <div className="flex items-center gap-2">
+    <div className="relative flex items-center">
       <label className="sr-only" htmlFor={INPUT_ID}>
         {m.search.label}
       </label>
@@ -60,10 +78,11 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
           const typed = event.target.value;
           setValue(typed);
           setInvalid(false);
-          clearTimeout(timer.current);
+          stopTimer(timer);
           // A pause that ends on another screen (the sidebar was clicked) sends nothing.
           const path = window.location.pathname;
           timer.current = setTimeout(() => {
+            timer.current = undefined;
             if (window.location.pathname === path) send(typed);
           }, SEARCH_PAUSE_MS);
         }}
@@ -80,7 +99,12 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
         className="h-7 w-44"
       />
       {invalid ? (
-        <span id="log-number-search-hint" role="alert" className="text-destructive-foreground text-xs">
+        // Under the box, out of the row's flow, so it never moves the control being clicked.
+        <span
+          id="log-number-search-hint"
+          role="alert"
+          className="absolute top-full left-0 z-10 mt-1 whitespace-nowrap bg-background px-1 text-destructive-foreground text-xs"
+        >
           {m.search.invalid}
         </span>
       ) : null}
