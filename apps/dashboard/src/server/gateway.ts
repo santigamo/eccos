@@ -352,6 +352,14 @@ function optionalFilter(value: unknown, name: string): string | undefined {
   return value;
 }
 
+/** One customer to narrow a log to: a phone number in any format, or a BSUID. */
+function optionalCustomerId(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  const id = normalizeCustomerId(value);
+  if (!id) throw new Error("to must be a phone number with its country code, or a BSUID");
+  return id;
+}
+
 /** The `before` cursor: a row id, so a positive safe integer and nothing else. */
 function optionalCursor(value: unknown, name: string): number | undefined {
   if (value === undefined) return undefined;
@@ -383,7 +391,7 @@ function validateInboundInput(input: unknown): (DashboardInboundOpts & Dashboard
   const wabaId = optionalWabaId(record.wabaId);
   const type = optionalFilter(record.type, "type");
   const deliveryStatus = optionalFilter(record.deliveryStatus, "deliveryStatus");
-  const to = optionalFilter(record.to, "to");
+  const to = optionalCustomerId(record.to);
   const limit = optionalCursor(record.limit, "limit");
   const before = optionalCursor(record.before, "before");
   return {
@@ -468,7 +476,7 @@ function validateOutboundInput(input: unknown): (DashboardOutboundOpts & Dashboa
   const record = inputRecord(input);
   const wabaId = optionalWabaId(record.wabaId);
   const status = optionalFilter(record.status, "status");
-  const to = optionalFilter(record.to, "to");
+  const to = optionalCustomerId(record.to);
   const limit = optionalCursor(record.limit, "limit");
   const before = optionalCursor(record.before, "before");
   if (record.outcome !== undefined && record.outcome !== "undelivered") throw new Error("outcome must be undelivered");

@@ -381,6 +381,10 @@ describe("customer ids and dedupe", () => {
     expect(normalizeCustomerId("+1 (555) 010-0001")).toBe("15550100001");
     expect(normalizeCustomerId("+34 600 000 001")).toBe("34600000001");
     expect(normalizeCustomerId("abc")).toBeUndefined();
+    expect(normalizeCustomerId("0034 600 000 001")).toBe("34600000001");
+    expect(normalizeCustomerId(34600000001)).toBe("34600000001");
+    expect(normalizeCustomerId("1 - 2")).toBeUndefined();
+    expect(normalizeCustomerId("00123")).toBeUndefined();
     expect(normalizeCustomerId(undefined)).toBeUndefined();
   });
 

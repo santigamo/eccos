@@ -316,7 +316,34 @@ describe("one customer's traffic (`to`)", () => {
       expect(i.listOutbound({ to: "34600000002", outcome: "undelivered" })).toEqual([]);
       expect(i.listInbound({ to: "34600000001", type: "reply" }).map((row) => row.message_id)).toEqual(["wamid.R1"]);
       expect(i.listOutbound({ to: "123" })).toEqual([]);
+      expect(i.listOutbound({ to: "00123" })).toEqual([]);
       expect(i.listInbound({ to: "34699999999" })).toEqual([]);
+      expect(i.listOutbound({ to: "34600000001", status: "sent" }).map((row) => row.transport_message_id)).toEqual(["wamid.S1"]);
+      expect(i.listOutbound({ to: "34600000001", status: "failed" }).map((row) => row.status)).toEqual(["failed"]);
+    });
+  });
+
+  it("names a send's recipient as Meta knows them, so its row's number finds it again", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.logOutbound("wamid.MX", "+52 55 1234 5678", "{}", "sent", null, "api", "PNID1", "5215512345678");
+      i.ingest([{ type: "failed", transportMessageId: "wamid.MX", at: 4, errorCode: "131026" }]);
+      const [row] = i.listOutbound();
+      expect(row?.recipient_wa_id).toBe("5215512345678");
+      expect(i.listOutbound({ to: row?.recipient_wa_id ?? "" })).toHaveLength(1);
+      expect(i.listOutbound({ outcome: "undelivered" })[0]?.recipient_wa_id).toBe("5215512345678");
+    });
+  });
+
+  it("finds a BSUID's refused sends and failed scheduled sends by the phone it belongs to", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.sql.exec("INSERT INTO customer_ids (user_id, wa_id) VALUES (?, ?)", "US.13491208655302741918", "15550100001");
+      i.logOutbound(null, "US.13491208655302741918", "{}", "failed", '{"code":131030}', "api", "PNID1");
+      i.ingest([{ type: "scheduled_failed", scheduleKey: "cita-1", to: "+1 555 010 0001", reason: "expired", at: 5 }]);
+      for (const to of ["+1 555 010 0001", "US.13491208655302741918"]) {
+        expect(i.listOutbound({ to }).map((row) => row.recipient)).toEqual(["US.13491208655302741918"]);
+        expect(i.listInbound({ to }).map((row) => row.type)).toEqual(["scheduled_failed"]);
+      }
+      expect(i.listInbound({ to: "15550100001", type: "reply" })).toEqual([]);
     });
   });
 });

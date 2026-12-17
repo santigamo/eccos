@@ -901,6 +901,22 @@ describe("retryFailedDeliveries (bulk retry)", () => {
 // --- Events view (routes/events.tsx) ---
 
 describe("listInbound (Events view)", () => {
+  test("one customer's number reaches the gateway as digits; a BSUID of any length passes; a word does not", async () => {
+    const args: unknown[] = [];
+    withResources({
+      listInbound: async (...received: unknown[]) => {
+        args.push(...received);
+        return [];
+      },
+    });
+    await listInbound({ data: { to: "+34 600 111 222" } });
+    expect(args[0]).toEqual({ to: "34600111222", wabaId: "waba-a" });
+    const bsuid = `US.${"a".repeat(120)}`;
+    await listInbound({ data: { to: bsuid } });
+    expect(args[2]).toEqual({ to: bsuid, wabaId: "waba-a" });
+    expect(() => listInbound({ data: { to: "hola" } })).toThrow("to must be a phone number");
+  });
+
   test("reachable: returns inbound rows", async () => {
     withResources({
       listInbound: async () => [

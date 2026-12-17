@@ -34,6 +34,7 @@ export const en = {
   search: {
     label: "Search by phone number",
     placeholder: "Phone number",
+    invalid: "Type a phone number with its country code, or a BSUID.",
     clear: "Clear the number",
     showing: "Showing one number:",
     filterBy: (number: string) => `Show only ${number}`,

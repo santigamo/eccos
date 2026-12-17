@@ -206,7 +206,7 @@ function partyColumn(m: LogsCopy, wabaId?: string) {
         return (
           <span className="whitespace-nowrap">
             <span className="text-muted-foreground">{reading.party.direction === "from" ? m.events.from : m.events.to} </span>
-            <NumberLink id={reading.party.id} log="/events" />
+            <NumberLink value={reading.party.id} log="/events" />
           </span>
         );
       }
@@ -233,7 +233,7 @@ function partyColumn(m: LogsCopy, wabaId?: string) {
         <span className="flex flex-col items-start whitespace-nowrap">
           <span>
             <span className="text-muted-foreground">{m.events.to} </span>
-            <NumberLink id={normalizeCustomerId(row.outbound_recipient) ?? row.outbound_recipient} log="/events" />
+            <NumberLink value={row.outbound_recipient} log="/events" />
           </span>
           {ref}
         </span>
@@ -446,7 +446,7 @@ function EventsPage() {
 
   const filterControl = (
     <>
-      <NumberSearch key={to ?? ""} to={to} onSearch={searchNumber} />
+      <NumberSearch to={to} onSearch={searchNumber} />
       <label className="sr-only" htmlFor="event-forward-filter">
         {m.events.filterLabel}
       </label>
@@ -483,7 +483,7 @@ function EventsPage() {
   const emptyState = isNarrowed ? (
     <GridEmptyState
       label={m.noMatches}
-      description={to ? m.search.noMatches : m.events.noMatches}
+      description={to && !kind && !forward && !before ? m.search.noMatches : m.events.noMatches}
       action={
         <Button
           type="button"

@@ -128,6 +128,8 @@ export interface OutboundRow {
   trail?: OutboundTrailEvent[];
   /** The `failed` event's id in the undelivered view, that view's page cursor. */
   failed_event_id?: number;
+  /** Meta's `wa_id` for the recipient, when the send's conversation message still exists. */
+  recipient_wa_id?: string | null;
 }
 
 // --- Conversation store (eccos-yqbz.2): every message in and out, per customer number ---

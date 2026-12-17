@@ -255,7 +255,7 @@ function messageColumns(
     columnHelper.accessor("recipient", {
       id: "recipient",
       header: m.messages.columns.to,
-      cell: (info) => <NumberLink id={normalizeCustomerId(info.getValue()) ?? info.getValue()} log="/messages" />,
+      cell: (info) => <NumberLink value={info.row.original.recipient_wa_id ?? info.getValue()} log="/messages" />,
       meta: { cellClassName: "whitespace-nowrap" },
     }),
     messageColumn(m, onOpen),
@@ -333,7 +333,7 @@ function MessagesPage() {
 
   const filterControl = (
     <>
-      <NumberSearch key={to ?? ""} to={to} onSearch={searchNumber} />
+      <NumberSearch to={to} onSearch={searchNumber} />
       <label className="sr-only" htmlFor="message-status-filter">
         {m.messages.filterLabel}
       </label>
@@ -375,7 +375,7 @@ function MessagesPage() {
   const emptyState = isNarrowed ? (
     <GridEmptyState
       label={m.noMatches}
-      description={to ? m.search.noMatches : m.messages.noMatches}
+      description={to && !status && !outcome && !before ? m.search.noMatches : m.messages.noMatches}
       action={
         <Button
           type="button"

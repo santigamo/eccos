@@ -28,6 +28,7 @@ export const pt: LogsCopy = {
   search: {
     label: "Buscar por número de telefone",
     placeholder: "Número de telefone",
+    invalid: "Digite um número com o código do país, ou um BSUID.",
     clear: "Remover o número",
     showing: "Mostrando um número:",
     filterBy: (number: string) => `Mostrar só ${number}`,

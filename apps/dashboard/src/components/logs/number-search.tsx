@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,8 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
   const m = useMessages(logs);
   const [value, setValue] = useState(to ? formatCustomerId(to) : "");
   const [invalid, setInvalid] = useState(false);
+  // A number clicked in a row, or the bar's clear, changes the filter under the box.
+  useEffect(() => setValue(to ? formatCustomerId(to) : ""), [to]);
   return (
     <form
       onSubmit={(event) => {
@@ -30,11 +32,23 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
         type="search"
         inputMode="tel"
         value={value}
-        onChange={(event) => setValue(event.target.value)}
+        onChange={(event) => {
+          setValue(event.target.value);
+          setInvalid(false);
+          // The browser's own clear button empties the box without submitting it.
+          if (!event.target.value && to) onSearch(undefined);
+        }}
         placeholder={m.search.placeholder}
         aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? "log-number-search-hint" : undefined}
+        title={invalid ? m.search.invalid : undefined}
         className="h-7 w-40"
       />
+      {invalid ? (
+        <span id="log-number-search-hint" role="alert" className="sr-only">
+          {m.search.invalid}
+        </span>
+      ) : null}
     </form>
   );
 }
@@ -56,9 +70,12 @@ export function NumberContext({ to, wabaId, onClear }: { to: string; wabaId?: st
   );
 }
 
-/** A customer's number in a log row, and the door to that log narrowed to them. */
-export function NumberLink({ id, log }: { id: string; log: "/events" | "/messages" }) {
+/** A customer's number in a log row, and the door to that log narrowed to them. One that is not a
+ * number or a BSUID (a refused send's malformed recipient) shows as written, with no door. */
+export function NumberLink({ value, log }: { value: string; log: "/events" | "/messages" }) {
   const m = useMessages(logs);
+  const id = normalizeCustomerId(value);
+  if (!id) return <span className="font-mono text-xs">{value}</span>;
   const number = formatCustomerId(id);
   return (
     <Link
@@ -66,6 +83,7 @@ export function NumberLink({ id, log }: { id: string; log: "/events" | "/message
       search={(prev: { wabaId?: string }) => ({ to: id, ...(prev.wabaId ? { wabaId: prev.wabaId } : {}) })}
       // Stops here: the row underneath opens its own sheet.
       onClick={(event) => event.stopPropagation()}
+      aria-label={m.search.filterBy(number)}
       title={m.search.filterBy(number)}
       className={`font-mono text-xs text-foreground hover:text-ink ${COUNT_LINK}`}
     >
