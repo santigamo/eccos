@@ -50,8 +50,9 @@ export function pagerState(
 export function pageOfRows<T extends { id: number }>(
   rows: T[],
   size: number,
+  cursorOf: (row: T) => number = (row) => row.id,
 ): { rows: T[]; nextCursor: number | null } {
   const page = rows.slice(0, size);
   const last = page.at(-1);
-  return { rows: page, nextCursor: rows.length > size && last ? last.id : null };
+  return { rows: page, nextCursor: rows.length > size && last ? cursorOf(last) : null };
 }

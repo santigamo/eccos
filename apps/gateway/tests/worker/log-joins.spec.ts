@@ -237,6 +237,41 @@ describe("listOutbound hangs the trail off each message", () => {
   });
 });
 
+describe("the undelivered view: sends Meta accepted and later reported failed", () => {
+  const failed = (wamid: string, errorCode: string): WhatsAppCallbackEvent => ({
+    type: "failed",
+    transportMessageId: wamid,
+    at: 1,
+    errorCode,
+  });
+
+  it("lists them newest failure first, pages on the failure, and counts them", async () => {
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.logOutbound("wamid.A", "34600000001", "{}", "sent", null, "api", "PNID1");
+      i.logOutbound("wamid.B", "34600000002", "{}", "sent", null, "api", "PNID1");
+      i.logOutbound("wamid.C", "34600000003", "{}", "sent", null, "api", "PNID1");
+      i.logOutbound(null, "34600000004", "{}", "failed", '{"code":131030}', "api", "PNID1");
+      // B fails before A: the view follows the failures, not the sends.
+      i.ingest([failed("wamid.B", "131026")]);
+      i.ingest([statusEvent("delivered", "wamid.C", 2)]);
+      i.ingest([failed("wamid.A", "131049")]);
+      // A failure about a send Eccos did not make has no row here.
+      i.ingest([failed("wamid.ELSEWHERE", "131026")]);
+
+      const all = i.listOutbound({ outcome: "undelivered" });
+      expect(all.map((row) => row.transport_message_id)).toEqual(["wamid.A", "wamid.B"]);
+      expect(all.map((row) => row.status)).toEqual(["sent", "sent"]);
+      expect(all[0]?.trail?.find((event) => event.type === "failed")?.errorCode).toBe("131049");
+
+      const [first] = i.listOutbound({ outcome: "undelivered", limit: 1 });
+      const next = i.listOutbound({ outcome: "undelivered", before: first?.failed_event_id });
+      expect(next.map((row) => row.transport_message_id)).toEqual(["wamid.B"]);
+
+      expect(i.getCounts().undelivered).toBe(2);
+    });
+  });
+});
+
 describe("getCounts splits inbound by kind", () => {
   it("tells a customer writing in from a receipt for our own send", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {

@@ -75,4 +75,9 @@ describe("pageOfRows", () => {
   test("an empty read has no next page", () => {
     expect(pageOfRows([], 50)).toEqual({ rows: [], nextCursor: null });
   });
+
+  test("a view ordered by something else pages on that key", () => {
+    const failures = rows(51).map((row) => ({ ...row, failed_event_id: row.id * 10 }));
+    expect(pageOfRows(failures, 50, (row) => row.failed_event_id).nextCursor).toBe(510);
+  });
 });

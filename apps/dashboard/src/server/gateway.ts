@@ -467,9 +467,11 @@ function validateOutboundInput(input: unknown): (DashboardOutboundOpts & Dashboa
   const wabaId = optionalWabaId(record.wabaId);
   const status = optionalFilter(record.status, "status");
   const before = optionalCursor(record.before, "before");
+  if (record.outcome !== undefined && record.outcome !== "undelivered") throw new Error("outcome must be undelivered");
   return {
     ...(wabaId ? { wabaId } : {}),
     ...(status !== undefined ? { status } : {}),
+    ...(record.outcome === "undelivered" ? { outcome: "undelivered" as const } : {}),
     ...(before !== undefined ? { before } : {}),
   };
 }

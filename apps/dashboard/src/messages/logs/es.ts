@@ -41,7 +41,7 @@ export const es: LogsCopy = {
 
   messages: {
     title: "Mensajes",
-    columns: { created: "Creado", to: "Para", message: "Mensaje", meta: "Meta", trail: "Seguimiento", error: "Error", phone: "Teléfono" },
+    columns: { failedAt: "Falló", created: "Creado", to: "Para", message: "Mensaje", meta: "Meta", trail: "Seguimiento", error: "Error", phone: "Teléfono" },
     inspect: (id: number) => `Inspeccionar el mensaje ${id}`,
     filterLabel: "Filtrar los mensajes por lo que respondió Meta",
     all: "todos los mensajes",

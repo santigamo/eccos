@@ -31,6 +31,7 @@ export const it: StatusCopy = {
     "missing value": "valore mancante",
     "too long": "troppo lungo",
     not_coexistence: "senza coesistenza",
+    undelivered: "non consegnato",
   },
 
   counts: {

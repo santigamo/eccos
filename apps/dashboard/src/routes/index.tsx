@@ -231,7 +231,14 @@ function FactsStripSection({
           </Link>
         }
       >
-        <StatusCounts label="messages" counts={counts.outbound} target="messages" wabaId={selectedWabaId} quiet={quiet} />
+        <StatusCounts
+          label="messages"
+          counts={counts.outbound}
+          target="messages"
+          wabaId={selectedWabaId}
+          quiet={quiet}
+          undelivered={counts.undelivered ?? 0}
+        />
       </FactCell>
       <FactCell
         kicker={m.forwards.kicker}

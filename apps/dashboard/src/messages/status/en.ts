@@ -36,6 +36,7 @@ export const en = {
     "missing value": "missing value",
     "too long": "too long",
     not_coexistence: "not_coexistence",
+    undelivered: "not delivered",
   } as Record<string, string>,
 
   counts: {

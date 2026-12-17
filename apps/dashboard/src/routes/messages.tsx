@@ -60,12 +60,21 @@ const PAGE_SIZE = 50;
  * words on a workspace that has only ever seen one of them. */
 const META_STATUSES = ["sent", "failed"] as const;
 
-type MessagesSearch = { status?: string; before?: number; trail?: PageTrail; message?: number; wabaId?: string };
+/** `outcome=undelivered`: sends Meta accepted and later reported failed. Their `status` stays `sent`. */
+type MessagesSearch = {
+  status?: string;
+  outcome?: "undelivered";
+  before?: number;
+  trail?: PageTrail;
+  message?: number;
+  wabaId?: string;
+};
 
 export const Route = createFileRoute("/messages")({
   staleTime: LIVE_STALE_MS,
   validateSearch: (search: Record<string, unknown>): MessagesSearch => ({
     status: normalizeSearchStatus(search.status),
+    outcome: search.outcome === "undelivered" ? "undelivered" : undefined,
     before: normalizeSearchRowId(search.before),
     trail: normalizeSearchTrail(search.trail, search.before),
     message: normalizeSearchRowId(search.message),
@@ -76,6 +85,7 @@ export const Route = createFileRoute("/messages")({
   // loader and re-paint the list underneath it.
   loaderDeps: ({ search }) => ({
     status: search.status,
+    outcome: search.outcome,
     before: search.before,
     wabaId: search.wabaId,
   }),
@@ -204,8 +214,28 @@ const phoneColumn = (m: LogsCopy) => columnHelper.accessor("phone_number_id", {
  * both accounts get the table they need; the pending view shows it because it
  * cannot know yet.
  */
-function messageColumns(m: LogsCopy, onOpen?: (row: OutboundRow) => void, showPhone = true, meta: ErrorCopy["meta"] = enErrors.meta) {
+function messageColumns(
+  m: LogsCopy,
+  onOpen?: (row: OutboundRow) => void,
+  showPhone = true,
+  meta: ErrorCopy["meta"] = enErrors.meta,
+  undelivered = false,
+) {
   return [
+    // The undelivered view is ordered by when each failure arrived, so that moment leads.
+    ...(undelivered
+      ? [
+          columnHelper.display({
+            id: "failed_at",
+            header: m.messages.columns.failedAt,
+            cell: (info) => {
+              const failed = failedEvent(info.row.original);
+              return failed ? <Time at={failed.at} seconds className="font-mono text-xs" /> : EMPTY_CELL;
+            },
+            meta: { cellClassName: "align-top whitespace-nowrap" },
+          }),
+        ]
+      : []),
     columnHelper.accessor("created_at", {
       id: "created_at",
       header: m.messages.columns.created,
@@ -252,12 +282,12 @@ function MessagesPage() {
   const m = useMessages(logs);
   const meta = useMessages(errors).meta;
   const sw = useMessages(statusMessages).words;
-  const { status, before, trail, message, wabaId } = Route.useSearch();
+  const { status, outcome, before, trail, message, wabaId } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
   const { rows, nextCursor } = useMemo(
-    () => pageOfRows(result.ok ? result.data : [], PAGE_SIZE),
-    [result],
+    () => pageOfRows(result.ok ? result.data : [], PAGE_SIZE, outcome ? (row) => row.failed_event_id ?? row.id : undefined),
+    [result, outcome],
   );
   const liveRefresh = useLiveRefresh("messages", awaitingMeta(rows, Date.now()));
   const refreshControls = <RefreshControls {...liveRefresh} />;
@@ -281,13 +311,13 @@ function MessagesPage() {
     navigate({ search: (prev) => ({ ...prev, message: row.id }) });
   const closeMessage = () => navigate({ search: (prev) => ({ ...prev, message: undefined }) });
 
-  const columns = messageColumns(m, openMessage, phones.length > 1, meta);
-  const activeStatus = status ?? "all";
+  const columns = messageColumns(m, openMessage, phones.length > 1, meta, outcome === "undelivered");
+  const activeFilter = outcome ?? status ?? "all";
   const statuses = Array.from(
     new Set<string>([...META_STATUSES, ...rows.map((row) => row.status), ...(status ? [status] : [])]),
   ).sort();
 
-  const isNarrowed = status !== undefined || before !== undefined;
+  const isNarrowed = status !== undefined || outcome !== undefined || before !== undefined;
 
   const filterControl = (
     <>
@@ -298,12 +328,13 @@ function MessagesPage() {
           idiom from the forwarding queue — see the comments there for why each
           exists. */}
       <Select
-        value={activeStatus}
+        value={activeFilter}
         onValueChange={(value) =>
           navigate({
             search: (prev) => ({
               ...prev,
-              status: !value || value === "all" ? undefined : value,
+              status: !value || value === "all" || value === "undelivered" ? undefined : value,
+              outcome: value === "undelivered" ? "undelivered" : undefined,
               before: undefined,
             }),
           })
@@ -321,6 +352,7 @@ function MessagesPage() {
               {statusWord(sw, value)}
             </SelectItem>
           ))}
+          <SelectItem value="undelivered">{statusWord(sw, "undelivered")}</SelectItem>
         </SelectContent>
       </Select>
       {refreshControls}
@@ -355,7 +387,13 @@ function MessagesPage() {
       {/* Data rule 3's count row, above the evidence it counts. Every entry is
           a door into this same page, filtered — the counts and the rows can
           never disagree because they are the same list. */}
-      <StatusCounts label="messages" counts={counts} target="messages" wabaId={selectedWabaId} />
+      <StatusCounts
+        label="messages"
+        counts={counts}
+        target="messages"
+        wabaId={selectedWabaId}
+        undelivered={ready?.status.counts.undelivered ?? 0}
+      />
       <div className="mt-4">
         <LogGrid
           key={before ?? "first"}

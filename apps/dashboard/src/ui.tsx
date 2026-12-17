@@ -160,6 +160,7 @@ export function statusWord(words: StatusCopy["words"], status: string): string {
  */
 const COUNT_INK: Record<string, string> = {
   failed: "text-destructive-foreground",
+  undelivered: "text-destructive-foreground",
   rejected: "text-destructive-foreground",
   unhealthy: "text-destructive-foreground",
   pending: "text-warning-foreground",
@@ -182,7 +183,7 @@ export function countTotal(counts: Record<string, number>): number {
 
 export function countInk(status: string, quiet = false): string {
   const key = status.toLowerCase()
-  return (quiet && key === "failed" ? undefined : COUNT_INK[key]) ?? "text-muted-foreground hover:text-foreground"
+  return (quiet && (key === "failed" || key === "undelivered") ? undefined : COUNT_INK[key]) ?? "text-muted-foreground hover:text-foreground"
 }
 
 /**
@@ -195,6 +196,7 @@ export function StatusCounts({
   target,
   wabaId,
   quiet = false,
+  undelivered = 0,
 }: {
   counts: Record<string, number>
   label: "messages" | "deliveries"
@@ -203,9 +205,11 @@ export function StatusCounts({
   wabaId?: string
   /** `failed` in muted ink: past failures on a healthy gateway are not an incident. */
   quiet?: boolean
+  /** Messages only: sends Meta accepted and later reported failed, a door to that view. */
+  undelivered?: number
 }) {
   const m = useMessages(statusMessages)
-  const entries = Object.entries(counts)
+  const entries = [...Object.entries(counts), ...(undelivered > 0 ? [["undelivered", undelivered] as const] : [])]
   if (entries.length === 0) {
     return (
       <p className="mt-3 text-muted-foreground text-sm">{m.counts.empty[label]}</p>
@@ -241,7 +245,11 @@ export function StatusCounts({
               // unfiltered log and left the operator to find the row. /messages
               // has the filter, so the count reaches its own evidence (data
               // rule 2) instead of the neighbourhood of it.
-              <Link to="/messages" search={{ status, ...search }} className={className}>
+              <Link
+                to="/messages"
+                search={status === "undelivered" ? { outcome: "undelivered", ...search } : { status, ...search }}
+                className={className}
+              >
                 {body}
               </Link>
             )}
