@@ -22,7 +22,7 @@ import { RefreshControls } from "../components/logs/refresh-controls";
 import { useLiveRefresh } from "../hooks/use-live-refresh";
 import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { FailureView } from "../components/dashboard/failure";
-import { loaderFailure } from "../lib/failure";
+import { loaderFailure, metaReason } from "../lib/failure";
 import { listInbound, retryDelivery } from "../server/gateway";
 import type { InboundRow } from "../server/gateway";
 import { formatCustomerId } from "../lib/customer-id";
@@ -41,6 +41,7 @@ import { COUNT_LINK, Page, StatusTag, Time } from "../ui";
 import { cn } from "@/lib/utils";
 import { LIVE_STALE_MS } from "../lib/route-stale";
 import { useMessages } from "../i18n/context";
+import { errors } from "../messages/errors";
 import { type LogsCopy, logs } from "../messages/logs";
 
 /**
@@ -180,11 +181,11 @@ function kindColumn(m: LogsCopy, onOpen?: (row: InboundRow) => void) {
  *
  * Three answers, and the third is the one that did not exist. A reply carries
  * `from` and an echo carries `to`, both real phone numbers. A status callback
- * carries neither: it is about one of OUR messages, so the cell points at that
- * message — the join the console never made, even though the wamid was printed
- * in full on both logs. When no message matches the wamid (sent outside Eccos,
- * or aged out) the tail of the wamid is shown instead, muted, because a
- * dead-end id is still better than a blank.
+ * carries neither: it is about one of OUR messages, so the cell names that
+ * message's recipient and points at the message — the join the console never
+ * made, even though the wamid was printed in full on both logs. When no message
+ * matches the wamid (sent outside Eccos, or aged out) the tail of the wamid is
+ * shown instead, muted, because a dead-end id is still better than a blank.
  *
  * The column this replaces was `Phone ID`: the workspace's own number, the same
  * value on every row of every page.
@@ -204,9 +205,8 @@ function partyColumn(m: LogsCopy, wabaId?: string) {
           </span>
         );
       }
-      if (row.outbound_id != null) {
-        const summary = messageSummary(row.outbound_id, row.outbound_request ?? "");
-        return (
+      const ref =
+        row.outbound_id != null ? (
           <Link
             to="/messages"
             search={{ message: row.outbound_id, ...(wabaId ? { wabaId } : {}) }}
@@ -215,21 +215,24 @@ function partyColumn(m: LogsCopy, wabaId?: string) {
             onClick={(event) => event.stopPropagation()}
             className={cn("font-mono text-xs text-foreground hover:text-ink", COUNT_LINK)}
           >
-            ↳ {messageRefText(summary)}
+            ↳ {messageRefText(messageSummary(row.outbound_id, row.outbound_request ?? ""))}
           </Link>
-        );
-      }
-      if (row.transport_message_id) {
-        return (
-          <span
-            className="font-mono text-muted-foreground text-xs"
-            title={row.transport_message_id}
-          >
+        ) : row.transport_message_id ? (
+          <span className="font-mono text-muted-foreground text-xs" title={row.transport_message_id}>
             {wamidTail(row.transport_message_id)}
           </span>
-        );
-      }
-      return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
+        ) : null;
+      if (!ref) return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
+      if (!row.outbound_recipient) return ref;
+      return (
+        <span className="flex flex-col items-start whitespace-nowrap">
+          <span>
+            <span className="text-muted-foreground">{m.events.to} </span>
+            <span className="font-mono text-xs">{formatCustomerId(row.outbound_recipient)}</span>
+          </span>
+          {ref}
+        </span>
+      );
     },
     meta: { cellClassName: "whitespace-nowrap" },
   });
@@ -244,29 +247,31 @@ function partyColumn(m: LogsCopy, wabaId?: string) {
  * a header promising a summary.
  *
  * Clamped to two lines: a long reply is a paragraph, and one row of a log is
- * not where it gets read. The sheet holds the whole of it.
+ * not where it gets read. The sheet holds the whole of it. A failure reads as
+ * the console's reason in words; Meta's code and sentence stay in the hover.
  */
 const detailColumn = (m: LogsCopy) => columnHelper.accessor("payload", {
   id: "detail",
   header: m.events.columns.detail,
-  cell: (info) => {
-    const row = info.row.original;
-    const reading = eventReading(row.type, row.payload);
-    if (!reading.detail) return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
-    return (
-      <span
-        className={cn(
-          "line-clamp-2",
-          reading.family === "problem" ? "text-destructive-foreground" : "text-foreground/80",
-        )}
-        title={reading.detail}
-      >
-        {reading.detail}
-      </span>
-    );
-  },
+  cell: (info) => <EventDetailCell row={info.row.original} />,
   meta: { cellClassName: "max-w-md break-words" },
 });
+
+function EventDetailCell({ row }: { row: InboundRow }) {
+  const meta = useMessages(errors).meta;
+  const reading = eventReading(row.type, row.payload);
+  if (!reading.detail) return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
+  const problem = reading.family === "problem";
+  const text = problem ? metaReason(reading.errorCode, reading.errorMessage, meta) : reading.detail;
+  return (
+    <span
+      className={cn("line-clamp-2", problem ? "text-destructive-foreground" : "text-foreground/80")}
+      title={reading.detail}
+    >
+      {text}
+    </span>
+  );
+}
 
 function forwardColumn(m: LogsCopy, hasForwardingTarget: boolean) {
   return columnHelper.accessor("delivery_status", {

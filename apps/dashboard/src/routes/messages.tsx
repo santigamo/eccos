@@ -154,7 +154,6 @@ function TrailWord({ event, m }: { event: OutboundTrailEvent; m: LogsCopy }) {
       title={times.dateTime(event.at, true)}
     >
       {eventKindNoun(event.type, 1, m.kinds)}
-      {event.errorCode ? ` ${event.errorCode}` : ""}
     </span>
   );
 }
@@ -231,20 +230,14 @@ function messageColumns(m: LogsCopy, onOpen?: (row: OutboundRow) => void, showPh
       id: "error",
       header: m.messages.columns.error,
       cell: (info) => {
-        const failed = failedEvent(info.row.original);
-        const error = outboundErrorReading(info.getValue(), failed ? (failed.errorCode ?? null) : undefined, meta);
+        const error = outboundErrorReading(info.getValue(), failedEvent(info.row.original), meta);
         if (!error) return EMPTY_CELL;
-        const line = error.title ? `${error.title}. ${error.detail}` : error.detail;
+        const line = [error.code, error.title ? `${error.title}. ${error.detail}` : error.detail]
+          .filter(Boolean)
+          .join(" · ");
         return (
           <span className="line-clamp-2 max-w-sm [overflow-wrap:anywhere]" title={line}>
-            {error.code ? <span className="font-mono text-xs">{error.code} · </span> : null}
-            {error.title ? (
-              <>
-                {error.title}. <span className="text-muted-foreground">{error.detail}</span>
-              </>
-            ) : (
-              error.detail
-            )}
+            {error.reason}
           </span>
         );
       },

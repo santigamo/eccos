@@ -179,18 +179,24 @@ export function metaErrorCopy(code: string | null, message: string | null = null
 
 /**
  * The Messages Error cell. A refused send stores Meta's envelope; one that failed
- * after Meta accepted it has only the trail's code. A stored error without a code
+ * after Meta accepted it has only its trail's `failed` event. A stored error without a code
  * (Meta gave none, or the send never reached Meta) keeps its own words, unlabelled.
  */
 export function outboundErrorReading(
   raw: string | null,
-  failedCode: string | null | undefined,
+  failed: { errorCode: string | null; errorMessage?: string | null } | undefined,
   m: ErrorCopy["meta"] = en.meta,
-): { code: string | null; title: string | null; detail: string } | null {
-  if (!raw && failedCode === undefined) return null;
+): { code: string | null; title: string | null; detail: string; reason: string } | null {
+  if (!raw && !failed) return null;
   const reading = raw ? errorReading(raw) : null;
-  if (reading && !reading.code) return { code: null, title: null, detail: reading.text };
-  const code = reading ? reading.code : (failedCode ?? null);
-  const copy = metaErrorCopy(code, reading?.text ?? null, m);
-  return { code, title: copy.title, detail: copy.detail };
+  if (reading && !reading.code) return { code: null, title: null, detail: reading.text, reason: reading.text };
+  const code = reading ? reading.code : (failed?.errorCode ?? null);
+  const message = reading ? reading.text : (failed?.errorMessage ?? null);
+  const copy = metaErrorCopy(code, message, m);
+  return { code, title: copy.title, detail: copy.detail, reason: metaReason(code, message, m) };
+}
+
+/** A failure in a few words, for a log row: the console's title for a code it knows, else Meta's own sentence. */
+export function metaReason(code: string | null, message: string | null, m: ErrorCopy["meta"] = en.meta): string {
+  return knownMetaError(code, m)?.title ?? (message?.trim() || m.unknown.title);
 }

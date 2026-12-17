@@ -1414,7 +1414,7 @@ export class EccosGateway extends DurableObject<Env> {
   // --- Operator API (read models + retry trigger; consumed via GatewayRPC) ---
 
   /**
-   * One page of the event log, with both of its joins resolved.
+   * One page of the event log, with its joins resolved.
    *
    * The joins are the point. An event alone answers "what arrived"; an operator
    * asks "what did the relay DO with it", and that needs the batch it went out
@@ -1456,10 +1456,12 @@ export class EccosGateway extends DurableObject<Env> {
                 d.next_attempt_at AS delivery_next_attempt_at,
                 d.last_error      AS delivery_last_error,
                 o.id              AS outbound_id,
-                o.request         AS outbound_request
+                o.request         AS outbound_request,
+                COALESCE(m.wa_id, o.recipient) AS outbound_recipient
          FROM inbound_events e
          LEFT JOIN deliveries d ON d.id = e.delivery_id
          LEFT JOIN outbound_messages o ON o.transport_message_id = e.transport_message_id
+         LEFT JOIN messages m ON m.id = e.transport_message_id AND m.direction != 'in'
          WHERE ${where.join(" AND ")}
          ORDER BY e.id DESC LIMIT ?`,
         ...params,
@@ -4421,24 +4423,28 @@ function erasureTargetsEvent(ev: unknown, keys: Set<string>, wamids: Set<string>
 }
 
 /**
- * The two facts a trail entry needs out of a stored event payload: WHEN Meta
- * says it happened, and — on a `failed` status — the Graph error code.
+ * What a trail entry needs out of a stored event payload: WHEN Meta says it
+ * happened, and — on a `failed` status — the Graph error code and Meta's sentence.
  *
  * Parsed here rather than shipped as raw payloads over the binding: a trail is
  * a handful of scalars per message, and sending whole event JSONs so the
- * console could pluck two fields would multiply a page's wire size for nothing.
+ * console could pluck a few fields would multiply a page's wire size for nothing.
  * A payload that will not parse falls back to `received_at`, Eccos' own clock —
  * later than Meta's by the callback's flight time, and honest about it.
  */
-function readEventMoment(payload: string, receivedAt: number): { at: number; errorCode: string | null } {
+function readEventMoment(
+  payload: string,
+  receivedAt: number,
+): { at: number; errorCode: string | null; errorMessage: string | null } {
   try {
     const event = JSON.parse(payload) as Record<string, unknown>;
     return {
       at: typeof event.at === "number" && Number.isFinite(event.at) ? event.at : receivedAt,
       errorCode: typeof event.errorCode === "string" ? event.errorCode : null,
+      errorMessage: typeof event.errorMessage === "string" ? event.errorMessage.trim() || null : null,
     };
   } catch {
-    return { at: receivedAt, errorCode: null };
+    return { at: receivedAt, errorCode: null, errorMessage: null };
   }
 }
 

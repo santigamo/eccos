@@ -233,7 +233,7 @@ function TrailRow({
 }) {
   const messages = useMessages(logs);
   const metaCopy = useMessages(errors).meta;
-  const failure = event.type === "failed" ? metaErrorCopy(event.errorCode, null, metaCopy) : null;
+  const failure = event.type === "failed" ? metaErrorCopy(event.errorCode, event.errorMessage ?? null, metaCopy) : null;
   const forward = forwardReading({
     status: event.deliveryStatus,
     attempts: event.deliveryAttempts,

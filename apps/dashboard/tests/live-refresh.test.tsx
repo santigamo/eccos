@@ -11,7 +11,8 @@ import type { ReactElement, ReactNode } from "react";
  * never run. What is pinned instead: the pieces the hook is built from (the
  * poller, the single-flight reload, the stored choice), that a reload does not
  * light the route rail, the controls' two states and their toggle, and that
- * both pages carry them.
+ * both pages carry them. Their status rows are rendered here too: the router
+ * mock is process-global, so another file could not mock it differently.
  */
 
 installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
@@ -392,4 +393,77 @@ describe("log pages", () => {
       expect(renderToStaticMarkup(<Route.component />)).toContain("Refresh");
     });
   }
+
+  const failedStatus = (id: number, wamid: string, errorCode: string, errorMessage: string) => ({
+    id,
+    type: "failed",
+    transport_message_id: wamid,
+    message_id: null,
+    phone_number_id: "PN1",
+    payload: JSON.stringify({ type: "failed", transportMessageId: wamid, at: 1, errorCode, errorMessage }),
+    received_at: 1,
+  });
+
+  test("/events names the recipient of a status and words its failure", () => {
+    loaderData = {
+      ok: true,
+      data: [
+        {
+          ...failedStatus(2, "wamid.SENT", "131026", "Message Undeliverable."),
+          outbound_id: 270,
+          outbound_request: JSON.stringify({ type: "template", template: { name: "recordatorio_cita" } }),
+          outbound_recipient: "+34600111222",
+        },
+        {
+          ...failedStatus(1, "wamid.FROMAPP0000001", "131030", "Recipient phone number not in allowed list"),
+          outbound_recipient: "34600333444",
+        },
+      ],
+    };
+    rootData = root;
+    const html = renderToStaticMarkup(<EventsRoute.component />);
+    expect(html).toContain("+34600111222");
+    expect(html).not.toContain("++34");
+    expect(html).toContain("#270");
+    expect(html).toContain("flex flex-col items-start");
+    expect(html).toContain(">Recipient cannot receive messages<");
+    expect(html).toContain('title="131026 · Message Undeliverable."');
+    // No send row (a Business app send): the recipient still shows, over the wamid tail.
+    expect(html).toContain("+34600333444");
+    expect(html).toContain("…OMAPP0000001");
+    expect(html).toContain(">Recipient phone number not in allowed list<");
+  });
+
+  test("/messages words a later failure without its code, keeping Meta's sentence", () => {
+    loaderData = {
+      ok: true,
+      data: [
+        {
+          id: 270,
+          transport_message_id: "wamid.SENT",
+          recipient: "34600111222",
+          phone_number_id: "PN1",
+          request: JSON.stringify({ type: "template", template: { name: "recordatorio_cita" } }),
+          status: "sent",
+          error: null,
+          created_at: 1,
+          trail: [
+            {
+              type: "failed",
+              at: 2,
+              errorCode: "131030",
+              errorMessage: "Recipient phone number not in allowed list",
+              deliveryStatus: null,
+              deliveryAttempts: null,
+            },
+          ],
+        },
+      ],
+    };
+    rootData = root;
+    const html = renderToStaticMarkup(<MessagesRoute.component />);
+    expect(html).not.toContain("failed 131030");
+    expect(html).toContain(">Recipient phone number not in allowed list<");
+    expect(html).toMatch(/title="131030 · [^"]*Recipient phone number not in allowed list"/);
+  });
 });

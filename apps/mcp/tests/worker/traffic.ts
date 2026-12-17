@@ -125,7 +125,7 @@ const OUTBOUND: OutboundRow[] = [
     status: "sent",
     error: null,
     created_at: at(3),
-    trail: [{ type: "failed", at: at(3), errorCode: "131047", deliveryStatus: "pending", deliveryAttempts: 2 }],
+    trail: [{ type: "failed", at: at(3), errorCode: "131047", errorMessage: `Message failed: ${CONTENT}`, deliveryStatus: "pending", deliveryAttempts: 2 }],
   },
 ];
 

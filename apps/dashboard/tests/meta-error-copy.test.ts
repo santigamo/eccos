@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { metaErrorCopy, outboundErrorReading, WINDOW_CLOSED_CODE } from "../src/lib/failure";
+import { metaErrorCopy, metaReason, outboundErrorReading, WINDOW_CLOSED_CODE } from "../src/lib/failure";
+import { es } from "../src/messages/errors/es";
 import { en } from "../src/messages/errors/en";
 
 const KNOWN = [
@@ -60,6 +61,7 @@ describe("outboundErrorReading", () => {
       code: null,
       title: null,
       detail: "fetch failed",
+      reason: "fetch failed",
     });
   });
 
@@ -69,7 +71,31 @@ describe("outboundErrorReading", () => {
   });
 
   test("an accepted send that failed later reads from the trail's code", () => {
-    expect(outboundErrorReading(null, "131047")?.title).toBe("Outside the 24-hour window");
-    expect(outboundErrorReading(null, null)?.detail).toBe(en.meta.unknown.noReason);
+    expect(outboundErrorReading(null, { errorCode: "131047" })?.title).toBe("Outside the 24-hour window");
+    expect(outboundErrorReading(null, { errorCode: null })?.detail).toBe(en.meta.unknown.noReason);
+  });
+});
+
+describe("metaReason, the failure a log row shows", () => {
+  test("a code the console knows reads as its title, in the reader's language", () => {
+    expect(metaReason("131026", "Message Undeliverable.")).toBe("Recipient cannot receive messages");
+    expect(metaReason("131026", null, es.meta)).toBe("El destinatario no puede recibir mensajes");
+  });
+
+  test("a code it does not know keeps Meta's sentence rather than a generic line", () => {
+    expect(metaReason("131030", "Recipient phone number not in allowed list")).toBe(
+      "Recipient phone number not in allowed list",
+    );
+    expect(metaReason(null, "Something Meta said")).toBe("Something Meta said");
+    expect(metaReason("131030", null)).toBe(en.meta.unknown.title);
+    expect(metaReason("131030", "  ")).toBe(en.meta.unknown.title);
+  });
+
+  test("the Messages error cell reads the same reason", () => {
+    const raw = JSON.stringify({ error: { code: 131030, message: "Recipient phone number not in allowed list" } });
+    expect(outboundErrorReading(raw, undefined)?.reason).toBe("Recipient phone number not in allowed list");
+    expect(outboundErrorReading(null, { errorCode: "131026" })?.reason).toBe("Recipient cannot receive messages");
+    const later = { errorCode: "131030", errorMessage: "Recipient phone number not in allowed list" };
+    expect(outboundErrorReading(null, later)?.reason).toBe("Recipient phone number not in allowed list");
   });
 });
