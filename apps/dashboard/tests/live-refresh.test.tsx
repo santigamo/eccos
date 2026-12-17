@@ -543,20 +543,21 @@ describe("log pages", () => {
   test("the number box searches as you type from 3 digits, says why only on Enter or leaving it, and an empty box widens the log", async () => {
     const searched: (string | undefined)[] = [];
     const host = document.createElement("div");
+    document.body.appendChild(host);
     const root = createRoot(host);
     const box = (to?: string) => <NumberSearch to={to} onSearch={(next) => searched.push(next)} />;
     await act(async () => root.render(box()));
     const input = host.querySelector("input") as HTMLInputElement;
+    input.focus();
 
     await typeInto(input, "34");
     await settle();
     expect(searched).toEqual([]);
     expect(input.hasAttribute("aria-invalid")).toBe(false);
-    await act(async () => {
-      input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-    });
+    await act(async () => input.blur());
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(host.querySelector("[role=alert]")?.textContent).toContain("3 digits");
+    input.focus();
 
     // Keystrokes inside the pause are one search.
     await typeInto(input, "+34 600");
@@ -580,60 +581,59 @@ describe("log pages", () => {
     await settle();
     expect(searched).toEqual(["34600111", undefined]);
     await act(async () => root.unmount());
+    host.remove();
   });
 
   test("the number box keeps up with its own searches in flight, yields to a number chosen elsewhere, and stays on its screen", async () => {
     const searched: (string | undefined)[] = [];
     const host = document.createElement("div");
+    document.body.appendChild(host);
     const root = createRoot(host);
     const box = (to?: string) => <NumberSearch to={to} onSearch={(next) => searched.push(next)} />;
     await act(async () => root.render(box()));
     const input = host.querySelector("input") as HTMLInputElement;
+    input.focus();
 
-    // Cleared while its search is still loading: the clear is sent, and the late echo changes nothing.
+    // Cleared while its search is still loading: the clear is sent, and the late echoes change nothing.
     await typeInto(input, "346");
     await settle();
     await typeInto(input, "");
     await settle();
-    expect(searched).toEqual(["346", undefined]);
+    await typeInto(input, "600");
     await act(async () => root.render(box("346")));
+    expect(input.value).toBe("600");
     await act(async () => root.render(box()));
-    expect(input.value).toBe("");
+    expect(input.value).toBe("600");
+    await settle();
+    expect(searched).toEqual(["346", undefined, "600"]);
+    await act(async () => root.render(box("600")));
 
     // Two searches in flight: the older echo does not take back what was typed since.
-    await typeInto(input, "346");
+    await typeInto(input, "6001");
     await settle();
-    await typeInto(input, "3460");
-    await settle();
-    await act(async () => root.render(box("346")));
-    expect(input.value).toBe("3460");
-    await act(async () => root.render(box("3460")));
+    await typeInto(input, "60012");
+    await act(async () => root.render(box("6001")));
+    expect(input.value).toBe("60012");
 
-    // A number chosen elsewhere replaces the box and drops the search it was about to send.
-    await typeInto(input, "34601");
+    // A number chosen elsewhere (focus has left the box) replaces it and drops the search about to be sent.
+    input.blur();
     await act(async () => root.render(box("34600333444")));
     expect(input.value).toBe("34600333444");
     await settle();
-    expect(searched).toEqual(["346", undefined, "346", "3460"]);
-
-    // Back to the search on screen before the clear landed: no echo comes, so a later clear is not taken for one.
-    await act(async () => root.render(box("346")));
-    await typeInto(input, "");
-    await enter(input);
-    await typeInto(input, "346");
-    await enter(input);
+    expect(searched).toEqual(["346", undefined, "600", "6001"]);
     await act(async () => root.render(box()));
     expect(input.value).toBe("");
-    expect(searched.splice(4)).toEqual([undefined, "346"]);
 
     // A pause that ends on another screen sends nothing.
+    input.focus();
     const home = window.location.pathname;
     await typeInto(input, "999");
     window.history.pushState({}, "", "/messages-elsewhere");
     await settle();
     window.history.pushState({}, "", home);
-    expect(searched).toEqual(["346", undefined, "346", "3460"]);
+    expect(searched).toEqual(["346", undefined, "600", "6001"]);
     await act(async () => root.unmount());
+    host.remove();
   });
 
   test("a bare number in the URL still narrows both logs", () => {

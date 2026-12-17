@@ -9,6 +9,7 @@ import { logs, type LogsCopy } from "../../messages/logs";
 import { COUNT_LINK, INLINE_LINK } from "../../ui";
 
 const SEARCH_PAUSE_MS = 250;
+const INPUT_ID = "log-number-search";
 
 /**
  * The number box above a log: narrows it as you type to numbers containing the digits, or to one
@@ -19,24 +20,17 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
   const [value, setValue] = useState(to ?? "");
   const [invalid, setInvalid] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // What the log is narrowed to, or about to be; and the searches sent whose echo has not come back.
+  // What the log is narrowed to, or about to be.
   const asked = useRef(to);
-  const pending = useRef<(string | undefined)[]>([]);
   const latestSearch = useRef(onSearch);
   latestSearch.current = onSearch;
-  const shownTo = useRef(to);
-  shownTo.current = to;
 
-  // A `to` this box did not send (a number clicked in a row, the clear, the back button) replaces
-  // what is typed and drops the search it was about to send.
+  // While the box has focus, what is typed wins: a `to` arriving then is one of its own searches
+  // landing. Any other change (a number clicked in a row, the clear, the back button) takes the
+  // focus elsewhere first, and replaces what is typed, dropping the search about to be sent.
   useEffect(() => {
-    const echo = pending.current.indexOf(to);
-    if (echo >= 0) {
-      pending.current = pending.current.slice(echo + 1);
-      return;
-    }
+    if (document.activeElement?.id === INPUT_ID) return;
     clearTimeout(timer.current);
-    pending.current = [];
     asked.current = to;
     setValue(to ?? "");
     setInvalid(false);
@@ -48,19 +42,17 @@ export function NumberSearch({ to, onSearch }: { to?: string; onSearch: (to: str
     const needle = typed.trim() ? normalizeNumberSearch(typed) : undefined;
     if (needle === asked.current) return;
     asked.current = needle;
-    // Back to the search already shown: the router drops what was in flight, and no echo comes.
-    pending.current = needle === shownTo.current ? [] : [...pending.current, needle];
     latestSearch.current(needle);
   };
   const check = (typed: string) => setInvalid(Boolean(typed.trim()) && !normalizeNumberSearch(typed));
 
   return (
     <div className="flex items-center gap-2">
-      <label className="sr-only" htmlFor="log-number-search">
+      <label className="sr-only" htmlFor={INPUT_ID}>
         {m.search.label}
       </label>
       <Input
-        id="log-number-search"
+        id={INPUT_ID}
         type="search"
         inputMode="tel"
         value={value}
