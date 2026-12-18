@@ -223,6 +223,8 @@ export function useEmbeddedSignup({
   abandonDelayMsRef.current = abandonDelayMs;
   /** Why Connect cannot start at all, found on mount. */
   const [unavailable, setUnavailable] = useState<Said | null>(null);
+  /** The workspace cannot add a number: shown before Meta opens, without stopping a reconnect. */
+  const [subscriptionRequired, setSubscriptionRequired] = useState(false);
 
   /**
    * Session logging, mounted for the life of the component: Meta posts the
@@ -349,6 +351,7 @@ export function useEmbeddedSignup({
         if (res.ok) {
           const { data } = res;
           if (!data.ready) reason = (m) => m.readiness[data.reason];
+          else if (data.notice === "subscription-required" && attempt.current === 0) setSubscriptionRequired(true);
         } else if (res.kind !== "unreachable") reason = (m) => failureCopy(res, m.failure).detail;
         if (reason && attempt.current === 0) {
           // Wrapped: a function handed to a state setter is taken as an updater.
@@ -634,6 +637,7 @@ export function useEmbeddedSignup({
     live,
     block,
     unavailable,
+    subscriptionRequired,
     start,
     begin,
     startAgain,

@@ -65,6 +65,12 @@ export const pt: ConnectCopy = {
     },
   },
 
+  /** Shown before Meta opens when the workspace cannot add a number; reconnecting one it has stays open. */
+  subscription: {
+    title: "Números novos precisam de uma assinatura",
+    line: "Um número já neste espaço de trabalho pode ser reconectado.",
+  },
+
   live: {
     kicker: { label: "Ao vivo" },
     title: "Continue na janela da Meta",

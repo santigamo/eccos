@@ -497,6 +497,32 @@ describe("the add-number dialog in a real DOM", () => {
     expect(button(host, "Open Meta").disabled).toBe(false);
   });
 
+  test("a workspace that cannot add a number says so before Meta opens, and still opens Meta", async () => {
+    stubs.getConnectReadiness = async () => ({ ok: true, data: { ready: true, notice: "subscription-required" } });
+    const host = await mountDialog();
+    expect(text(host)).toContain("New numbers need a subscription");
+    expect(text(host)).toContain("A number already in this workspace can still be reconnected.");
+    expect(host.querySelector<HTMLAnchorElement>('a[href="/billing"]')?.textContent).toBe("Open billing");
+    expect(button(host, "Open Meta").disabled).toBe(false);
+    await launch(host);
+    await settle();
+    expect(loginCalls).toBe(1);
+    expect(isLive(host)).toBe(true);
+  });
+
+  test("a workspace that can add a number gets no subscription notice", async () => {
+    const host = await mountDialog();
+    expect(text(host)).not.toContain("New numbers need a subscription");
+    expect(host.querySelector('a[href="/billing"]')).toBeNull();
+  });
+
+  test("a member who cannot manage billing gets the notice without the billing link", async () => {
+    stubs.getConnectReadiness = async () => ({ ok: true, data: { ready: true, notice: "subscription-required" } });
+    const host = await mountDialog(3_000, { canManageBilling: false });
+    expect(text(host)).toContain("New numbers need a subscription");
+    expect(host.querySelector('a[href="/billing"]')).toBeNull();
+  });
+
   test("a callback delivered inside window.open for a refused window is ignored", async () => {
     const original = window.open;
     window.open = () => null;

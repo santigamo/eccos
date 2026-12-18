@@ -1236,15 +1236,23 @@ export const getEmbeddedSignupConfig = createServerFn({ method: "GET" }).handler
 /** Why Connect cannot start; the console words each one (messages/errors). */
 export type ConnectReadinessCode = "no-public-origin" | "account-inactive";
 
+/** A heads-up the console shows before Meta opens, without refusing the start. */
+export type ConnectNotice = "subscription-required";
+
 /**
  * Whether Connect can start, checked without creating a state or writing an
  * audit event: the caller may administer, the gateway answers, it has a public
  * address for Meta's redirect, and the organization's account (if it has one
  * yet) is active. `startConnect` fails on the same conditions, but only after
  * the customer has been through Meta's window.
+ *
+ * A workspace that cannot add a number still reconnects the numbers it has, so
+ * `subscription-required` is a notice, never a refusal.
  */
 export const getConnectReadiness = createServerFn({ method: "GET" }).handler(
-  (): Promise<Result<{ ready: true } | { ready: false; reason: ConnectReadinessCode }>> =>
+  (): Promise<
+    Result<{ ready: true; notice?: ConnectNotice } | { ready: false; reason: ConnectReadinessCode }>
+  > =>
     withGateway(async (gateway, organizationId) => {
       if (!(await gateway.getPublicOrigin())) {
         return { ready: false as const, reason: "no-public-origin" as const };
@@ -1253,7 +1261,12 @@ export const getConnectReadiness = createServerFn({ method: "GET" }).handler(
       if (link && link.status !== "active") {
         return { ready: false as const, reason: "account-inactive" as const };
       }
-      return { ready: true as const };
+      const account =
+        link && billingEnabled(env) ? (await gateway.listAccountResources(link.accountId)).account : null;
+      return {
+        ready: true as const,
+        ...(account?.canAddNumber === false ? { notice: "subscription-required" as const } : {}),
+      };
     }, "administer"),
 );
 

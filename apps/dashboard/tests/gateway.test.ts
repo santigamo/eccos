@@ -48,6 +48,7 @@ const workerEnv: {
   BETTER_AUTH_URL?: string;
   SUPPORT_EMAIL?: string;
   DB?: unknown;
+  CREEM_API_KEY?: string;
   readonly GATEWAY?: typeof gatewayBinding;
 } = {
   get GATEWAY() {
@@ -238,6 +239,7 @@ const {
   getDashboardOverview,
   getDashboardState,
   getAccountResources,
+  getConnectReadiness,
   startConnect,
   listDeliveries,
   listInbound,
@@ -307,6 +309,7 @@ afterEach(() => {
   fakeMemberships = [{ id: "org-fixture" }];
   fakeDeniedActions = new Set();
   fakeStepUpRefusal = null;
+  delete workerEnv.CREEM_API_KEY;
 });
 
 const UNCONFIGURED_ERROR = "GATEWAY service binding is not configured";
@@ -671,6 +674,39 @@ describe("session bootstrap (auth-aware state)", () => {
     // the server entry has already narrowed to the canonical host — never from
     // anything the browser supplies.
     expect(calls).toEqual([["account-a", "http://localhost:3000/numbers"]]);
+  });
+});
+
+describe("getConnectReadiness (before Meta opens)", () => {
+  const readiness = (canAddNumber: boolean) =>
+    withResources({
+      getPublicOrigin: async () => "https://gateway.example",
+      listAccountResources: async () => ({
+        account: { accountId: "account-a", name: "Account A", createdAt: 1, billingStatus: "setup", canAddNumber },
+        keys: [],
+        wabas: [],
+        phones: [],
+      }),
+    });
+
+  test("a workspace that cannot add a number is noticed, not refused", async () => {
+    workerEnv.CREEM_API_KEY = "creem_test_key";
+    readiness(false);
+    expect(await getConnectReadiness()).toEqual({
+      ok: true,
+      data: { ready: true, notice: "subscription-required" },
+    });
+  });
+
+  test("a workspace that can add a number gets no notice", async () => {
+    workerEnv.CREEM_API_KEY = "creem_test_key";
+    readiness(true);
+    expect(await getConnectReadiness()).toEqual({ ok: true, data: { ready: true } });
+  });
+
+  test("without billing there is no subscription notice", async () => {
+    readiness(false);
+    expect(await getConnectReadiness()).toEqual({ ok: true, data: { ready: true } });
   });
 });
 

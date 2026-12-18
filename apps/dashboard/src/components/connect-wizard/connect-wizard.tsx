@@ -47,6 +47,7 @@ export function ConnectWizard({
   blocked = null,
   closed = false,
   inDialog = false,
+  canManageBilling = true,
   navigate = (path) => window.location.assign(path),
   onContinue,
   onBusyChange,
@@ -57,6 +58,8 @@ export function ConnectWizard({
   closed?: boolean;
   /** Inside the add-number dialog: no frame and no progress. */
   inDialog?: boolean;
+  /** The member may open the subscription page; the notice's billing CTA is hidden otherwise. */
+  canManageBilling?: boolean;
   navigate?: (path: string) => void;
   onContinue?: () => void;
   /** Told whenever Meta's window opens or settles, so a dialog can refuse to be dismissed under it. */
@@ -226,6 +229,22 @@ export function ConnectWizard({
             <>
               {signup.block === "missing-permission" ? (
                 <p className="m-0 border-l-2 border-(--line-strong) px-3 py-2 text-sm text-muted-foreground">{e.failure.forbidden["missing-permission"].detail}</p>
+              ) : null}
+              {signup.subscriptionRequired ? (
+                <Callout tone="warning">
+                  <p className="m-0 font-medium">{copy.subscription.title}</p>
+                  <p className="m-0 text-muted-foreground">
+                    {copy.subscription.line}
+                    {canManageBilling ? (
+                      <>
+                        {" "}
+                        <a href="/billing" className="underline underline-offset-2">
+                          {e.connect.openBilling}
+                        </a>
+                      </>
+                    ) : null}
+                  </p>
+                </Callout>
               ) : null}
               {preLaunchError ? <Callout tone="error">{preLaunchError}</Callout> : null}
             </>

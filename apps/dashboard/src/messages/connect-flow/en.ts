@@ -83,6 +83,12 @@ export const en = {
     },
   },
 
+  /** Shown before Meta opens when the workspace cannot add a number; reconnecting one it has stays open. */
+  subscription: {
+    title: "New numbers need a subscription",
+    line: "A number already in this workspace can still be reconnected.",
+  },
+
   live: {
     kicker: { label: "Live" },
     title: "Keep going in Meta's window",

@@ -214,8 +214,9 @@ export function NumbersView({
   const paused = resources.account ? blocksSends(resources.account.billingStatus) : false;
   // Said only inside the add-number dialog, when a second number is asked for;
   // a paused workspace already has the pause banner and its one CTA above the page.
+  // With billing on the wizard's own readiness notice says it, before Meta opens.
   const notice = (className?: string) =>
-    resources.account?.canAddNumber === false ? (
+    resources.account?.canAddNumber === false && !billing ? (
       <SubscriptionNotice
         billing={billing}
         subscribed={subscribed}
@@ -292,6 +293,7 @@ export function NumbersView({
           blocked={blocked}
           notice={notice("mb-0")}
           canConnect={canConnect}
+          canManageBilling={canManageBilling}
         />
       ) : null}
     </Page>
@@ -410,7 +412,7 @@ export function FirstRunConnect({
   return (
     <>
       {closed ? <SubscriptionNotice billing={false} numbers={0} reconnect={false} className="mb-0" /> : null}
-      <ConnectWizard closed={closed} blocked={blocked} onBusyChange={onBusyChange} />
+      <ConnectWizard closed={closed} blocked={blocked} canManageBilling={canManageBilling} onBusyChange={onBusyChange} />
     </>
   );
 }
@@ -444,6 +446,7 @@ function AddNumberDialog({
   blocked,
   notice,
   canConnect,
+  canManageBilling,
 }: {
   blocked?: ConnectBlock | null;
   open: boolean;
@@ -453,6 +456,7 @@ function AddNumberDialog({
   /** The closed-workspace warning, read before the cards. They stay live: a number already here can be reconnected. */
   notice?: React.ReactNode;
   canConnect: boolean;
+  canManageBilling: boolean;
 }) {
   const description = useRef<HTMLParagraphElement>(null);
   const m = useMessages(numbers).page;
@@ -478,7 +482,7 @@ function AddNumberDialog({
         {canConnect ? (
           <>
             {notice}
-            <ConnectWizard inDialog onBusyChange={onBusyChange} blocked={blocked} />
+            <ConnectWizard inDialog onBusyChange={onBusyChange} blocked={blocked} canManageBilling={canManageBilling} />
           </>
         ) : null}
       </DialogContent>
