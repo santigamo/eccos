@@ -491,6 +491,66 @@ describe("a disconnected number frees the setup slot", () => {
     });
   });
 
+  describe("a revived WABA keeps no more numbers than the plan allows", () => {
+    const addPhone = () =>
+      cp((i) => i.sql.exec("INSERT INTO phones (waba_id, phone_number_id, display_phone_number) VALUES (?, 'PNID2', '')", TEST_WABA_ID));
+    const phones = () =>
+      cp((i) =>
+        i.sql.exec("SELECT phone_number_id FROM phones WHERE waba_id = ? ORDER BY phone_number_id", TEST_WABA_ID).toArray().map((row) => row.phone_number_id),
+      );
+
+    it("refuses a handoff naming no phone that would bring back two", async () => {
+      await addPhone();
+      await disconnect();
+      await cp(async (i) => {
+        await expect(i.beginWabaProvisioning(pendingInput(TEST_WABA_ID, [], "fresh-token"))).rejects.toThrow("subscription required");
+        await expect(
+          i.registerWaba({ ...pendingInput(TEST_WABA_ID, [], "fresh-token"), provisioningStatus: "pending" }),
+        ).rejects.toThrow("subscription required");
+      });
+      expect(await statusOf(TEST_WABA_ID)).toBe("disconnected");
+      expect(await phones()).toEqual(["PNID1", "PNID2"]);
+    });
+
+    it("drops the stored number a registration naming another does not keep", async () => {
+      await disconnect();
+      const result = await cp((i) =>
+        i.registerWaba({ ...pendingInput(TEST_WABA_ID, ["PN_OTHER"], "fresh-token"), provisioningStatus: "active" }),
+      );
+      expect(result.phones.map((phone) => phone.phoneNumberId)).toEqual(["PN_OTHER"]);
+      expect(result.refusedPhones?.map((phone) => phone.phoneNumberId)).toEqual(["PNID1"]);
+      expect(await phones()).toEqual(["PN_OTHER"]);
+    });
+
+    it("drops the stored number it refuses among the ones named", async () => {
+      await addPhone();
+      await disconnect();
+      const result = await cp((i) =>
+        i.registerWaba({ ...pendingInput(TEST_WABA_ID, ["PNID1", "PNID2"], "fresh-token"), provisioningStatus: "active" }),
+      );
+      expect(result.phones.map((phone) => phone.phoneNumberId)).toEqual(["PNID1"]);
+      expect(result.refusedPhones?.map((phone) => phone.phoneNumberId)).toEqual(["PNID2"]);
+      expect(await phones()).toEqual(["PNID1"]);
+    });
+  });
+
+  describe.each(["setup", "cancelled"] as const)("on %s, the only number comes back", (billingStatus) => {
+    beforeEach(async () => {
+      await disconnect("account_disabled");
+      await cp((i) => i.setAccountBilling(TEST_ACCOUNT_ID, { billingStatus }));
+    });
+
+    it("through a re-check", async () => {
+      expect(await rpc().reconcileWaba(TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+      expect(await statusOf(TEST_WABA_ID)).not.toBe("disconnected");
+    });
+
+    it("through Meta lifting a ban", async () => {
+      expect(await cp((i) => i.reinstateDisabledWaba(TEST_WABA_ID, null))).toBe(TEST_ACCOUNT_ID);
+      expect(await statusOf(TEST_WABA_ID)).toBe("active");
+    });
+  });
+
   it("a cancelled account still reconnects its own number, and adds none", async () => {
     await disconnect();
     await cp(async (i) => {

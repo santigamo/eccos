@@ -1640,10 +1640,14 @@ export class EccosControlPlane extends DurableObject<Env> {
    * Keeps every WABA and phone the account already has, so it can be re-registered,
    * and each new phone only while `mayAddNumber` allows one more (a `setup` account
    * gets its first). A disconnected WABA's phones count as new where the count decides
-   * (`mayRevive`). Runs inside the registration transaction. Throws when nothing is
-   * left to register.
+   * (`mayRevive`), including the stored ones it keeps (all of them on a handoff naming
+   * none, the unnamed ones too where `keepsUnnamed`); a stored phone refused is removed.
+   * Runs inside the registration transaction. Throws when nothing is left to register.
    */
-  private refuseNewNumbers(prepared: PreparedWaba[]): { kept: PreparedWaba[]; refused: Map<string, PhoneRecord[]> } {
+  private refuseNewNumbers(
+    prepared: PreparedWaba[],
+    keepsUnnamed: boolean,
+  ): { kept: PreparedWaba[]; refused: Map<string, PhoneRecord[]> } {
     const refused = new Map<string, PhoneRecord[]>();
     const counts = new Map<string, number>();
     let refusedAny = false;
@@ -1654,12 +1658,16 @@ export class EccosControlPlane extends DurableObject<Env> {
         .exec("SELECT status FROM wabas WHERE waba_id = ? AND account_id = ?", item.wabaId, item.accountId)
         .toArray()[0];
       const reviving = owned?.status === "disconnected" && mayAddNumber(status, 0);
-      if ((!owned || reviving) && !mayAddNumber(status, count)) {
+      const stored = reviving ? phonesOf(item.wabaId, this.sql) : [];
+      // A handoff naming no phone brings back all the ones the WABA has, or none of them.
+      const keptWhole = item.phones.length === 0 ? stored.length : 0;
+      if ((!owned || reviving) && !mayAddNumber(status, count + Math.max(keptWhole, 1) - 1)) {
         refusedAny = true;
         return false;
       }
-      // A handoff naming no phone brings back the ones the WABA has.
-      if (reviving && item.phones.length === 0) count += phonesOf(item.wabaId, this.sql).length;
+      count += keptWhole;
+      const named = new Set(item.phones.map((phone) => phone.phoneNumberId));
+      const unnamed = keepsUnnamed && item.phones.length > 0 ? stored.filter((phone) => !named.has(phone.phoneNumberId)) : [];
       const has = (phone: PhoneRecord) =>
         this.sql
           .exec(
@@ -1669,7 +1677,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           )
           .toArray().length > 0;
       const refusedPhones: PhoneRecord[] = [];
-      item.phones = item.phones.filter((phone) => {
+      const admit = (phone: PhoneRecord) => {
         if (!reviving && has(phone)) return true;
         if (!mayAddNumber(status, count)) {
           refusedPhones.push(phone);
@@ -1677,7 +1685,12 @@ export class EccosControlPlane extends DurableObject<Env> {
         }
         count += 1;
         return true;
-      });
+      };
+      item.phones = item.phones.filter(admit);
+      unnamed.forEach(admit);
+      for (const phone of refusedPhones) {
+        this.sql.exec("DELETE FROM phones WHERE waba_id = ? AND phone_number_id = ?", item.wabaId, phone.phoneNumberId);
+      }
       counts.set(item.accountId, count);
       if (refusedPhones.length > 0) {
         refusedAny = true;
@@ -2183,7 +2196,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const { kept, refused } = this.ctx.storage.transactionSync(() => {
       this.assertNotSuspended(prepared);
       this.assertWabaOwnership(prepared);
-      const outcome = this.refuseNewNumbers(prepared);
+      const outcome = this.refuseNewNumbers(prepared, true);
       for (const item of outcome.kept) {
         this.sql.exec(
           `INSERT INTO wabas
@@ -2302,7 +2315,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const { kept, refused } = this.ctx.storage.transactionSync(() => {
       this.assertNotSuspended(prepared);
       this.assertWabaOwnership(prepared);
-      const outcome = this.refuseNewNumbers(prepared);
+      const outcome = this.refuseNewNumbers(prepared, false);
       for (const item of outcome.kept) {
         const fingerprint = fingerprints[prepared.indexOf(item)];
         if (!fingerprint) throw new Error(`WABA provisioning fingerprint failed for "${item.wabaId}"`);
@@ -2557,30 +2570,32 @@ export class EccosControlPlane extends DurableObject<Env> {
     const account = this.requireAccount(accountId);
     const id = validateWabaId(wabaId, "wabaId");
     const now = Date.now();
-    const disconnected = this.sql
-      .exec("SELECT 1 FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'disconnected'", account, id)
-      .toArray().length > 0;
-    if (disconnected && !this.mayRevive(account, phonesOf(id, this.sql).length)) throw new Error(SUBSCRIPTION_REQUIRED_ERROR);
-    this.sql.exec(
-      // `coexistence_sync_deadline_at` and the two `*_sync_started_at` columns
-      // are deliberately untouched: a retry is not a new onboarding, so it must
-      // not buy the customer more of Meta's 24 hours, and it must not re-issue a
-      // sync that already landed. Only the recorded failure is cleared, so a
-      // requeued row reads as "pending, nothing failed yet" (eccos-vss).
-      `UPDATE wabas
-       SET status = 'pending', provisioning_error = NULL, provisioning_attempts = 0,
-           provisioning_next_attempt_at = ?, provisioning_lease_until = NULL,
-           provisioning_revision = provisioning_revision + 1, provisioned_at = NULL,
-           coexistence_sync_error = NULL, disconnected_at = NULL, disconnect_reason = NULL,
-           meta_check_failures = 0, meta_check_next_at = 0, reprovision = NULL
-       WHERE account_id = ? AND waba_id = ? AND status IN ('pending', 'failed', 'disconnected')
-         AND substr(meta_access_token, 1, ?) = ?`,
-      now,
-      account,
-      id,
-      SEALED_TOKEN_PREFIX.length,
-      SEALED_TOKEN_PREFIX,
-    );
+    this.ctx.storage.transactionSync(() => {
+      const disconnected = this.sql
+        .exec("SELECT 1 FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'disconnected'", account, id)
+        .toArray().length > 0;
+      if (disconnected && !this.mayRevive(account, phonesOf(id, this.sql).length)) throw new Error(SUBSCRIPTION_REQUIRED_ERROR);
+      this.sql.exec(
+        // `coexistence_sync_deadline_at` and the two `*_sync_started_at` columns
+        // are deliberately untouched: a retry is not a new onboarding, so it must
+        // not buy the customer more of Meta's 24 hours, and it must not re-issue a
+        // sync that already landed. Only the recorded failure is cleared, so a
+        // requeued row reads as "pending, nothing failed yet" (eccos-vss).
+        `UPDATE wabas
+         SET status = 'pending', provisioning_error = NULL, provisioning_attempts = 0,
+             provisioning_next_attempt_at = ?, provisioning_lease_until = NULL,
+             provisioning_revision = provisioning_revision + 1, provisioned_at = NULL,
+             coexistence_sync_error = NULL, disconnected_at = NULL, disconnect_reason = NULL,
+             meta_check_failures = 0, meta_check_next_at = 0, reprovision = NULL
+         WHERE account_id = ? AND waba_id = ? AND status IN ('pending', 'failed', 'disconnected')
+           AND substr(meta_access_token, 1, ?) = ?`,
+        now,
+        account,
+        id,
+        SEALED_TOKEN_PREFIX.length,
+        SEALED_TOKEN_PREFIX,
+      );
+    });
     // A quarantined WABA stays `failed`: retrying it could never succeed, and
     // `getWabaRecord` below surfaces the actionable "reconnect the number".
     return this.getWabaRecord(account, id);

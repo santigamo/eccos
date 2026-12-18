@@ -304,6 +304,20 @@ describe("number_recheck", () => {
     );
   });
 
+  it("sends a number the plan cannot bring back to billing", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a", [wabaIn("disconnected", "waba-1", "acct-a")]),
+      reconcile: { "waba-1": { ok: false, error: "subscription required", code: "subscription_required" } },
+    });
+    const client = await connect(await grantToken(owner()));
+    const text = errorOf(await call(client, "number_recheck", { wabaId: "waba-1" }));
+    await client.close();
+
+    expect(text).toBe(
+      "Bringing WABA waba-1 back needs an active subscription: another number already uses the free one. Call billing_link_create and give an owner or admin the link.",
+    );
+  });
+
   it("is not listed without configure, and challenges a grant without eccos:configure", async () => {
     await seedA(wabaIn("pending", "waba-1", "acct-a"));
     const viewer = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view", "eccos:configure"]));
