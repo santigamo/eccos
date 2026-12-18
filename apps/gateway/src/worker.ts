@@ -829,7 +829,9 @@ async function reconcileWabaRoute(c: AppContext) {
       },
     }, responseStatus);
   } catch (err) {
-    return c.json({ ok: false, error: errorMessage(err) }, 400);
+    const error = errorMessage(err);
+    if (isSubscriptionRequired(err)) return c.json({ ok: false, error, code: "subscription_required" }, 402);
+    return c.json({ ok: false, error }, 400);
   }
 }
 

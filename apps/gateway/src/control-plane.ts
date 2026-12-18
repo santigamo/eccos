@@ -1602,13 +1602,28 @@ export class EccosControlPlane extends DurableObject<Env> {
     return effectiveBillingStatus(row?.connect_policy, this.env.CONNECT_POLICY_DEFAULT);
   }
 
-  /** Every number the account has, whatever its WABA's status: what `mayAddNumber` counts. */
+  /**
+   * What `mayAddNumber` counts: every number the account has except those on a disconnected
+   * WABA, which give back the slot they held. Pending and failed ones still hold theirs.
+   */
   private numbersOf(accountId: string): number {
     return Number(
       this.sql
-        .exec("SELECT COUNT(*) AS n FROM phones p JOIN wabas w ON w.waba_id = p.waba_id WHERE w.account_id = ?", accountId)
+        .exec(
+          "SELECT COUNT(*) AS n FROM phones p JOIN wabas w ON w.waba_id = p.waba_id WHERE w.account_id = ? AND w.status != 'disconnected'",
+          accountId,
+        )
         .one().n,
     );
+  }
+
+  /**
+   * Whether a disconnected WABA may come back with `phones` numbers. They count as numbers added
+   * where the count decides (`setup`); a status that adds none still reconnects its own.
+   */
+  private mayRevive(accountId: string, phones: number): boolean {
+    const status = this.billingStatusOf(accountId);
+    return !mayAddNumber(status, 0) || mayAddNumber(status, this.numbersOf(accountId) + Math.max(phones, 1) - 1);
   }
 
   private funnelOf(accountId: string): AccountFunnel {
@@ -1624,8 +1639,9 @@ export class EccosControlPlane extends DurableObject<Env> {
   /**
    * Keeps every WABA and phone the account already has, so it can be re-registered,
    * and each new phone only while `mayAddNumber` allows one more (a `setup` account
-   * gets its first). Runs inside the registration transaction. Throws when nothing
-   * is left to register.
+   * gets its first). A disconnected WABA's phones count as new where the count decides
+   * (`mayRevive`). Runs inside the registration transaction. Throws when nothing is
+   * left to register.
    */
   private refuseNewNumbers(prepared: PreparedWaba[]): { kept: PreparedWaba[]; refused: Map<string, PhoneRecord[]> } {
     const refused = new Map<string, PhoneRecord[]>();
@@ -1635,12 +1651,15 @@ export class EccosControlPlane extends DurableObject<Env> {
       const status = this.billingStatusOf(item.accountId);
       let count = counts.get(item.accountId) ?? this.numbersOf(item.accountId);
       const owned = this.sql
-        .exec("SELECT 1 FROM wabas WHERE waba_id = ? AND account_id = ?", item.wabaId, item.accountId)
-        .toArray().length > 0;
-      if (!owned && !mayAddNumber(status, count)) {
+        .exec("SELECT status FROM wabas WHERE waba_id = ? AND account_id = ?", item.wabaId, item.accountId)
+        .toArray()[0];
+      const reviving = owned?.status === "disconnected" && mayAddNumber(status, 0);
+      if ((!owned || reviving) && !mayAddNumber(status, count)) {
         refusedAny = true;
         return false;
       }
+      // A handoff naming no phone brings back the ones the WABA has.
+      if (reviving && item.phones.length === 0) count += phonesOf(item.wabaId, this.sql).length;
       const has = (phone: PhoneRecord) =>
         this.sql
           .exec(
@@ -1651,7 +1670,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           .toArray().length > 0;
       const refusedPhones: PhoneRecord[] = [];
       item.phones = item.phones.filter((phone) => {
-        if (has(phone)) return true;
+        if (!reviving && has(phone)) return true;
         if (!mayAddNumber(status, count)) {
           refusedPhones.push(phone);
           return false;
@@ -2538,6 +2557,10 @@ export class EccosControlPlane extends DurableObject<Env> {
     const account = this.requireAccount(accountId);
     const id = validateWabaId(wabaId, "wabaId");
     const now = Date.now();
+    const disconnected = this.sql
+      .exec("SELECT 1 FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'disconnected'", account, id)
+      .toArray().length > 0;
+    if (disconnected && !this.mayRevive(account, phonesOf(id, this.sql).length)) throw new Error(SUBSCRIPTION_REQUIRED_ERROR);
     this.sql.exec(
       // `coexistence_sync_deadline_at` and the two `*_sync_started_at` columns
       // are deliberately untouched: a retry is not a new onboarding, so it must
@@ -2911,7 +2934,9 @@ export class EccosControlPlane extends DurableObject<Env> {
     const id = validateWabaId(wabaId, "wabaId");
     let queued = false;
     const accountId = this.ctx.storage.transactionSync(() => {
-      const owner = reinstateDisabled(this.sql, id, at);
+      const row = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", id).toArray()[0];
+      const revive = !row || this.mayRevive(row.account_id as string, phonesOf(id, this.sql).length);
+      const owner = reinstateDisabled(this.sql, id, at, revive);
       if (owner) queued = queueConnected(this.sql, id, at ?? Date.now(), false);
       return owner;
     });

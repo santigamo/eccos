@@ -381,4 +381,6 @@ export const pt: ErrorCopy = {
 
   recheck: (detail: string) =>
     `A verificação não foi concluída (${detail}). Tente de novo em instantes.`,
+  recheckSubscription:
+    "Para recuperar este número é preciso uma assinatura ativa, porque outro número já usa o gratuito.",
 };

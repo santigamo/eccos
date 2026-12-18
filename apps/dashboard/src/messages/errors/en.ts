@@ -412,6 +412,9 @@ export const en = {
   /** A Re-check the gateway answered with a sentence of its own. */
   recheck: (detail: string) =>
     `The re-check did not go through (${detail}). Try again in a moment.`,
+  /** A disconnected number refused on the plan: another one already uses the free slot. */
+  recheckSubscription:
+    "Bringing this number back needs an active subscription, because another number already uses the free one.",
 };
 
 export type ErrorCopy = typeof en;

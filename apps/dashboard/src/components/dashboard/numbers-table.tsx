@@ -20,8 +20,8 @@ import { errors } from "../../messages/errors";
 import { numbers } from "../../messages/numbers";
 import { capabilities } from "../../messages/capabilities";
 
-/** What a Re-check said, worded at render: a refusal, the gateway's own sentence, or the status it left. */
-type Notice = { failure: Failure } | { raw: string } | { status: string };
+/** What a Re-check said, worded at render: a refusal, the plan's, the gateway's own sentence, or the status it left. */
+type Notice = { failure: Failure } | { subscription: true } | { raw: string } | { status: string };
 
 type Waba = AccountResources["wabas"][number];
 
@@ -126,7 +126,7 @@ export function NumbersTable({
         return;
       }
       if (!result.data.ok) {
-        setNotice({ raw: result.data.error });
+        setNotice(result.data.code === "subscription_required" ? { subscription: true } : { raw: result.data.error });
         return;
       }
       if (result.data.status === "active") {
@@ -260,9 +260,11 @@ export function NumbersTable({
           ? null
           : "failure" in notice
             ? failureCopy(notice.failure, e.failure).detail
-            : "raw" in notice
-              ? e.recheck(notice.raw)
-              : recheckNotice(notice.status, m)}
+            : "subscription" in notice
+              ? e.recheckSubscription
+              : "raw" in notice
+                ? e.recheck(notice.raw)
+                : recheckNotice(notice.status, m)}
       </output>
       {removing ? (
         <RemoveNumberDialog

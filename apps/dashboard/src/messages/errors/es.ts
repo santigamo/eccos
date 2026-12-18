@@ -381,4 +381,6 @@ export const es: ErrorCopy = {
 
   recheck: (detail: string) =>
     `La comprobación no se ha completado (${detail}). Vuelve a intentarlo en un momento.`,
+  recheckSubscription:
+    "Para recuperar este número hace falta una suscripción activa, porque otro número ya usa el gratuito.",
 };

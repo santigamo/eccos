@@ -30,7 +30,7 @@ import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { getMedia as getStoredMedia } from "./media-store";
 import { isIdempotencyKey, resolveRetentionDays, sendBodyHash, validateSubscriberUrl, type TargetCaller } from "./gateway";
 import { checkSendRate } from "./send-rate-limit";
-import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
+import { isSubscriptionRequired, SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR } from "./account-suspension";
 import { broadcastPreflight, createConsoleBroadcast } from "./broadcast-rpc";
 import type { BulkPauseLift } from "./bulk-pause";
@@ -972,7 +972,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
         error: run.waba.provisioningError ?? run.error,
       };
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      const error = err instanceof Error ? err.message : String(err);
+      return isSubscriptionRequired(err) ? { ok: false, error, code: SUBSCRIPTION_REQUIRED } : { ok: false, error };
     }
   }
 
