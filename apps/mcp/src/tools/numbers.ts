@@ -256,6 +256,17 @@ export const numberRecheck = defineTool({
       };
     }
     const result = await gateway.reconcileWaba(waba.wabaId, actor.accountId);
+    if (!result.ok && result.code === "subscription_required") {
+      throw new ToolError(
+        offer(
+          deps,
+          actor,
+          `Bringing WABA ${waba.wabaId} back needs an active subscription: another number already uses the free one.`,
+          { tool: "billing_link_create", call: "Call billing_link_create and give an owner or admin the link." },
+        ).detail,
+        result.code,
+      );
+    }
     if (!result.ok) {
       throw new ToolError(
         `Eccos could not re-check WABA ${waba.wabaId} just now (${result.error}). It keeps retrying on its own; call number_recheck again in a few minutes, and if it keeps failing the person should contact Eccos support.`,

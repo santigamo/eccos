@@ -629,7 +629,8 @@ export type RemoveWabaResult =
  */
 export type ReconcileWabaResult =
   | { ok: true; status: ProvisioningStatus; error: string | null }
-  | { ok: false; error: string };
+  /** `subscription_required`: a disconnected number cannot come back on the plan (`mayAddNumber`). */
+  | { ok: false; error: string; code?: "subscription_required" };
 
 /** Per-table effect counts of an erasure request — returned so the operator can
  * evidence the deletion towards the data subject / client. */

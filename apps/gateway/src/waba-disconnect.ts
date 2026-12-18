@@ -74,10 +74,17 @@ export function markDisconnected(
 }
 
 /**
- * Meta lifted a ban: a WABA disconnected for a ban no later than the lift is active again,
- * and the lift's time is kept so a stale DISABLE cannot undo it.
+ * Meta lifted a ban: a WABA disconnected for a ban no later than the lift is active again
+ * unless `revive` is false (the plan refuses its numbers), and the lift's time is kept so a
+ * stale DISABLE cannot undo it.
  */
-export function reinstateDisabled(sql: SqlStorage, wabaId: string, at: number | null, now = Date.now()): string | null {
+export function reinstateDisabled(
+  sql: SqlStorage,
+  wabaId: string,
+  at: number | null,
+  revive = true,
+  now = Date.now(),
+): string | null {
   const when = at ?? now;
   sql.exec(
     "UPDATE wabas SET reinstated_at = ? WHERE waba_id = ? AND (reinstated_at IS NULL OR reinstated_at < ?)",
@@ -85,6 +92,7 @@ export function reinstateDisabled(sql: SqlStorage, wabaId: string, at: number | 
     wabaId,
     when,
   );
+  if (!revive) return null;
   const row = sql
     .exec(
       `UPDATE wabas SET status = 'active', disconnected_at = NULL, disconnect_reason = NULL, meta_check_failures = 0,

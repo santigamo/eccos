@@ -267,7 +267,7 @@ derives two rules from it (`packages/gateway-contract/src/billing-status.ts`):
 
 | Status | Set by | Add a number | Send |
 |---|---|---|---|
-| `setup` | the default with `CONNECT_POLICY_DEFAULT=closed` | only the first | yes |
+| `setup` | the default with `CONNECT_POLICY_DEFAULT=closed` | only the first (a disconnected one frees it) | yes |
 | `active` | Creem `active` (or a trial started before trials were dropped) | yes | yes |
 | `past_due` | Creem `past_due` or `unpaid`, while payments are retried | yes | yes |
 | `cancelled` | Creem `scheduled_cancel`, until the period ends | no | yes |
@@ -279,7 +279,9 @@ Only a stored `paused` or `closed` refuses sends; a default never does. The same
 forwarding: inbound events are still received and stored, but not forwarded. Once the account
 pays, new events forward right away; the backlog held meanwhile is forwarded only when someone
 presses **Replay N stored events** on Numbers (`replayHeldEvents`), so it can land after newer
-events. Numbers an account already has can always be reconnected.
+events. Numbers an account already has can always be reconnected, except a disconnected one in
+`setup` once another number holds the free slot: coming back, it counts as a number added (by a
+reconnect, a re-check or Meta lifting a ban). The billed quantity still counts disconnected numbers.
 
 | Where | Setting | Purpose |
 |---|---|---|

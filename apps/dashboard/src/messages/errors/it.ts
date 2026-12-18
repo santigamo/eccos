@@ -382,4 +382,6 @@ export const it: ErrorCopy = {
 
   recheck: (detail: string) =>
     `Il controllo non è andato a buon fine (${detail}). Riprova tra un momento.`,
+  recheckSubscription:
+    "Per riattivare questo numero serve un abbonamento attivo, perché un altro numero usa già quello gratuito.",
 };

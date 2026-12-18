@@ -407,6 +407,161 @@ describe("setup, the default with billing on", () => {
   });
 });
 
+describe("a disconnected number frees the setup slot", () => {
+  beforeEach(() => {
+    (env as { CONNECT_POLICY_DEFAULT?: string }).CONNECT_POLICY_DEFAULT = "closed";
+  });
+
+  const disconnect = (reason: "token_invalid" | "account_disabled" = "token_invalid") =>
+    cp((i) => i.markWabaDisconnected(TEST_WABA_ID, reason, null));
+  const statusOf = (wabaId: string) =>
+    cp((i) => i.sql.exec("SELECT status FROM wabas WHERE waba_id = ?", wabaId).one().status);
+
+  it("a setup account whose only number is disconnected connects a new one", async () => {
+    await disconnect();
+    await cp(async (i) => {
+      expect(i.listAccountResources(TEST_ACCOUNT_ID).account?.canAddNumber).toBe(true);
+      expect((await i.beginWabaProvisioning(pendingInput(NEW_WABA, ["PN_NEW"]))).phones).toHaveLength(1);
+      expect(i.listAccountResources(TEST_ACCOUNT_ID).account?.canAddNumber).toBe(false);
+    });
+  });
+
+  it("reconnects the disconnected number while it is the only one", async () => {
+    await disconnect();
+    await cp(async (i) => {
+      expect((await i.beginWabaProvisioning(pendingInput(TEST_WABA_ID, ["PNID1"], "fresh-token"))).phones).toHaveLength(1);
+    });
+    expect(await statusOf(TEST_WABA_ID)).toBe("pending");
+  });
+
+  it("re-registering the live number still works", async () => {
+    await cp(async (i) => {
+      const again = await i.beginWabaProvisioning(pendingInput(TEST_WABA_ID, ["PNID1"], "fresh-token"));
+      expect(again.phones.map((phone) => phone.phoneNumberId)).toEqual(["PNID1"]);
+      expect(again.refusedPhones).toBeUndefined();
+    });
+  });
+
+  describe("once a new number is live, the old one cannot come back", () => {
+    beforeEach(async () => {
+      await disconnect("account_disabled");
+      await cp((i) => i.beginWabaProvisioning(pendingInput(NEW_WABA, ["PN_NEW"])));
+    });
+
+    it("through Embedded Signup or the admin route", async () => {
+      await cp(async (i) => {
+        await expect(i.beginWabaProvisioning(pendingInput(TEST_WABA_ID, ["PNID1"], "fresh-token"))).rejects.toThrow(
+          "subscription required",
+        );
+        await expect(i.beginWabaProvisioning(pendingInput(TEST_WABA_ID, [], "fresh-token"))).rejects.toThrow(
+          "subscription required",
+        );
+        await expect(
+          i.registerWaba({ ...pendingInput(TEST_WABA_ID, ["PNID1"], "fresh-token"), provisioningStatus: "active" }),
+        ).rejects.toThrow("subscription required");
+      });
+      expect(await statusOf(TEST_WABA_ID)).toBe("disconnected");
+    });
+
+    it("through a re-check", async () => {
+      expect(await rpc().reconcileWaba(TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({
+        ok: false,
+        code: "subscription_required",
+      });
+      const res = await exports.default.fetch(
+        `https://example.com/v1/accounts/${TEST_ACCOUNT_ID}/wabas/${TEST_WABA_ID}/reconcile`,
+        { method: "POST", headers: { authorization: `Bearer ${env.ECCOS_ADMIN_API_KEY}` } },
+      );
+      expect(res.status).toBe(402);
+      expect(await res.json()).toMatchObject({ ok: false, code: "subscription_required" });
+      expect(await statusOf(TEST_WABA_ID)).toBe("disconnected");
+    });
+
+    it("through Meta lifting a ban", async () => {
+      expect(await cp((i) => i.reinstateDisabledWaba(TEST_WABA_ID, null))).toBeNull();
+      expect(await statusOf(TEST_WABA_ID)).toBe("disconnected");
+    });
+
+    it.each(["active", "open"] as const)("but does for an %s account", async (billingStatus) => {
+      await cp(async (i) => {
+        i.setAccountBilling(TEST_ACCOUNT_ID, { billingStatus });
+        expect((await i.beginWabaProvisioning(pendingInput(TEST_WABA_ID, ["PNID1"], "fresh-token"))).phones).toHaveLength(1);
+      });
+      expect(await statusOf(TEST_WABA_ID)).toBe("pending");
+    });
+  });
+
+  describe("a revived WABA keeps no more numbers than the plan allows", () => {
+    const addPhone = () =>
+      cp((i) => i.sql.exec("INSERT INTO phones (waba_id, phone_number_id, display_phone_number) VALUES (?, 'PNID2', '')", TEST_WABA_ID));
+    const phones = () =>
+      cp((i) =>
+        i.sql.exec("SELECT phone_number_id FROM phones WHERE waba_id = ? ORDER BY phone_number_id", TEST_WABA_ID).toArray().map((row) => row.phone_number_id),
+      );
+
+    it("refuses a handoff naming no phone that would bring back two", async () => {
+      await addPhone();
+      await disconnect();
+      await cp(async (i) => {
+        await expect(i.beginWabaProvisioning(pendingInput(TEST_WABA_ID, [], "fresh-token"))).rejects.toThrow("subscription required");
+        await expect(
+          i.registerWaba({ ...pendingInput(TEST_WABA_ID, [], "fresh-token"), provisioningStatus: "pending" }),
+        ).rejects.toThrow("subscription required");
+      });
+      expect(await statusOf(TEST_WABA_ID)).toBe("disconnected");
+      expect(await phones()).toEqual(["PNID1", "PNID2"]);
+    });
+
+    it("drops the stored number a registration naming another does not keep", async () => {
+      await disconnect();
+      const result = await cp((i) =>
+        i.registerWaba({ ...pendingInput(TEST_WABA_ID, ["PN_OTHER"], "fresh-token"), provisioningStatus: "active" }),
+      );
+      expect(result.phones.map((phone) => phone.phoneNumberId)).toEqual(["PN_OTHER"]);
+      expect(result.refusedPhones?.map((phone) => phone.phoneNumberId)).toEqual(["PNID1"]);
+      expect(await phones()).toEqual(["PN_OTHER"]);
+    });
+
+    it("drops the stored number it refuses among the ones named", async () => {
+      await addPhone();
+      await disconnect();
+      const result = await cp((i) =>
+        i.registerWaba({ ...pendingInput(TEST_WABA_ID, ["PNID1", "PNID2"], "fresh-token"), provisioningStatus: "active" }),
+      );
+      expect(result.phones.map((phone) => phone.phoneNumberId)).toEqual(["PNID1"]);
+      expect(result.refusedPhones?.map((phone) => phone.phoneNumberId)).toEqual(["PNID2"]);
+      expect(await phones()).toEqual(["PNID1"]);
+    });
+  });
+
+  describe.each(["setup", "cancelled"] as const)("on %s, the only number comes back", (billingStatus) => {
+    beforeEach(async () => {
+      await disconnect("account_disabled");
+      await cp((i) => i.setAccountBilling(TEST_ACCOUNT_ID, { billingStatus }));
+    });
+
+    it("through a re-check", async () => {
+      expect(await rpc().reconcileWaba(TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+      expect(await statusOf(TEST_WABA_ID)).not.toBe("disconnected");
+    });
+
+    it("through Meta lifting a ban", async () => {
+      expect(await cp((i) => i.reinstateDisabledWaba(TEST_WABA_ID, null))).toBe(TEST_ACCOUNT_ID);
+      expect(await statusOf(TEST_WABA_ID)).toBe("active");
+    });
+  });
+
+  it("a cancelled account still reconnects its own number, and adds none", async () => {
+    await disconnect();
+    await cp(async (i) => {
+      i.setAccountBilling(TEST_ACCOUNT_ID, { billingStatus: "cancelled" });
+      expect(i.listAccountResources(TEST_ACCOUNT_ID).account?.canAddNumber).toBe(false);
+      expect((await i.beginWabaProvisioning(pendingInput(TEST_WABA_ID, ["PNID1"], "fresh-token"))).phones).toHaveLength(1);
+      await expect(i.beginWabaProvisioning(pendingInput(NEW_WABA, ["PN_NEW"]))).rejects.toThrow("subscription required");
+    });
+  });
+});
+
 describe("billing ids", () => {
   it("stores the billing ids, keeps them when omitted, and lists billed accounts with their active numbers", async () => {
     const gateway = rpc();
