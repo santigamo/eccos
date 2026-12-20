@@ -23,7 +23,7 @@ const config = billingConfig(ENV);
 if (!config) throw new Error("expected billing on");
 
 function subscription(over: Partial<Subscription> = {}): Subscription {
-  return { id: "sub_1", status: "active", customerId: "cust_1", accountId: "acc_1", itemId: "item_1", units: 5, nextChargeAt: null, periodEndsAt: null, ...over };
+  return { id: "sub_1", status: "active", customerId: "cust_1", accountId: "acc_1", itemId: "item_1", priceId: "pprice_1", units: 5, nextChargeAt: null, periodEndsAt: null, ...over };
 }
 
 /** Creem as a table of subscriptions; never the real API. */
@@ -182,7 +182,7 @@ describe("creem client", () => {
   });
 
   test("reads a subscription, whether the customer is an object or an id", async () => {
-    const body = { id: "sub_1", status: "trialing", items: [{ id: "item_1", units: 8 }], metadata: { accountId: "acc_1" } };
+    const body = { id: "sub_1", status: "trialing", items: [{ id: "item_1", price_id: "pprice_1", units: 8 }], metadata: { accountId: "acc_1" } };
     const expected = subscription({ status: "trialing", units: 8 });
     expect(await client({ ...body, customer: { id: "cust_1" } }).creem.subscription("sub_1")).toEqual(expected);
     const { creem, calls } = client({ ...body, customer: "cust_1" });
@@ -196,8 +196,8 @@ describe("creem client", () => {
     expect(await creem.setNumbers(subscription({ units: 19 }), 2)).toBe(true);
     expect(await creem.setNumbers(subscription({ units: 19 }), 15)).toBe(false);
     expect(calls.map((call) => call.body)).toEqual([
-      { items: [{ id: "item_1", units: 19 }], update_behavior: "proration-charge" },
-      { items: [{ id: "item_1", units: 8 }], update_behavior: "proration-none" },
+      { items: [{ id: "item_1", price_id: "pprice_1", units: 19 }], update_behavior: "proration-charge" },
+      { items: [{ id: "item_1", price_id: "pprice_1", units: 8 }], update_behavior: "proration-none" },
     ]);
     expect(calls[0]?.url).toBe("https://test-api.creem.io/v1/subscriptions/sub_1");
   });
