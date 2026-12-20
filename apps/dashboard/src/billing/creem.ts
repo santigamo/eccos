@@ -8,6 +8,8 @@ export interface Subscription {
   /** From the checkout metadata; null on a subscription Eccos did not start. */
   accountId: string | null;
   itemId: string;
+  /** The item's price; Creem refuses a change of units without it. */
+  priceId: string;
   units: number;
   /** Unix ms of the next charge (`next_transaction_date`); null when Creem did not say. */
   nextChargeAt: number | null;
@@ -72,6 +74,7 @@ function subscriptionOf(body: Json): Subscription {
     customerId: idOf(body.customer),
     accountId: typeof accountId === "string" ? accountId : null,
     itemId: String(item.id ?? ""),
+    priceId: String(item.price_id ?? ""),
     units: Number(item.units ?? 0),
     nextChargeAt: dateOf(body.next_transaction_date),
     periodEndsAt: dateOf(body.current_period_end_date),
@@ -121,8 +124,8 @@ export function creemClient(config: BillingConfig, fetcher: typeof fetch = fetch
       if (units === subscription.units) return false;
       try {
         await call("POST", `/v1/subscriptions/${encodeURIComponent(subscription.id)}`, {
-          items: [{ id: subscription.itemId, units }],
-          update_behavior: units > subscription.units ? "proration-charge" : "proration-none",
+          items: [{ id: subscription.itemId, price_id: subscription.priceId, units }],
+          update_behavior: units > subscription.units ? "proration-charge-immediately" : "proration-none",
         });
       } catch (error) {
         // It stopped being active since it was read; the next run prices it.
