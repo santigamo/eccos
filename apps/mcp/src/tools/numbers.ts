@@ -414,6 +414,7 @@ export const numberReferenceSet = defineTool({
   name: "number_reference_set",
   action: "configure",
   stepUp: false,
+  sensitive: true,
   title: "Tag a WhatsApp Business account with your reference",
   description: [
     "Stores the platform's own id for one WABA, such as its customer on the platform. A reference is set once: the same one again changes",

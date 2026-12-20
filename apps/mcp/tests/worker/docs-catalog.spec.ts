@@ -33,6 +33,8 @@ describe("docs: the tool catalog in apps/docs mcp.md", () => {
   it("labels each tool's kind as the tool declares it: Read if read-only, Sensitive write if sensitive, else Write", () => {
     const kinds = new Map(rows().map((row) => [row.name, row.kind]));
     for (const tool of TOOLS) {
+      // A read-only tool cannot also be sensitive.
+      expect([tool.name, Boolean(tool.annotations.readOnlyHint && tool.sensitive)]).toEqual([tool.name, false]);
       const declared = tool.annotations.readOnlyHint ? "Read" : tool.sensitive ? "Sensitive write" : "Write";
       expect([tool.name, kinds.get(tool.name)]).toEqual([tool.name, declared]);
     }
@@ -43,7 +45,7 @@ describe("docs: the tool catalog in apps/docs mcp.md", () => {
     expect(loose.map((tool) => tool.name)).toEqual([]);
   });
 
-  it("names the sensitive tools in prose exactly as the catalog marks them", () => {
+  it("names the tools that need approval in prose exactly as the catalog marks them", () => {
     const start = doc.indexOf("\n## Approving sensitive actions");
     expect(start).toBeGreaterThan(-1);
     const end = doc.indexOf("\n## ", start + 1);

@@ -183,7 +183,7 @@ describe("delivery_retry", () => {
     ]);
   });
 
-  it("does not send a delivered forward again, which only the console does", async () => {
+  it("does not send a delivered forward again", async () => {
     await gatewayStub.seed("acct-a", trafficFixture());
     const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
     const text = errorOf(await call(client, "delivery_retry", { deliveryId: 10 }));
@@ -191,10 +191,22 @@ describe("delivery_retry", () => {
     await client.close();
 
     expect(text).toBe(
-      "Forward 10 was delivered. Sending it again would put a second copy in the customer's system, so that is done in the Eccos console, not here.",
+      "Forward 10 is delivered, so it is not sent again: that would put a second copy in the customer's system. Only a failed forward is retried.",
     );
     expect(after).toMatchObject({ delivery: { status: "delivered" } });
     expect(audits().map((line) => [line.outcome, line.detail])).toEqual([["failed", "delivered"]]);
+  });
+
+  it("does not retry a pending forward, which the drain may deliver at any moment", async () => {
+    await gatewayStub.seed("acct-a", trafficFixture());
+    const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
+    const text = errorOf(await call(client, "delivery_retry", { deliveryId: 12 }));
+    await client.close();
+
+    expect(text).toBe(
+      "Forward 12 is pending, so it is not sent again: that would put a second copy in the customer's system. Only a failed forward is retried.",
+    );
+    expect(audits().map((line) => [line.outcome, line.detail])).toEqual([["failed", "pending"]]);
   });
 
   it("refuses a missing or redacted forward, audited as failed", async () => {

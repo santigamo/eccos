@@ -324,6 +324,11 @@ export const templateCreate = defineTool({
 // --- template_edit ----------------------------------------------------------------------------
 
 const EDITABLE = new Set(["REJECTED", "PAUSED"]);
+/** Meta's name filter matches substrings, so the translation may sit a few pages in; past this, fail closed. */
+const EDIT_STATUS_PAGES = 10;
+
+const STATUS_UNKNOWN = () =>
+  new ToolError("Could not read the template's status at Meta, so nothing was edited. Try again in a minute.", "status_unknown");
 
 /** Only a template that is not in use is edited here: its status must be read, and be REJECTED or PAUSED. */
 async function refuseUnlessEditable(
@@ -332,19 +337,28 @@ async function refuseUnlessEditable(
   wabaId: string,
   input: { templateId: string; name: string; language: string },
 ): Promise<void> {
-  const listed = await deps.for("view").gateway.listTemplates(wabaId, LIST_LIMIT, actor.accountId, { name: input.name });
-  if (!listed.ok) throw new ToolError("Could not read the template's status at Meta, so nothing was edited. Try again in a minute.", "status_unknown");
-  const { rows, nextCursor } = pageOf(listed.data);
-  const row = rows.find((candidate) => str(candidate.id) === input.templateId);
-  // Not on the only page: let Meta answer not_found as before.
-  if (!row && nextCursor === null) return;
-  const status = str(row?.status).toUpperCase();
-  if (!EDITABLE.has(status)) {
-    throw new ToolError(
-      `Template "${input.name}" (${input.language}) is ${status || "of unknown status"}, so it is not edited here: only a REJECTED or PAUSED one is. An APPROVED template may be in use; edit it in the Eccos console. Nothing was edited.`,
-      "template_in_use",
+  const { gateway } = deps.for("view");
+  let after: string | undefined;
+  for (let page = 0; page < EDIT_STATUS_PAGES; page++) {
+    const listed = await gateway.listTemplates(wabaId, LIST_LIMIT, actor.accountId, { name: input.name, ...(after ? { after } : {}) });
+    if (!listed.ok) throw STATUS_UNKNOWN();
+    const { rows, nextCursor } = pageOf(listed.data);
+    const row = rows.find(
+      (candidate) => str(candidate.id) === input.templateId && candidate.name === input.name && candidate.language === input.language,
     );
+    if (row) {
+      const status = str(row.status).toUpperCase();
+      if (EDITABLE.has(status)) return;
+      throw new ToolError(
+        `Template "${input.name}" (${input.language}) is ${status || "of unknown status"}, so it is not edited here: only a REJECTED or PAUSED one is. An APPROVED template may be in use; edit it in the Eccos console. Nothing was edited.`,
+        "template_in_use",
+      );
+    }
+    // Not listed at all: Meta answers not_found for the edit itself.
+    if (nextCursor === null) return;
+    after = nextCursor;
   }
+  throw STATUS_UNKNOWN();
 }
 
 export const templateEdit = defineTool({
@@ -400,14 +414,14 @@ export const templateEdit = defineTool({
           );
         case "invalid":
           throw new ToolError(
-            `Meta refused the edit: either the content breaks its format rules, or the template cannot be edited in its current status (only APPROVED, REJECTED or PAUSED can be, and an APPROVED one keeps its category).${metaSaid(result.detail)}`,
+            `Meta refused the edit: the content breaks its format rules, or the template's status changed and it can no longer be edited.${metaSaid(result.detail)}`,
             result.code,
           );
         case "rate_limited":
           throw RATE_LIMITED_AT_META("template_edit");
         default:
           throw new ToolError(
-            `Meta refused the edit.${metaSaid(result.detail)} Meta limits how often an approved template can be edited; if that is the reason, try again tomorrow.`,
+            `Meta refused the edit.${metaSaid(result.detail)} Meta limits how often a template can be edited; if that is the reason, try again tomorrow.`,
             result.code,
           );
       }

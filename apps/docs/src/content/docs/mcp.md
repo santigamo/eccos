@@ -80,9 +80,10 @@ and scheduled sends, and phone number settings. Use the console at
 
 ## Approving sensitive actions
 
-Five tools are sensitive: `connect_link_create`, `connect_session_create`, `api_key_create`,
-`api_key_revoke` and `webhook_resubscribe`. The first time the assistant calls one, Eccos asks a
-person to approve instead of running it.
+Five tools need a person's approval in Eccos: `connect_link_create`, `connect_session_create`,
+`api_key_create`, `api_key_revoke` and `webhook_resubscribe`. The first time the assistant calls
+one, Eccos asks a person to approve instead of running it. This is Eccos's own approval, apart
+from the [kind](#tool-catalog) an assistant's host uses to decide when to ask you.
 
 - **Who approves:** the person the assistant acts for, and only if they are an owner or admin of the
   workspace. They confirm with their authenticator app, so they need two-factor authentication set
@@ -157,12 +158,12 @@ Results always carry `detail` and `nextTool`, which say what to do next. Start w
 that need a person's [approval](#approving-sensitive-actions) before they run.
 
 "Kind" says what a tool does to your workspace, in Meta Muse's terms. **Read** only looks:
-nothing changes. **Write** changes something in Eccos or at Meta that is not in use or can be
-redone: a new or rejected template, a re-check, your own reference, one failed forward. A host
-may let you allow these once for all. **Sensitive write** is consequential or cannot be undone:
-it sends a real WhatsApp message (Meta charges for it), deletes something, makes or revokes a
-credential, makes a link that connects a number or leads to billing, or forwards many stored
-events at once. A host asks you every time.
+nothing changes. **Write** changes something in Eccos or at Meta that is not in use and can be
+redone: a new or rejected template, a re-check, one failed forward, a renewed Meta subscription.
+A host may let you allow these once for all. **Sensitive write** is consequential or cannot be
+undone: it sends a real WhatsApp message (Meta charges for it), deletes something, makes or
+revokes a credential, makes a link that connects a number or leads to billing, sets a reference
+for good, or forwards many stored events at once. A host asks you every time.
 
 ### Setup
 
@@ -182,7 +183,7 @@ events at once. A host asks you every time.
 | `numbers_list` | view | No | Read | Your WhatsApp accounts and numbers, filtered by `reference` or `status`, with what to do about a disconnected one |
 | `number_health_get` | view | No | Read | One WhatsApp account's health: whether it can send, whether events reach your webhook, quality |
 | `number_recheck` | configure + view | No | Write | Re-runs the setup of one WhatsApp account: its Meta webhook subscription and new numbers |
-| `number_reference_set` | configure + view | No | Write | Tags a WhatsApp account with your own reference, once |
+| `number_reference_set` | configure + view | No | Sensitive write | Tags a WhatsApp account with your own reference, once |
 
 ### Templates and test send
 
@@ -201,7 +202,7 @@ events at once. A host asks you every time.
 | `messages_list` | view | No | Read | Messages sent or received, metadata only, filtered by status, type, number, customer and time |
 | `deliveries_list` | view | No | Read | The webhook forwarding queue: what was forwarded, what failed and why, what is held |
 | `delivery_get` | view | No | Read | One forward, with attempts, last HTTP status and error class |
-| `delivery_retry` | operate + view | No | Write | Queues one failed forward again; held ones go through `held_events_replay`, and a delivered one is sent again only from the console |
+| `delivery_retry` | operate + view | No | Write | Queues one failed forward again; held ones go through `held_events_replay`, and a delivered or pending one is not sent again |
 | `deliveries_retry_failed` | operate + view | No | Sensitive write | Queues again every failed forward of one WhatsApp account in a time window |
 | `held_events_replay` | administer | No | Sensitive write | Forwards the events held while the workspace was paused |
 | `webhook_get` | operate + view | No | Read | Where events go (the number's own webhook or the workspace's), never the secret |

@@ -159,8 +159,8 @@ export const deliveryRetry = defineTool({
   stepUp: false,
   title: "Retry one webhook forward",
   description: [
-    "Queues one failed forward to the webhook again. Fix the webhook first; the retry reaches the customer's system. A delivered",
-    "forward is not sent again from here: a second copy is the Eccos console's call.",
+    "Queues one failed forward to the webhook again. Fix the webhook first; the retry reaches the customer's system. A forward that is",
+    "delivered or still pending is not sent again: that would put a second copy in the customer's system.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput, deliveryId }),
   outputSchema: z.object({
@@ -177,12 +177,13 @@ export const deliveryRetry = defineTool({
     const { gateway } = deps.for("operate");
     const waba = await trafficWaba(deps, actor, input.wabaId);
     trail.note({ wabaId: waba.wabaId });
-    // Sending a delivered batch again lands a second copy downstream; the console's RPC keeps that.
+    // Only a failed forward: a failed row is final, so no drain can deliver it between this read and
+    // the retry, while a pending or delivered one would land a second copy downstream.
     const row = await deps.for("view").gateway.getDelivery(input.deliveryId, waba.wabaId, actor.accountId);
-    if (row?.status === "delivered") {
+    if (row?.status === "delivered" || row?.status === "pending") {
       throw new ToolError(
-        `Forward ${input.deliveryId} was delivered. Sending it again would put a second copy in the customer's system, so that is done in the Eccos console, not here.`,
-        "delivered",
+        `Forward ${input.deliveryId} is ${row.status}, so it is not sent again: that would put a second copy in the customer's system. Only a failed forward is retried.`,
+        row.status,
       );
     }
     const result = await gateway.retryDelivery(input.deliveryId, waba.wabaId, actor.accountId);

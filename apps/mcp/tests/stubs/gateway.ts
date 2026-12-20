@@ -163,7 +163,9 @@ export class GatewayRPC extends WorkerEntrypoint {
 
   async listTemplates(wabaId: string, _limit: number | undefined, accountId: string, options?: { after?: string; name?: string }): Promise<TemplatesResult> {
     const fixture = owned("listTemplates", accountId, wabaId, options);
-    return fixture.templates?.[wabaId] ?? { ok: true, data: { data: [] } };
+    // A later page is seeded under `${wabaId}@${after}`.
+    const page = options?.after ? fixture.templates?.[`${wabaId}@${options.after}`] : undefined;
+    return page ?? fixture.templates?.[wabaId] ?? { ok: true, data: { data: [] } };
   }
 
   async createTemplate(input: CreateTemplateInput, accountId: string): Promise<CreateTemplateResult> {
