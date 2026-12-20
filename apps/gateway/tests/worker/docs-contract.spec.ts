@@ -507,7 +507,7 @@ describe("idempotency.md table", () => {
 // --- sending-messages.md ---------------------------------------------------------
 
 describe("sending-messages.md", () => {
-  const [success, template] = jsonFences(sendingMd);
+  const [success, template, voiceNote] = jsonFences(sendingMd);
   const [firstSend, textSend] = fences(sendingMd)
     .filter((f) => f.lang === "bash")
     .map((f) => JSON.parse(f.code.match(/-d '(.*)'/)![1]!));
@@ -524,6 +524,7 @@ describe("sending-messages.md", () => {
     ["first template (curl)", firstSend],
     ["text (curl)", textSend],
     ["template", template],
+    ["voice note", voiceNote],
   ])(
     "forwards the documented %s body to Meta unchanged but for messaging_product",
     async (_, body) => {

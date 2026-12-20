@@ -102,6 +102,34 @@ Eccos holds the Meta credentials, so you cannot upload to Meta yourself. Send me
 authentication. Incoming media arrives as a Meta media id; download the file with
 [`GET /v1/wabas/{wabaId}/media/{mediaId}`](/data-endpoints#media-files).
 
+### Audio and voice notes
+
+WhatsApp shows audio in two ways, and the file decides which:
+
+- **Audio file**: an MP3, M4A, AAC or AMR file arrives as an attachment the person taps to play.
+- **Voice note**: the bubble with the microphone and the waveform, like one recorded in
+  WhatsApp. It needs an Ogg file encoded with the OPUS codec, mono, and `"voice": true`:
+
+```json
+{
+  "to": "34600000000",
+  "type": "audio",
+  "audio": { "link": "https://example.com/audio/welcome-es.ogg", "voice": true }
+}
+```
+
+- An MP3 renamed to `.ogg` is not an Ogg OPUS file: convert it, for example with
+  `ffmpeg -i welcome.mp3 -c:a libopus -ac 1 welcome.ogg`.
+- Serve the file with `Content-Type: audio/ogg`. A wrong type is the most common reason Meta
+  fails a media send. Meta accepts audio up to 16 MB.
+- Without `"voice": true` the same Ogg OPUS file still arrives as a recording, but Meta does
+  not treat it as a voice note.
+- Eccos passes `voice` to Meta unchanged. A file Meta cannot fetch or play is accepted at
+  send time and arrives later as a [`failed` status](/event-reference) with Meta's error code.
+- When the person plays a voice note, Meta's `played` status reaches you as `read`.
+
+See Meta's [audio messages reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/audio-messages).
+
 ## Templates
 
 ```
