@@ -18,6 +18,8 @@ import { ac, owner, admin, operator, viewer } from "./permissions";
 const enrollmentProofClient = {
   id: "enrollment-proof",
   $InferServerPlugin: {} as ReturnType<typeof enrollmentProof>,
+  // The client sends a call with no body as GET; a Google-only account's call has none.
+  pathMethods: { "/two-factor/send-enable-code": "POST" },
 } satisfies BetterAuthClientPlugin;
 
 export const authClient = createAuthClient({

@@ -62,7 +62,7 @@ export const getAgentApproval = createServerFn({ method: "GET" })
     return { state: "pending", clientName: names?.client || row.clientId, workspaceName: names?.workspace || row.organizationId, tool: row.tool };
   });
 
-/** Only the grant's own user, still owner or admin, with a second factor from the last 15 minutes. */
+/** Only the grant's own user, still owner or admin; with TOTP set up, a code from the last 15 minutes. */
 export const approveAgentRequest = createServerFn({ method: "POST" })
   .validator((input: unknown) => requestInput.parse(input))
   .handler(async ({ data }): Promise<ApproveResult> => {

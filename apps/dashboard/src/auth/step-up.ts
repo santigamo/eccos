@@ -1,7 +1,7 @@
 /**
  * Step-up policy for the sensitive rows of the capability matrix (contract
- * §4/§8): the acting user has TOTP enrolled and proved the second factor
- * inside the window.
+ * §4/§8): a user with TOTP enrolled proved it inside the window. Two-factor is
+ * optional: a user without it is never refused.
  *
  * Freshness is `session.stepUpAt`, stamped only when a session is minted by a
  * second-factor verification (`step-up-guard.ts`). It is never the session's
@@ -47,7 +47,6 @@ interface StepUpSession {
 }
 
 const MESSAGES: Record<StepUpReason, string> = {
-  "totp-required": "two-factor authentication is required for this action",
   "reauth-required": "this action needs your two-factor code from the last 15 minutes",
 };
 
@@ -63,7 +62,7 @@ export function stepUpDeadline(session: StepUpSession): number {
 
 /** Why this session may not perform a sensitive action, or null when it may. */
 export function stepUpRefusal(session: StepUpSession, now = Date.now()): StepUpReason | null {
-  if (!session.user?.twoFactorEnabled) return "totp-required";
+  if (!session.user?.twoFactorEnabled) return null;
   return now < stepUpDeadline(session) ? null : "reauth-required";
 }
 

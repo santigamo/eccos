@@ -151,7 +151,7 @@ describe("ConnectLinkPanel", () => {
     expect(button("Copy link")).toBeUndefined();
   });
 
-  test("without two-factor enrolled, explains it is only for someone else before opening setup", async () => {
+  test("with stale two-factor, explains it is only for someone else and asks for a code only when the operator chooses to proceed", async () => {
     const copied = captureClipboard();
     let answer = false;
     const shown = mockStepUp(() => answer);
@@ -160,7 +160,7 @@ describe("ConnectLinkPanel", () => {
     const asked = await mount(
       () =>
         ++calls === 1
-          ? { ok: false, kind: "forbidden", reason: "totp-required", error: "totp" }
+          ? { ok: false, kind: "forbidden", reason: "reauth-required", error: "reauth" }
           : { ok: true, data: { link: pending, url: URL_1 } },
       {
         onConnectSelf: () => {
@@ -174,7 +174,8 @@ describe("ConnectLinkPanel", () => {
     expect(shown).toEqual([]);
     expect(document.body.querySelector('[role="alert"]')).toBeNull();
     expect(document.body.textContent).toContain("Connecting your own number?");
-    expect(document.body.textContent).toContain("You do not need two-factor authentication for that.");
+    expect(document.body.textContent).toContain("You do not need a two-factor code for that.");
+    expect(document.body.textContent).toContain("needs your two-factor code again");
     expect(document.body.textContent).not.toContain("—");
 
     // Direct way out: continue here, or copy the console address (not a bearer token) for another device.
@@ -186,42 +187,21 @@ describe("ConnectLinkPanel", () => {
     expect(copied).toEqual(["http://localhost:3000/numbers"]);
     expect(button("Copied")).toBeDefined();
 
-    // Declining two-factor setup keeps the calm screen and does not retry.
-    await act(async () => button("Set up two-factor").click());
-    await settle();
-    expect(shown).toEqual(["totp-required"]);
-    expect(asked).toEqual([false]);
-    expect(document.body.querySelector('[role="alert"]')).toBeNull();
-
-    // Completing two-factor setup retries and shows the masked bearer link.
-    answer = true;
-    await act(async () => button("Set up two-factor").click());
-    await settle();
-    expect(shown).toEqual(["totp-required", "totp-required"]);
-    expect(asked).toEqual([false, false]);
-    expect(document.body.textContent).toContain(URL_1);
-    expect(document.body.querySelector("[data-avisso-mask]")?.textContent).toContain(URL_1);
-  });
-
-  test("with stale two-factor, asks for a code only when the operator chooses to proceed", async () => {
-    const shown = mockStepUp(() => true);
-    let calls = 0;
-    const asked = await mount(() =>
-      ++calls === 1
-        ? { ok: false, kind: "forbidden", reason: "reauth-required", error: "reauth" }
-        : { ok: true, data: { link: pending, url: URL_1 } },
-    );
-
-    expect(shown).toEqual([]);
-    expect(document.body.querySelector('[role="alert"]')).toBeNull();
-    expect(document.body.textContent).toContain("You do not need a two-factor code for that.");
-    expect(document.body.textContent).toContain("needs your two-factor code again");
-
+    // Declining the code keeps the calm screen and does not retry.
     await act(async () => button("Confirm with code").click());
     await settle();
     expect(shown).toEqual(["reauth-required"]);
+    expect(asked).toEqual([false]);
+    expect(document.body.querySelector('[role="alert"]')).toBeNull();
+
+    // Confirming retries and shows the masked bearer link.
+    answer = true;
+    await act(async () => button("Confirm with code").click());
+    await settle();
+    expect(shown).toEqual(["reauth-required", "reauth-required"]);
     expect(asked).toEqual([false, false]);
     expect(document.body.textContent).toContain(URL_1);
+    expect(document.body.querySelector("[data-avisso-mask]")?.textContent).toContain(URL_1);
   });
 
   test("New link with stale two-factor asks for the code at once and keeps the current link on screen", async () => {
@@ -251,14 +231,14 @@ describe("ConnectLinkPanel", () => {
 
   test("renders the Italian step-up copy and localized Copy feedback", async () => {
     const copied = captureClipboard();
-    await mount(() => ({ ok: false, kind: "forbidden", reason: "totp-required", error: "totp" }), {
+    await mount(() => ({ ok: false, kind: "forbidden", reason: "reauth-required", error: "reauth" }), {
       onConnectSelf: () => {},
       locale: "it",
     });
 
     expect(document.body.textContent).toContain("Stai collegando il tuo numero?");
     expect(button("Collega qui")).toBeDefined();
-    expect(button("Configura verifica in due passaggi")).toBeDefined();
+    expect(button("Conferma con codice")).toBeDefined();
 
     await act(async () => button("Copia indirizzo della pagina").click());
     await settle();

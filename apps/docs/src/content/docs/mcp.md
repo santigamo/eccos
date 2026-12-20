@@ -86,8 +86,8 @@ one, Eccos asks a person to approve instead of running it. This is Eccos's own a
 from the [kind](#tool-catalog) an assistant's host uses to decide when to ask you.
 
 - **Who approves:** the person the assistant acts for, and only if they are an owner or admin of the
-  workspace. They confirm with their authenticator app, so they need two-factor authentication set
-  up in the console. Nobody can approve for another person's assistant.
+  workspace. If they set up two-factor authentication in the console, they confirm with their
+  authenticator app. Nobody can approve for another person's assistant.
 - **How long:** 24 hours, for every sensitive tool of that assistant in that workspace. End it sooner
   in **Settings > Connected agents** with **End sensitive actions**. Losing the owner or admin role
   ends it too.

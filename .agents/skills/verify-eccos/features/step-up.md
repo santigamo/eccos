@@ -1,15 +1,14 @@
 # Step-up
 
-Sensitive console actions need two-factor authentication (TOTP) and a step-up from the last 15 minutes. The table below lists every one of them: attaching a number, connection links, API keys, conversation retention, the forwarding target, resubscribing, and member changes. Without TOTP the action is refused and the console offers to set it up. With a step-up older than 15 minutes it asks for a code again. Reads are not gated.
+Two-factor authentication (TOTP) is optional. For a user who set it up, sensitive console actions need a step-up from the last 15 minutes. The table below lists every one of them: attaching a number, connection links, API keys, conversation retention, the forwarding target, resubscribing, and member changes. A user without TOTP passes; with a step-up older than 15 minutes the console asks for a code again. Reads are not gated.
 
 ## Sub-features
 
 - `stepup-covers-source` keeps the table below equal to the server functions the source protects.
-- `stepup-refused-without-totp` refuses every protected server function for a user without TOTP, while a read passes.
+- `stepup-passes-without-totp` lets every protected server function past the gate for a user without TOTP.
 - `stepup-wrong-code` refuses a wrong TOTP code.
 - `stepup-passes-after` lets every protected server function past the gate once TOTP is on and the step-up is fresh.
 - `stepup-refused-when-aged` refuses every protected server function once the step-up is 16 minutes old.
-- `stepup-console-setup` sets up TOTP from the dialog a sensitive action opens, then finishes that action.
 - `stepup-console-confirm` keeps `Confirm it's you` open on a wrong code and finishes the action on the right one.
 
 ## How to get to it (user POV)
@@ -47,17 +46,12 @@ Protected server functions, with the input each recipe step sends. `<org>` is `$
 | `src/server/gateway.ts` | `startConnect` | `none` |
 
 - **Covers the source.** Run `$V stepup-actions --check`. It lists the server functions that name a `STEP_UP_ROWS` row or call `requireStepUp`, and ends `step-up.md covers all 14 protected server functions`. A protected function missing from the table, or a table row the source no longer protects, makes it exit 1 and name the function.
-- **Refused without TOTP.** Run `$V stepup-matrix $EMAIL $ORG before`. Every line reads `ok <export> refused: totp-required`, and it exits 0.
-- **Reads pass.** Run `$V serverfn $EMAIL src/server/gateway.ts listApiKeys`. The output is `"ok": true` with `"data": []`, so the refusals are the step-up rule and not a broken session.
+- **Passes without TOTP.** Two-factor is optional. Run `$V stepup-matrix $EMAIL $ORG before`. Every line reads `ok <export> passed step-up:`, and it exits 0.
 - **Enroll.** Run `$V enroll-totp $EMAIL`, which ends `TOTP on for ...`.
 - **Wrong code.** Run `$V serverfn $EMAIL src/server/step-up.ts confirmStepUpCode '{"code":"000000"}'`. The output is `"ok": false`, `"code": "invalid"`. It spends one of the ten attempts before the lockout.
 - **Passes after.** Run `$V stepup-matrix $EMAIL $ORG after`. Every line reads `ok <export> passed step-up:` followed by the result, and it exits 0. `issueApiKey` prints a new `ek_` key: mask it before saving the output.
 - **Refused when aged.** Run `$V age-step-up $EMAIL`, then `$V stepup-matrix $EMAIL $ORG aged`. Every line reads `ok <export> refused: reauth-required`.
 - **Right code again.** Run `$V step-up $EMAIL`. The output is `"ok": true`, and `$V stepup-matrix $EMAIL $ORG after` passes again.
-- **Console setup.** On `/numbers/attach-token`, fill `Meta access token` with `EAAverifyFakeToken0000000000` and choose `Attach number`. The dialog `Set up two-factor authentication` opens.
-  - Fill `Your password` and choose `Email me a code`. Fill `Code from your email` with the output of `$V mail-code <email>` and choose `Continue`.
-  - The dialog shows a QR code and a key. Fill `Code` with `$V totp <key>` and choose `Turn on`.
-  - The dialog `Save your backup codes` lists ten codes. Choose `Done`. The attach continues by itself and `/numbers` lists `+34 600 000 001` as `active`.
 - **Console confirm.** Run `$V age-step-up <email>`, then on `/api-keys` fill `Label` and choose `Create key`. The dialog `Confirm it's you` opens.
   - Fill the textbox `Code` with `000000` and choose `Verify`. The alert `That code did not match. Check it and try again.` appears and the dialog stays open.
   - Fill `Code` with `$V totp <key>` (or `$V totp $EMAIL` for a user enrolled by `enroll-totp`) and choose `Verify`. The dialog closes and the page shows the new key under `New key`.
@@ -68,6 +62,6 @@ Protected server functions, with the input each recipe step sends. `<org>` is `$
 - A TOTP code works once. Within one 30-second window, a second use answers `used`. The helper waits for the next window; when you type codes by hand, wait too.
 - Ten wrong codes lock the account for 15 minutes, for sign-in and step-up alike.
 - `openConnectLink` is gated only when it issues a link. Without `"fresh":true` it hands back a pending link that already exists, step-up or not, which is why the table sends `fresh`.
-- `getConnectBlock` is a read that reports which step-up connecting still needs. It does not refuse: before TOTP it answers `totp-required`, and after a fresh step-up it answers `null`.
+- `getConnectBlock` is a read that only reports a role that may not connect (`missing-permission`); it never reports step-up.
 - `$V mail-code` reads the code from the fake's mail log. The real mail provider is never called.
 - Backup codes, password change, disabling TOTP and Settings' own two-factor screen are not mapped yet.

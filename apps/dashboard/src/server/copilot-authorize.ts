@@ -1,7 +1,7 @@
 import type { CopilotAuthorizeResult } from "@eccos/console-contract";
 import type { GatewayApi } from "@eccos/gateway-contract";
 import { highestRole } from "../auth/identity";
-import { stepUpDeadline } from "../auth/step-up";
+import { STEP_UP_WINDOW_SECONDS, stepUpDeadline } from "../auth/step-up";
 import { canonicalTimeZone } from "../i18n/time-zones";
 import { type CopilotKey, verifyCopilotToken } from "./copilot-jwt";
 
@@ -43,7 +43,10 @@ export async function authorizeCopilot(deps: CopilotAuthorizeDeps, resource: str
   if (!role) return { ok: false, code: "not_a_member" };
   const link = await deps.gateway.getOrganizationAccountLink(claims.org);
   if (link?.status !== "active") return { ok: false, code: "no_account" };
-  const deadline = live.twoFactorEnabled ? stepUpDeadline({ session: { stepUpAt: live.stepUpAt } }) : 0;
+  // Two-factor is optional: without it there is nothing to prove, so the step-up stands.
+  const deadline = live.twoFactorEnabled
+    ? stepUpDeadline({ session: { stepUpAt: live.stepUpAt } })
+    : now + STEP_UP_WINDOW_SECONDS * 1000;
   return {
     ok: true,
     actor: {

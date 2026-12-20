@@ -1,6 +1,6 @@
 /**
  * The person's side of an agent's grant (tasks 1.4 and 1.4a): only the grant's own user, still
- * owner or admin, with TOTP and a recent second factor approves an elevation; a request expires;
+ * owner or admin, approves an elevation (with a recent code when they set up two-factor); a request expires;
  * Connected agents lists the grant, ends its elevation, and revokes it.
  */
 
@@ -56,7 +56,14 @@ async function pendingRequest(now = Date.now()) {
 }
 
 describe("approving an elevation", () => {
-  test("needs a second factor; with one, the grant is elevated for 24 hours", async () => {
+  test("a user without two-factor approves without a code", async () => {
+    const { d1, ref, requestId } = await pendingRequest();
+    const approved = await access.approveAgentRequest({ data: { requestId } });
+    expect(approved.ok).toBe(true);
+    expect((await readGrant(d1, ref)).elevatedUntil).toBe(approved.ok ? approved.until : -1);
+  });
+
+  test("with a second factor, a stale one is refused; proved, the grant is elevated for 24 hours", async () => {
     const { db, d1, ref, requestId } = await pendingRequest();
     expect(await access.getAgentApproval({ data: { requestId } })).toEqual({
       state: "pending",
@@ -64,9 +71,11 @@ describe("approving an elevation", () => {
       workspaceName: "Shop",
       tool: "api_key_create",
     });
+    enrollTotp(db, "owner@corp.test");
+    db.query('UPDATE session SET "stepUpAt" = NULL').run();
     expect(await access.approveAgentRequest({ data: { requestId } })).toEqual({
       ok: false,
-      reason: "totp-required",
+      reason: "reauth-required",
     });
     expect((await readGrant(d1, ref)).elevatedUntil).toBeNull();
 

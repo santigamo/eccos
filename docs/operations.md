@@ -379,7 +379,7 @@ tool):
   first enabled; `false` disables it and returns `null`.
 
 The platform then sets its return origin itself, in the console's Webhooks screen (owners and
-admins; changing or removing one asks for their two-factor code). Until it does, notices flow but
+admins; changing or removing one asks for their two-factor code when they set one up). Until it does, notices flow but
 `POST /v1/connect-sessions` answers `400 return_origin_not_set`. The origin is checked when a
 session is created and again when the customer's browser comes back: after a change, a removal or
 a disable, a session's browser stays on the gateway's own result page instead of returning (no open
@@ -572,8 +572,8 @@ The new workspace stays, empty. Nothing in it needs cleaning up.
 ## Removing a WABA
 
 Workspace owners and admins remove a number themselves: on the console's Numbers page, the row's
-menu → **Remove number**, or **Remove** on a disconnected WABA. It needs a fresh second factor
-(step-up row `remove-number`). That calls `GatewayApi.removeAccountWaba(wabaId, accountId)`, which
+menu → **Remove number**, or **Remove** on a disconnected WABA. A user who set up two-factor confirms a fresh
+code (step-up row `remove-number`). That calls `GatewayApi.removeAccountWaba(wabaId, accountId)`, which
 runs the same removal as the operator call below; the console's confirmation stands in for
 `confirmActiveWabaId`, so an active WABA is removed too. It removes the whole WABA, every number on
 it. The console logs an audit line (`action = waba_remove`, ids and the phone count), also when it

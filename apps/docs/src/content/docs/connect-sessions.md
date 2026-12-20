@@ -14,7 +14,7 @@ platform. Until then, `POST /v1/connect-sessions` answers `403` `{"ok":false,"er
 
 Then set your return origin in the console, under **Webhooks**: the one `https` origin your
 customers come back to, such as `https://app.example.com`, with no path. An owner or admin sets it;
-changing or removing it asks for their two-factor code. Until it is set, sessions are refused with
+changing or removing it asks for their two-factor code when they set one up. Until it is set, sessions are refused with
 `400` `{"ok":false,"error":"return_origin_not_set"}`.
 
 ## Creating a session

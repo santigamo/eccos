@@ -547,9 +547,6 @@ describe("step-up", () => {
     // Enrolled, but the second factor was proved too long ago (or never, on this session).
     ws.db.query('UPDATE session SET "stepUpAt" = NULL').run();
     for (const write of writes) expect(await write()).toMatchObject({ ok: false, reason: "reauth-required" });
-    // Not enrolled at all. The reason is what `withStepUp` acts on.
-    ws.db.query('UPDATE user SET "twoFactorEnabled" = 0').run();
-    for (const write of writes) expect(await write()).toMatchObject({ ok: false, reason: "totp-required" });
     expect(snapshot()).toEqual(before);
 
     // Reading the page is not a step-up row.
@@ -561,7 +558,8 @@ describe("step-up", () => {
 
   test("a role that may not manage members is told that, never asked for a second factor", async () => {
     const ws = await workspace();
-    ws.db.query('UPDATE user SET "twoFactorEnabled" = 0').run();
+    // Enrolled and stale, so a step-up checked before the role would show up as a prompt.
+    ws.db.query('UPDATE session SET "stepUpAt" = NULL').run();
     ws.as("operator");
     expect(await ws.invite("new@example.test")).toEqual({ ok: false, error: "askToManage" });
   });

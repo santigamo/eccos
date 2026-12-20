@@ -53,7 +53,7 @@ Claude asks before it uses a tool; you can choose **Allow always** for the read-
 approving each send yourself: it reaches a real phone and Meta charges for it.
 
 When Claude asks for a sensitive action, such as making the connection link, it shows you an
-approval link. Open it, confirm with your authenticator app, then ask Claude to try again
+approval link. Open it, approve it (with your authenticator app if you set up two-factor), then ask Claude to try again
 ([approving sensitive actions](/mcp#approving-sensitive-actions)). For a new API key, Claude gives
 you a one-time link to reveal it ([claiming an API key](/mcp#claiming-an-api-key)).
 

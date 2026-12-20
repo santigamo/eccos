@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useLoaderData } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import { type ApprovalView, type ApproveResult, approveAgentRequest, getAgentApproval } from "../agent-access";
 import { SectionFrame, SectionsSkeleton } from "../components/dashboard/settings-section";
@@ -12,7 +12,7 @@ import { Page } from "../ui";
 
 /**
  * The approval page an agent's step-up tool links to (design § 3.3): the grant's own user, still
- * owner or admin, confirms their second factor and allows that agent's sensitive actions for 24
+ * owner or admin, confirms (with their second factor, if they set one up) and allows that agent's sensitive actions for 24
  * hours. A request for anyone else reads as gone.
  */
 export const Route = createFileRoute("/agents/approve")({
@@ -36,10 +36,26 @@ function ApprovePending() {
 function ApprovePage() {
   const view = Route.useLoaderData();
   const { request } = Route.useSearch();
-  return <ApproveView view={view} approve={() => approveAgentRequest({ data: { requestId: request } })} />;
+  const twoFactorEnabled = useLoaderData({ from: "__root__" }).user?.twoFactorEnabled === true;
+  return (
+    <ApproveView
+      view={view}
+      twoFactorEnabled={twoFactorEnabled}
+      approve={() => approveAgentRequest({ data: { requestId: request } })}
+    />
+  );
 }
 
-export function ApproveView({ view, approve }: { view: ApprovalView; approve: () => Promise<ApproveResult> }) {
+export function ApproveView({
+  view,
+  approve,
+  twoFactorEnabled = false,
+}: {
+  view: ApprovalView;
+  approve: () => Promise<ApproveResult>;
+  /** Only an enrolled user is asked for a code. */
+  twoFactorEnabled?: boolean;
+}) {
   const m = useMessages(agents).approve;
   const times = useTimes();
   const [pending, setPending] = useState(false);
@@ -89,7 +105,7 @@ export function ApproveView({ view, approve }: { view: ApprovalView; approve: ()
         <div className="flex max-w-prose flex-col gap-4">
           <p className="m-0 text-pretty">{m.asked(view.clientName, view.tool, view.workspaceName)}</p>
           <p className="m-0 text-pretty text-muted-foreground">{m.scope}</p>
-          <p className={`m-0 ${MACHINE_CLASS}`}>{m.stepUp}</p>
+          {twoFactorEnabled ? <p className={`m-0 ${MACHINE_CLASS}`}>{m.stepUp}</p> : null}
           {error ? (
             <p className={ERROR_CLASS} role="alert">
               {error}

@@ -167,21 +167,16 @@ export const en = {
     stepUp: {
       ownTitle: "Connecting your own number?",
       ownBody: {
-        "totp-required":
-          "You do not need two-factor authentication for that. Connect here, or copy this page's address to open it on another device.",
         "reauth-required":
           "You do not need a two-factor code for that. Connect here, or copy this page's address to open it on another device.",
       } satisfies Record<StepUpReason, string>,
       connectHere: "Connect here",
       copyPage: "Copy page address",
       otherBody: {
-        "totp-required":
-          "A connection link lets anyone who holds it add a number to this workspace without signing in, so creating one requires two-factor authentication.",
         "reauth-required":
           "A connection link lets anyone who holds it add a number to this workspace without signing in, so creating one needs your two-factor code again.",
       } satisfies Record<StepUpReason, string>,
       proceed: {
-        "totp-required": "Set up two-factor",
         "reauth-required": "Confirm with code",
       } satisfies Record<StepUpReason, string>,
     },

@@ -14,8 +14,8 @@ import { type Notice, NoticeBox, RemoveTargetConfirm } from "./forwarding-target
 
 /**
  * A platform's return origin: where its connect sessions send customers back. Nothing for an
- * account the operator has not enabled as a platform. Changing or removing it asks for a fresh second
- * factor; the first one does not. Router-free, like `ForwardingTargetPanel`.
+ * account the operator has not enabled as a platform. Changing or removing it takes step-up; the
+ * first one does not. Router-free, like `ForwardingTargetPanel`.
  */
 export function ReturnOriginPanel({ platform, onSaved }: { platform: PlatformSettings | null; onSaved?: () => void }) {
   return platform ? <ReturnOriginForm origin={platform.returnOrigin} onSaved={onSaved} /> : null;
