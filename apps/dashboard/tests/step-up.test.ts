@@ -1,6 +1,6 @@
 /**
- * Step-up policy (contract §4/§8, eccos-eyel): sensitive actions need TOTP
- * enrolled and a second factor proved inside the 15-minute window, on the
+ * Step-up policy (contract §4/§8, eccos-eyel): two-factor is optional; for a
+ * user with TOTP, sensitive actions need it proved inside the 15-minute window, on the
  * Eccos server functions (`requireStepUp`) and inside Better Auth
  * (`stepUpGuard`). Freshness is `session.stepUpAt`, never the session's age.
  */
@@ -514,7 +514,7 @@ describe("the step-up challenge on the current session", () => {
 });
 
 describe("sessions minted without a second factor", () => {
-  test("the email-verification link signs in, and that session never passes step-up", async () => {
+  test("the email-verification link signs in, and once the account has TOTP that session does not pass step-up", async () => {
     const { auth, db, mail, post } = await testAuth();
     await post("/sign-up/email", { email: EMAIL, password: PASSWORD, name: "Owner", callbackURL: "/" });
     const link = new URL(mail.sent.at(-1)!.variables.url!);
