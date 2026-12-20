@@ -193,15 +193,16 @@ reads.
 
 Three operations have no API, by design:
 
-- **Changing or removing the webhook.** It receives every customer's messages. In the console a
-  change asks for the user's two-factor code, so a leaked API key cannot redirect them.
+- **Changing or removing the webhook.** It receives every customer's messages. It is set in the
+  console only, so a leaked API key cannot redirect them; a user with two-factor authentication
+  confirms the change with their code.
 - **Changing or removing the return origin.** It decides where your customers land after
-  connecting. A change asks for the same two-factor code, so a leaked API key cannot send them
-  elsewhere.
+  connecting. It is console-only too, so a leaked API key cannot send them elsewhere, and a user with
+  two-factor confirms it with their code.
 - **Removing a customer's number.** **Remove number** on the Numbers page removes the whole WABA:
   Eccos stops sending and receiving for it, including scheduled sends and broadcasts, and keeps
-  its conversations for 30 days in case the same WABA is connected again. It asks an owner or
-  admin for their two-factor code, and sends no notice to your webhook. The number stays in the
+  its conversations for 30 days in case the same WABA is connected again. It needs an owner or
+  admin (and their two-factor code if they set one up), and sends no notice to your webhook. The number stays in the
   customer's WhatsApp Business Account in Meta.
 
 When a customer leaves your platform, stop sending for them right away, then remove their number in

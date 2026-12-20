@@ -749,7 +749,7 @@ describe("Better Auth organization endpoints (invitations, role changes)", () =>
     expect(invitations(db)).toEqual({ n: 2 });
   });
 
-  test("a role that may not invite gets the permission error, not a prompt to enroll", async () => {
+  test("a role that may not invite gets the permission error, not a prompt for a code", async () => {
     const { auth, db, post, org, invite } = await withOrganization();
     enrollTotp(db, EMAIL);
     const invitation = (await (await invite(undefined, "viewer@corp.test")).json()) as { id: string };
@@ -758,7 +758,9 @@ describe("Better Auth organization endpoints (invitations, role changes)", () =>
     const viewer = cookiesOf(await post("/sign-in/email", { email: "viewer@corp.test", password: PASSWORD }));
     await auth.api.acceptInvitation({ body: { invitationId: invitation.id }, headers: new Headers({ cookie: viewer }) });
 
-    // The viewer has no TOTP and no step-up; neither is what stops them.
+    // The viewer is enrolled and stale, so a step-up checked before the role would show.
+    enrollTotp(db, "viewer@corp.test");
+    goStale(db);
     for (const [path, body] of [
       ["/organization/invite-member", { email: "x@corp.test", role: "viewer", organizationId: org.id }],
       ["/organization/cancel-invitation", { invitationId: invitation.id }],

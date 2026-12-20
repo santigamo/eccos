@@ -52,11 +52,8 @@ export function TwoFactorPanel({ enabled }: { enabled: boolean }) {
  * fires when the operator has dealt with them.
  */
 export function TwoFactorSetup({
-  onEnrolled,
   onDone,
 }: {
-  /** The first code verified: the account is enrolled, whatever happens next. */
-  onEnrolled?: () => void;
   onDone: () => void;
 }) {
   const m = useMessages(twoFactor);
@@ -69,7 +66,6 @@ export function TwoFactorSetup({
         totpURI={setup.totpURI}
         onVerified={() => {
           setVerified(true);
-          onEnrolled?.();
           void showBackupCodes(setup.backupCodes).then(onDone);
         }}
       />

@@ -131,8 +131,8 @@ only, never a phone number or message content.
 
 > **Register `two-factor-code` and `two-factor-changed` with the provider
 > before deploying the code that sends them.** Until `two-factor-code` exists
-> there, the send is refused (`template_not_found`) and nobody can enroll, so
-> every step-up row stays closed to accounts without TOTP.
+> there, the send is refused (`template_not_found`) and nobody can enroll in
+> two-factor authentication.
 
 **Variable validation is exact in both directions**: a missing declared
 placeholder *or* an extra undeclared variable is a hard reject. The adapter

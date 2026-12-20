@@ -33,7 +33,7 @@ export const es: TwoFactorCopy = {
 
   panel: {
     title: "Verificación en dos pasos",
-    description: "Un código de una app de autenticación al iniciar sesión. Es necesaria para conectar números y para gestionar claves de API, miembros y ajustes de webhook.",
+    description: "Opcional. Un código de una app de autenticación al iniciar sesión, que se vuelve a pedir antes de crear enlaces de conexión y de cambiar miembros o el webhook.",
     on: "Activada",
     onNote: "Al iniciar sesión en esta cuenta se pide un código de tu app de autenticación.",
   },
@@ -54,7 +54,7 @@ export const es: TwoFactorCopy = {
   backup: {
     title: "Códigos de respaldo",
     sheetTitle: "Guarda tus códigos de respaldo",
-    sheetDescription: "La verificación en dos pasos está activada. Lo que estabas haciendo continúa en cuanto los guardes.",
+    sheetDescription: "La verificación en dos pasos está activada. Guarda estos códigos antes de seguir.",
     note: "La verificación en dos pasos está activada. Guárdalos ahora: cada código te permite iniciar sesión una vez si pierdes tu app de autenticación, y no volverás a verlos.",
     copy: "Copiar",
     copied: "Copiado",

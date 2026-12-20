@@ -125,15 +125,15 @@ describe("withStepUp", () => {
 describe("backup codes held at the app's root", () => {
   test("stay on screen when the surface that enrolled goes away, until confirmed", async () => {
     const leave = registerStepUpPrompt(() => {});
-    const enrolling = promptStepUp("reauth-required");
+    const confirming = promptStepUp("reauth-required");
     let saved = false;
     void showBackupCodes(["aaaa-bbbb"]).then(() => {
       saved = true;
     });
 
-    // The dialog that hosted the enrollment unmounts, taking its sheet with it.
+    // The surface that held the prompt unmounts, taking its sheet with it.
     leave();
-    expect(await enrolling).toBe(false);
+    expect(await confirming).toBe(false);
     expect(heldBackupCodes()?.codes).toEqual(["aaaa-bbbb"]);
     expect(saved).toBe(false);
 

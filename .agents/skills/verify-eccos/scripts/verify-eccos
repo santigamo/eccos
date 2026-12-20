@@ -44,9 +44,9 @@ usage: verify-eccos <command>
                       list the console server functions that need step-up, from the source;
                       --check fails when features/step-up.md lacks a row for one
   stepup-matrix <email> <organization id> before|aged|after
-                      call every server function in step-up.md's table. before (no TOTP):
-                      each answers totp-required; aged (after age-step-up): each answers
-                      reauth-required; after (fresh step-up): none answers a step-up refusal
+                      call every server function in step-up.md's table. before (no TOTP) and
+                      after (fresh step-up): none answers a step-up refusal; aged (after
+                      age-step-up): each answers reauth-required
   serverfn <email> <src file> <export> [json]
                       call a console server function as that user, without the UI; the
                       file is relative to apps/dashboard, such as src/server/gateway.ts
@@ -436,9 +436,8 @@ cmd_stepup_matrix() {
     input="$(sed -E "s/^ *\`|\` *$//g; s/<org>/$org/g" <<<"$input")"
     [[ "$input" == "none" ]] && input=""
     out="$(cmd_serverfn "$email" "$file" "$name" "$input" 2>&1 | tr -d '\n')"
-    if [[ "$phase" == before ]] && grep -q 'totp-required' <<<"$out"; then echo "ok    $name refused: totp-required"
-    elif [[ "$phase" == aged ]] && grep -q 'reauth-required' <<<"$out"; then echo "ok    $name refused: reauth-required"
-    elif [[ "$phase" == after ]] && grep -q '^HTTP 200' <<<"$out" && ! grep -qE 'totp-required|reauth-required' <<<"$out"; then
+    if [[ "$phase" == aged ]] && grep -q 'reauth-required' <<<"$out"; then echo "ok    $name refused: reauth-required"
+    elif [[ "$phase" != aged ]] && grep -q '^HTTP 200' <<<"$out" && ! grep -q 'reauth-required' <<<"$out"; then
       echo "ok    $name passed step-up: $(cut -c9-130 <<<"$out")"
     else echo "FAIL  $name: $(cut -c1-200 <<<"$out")"; failed=1; fi
   done < <(grep -E '^\| `src/' "$SKILL_DIR/features/step-up.md")

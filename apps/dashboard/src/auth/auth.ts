@@ -502,8 +502,8 @@ export function createAuth(config: AuthConfig) {
       // verification), which contradicts `requireEmailVerification` above and
       // contract §7. This path calls `internalAdapter.createSession` directly,
       // so it never passes through the twoFactor sign-in hook: the session it
-      // mints carries no `stepUpAt` and therefore never passes step-up
-      // (`step-up.ts`), whatever the account's enrollment.
+      // mints carries no `stepUpAt`, so once the account has TOTP it does not
+      // pass step-up (`step-up.ts`).
       autoSignInAfterVerification: true,
       sendVerificationEmail: async (data: MailCallbackData, request?: Request) => {
         const { user, url, token } = data;

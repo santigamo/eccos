@@ -101,6 +101,16 @@ describe("the approval page", () => {
     await act(async () => buttonIn(host, "Approve for 24 hours").click());
     expect(host.textContent).toMatch(/until 14 Dec 2026\D+\d{2}:42\./);
   });
+
+  test("mentions the authenticator code only to a user who set up two-factor", async () => {
+    const view = { state: "pending" as const, clientName: "Claude", workspaceName: "Shop", tool: "api_key_create" };
+    const approve = async () => ({ ok: true as const, until: UNTIL });
+    const without = await mount("/agents/approve", <ApproveView view={view} approve={approve} />);
+    expect(without.textContent).not.toContain("authenticator code");
+    act(() => unmount?.());
+    const enrolled = await mount("/agents/approve", <ApproveView view={view} approve={approve} twoFactorEnabled />);
+    expect(enrolled.textContent).toContain("You will confirm with your authenticator code.");
+  });
 });
 
 describe("Connected agents", () => {

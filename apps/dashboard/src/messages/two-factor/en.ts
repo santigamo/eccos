@@ -36,7 +36,7 @@ export const en = {
 
   panel: {
     title: "Two-factor authentication",
-    description: "A code from an authenticator app at sign-in. Connecting numbers, API keys, members and webhook settings require it.",
+    description: "Optional. A code from an authenticator app at sign-in, asked again before connection links, members and webhook changes.",
     on: "On",
     onNote: "Sign-ins to this account ask for a code from your authenticator app.",
   },
@@ -57,7 +57,7 @@ export const en = {
   backup: {
     title: "Backup codes",
     sheetTitle: "Save your backup codes",
-    sheetDescription: "Two-factor authentication is on. What you were doing continues once these are saved.",
+    sheetDescription: "Two-factor authentication is on. Save these codes before you go on.",
     note: "Two-factor authentication is on. Save these now: each code signs you in once if you lose your authenticator, and you won't see them again.",
     copy: "Copy",
     copied: "Copied",

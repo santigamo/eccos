@@ -558,7 +558,8 @@ describe("step-up", () => {
 
   test("a role that may not manage members is told that, never asked for a second factor", async () => {
     const ws = await workspace();
-    ws.db.query('UPDATE user SET "twoFactorEnabled" = 0').run();
+    // Enrolled and stale, so a step-up checked before the role would show up as a prompt.
+    ws.db.query('UPDATE session SET "stepUpAt" = NULL').run();
     ws.as("operator");
     expect(await ws.invite("new@example.test")).toEqual({ ok: false, error: "askToManage" });
   });

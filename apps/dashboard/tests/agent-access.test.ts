@@ -56,6 +56,13 @@ async function pendingRequest(now = Date.now()) {
 }
 
 describe("approving an elevation", () => {
+  test("a user without two-factor approves without a code", async () => {
+    const { d1, ref, requestId } = await pendingRequest();
+    const approved = await access.approveAgentRequest({ data: { requestId } });
+    expect(approved.ok).toBe(true);
+    expect((await readGrant(d1, ref)).elevatedUntil).toBe(approved.ok ? approved.until : -1);
+  });
+
   test("with a second factor, a stale one is refused; proved, the grant is elevated for 24 hours", async () => {
     const { db, d1, ref, requestId } = await pendingRequest();
     expect(await access.getAgentApproval({ data: { requestId } })).toEqual({

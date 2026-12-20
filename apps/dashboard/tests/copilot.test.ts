@@ -251,7 +251,7 @@ describe("authorizeCopilot", () => {
       const result = await authorizeCopilot(authDeps(), RESOURCE, token);
       return result.ok ? result.actor.stepUpUntil : "refused";
     };
-    expect(await stepUp()).toBeGreaterThan(Date.now() + 14 * MINUTE);
+    expect(await stepUp()).toBeGreaterThan(now + 14 * MINUTE);
     enrollTotp(flow.db, "owner@corp.test");
     expect(await stepUp()).toBeGreaterThan(now + 14 * MINUTE);
     flow.db.query(`UPDATE session SET "stepUpAt" = ?`).run(new Date(now - 16 * MINUTE).toISOString());
