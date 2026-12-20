@@ -60,7 +60,7 @@ const FIXTURES: Record<string, AccountFixture> = {
   // Every write succeeds, so their success-path details are said too.
   succeeding: {
     resources: accountResources("acct-a", [activeWaba("w-live", "acct-a", ["4"])]),
-    templates: { "w-live": { ok: true, data: { data: [ORDER_UPDATE] } } },
+    templates: { "w-live": { ok: true, data: { data: [ORDER_UPDATE, ORDER_FIX] } } },
   },
 };
 

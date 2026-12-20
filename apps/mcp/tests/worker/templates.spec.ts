@@ -457,6 +457,18 @@ describe("template_edit", () => {
     expect(await writes("editTemplate")).toEqual([]);
   });
 
+  it("edits nothing when ten pages go by without the template", async () => {
+    const more = { ok: true as const, data: { data: [], paging: { next: "https://graph/next", cursors: { after: "P" } } } };
+    await seedA({ templates: { "waba-a": more, "waba-a@P": more } });
+    const client = await as();
+    const result = await call(client, "template_edit", EDIT);
+    await client.close();
+
+    expect(result.text).toBe("Could not read the template's status at Meta, so nothing was edited. Try again in a minute.");
+    expect(await writes("listTemplates")).toHaveLength(10);
+    expect(await writes("editTemplate")).toEqual([]);
+  });
+
   it("lets Meta answer for a template that is not listed", async () => {
     await seedA({ templates: { "waba-a": templatesOf() }, results: { editTemplate: { ok: false, code: "not_found", detail: null } } });
     const client = await as();
