@@ -508,6 +508,8 @@ describe("idempotency.md table", () => {
 
 describe("sending-messages.md", () => {
   const [success, template, voiceNote] = jsonFences(sendingMd);
+  // The voice-note example must stay the fence the pass-through case below covers.
+  expect(voiceNote).toMatchObject({ type: "audio", audio: { voice: true } });
   const [firstSend, textSend] = fences(sendingMd)
     .filter((f) => f.lang === "bash")
     .map((f) => JSON.parse(f.code.match(/-d '(.*)'/)![1]!));
