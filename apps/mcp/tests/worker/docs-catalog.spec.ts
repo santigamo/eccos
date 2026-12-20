@@ -11,7 +11,7 @@ function rows() {
   return doc
     .slice(start, end === -1 ? undefined : end)
     .split("\n")
-    .map((line) => line.match(/^\| `([a-z_]+)` \| ([a-z +]+) \| (Yes|No) \| (Read|Write|Sensitive write) \|/))
+    .map((line) => line.match(/^\| `([a-z][a-z0-9_]*)` \| ([a-z +]+) \| (Yes|No) \| (Read|Write|Sensitive write) \| .+ \|$/))
     .filter((match) => match !== null)
     .map(([, name = "", scopes = "", approval, kind = ""]) => ({
       name,
@@ -30,12 +30,15 @@ describe("docs: the tool catalog in apps/docs mcp.md", () => {
     expect(catalog().sort(byName)).toEqual(shipped.sort(byName));
   });
 
-  it("labels a tool Read exactly when it is read-only, and Sensitive write when it needs approval or is destructive", () => {
+  it("labels a tool Read exactly when it is read-only, and Sensitive write when it needs approval, is destructive, sends or forwards", () => {
     const kinds = new Map(rows().map((row) => [row.name, row.kind]));
     for (const tool of TOOLS) {
       const kind = kinds.get(tool.name);
       expect([tool.name, kind === "Read"]).toEqual([tool.name, tool.annotations.readOnlyHint === true]);
-      if (tool.stepUp || tool.annotations.destructiveHint) expect([tool.name, kind]).toEqual([tool.name, "Sensitive write"]);
+      // `send` reaches a real person; a writing `operate` tool forwards stored events to the customer's system.
+      const sensitive =
+        tool.stepUp || tool.annotations.destructiveHint || tool.action === "send" || (tool.action === "operate" && !tool.annotations.readOnlyHint);
+      if (sensitive) expect([tool.name, kind]).toEqual([tool.name, "Sensitive write"]);
     }
   });
 

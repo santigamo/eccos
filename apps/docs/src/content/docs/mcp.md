@@ -153,13 +153,14 @@ console and the HTTP API ([rate limits](/errors-and-rate-limits#rate-limit)).
 ## Tool catalog
 
 Results always carry `detail` and `nextTool`, which say what to do next. Start with
-`workspace_get`. The scopes column lists every scope a tool needs; "Approval" marks the sensitive
-tools.
+`workspace_get`. The scopes column lists every scope a tool needs; "Approval" marks the tools
+that need a person's [approval](#approving-sensitive-actions) before they run.
 
 "Kind" says what a tool does to your workspace. **Read** only looks: nothing changes. **Write**
-changes something in Eccos or at Meta that you can check and undo. **Sensitive write** is
-consequential or cannot be undone: it needs approval, deletes or replaces something, or reaches a
-real person (a test send is a real WhatsApp message, and Meta charges for it).
+creates or re-checks something in Eccos or at Meta, and deletes, replaces, sends and forwards
+nothing. **Sensitive write** is consequential or cannot be undone: it needs approval, deletes or
+replaces something, sets something for good, sends a real WhatsApp message (Meta charges for
+it), forwards your customers' stored events to your system, or makes a link to billing.
 
 ### Setup
 
@@ -170,7 +171,7 @@ real person (a test send is a real WhatsApp message, and Meta charges for it).
 | `connect_link_get` | administer | No | Read | Where the connection link stands: pending, opened, connected, unconfirmed or expired |
 | `connect_session_create` | administer | Yes | Sensitive write | Starts a connect session for a platform's customer, with your reference |
 | `billing_get` | administer | No | Read | Whether the workspace can add a number now or needs a subscription first, and its billing status |
-| `billing_link_create` | administer | No | Write | The checkout or billing portal link for a person to open |
+| `billing_link_create` | administer | No | Sensitive write | The checkout or billing portal link for a person to open |
 
 ### Numbers
 
@@ -179,7 +180,7 @@ real person (a test send is a real WhatsApp message, and Meta charges for it).
 | `numbers_list` | view | No | Read | Your WhatsApp accounts and numbers, filtered by `reference` or `status`, with what to do about a disconnected one |
 | `number_health_get` | view | No | Read | One WhatsApp account's health: whether it can send, whether events reach your webhook, quality |
 | `number_recheck` | configure + view | No | Write | Re-runs the setup of one WhatsApp account: its Meta webhook subscription and new numbers |
-| `number_reference_set` | configure + view | No | Write | Tags a WhatsApp account with your own reference, once |
+| `number_reference_set` | configure + view | No | Sensitive write | Tags a WhatsApp account with your own reference, once |
 
 ### Templates and test send
 
@@ -198,9 +199,9 @@ real person (a test send is a real WhatsApp message, and Meta charges for it).
 | `messages_list` | view | No | Read | Messages sent or received, metadata only, filtered by status, type, number, customer and time |
 | `deliveries_list` | view | No | Read | The webhook forwarding queue: what was forwarded, what failed and why, what is held |
 | `delivery_get` | view | No | Read | One forward, with attempts, last HTTP status and error class |
-| `delivery_retry` | operate + view | No | Write | Queues one forward again; held ones go through `held_events_replay` |
-| `deliveries_retry_failed` | operate + view | No | Write | Queues again every failed forward of one WhatsApp account in a time window |
-| `held_events_replay` | administer | No | Write | Forwards the events held while the workspace was paused |
+| `delivery_retry` | operate + view | No | Sensitive write | Queues one forward again; held ones go through `held_events_replay` |
+| `deliveries_retry_failed` | operate + view | No | Sensitive write | Queues again every failed forward of one WhatsApp account in a time window |
+| `held_events_replay` | administer | No | Sensitive write | Forwards the events held while the workspace was paused |
 | `webhook_get` | operate + view | No | Read | Where events go (the number's own webhook or the workspace's), never the secret |
 | `webhook_resubscribe` | configure + view | Yes | Sensitive write | Asks Meta again to send a WhatsApp account's events to Eccos; does not change where Eccos forwards them |
 
