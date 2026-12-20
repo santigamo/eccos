@@ -20,7 +20,7 @@ import { claimTotpStep } from "./totp-step";
  * password. Gated once the account HAS a second factor: before that there is
  * nothing for a password to bypass, and a user without TOTP must still be able
  * to change their password or enroll (`enrollment-proof.ts` asks for a mailed
- * code there). The one exception is `get-totp-uri`, gated always.
+ * code there). The one exception is `get-totp-uri`, refused until a factor is set up.
  */
 export const STEP_UP_ACCOUNT_PATHS: ReadonlySet<string> = new Set([
   "/change-password",
@@ -37,7 +37,6 @@ const VERIFY_PATHS: ReadonlySet<string> = new Set([
 ]);
 
 const ERROR_CODES: Record<StepUpReason, string> = {
-  "totp-required": "TOTP_REQUIRED",
   // Not Better Auth's SESSION_NOT_FRESH: that is its own freshness refusal,
   // which a two-factor code does not answer.
   "reauth-required": "STEP_UP_REQUIRED",
@@ -142,9 +141,14 @@ export function stepUpGuard() {
             const session = await getSessionFromCtx(ctx);
             // No session: the endpoint's own middleware answers 401.
             if (!session) return;
-            // A pending enrollment's secret is not handed out for the password
-            // alone: whoever reads it can finish the enrollment.
-            if (!session.user.twoFactorEnabled && ctx.path !== "/two-factor/get-totp-uri") return;
+            if (!session.user.twoFactorEnabled) {
+              // A pending enrollment's secret is not handed out for the password
+              // alone: whoever reads it can finish the enrollment.
+              if (ctx.path === "/two-factor/get-totp-uri") {
+                throw new APIError("FORBIDDEN", { code: "TOTP_NOT_ENABLED", message: "two-factor is not set up" });
+              }
+              return;
+            }
             refuseUnlessSteppedUp(session);
           }),
         },

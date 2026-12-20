@@ -36,7 +36,7 @@ export const en = {
 
   panel: {
     title: "Two-factor authentication",
-    description: "A code from an authenticator app at sign-in. Connecting numbers, API keys, members and webhook settings require it.",
+    description: "Optional. A code from an authenticator app at sign-in, asked again before connection links, members and webhook changes.",
     on: "On",
     onNote: "Sign-ins to this account ask for a code from your authenticator app.",
   },
@@ -57,7 +57,7 @@ export const en = {
   backup: {
     title: "Backup codes",
     sheetTitle: "Save your backup codes",
-    sheetDescription: "Two-factor authentication is on. What you were doing continues once these are saved.",
+    sheetDescription: "Two-factor authentication is on. Save these codes before you go on.",
     note: "Two-factor authentication is on. Save these now: each code signs you in once if you lose your authenticator, and you won't see them again.",
     copy: "Copy",
     copied: "Copied",
@@ -67,10 +67,6 @@ export const en = {
 
   /** A sensitive action refused for step-up: the sheet's title (also the button that opens it) and what it asks. */
   stepUp: {
-    "totp-required": {
-      title: "Set up two-factor authentication",
-      prompt: "The action you started needs it. Set it up here and the action continues; the page behind stays as you left it.",
-    },
     "reauth-required": {
       title: "Confirm it's you",
       prompt:

@@ -33,7 +33,7 @@ export const pt: TwoFactorCopy = {
 
   panel: {
     title: "Verificação em duas etapas",
-    description: "Um código de um app autenticador ao entrar. É necessária para conectar números e para gerenciar chaves de API, membros e configurações de webhook.",
+    description: "Opcional. Um código de um app autenticador ao entrar, pedido de novo antes de criar links de conexão e de alterar membros ou o webhook.",
     on: "Ativada",
     onNote: "Os logins nesta conta pedem um código do seu app autenticador.",
   },
@@ -54,7 +54,7 @@ export const pt: TwoFactorCopy = {
   backup: {
     title: "Códigos de backup",
     sheetTitle: "Salve seus códigos de backup",
-    sheetDescription: "A verificação em duas etapas está ativada. O que você estava fazendo continua assim que você os salvar.",
+    sheetDescription: "A verificação em duas etapas está ativada. Salve estes códigos antes de continuar.",
     note: "A verificação em duas etapas está ativada. Salve-os agora: cada código permite um login se você perder seu app autenticador, e você não os verá de novo.",
     copy: "Copiar",
     copied: "Copiado",
@@ -63,10 +63,6 @@ export const pt: TwoFactorCopy = {
   },
 
   stepUp: {
-    "totp-required": {
-      title: "Configure a verificação em duas etapas",
-      prompt: "A ação que você iniciou precisa dela. Configure aqui e a ação continua; a página ao fundo fica como estava.",
-    },
     "reauth-required": {
       title: "Confirme que é você",
       prompt:

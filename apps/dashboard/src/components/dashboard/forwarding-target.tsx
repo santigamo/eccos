@@ -18,8 +18,8 @@ import { MACHINE_CLASS } from "./plain-table";
 
 /**
  * The workspace's forwarding target: where the events of every number without
- * a target of its own go. Changing or removing it asks for a fresh second
- * factor (`withStepUp`); the first one does not.
+ * a target of its own go. Changing or removing it takes step-up
+ * (`withStepUp`); the first one does not.
  *
  * ── WHY IT IS ROUTER-FREE ───────────────────────────────────────────────────
  * Re-reading the loader after a write is the ROUTE's job, because the route

@@ -55,7 +55,7 @@ ChatGPT asks you to confirm anything that changes or sends. Read what it is abou
 you approve it.
 
 A sensitive action, such as making the connection link, first gives you an approval link. Open it,
-confirm with your authenticator app, then ask ChatGPT to try again
+approve it (with your authenticator app if you set up two-factor), then ask ChatGPT to try again
 ([approving sensitive actions](/mcp#approving-sensitive-actions)). For a new API key, ChatGPT gives
 you a one-time link to reveal it ([claiming an API key](/mcp#claiming-an-api-key)).
 

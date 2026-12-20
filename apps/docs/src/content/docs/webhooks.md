@@ -10,7 +10,7 @@ be `https`, without credentials, and not a private or local host. Until a URL is
 queued, not attempted, and go out when you save one; queued events expire with the retention
 window (30 days by default). The target belongs to the workspace: every WABA you connect forwards
 to it, including ones connected after you set it. You can set it before your first number.
-Changing or removing it asks for your two-factor code. It is set in the console only; the API
+If you set up two-factor authentication, changing or removing it asks for your code. It is set in the console only; the API
 cannot read or change it.
 
 ## The request

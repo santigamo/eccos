@@ -33,7 +33,7 @@ export const it: TwoFactorCopy = {
 
   panel: {
     title: "Verifica in due passaggi",
-    description: "Un codice da un'app di autenticazione all'accesso. Serve per collegare numeri e per gestire chiavi API, membri e impostazioni dei webhook.",
+    description: "Facoltativa. Un codice da un'app di autenticazione all'accesso, richiesto di nuovo prima di creare link di collegamento e di modificare membri o webhook.",
     on: "Attiva",
     onNote: "Gli accessi a questo account richiedono un codice dalla tua app di autenticazione.",
   },
@@ -54,7 +54,7 @@ export const it: TwoFactorCopy = {
   backup: {
     title: "Codici di backup",
     sheetTitle: "Salva i tuoi codici di backup",
-    sheetDescription: "La verifica in due passaggi è attiva. Quello che stavi facendo continua appena li avrai salvati.",
+    sheetDescription: "La verifica in due passaggi è attiva. Salva questi codici prima di proseguire.",
     note: "La verifica in due passaggi è attiva. Salvali adesso: ogni codice ti fa accedere una volta se perdi la tua app di autenticazione, e non potrai vederli di nuovo.",
     copy: "Copia",
     copied: "Copiato",
@@ -63,10 +63,6 @@ export const it: TwoFactorCopy = {
   },
 
   stepUp: {
-    "totp-required": {
-      title: "Configura la verifica in due passaggi",
-      prompt: "L'azione che hai avviato la richiede. Configurala qui e l'azione prosegue; la pagina sullo sfondo resta com'era.",
-    },
     "reauth-required": {
       title: "Conferma che sei tu",
       prompt:

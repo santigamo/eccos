@@ -87,9 +87,10 @@ gateway layer and the D1-level `429` behavior tested in
 
 ### Step-up enforcement (contract §4/§8)
 
-`stepUpRefusal` in `src/auth/step-up.ts` is the one rule: the user has TOTP
-enrolled, and `session.stepUpAt` is within `STEP_UP_WINDOW_SECONDS` (15
-minutes).
+`stepUpRefusal` in `src/auth/step-up.ts` is the one rule: a user without TOTP
+passes (two-factor is optional, contract §8); a user with it needs
+`session.stepUpAt` within `STEP_UP_WINDOW_SECONDS` (15 minutes). The copilot
+reads the same rule: without TOTP its step-up always stands.
 
 **What counts as fresh.** `stepUpAt` is stamped in exactly two ways, and never
 from the session's age:
@@ -153,8 +154,8 @@ the session.
 `STEP_UP_ROWS` is the single table for the Eccos server functions: a function
 names its row, and `requireGatewayPermission` checks the row's role and then
 the step-up. The role always comes first, in Better Auth's endpoints too, so a
-role that lacks the action gets a permission error rather than a prompt to
-enroll.
+role that lacks the action gets a permission error rather than a prompt for
+a code.
 
 Connecting a number has no step-up, only the admin role: Embedded Signup
 start (`startConnect`), its code exchange (`exchangeConnectCode`) and token
@@ -187,10 +188,10 @@ whose every role is known and none grants invitations. An unknown, padded or
 empty role string does not skip it.
 
 **What the operator sees.** A refusal is a typed `forbidden` failure with
-reason `totp-required` or `reauth-required` (`StepUpReason`, defined once in
+reason `reauth-required` (`StepUpReason`, defined once in
 `@eccos/auth-baseline/step-up`). `withStepUp` (`src/lib/step-up.ts`) opens the
-step-up sheet (`src/components/dashboard/step-up-sheet.tsx`) beside the page:
-the code, or enrollment for an account with none. On success the action runs
+step-up sheet (`src/components/dashboard/step-up-sheet.tsx`) beside the page,
+which asks for the code. On success the action runs
 again. Nothing navigates and no session changes, so the form the operator was
 filling in is untouched, and closing the sheet only declines. A dialog that
 hosts a sensitive action (make a connection link, change a role) mounts its own sheet
@@ -202,7 +203,7 @@ loader (`src/server/connect-block.ts`) says whether the signed-in user may
 connect at all, judged as `startConnect` judges it. A role that may not connect
 sees that before any card can be pressed.
 
-One-time backup codes are not shown by the surface that enrolled. They are
+One-time backup codes are not shown by the surface that enrolled (Settings). They are
 held at the app's root (`src/lib/backup-codes.ts`) and shown by one sheet
 mounted in the shell (`backup-codes-sheet.tsx`), which only Done closes: a
 dialog that unmounts mid-enrollment cannot take them with it.
@@ -239,7 +240,9 @@ dialog that unmounts mid-enrollment cannot take them with it.
   with a bare Google ID token is refused.
 - A Google-only account has no password. It enrolls in TOTP with the mailed
   code alone (`allowPasswordless`; an account with a password is still asked
-  for it), then steps up like anyone else. It can set a password through
+  for it), then steps up like anyone else. The console's client sends that
+  bodiless request as a POST (`pathMethods` in `src/auth/auth-client.ts`):
+  Better Auth's client would make it a GET, which the endpoint refuses. It can set a password through
   "Forgot password?".
 - `requireEmailVerificationOnInvitation: true` — invitations only go to
   verified identities.

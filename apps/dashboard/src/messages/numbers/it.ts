@@ -156,21 +156,16 @@ export const it: NumbersCopy = {
     stepUp: {
       ownTitle: "Stai collegando il tuo numero?",
       ownBody: {
-        "totp-required":
-          "Non ti serve la verifica in due passaggi per questo. Collegalo qui, oppure copia l'indirizzo di questa pagina per aprirla su un altro dispositivo.",
         "reauth-required":
           "Non ti serve un codice di verifica per questo. Collegalo qui, oppure copia l'indirizzo di questa pagina per aprirla su un altro dispositivo.",
       },
       connectHere: "Collega qui",
       copyPage: "Copia indirizzo della pagina",
       otherBody: {
-        "totp-required":
-          "Un link di collegamento permette a chiunque lo abbia di aggiungere un numero a questo spazio di lavoro senza accedere, quindi per crearne uno serve la verifica in due passaggi.",
         "reauth-required":
           "Un link di collegamento permette a chiunque lo abbia di aggiungere un numero a questo spazio di lavoro senza accedere, quindi per crearne uno serve di nuovo il tuo codice di verifica.",
       },
       proceed: {
-        "totp-required": "Configura verifica in due passaggi",
         "reauth-required": "Conferma con codice",
       },
     },

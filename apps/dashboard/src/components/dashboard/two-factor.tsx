@@ -52,11 +52,8 @@ export function TwoFactorPanel({ enabled }: { enabled: boolean }) {
  * fires when the operator has dealt with them.
  */
 export function TwoFactorSetup({
-  onEnrolled,
   onDone,
 }: {
-  /** The first code verified: the account is enrolled, whatever happens next. */
-  onEnrolled?: () => void;
   onDone: () => void;
 }) {
   const m = useMessages(twoFactor);
@@ -69,7 +66,6 @@ export function TwoFactorSetup({
         totpURI={setup.totpURI}
         onVerified={() => {
           setVerified(true);
-          onEnrolled?.();
           void showBackupCodes(setup.backupCodes).then(onDone);
         }}
       />
@@ -96,7 +92,6 @@ function startError(code: string | undefined, fallback: string, m: TwoFactorCopy
  * secret exists. An account without a password (Google only) has the code alone.
  */
 function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
-  // Not fixed ids: the panel and the step-up sheet can be mounted together.
   const id = useId();
   const m = useMessages(twoFactor);
   const hasPassword = useHasPassword();

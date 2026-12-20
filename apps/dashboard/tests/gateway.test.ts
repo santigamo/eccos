@@ -132,7 +132,7 @@ let fakeMemberships: { id: string; name?: string }[] = [{ id: "org-fixture" }];
 /** Gateway actions the fake role does NOT hold, to drive the forbidden path. */
 let fakeDeniedActions = new Set<string>();
 /** Why the fake session fails step-up, or null when it passes. */
-let fakeStepUpRefusal: "totp-required" | "reauth-required" | null = null;
+let fakeStepUpRefusal: "reauth-required" | null = null;
 
 
 const ORG_ID = "org-fixture";
@@ -2723,7 +2723,7 @@ describe("setAccountWebhook", () => {
 
   test("the first target needs no step-up, and its audit line carries neither the URL nor the secret", async () => {
     const writes = accountBinding(null);
-    fakeStepUpRefusal = "totp-required";
+    fakeStepUpRefusal = "reauth-required";
     let res: unknown;
     const lines = await audited(async () => {
       res = await setAccountWebhook({ data: { url: "https://hooks.example.com/eccos", secret: "s3cr3t" } });
@@ -2742,7 +2742,7 @@ describe("setAccountWebhook", () => {
     expect(JSON.stringify(lines)).not.toContain("s3cr3t");
   });
 
-  for (const reason of ["totp-required", "reauth-required"] as const) {
+  for (const reason of ["reauth-required"] as const) {
     test(`changing or removing an existing target is refused for ${reason} before the gateway writes`, async () => {
       const writes = accountBinding("https://old.example.com/hook");
       fakeStepUpRefusal = reason;
@@ -2764,7 +2764,7 @@ describe("setAccountWebhook", () => {
     expect(writes).toEqual([]);
   });
 
-  for (const reason of ["totp-required", "reauth-required"] as const) {
+  for (const reason of ["reauth-required"] as const) {
     test(`replacing the target a number forwards to is refused for ${reason} before the gateway writes`, async () => {
       const writes: unknown[][] = [];
       withResources({
@@ -2827,7 +2827,7 @@ describe("setPlatformReturnOrigin", () => {
 
   test("the first origin needs no step-up, and its audit line does not carry it", async () => {
     const writes = platformBinding(null);
-    fakeStepUpRefusal = "totp-required";
+    fakeStepUpRefusal = "reauth-required";
     let res: unknown;
     const lines = await audited(async () => {
       res = await setPlatformReturnOrigin({ data: { origin: " https://app.example.com " } });
@@ -2845,7 +2845,7 @@ describe("setPlatformReturnOrigin", () => {
     expect(JSON.stringify(lines)).not.toContain("app.example.com");
   });
 
-  for (const reason of ["totp-required", "reauth-required"] as const) {
+  for (const reason of ["reauth-required"] as const) {
     test(`changing or removing an existing origin is refused for ${reason} before the gateway writes`, async () => {
       const writes = platformBinding("https://old.example.com");
       fakeStepUpRefusal = reason;
@@ -2921,7 +2921,7 @@ describe("step-up rows of the capability matrix", () => {
     return reached;
   }
 
-  for (const reason of ["totp-required", "reauth-required"] as const) {
+  for (const reason of ["reauth-required"] as const) {
     test(`${reason} refuses every step-up row before the gateway is reached`, async () => {
       const reached = mutationBinding();
       fakeStepUpRefusal = reason;
@@ -2937,7 +2937,7 @@ describe("step-up rows of the capability matrix", () => {
 
   test("connecting a number needs no step-up, only the admin role", async () => {
     const reached = mutationBinding();
-    fakeStepUpRefusal = "totp-required";
+    fakeStepUpRefusal = "reauth-required";
     await startConnect();
     await connectWithToken({ data: { token: `EAAG${"x".repeat(60)}` } });
     expect(reached).toEqual(["startConnect", "connectWithToken"]);
@@ -2945,7 +2945,7 @@ describe("step-up rows of the capability matrix", () => {
 
   test("the first forwarding target and API keys need no step-up, only the role", async () => {
     const reached = mutationBinding();
-    fakeStepUpRefusal = "totp-required";
+    fakeStepUpRefusal = "reauth-required";
     await setSubscriberConfig({ data: { url: "https://new.example.com" } });
     await issueApiKey({ data: {} });
     await revokeApiKey({ data: { keyId: "key_a1" } });
@@ -2966,7 +2966,7 @@ describe("step-up rows of the capability matrix", () => {
 
   test("a role without the action is told so, not asked to step up", async () => {
     mutationBinding();
-    fakeStepUpRefusal = "totp-required";
+    fakeStepUpRefusal = "reauth-required";
     fakeDeniedActions = new Set(["configure", "administer"]);
     for (const [name, call] of steppedUp) {
       expect([name, await call()]).toMatchObject([name, { reason: "missing-permission" }]);

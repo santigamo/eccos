@@ -30,7 +30,7 @@ To end access, revoke the agent in the console under **Settings > Connected agen
 ## Sensitive actions and API keys
 
 A sensitive action (the connection link, a connect session, creating or revoking an API key,
-`webhook_resubscribe`) first returns an approval link. Open it, confirm with your authenticator app,
+`webhook_resubscribe`) first returns an approval link. Open it, approve it (with your authenticator app if you set up two-factor),
 then ask Claude to run the same call again
 ([approving sensitive actions](/mcp#approving-sensitive-actions)).
 
