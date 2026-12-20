@@ -80,14 +80,15 @@ and scheduled sends, and phone number settings. Use the console at
 
 ## Approving sensitive actions
 
-Five tools are sensitive: `connect_link_create`, `connect_session_create`, `api_key_create`,
-`api_key_revoke` and `webhook_resubscribe`. The first time the assistant calls one, Eccos asks a
-person to approve instead of running it.
+Five tools need a person's approval in Eccos: `connect_link_create`, `connect_session_create`,
+`api_key_create`, `api_key_revoke` and `webhook_resubscribe`. The first time the assistant calls
+one, Eccos asks a person to approve instead of running it. This is Eccos's own approval, apart
+from the [kind](#tool-catalog) an assistant's host uses to decide when to ask you.
 
 - **Who approves:** the person the assistant acts for, and only if they are an owner or admin of the
   workspace. If they set up two-factor authentication in the console, they confirm with their
   authenticator app. Nobody can approve for another person's assistant.
-- **How long:** 24 hours, for every sensitive tool of that assistant in that workspace. End it sooner
+- **How long:** 24 hours, for all five of these tools for that assistant in that workspace. End it sooner
   in **Settings > Connected agents** with **End sensitive actions**. Losing the owner or admin role
   ends it too.
 - **How the link reaches you**, depending on the client:
@@ -153,59 +154,67 @@ console and the HTTP API ([rate limits](/errors-and-rate-limits#rate-limit)).
 ## Tool catalog
 
 Results always carry `detail` and `nextTool`, which say what to do next. Start with
-`workspace_get`. The scopes column lists every scope a tool needs; "Approval" marks the sensitive
-tools.
+`workspace_get`. The scopes column lists every scope a tool needs; "Approval" marks the tools
+that need a person's [approval](#approving-sensitive-actions) before they run.
+
+"Kind" says what a tool does to your workspace, in Meta Muse's terms. **Read** only looks:
+nothing changes. **Write** changes something in Eccos or at Meta that is not in use and can be
+redone: a new or rejected template, a re-check, one failed forward, a renewed Meta subscription.
+A host may let you allow these once for all. **Sensitive write** is consequential or cannot be
+undone: it sends a real WhatsApp message (Meta charges for it), deletes something, makes or
+revokes a credential, makes a link that connects a number or leads to billing, sets a reference
+for good, or forwards many stored events at once. A host asks you every time.
 
 ### Setup
 
-| Tool | Scopes | Approval | What it does |
-| --- | --- | --- | --- |
-| `workspace_get` | view | No | Who the assistant acts as and in which time zone, what it may do, and the setup checklist: subscription, number, webhook, API key, approved template |
-| `connect_link_create` | administer | Yes | Makes the single-use link, valid 7 days, that a person opens to connect a WhatsApp number |
-| `connect_link_get` | administer | No | Where the connection link stands: pending, opened, connected, unconfirmed or expired |
-| `connect_session_create` | administer | Yes | Starts a connect session for a platform's customer, with your reference |
-| `billing_get` | administer | No | Whether the workspace can add a number now or needs a subscription first, and its billing status |
-| `billing_link_create` | administer | No | The checkout or billing portal link for a person to open |
+| Tool | Scopes | Approval | Kind | What it does |
+| --- | --- | --- | --- | --- |
+| `workspace_get` | view | No | Read | Who the assistant acts as and in which time zone, what it may do, and the setup checklist: subscription, number, webhook, API key, approved template |
+| `connect_link_create` | administer | Yes | Sensitive write | Makes the single-use link, valid 7 days, that a person opens to connect a WhatsApp number |
+| `connect_link_get` | administer | No | Read | Where the connection link stands: pending, opened, connected, unconfirmed or expired |
+| `connect_session_create` | administer | Yes | Sensitive write | Starts a connect session for a platform's customer, with your reference |
+| `billing_get` | administer | No | Read | Whether the workspace can add a number now or needs a subscription first, and its billing status |
+| `billing_link_create` | administer | No | Sensitive write | The checkout or billing portal link for a person to open |
 
 ### Numbers
 
-| Tool | Scopes | Approval | What it does |
-| --- | --- | --- | --- |
-| `numbers_list` | view | No | Your WhatsApp accounts and numbers, filtered by `reference` or `status`, with what to do about a disconnected one |
-| `number_health_get` | view | No | One WhatsApp account's health: whether it can send, whether events reach your webhook, quality |
-| `number_recheck` | configure + view | No | Re-runs the setup of one WhatsApp account: its Meta webhook subscription and new numbers |
-| `number_reference_set` | configure + view | No | Tags a WhatsApp account with your own reference, once |
+| Tool | Scopes | Approval | Kind | What it does |
+| --- | --- | --- | --- | --- |
+| `numbers_list` | view | No | Read | Your WhatsApp accounts and numbers, filtered by `reference` or `status`, with what to do about a disconnected one |
+| `number_health_get` | view | No | Read | One WhatsApp account's health: whether it can send, whether events reach your webhook, quality |
+| `number_recheck` | configure + view | No | Write | Re-runs the setup of one WhatsApp account: its Meta webhook subscription and new numbers |
+| `number_reference_set` | configure + view | No | Sensitive write | Tags a WhatsApp account with your own reference, once |
 
 ### Templates and test send
 
-| Tool | Scopes | Approval | What it does |
-| --- | --- | --- | --- |
-| `templates_list` | view | No | Templates with Meta's status and why one was rejected, paged and filtered by name |
-| `template_create` | configure + view | No | Submits a new text template to Meta for review |
-| `template_edit` | configure + view | No | Replaces one translation's content and sends it back to review |
-| `template_delete` | configure + view | No | Deletes one translation of a template at Meta |
-| `template_send_test` | send + view | No | Sends an approved template to one phone |
+| Tool | Scopes | Approval | Kind | What it does |
+| --- | --- | --- | --- | --- |
+| `templates_list` | view | No | Read | Templates with Meta's status and why one was rejected, paged and filtered by name |
+| `template_create` | configure + view | No | Write | Submits a new text template to Meta for review |
+| `template_edit` | configure + view | No | Write | Replaces the content of one REJECTED or PAUSED translation and sends it back to review; an APPROVED one is edited in the console |
+| `template_delete` | configure + view | No | Sensitive write | Deletes one translation of a template at Meta |
+| `template_send_test` | send + view | No | Sensitive write | Sends an approved template to one phone |
 
 ### Messages and webhook forwarding
 
-| Tool | Scopes | Approval | What it does |
-| --- | --- | --- | --- |
-| `messages_list` | view | No | Messages sent or received, metadata only, filtered by status, type, number, customer and time |
-| `deliveries_list` | view | No | The webhook forwarding queue: what was forwarded, what failed and why, what is held |
-| `delivery_get` | view | No | One forward, with attempts, last HTTP status and error class |
-| `delivery_retry` | operate + view | No | Queues one forward again; held ones go through `held_events_replay` |
-| `deliveries_retry_failed` | operate + view | No | Queues again every failed forward of one WhatsApp account in a time window |
-| `held_events_replay` | administer | No | Forwards the events held while the workspace was paused |
-| `webhook_get` | operate + view | No | Where events go (the number's own webhook or the workspace's), never the secret |
-| `webhook_resubscribe` | configure + view | Yes | Asks Meta again to send a WhatsApp account's events to Eccos; does not change where Eccos forwards them |
+| Tool | Scopes | Approval | Kind | What it does |
+| --- | --- | --- | --- | --- |
+| `messages_list` | view | No | Read | Messages sent or received, metadata only, filtered by status, type, number, customer and time |
+| `deliveries_list` | view | No | Read | The webhook forwarding queue: what was forwarded, what failed and why, what is held |
+| `delivery_get` | view | No | Read | One forward, with attempts, last HTTP status and error class |
+| `delivery_retry` | operate + view | No | Write | Queues one failed forward again; held ones go through `held_events_replay`, and a delivered or pending one is not sent again |
+| `deliveries_retry_failed` | operate + view | No | Sensitive write | Queues again every failed forward of one WhatsApp account in a time window |
+| `held_events_replay` | administer | No | Sensitive write | Forwards the events held while the workspace was paused |
+| `webhook_get` | operate + view | No | Read | Where events go (the number's own webhook or the workspace's), never the secret |
+| `webhook_resubscribe` | configure + view | Yes | Write | Asks Meta again to send a WhatsApp account's events to Eccos; does not change where Eccos forwards them |
 
 ### API keys
 
-| Tool | Scopes | Approval | What it does |
-| --- | --- | --- | --- |
-| `api_keys_list` | administer | No | Your API keys and the claims not yet redeemed |
-| `api_key_create` | administer | Yes | Makes an API key, delivered as a one-time claim |
-| `api_key_revoke` | administer | Yes | Revokes an API key |
+| Tool | Scopes | Approval | Kind | What it does |
+| --- | --- | --- | --- | --- |
+| `api_keys_list` | administer | No | Read | Your API keys and the claims not yet redeemed |
+| `api_key_create` | administer | Yes | Sensitive write | Makes an API key, delivered as a one-time claim |
+| `api_key_revoke` | administer | Yes | Sensitive write | Revokes an API key |
 
 ## What to ask
 

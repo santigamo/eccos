@@ -77,6 +77,7 @@ export const billingLinkCreate = defineTool({
   action: "administer",
   reads: [],
   stepUp: false,
+  sensitive: true,
   title: "Create a link to subscribe or manage billing",
   description: [
     "Makes a payment page link for an owner or admin to open in a browser; you cannot pay yourself. subscribe (the default) gives the checkout",

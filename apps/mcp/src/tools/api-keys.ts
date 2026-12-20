@@ -91,6 +91,7 @@ export const apiKeyCreate = defineTool({
   action: "administer",
   reads: [],
   stepUp: true,
+  sensitive: true,
   title: "Create an API key",
   description: [
     "Makes a /v1 API key, delivered by a one-time claim so it never passes through you: run the returned command (it writes ECCOS_API_KEY",
@@ -150,6 +151,7 @@ export const apiKeyRevoke = defineTool({
   action: "administer",
   reads: [],
   stepUp: true,
+  sensitive: true,
   title: "Revoke an API key",
   description: [
     "Revokes one API key at once and for good: every /v1 call with it is refused. Use it when a key leaked, or when a claim you made was",

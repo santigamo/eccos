@@ -21,6 +21,8 @@ const ORDER_UPDATE = {
   category: "UTILITY",
   components: [{ type: "BODY", text: "Hi {{1}}, order {{2}}." }],
 };
+/** Rejected, so template_edit's success path runs. */
+const ORDER_FIX = { ...ORDER_UPDATE, id: "900101", name: "order_fix", status: "REJECTED" };
 
 const { inbound, outbound, deliveries } = trafficFixture("acct-a", "w-live");
 
@@ -41,7 +43,7 @@ const FIXTURES: Record<string, AccountFixture> = {
       disconnected("w-gone", "partner_removed"),
       disconnected("w-banned", "account_disabled"),
     ]),
-    templates: { "w-live": { ok: true, data: { data: [ORDER_UPDATE] } } },
+    templates: { "w-live": { ok: true, data: { data: [ORDER_UPDATE, ORDER_FIX] } } },
     connectLink: { state: "connected", expiresAt: Date.UTC(2027, 0, 1), connectedPhone: "+34 600", creatorUserId: "someone" },
     connectSession: { ok: false, code: "platform_not_enabled" },
     inbound,
@@ -58,7 +60,7 @@ const FIXTURES: Record<string, AccountFixture> = {
   // Every write succeeds, so their success-path details are said too.
   succeeding: {
     resources: accountResources("acct-a", [activeWaba("w-live", "acct-a", ["4"])]),
-    templates: { "w-live": { ok: true, data: { data: [ORDER_UPDATE] } } },
+    templates: { "w-live": { ok: true, data: { data: [ORDER_UPDATE, ORDER_FIX] } } },
   },
 };
 
@@ -69,7 +71,7 @@ const CONTENT = { name: "order_update", language: "en_US", category: "UTILITY", 
 const ARGS: Record<string, Record<string, unknown>[]> = {
   templates_list: [{ name: "order" }],
   template_create: [CONTENT],
-  template_edit: [{ ...CONTENT, templateId: "900100" }],
+  template_edit: [{ ...CONTENT, name: "order_fix", templateId: "900101" }],
   template_delete: [{ templateId: "900100", name: "order_update" }],
   template_send_test: [SEND, { ...SEND, name: "missing" }],
   number_reference_set: [{ reference: "r-1" }],

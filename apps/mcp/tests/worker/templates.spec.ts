@@ -368,10 +368,13 @@ describe("template_create", () => {
 });
 
 describe("template_edit", () => {
+  const REJECTED_ORDER = { ...ORDER_UPDATE, status: "REJECTED" };
+  const seedRejected = (fixture: Partial<AccountFixture> = {}) =>
+    seedA({ templates: { "waba-a": templatesOf(REJECTED_ORDER, TRACK_LINK, PROMO, LOGIN_CODE) }, ...fixture });
   const EDIT = { templateId: "900100", name: "order_update", language: "en_US", bodyText: "Hi {{1}}, order {{2}} shipped.", bodyExamples: ["Ana", "A-1"] };
 
-  it("replaces one translation's content", async () => {
-    await seedA();
+  it("replaces one rejected translation's content", async () => {
+    await seedRejected();
     const client = await as();
     const result = await call(client, "template_edit", EDIT);
     await client.close();
@@ -391,7 +394,7 @@ describe("template_edit", () => {
   });
 
   it("runs the same content rules as create", async () => {
-    await seedA();
+    await seedRejected();
     const client = await as();
     const result = await call(client, "template_edit", { ...EDIT, bodyExamples: [] });
     await client.close();
@@ -402,16 +405,91 @@ describe("template_edit", () => {
 
   it.each([
     [{ ok: false, code: "not_found", detail: null }, 'WABA "waba-a" has no template with id "900100" named "order_update" in en_US. Call templates_list and pass the id, name and language of one row.'],
-    [{ ok: false, code: "invalid", detail: null }, expect.stringContaining("only APPROVED, REJECTED or PAUSED can be")],
+    [{ ok: false, code: "invalid", detail: null }, expect.stringContaining("the template's status changed and it can no longer be edited")],
     [{ ok: false, code: "graph", detail: "Edit limit reached" }, expect.stringContaining('Meta said: "Edit limit reached"')],
   ] as const)("explains the gateway's %j", async (refusal, message) => {
-    await seedA({ results: { editTemplate: refusal } });
+    await seedRejected({ results: { editTemplate: refusal } });
     const client = await as();
     const result = await call(client, "template_edit", EDIT);
     await client.close();
 
     expect(result.isError).toBe(true);
     expect(result.text).toEqual(message);
+  });
+
+  it("edits a PAUSED template and refuses a PENDING one", async () => {
+    await seedA({ templates: { "waba-a": templatesOf({ ...ORDER_UPDATE, status: "PAUSED" }) } });
+    let client = await as();
+    expect((await call(client, "template_edit", EDIT)).isError).toBeFalsy();
+    await client.close();
+
+    await seedA({ templates: { "waba-a": templatesOf({ ...ORDER_UPDATE, status: "PENDING" }) } });
+    client = await as();
+    const pending = await call(client, "template_edit", EDIT);
+    await client.close();
+    expect(pending.text).toContain('is PENDING, so it is not edited here');
+  });
+
+  it("matches the template by id, name and language, reading further pages", async () => {
+    // Another template with the same id prefix of name on page 1; the real one on page 2.
+    const other = { ...ORDER_UPDATE, id: "900100", name: "order_update_v2" };
+    await seedA({
+      templates: {
+        "waba-a": { ok: true, data: { data: [other], paging: { next: "https://graph/next", cursors: { after: "P2" } } } },
+        "waba-a@P2": templatesOf({ ...ORDER_UPDATE, status: "REJECTED" }),
+      },
+    });
+    const client = await as();
+    const result = await call(client, "template_edit", EDIT);
+    await client.close();
+
+    expect(result.isError).toBeFalsy();
+    expect((await writes("listTemplates")).map((entry) => entry.input)).toEqual([{ name: "order_update" }, { name: "order_update", after: "P2" }]);
+  });
+
+  it("edits nothing when the status cannot be read", async () => {
+    await seedA({ templates: { "waba-a": { ok: false, error: "boom" } } });
+    const client = await as();
+    const result = await call(client, "template_edit", EDIT);
+    await client.close();
+
+    expect(result.text).toBe("Could not read the template's status at Meta, so nothing was edited. Try again in a minute.");
+    expect(await writes("editTemplate")).toEqual([]);
+  });
+
+  it("edits nothing when ten pages go by without the template", async () => {
+    const more = { ok: true as const, data: { data: [], paging: { next: "https://graph/next", cursors: { after: "P" } } } };
+    await seedA({ templates: { "waba-a": more, "waba-a@P": more } });
+    const client = await as();
+    const result = await call(client, "template_edit", EDIT);
+    await client.close();
+
+    expect(result.text).toBe("Could not read the template's status at Meta, so nothing was edited. Try again in a minute.");
+    expect(await writes("listTemplates")).toHaveLength(10);
+    expect(await writes("editTemplate")).toEqual([]);
+  });
+
+  it("lets Meta answer for a template that is not listed", async () => {
+    await seedA({ templates: { "waba-a": templatesOf() }, results: { editTemplate: { ok: false, code: "not_found", detail: null } } });
+    const client = await as();
+    const result = await call(client, "template_edit", EDIT);
+    await client.close();
+
+    expect(result.text).toContain('has no template with id "900100" named "order_update" in en_US');
+  });
+
+  it("leaves an APPROVED template, which may be in use, to the console", async () => {
+    await seedA();
+    const client = await as();
+    const result = await call(client, "template_edit", EDIT);
+    await client.close();
+
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      'Template "order_update" (en_US) is APPROVED, so it is not edited here: only a REJECTED or PAUSED one is. An APPROVED template may be in use; edit it in the Eccos console. Nothing was edited.',
+    );
+    expect(await writes("editTemplate")).toEqual([]);
+    expect(auditLines()).toEqual([expect.objectContaining({ action: "template_edit", outcome: "failed", detail: "template_in_use" })]);
   });
 });
 

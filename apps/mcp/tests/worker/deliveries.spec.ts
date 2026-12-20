@@ -183,13 +183,30 @@ describe("delivery_retry", () => {
     ]);
   });
 
-  it("says a delivered forward is sent again", async () => {
+  it("does not send a delivered forward again", async () => {
     await gatewayStub.seed("acct-a", trafficFixture());
     const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
-    const result = await structuredOf(client, "delivery_retry", { deliveryId: 10 });
+    const text = errorOf(await call(client, "delivery_retry", { deliveryId: 10 }));
+    const after = await structuredOf(client, "delivery_get", { deliveryId: 10 });
     await client.close();
 
-    expect(result).toMatchObject({ previousStatus: "delivered", detail: expect.stringMatching(/^Queued: the webhook receives it again\./) });
+    expect(text).toBe(
+      "Forward 10 is delivered, so it is not sent again: that would put a second copy in the customer's system. Only a failed forward is retried.",
+    );
+    expect(after).toMatchObject({ delivery: { status: "delivered" } });
+    expect(audits().map((line) => [line.outcome, line.detail])).toEqual([["failed", "delivered"]]);
+  });
+
+  it("does not retry a pending forward, which the drain may deliver at any moment", async () => {
+    await gatewayStub.seed("acct-a", trafficFixture());
+    const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
+    const text = errorOf(await call(client, "delivery_retry", { deliveryId: 12 }));
+    await client.close();
+
+    expect(text).toBe(
+      "Forward 12 is pending, so it is not sent again: that would put a second copy in the customer's system. Only a failed forward is retried.",
+    );
+    expect(audits().map((line) => [line.outcome, line.detail])).toEqual([["failed", "pending"]]);
   });
 
   it("refuses a missing or redacted forward, audited as failed", async () => {

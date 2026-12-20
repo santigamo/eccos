@@ -107,6 +107,11 @@ export interface ToolDefinition<I extends z.ZodObject = z.ZodObject, O extends z
   name: string;
   action: AgentAction;
   stepUp: boolean;
+  /**
+   * Consequential or irreversible (Meta Muse's "Sensitive write"): a host asks the person on every
+   * call. The docs catalog labels it so (`docs-catalog.spec.ts`).
+   */
+  sensitive?: true;
   title: string;
   description: string;
   inputSchema: I;

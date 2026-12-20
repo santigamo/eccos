@@ -20,7 +20,7 @@ import {
 } from "@eccos/core/template-rules";
 import { z } from "zod";
 import { offer } from "./next";
-import { ToolError, defineTool } from "./registry";
+import { type McpActor, type ToolDeps, ToolError, defineTool } from "./registry";
 import { ownedPhone, ownedWaba, wabaIdInput } from "./scope";
 
 /** The console's recipient rule (`validateRecipient`): digits in international format, or a BSUID. */
@@ -323,15 +323,53 @@ export const templateCreate = defineTool({
 
 // --- template_edit ----------------------------------------------------------------------------
 
+const EDITABLE = new Set(["REJECTED", "PAUSED"]);
+/** Meta's name filter matches substrings, so the translation may sit a few pages in; past this, fail closed. */
+const EDIT_STATUS_PAGES = 10;
+
+const STATUS_UNKNOWN = () =>
+  new ToolError("Could not read the template's status at Meta, so nothing was edited. Try again in a minute.", "status_unknown");
+
+/** Only a template that is not in use is edited here: its status must be read, and be REJECTED or PAUSED. */
+async function refuseUnlessEditable(
+  deps: ToolDeps,
+  actor: McpActor,
+  wabaId: string,
+  input: { templateId: string; name: string; language: string },
+): Promise<void> {
+  const { gateway } = deps.for("view");
+  let after: string | undefined;
+  for (let page = 0; page < EDIT_STATUS_PAGES; page++) {
+    const listed = await gateway.listTemplates(wabaId, LIST_LIMIT, actor.accountId, { name: input.name, ...(after ? { after } : {}) });
+    if (!listed.ok) throw STATUS_UNKNOWN();
+    const { rows, nextCursor } = pageOf(listed.data);
+    const row = rows.find(
+      (candidate) => str(candidate.id) === input.templateId && candidate.name === input.name && candidate.language === input.language,
+    );
+    if (row) {
+      const status = str(row.status).toUpperCase();
+      if (EDITABLE.has(status)) return;
+      throw new ToolError(
+        `Template "${input.name}" (${input.language}) is ${status || "of unknown status"}, so it is not edited here: only a REJECTED or PAUSED one is. An APPROVED template may be in use; edit it in the Eccos console. Nothing was edited.`,
+        "template_in_use",
+      );
+    }
+    // Not listed at all: Meta answers not_found for the edit itself.
+    if (nextCursor === null) return;
+    after = nextCursor;
+  }
+  throw STATUS_UNKNOWN();
+}
+
 export const templateEdit = defineTool({
   name: "template_edit",
   action: "configure",
   stepUp: false,
   title: "Edit a message template",
   description: [
-    "Replaces the whole content of one translation of a template (anything left out is removed); its name and language stay. Only APPROVED,",
-    "REJECTED or PAUSED templates can be edited, an APPROVED one keeps its category, and Meta limits how often. The edit goes back to review.",
-    "Use it to fix a REJECTED template instead of creating a new name.",
+    "Replaces the whole content of one translation of a REJECTED or PAUSED template (anything left out is removed); its name and language",
+    "stay, and Meta limits how often. The edit goes back to review. Use it to fix a REJECTED template instead of creating a new name. An",
+    "APPROVED template may be in use, so it is edited in the Eccos console, not here.",
   ].join(" "),
   inputSchema: z.object({
     wabaId,
@@ -349,8 +387,8 @@ export const templateEdit = defineTool({
     detail: z.string(),
     nextTool: z.string().nullable(),
   }),
-  // It overwrites the content; the same edit again changes nothing more.
-  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  // It overwrites a template that is not in use (rejected or paused); the same edit again changes nothing more.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   audit: (input, output) => ({
     wabaId: output?.wabaId ?? input.wabaId ?? null,
     template: input.name,
@@ -362,6 +400,7 @@ export const templateEdit = defineTool({
     const edit = checked(() => validateTemplateEdit(input), "template_edit");
     const waba = await ownedWaba(deps, actor, input.wabaId);
     trail.note({ wabaId: waba.wabaId });
+    await refuseUnlessEditable(deps, actor, waba.wabaId, input);
     const result = await gateway.editTemplate({ wabaId: waba.wabaId, ...edit }, actor.accountId);
     if (!result.ok) {
       switch (result.code) {
@@ -375,14 +414,14 @@ export const templateEdit = defineTool({
           );
         case "invalid":
           throw new ToolError(
-            `Meta refused the edit: either the content breaks its format rules, or the template cannot be edited in its current status (only APPROVED, REJECTED or PAUSED can be, and an APPROVED one keeps its category).${metaSaid(result.detail)}`,
+            `Meta refused the edit: the content breaks its format rules, or the template's status changed and it can no longer be edited.${metaSaid(result.detail)}`,
             result.code,
           );
         case "rate_limited":
           throw RATE_LIMITED_AT_META("template_edit");
         default:
           throw new ToolError(
-            `Meta refused the edit.${metaSaid(result.detail)} Meta limits how often an approved template can be edited; if that is the reason, try again tomorrow.`,
+            `Meta refused the edit.${metaSaid(result.detail)} Meta limits how often a template can be edited; if that is the reason, try again tomorrow.`,
             result.code,
           );
       }
@@ -406,6 +445,7 @@ export const templateDelete = defineTool({
   name: "template_delete",
   action: "configure",
   stepUp: false,
+  sensitive: true,
   title: "Delete a message template",
   description: [
     "Deletes one translation of a template at Meta; its other languages stay. It cannot be undone: sends that use it fail, and Meta locks",
@@ -502,6 +542,7 @@ export const templateSendTest = defineTool({
   name: "template_send_test",
   action: "send",
   stepUp: false,
+  sensitive: true,
   title: "Send a template to one recipient",
   description: [
     "Sends one APPROVED template as a real WhatsApp message to one person. It reaches a real phone and Meta charges the business: send only",
