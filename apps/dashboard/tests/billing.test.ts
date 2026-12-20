@@ -196,7 +196,7 @@ describe("creem client", () => {
     expect(await creem.setNumbers(subscription({ units: 19 }), 2)).toBe(true);
     expect(await creem.setNumbers(subscription({ units: 19 }), 15)).toBe(false);
     expect(calls.map((call) => call.body)).toEqual([
-      { items: [{ id: "item_1", price_id: "pprice_1", units: 19 }], update_behavior: "proration-charge" },
+      { items: [{ id: "item_1", price_id: "pprice_1", units: 19 }], update_behavior: "proration-charge-immediately" },
       { items: [{ id: "item_1", price_id: "pprice_1", units: 8 }], update_behavior: "proration-none" },
     ]);
     expect(calls[0]?.url).toBe("https://test-api.creem.io/v1/subscriptions/sub_1");

@@ -125,7 +125,7 @@ export function creemClient(config: BillingConfig, fetcher: typeof fetch = fetch
       try {
         await call("POST", `/v1/subscriptions/${encodeURIComponent(subscription.id)}`, {
           items: [{ id: subscription.itemId, price_id: subscription.priceId, units }],
-          update_behavior: units > subscription.units ? "proration-charge" : "proration-none",
+          update_behavior: units > subscription.units ? "proration-charge-immediately" : "proration-none",
         });
       } catch (error) {
         // It stopped being active since it was read; the next run prices it.
