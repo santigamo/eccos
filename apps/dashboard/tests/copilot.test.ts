@@ -93,7 +93,7 @@ describe("POST /api/copilot/token", () => {
         accountId: flow.ref.accountId,
         role: "owner",
         sessionId: sessionId(),
-        stepUpUntil: null,
+        stepUpUntil: expect.any(Number),
         timeZone: null,
       },
       expiresAt,
@@ -245,14 +245,13 @@ describe("authorizeCopilot", () => {
     expect(await authorizeCopilot(authDeps(), RESOURCE, token)).toEqual({ ok: false, code: "invalid_token" });
   });
 
-  test("reads the session's step-up: fresh with TOTP, null when stale or without TOTP", async () => {
+  test("reads the session's step-up: always fresh without TOTP; with it, fresh when proved and null when stale", async () => {
     const token = await minted();
     const stepUp = async () => {
       const result = await authorizeCopilot(authDeps(), RESOURCE, token);
       return result.ok ? result.actor.stepUpUntil : "refused";
     };
-    flow.db.query(`UPDATE session SET "stepUpAt" = ?`).run(new Date(now).toISOString());
-    expect(await stepUp()).toBeNull();
+    expect(await stepUp()).toBeGreaterThan(Date.now() + 14 * MINUTE);
     enrollTotp(flow.db, "owner@corp.test");
     expect(await stepUp()).toBeGreaterThan(now + 14 * MINUTE);
     flow.db.query(`UPDATE session SET "stepUpAt" = ?`).run(new Date(now - 16 * MINUTE).toISOString());

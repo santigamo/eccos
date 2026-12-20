@@ -56,7 +56,7 @@ async function pendingRequest(now = Date.now()) {
 }
 
 describe("approving an elevation", () => {
-  test("needs a second factor; with one, the grant is elevated for 24 hours", async () => {
+  test("with a second factor, a stale one is refused; proved, the grant is elevated for 24 hours", async () => {
     const { db, d1, ref, requestId } = await pendingRequest();
     expect(await access.getAgentApproval({ data: { requestId } })).toEqual({
       state: "pending",
@@ -64,9 +64,11 @@ describe("approving an elevation", () => {
       workspaceName: "Shop",
       tool: "api_key_create",
     });
+    enrollTotp(db, "owner@corp.test");
+    db.query('UPDATE session SET "stepUpAt" = NULL').run();
     expect(await access.approveAgentRequest({ data: { requestId } })).toEqual({
       ok: false,
-      reason: "totp-required",
+      reason: "reauth-required",
     });
     expect((await readGrant(d1, ref)).elevatedUntil).toBeNull();
 

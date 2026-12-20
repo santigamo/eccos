@@ -1,6 +1,6 @@
 import type { StepUpReason } from "@eccos/auth-baseline/step-up";
 import { useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { invalidateRoutes, rootRouteId } from "../../lib/invalidate";
 import { useMessages } from "../../i18n/context";
 import { registerStepUpPrompt, settleStepUp } from "../../lib/step-up";
@@ -8,7 +8,6 @@ import { lockedMessage, twoFactorErrorMessage } from "../../lib/two-factor";
 import { type TwoFactorCopy, twoFactor } from "../../messages/two-factor";
 import { confirmStepUpCode } from "../../server/step-up";
 import { TwoFactorCodeForm } from "../auth/two-factor-code-form";
-import { TwoFactorSetup } from "./two-factor";
 import {
   Sheet,
   SheetContent,
@@ -54,18 +53,8 @@ export function StepUpSheet({
   const router = useRouter();
   const m = useMessages(twoFactor);
   const [reason, setReason] = useState<StepUpReason | null>(null);
-  // Enrolling here also stepped the session up. From then on the action that
-  // asked is confirmed, however the sheet comes to close.
-  const enrolled = useRef(false);
 
-  useEffect(
-    () =>
-      registerStepUpPrompt((next) => {
-        enrolled.current = false;
-        setReason(next);
-      }),
-    [],
-  );
+  useEffect(() => registerStepUpPrompt(setReason), []);
 
   function settle(ok: boolean) {
     // What the shell and the Numbers page know of the user (enrolled,
@@ -79,7 +68,7 @@ export function StepUpSheet({
     <Sheet
       open={reason !== null}
       onOpenChange={(open) => {
-        if (!open) settle(enrolled.current);
+        if (!open) settle(false);
       }}
     >
       <SheetContent
@@ -92,16 +81,7 @@ export function StepUpSheet({
           <SheetDescription>{copy?.prompt}</SheetDescription>
         </SheetHeader>
         <div className="px-4 pb-4">
-          {reason === "totp-required" ? (
-            <TwoFactorSetup
-              onEnrolled={() => {
-                enrolled.current = true;
-              }}
-              onDone={() => settle(true)}
-            />
-          ) : reason ? (
-            <TwoFactorCodeForm verify={verifyOnSession} onVerified={() => settle(true)} />
-          ) : null}
+          {reason ? <TwoFactorCodeForm verify={verifyOnSession} onVerified={() => settle(true)} /> : null}
         </div>
       </SheetContent>
     </Sheet>

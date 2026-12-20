@@ -56,12 +56,12 @@ describe("withStepUp", () => {
 
   test("a refusal is put to the operator, and the call runs again once they confirm", async () => {
     const shown = prompt(true);
-    for (const reason of ["totp-required", "reauth-required"] as const) {
+    for (const reason of ["reauth-required"] as const) {
       const action = sensitive(reason);
       expect(await withStepUp(action.call)).toEqual({ ok: true, data: "done" });
       expect(action.calls()).toBe(2);
     }
-    expect(shown).toEqual(["totp-required", "reauth-required"]);
+    expect(shown).toEqual(["reauth-required"]);
   });
 
   test("a declined prompt hands back the refusal and does not retry", async () => {
@@ -72,8 +72,8 @@ describe("withStepUp", () => {
   });
 
   test("with no prompt mounted the refusal still reaches the caller's own copy", async () => {
-    const action = sensitive("totp-required");
-    expect(await withStepUp(action.call)).toEqual(refusal("totp-required"));
+    const action = sensitive("reauth-required");
+    expect(await withStepUp(action.call)).toEqual(refusal("reauth-required"));
   });
 
   test("success and every other failure pass straight through, unasked", async () => {
@@ -87,7 +87,7 @@ describe("withStepUp", () => {
   test("a second prompt declines the first instead of leaving it waiting", async () => {
     unregister = registerStepUpPrompt(() => {});
     const first = promptStepUp("reauth-required");
-    const second = promptStepUp("totp-required");
+    const second = promptStepUp("reauth-required");
     expect(await first).toBe(false);
     settleStepUp(true);
     expect(await second).toBe(true);
@@ -104,8 +104,8 @@ describe("withStepUp", () => {
     closeDialog();
     expect(await inDialog).toBe(false);
 
-    const onPage = promptStepUp("totp-required");
-    expect(shell).toEqual(["totp-required"]);
+    const onPage = promptStepUp("reauth-required");
+    expect(shell).toEqual(["reauth-required"]);
     settleStepUp(true);
     expect(await onPage).toBe(true);
   });
@@ -125,7 +125,7 @@ describe("withStepUp", () => {
 describe("backup codes held at the app's root", () => {
   test("stay on screen when the surface that enrolled goes away, until confirmed", async () => {
     const leave = registerStepUpPrompt(() => {});
-    const enrolling = promptStepUp("totp-required");
+    const enrolling = promptStepUp("reauth-required");
     let saved = false;
     void showBackupCodes(["aaaa-bbbb"]).then(() => {
       saved = true;
@@ -159,7 +159,7 @@ describe("backup codes held at the app's root", () => {
 
 describe("copy", () => {
   test("one set of words per step-up, shared by the refusal and the sheet", () => {
-    for (const reason of ["totp-required", "reauth-required"] as const) {
+    for (const reason of ["reauth-required"] as const) {
       const copy = failureCopy(refusal(reason));
       expect(copy.title).toBe(twoFactorEn.stepUp[reason].title);
       expect(copy.detail).toContain("two-factor");
@@ -167,7 +167,7 @@ describe("copy", () => {
   });
 
   test("each step-up refusal has its own words, not the server's", () => {
-    for (const reason of ["totp-required", "reauth-required"] as const) {
+    for (const reason of ["reauth-required"] as const) {
       const copy = failureCopy(refusal(reason));
       expect(copy.title).not.toBe("Not allowed");
       expect(copy.detail).not.toContain("server words");

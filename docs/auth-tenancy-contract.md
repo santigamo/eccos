@@ -134,10 +134,10 @@ defaults; `operator` and `viewer` are configured custom roles):
 | Workspace rename | admin | — | `renameWorkspace` server function (§9): name only, never a slug; refused when the session moved to another workspace; the gateway account's name follows; ids-only audit line |
 | Organization delete | disabled in v1 | — | Rejected everywhere (§9) |
 
-"**Yes**" means: the acting user must have TOTP MFA enrolled (owner/admin roles) **and** have
-proved that second factor within the step-up window (15 minutes); otherwise the server demands
-re-authentication before executing the action. A password alone never renews it, and neither does
-a session's age. Reads never require step-up.
+"**Yes**" means: when the acting user has TOTP enrolled, they must have proved it within the
+step-up window (15 minutes); otherwise the server demands the code before executing the action. A
+password alone never renews it, and neither does a session's age. Two-factor is optional (§8): a
+user without it is never refused for step-up. Reads never require step-up.
 
 **The connection link is the one unauthenticated actor.** An admin makes a link for their
 workspace; whoever holds it may run Embedded Signup into that workspace from the public `/connect`
@@ -167,8 +167,8 @@ role. Sending has its own scope although the console gates it on `operate`, beca
 customer's money with Meta and reaches real people.
 
 For an agent, "**Yes**" in the step-up column means a live **elevation** on the grant. The grant's
-own user, currently an owner or admin, passed the console's step-up (TOTP, §8) at consent or on an
-approval page, and the elevation lasts 24 hours. It is a row in the auth D1, never a claim in the
+own user, currently an owner or admin, passed the console's step-up (§8: their TOTP code when they
+have one) at consent or on an approval page, and the elevation lasts 24 hours. It is a row in the auth D1, never a claim in the
 token. It ends at its expiry, when the grant is revoked, or when the person ends it under
 Connected agents. A demotion needs no handling: the live role check refuses first.
 
@@ -237,15 +237,16 @@ Connected agents. A demotion needs no handling: the live role check refuses firs
   reset, invitation, and security-notification email) with the provider chosen and configured in
   eccos-0x0.11. Provider secrets live only in Worker secrets/bindings; the interface ships in
   eccos-0x0.2 so auth flows are testable with a stub sender.
-- **MFA policy**: TOTP is **required for owner/admin roles before sensitive actions** — connection
-  links, export, erasure, membership/role changes, conversation retention, resubscribe and number
-  removal (§4). Enrollment
-  and enforcement are implemented (`eccos-eyel`; docs/auth-hardening.md, "Step-up enforcement");
-  this contract fixes the policy. **Setting up TOTP requires a code mailed to the account's
+- **MFA policy**: TOTP is **optional**. A user who set it up proves it before sensitive actions:
+  connection links, export, erasure, membership/role changes, conversation retention, resubscribe
+  and number removal (§4). A user without it is never blocked: it caused more failed setups than
+  the attacks it stopped (2026-12-20, `eccos-dhrr`). The cost is accepted: a stolen session of a
+  user without TOTP can change the forwarding target, and with it where customers' messages go.
+  Enforcement is implemented (`eccos-eyel`; docs/auth-hardening.md, "Step-up enforcement"). **Setting up TOTP requires a code mailed to the account's
   verified address**, so the password alone never yields a second factor, and every change to
   the second factor is notified by email.
-- **Recent-authentication step-up window: 15 minutes.** A sensitive action requires the second
-  factor to have been proved within the last 15 minutes, by a sign-in that included it or by the
+- **Recent-authentication step-up window: 15 minutes.** For a user with TOTP, a sensitive action
+  requires the second factor to have been proved within the last 15 minutes, by a sign-in that included it or by the
   step-up challenge on the current session; otherwise the code is asked for again first.
 - **Recovery** uses the email reset flow with **anti-enumeration generic responses** — identical
   responses and timing whether or not the address exists; reset links only work for verified,

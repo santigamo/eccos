@@ -67,10 +67,6 @@ export const en = {
 
   /** A sensitive action refused for step-up: the sheet's title (also the button that opens it) and what it asks. */
   stepUp: {
-    "totp-required": {
-      title: "Set up two-factor authentication",
-      prompt: "The action you started needs it. Set it up here and the action continues; the page behind stays as you left it.",
-    },
     "reauth-required": {
       title: "Confirm it's you",
       prompt:

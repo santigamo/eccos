@@ -97,7 +97,7 @@ export const ACTION_TOOLS: readonly CopilotTool[] = [
   }),
   action(webhookResubscribe, {
     confirm: "single",
-    description: "Asks Meta again to send an active WABA's events to Eccos. Needs the person's two-factor step-up from the last 15 minutes.",
+    description: "Asks Meta again to send an active WABA's events to Eccos. A person with two-factor needs to have confirmed their code in the last 15 minutes.",
     keep: ["status", "wabaId"],
   }),
   action(deliveriesRetryFailed, {

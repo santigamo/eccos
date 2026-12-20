@@ -156,21 +156,16 @@ export const es: NumbersCopy = {
     stepUp: {
       ownTitle: "¿Conectas tu propio número?",
       ownBody: {
-        "totp-required":
-          "No necesitas la verificación en dos pasos para eso. Conéctalo aquí o copia la dirección de esta página para abrirla en otro dispositivo.",
         "reauth-required":
           "No necesitas un código de verificación para eso. Conéctalo aquí o copia la dirección de esta página para abrirla en otro dispositivo.",
       },
       connectHere: "Conectar aquí",
       copyPage: "Copiar dirección de la página",
       otherBody: {
-        "totp-required":
-          "Un enlace de conexión permite a cualquiera que lo tenga añadir un número a este espacio de trabajo sin iniciar sesión, así que crear uno requiere la verificación en dos pasos.",
         "reauth-required":
           "Un enlace de conexión permite a cualquiera que lo tenga añadir un número a este espacio de trabajo sin iniciar sesión, así que crear uno necesita de nuevo tu código de verificación.",
       },
       proceed: {
-        "totp-required": "Configurar verificación en dos pasos",
         "reauth-required": "Confirmar con código",
       },
     },

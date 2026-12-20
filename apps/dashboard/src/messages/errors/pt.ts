@@ -50,11 +50,6 @@ export const pt: ErrorCopy = {
         detail:
           "A sua função neste espaço de trabalho não permite isso. Peça a um proprietário ou admin que a amplie.",
       },
-      "totp-required": {
-        title: "Configure a verificação em duas etapas",
-        detail:
-          "Esta ação é protegida. Configure a verificação em duas etapas em Configurações e tente de novo.",
-      },
       "reauth-required": {
         title: "Confirme que é você",
         detail:

@@ -49,11 +49,6 @@ export const es: ErrorCopy = {
         detail:
           "Tu rol en este espacio de trabajo no permite hacer esto. Pide a un propietario o a un admin que lo amplíe.",
       },
-      "totp-required": {
-        title: "Configura la verificación en dos pasos",
-        detail:
-          "Esta acción está protegida. Configura la verificación en dos pasos en Ajustes y vuelve a intentarlo.",
-      },
       "reauth-required": {
         title: "Confirma que eres tú",
         detail:

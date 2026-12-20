@@ -64,11 +64,6 @@ export const en = {
         detail:
           "Your role in this workspace does not allow this. Ask an owner or an admin to widen it.",
       },
-      "totp-required": {
-        title: "Set up two-factor authentication",
-        detail:
-          "This action is protected. Set up two-factor authentication under Settings, then try again.",
-      },
       "reauth-required": {
         title: "Confirm it's you",
         detail:

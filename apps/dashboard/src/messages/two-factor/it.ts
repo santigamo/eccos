@@ -63,10 +63,6 @@ export const it: TwoFactorCopy = {
   },
 
   stepUp: {
-    "totp-required": {
-      title: "Configura la verifica in due passaggi",
-      prompt: "L'azione che hai avviato la richiede. Configurala qui e l'azione prosegue; la pagina sullo sfondo resta com'era.",
-    },
     "reauth-required": {
       title: "Conferma che sei tu",
       prompt:

@@ -135,9 +135,9 @@ describe("stepUpRefusal", () => {
   const at = (secondsAgo: number) => ({ stepUpAt: new Date(now - secondsAgo * 1000) });
   const user = { twoFactorEnabled: true };
 
-  test("no TOTP is refused before freshness is even looked at", () => {
-    expect(stepUpRefusal({ user: {}, session: at(0) }, now)).toBe("totp-required");
-    expect(stepUpRefusal({ user: { twoFactorEnabled: false }, session: at(0) }, now)).toBe("totp-required");
+  test("two-factor is optional: without TOTP nothing is refused", () => {
+    expect(stepUpRefusal({ user: {} }, now)).toBeNull();
+    expect(stepUpRefusal({ user: { twoFactorEnabled: false }, session: { stepUpAt: null } }, now)).toBeNull();
   });
 
   test("the window is 15 minutes, exclusive at the edge", () => {
@@ -158,9 +158,9 @@ describe("stepUpRefusal", () => {
 });
 
 describe("requireStepUp", () => {
-  test("a session without TOTP is told to enroll", async () => {
+  test("a session without TOTP passes: two-factor is optional", async () => {
     const { auth, headers } = await signedIn();
-    expect(await reasonOf(requireStepUp(auth, headers()))).toBe("totp-required");
+    await requireStepUp(auth, headers());
   });
 
   test("no session is unauthenticated, not a step-up prompt", async () => {
@@ -384,7 +384,6 @@ describe("attack: a stale stolen cookie plus the password", () => {
     const code = (value: string) => new APIError("FORBIDDEN", { code: value, message: "x" });
     expect(stepUpReasonOfError(code("SESSION_NOT_FRESH"))).toBeNull();
     expect(stepUpReasonOfError(code("STEP_UP_REQUIRED"))).toBe("reauth-required");
-    expect(stepUpReasonOfError(code("TOTP_REQUIRED"))).toBe("totp-required");
   });
 
   test("every guarded account path is a real endpoint", async () => {
@@ -523,9 +522,7 @@ describe("sessions minted without a second factor", () => {
     const cookie = cookiesOf(verified);
     expect(cookie).toContain("session_token");
 
-    const headers = new Headers({ cookie });
-    expect(await reasonOf(requireStepUp(auth, headers))).toBe("totp-required");
-    // Enrolled or not, a session that never proved a factor is not stepped up.
+    // Once the account has a factor, a session that never proved it is not stepped up.
     db.query('UPDATE user SET "twoFactorEnabled" = 1').run();
     expect(await reasonOf(requireStepUp(auth, new Headers({ cookie })))).toBe("reauth-required");
   });
@@ -558,7 +555,6 @@ describe("attack: enrolling the thief's own authenticator", () => {
       auth.api.enableTwoFactor({ body: { password: PASSWORD }, headers: headers() }),
     ).rejects.toMatchObject({ body: { code: "EMAIL_CODE_REQUIRED" } });
     expect(factors(db)).toEqual({ n: 0 });
-    expect(await reasonOf(requireStepUp(auth, headers()))).toBe("totp-required");
   });
 
   test("a mailed code gets one attempt: a wrong guess spends it, and so does using it", async () => {
@@ -676,7 +672,7 @@ describe("attack: enrolling the thief's own authenticator", () => {
     await startEnrollment(ctx);
     expect(
       await refusal(await ctx.post("/two-factor/get-totp-uri", { password: PASSWORD }, ctx.cookie)),
-    ).toEqual([403, "TOTP_REQUIRED"]);
+    ).toEqual([403, "TOTP_NOT_ENABLED"]);
   });
 });
 
@@ -738,18 +734,19 @@ describe("Better Auth organization endpoints (invitations, role changes)", () =>
   }
   const invitations = (db: Database) => db.query("SELECT COUNT(*) AS n FROM invitation").get();
 
-  test("an invitation is refused without TOTP, then with a stale step-up, then sent", async () => {
+  test("an invitation goes out without TOTP; with it, a stale step-up is refused, then it is sent", async () => {
     const { db, invite } = await withOrganization();
-    expect(await refusal(await invite())).toEqual([403, "TOTP_REQUIRED"]);
+    expect((await invite(undefined, "first@corp.test")).status).toBe(200);
+    expect(invitations(db)).toEqual({ n: 1 });
 
     enrollTotp(db, EMAIL);
     goStale(db);
     expect(await refusal(await invite())).toEqual([...STALE]);
-    expect(invitations(db)).toEqual({ n: 0 });
+    expect(invitations(db)).toEqual({ n: 1 });
 
     enrollTotp(db, EMAIL);
     expect((await invite()).status).toBe(200);
-    expect(invitations(db)).toEqual({ n: 1 });
+    expect(invitations(db)).toEqual({ n: 2 });
   });
 
   test("a role that may not invite gets the permission error, not a prompt to enroll", async () => {
@@ -769,7 +766,7 @@ describe("Better Auth organization endpoints (invitations, role changes)", () =>
       ["/organization/remove-member", { memberIdOrEmail: EMAIL, organizationId: org.id }],
     ] as const) {
       const [status, code] = await refusal(await post(path, body, viewer));
-      expect([path, status >= 400, code === "TOTP_REQUIRED" || code === "STEP_UP_REQUIRED"]).toEqual([
+      expect([path, status >= 400, code === "STEP_UP_REQUIRED"]).toEqual([
         path,
         true,
         false,
