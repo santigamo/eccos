@@ -57,8 +57,8 @@ export function StepUpSheet({
   useEffect(() => registerStepUpPrompt(setReason), []);
 
   function settle(ok: boolean) {
-    // What the shell and the Numbers page know of the user (enrolled,
-    // stepped up) is now out of date.
+    // What the shell and the Numbers page know of the user (stepped up) is
+    // now out of date.
     if (ok) void invalidateRoutes(router, rootRouteId, "/numbers");
     settleStepUp(ok);
   }

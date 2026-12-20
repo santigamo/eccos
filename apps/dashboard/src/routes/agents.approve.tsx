@@ -12,7 +12,7 @@ import { Page } from "../ui";
 
 /**
  * The approval page an agent's step-up tool links to (design § 3.3): the grant's own user, still
- * owner or admin, confirms their second factor and allows that agent's sensitive actions for 24
+ * owner or admin, confirms (with their second factor, if they set one up) and allows that agent's sensitive actions for 24
  * hours. A request for anyone else reads as gone.
  */
 export const Route = createFileRoute("/agents/approve")({

@@ -1,15 +1,14 @@
 # Step-up
 
-Sensitive console actions need two-factor authentication (TOTP) and a step-up from the last 15 minutes. The table below lists every one of them: attaching a number, connection links, API keys, conversation retention, the forwarding target, resubscribing, and member changes. Without TOTP the action is refused and the console offers to set it up. With a step-up older than 15 minutes it asks for a code again. Reads are not gated.
+Two-factor authentication (TOTP) is optional. For a user who set it up, sensitive console actions need a step-up from the last 15 minutes. The table below lists every one of them: attaching a number, connection links, API keys, conversation retention, the forwarding target, resubscribing, and member changes. A user without TOTP passes; with a step-up older than 15 minutes the console asks for a code again. Reads are not gated.
 
 ## Sub-features
 
 - `stepup-covers-source` keeps the table below equal to the server functions the source protects.
-- `stepup-refused-without-totp` refuses every protected server function for a user without TOTP, while a read passes.
+- `stepup-passes-without-totp` lets every protected server function past the gate for a user without TOTP.
 - `stepup-wrong-code` refuses a wrong TOTP code.
 - `stepup-passes-after` lets every protected server function past the gate once TOTP is on and the step-up is fresh.
 - `stepup-refused-when-aged` refuses every protected server function once the step-up is 16 minutes old.
-- `stepup-console-setup` sets up TOTP from the dialog a sensitive action opens, then finishes that action.
 - `stepup-console-confirm` keeps `Confirm it's you` open on a wrong code and finishes the action on the right one.
 
 ## How to get to it (user POV)

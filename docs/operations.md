@@ -379,7 +379,7 @@ tool):
   first enabled; `false` disables it and returns `null`.
 
 The platform then sets its return origin itself, in the console's Webhooks screen (owners and
-admins; changing or removing one asks for their two-factor code). Until it does, notices flow but
+admins; changing or removing one asks for their two-factor code when they set one up). Until it does, notices flow but
 `POST /v1/connect-sessions` answers `400 return_origin_not_set`. The origin is checked when a
 session is created and again when the customer's browser comes back: after a change, a removal or
 a disable, a session's browser stays on the gateway's own result page instead of returning (no open

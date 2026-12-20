@@ -75,7 +75,7 @@ export function ConnectLinkPanel({
   // Only the call that makes a link returns its address: Eccos keeps a hash.
   const [url, setUrl] = useState<string | null>(null);
   // Step-up is explained here before opening the sheet, so a customer connecting
-  // their own number is never stopped by two-factor setup.
+  // their own number is never stopped by a code prompt.
   const [stepUp, setStepUp] = useState<{ reason: StepUpReason; fresh: boolean } | null>(null);
   const [pending, setPending] = useState(true);
 
