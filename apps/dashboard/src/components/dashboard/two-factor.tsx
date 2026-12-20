@@ -92,7 +92,6 @@ function startError(code: string | undefined, fallback: string, m: TwoFactorCopy
  * secret exists. An account without a password (Google only) has the code alone.
  */
 function StartStep({ onStarted }: { onStarted: (setup: Setup) => void }) {
-  // Not fixed ids: the panel and the step-up sheet can be mounted together.
   const id = useId();
   const m = useMessages(twoFactor);
   const hasPassword = useHasPassword();

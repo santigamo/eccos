@@ -572,8 +572,8 @@ The new workspace stays, empty. Nothing in it needs cleaning up.
 ## Removing a WABA
 
 Workspace owners and admins remove a number themselves: on the console's Numbers page, the row's
-menu → **Remove number**, or **Remove** on a disconnected WABA. It needs a fresh second factor
-(step-up row `remove-number`). That calls `GatewayApi.removeAccountWaba(wabaId, accountId)`, which
+menu → **Remove number**, or **Remove** on a disconnected WABA. A user who set up two-factor confirms a fresh
+code (step-up row `remove-number`). That calls `GatewayApi.removeAccountWaba(wabaId, accountId)`, which
 runs the same removal as the operator call below; the console's confirmation stands in for
 `confirmActiveWabaId`, so an active WABA is removed too. It removes the whole WABA, every number on
 it. The console logs an audit line (`action = waba_remove`, ids and the phone count), also when it

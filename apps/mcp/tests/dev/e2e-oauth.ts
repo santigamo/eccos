@@ -208,11 +208,12 @@ const requestId = approvalUrl.searchParams.get("request") as string;
 const page = await browse(approvalUrl.pathname + approvalUrl.search, { headers: { accept: "text/html" } });
 record("GET /agents/approve (signed in as the grant's user)", { status: page.status });
 record("getAgentApproval", await serverFn("getAgentApproval", { requestId }));
-record("approveAgentRequest without a second factor", await serverFn("approveAgentRequest", { requestId }));
-// TOTP enrollment and its code are the console's existing step-up (PR #78), not this change:
-// stand in for them the way tests/helpers/step-up.ts does, then approve through the page's call.
+// Two-factor is optional; a user who set it up approves with a fresh code. Stand in for the
+// enrollment the way tests/helpers/step-up.ts does: enrolled and stale is refused, then fresh passes.
+d1(`update user set twoFactorEnabled = 1 where email = '${email}'`);
+record("approveAgentRequest with a stale second factor", await serverFn("approveAgentRequest", { requestId }));
 d1(
-  `update user set twoFactorEnabled = 1 where email = '${email}'; update session set stepUpAt = strftime('%Y-%m-%dT%H:%M:%fZ','now') where userId = (select id from user where email = '${email}')`,
+  `update session set stepUpAt = strftime('%Y-%m-%dT%H:%M:%fZ','now') where userId = (select id from user where email = '${email}')`,
 );
 record("approveAgentRequest after step-up", await serverFn("approveAgentRequest", { requestId }));
 await call("connect_link_create");

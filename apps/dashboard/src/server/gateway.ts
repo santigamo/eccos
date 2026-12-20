@@ -2332,7 +2332,7 @@ export const getDeployment = createServerFn({ method: "GET" }).handler(async ():
 
 /**
  * Write the account's forwarding target. Changing or removing one that exists redirects every
- * number's events, so it takes a fresh second factor (`forwarding-target`); the first one does not.
+ * number's events, so it takes step-up (`forwarding-target`, a fresh code for a user with two-factor); the first one does not.
  */
 export const setAccountWebhook = createServerFn({ method: "POST" })
   .validator(validateSubscriberInput)
@@ -2380,7 +2380,7 @@ export function validateReturnOriginInput(input: unknown): { origin: string | nu
 
 /**
  * Write the platform's return origin. Changing or removing one that exists sends customers somewhere
- * else, so it takes a fresh second factor (`return-origin`); the first one does not.
+ * else, so it takes step-up (`return-origin`); the first one does not.
  */
 export const setPlatformReturnOrigin = createServerFn({ method: "POST" })
   .validator(validateReturnOriginInput)
@@ -2430,7 +2430,7 @@ export const setSubscriberConfig = createServerFn({ method: "POST" })
         async (gateway, scope) => {
           const { wabaId: _wabaId, ...input } = data;
           // The number's own target overrides the workspace's, so replacing whichever one it
-          // forwards to takes the same second factor as changing the workspace target.
+          // forwards to takes the same step-up as changing the workspace target.
           const existing = (await gateway.getSubscriberConfig(scope.wabaId, scope.accountId)).url !== null;
           const actor = await requireActor(existing ? "forwarding-target" : "configure");
           const audit = (outcome: "success" | "failed") =>
@@ -2494,8 +2494,8 @@ export const recheckNumber = createServerFn({ method: "POST" })
 
 /**
  * Remove one WABA, and its numbers, from the workspace: the same removal the
- * operator's `removeWaba` runs. Admin+ with a fresh second factor (the
- * `remove-number` step-up row). The page's AlertDialog is the confirmation, so
+ * operator's `removeWaba` runs. Admin+ and step-up (the `remove-number`
+ * row). The page's AlertDialog is the confirmation, so
  * an active WABA is removed too.
  */
 export const removeNumber = createServerFn({ method: "POST" })

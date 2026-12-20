@@ -1,6 +1,6 @@
 /**
  * The person's side of an agent's grant (tasks 1.4 and 1.4a): only the grant's own user, still
- * owner or admin, with TOTP and a recent second factor approves an elevation; a request expires;
+ * owner or admin, approves an elevation (with a recent code when they set up two-factor); a request expires;
  * Connected agents lists the grant, ends its elevation, and revokes it.
  */
 
