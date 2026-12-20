@@ -105,6 +105,7 @@ export const connectLinkCreate = defineTool({
   action: "administer",
   reads: [],
   stepUp: true,
+  sensitive: true,
   title: "Create the link to connect a WhatsApp number",
   description: [
     "Makes this workspace's single-use connection link, valid 7 days, that a person opens in a browser to connect a WhatsApp number through",
@@ -180,6 +181,7 @@ export const connectSessionCreate = defineTool({
   action: "administer",
   reads: [],
   stepUp: true,
+  sensitive: true,
   title: "Create a connect session for a platform's customer",
   description: [
     "For a workspace Eccos enabled as a platform: makes a one-time, short-lived link the platform's customer opens to connect their WhatsApp",

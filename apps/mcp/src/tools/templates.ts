@@ -20,7 +20,7 @@ import {
 } from "@eccos/core/template-rules";
 import { z } from "zod";
 import { offer } from "./next";
-import { ToolError, defineTool } from "./registry";
+import { type McpActor, type ToolDeps, ToolError, defineTool } from "./registry";
 import { ownedPhone, ownedWaba, wabaIdInput } from "./scope";
 
 /** The console's recipient rule (`validateRecipient`): digits in international format, or a BSUID. */
@@ -323,15 +323,39 @@ export const templateCreate = defineTool({
 
 // --- template_edit ----------------------------------------------------------------------------
 
+const EDITABLE = new Set(["REJECTED", "PAUSED"]);
+
+/** Only a template that is not in use is edited here: its status must be read, and be REJECTED or PAUSED. */
+async function refuseUnlessEditable(
+  deps: ToolDeps,
+  actor: McpActor,
+  wabaId: string,
+  input: { templateId: string; name: string; language: string },
+): Promise<void> {
+  const listed = await deps.for("view").gateway.listTemplates(wabaId, LIST_LIMIT, actor.accountId, { name: input.name });
+  if (!listed.ok) throw new ToolError("Could not read the template's status at Meta, so nothing was edited. Try again in a minute.", "status_unknown");
+  const { rows, nextCursor } = pageOf(listed.data);
+  const row = rows.find((candidate) => str(candidate.id) === input.templateId);
+  // Not on the only page: let Meta answer not_found as before.
+  if (!row && nextCursor === null) return;
+  const status = str(row?.status).toUpperCase();
+  if (!EDITABLE.has(status)) {
+    throw new ToolError(
+      `Template "${input.name}" (${input.language}) is ${status || "of unknown status"}, so it is not edited here: only a REJECTED or PAUSED one is. An APPROVED template may be in use; edit it in the Eccos console. Nothing was edited.`,
+      "template_in_use",
+    );
+  }
+}
+
 export const templateEdit = defineTool({
   name: "template_edit",
   action: "configure",
   stepUp: false,
   title: "Edit a message template",
   description: [
-    "Replaces the whole content of one translation of a template (anything left out is removed); its name and language stay. Only APPROVED,",
-    "REJECTED or PAUSED templates can be edited, an APPROVED one keeps its category, and Meta limits how often. The edit goes back to review.",
-    "Use it to fix a REJECTED template instead of creating a new name.",
+    "Replaces the whole content of one translation of a REJECTED or PAUSED template (anything left out is removed); its name and language",
+    "stay, and Meta limits how often. The edit goes back to review. Use it to fix a REJECTED template instead of creating a new name. An",
+    "APPROVED template may be in use, so it is edited in the Eccos console, not here.",
   ].join(" "),
   inputSchema: z.object({
     wabaId,
@@ -349,8 +373,8 @@ export const templateEdit = defineTool({
     detail: z.string(),
     nextTool: z.string().nullable(),
   }),
-  // It overwrites the content; the same edit again changes nothing more.
-  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  // It overwrites a template that is not in use (rejected or paused); the same edit again changes nothing more.
+  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   audit: (input, output) => ({
     wabaId: output?.wabaId ?? input.wabaId ?? null,
     template: input.name,
@@ -362,6 +386,7 @@ export const templateEdit = defineTool({
     const edit = checked(() => validateTemplateEdit(input), "template_edit");
     const waba = await ownedWaba(deps, actor, input.wabaId);
     trail.note({ wabaId: waba.wabaId });
+    await refuseUnlessEditable(deps, actor, waba.wabaId, input);
     const result = await gateway.editTemplate({ wabaId: waba.wabaId, ...edit }, actor.accountId);
     if (!result.ok) {
       switch (result.code) {
@@ -406,6 +431,7 @@ export const templateDelete = defineTool({
   name: "template_delete",
   action: "configure",
   stepUp: false,
+  sensitive: true,
   title: "Delete a message template",
   description: [
     "Deletes one translation of a template at Meta; its other languages stay. It cannot be undone: sends that use it fail, and Meta locks",
@@ -502,6 +528,7 @@ export const templateSendTest = defineTool({
   name: "template_send_test",
   action: "send",
   stepUp: false,
+  sensitive: true,
   title: "Send a template to one recipient",
   description: [
     "Sends one APPROVED template as a real WhatsApp message to one person. It reaches a real phone and Meta charges the business: send only",

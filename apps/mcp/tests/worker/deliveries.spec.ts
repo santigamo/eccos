@@ -183,13 +183,18 @@ describe("delivery_retry", () => {
     ]);
   });
 
-  it("says a delivered forward is sent again", async () => {
+  it("does not send a delivered forward again, which only the console does", async () => {
     await gatewayStub.seed("acct-a", trafficFixture());
     const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
-    const result = await structuredOf(client, "delivery_retry", { deliveryId: 10 });
+    const text = errorOf(await call(client, "delivery_retry", { deliveryId: 10 }));
+    const after = await structuredOf(client, "delivery_get", { deliveryId: 10 });
     await client.close();
 
-    expect(result).toMatchObject({ previousStatus: "delivered", detail: expect.stringMatching(/^Queued: the webhook receives it again\./) });
+    expect(text).toBe(
+      "Forward 10 was delivered. Sending it again would put a second copy in the customer's system, so that is done in the Eccos console, not here.",
+    );
+    expect(after).toMatchObject({ delivery: { status: "delivered" } });
+    expect(audits().map((line) => [line.outcome, line.detail])).toEqual([["failed", "delivered"]]);
   });
 
   it("refuses a missing or redacted forward, audited as failed", async () => {

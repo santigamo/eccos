@@ -159,8 +159,8 @@ export const deliveryRetry = defineTool({
   stepUp: false,
   title: "Retry one webhook forward",
   description: [
-    "Queues one forward to the webhook again: a failed one is retried, a delivered one sent again with the same x-idempotency-key. Fix the",
-    "webhook first; each retry reaches the customer's system.",
+    "Queues one failed forward to the webhook again. Fix the webhook first; the retry reaches the customer's system. A delivered",
+    "forward is not sent again from here: a second copy is the Eccos console's call.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput, deliveryId }),
   outputSchema: z.object({
@@ -177,6 +177,14 @@ export const deliveryRetry = defineTool({
     const { gateway } = deps.for("operate");
     const waba = await trafficWaba(deps, actor, input.wabaId);
     trail.note({ wabaId: waba.wabaId });
+    // Sending a delivered batch again lands a second copy downstream; the console's RPC keeps that.
+    const row = await deps.for("view").gateway.getDelivery(input.deliveryId, waba.wabaId, actor.accountId);
+    if (row?.status === "delivered") {
+      throw new ToolError(
+        `Forward ${input.deliveryId} was delivered. Sending it again would put a second copy in the customer's system, so that is done in the Eccos console, not here.`,
+        "delivered",
+      );
+    }
     const result = await gateway.retryDelivery(input.deliveryId, waba.wabaId, actor.accountId);
     if (!result.ok && result.previousStatus === null) {
       throw new ToolError(
@@ -193,7 +201,7 @@ export const deliveryRetry = defineTool({
     if (!result.ok) throw new ToolError(`Forward ${input.deliveryId} cannot be retried: retention removed its events, so only its metadata remains.`, "redacted");
     const previousStatus = result.previousStatus as string;
     trail.detail(previousStatus);
-    const fact = previousStatus === "delivered" ? "Queued: the webhook receives it again." : "Queued for another attempt.";
+    const fact = "Queued for another attempt.";
     return {
       status: "queued" as const,
       wabaId: waba.wabaId,
@@ -208,6 +216,7 @@ export const deliveriesRetryFailed = defineTool({
   name: "deliveries_retry_failed",
   action: "operate",
   stepUp: false,
+  sensitive: true,
   title: "Retry failed webhook forwards",
   description: [
     `Queues again every failed forward of one WABA queued between from and to (at most ${MAX_RETRY_WINDOW_DAYS} days apart), after the webhook was fixed. Each goes out with the same`,
@@ -256,6 +265,7 @@ export const heldEventsReplay = defineTool({
   name: "held_events_replay",
   action: "administer",
   stepUp: false,
+  sensitive: true,
   title: "Forward the events held while paused",
   description: [
     "Forwards, oldest first, the events every WABA kept while the workspace was paused for billing. A late backlog can make the customer's",

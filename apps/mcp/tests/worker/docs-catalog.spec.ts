@@ -30,16 +30,17 @@ describe("docs: the tool catalog in apps/docs mcp.md", () => {
     expect(catalog().sort(byName)).toEqual(shipped.sort(byName));
   });
 
-  it("labels a tool Read exactly when it is read-only, and Sensitive write when it needs approval, is destructive, sends or forwards", () => {
+  it("labels each tool's kind as the tool declares it: Read if read-only, Sensitive write if sensitive, else Write", () => {
     const kinds = new Map(rows().map((row) => [row.name, row.kind]));
     for (const tool of TOOLS) {
-      const kind = kinds.get(tool.name);
-      expect([tool.name, kind === "Read"]).toEqual([tool.name, tool.annotations.readOnlyHint === true]);
-      // `send` reaches a real person; a writing `operate` tool forwards stored events to the customer's system.
-      const sensitive =
-        tool.stepUp || tool.annotations.destructiveHint || tool.action === "send" || (tool.action === "operate" && !tool.annotations.readOnlyHint);
-      if (sensitive) expect([tool.name, kind]).toEqual([tool.name, "Sensitive write"]);
+      const declared = tool.annotations.readOnlyHint ? "Read" : tool.sensitive ? "Sensitive write" : "Write";
+      expect([tool.name, kinds.get(tool.name)]).toEqual([tool.name, declared]);
     }
+  });
+
+  it("declares every sending or destructive tool sensitive", () => {
+    const loose = TOOLS.filter((tool) => (tool.action === "send" || tool.annotations.destructiveHint) && !tool.sensitive);
+    expect(loose.map((tool) => tool.name)).toEqual([]);
   });
 
   it("names the sensitive tools in prose exactly as the catalog marks them", () => {

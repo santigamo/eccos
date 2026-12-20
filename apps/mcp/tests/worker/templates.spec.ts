@@ -368,10 +368,13 @@ describe("template_create", () => {
 });
 
 describe("template_edit", () => {
+  const REJECTED_ORDER = { ...ORDER_UPDATE, status: "REJECTED" };
+  const seedRejected = (fixture: Partial<AccountFixture> = {}) =>
+    seedA({ templates: { "waba-a": templatesOf(REJECTED_ORDER, TRACK_LINK, PROMO, LOGIN_CODE) }, ...fixture });
   const EDIT = { templateId: "900100", name: "order_update", language: "en_US", bodyText: "Hi {{1}}, order {{2}} shipped.", bodyExamples: ["Ana", "A-1"] };
 
-  it("replaces one translation's content", async () => {
-    await seedA();
+  it("replaces one rejected translation's content", async () => {
+    await seedRejected();
     const client = await as();
     const result = await call(client, "template_edit", EDIT);
     await client.close();
@@ -391,7 +394,7 @@ describe("template_edit", () => {
   });
 
   it("runs the same content rules as create", async () => {
-    await seedA();
+    await seedRejected();
     const client = await as();
     const result = await call(client, "template_edit", { ...EDIT, bodyExamples: [] });
     await client.close();
@@ -405,13 +408,27 @@ describe("template_edit", () => {
     [{ ok: false, code: "invalid", detail: null }, expect.stringContaining("only APPROVED, REJECTED or PAUSED can be")],
     [{ ok: false, code: "graph", detail: "Edit limit reached" }, expect.stringContaining('Meta said: "Edit limit reached"')],
   ] as const)("explains the gateway's %j", async (refusal, message) => {
-    await seedA({ results: { editTemplate: refusal } });
+    await seedRejected({ results: { editTemplate: refusal } });
     const client = await as();
     const result = await call(client, "template_edit", EDIT);
     await client.close();
 
     expect(result.isError).toBe(true);
     expect(result.text).toEqual(message);
+  });
+
+  it("leaves an APPROVED template, which may be in use, to the console", async () => {
+    await seedA();
+    const client = await as();
+    const result = await call(client, "template_edit", EDIT);
+    await client.close();
+
+    expect(result.isError).toBe(true);
+    expect(result.text).toBe(
+      'Template "order_update" (en_US) is APPROVED, so it is not edited here: only a REJECTED or PAUSED one is. An APPROVED template may be in use; edit it in the Eccos console. Nothing was edited.',
+    );
+    expect(await writes("editTemplate")).toEqual([]);
+    expect(auditLines()).toEqual([expect.objectContaining({ action: "template_edit", outcome: "failed", detail: "template_in_use" })]);
   });
 });
 

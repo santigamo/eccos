@@ -25,7 +25,7 @@ const TOOLS = {
   number_health_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   template_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   template_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  template_edit: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  template_edit: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   template_send_test: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   templates_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   webhook_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
