@@ -31,6 +31,13 @@ export const pt: ShellCopy = {
     },
   },
 
+  mcp: {
+    label: "Assistentes de IA",
+    title: "Use o Eccos pela sua IA",
+    body: "Claude, ChatGPT, Muse e mais",
+    open: "Conectar sua IA",
+  },
+
   rail: { collapse: "Recolher", expand: "Expandir", collapseSidebar: "Recolher a barra lateral", expandSidebar: "Expandir a barra lateral" },
 
   user: {

@@ -19,7 +19,7 @@ import { CopyButton } from "./copy-button";
 import { ERROR_CLASS, IDENTITY_TIER, SECONDARY_TIER, SUPPORT_TIER } from "./plain-table";
 import { Row, Rows, SectionFrame, SettingsSection } from "./settings-section";
 
-const MCP_GUIDE_URL = "https://docs.eccos.chat/mcp";
+export const MCP_GUIDE_URL = "https://docs.eccos.chat/mcp";
 
 /** The revoke dialog closes on Escape or Cancel, never while a revoke is in flight. */
 export const revokeDialogChange = (busy: string | null, close: () => void) => (open: boolean) => {

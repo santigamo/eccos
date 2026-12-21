@@ -6,6 +6,7 @@ import {
 } from "@/components/ui/sidebar"
 
 import { NavMain } from "./nav-main"
+import { NavMcp } from "./nav-mcp"
 import { NavMeta } from "./nav-meta"
 import { NavBillingStatus, NavSetup } from "./nav-setup"
 import { NavUser } from "./nav-user"
@@ -29,6 +30,7 @@ export function AppSidebar() {
             removes itself once setup is done, or when the viewer hides it. */}
         <div className="mt-auto flex flex-col gap-2">
           <NavSetup />
+          <NavMcp />
           <NavMeta />
         </div>
       </SidebarContent>

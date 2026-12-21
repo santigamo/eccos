@@ -1127,6 +1127,23 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
 /* The sentence takes the free width, so a long one keeps its button beside it instead of wrapping it. */
 .strip p { flex: 1 1 280px; margin: 0; color: var(--muted); font-size: 0.9375rem; }
 
+/* ---------- §3b agents ---------- */
+
+.copybox {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  background: var(--strip-bg);
+}
+.copybox code,
+.copybox p { flex: 1 1 auto; min-width: 0; margin: 0; color: var(--text); font: inherit; font-size: 0.9375rem; overflow-wrap: anywhere; }
+/* Declared after `.mode .btn`, which would push the button to the box's foot. */
+.copybox .btn { flex: none; align-self: flex-start; margin-top: 0; }
+.copybox .btn[hidden] { display: none; }
+.guides { margin: 0; color: var(--muted); }
+
 /* ---------- §7 data ---------- */
 
 /* Print convention on paper: the table opens on a heavy 2px ink rule and the

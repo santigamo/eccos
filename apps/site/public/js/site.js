@@ -1,6 +1,6 @@
 /* ============================================================================
    Eccos — site behaviour: the theme toggle, entrance reveals, stat count-up,
-   the mobile menu and the diagram play-state. Vanilla, no dependencies, no
+   the mobile menu, the diagram play-state and the copy buttons. Vanilla, no dependencies, no
    external requests. Everything degrades to "already visible / already final"
    without JS and under prefers-reduced-motion. Loaded on every page: the theme
    toggle lives in the masthead of the landing, the legal shells and the 404.
@@ -320,6 +320,26 @@
 
     diagrams.forEach(function (el) { dio.observe(el); });
     listen(document, "visibilitychange", applyPlayState);
+  }
+
+  /* ---------- 5b. copy buttons: hidden until the clipboard is there ---------- */
+
+  if (navigator.clipboard) {
+    [].slice.call(document.querySelectorAll("[data-copy]")).forEach(function (button) {
+      var source = document.getElementById(button.getAttribute("data-copy"));
+      if (!source) return;
+      var label = button.textContent;
+      var timer = null;
+      button.hidden = false;
+      listen(button, "click", function () {
+        navigator.clipboard.writeText(source.textContent.trim()).then(function () {
+          button.textContent = button.getAttribute("data-copied");
+          clearTimeout(timer);
+          timer = setTimeout(function () { button.textContent = label; }, 2000);
+          trackEvent("copy", { target: source.id, lang: pageLang() });
+        });
+      });
+    });
   }
 
   cleanup = function () {

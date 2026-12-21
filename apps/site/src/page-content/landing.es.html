@@ -124,9 +124,31 @@
         </svg>
       </div>
     </article>
-    <div class="strip">
-      <p>¿Prefieres pedírselo a un asistente de IA? Conecta Claude o ChatGPT por MCP y te configura el número y las plantillas, envía una prueba y revisa tu webhook.</p>
-      <a class="btn btn-ghost btn-sm" href="https://docs.eccos.chat/mcp">Guía de MCP →</a>
+  </section>
+
+  <div class="hatch" aria-hidden="true"></div>
+
+  <!-- §3b agents (MCP) ---------------------------------------------- -->
+  <section class="band" id="agents" aria-labelledby="agents-h">
+    <div class="wrap statement">
+      <p class="label reveal">Agentes de IA · MCP</p>
+      <h2 id="agents-h" class="reveal">Configúralo <span class="px">desde tu asistente de IA</span></h2>
+      <p class="reveal">Conecta Claude, ChatGPT, Muse, Claude Code o Codex a Eccos y pídeselo con tus palabras. Conecta tu número, escribe tus plantillas y consigue que Meta las apruebe, envía una prueba y revisa tu webhook. Entra con tu cuenta y te pregunta antes de enviar o cambiar nada.</p>
+    </div>
+    <div class="modes">
+      <article class="mode reveal">
+        <div class="mode-head"><h3>1. Añade el servidor</h3></div>
+        <p>En los conectores de tu asistente, añade esta dirección. Te pedirá que inicies sesión en Eccos.</p>
+        <div class="copybox"><code id="mcp-url">https://mcp.eccos.chat/mcp</code><button class="btn btn-ghost btn-sm" type="button" data-copy="mcp-url" data-copied="Copiado" hidden>Copiar</button></div>
+        <p class="label">Guías paso a paso</p>
+        <p class="guides"><a href="https://docs.eccos.chat/mcp/claude-ai">Claude</a> · <a href="https://docs.eccos.chat/mcp/chatgpt">ChatGPT</a> · <a href="https://docs.eccos.chat/mcp/muse">Muse</a> · <a href="https://docs.eccos.chat/mcp/claude-code">Claude Code</a> · <a href="https://docs.eccos.chat/mcp/codex">Codex</a></p>
+      </article>
+      <article class="mode reveal">
+        <div class="mode-head"><h3>2. Pega este prompt</h3></div>
+        <p>Abre un chat con Eccos activado y pega:</p>
+        <div class="copybox"><p id="mcp-prompt">Usa el servidor MCP de Eccos para configurar nuestro WhatsApp. Primero llama a workspace_get y dime con palabras sencillas qué falta por hacer. Después guíame paso a paso: conectar nuestro número, crear una primera plantilla de mensaje y conseguir que se apruebe, y enviar una prueba a mi móvil. Pregúntame antes de hacer cualquier cosa que envíe un mensaje o cambie la configuración.</p><button class="btn btn-ghost btn-sm" type="button" data-copy="mcp-prompt" data-copied="Copiado" hidden>Copiar</button></div>
+        <a class="btn btn-ghost" href="https://docs.eccos.chat/mcp">Guía de MCP →</a>
+      </article>
     </div>
   </section>
 

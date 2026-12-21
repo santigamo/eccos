@@ -26,6 +26,7 @@ export const COPY: Record<Locale, Copy> = {
       "Embedded Signup onboarding so each business connects its own number",
       "Operator console for status, message and event logs, and the forwarding queue",
       "Per-number GDPR erasure endpoint",
+      "MCP server at https://mcp.eccos.chat/mcp: Claude, ChatGPT, Muse, Claude Code or Codex set up and check WhatsApp for you, signed in as you and limited to your role",
       "Runs as a single Bun binary, in Docker, or entirely on Cloudflare Workers + Durable Objects — no external database or queue",
       "MIT-licensed and self-hostable: your Meta app, your token, your infrastructure",
     ],
@@ -85,6 +86,7 @@ export const COPY: Record<Locale, Copy> = {
       "Alta con Embedded Signup para que cada empresa conecte su propio número",
       "Consola de operador con estado, registros de mensajes y eventos, y la cola de reenvío",
       "Borrado por número para el artículo 17 del RGPD",
+      "Servidor MCP en https://mcp.eccos.chat/mcp: Claude, ChatGPT, Muse, Claude Code o Codex configuran y revisan tu WhatsApp por ti, con tu sesión y sin pasar de tu rol",
       "Se ejecuta como un binario de Bun, en Docker o entero sobre Cloudflare Workers + Durable Objects, sin base de datos ni cola externas",
       "Licencia MIT y autoalojable: tu app de Meta, tu token, tu infraestructura",
     ],
@@ -211,6 +213,12 @@ export const PAGES: { url: string; title: string; answers: string }[] = [
     title: "Eccos Cloud API documentation",
     answers:
       "Authentication, sending messages and templates, idempotency, errors and rate limits, bulk and scheduled sends, webhooks and the event reference.",
+  },
+  {
+    url: "https://docs.eccos.chat/mcp",
+    title: "Eccos for AI agents (MCP)",
+    answers:
+      "Connecting Claude, ChatGPT, Muse, Claude Code or Codex to Eccos over MCP: the scopes you grant, approving sensitive actions, what reaches the model provider, and the tool catalog.",
   },
   {
     url: "https://eccos.chat/migrate",

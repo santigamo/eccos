@@ -139,6 +139,16 @@ export const listConnectedAgents = createServerFn({ method: "GET" }).handler(asy
   };
 });
 
+/** This deployment's MCP server (`MCP_RESOURCE`), for the AI agents page; null when it has none. */
+export const getMcpServerUrl = createServerFn({ method: "GET" }).handler(async (): Promise<string | null> => {
+  await signedIn();
+  try {
+    return authConfigFromEnv(env).mcpResource;
+  } catch {
+    return null;
+  }
+});
+
 /** The user's grant on the workspace the page showed, refused when the session has since moved to another (another tab). */
 async function ownGrant({ clientId, organizationId: shown }: z.infer<typeof clientInput>): Promise<GrantRef> {
   const request = getRequest();

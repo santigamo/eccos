@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### The MCP, promoted
+
+- The console's sidebar carries a card, "Use Eccos from your AI", that opens a new `/ai-agents` page:
+  this deployment's MCP server URL, the guides per assistant and a starter prompt to copy, in the
+  four languages. Hidden per viewer.
+- The landing has an "AI agents · MCP" section in the four languages (server URL and the same
+  prompt, each with a copy button), and `llms.txt` and the JSON-LD name the MCP server.
+
 ### MCP: payments and API keys stay in the console
 
 - `billing_link_create` is gone: no tool returns a checkout or billing portal link. When a
