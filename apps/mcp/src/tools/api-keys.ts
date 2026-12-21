@@ -95,20 +95,17 @@ export const apiKeyCreate = defineTool({
   title: "Create an API key",
   description: [
     "Makes a /v1 API key, delivered by a one-time claim so it never passes through you: run the returned command (it writes ECCOS_API_KEY",
-    "to .env) or give the link to a person, within 10 minutes. No key exists until it is claimed. Use delivery inline only when you can do",
-    "neither: the key then enters your context.",
+    "to .env) or give the link to a person, within 10 minutes. No key exists until it is claimed. When you can do neither, a workspace",
+    "owner or admin creates the key on the console's API keys page instead.",
   ].join(" "),
   inputSchema: z.object({
     label: z.string().trim().max(MAX_LABEL_LENGTH).optional().describe('e.g. "production server".'),
-    delivery: z.enum(["claim", "inline"]).default("claim"),
   }),
   outputSchema: z.object({
-    status: z.enum(["claim_ready", "issued"]),
-    claimUrl: claimFields.claimUrl.optional(),
-    command: claimFields.command.optional(),
-    expiresAt: claimFields.expiresAt.optional(),
-    keyId: z.string().optional(),
-    apiKey: z.string().optional().describe("Only with delivery inline: the key, shown this once."),
+    status: z.literal("claim_ready"),
+    claimUrl: claimFields.claimUrl,
+    command: claimFields.command,
+    expiresAt: claimFields.expiresAt,
     detail: z.string(),
     nextTool: z.string().nullable(),
   }),
@@ -118,22 +115,10 @@ export const apiKeyCreate = defineTool({
     idempotentHint: false,
     openWorldHint: false,
   },
-  audit: (input) => ({ delivery: input.delivery }),
+  audit: () => ({ delivery: "claim" }),
   run: async (input, actor, deps, trail) => {
     const { gateway } = deps.for("administer");
     const label = input.label || undefined;
-    if (input.delivery === "inline") {
-      const issued = await gateway.issueApiKey(actor.accountId, label);
-      trail.note({ keyId: issued.keyId });
-      return {
-        status: "issued" as const,
-        keyId: issued.keyId,
-        apiKey: issued.apiKey,
-        detail:
-          "This is the only time the key is shown. Store it where the /v1 client reads it (for example ECCOS_API_KEY in .env), send it as Authorization: Bearer <key>, and do not repeat it in the conversation.",
-        nextTool: null,
-      };
-    }
     const claim = await gateway.createSecretClaim(
       actor.accountId,
       { kind: "api_key", ...(label ? { label } : {}) },

@@ -54,6 +54,7 @@ export default defineConfig({
             { label: "Overview", slug: "mcp" },
             { label: "Claude", slug: "mcp/claude-ai" },
             { label: "ChatGPT", slug: "mcp/chatgpt" },
+            { label: "Muse", slug: "mcp/muse" },
             { label: "Claude Code", slug: "mcp/claude-code" },
             { label: "Codex", slug: "mcp/codex" },
           ],

@@ -171,7 +171,8 @@ interface ConsoleApi {
   requestElevation(actor: ActorRef, tool: string): Promise<ElevationResult>;
   /** Admin or owner only, as in the console. */
   getBilling(actor: ActorRef): Promise<BillingResult>;
-  /** A checkout, or the portal while a subscription exists. Admin or owner. */
+  /** A checkout, or the portal while a subscription exists. Admin or owner. No tool calls these
+   *  two since eccos-gihv.1: subscribing is the console's Billing page. */
   startCheckout(actor: ActorRef): Promise<BillingLink>;
   openBillingPortal(actor: ActorRef): Promise<BillingLink>;
   // phase 4: members and invitations
@@ -335,7 +336,7 @@ for the action that spends the customer's money with Meta and reaches real peopl
 | `eccos:operate` | Retry deliveries, cancel broadcasts and scheduled sends, read the webhook config | operator |
 | `eccos:send` | Send messages: test templates, text, broadcasts, scheduled sends | operator |
 | `eccos:configure` | Templates, resubscribe, re-check a number, phone settings | admin |
-| `eccos:administer` | Connection link, API keys, billing state and checkout, export | admin |
+| `eccos:administer` | Connection link, API keys (by one-time claim), billing state, export; subscribing stays in the console | admin |
 | `offline_access` | A refresh token | any |
 
 There is no scope for `erase`. The server advertises all of them, so one consent covers
@@ -473,8 +474,8 @@ authorization flow *is* the sign-up:
 4. Consent, with the option to allow sensitive actions for 24 hours in the same visit, then the
    agent holds a token for that workspace.
 
-From there the agent drives: `workspace_get` reports what is missing, `billing_link_create`
-returns the Creem URL when a subscription is required, `connect_link_create` returns the
+From there the agent drives: `workspace_get` reports what is missing and, when a subscription is
+required, sends the person to the console's Billing page, `connect_link_create` returns the
 Embedded Signup link (a step-up tool, already covered when elevation was given at consent), `connect_link_get` and `numbers_list` follow provisioning, and the rest of
 phase 1 finishes the setup.
 
@@ -533,10 +534,11 @@ one: where events go stays in the console (decision eccos-sqtv.3).
 The claim page and `POST /api/claim` live on the console, beside the connection-link page and
 its API, with the same per-caller limit on wrong tokens. `apps/mcp` keeps one public route.
 
-**Opting in to an inline secret.** `api_key_create` accepts `delivery: "inline"`, which issues the
-key at once and returns it in the tool result, for agents that can neither fetch a URL nor rely
-on a person. The consent copy for `eccos:administer` says that an agent may ask for this. The
-default is always the claim.
+**No inline secret.** `api_key_create` only ever makes a claim; no result carries the key. An agent
+that can neither run the claim's command nor hand its link to a person sends the person to the
+console's API keys page. (An earlier `delivery: "inline"` opt-in was removed with eccos-gihv.1:
+ChatGPT's directory bars secrets in tool results, and the claim covers every agent that has a
+person or a shell.)
 
 **What stays inline.** The connection link is a bearer value too, but its purpose is to be handed
 to a person, so the agent must see it. It is already single-use, bound to its creator and limited
@@ -544,13 +546,13 @@ to adding a number.
 
 ## 4. Tool inventory
 
-Conventions: `snake_case`, noun first, then the verb (`number_health_get`, `billing_link_create`).
+Conventions: `snake_case`, noun first, then the verb (`number_health_get`, `connect_link_create`).
 Every tool declares an input and an output schema and returns `structuredContent`, and every
 success result carries `detail` (what the state means) and `nextTool` (the tool to call next, or
 null). A result names a tool only when the connection may call it, every action its calls need
 included; otherwise it says which action the connection lacks. Read tools carry `readOnlyHint`;
 `template_delete`, `template_edit`, `api_key_revoke`, `connect_link_create` (with `replace`) and
-the cancels carry `destructiveHint`; a tool that calls Meta or the payment provider carries
+the cancels carry `destructiveHint`; a tool that calls Meta carries
 `openWorldHint`. Descriptions say what the tool does, when to use it and the one constraint that
 matters. Two ceiling tests keep `tools/list` small: a strict one over what an LLM host puts in the
 model's context on every turn (each tool's name, title, description, input schema and
@@ -564,7 +566,7 @@ exactly one, they default to it, as the console does. No tool takes an account o
 "Scope" is the scope of the tool's own action; the role needed follows from §3.2. ⬆ marks a step-up
 tool, which also needs a live elevation (§3.3). A tool that finds the account's WABAs
 (`listAccountResources`) also needs `eccos:view`, and is neither listed nor run without it: that is
-every tool below except `billing_get`, `billing_link_create`, `connect_link_create`,
+every tool below except `billing_get`, `connect_link_create`,
 `connect_link_get`, `api_keys_list`, `api_key_create` and `api_key_revoke`. So `number_recheck`,
 `webhook_get`, `webhook_resubscribe`, the template tools and `template_send_test`
 need view next to their own scope.
@@ -575,7 +577,7 @@ need view next to their own scope.
 |---|---|---|---|---|
 | `workspace_get` | Who the agent acts as, the workspace, role, granted scopes, `elevatedUntil`, and a setup checklist: subscription (only for admin or owner, who may see billing), numbers, webhook, API key, approved template | view | `authorize` result, `listAccountResources` (without `keys`), `hasSubscriber` (`hasAccountWebhook` before any WABA), `listTemplates` for at most 10 WABAs; `getBilling` and `listApiKeys` (count only) when the connection holds administer | Nothing. The checklist mirrors `lib/setup-checklist.ts` |
 | `billing_get` | Whether numbers can be added, connected numbers, monthly price. Admin or owner, as in the console, so an agent never sees more than its person | administer | `billing/account.ts` `billingState` | `ConsoleRPC.getBilling` |
-| `billing_link_create` | The Creem checkout URL, or the portal when a subscription exists | administer | `billing/account.ts` `checkoutUrl`, `portalUrl` | `ConsoleRPC.startCheckout`, `openBillingPortal` |
+| `billing_link_create` | Not shipped (eccos-gihv.1): subscribing and the billing portal stay on the console's Billing page, which every result that needs a subscription names. Directories such as ChatGPT's bar checkout links in a tool result | — | — | — |
 | `connect_link_create` | Mint the Embedded Signup link for a person to open; `replace` to supersede a live one | administer ⬆ | `issueConnectLink` | Nothing. The token exists only in this result, as today |
 | `connect_link_get` | Link state (pending, opened, connected, unconfirmed, expired) and the number it connected. Administer, because the console reads the link only at administer and an agent never sees more than its person | administer | `getConnectLink` | Nothing |
 | `numbers_list` | WABAs and phones with provisioning status and error, reason code, platform `reference` and `sessionId`, coexistence state, token expiry; filters by `reference` and `status` | view | `listAccountResources`, `listWabas` | Nothing |
@@ -587,7 +589,7 @@ need view next to their own scope.
 | `webhook_set` | Not shipped (decision eccos-sqtv.3): the webhook is set on the console's Webhooks screen, and no tool removes a number | — | — | — |
 | `webhook_resubscribe` | Redo the Meta webhook subscription | configure ⬆ | `resubscribe` | Nothing |
 | `api_keys_list` | Key ids, labels, created and revoked times, and pending claims | administer | `listApiKeys` | Pending claims in the read |
-| `api_key_create` | Create a claim for a new key; `delivery: "inline"` returns the key instead | administer ⬆ | `issueApiKey` | Secret claims in the control plane: `createSecretClaim`, `redeemSecretClaim` |
+| `api_key_create` | Create a claim for a new key; the key never enters a result | administer ⬆ | `createSecretClaim` | Secret claims in the control plane: `createSecretClaim`, `redeemSecretClaim` |
 | `api_key_revoke` | Revoke a key | administer ⬆ | `revokeApiKey` | Nothing |
 | `templates_list` | Templates with status, category, components, a page at a time (`after`, `nextCursor`) | view | `listTemplates` | Nothing |
 | `template_create` | Submit a template to Meta | configure | `createTemplate` | Nothing |
@@ -712,7 +714,7 @@ against the account) still run on every call, as they do for the console.
 | Stale privilege after a role change or removal | Role and membership are read on every request | One request |
 | Malicious or look-alike client (open registration) | Consent is never skipped; the page shows the redirect host; sensitive actions need the separate step-up; registration is rate-limited | A person can still approve a client they should not. This is phishing, and the grant is visible and revocable |
 | Prompt injection: a WhatsApp message tells the agent to act | Message-reading tools (phase 2) and writing tools use different scopes; step-up tools need an elevation a person approved knowing which tool asked; destructive tools are annotated so clients confirm; erasure is not exposed | **Real and not removable by Eccos.** An agent holding `view` and `send` that reads hostile inbound text can be talked into sending, and during an elevation into a step-up tool. Document it; recommend separate grants for reading conversations and for administration |
-| Secrets in the model's context | Minted secrets are delivered by claim, so the value goes from Eccos to its destination (§3.6) | Inline delivery when the caller opts in; the connection link, which is meant to be handed over. None is ever logged |
+| Secrets in the model's context | Minted secrets are delivered by claim, so the value goes from Eccos to its destination (§3.6) | The connection link, which is meant to be handed over. None is ever logged |
 | Claim token intercepted (it is a bearer value for 10 minutes, and it does pass through the model) | Single use; POST only, so previews and scanners neither read nor spend it; token in the body or the fragment, never a path or query; nothing exists until it is spent; a per-caller limit on wrong tokens; it stops resolving when its creator loses the right | Whoever reads the agent's context inside the window and redeems first gets the secret. The rightful redeemer then gets `410`, which is the signal to revoke the key, visible by then under its label |
 | Elevation abused: an agent asks for approval the person did not expect | The approval page names the agent, the workspace and the tool that asked; it requires the grant's own user, signed in, with TOTP; requests expire in 10 minutes and one is pending per grant | Sudo semantics: once approved, every step-up tool is open to that agent for 24 hours, not only the one that asked. The person can end it early |
 | Approval link sent to the wrong person | The link is a pointer; only the grant's user, still owner or admin, can approve | None |
@@ -752,7 +754,7 @@ Each phase ships on its own and leaves the product coherent.
 | Phase | Contents | Depends on | Outcome |
 |---|---|---|---|
 | 0. Groundwork | `better-auth` 1.7.14 → 1.7.27 with the re-checks its own comments call for; merge PR #78; the spikes | — | Advisories closed; step-up enforced; the unknowns in this design answered |
-| 1. Connect and set up | Authorization server in the console, consent and workspace step, Connected agents, `ConsoleRPC`, `apps/mcp`, elevation, secret claims, the 20 phase-1 tools, contract and threat-model amendments | 0 | An agent takes a customer from nothing to a tested number, with three human links |
+| 1. Connect and set up | Authorization server in the console, consent and workspace step, Connected agents, `ConsoleRPC`, `apps/mcp`, elevation, secret claims, the phase-1 tools, contract and threat-model amendments | 0 | An agent takes a customer from nothing to a tested number; the person subscribes on the console's Billing page and opens the connection and claim links |
 | 2. Observe and operate | The phase-2 tools | 1 | An agent can run day-to-day operations and debug delivery |
 | 3. Phone management | Core and gateway Graph calls, the phase-3 tools, the same actions in the console | 1 | An agent can add and register a number the customer owns, and manage its profile |
 | 4. Campaigns and team | RPC methods for broadcasts and scheduled sends, members over `ConsoleRPC`, the phase-4 tools | 2 | Parity with the console for sending and team work |
@@ -854,7 +856,7 @@ Decided on SAN-3 on 2026-11-23. Decisions 3 and 5 were delegated to the Captain 
 | 2 | Human steps beyond Embedded Signup | Authorizing the agent and the card at checkout are accepted, for now | The first is inherent to OAuth; the second is a pricing choice that can change without touching this design |
 | 3 | Admin rights for an agent | Elevation, like sudo: a long-lived grant, and a 24-hour approval that only step-up tools need (§3.3) | Privilege expiry never interrupts ordinary work, and a sensitive call costs the person one link |
 | 4 | Who may register as a client | Client ID Metadata Documents plus rate-limited open dynamic registration | Customers' own agents are the audience; an allowlist would lock them out |
-| 5 | Delivering a new secret | A one-time claim; inline only when the caller asks (§3.6) | The secret reaches its destination without entering a model's context, and nothing is live if it is never claimed |
+| 5 | Delivering a new secret | A one-time claim, always; never inline (§3.6) | The secret reaches its destination without entering a model's context, and nothing is live if it is never claimed |
 | 6 | Placement and hostname | `apps/mcp` at `mcp.eccos.chat` | The console keeps its one-origin policy and the MCP stack upgrades on its own |
 | 7 | Reading conversations over MCP | Shipped in phase 2 behind explicit consent copy | It sends message content to the customer's model provider, which is theirs to decide |
 | 8 | Self-hosting documentation | After phase 1 is stable | Eccos Cloud first; documenting a moving target helps nobody |

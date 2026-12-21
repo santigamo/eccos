@@ -38,7 +38,7 @@ export const en = {
       },
       "eccos:administer": {
         title: "Administer the workspace",
-        detail: "The connection link, API keys, checkout and billing state, and releasing events held while forwarding was paused. An agent may ask for an API key to be shown to it inline.",
+        detail: "The connection link, API keys (handed over through a one-time claim, never shown to the agent), the billing state, and releasing events held while forwarding was paused. Subscribing and paying stay in the console.",
       },
     } as Record<string, { title: string; detail: string }>,
   },

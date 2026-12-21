@@ -7,7 +7,6 @@ export const NEXT_TOOLS = [
   "api_key_create",
   "api_keys_list",
   "billing_get",
-  "billing_link_create",
   "connect_link_create",
   "connect_link_get",
   "deliveries_list",

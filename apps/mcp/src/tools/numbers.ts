@@ -1,6 +1,7 @@
 import type { AccountWabaResource, CoexistenceResource, WabaHealthReason } from "@eccos/gateway-contract";
 import { z } from "zod";
 import { reconnectAdvice, whyDisconnected } from "./disconnect";
+import { subscriptionNeeded } from "./billing";
 import { type Guidance, type Step, offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
 import { ownedWaba, wabaIdInput } from "./scope";
@@ -258,11 +259,10 @@ export const numberRecheck = defineTool({
     const result = await gateway.reconcileWaba(waba.wabaId, actor.accountId);
     if (!result.ok && result.code === "subscription_required") {
       throw new ToolError(
-        offer(
+        subscriptionNeeded(
           deps,
           actor,
           `Bringing WABA ${waba.wabaId} back needs an active subscription: another number already uses the free one.`,
-          { tool: "billing_link_create", call: "Call billing_link_create and give an owner or admin the link." },
         ).detail,
         result.code,
       );

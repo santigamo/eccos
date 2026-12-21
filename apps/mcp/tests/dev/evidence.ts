@@ -390,10 +390,7 @@ await control("setBilling", accountId, {
   ok: true,
   billing: { billingStatus: "setup", canAddNumber: false, numbers: 0, monthlyEuros: 0, hasCustomer: false, explicitStatus: false },
 });
-await control("setBillingLink", accountId, "startCheckout", { ok: true, kind: "checkout", url: "https://creem.example/checkout/stub" });
 await run("billing_get");
-await run("billing_link_create");
-await run("billing_link_create", { purpose: "manage" });
 
 const gatewaySide: Record<string, unknown> = {};
 if (VERIFY_ECCOS) {

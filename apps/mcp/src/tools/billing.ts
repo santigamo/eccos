@@ -1,13 +1,26 @@
 import type { BillingRefusalCode } from "@eccos/console-contract";
 import { BILLING_STATUSES, blocksSends } from "@eccos/gateway-contract/billing-status";
 import { z } from "zod";
-import { offer } from "./next";
-import { GRANT_REFUSED, ToolError, actorRef, defineTool } from "./registry";
+import { type Guidance, type Step, callable, offer } from "./next";
+import { GRANT_REFUSED, type McpActor, ToolError, type ToolDeps, actorRef, defineTool } from "./registry";
 
 const FORBIDDEN =
   "Billing is visible only to owners and admins of this workspace, and the person this agent acts for is no longer one. Ask an owner or admin to check billing in the Eccos console.";
 
-const BILLING_DISABLED = "This Eccos deployment runs without billing, so no subscription is needed and there is no checkout.";
+/** Where a person subscribes: the console's Billing page, never a payment link in the conversation. */
+export const subscribeInConsole = (deps: ToolDeps) =>
+  `A workspace owner or admin subscribes on the console's Billing page (${deps.consoleOrigin}/billing), in a browser; you cannot do it for them.`;
+
+export const AFTER_SUBSCRIBING: Step = { tool: "billing_get", call: "Once they have, call billing_get to confirm." };
+
+/**
+ * `fact` needs a subscription. Names billing_get only when this connection may call it, and never
+ * asks for eccos:administer: subscribing happens in the browser, not through the agent.
+ */
+export function subscriptionNeeded(deps: ToolDeps, actor: McpActor, fact: string): Guidance {
+  const said = `${fact} ${subscribeInConsole(deps)}`;
+  return callable(deps, AFTER_SUBSCRIBING.tool) ? offer(deps, actor, said, AFTER_SUBSCRIBING) : { detail: said, nextTool: null };
+}
 
 const refusal = (code: Exclude<BillingRefusalCode, "billing_disabled">) => (code === "forbidden" ? FORBIDDEN : GRANT_REFUSED[code]);
 
@@ -64,68 +77,7 @@ export const billingGet = defineTool({
       hasBillingAccount: billing.hasCustomer,
       ...(billing.canAddNumber
         ? offer(deps, actor, `Numbers can be added. ${priced}`)
-        : offer(deps, actor, `A subscription is required before a number can be added; ${sending}. ${priced}`, {
-            tool: "billing_link_create",
-            call: "Call billing_link_create and give the person the link.",
-          })),
-    };
-  },
-});
-
-export const billingLinkCreate = defineTool({
-  name: "billing_link_create",
-  action: "administer",
-  reads: [],
-  stepUp: false,
-  sensitive: true,
-  title: "Create a link to subscribe or manage billing",
-  description: [
-    "Makes a payment page link for an owner or admin to open in a browser; you cannot pay yourself. subscribe (the default) gives the checkout",
-    "for a subscription priced per number, or the billing portal when one is live; manage gives the portal (card, invoices, cancelling).",
-  ].join(" "),
-  inputSchema: z.object({
-    purpose: z.enum(["subscribe", "manage"]).default("subscribe"),
-  }),
-  outputSchema: z.object({
-    kind: z.enum(["checkout", "portal"]),
-    url: z.string().describe("For a person to open."),
-    detail: z.string(),
-    nextTool: z.string().nullable(),
-  }),
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  audit: (input) => ({ purpose: input.purpose }),
-  run: async (input, actor, deps) => {
-    const { console } = deps.for("administer");
-    const link =
-      input.purpose === "manage" ? await console.openBillingPortal(actorRef(actor)) : await console.startCheckout(actorRef(actor));
-    if (!link.ok) {
-      if (link.code === "billing_disabled") {
-        throw new ToolError(
-          offer(deps, actor, BILLING_DISABLED, { tool: "connect_link_create", call: "Call connect_link_create to connect a number." }).detail,
-          link.code,
-        );
-      }
-      if (link.code === "no_billing_account") {
-        throw new ToolError(
-          'This workspace has never subscribed, so it has no billing portal yet. Call billing_link_create with purpose: "subscribe" to start a subscription.',
-          link.code,
-        );
-      }
-      throw new ToolError(refusal(link.code), link.code);
-    }
-    return {
-      kind: link.kind,
-      url: link.url,
-      ...(link.kind === "checkout"
-        ? offer(deps, actor, "Give this checkout link to the person; they open it in a browser and pay by card.", {
-            tool: "billing_get",
-            call: "Then call billing_get to confirm numbers can be added.",
-          })
-        : offer(
-            deps,
-            actor,
-            "The workspace already has a billing account, so this is its billing portal. Give the link to the person; they open it in a browser to manage the subscription, card and invoices.",
-          )),
+        : subscriptionNeeded(deps, actor, `A subscription is required before a number can be added; ${sending}. ${priced}`)),
     };
   },
 });

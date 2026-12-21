@@ -27,7 +27,7 @@ const OPEN = {
 } as const;
 
 describe("billing_get", () => {
-  it("says a subscription is needed and names billing_link_create", async () => {
+  it("says a subscription is needed and sends the person to the console's Billing page", async () => {
     await consoleStub.setBilling("acct-a", CLOSED);
     const client = await connect(await grantToken(admin()));
     const result = await call(client, "billing_get");
@@ -41,8 +41,8 @@ describe("billing_get", () => {
       monthlyEuros: 0,
       hasBillingAccount: false,
       detail:
-        "A subscription is required before a number can be added; numbers already connected keep sending. 0 numbers are billed, 0 euros a month. Call billing_link_create and give the person the link.",
-      nextTool: "billing_link_create",
+        "A subscription is required before a number can be added; numbers already connected keep sending. 0 numbers are billed, 0 euros a month. A workspace owner or admin subscribes on the console's Billing page (http://localhost:3000/billing), in a browser; you cannot do it for them. Once they have, call billing_get to confirm.",
+      nextTool: "billing_get",
     });
   });
 
@@ -95,17 +95,13 @@ describe("billing_get", () => {
     const names = await listedTools(operator);
     await operator.close();
     expect(names).not.toContain("billing_get");
-    expect(names).not.toContain("billing_link_create");
 
-    for (const tool of ["billing_get", "billing_link_create"]) {
-      const response = await postMcp(toolsCall(tool), { token: await grantToken(admin(), ["eccos:view", "eccos:configure"]) });
-      expect(response.status).toBe(403);
-      expect(response.headers.get("www-authenticate")).toBe(
-        `Bearer realm="OAuth", error="insufficient_scope", scope="eccos:administer", resource_metadata="${METADATA_URL}"`,
-      );
-    }
+    const response = await postMcp(toolsCall("billing_get"), { token: await grantToken(admin(), ["eccos:view", "eccos:configure"]) });
+    expect(response.status).toBe(403);
+    expect(response.headers.get("www-authenticate")).toBe(
+      `Bearer realm="OAuth", error="insufficient_scope", scope="eccos:administer", resource_metadata="${METADATA_URL}"`,
+    );
     expect(await consoleStub.billingCalls()).toEqual([]);
-    expect(await consoleStub.billingLinkCalls()).toEqual([]);
   });
 
   it("needs only eccos:administer: a grant without eccos:view lists and runs it, since it reads nothing at view", async () => {
@@ -138,72 +134,16 @@ describe("billing_get", () => {
   });
 });
 
-describe("billing_link_create", () => {
-  it("returns the checkout for a person to open", async () => {
+describe("billing in the console", () => {
+  it("is no tool: an agent never gets a checkout or billing portal link", async () => {
     await consoleStub.setBillingLink("acct-a", "startCheckout", { ok: true, kind: "checkout", url: "https://creem.example/checkout/ch_1" });
     const client = await connect(await grantToken(admin()));
-    const result = await call(client, "billing_link_create");
+    const names = await listedTools(client);
+    await expect(call(client, "billing_link_create")).rejects.toThrow(/Tool billing_link_create not found/);
     await client.close();
 
-    expect(result.structuredContent).toEqual({
-      kind: "checkout",
-      url: "https://creem.example/checkout/ch_1",
-      detail:
-        "Give this checkout link to the person; they open it in a browser and pay by card. Then call billing_get to confirm numbers can be added.",
-      nextTool: "billing_get",
-    });
-    expect((await consoleStub.billingLinkCalls()).map((entry) => entry.method)).toEqual(["startCheckout"]);
-  });
-
-  it("returns the portal when a subscription is live, and for manage", async () => {
-    const portal = { ok: true, kind: "portal", url: "https://creem.example/portal/cus_1" } as const;
-    await consoleStub.setBillingLink("acct-a", "startCheckout", portal);
-    await consoleStub.setBillingLink("acct-a", "openBillingPortal", portal);
-    const client = await connect(await grantToken(admin()));
-    const subscribe = await call(client, "billing_link_create", { purpose: "subscribe" });
-    const manage = await call(client, "billing_link_create", { purpose: "manage" });
-    await client.close();
-
-    expect(subscribe.structuredContent).toMatchObject({ kind: "portal", nextTool: null });
-    expect(manage.structuredContent).toEqual(subscribe.structuredContent);
-    expect((await consoleStub.billingLinkCalls()).map((entry) => entry.method)).toEqual(["startCheckout", "openBillingPortal"]);
-  });
-
-  it("says there is no portal before the first checkout", async () => {
-    await consoleStub.setBillingLink("acct-a", "openBillingPortal", { ok: false, code: "no_billing_account" });
-    const client = await connect(await grantToken(admin()));
-    const text = errorOf(await call(client, "billing_link_create", { purpose: "manage" }));
-    await client.close();
-
-    expect(text).toBe(
-      'This workspace has never subscribed, so it has no billing portal yet. Call billing_link_create with purpose: "subscribe" to start a subscription.',
-    );
-  });
-
-  it("says no subscription is needed when the deployment runs without billing", async () => {
-    const client = await connect(await grantToken(admin()));
-    const text = errorOf(await call(client, "billing_link_create"));
-    await client.close();
-
-    expect(text).toBe(
-      "This Eccos deployment runs without billing, so no subscription is needed and there is no checkout. Call connect_link_create to connect a number.",
-    );
-  });
-
-  it("explains a refusal from the console", async () => {
-    await consoleStub.setBillingLink("acct-a", "startCheckout", { ok: false, code: "forbidden" });
-    const client = await connect(await grantToken(admin()));
-    expect(errorOf(await call(client, "billing_link_create"))).toMatch(/^Billing is visible only to owners and admins/);
-    await client.close();
-  });
-
-  it("opens a checkout for the actor's own account only", async () => {
-    await consoleStub.setBillingLink("acct-b", "startCheckout", { ok: true, kind: "checkout", url: "https://creem.example/checkout/b" });
-    const client = await connect(await grantToken(admin()));
-    const text = errorOf(await call(client, "billing_link_create"));
-    await client.close();
-
-    expect(text).toMatch(/runs without billing/);
-    expect((await consoleStub.billingLinkCalls()).map((entry) => entry.actor.accountId)).toEqual(["acct-a"]);
+    expect(names).toContain("billing_get");
+    expect(names).not.toContain("billing_link_create");
+    expect(await consoleStub.billingLinkCalls()).toEqual([]);
   });
 });

@@ -55,8 +55,8 @@ describe("workspace_get", () => {
             state: "todo",
             count: null,
             detail:
-              "A subscription is required before a number can be connected. Call billing_link_create and give the person the link.",
-            nextTool: "billing_link_create",
+              "A subscription is required before a number can be connected. A workspace owner or admin subscribes on the console's Billing page (http://localhost:3000/billing), in a browser; you cannot do it for them. Once they have, call billing_get to confirm.",
+            nextTool: "billing_get",
             blockedBy: null,
           },
           {
@@ -95,7 +95,7 @@ describe("workspace_get", () => {
         ],
       },
       detail: "Setup steps left: subscription, number, webhook, api_key, template. Next: the subscription step.",
-      nextTool: "billing_link_create",
+      nextTool: "billing_get",
     });
   });
 

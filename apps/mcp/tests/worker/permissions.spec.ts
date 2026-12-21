@@ -69,11 +69,17 @@ describe("capabilities", () => {
     const deps = capabilities({ role: "owner", actions: [...owner.actions] }, clients);
     // @ts-expect-error getBilling is administer, not view.
     expect(deps.for("view").console.getBilling).toBeUndefined();
-    // @ts-expect-error issueApiKey is administer, not view.
-    expect(deps.for("view").gateway.issueApiKey).toBeUndefined();
+    // @ts-expect-error revokeApiKey is administer, not view.
+    expect(deps.for("view").gateway.revokeApiKey).toBeUndefined();
     // @ts-expect-error eraseByPhone is in no tool's table.
     expect(deps.for("administer").gateway.eraseByPhone).toBeUndefined();
-    expect(typeof deps.for("administer").gateway.issueApiKey).toBe("function");
+    // @ts-expect-error an API key reaches an agent only through a claim.
+    expect(deps.for("administer").gateway.issueApiKey).toBeUndefined();
+    // @ts-expect-error a checkout link is the console's Billing page's, never a tool's.
+    expect(deps.for("administer").console.startCheckout).toBeUndefined();
+    // @ts-expect-error nor is a billing portal link.
+    expect(deps.for("administer").console.openBillingPortal).toBeUndefined();
+    expect(typeof deps.for("administer").gateway.revokeApiKey).toBe("function");
   });
 
   it("refuses the clients for an action the actor lacks, saying what is missing", () => {
@@ -302,10 +308,6 @@ describe("permissions table", () => {
         [consoleGateway, `grant: Grant = "administer",`],
       ],
     },
-    issueApiKey: {
-      action: "administer",
-      evidence: [[consoleGateway, `await adminActorAccount(gateway); const issued = await gateway.issueApiKey(`]],
-    },
     revokeApiKey: {
       action: "administer",
       evidence: [[consoleGateway, `await adminActorAccount(gateway); const revoked = await gateway.revokeApiKey(`]],
@@ -369,14 +371,6 @@ describe("permissions table", () => {
       action: "administer",
       evidence: [[consoleGateway, `if (!billingEnabled(env)) return null; const { accountId } = await adminActorAccount(gateway); return billingState(gateway, accountId);`]],
     },
-    startCheckout: {
-      action: "administer",
-      evidence: [[consoleGateway, `const { actor, accountId } = await adminActorAccount(gateway); const successUrl = billingReturnUrl(`]],
-    },
-    openBillingPortal: {
-      action: "administer",
-      evidence: [[consoleGateway, `const { accountId } = await adminActorAccount(gateway); return { url: await portalUrl(billing, accountId) };`]],
-    },
     /*
      * The secret-claim methods have no console call site yet: the claim page (task 1.4c) redeems,
      * and nothing in the console creates or lists claims. Their rows are justified from the design
@@ -393,8 +387,8 @@ describe("permissions table", () => {
     "createSecretClaim:api_key": {
       action: "administer",
       evidence: [
-        [design, "| `api_key_create` | Create a claim for a new key; `delivery: \"inline\"` returns the key instead | administer ⬆ |"],
-        [contract, "| `eccos:administer` | Connection link, API keys, billing state and checkout, releasing held events, export | `administer` | admin |"],
+        [design, "| `api_key_create` | Create a claim for a new key; the key never enters a result | administer ⬆ |"],
+        [contract, "| `eccos:administer` | Connection link, API keys (by one-time claim), billing state, releasing held events, export. Subscribing stays in the console | `administer` | admin |"],
       ],
     },
   };

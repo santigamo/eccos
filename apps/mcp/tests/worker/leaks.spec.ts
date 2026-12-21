@@ -77,7 +77,6 @@ const ARGS: Record<string, Record<string, unknown>[]> = {
   number_reference_set: [{ reference: "r-1" }],
   connect_session_create: [{ reference: "r-1", returnUrl: "https://platform.example/back" }],
   connect_link_create: [{}, { replace: true }],
-  billing_link_create: [{}, { purpose: "manage" }],
   api_key_revoke: [{ keyId: "key_missing" }],
   messages_list: [{ direction: "inbound" }, { direction: "outbound" }, { direction: "outbound", messageId: "wamid.OUT1" }],
   delivery_get: [{ deliveryId: 11 }, { deliveryId: 13 }, { deliveryId: 14 }, { deliveryId: 99 }],

@@ -39,7 +39,7 @@ export const pt: AgentsCopy = {
       },
       "eccos:administer": {
         title: "Administrar o espaço de trabalho",
-        detail: "O link de conexão, as chaves de API, o pagamento, o status da cobrança e liberar os eventos retidos enquanto o reenvio estava pausado. Um agente pode pedir que uma chave de API seja mostrada a ele.",
+        detail: "O link de conexão, as chaves de API (entregues por um link de uso único, o agente nunca as vê), o status da cobrança e liberar os eventos retidos enquanto o reenvio estava pausado. A assinatura e o pagamento ficam no console.",
       },
     },
   },

@@ -19,6 +19,7 @@ import {
   validateTemplateSend,
 } from "@eccos/core/template-rules";
 import { z } from "zod";
+import { subscriptionNeeded } from "./billing";
 import { offer } from "./next";
 import { type McpActor, type ToolDeps, ToolError, defineTool } from "./registry";
 import { ownedPhone, ownedWaba, wabaIdInput } from "./scope";
@@ -661,14 +662,13 @@ export const templateSendTest = defineTool({
     const retrySafely = input.idempotencyKey
       ? "Retry later with the same idempotencyKey, which never sends twice."
       : "Do not send again until the person confirms it did not arrive; next time pass an idempotencyKey so a retry is safe.";
-    const say = (fact: string, tool: "billing_link_create" | "numbers_list" | "templates_list", call: string) =>
-      offer(deps, actor, fact, { tool, call }).detail;
+    const say = (fact: string, tool: "numbers_list" | "templates_list", call: string) => offer(deps, actor, fact, { tool, call }).detail;
     const message: Record<typeof result.code, string> = {
-      subscription_required: say(
+      subscription_required: subscriptionNeeded(
+        deps,
+        actor,
         "Nothing was sent: this workspace has no active subscription, so it cannot send messages. Incoming messages are still received.",
-        "billing_link_create",
-        "Call billing_link_create and give an owner or admin the link.",
-      ),
+      ).detail,
       account_suspended:
         "Nothing was sent: Eccos suspended this workspace, so it cannot send messages. Do not retry; the workspace owner should contact Eccos support.",
       rate_limited:

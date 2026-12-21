@@ -325,7 +325,7 @@ describe("held_events_replay", () => {
     await client.close();
 
     expect(text).toBe(
-      "The workspace is still paused for billing, so held events would only be held again. Call billing_link_create and give an owner or admin the link.",
+      "The workspace is still paused for billing, so held events would only be held again. A workspace owner or admin subscribes on the console's Billing page (http://localhost:3000/billing), in a browser; you cannot do it for them. Once they have, call billing_get to confirm.",
     );
     expect(audits()).toEqual([expect.objectContaining({ outcome: "failed", detail: "subscription_required", resource: { replayed: null } })]);
   });

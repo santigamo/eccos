@@ -142,7 +142,6 @@ describe("effective permissions", () => {
       "api_key_revoke",
       "api_keys_list",
       "billing_get",
-      "billing_link_create",
       "connect_link_create",
       "connect_link_get",
       "connect_session_create",

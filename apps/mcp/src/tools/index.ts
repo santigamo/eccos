@@ -1,7 +1,7 @@
 import { McpServer, type ServerContext, createRequestStateCodec } from "@modelcontextprotocol/server";
 import { auditEvent } from "../audit";
 import { apiKeyCreate, apiKeyRevoke, apiKeysList } from "./api-keys";
-import { billingLinkCreate, billingGet } from "./billing";
+import { billingGet } from "./billing";
 import { connectLinkCreate, connectSessionCreate, connectLinkGet } from "./connect";
 import { DELIVERY_TOOLS } from "./deliveries";
 import { messagesList } from "./messages";
@@ -15,7 +15,6 @@ import { workspaceGet } from "./workspace-get";
 export const TOOLS: readonly ToolDefinition[] = [
   workspaceGet,
   billingGet,
-  billingLinkCreate,
   connectLinkCreate,
   connectLinkGet,
   connectSessionCreate,

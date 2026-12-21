@@ -45,7 +45,6 @@ export const GATEWAY_METHODS = {
   reconcileWaba: "configure",
   resubscribe: "configure",
   listApiKeys: "administer",
-  issueApiKey: "administer",
   revokeApiKey: "administer",
   // Pending claims sit next to the key list (design § 3.6), which is administer.
   listSecretClaims: "administer",
@@ -77,8 +76,6 @@ export const SECRET_CLAIM_KINDS = {
 /** The same for `ConsoleRPC`. `authorize` and `requestElevation` belong to the server, not a tool. */
 export const CONSOLE_METHODS = {
   getBilling: "administer",
-  startCheckout: "administer",
-  openBillingPortal: "administer",
 } as const satisfies { [K in keyof ConsoleApi]?: AgentAction };
 
 /**

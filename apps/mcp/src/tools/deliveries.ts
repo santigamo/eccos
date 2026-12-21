@@ -1,6 +1,7 @@
 import type { DeliveryRecord } from "@eccos/gateway-contract";
 import { forwardFailure } from "@eccos/gateway-contract/forward-failure";
 import { z } from "zod";
+import { subscriptionNeeded } from "./billing";
 import { type Step, offer } from "./next";
 import { ToolError, defineTool } from "./registry";
 import { cursorInput, cursorOf, isoInput, timeInput, trafficWaba, wabaIdInput } from "./scope";
@@ -281,10 +282,7 @@ export const heldEventsReplay = defineTool({
     const result = await deps.for("administer").gateway.replayHeldEvents(actor.accountId);
     if (!result.ok && result.code === "subscription_required") {
       throw new ToolError(
-        offer(deps, actor, "The workspace is still paused for billing, so held events would only be held again.", {
-          tool: "billing_link_create",
-          call: "Call billing_link_create and give an owner or admin the link.",
-        }).detail,
+        subscriptionNeeded(deps, actor, "The workspace is still paused for billing, so held events would only be held again.").detail,
         result.code,
       );
     }
