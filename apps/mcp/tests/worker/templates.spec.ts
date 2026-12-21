@@ -694,6 +694,21 @@ describe("template_send_test", () => {
     ]);
   });
 
+  it("sends a workspace without a subscription to the console's Billing page, naming billing_get only when it may call it", async () => {
+    await seedA({ results: { sendTemplateTest: { ok: false, code: "subscription_required", detail: null } } });
+    const fact =
+      "Nothing was sent: this workspace has no active subscription, so it cannot send messages. Incoming messages are still received. A workspace owner or admin subscribes on the console's Billing page (http://localhost:3000/billing), in a browser; you cannot do it for them.";
+    const owner = await as();
+    const admin = await call(owner, "template_send_test", { ...SEND, idempotencyKey: KEY });
+    await owner.close();
+    const sender = await as(["view", "send"], ["eccos:view", "eccos:send"]);
+    const operator = await call(sender, "template_send_test", { ...SEND, idempotencyKey: KEY });
+    await sender.close();
+
+    expect(admin.text).toBe(`${fact} Once they have, call billing_get to confirm.`);
+    expect(operator.text).toBe(fact);
+  });
+
   it("warns against a blind retry of an unconfirmed send without a key", async () => {
     await seedA({ results: { sendTemplateTest: { ok: false, code: "unknown", detail: null } } });
     const client = await as();

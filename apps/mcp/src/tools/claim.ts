@@ -33,7 +33,7 @@ export function claimReady(consoleOrigin: string, claim: IssuedSecretClaim, zone
     command: `secret="$(curl -fsS -X POST ${api} --data-urlencode ${body})" && printf '${VARIABLE}=%s\\n' "$secret" >> .env && unset secret`,
     expiresAt: isoTime(claim.expiresAt, zone) as string,
     detail:
-      "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
+      `The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists. If neither works, a workspace owner or admin creates the key on the console's API keys page (${consoleOrigin}/api-keys).`,
     nextTool: null,
   };
 }

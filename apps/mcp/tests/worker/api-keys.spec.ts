@@ -85,7 +85,7 @@ describe("api_key_create", () => {
       command: `secret="$(curl -fsS -X POST 'http://localhost:3000/api/claim' --data-urlencode 'token=${token}')" && printf 'ECCOS_API_KEY=%s\\n' "$secret" >> .env && unset secret`,
       expiresAt: expect.stringMatching(ISO),
       detail:
-        "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists.",
+        "The API key has not been shown to you. Run the command to write it where it belongs, or give the link to a person. The claim works once and expires in 10 minutes; until it is claimed, no key exists. If neither works, a workspace owner or admin creates the key on the console's API keys page (http://localhost:3000/api-keys).",
       nextTool: null,
     });
     expect((await gatewayStub.calls()).filter((entry) => entry.method === "createSecretClaim").map((entry) => entry.input)).toEqual([
@@ -102,25 +102,6 @@ describe("api_key_create", () => {
       expect.objectContaining({ action: "api_key_create", outcome: "success", resource: { delivery: "claim", claimId: token?.split(".")[0] } }),
     ]);
     expect(logLines.join("\n")).not.toContain(token?.split(".")[1]);
-  });
-
-  it("issues the key inline only when asked, and never logs it", async () => {
-    const client = await connect(await grantToken(elevated()));
-    const result = await structuredOf(client, "api_key_create", { label: "edge", delivery: "inline" });
-    await client.close();
-
-    expect(result).toEqual({
-      status: "issued",
-      keyId: expect.stringMatching(/^key_[0-9a-f]{32}$/),
-      apiKey: expect.stringMatching(/^ek_/),
-      detail:
-        "This is the only time the key is shown. Store it where the /v1 client reads it (for example ECCOS_API_KEY in .env), send it as Authorization: Bearer <key>, and do not repeat it in the conversation.",
-      nextTool: null,
-    });
-    expect((await gatewayStub.calls()).filter((entry) => entry.method === "issueApiKey").map((entry) => entry.input)).toEqual([{ label: "edge" }]);
-    expect(await methods()).not.toContain("createSecretClaim");
-    expect(audits()[0]).toMatchObject({ outcome: "success", resource: { delivery: "inline", keyId: result.keyId } });
-    expect(logLines.join("\n")).not.toContain(result.apiKey as string);
   });
 
   it("says what to do when the account holds 20 pending claims", async () => {
@@ -150,24 +131,34 @@ describe("api_key_create", () => {
     expect(ahead).toBeLessThanOrEqual(10 * 60_000 + 5_000);
   });
 
-  it("issues no key for an inline retry before approval, and exactly one after", async () => {
+  it("makes no claim for a retry before approval, and exactly one after", async () => {
     const actor = makeActor();
-    const issued = async () => (await methods()).filter((method) => method === "issueApiKey").length;
+    const claimed = async () => (await methods()).filter((method) => method === "createSecretClaim").length;
     const client = await connect(await grantToken(actor));
     for (let attempt = 0; attempt < 2; attempt++) {
-      expect((await call(client, "api_key_create", { delivery: "inline" })).structuredContent).toMatchObject({ status: "approval_required" });
+      expect((await call(client, "api_key_create")).structuredContent).toMatchObject({ status: "approval_required" });
     }
-    expect(await issued()).toBe(0);
+    expect(await claimed()).toBe(0);
 
     await consoleStub.approve(actor, Date.now() + 86_400_000);
-    expect(await structuredOf(client, "api_key_create", { delivery: "inline" })).toMatchObject({ status: "issued" });
+    expect(await structuredOf(client, "api_key_create")).toMatchObject({ status: "claim_ready" });
     await client.close();
-    expect(await issued()).toBe(1);
+    expect(await claimed()).toBe(1);
+  });
+
+  it("never returns the key itself, even when asked to", async () => {
+    const client = await connect(await grantToken(elevated()));
+    const result = await structuredOf(client, "api_key_create", { delivery: "inline" });
+    await client.close();
+
+    expect(result.status).toBe("claim_ready");
+    expect(result).not.toHaveProperty("apiKey");
+    expect(await methods()).not.toContain("issueApiKey");
   });
 
   it("asks for approval without an elevation, and makes nothing", async () => {
     const client = await connect(await grantToken(makeActor()));
-    const result = await call(client, "api_key_create", { delivery: "inline" });
+    const result = await call(client, "api_key_create");
     await client.close();
 
     expect(result.isError).toBe(true);
@@ -352,17 +343,16 @@ describe("api key tools: two accounts", () => {
     expect(listed.keys).toEqual([expect.objectContaining({ keyId: "key_b1", revokedAt: null })]);
   });
 
-  it("lists, creates and issues for account A only", async () => {
+  it("lists and creates claims for account A only", async () => {
     const client = await connect(await grantToken(elevated()));
     const listed = await structuredOf(client, "api_keys_list");
     await structuredOf(client, "api_key_create", { label: "a" });
-    await structuredOf(client, "api_key_create", { delivery: "inline" });
     await client.close();
 
     expect(JSON.stringify(listed)).not.toMatch(/key_b1|b-private|label-/);
     expect(listed.pendingClaims).toEqual([]);
     const calls = await gatewayStub.calls();
-    expect(calls.map((entry) => entry.method)).toEqual(["listApiKeys", "listSecretClaims", "createSecretClaim", "issueApiKey"]);
+    expect(calls.map((entry) => entry.method)).toEqual(["listApiKeys", "listSecretClaims", "createSecretClaim"]);
     expect(calls.every((entry) => entry.accountId === "acct-a")).toBe(true);
   });
 });

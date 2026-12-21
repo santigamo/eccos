@@ -3,6 +3,7 @@ import type { AccountWabaResource, TemplatesResult } from "@eccos/gateway-contra
 import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { z } from "zod";
 import { forbiddenMessage } from "../permissions";
+import { AFTER_SUBSCRIBING, subscribeInConsole } from "./billing";
 import { type NextTool, type Step, callable, offer } from "./next";
 import { type McpActor, type ToolDeps, actorRef, defineTool, isElevated } from "./registry";
 import { isoAt } from "./time";
@@ -38,7 +39,7 @@ const toStep = ({ fact, next, ...rest }: Draft, actor: McpActor, deps: ToolDeps)
 const ids = (wabas: { wabaId: string }[]) => wabas.map((waba) => waba.wabaId).join(", ");
 
 /** `null` when this connection may not see billing (contract § 4: billing state is administer). */
-function subscriptionStep(result: BillingResult | null, actor: McpActor): Draft {
+function subscriptionStep(result: BillingResult | null, actor: McpActor, deps: ToolDeps): Draft {
   const base = { id: "subscription", count: null, blockedBy: null } as const;
   if (result === null) {
     return {
@@ -69,8 +70,8 @@ function subscriptionStep(result: BillingResult | null, actor: McpActor): Draft 
   return {
     ...base,
     state: "todo",
-    fact: "A subscription is required before a number can be connected.",
-    next: [{ tool: "billing_link_create", call: "Call billing_link_create and give the person the link." }],
+    fact: `A subscription is required before a number can be connected. ${subscribeInConsole(deps)}`,
+    next: [AFTER_SUBSCRIBING],
   };
 }
 
@@ -266,7 +267,7 @@ export const workspaceGet = defineTool({
       }),
     );
 
-    const subscription = subscriptionStep(billing, actor);
+    const subscription = subscriptionStep(billing, actor, deps);
     const steps = [
       subscription,
       numberStep(resources.wabas, subscription),

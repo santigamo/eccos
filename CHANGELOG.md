@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### MCP: payments and API keys stay in the console
+
+- `billing_link_create` is gone: no tool returns a checkout or billing portal link. When a
+  subscription is needed, `billing_get`, `workspace_get`, `template_send_test`, `number_recheck`
+  and `held_events_replay` name the console's Billing page (`<console origin>/billing`) for an
+  owner or admin to open, and `billing_get` confirms once they have.
+- `api_key_create` drops `delivery: "inline"`: it only makes a one-time claim, so no result ever
+  carries the key. An agent that can neither run the claim's command nor hand over its link sends
+  the person to the console's API keys page. The consent page's `eccos:administer` copy says so in
+  the four languages. Both changes follow ChatGPT's directory rules (no checkout links, no secrets
+  in tool results) and the MCP no longer reaches `issueApiKey`, `startCheckout` or
+  `openBillingPortal`.
+
 ### Support copilot in the console
 
 - Behind `COPILOT_ENABLED`, the console loads the Avisso widget for signed-in users in a workspace,

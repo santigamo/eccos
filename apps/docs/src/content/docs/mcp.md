@@ -18,19 +18,15 @@ role there allows.
 | --- | --- | --- |
 | Claude (claude.ai and Claude Desktop) | Business owners and teams | [Claude](/mcp/claude-ai) |
 | ChatGPT | Business owners and teams | [ChatGPT](/mcp/chatgpt) |
+| Meta Muse | Business owners and teams | [Muse](/mcp/muse) |
 | Claude Code | Developers | [Claude Code](/mcp/claude-code) |
 | Codex CLI | Developers | [Codex](/mcp/codex) |
 
 Any other client that speaks MCP over Streamable HTTP with OAuth works the same way: give it the
 server URL and sign in when it asks. Clients register themselves; you need no client id or secret.
 
-**Meta Muse: no guide.** Meta documents no way to add your own remote MCP server to Muse. Its help
-article lets you ask Muse in chat to build a "Custom Connector" from a service's API, which Meta does
-not review ([How Muse works with Connectors](https://www.meta.com/help/superintelligence/1687253048996149/)),
-but it says nothing of MCP servers or of an OAuth sign-in like Eccos's, and we have not seen it
-work. The documented route is Meta's connector submission, after which a connector appears under
-**Settings > Connectors** ([Connector Guidelines](https://platform.muse.ai/docs)). Eccos has not been
-submitted.
+**Meta Muse:** Eccos is not in Muse's connector catalog yet. You can try it today as a custom
+connector, which Meta does not review; see [Muse](/mcp/muse).
 
 ## What happens when you connect
 
@@ -53,7 +49,7 @@ assistant can only look, even with every box ticked.
 | `eccos:operate` | Operator | See where your events go, and retry webhook forwards that failed |
 | `eccos:send` | Operator | Send a template to one phone as a test. It reaches a real person and Meta charges for it |
 | `eccos:configure` | Admin | Create, edit and delete templates, re-check a number, redo its Meta webhook subscription, tag a WhatsApp account with your own reference |
-| `eccos:administer` | Admin | Make and read the link that connects a number, start a connect session for a platform's customer, list, create and revoke API keys, see billing and get the payment link, forward the events held while the workspace was paused |
+| `eccos:administer` | Admin | Make and read the link that connects a number, start a connect session for a platform's customer, list, create and revoke API keys, see billing, forward the events held while the workspace was paused |
 
 The consent page describes each scope for what it will cover. Some of that is not built yet:
 cancelling broadcasts and scheduled sends (`eccos:operate`), text messages, broadcasts and scheduled
@@ -72,7 +68,9 @@ These stay in the console, for a workspace owner or admin, whatever you grant:
 - set or change a platform's return origin (**Webhooks**);
 - remove a number (**Numbers**);
 - erase a contact's data;
-- invite, change or remove team members.
+- invite, change or remove team members;
+- subscribe, change the card or cancel (**Billing**). When a subscription is needed, the assistant
+  tells you so and points you to the Billing page; it never gets a payment link.
 
 Not available from an assistant yet: reading conversations and replying to customers, broadcasts
 and scheduled sends, and phone number settings. Use the console at
@@ -113,8 +111,9 @@ A claim works once and expires after 10 minutes. No key exists until it is claim
 the link can claim it, so treat it like the key. If the page says it was already claimed and you did
 not claim it, revoke the key in the console.
 
-An assistant can ask for the key in its result instead (the consent page says so under
-`eccos:administer`). Then the key passes through the assistant and its model provider.
+The key never comes back in a tool result, so it never reaches the assistant's model provider. If
+your assistant can neither run the command nor give you the link, create the key yourself on the
+console's **API keys** page.
 
 ## What passes through the assistant
 
@@ -127,10 +126,9 @@ on), under your agreement with them. Eccos keeps it to what the job needs:
   parameters or webhook payloads.
 - **Templates are returned in full:** `templates_list` returns each template's text, header, footer,
   buttons and example values, since the assistant needs them to edit or send one.
-- **No secret:** the webhook signing secret is never returned, and an API key only through a claim
-  unless the assistant asks for it in the result.
-- **Links are for you:** results carry links for a person to open (the connection link, the payment
-  link, approval and claim pages). The assistant is told never to open them itself.
+- **No secret:** the webhook signing secret is never returned, and an API key only through a claim.
+- **Links are for you:** results carry links for a person to open (the connection link, approval and
+  claim pages). The assistant is told never to open them itself.
 - **Times read on your clock:** every time a tool returns is in the time zone your browser last
   reported in the console, offset included (`2026-12-14T11:42:05.000+01:00`), and `workspace_get`
   names that zone. The assistant is told to show times as you read dates, never as raw ISO or UTC.
@@ -162,7 +160,7 @@ nothing changes. **Write** changes something in Eccos or at Meta that is not in 
 redone: a new or rejected template, a re-check, one failed forward, a renewed Meta subscription.
 A host may let you allow these once for all. **Sensitive write** is consequential or cannot be
 undone: it sends a real WhatsApp message (Meta charges for it), deletes something, makes or
-revokes a credential, makes a link that connects a number or leads to billing, sets a reference
+revokes a credential, makes a link that connects a number, sets a reference
 for good, or forwards many stored events at once. A host asks you every time.
 
 ### Setup
@@ -174,7 +172,6 @@ for good, or forwards many stored events at once. A host asks you every time.
 | `connect_link_get` | administer | No | Read | Where the connection link stands: pending, opened, connected, unconfirmed or expired |
 | `connect_session_create` | administer | Yes | Sensitive write | Starts a connect session for a platform's customer, with your reference |
 | `billing_get` | administer | No | Read | Whether the workspace can add a number now or needs a subscription first, and its billing status |
-| `billing_link_create` | administer | No | Sensitive write | The checkout or billing portal link for a person to open |
 
 ### Numbers
 
@@ -232,7 +229,7 @@ for good, or forwards many stored events at once. A host asks you every time.
 | "Why aren't events reaching our webhook?" | `number_health_get`, `deliveries_list`, `delivery_get` |
 | "Our server is back up. Resend the events that failed this morning." | `deliveries_retry_failed` (or `delivery_retry` for one) |
 | "We paid. Send the events that waited while we were paused." | `held_events_replay` |
-| "Can we add a second number? Send me the payment link." | `billing_get`, `billing_link_create` |
+| "Can we add a second number?" (if a subscription is needed, it points you to the console's Billing page) | `billing_get` |
 | "Where do our events go?" | `webhook_get` |
 | "Create an API key for our backend." | `api_key_create` |
 | "Revoke the API key we made for staging." | `api_keys_list`, `api_key_revoke` |

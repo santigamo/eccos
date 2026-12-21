@@ -8,7 +8,6 @@ const TOOLS = {
   api_key_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   api_key_revoke: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   api_keys_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  billing_link_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   billing_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   connect_link_create: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
   connect_session_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

@@ -95,7 +95,8 @@ describe("the consent page", () => {
     expect(text).toContain("model provider");
     expect(text).toContain("Meta bills");
     expect(text).toContain("billing");
-    expect(text).toContain("inline");
+    expect(text).toContain("one-time claim");
+    expect(text).not.toContain("inline");
     expect(host.querySelectorAll('[role="checkbox"]').length).toBe(3);
   });
 
@@ -106,7 +107,7 @@ describe("the consent page", () => {
     expect(copy("eccos:view")).toContain("phone numbers");
     expect(copy("eccos:view")).not.toContain("billing");
     expect(copy("eccos:administer")).toContain("API key");
-    expect(copy("eccos:administer")).toContain("checkout");
+    expect(copy("eccos:administer")).toContain("Subscribing and paying stay in the console");
     expect(copy("eccos:send")).toContain("real messages");
   });
 

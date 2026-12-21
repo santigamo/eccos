@@ -314,7 +314,22 @@ describe("number_recheck", () => {
     await client.close();
 
     expect(text).toBe(
-      "Bringing WABA waba-1 back needs an active subscription: another number already uses the free one. Call billing_link_create and give an owner or admin the link.",
+      "Bringing WABA waba-1 back needs an active subscription: another number already uses the free one. A workspace owner or admin subscribes on the console's Billing page (http://localhost:3000/billing), in a browser; you cannot do it for them. Once they have, call billing_get to confirm.",
+    );
+  });
+
+  it("never asks a connection without eccos:administer to reconnect just to subscribe", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a", [wabaIn("disconnected", "waba-1", "acct-a")]),
+      reconcile: { "waba-1": { ok: false, error: "subscription required", code: "subscription_required" } },
+    });
+    const actor = makeActor({ role: "admin", actions: ["view", "configure"] });
+    const client = await connect(await grantToken(actor, ["eccos:view", "eccos:configure"]));
+    const text = errorOf(await call(client, "number_recheck", { wabaId: "waba-1" }));
+    await client.close();
+
+    expect(text).toBe(
+      "Bringing WABA waba-1 back needs an active subscription: another number already uses the free one. A workspace owner or admin subscribes on the console's Billing page (http://localhost:3000/billing), in a browser; you cannot do it for them.",
     );
   });
 

@@ -114,6 +114,7 @@ cannot happen.
 | No timer pauses an account sooner than 24 h after its warning | `apps/gateway/tests/worker/funnel.spec.ts` |
 | A var deleted from `wrangler.production.jsonc` stays live (`keep_vars`), so billing states `FUNNEL_PAUSES` | `scripts/check-production-config.ts`, run by `bun run deploy` |
 | The production console keeps every compatibility flag its template sets (`global_fetch_strictly_public` bounds the CIMD fetch) | `scripts/check-production-config.ts`, run by `bun run deploy` and the deploy scripts |
+| No MCP tool returns a checkout or billing portal link or an API key: subscribing and keys are the console's (a key reaches an agent only by one-time claim) | `apps/mcp/tests/worker/billing.spec.ts`, `apps/mcp/tests/worker/api-keys.spec.ts`, `apps/mcp/tests/worker/permissions.spec.ts` |
 | The copilot route serves exactly its allowlist (`COPILOT_TOOLS`), each action with its host confirmation | `apps/mcp/tests/worker/copilot-route.spec.ts` |
 | The production console states `COPILOT_ENABLED`, since `keep_vars` would keep a deleted `"true"` live | `scripts/check-production-config.ts`, run by `bun run deploy` and the deploy scripts |
 | The public MCP tool catalog lists every tool `apps/mcp` ships, with its scopes, approval and kind (Read, Write, Sensitive write) | `apps/mcp/tests/worker/docs-catalog.spec.ts` over `apps/docs/src/content/docs/mcp.md` |

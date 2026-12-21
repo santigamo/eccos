@@ -182,7 +182,7 @@ be carried in the token. Step-up tools SHALL NOT ship before the console itself 
 
 ### Requirement: Minted secrets are delivered by a one-time claim
 
-A tool that mints a secret (`api_key_create`) SHALL by default return a claim instead of the secret. The secret SHALL NOT exist until
+A tool that mints a secret (`api_key_create`) SHALL return a claim, never the secret. The secret SHALL NOT exist until
 the claim is redeemed. A claim SHALL be single use, expire after 10 minutes, be redeemable only by
 POST with the token in the body, and return the secret as plain text.
 
@@ -220,10 +220,10 @@ POST with the token in the body, and return the secret as plain text.
 - **WHEN** the tool list is inspected for any role and scope
 - **THEN** no tool sets or removes the webhook URL or its signing secret, or removes a number (decision eccos-sqtv.3)
 
-#### Scenario: Inline by request
-- **WHEN** an agent calls `api_key_create` with `delivery: "inline"`
-- **THEN** the key is issued and returned in the result once
-- **AND** the consent page for `eccos:administer` states that an agent may ask for this
+#### Scenario: No key in a result
+- **WHEN** an agent calls `api_key_create`, with any arguments
+- **THEN** it receives a claim and never the key
+- **AND** the consent page for `eccos:administer` states that keys are handed over through a one-time claim
 
 ### Requirement: Embedded Signup hand-off
 
@@ -240,7 +240,8 @@ using the existing connection-link mechanism unchanged.
 
 #### Scenario: Subscription required
 - **WHEN** the account's connect policy is `closed` and the agent acts for an owner or admin, the roles that may see billing
-- **THEN** `workspace_get` reports that a subscription is needed and `billing_link_create` returns the checkout URL
+- **THEN** `workspace_get` reports that a subscription is needed and names the console's Billing page, where a person subscribes
+- **AND** no tool returns a checkout or billing portal link
 
 #### Scenario: Outcome
 - **WHEN** a person completes Embedded Signup through the link
@@ -259,12 +260,12 @@ and the `ConsoleApi` methods this change adds. Every success result SHALL carry 
 
 #### Scenario: From nothing to a tested number
 - **GIVEN** a new customer and an agent, in a test deployment with two accounts
-- **WHEN** the agent connects, the person authorizes, subscribes and completes Embedded Signup through the links the agent returned
+- **WHEN** the agent connects, the person authorizes, subscribes on the console's Billing page and completes Embedded Signup through the link the agent returned
 - **THEN** using only MCP tools and the claim command the agent checks the webhook a workspace owner or admin set in the console, issues an API key, creates a template and, once Meta approves it, sends a test message that is delivered
 - **AND** the person approved sensitive actions once, at consent
 
 #### Scenario: Secrets are never logged
-- **WHEN** a claim is created or redeemed, a key is returned inline, or `connect_link_create` succeeds
+- **WHEN** a claim is created or redeemed, or `connect_link_create` succeeds
 - **THEN** no log line or audit line contains the token, the link or the secret
 
 ### Requirement: Tenant isolation
