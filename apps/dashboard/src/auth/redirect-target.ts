@@ -33,6 +33,7 @@ export const BEARER_LINK_PATHS: ReadonlySet<string> = new Set(["/connect", "/cla
 export const REDIRECTABLE_PAGES: ReadonlySet<string> = new Set([
   "/",
   "/agents/approve",
+  "/ai-agents",
   "/api-keys",
   "/billing",
   "/broadcasts",

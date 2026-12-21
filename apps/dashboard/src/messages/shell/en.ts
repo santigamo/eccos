@@ -34,6 +34,13 @@ export const en = {
     },
   },
 
+  mcp: {
+    label: "AI assistants",
+    title: "Use Eccos from your AI",
+    body: "Claude, ChatGPT, Muse and more",
+    open: "Connect your AI",
+  },
+
   rail: { collapse: "Collapse", expand: "Expand", collapseSidebar: "Collapse sidebar", expandSidebar: "Expand sidebar" },
 
   user: {

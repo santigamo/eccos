@@ -90,6 +90,8 @@ describe("SCOPE_REQUIREMENTS", () => {
       "/billing": "none",
       // Account keys do not wait on a number either.
       "/api-keys": "none",
+      // An agent can connect the first number, so its page cannot wait on one.
+      "/ai-agents": "none",
       // Unlisted: an agent's approval link, which a workspace may need before its first number.
       "/agents/approve": "none",
       "/": "number",

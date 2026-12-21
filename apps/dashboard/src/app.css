@@ -173,6 +173,10 @@
   --tag-live-ink: #34e27a;
   --tag-live-edge: rgba(37, 211, 102, 0.3);
   --tint-live: rgba(37, 211, 102, 0.13);
+  /* The accent glass panel (the sidebar's AI card): the brand's emerald-to-teal
+     as a wash and a 1px edge. Decoration only, never the ground of a control. */
+  --glass-wash: linear-gradient(135deg, rgba(37, 211, 102, 0.16), rgba(15, 179, 154, 0.06) 55%, transparent);
+  --glass-edge: linear-gradient(135deg, rgba(52, 226, 122, 0.7), rgba(15, 179, 154, 0.3));
   --mark: #34e27a;
   --outline-focus: color-mix(in oklab, #25d366 50%, transparent);
   --progress-still: rgba(37, 211, 102, 0.45);
@@ -267,6 +271,8 @@
     --tag-live-ink: #06120c;
     --tag-live-edge: #1cb857;
     --tint-live: rgba(37, 211, 102, 0.14);
+    --glass-wash: linear-gradient(135deg, rgba(37, 211, 102, 0.14), rgba(15, 179, 154, 0.06));
+    --glass-edge: linear-gradient(135deg, #25d366, #0fb39a);
     --mark: #0f9d58;
     --outline-focus: #0f9d58;
     --progress-still: #0f9d58;
@@ -352,6 +358,8 @@
   --tag-live-ink: #06120c;
   --tag-live-edge: #1cb857;
   --tint-live: rgba(37, 211, 102, 0.14);
+  --glass-wash: linear-gradient(135deg, rgba(37, 211, 102, 0.14), rgba(15, 179, 154, 0.06));
+  --glass-edge: linear-gradient(135deg, #25d366, #0fb39a);
   --mark: #0f9d58;
   --outline-focus: #0f9d58;
   --progress-still: #0f9d58;
