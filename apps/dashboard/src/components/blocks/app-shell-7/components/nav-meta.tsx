@@ -13,13 +13,19 @@ import {
 } from "@/components/ui/sidebar"
 import { useMessages } from "@/i18n/context"
 import { META_BUSINESS_SETTINGS, whatsappManagerUrl } from "@/lib/meta-links"
+import { hasWabaScope } from "@/lib/scope-requirements"
 import { shell } from "@/messages/shell"
 import { NewTabAnchor } from "@/ui"
 
-/** Doors into Meta's consoles, opened in a new tab; WhatsApp Manager opens on the selected WABA. */
+/**
+ * Doors into Meta's consoles, opened in a new tab; WhatsApp Manager opens on the selected WABA.
+ * Hidden until the workspace has a WhatsApp account: before that the connect flow links to the
+ * exact Meta screen each check needs, and a generic door only distracts.
+ */
 export function NavMeta() {
   const { meta } = useMessages(shell).nav
   const root = useLoaderData({ from: "__root__" })
+  if (!root.ok || !hasWabaScope(root.data)) return null
   const scope = root.ok && root.data.stage === "ready" ? root.data.scope : null
   const wabaId = scope?.selectedWabaId
   const links = [

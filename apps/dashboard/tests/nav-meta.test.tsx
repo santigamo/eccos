@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { META_BUSINESS_SETTINGS, whatsappManagerUrl } from "../src/lib/meta-links";
 
-/** The sidebar's doors into Meta: WhatsApp Manager follows the selected WABA, both open in a new tab. */
+/** The sidebar's doors into Meta: shown once a WABA exists; WhatsApp Manager follows the selected WABA, both open in a new tab. */
 
 let loaderData: unknown;
 const routerModule = await import("@tanstack/react-router");
@@ -37,9 +37,15 @@ describe("NavMeta", () => {
     expect(html.match(/target="_blank"/g)?.length).toBe(2);
   });
 
-  test("before an account is ready, both links stay and Manager opens Meta's default", () => {
-    const html = render({ ok: true, data: { stage: "account-ready" } });
+  test("with a WABA but no selection yet, both links show and Manager opens Meta's default", () => {
+    const html = render({ ok: true, data: { stage: "account-ready", resources: { wabas: [{ wabaId: "waba-a" }] } } });
     expect(html).toContain(`href="${MANAGER}"`);
     expect(html).toContain(`href="${META_BUSINESS_SETTINGS}"`);
+  });
+
+  test("is hidden until the workspace has a WhatsApp account", () => {
+    for (const data of [{ ok: true, data: { stage: "account-ready", resources: { wabas: [] } } }, { ok: false }]) {
+      expect(render(data)).not.toContain("<a ");
+    }
   });
 });
