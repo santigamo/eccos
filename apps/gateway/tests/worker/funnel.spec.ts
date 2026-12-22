@@ -558,6 +558,31 @@ describe("early access end", () => {
     delete (env as { FUNNEL_MAIL?: unknown }).FUNNEL_MAIL;
   });
 
+  it("replaces the clock of a funnel account whose window has passed, until cleared", async () => {
+    const mail = vi.fn(async () => ({ status: "sent", recipients: 1 }));
+    (env as { FUNNEL_MAIL?: unknown }).FUNNEL_MAIL = { sendFunnelEmail: mail };
+    await cp((i) => i.sql.exec("UPDATE accounts SET connected_at = ?, activated_at = ?, warning_due_at = ?", T0, T0, T0 + 2 * DAY));
+    expect(await funnel()).toMatchObject({ billingStatus: "setup", funnel: { pausesAt: ENDS, pauseReason: "early_access_ended" } });
+
+    expect(await cp((i) => i.runFunnelTimers(ENDS - 1))).toEqual({ paused: 0, warned: 0 });
+    expect((await funnel()).billingStatus).toBe("setup");
+    expect((await sendText()).status).not.toBe(402);
+    await cp((i) => i.sendFunnelMail());
+    expect(mail).not.toHaveBeenCalled();
+
+    await cp((i) => i.runFunnelTimers(ENDS));
+    expect(await funnel()).toMatchObject({ billingStatus: "paused", funnel: { pauseReason: "early_access_ended" } });
+    delete (env as { FUNNEL_MAIL?: unknown }).FUNNEL_MAIL;
+  });
+
+  it("hands a cleared funnel account back to its clock", async () => {
+    await cp((i) => i.sql.exec("UPDATE accounts SET connected_at = ?, activated_at = ?, warning_due_at = ?", T0, T0, T0 + 2 * DAY));
+    await cp((i) => i.setEarlyAccessEnd(TEST_ACCOUNT_ID, null));
+    expect((await funnel()).funnel.pauseReason).toBe("window_ended");
+    await cp((i) => i.runFunnelTimers(T0 + 4 * DAY));
+    expect(await funnel()).toMatchObject({ billingStatus: "paused", funnel: { pauseReason: "window_ended" } });
+  });
+
   it("refuses a bad date and is reachable over the operator RPC", async () => {
     await expect(cp((i) => i.setEarlyAccessEnd(TEST_ACCOUNT_ID, -1))).rejects.toThrow(/invalid endsAt/);
     const rpc = (env as unknown as { GATEWAY_RPC: { setEarlyAccessEnd(a: string, e: number | null): Promise<number | null> } }).GATEWAY_RPC;

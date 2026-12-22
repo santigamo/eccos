@@ -1847,7 +1847,7 @@ export class EccosControlPlane extends DurableObject<Env> {
    * The funnel timers, from the cron: an account in `setup` (stored or by default) whose clock
    * runs is nudged on day 2 without activating, warned 24h before its 72h window ends or on day
    * 12 without activating, and pauses at the deadline but never sooner than 24h after that
-   * warning. Billing off, nothing is timed. Every other status, a paid
+   * warning. An operator-scheduled end (`setEarlyAccessEnd`) replaces the clock. Billing off, nothing is timed. Every other status, a paid
    * one included, is never touched: the pause is one conditional UPDATE, so a payment written
    * first wins. Each step queues its funnel email; `sendFunnelMail` sends it.
    */
@@ -1859,7 +1859,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const rows = this.sql
       .exec(
         `SELECT account_id, ${FUNNEL_COLUMNS} FROM accounts
-          WHERE connected_at > 0 AND (connect_policy IS NULL OR connect_policy = 'setup')`,
+          WHERE connected_at > 0 AND early_access_ends_at IS NULL AND (connect_policy IS NULL OR connect_policy = 'setup')`,
       )
       .toArray() as unknown as (FunnelRow & { account_id: string })[];
     for (const row of rows) {

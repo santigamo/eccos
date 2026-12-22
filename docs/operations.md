@@ -355,7 +355,11 @@ Call the other operator RPCs below the same way: `getPlatformProxy` with that co
 
 Accounts that connected before the funnel (`connected_at = 0`) have no clock. To end their early
 access on a date, schedule a pause over a remote binding (operator-only, outside `GatewayApi`; see
-[Billing status](#billing-status) for the tool):
+[Billing status](#billing-status) for the tool). The same schedule gives a funnel account a
+deadline in place of its clock, say after its first payment was declined: no warning, nudge or
+timer pause runs while it is set, and clearing it hands the account back to its clock (which pauses
+it on the next tick if its window has passed). Set an `open` account to `setup` and schedule it in
+one run, so no tick falls between the two.
 
 - `GatewayRPC.setEarlyAccessEnd(accountId, endsAt)`: `endsAt` in Unix ms, or `null` to clear it.
   It refuses an operator-`open` account (a reseller, or a payer still stored as `open`): set its

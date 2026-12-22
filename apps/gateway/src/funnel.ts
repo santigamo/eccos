@@ -18,7 +18,7 @@ export type ActivationTrigger = "webhook_2xx" | "outbound_delivered";
 
 /**
  * The stored funnel columns of one account. `connected_at = 0` marks one that connected before the funnel.
- * `early_access_ends_at`: an operator-scheduled pause for such an account (`setEarlyAccessEnd`).
+ * `early_access_ends_at`: an operator-scheduled pause (`setEarlyAccessEnd`); it replaces the funnel clock.
  */
 export interface FunnelRow {
   connected_at: number | null;
@@ -66,7 +66,7 @@ export function funnelOf(row: FunnelRow, timed: boolean, paused: boolean, endsEa
   const early = endsEarlyAccess && row.early_access_ends_at
     ? { at: Number(row.early_access_ends_at), reason: "early_access_ended" as const }
     : null;
-  const pause = (timed ? pendingPause(row) : null) ?? early;
+  const pause = early ?? (timed ? pendingPause(row) : null);
   return {
     connectedAt: row.connected_at || null,
     activatedAt: row.activated_at ?? null,
