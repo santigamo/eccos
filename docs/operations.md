@@ -355,17 +355,20 @@ Call the other operator RPCs below the same way: `getPlatformProxy` with that co
 
 Accounts that connected before the funnel (`connected_at = 0`) have no clock. To end their early
 access on a date, schedule a pause over a remote binding (operator-only, outside `GatewayApi`; see
-[Billing status](#billing-status) for the tool):
+[Billing status](#billing-status) for the tool). The same schedule gives a funnel account a
+deadline in place of its clock, say after its first payment was declined: no warning, nudge or
+timer pause runs while it is set, and clearing it hands the account back to its clock (which pauses
+it on the next tick if it was warned and its window has passed). Only a `setup` account can be
+scheduled: set an `open` account to `setup` and schedule it in one run, so no tick falls between
+the two.
 
 - `GatewayRPC.setEarlyAccessEnd(accountId, endsAt)`: `endsAt` in Unix ms, or `null` to clear it.
-  It refuses an operator-`open` account (a reseller, or a payer still stored as `open`): set its
-  billing status to `setup` first if it should pause.
+  It refuses any status but `setup` (an operator-`open` reseller, a payer, a paused account).
 
 From then on the account's `funnel` reads `pausesAt: endsAt, pauseReason: "early_access_ended"`,
 and the console shows "Early access ends in N days" on the strip and `/billing`. The first cron tick
-at or after `endsAt` sets the account to `paused` with that reason, unless it is `active`,
-`past_due`, `cancelled`, `open` or already `paused` (a payment before the date wins), and clears the
-schedule either way. Billing off, nothing happens. No funnel email is sent: the operator announces it.
+at or after `endsAt` sets the account to `paused` with that reason if it is still `setup` (a payment
+before the date wins), and clears the schedule either way. Billing off, nothing happens. No funnel email is sent: the operator announces it.
 
 ## Platform permission
 

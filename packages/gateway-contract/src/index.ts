@@ -671,7 +671,7 @@ export interface AccountSummary {
  * Why a `setup` account pauses: `window_ended` once its 72 hours after activation
  * run out, `never_activated` 14 days after it connected without activating.
  */
-/** `early_access_ended`: an operator-scheduled end of early access for an account that never had a funnel clock. */
+/** `early_access_ended`: an operator-scheduled deadline, which replaces the funnel clock while set. */
 export type PauseReason = "window_ended" | "never_activated" | "early_access_ended";
 
 /**

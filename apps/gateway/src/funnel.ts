@@ -18,7 +18,7 @@ export type ActivationTrigger = "webhook_2xx" | "outbound_delivered";
 
 /**
  * The stored funnel columns of one account. `connected_at = 0` marks one that connected before the funnel.
- * `early_access_ends_at`: an operator-scheduled pause for such an account (`setEarlyAccessEnd`).
+ * `early_access_ends_at`: an operator-scheduled pause (`setEarlyAccessEnd`); it replaces the funnel clock.
  */
 export interface FunnelRow {
   connected_at: number | null;
@@ -59,14 +59,13 @@ export function nudgeDue(row: FunnelRow, now: number): boolean {
 }
 
 /**
- * `timed`: billing is on and the account is in `setup`, so its clock runs.
- * `endsEarlyAccess`: billing is on and the account has neither paid nor been paused, so a scheduled end applies.
+ * `timed`: billing is on and the account is in `setup`, so its clock, or the operator's deadline, runs.
  */
-export function funnelOf(row: FunnelRow, timed: boolean, paused: boolean, endsEarlyAccess: boolean): AccountFunnel {
-  const early = endsEarlyAccess && row.early_access_ends_at
+export function funnelOf(row: FunnelRow, timed: boolean, paused: boolean): AccountFunnel {
+  const early = timed && row.early_access_ends_at
     ? { at: Number(row.early_access_ends_at), reason: "early_access_ended" as const }
     : null;
-  const pause = (timed ? pendingPause(row) : null) ?? early;
+  const pause = early ?? (timed ? pendingPause(row) : null);
   return {
     connectedAt: row.connected_at || null,
     activatedAt: row.activated_at ?? null,

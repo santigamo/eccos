@@ -1130,7 +1130,7 @@ export const getDashboardState = createServerFn({ method: "GET" })
   );
 
 function activationOf(funnel: AccountFunnel | undefined): Activation | null {
-  return funnel?.activatedAt != null && funnel.pausesAt != null
+  return funnel?.activatedAt != null && funnel.pausesAt != null && funnel.pauseReason !== "early_access_ended"
     ? { activatedAt: funnel.activatedAt, pausesAt: funnel.pausesAt }
     : null;
 }

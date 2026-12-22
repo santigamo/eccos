@@ -543,6 +543,9 @@ describe("early access end", () => {
     await cp((i) => i.runFunnelTimers(ENDS));
     expect((await funnel()).billingStatus).toBe("open");
     await expect(cp((i) => i.setEarlyAccessEnd(TEST_ACCOUNT_ID, ENDS + DAY))).rejects.toThrow(/operator-open/);
+ 
+    await cp((i) => i.setAccountBilling(TEST_ACCOUNT_ID, { billingStatus: "paused" }));
+    await expect(cp((i) => i.setEarlyAccessEnd(TEST_ACCOUNT_ID, ENDS + DAY))).rejects.toThrow(/account is paused/);
   });
 
   it("sends no funnel email", async () => {
@@ -556,6 +559,46 @@ describe("early access end", () => {
     expect((await funnel()).billingStatus).toBe("paused");
     expect(mail).not.toHaveBeenCalled();
     delete (env as { FUNNEL_MAIL?: unknown }).FUNNEL_MAIL;
+  });
+
+  it("replaces the clock of a funnel account, with no funnel email", async () => {
+    const mail = vi.fn(async () => ({ status: "sent", recipients: 1 }));
+    (env as { FUNNEL_MAIL?: unknown }).FUNNEL_MAIL = { sendFunnelEmail: mail };
+    try {
+      await cp((i) =>
+        i.sql.exec("INSERT INTO organization_accounts (organization_id, account_id, status, created_at) VALUES ('org_d', ?, 'active', 0)", TEST_ACCOUNT_ID),
+      );
+      const connected = ENDS - 20 * DAY;
+      await cp((i) => i.sql.exec("UPDATE accounts SET connected_at = ?", connected));
+      for (const day of [2, 12, 14]) await cp((i) => i.runFunnelTimers(connected + day * DAY));
+      await cp((i) => i.recordActivation(TEST_WABA_ID, connected + 14 * DAY, "webhook_2xx"));
+      expect(await funnel()).toMatchObject({ billingStatus: "setup", funnel: { pausesAt: ENDS, pauseReason: "early_access_ended", warningDueAt: null } });
+      expect((await sendText()).status).not.toBe(402);
+
+      await cp((i) => i.runFunnelTimers(ENDS));
+      await cp((i) => i.sendFunnelMail());
+      expect((await funnel()).billingStatus).toBe("paused");
+      expect(mail).not.toHaveBeenCalled();
+    } finally {
+      delete (env as { FUNNEL_MAIL?: unknown }).FUNNEL_MAIL;
+    }
+  });
+
+  it("drops a funnel email still unsent when the deadline is set", async () => {
+    await cp((i) => i.setEarlyAccessEnd(TEST_ACCOUNT_ID, null));
+    await cp((i) =>
+      i.sql.exec("INSERT INTO funnel_mail (account_id, kind, input, queued_at) VALUES (?, 'window_ending', '{}', 0)", TEST_ACCOUNT_ID),
+    );
+    await cp((i) => i.setEarlyAccessEnd(TEST_ACCOUNT_ID, ENDS));
+    expect(await cp((i) => i.sql.exec("SELECT sent_at FROM funnel_mail").one().sent_at)).toBe(0);
+  });
+
+  it("hands a cleared funnel account back to its clock", async () => {
+    await cp((i) => i.sql.exec("UPDATE accounts SET connected_at = ?, activated_at = ?, warning_due_at = ?", T0, T0, T0 + 2 * DAY));
+    await cp((i) => i.setEarlyAccessEnd(TEST_ACCOUNT_ID, null));
+    expect((await funnel()).funnel.pauseReason).toBe("window_ended");
+    await cp((i) => i.runFunnelTimers(T0 + 4 * DAY));
+    expect(await funnel()).toMatchObject({ billingStatus: "paused", funnel: { pauseReason: "window_ended" } });
   });
 
   it("refuses a bad date and is reachable over the operator RPC", async () => {

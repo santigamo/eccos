@@ -932,9 +932,6 @@ export function addFunnelClock(sql: SqlStorage): void {
 /** How long one funnel-email call may take before it is left for the next tick. */
 const FUNNEL_MAIL_TIMEOUT_MS = 5_000;
 
-/** Statuses a scheduled end of early access leaves alone: subscribed, operator-open, or already paused. */
-const KEEPS_EARLY_ACCESS: ReadonlySet<BillingStatus> = new Set(["active", "past_due", "cancelled", "paused", "open"]);
-
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 
 export class EccosControlPlane extends DurableObject<Env> {
@@ -1629,7 +1626,7 @@ export class EccosControlPlane extends DurableObject<Env> {
   private funnelOf(accountId: string): AccountFunnel {
     const status = this.billingStatusOf(accountId);
     const on = this.billingOn();
-    return funnelOf(this.funnelRow(accountId), on && status === "setup", status === "paused", on && !KEEPS_EARLY_ACCESS.has(status));
+    return funnelOf(this.funnelRow(accountId), on && status === "setup", status === "paused");
   }
 
   private canAddNumber(accountId: string): boolean {
@@ -1777,7 +1774,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       accountId,
     );
     funnelEvent("activated", accountId, this.organizationOf(accountId), { wabaId, trigger });
-    if (this.billingOn() && this.billingStatusOf(accountId) === "setup") {
+    if (this.billingOn() && this.billingStatusOf(accountId) === "setup" && !this.funnelRow(accountId).early_access_ends_at) {
       const via = trigger === "webhook_2xx" ? "webhook" : "outbound";
       this.queueFunnelMail(accountId, { kind: "activated", activatedAt: at, via, windowEndsAt: at + ACTIVATION_WINDOW_MS });
       await this.sendFunnelMail(accountId);
@@ -1847,7 +1844,7 @@ export class EccosControlPlane extends DurableObject<Env> {
    * The funnel timers, from the cron: an account in `setup` (stored or by default) whose clock
    * runs is nudged on day 2 without activating, warned 24h before its 72h window ends or on day
    * 12 without activating, and pauses at the deadline but never sooner than 24h after that
-   * warning. Billing off, nothing is timed. Every other status, a paid
+   * warning. An operator-scheduled end (`setEarlyAccessEnd`) replaces the clock. Billing off, nothing is timed. Every other status, a paid
    * one included, is never touched: the pause is one conditional UPDATE, so a payment written
    * first wins. Each step queues its funnel email; `sendFunnelMail` sends it.
    */
@@ -1859,7 +1856,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const rows = this.sql
       .exec(
         `SELECT account_id, ${FUNNEL_COLUMNS} FROM accounts
-          WHERE connected_at > 0 AND (connect_policy IS NULL OR connect_policy = 'setup')`,
+          WHERE connected_at > 0 AND early_access_ends_at IS NULL AND (connect_policy IS NULL OR connect_policy = 'setup')`,
       )
       .toArray() as unknown as (FunnelRow & { account_id: string })[];
     for (const row of rows) {
@@ -1984,8 +1981,7 @@ export class EccosControlPlane extends DurableObject<Env> {
   }
 
   /**
-   * Pauses each account whose scheduled end of early access has come, unless it subscribed
-   * (or is already paused): a payment written first wins. The schedule is cleared either way.
+   * Pauses each `setup` account whose scheduled end of early access has come: a payment written first wins. The schedule is cleared either way.
    * No email: the operator announces it.
    */
   private endDueEarlyAccess(now: number): number {
@@ -1995,7 +1991,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       .toArray();
     for (const { account_id } of due) {
       const accountId = account_id as string;
-      if (!KEEPS_EARLY_ACCESS.has(this.billingStatusOf(accountId))) {
+      if (this.billingStatusOf(accountId) === "setup") {
         this.sql.exec(
           "UPDATE accounts SET connect_policy = 'paused', paused_reason = 'early_access_ended' WHERE account_id = ?",
           accountId,
@@ -2014,10 +2010,18 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (endsAt !== null && !(Number.isSafeInteger(endsAt) && endsAt > 0)) {
       throw new Error("invalid endsAt: Unix ms or null");
     }
-    if (endsAt !== null && this.billingStatusOf(id) === "open") {
-      throw new Error("account is operator-open: set its billing status to setup before scheduling an end of early access");
+    const status = this.billingStatusOf(id);
+    if (endsAt !== null && status !== "setup") {
+      throw new Error(`account is ${status === "open" ? "operator-open" : status}: only a setup account can be given an end of early access`);
     }
     this.sql.exec("UPDATE accounts SET early_access_ends_at = ? WHERE account_id = ?", endsAt, id);
+    if (endsAt !== null) {
+      // An unsent funnel email names the clock the deadline replaces.
+      this.sql.exec(
+        "UPDATE funnel_mail SET sent_at = 0 WHERE account_id = ? AND sent_at IS NULL AND kind IN ('activated', 'activation_nudge', 'window_ending', 'never_activated_warning', 'paused')",
+        id,
+      );
+    }
     funnelEvent("early_access_scheduled", id, this.organizationOf(id), { endsAt });
     return endsAt;
   }

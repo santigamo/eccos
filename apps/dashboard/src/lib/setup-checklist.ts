@@ -63,7 +63,7 @@ function resourcesOf(state: DashboardState) {
 /**
  * The account's billing stage, from the gateway's status and funnel clock. A
  * paying status is `paid`; `setup` only says something once it activated and
- * its 72h run. Billing off (`open`) and a legacy account have nothing to say.
+ * its 72h run. Billing off (`open`), a legacy account and an operator deadline have nothing to say.
  */
 export function companionBilling(state: DashboardState, now: number): CompanionBilling | undefined {
   const account = resourcesOf(state)?.account;
@@ -72,7 +72,9 @@ export function companionBilling(state: DashboardState, now: number): CompanionB
   if (status === "active" || status === "past_due" || status === "cancelled") return { stage: "paid" };
   if (status === "paused") return { stage: "paused" };
   const funnel = account.funnel;
-  if (status !== "setup" || !funnel?.activatedAt || funnel.pausesAt === null) return undefined;
+  if (status !== "setup" || !funnel?.activatedAt || funnel.pausesAt === null || funnel.pauseReason === "early_access_ended") {
+    return undefined;
+  }
   return { stage: "activated", left: Math.max(0, funnel.pausesAt - now) };
 }
 
