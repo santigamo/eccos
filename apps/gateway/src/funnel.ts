@@ -59,11 +59,10 @@ export function nudgeDue(row: FunnelRow, now: number): boolean {
 }
 
 /**
- * `timed`: billing is on and the account is in `setup`, so its clock runs.
- * `endsEarlyAccess`: billing is on and the account has neither paid nor been paused, so a scheduled end applies.
+ * `timed`: billing is on and the account is in `setup`, so its clock, or the operator's deadline, runs.
  */
-export function funnelOf(row: FunnelRow, timed: boolean, paused: boolean, endsEarlyAccess: boolean): AccountFunnel {
-  const early = endsEarlyAccess && row.early_access_ends_at
+export function funnelOf(row: FunnelRow, timed: boolean, paused: boolean): AccountFunnel {
+  const early = timed && row.early_access_ends_at
     ? { at: Number(row.early_access_ends_at), reason: "early_access_ended" as const }
     : null;
   const pause = early ?? (timed ? pendingPause(row) : null);

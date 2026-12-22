@@ -48,7 +48,11 @@ function SetupPage() {
             gatewayOrigin={origin.ok ? origin.data : null}
             numbers={billableCount(scope.resources.wabas)}
             canManage={root.data.billing?.canManage === true}
-            offer={root.data.billing !== undefined && scope.resources.account?.billingStatus === "setup"}
+            offer={
+              root.data.billing !== undefined &&
+              scope.resources.account?.billingStatus === "setup" &&
+              scope.resources.account.funnel?.pauseReason !== "early_access_ended"
+            }
             activation={pendingActivation(root.data)}
             navigate={(to) => void navigate({ to })}
           />
