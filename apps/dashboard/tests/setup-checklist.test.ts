@@ -188,4 +188,9 @@ describe("companionBilling", () => {
     expect(companionBilling(withAccount({ billingStatus: "setup", funnel: clock(null, null) }), 0)).toBeUndefined();
     expect(companionBilling(withAccount({ billingStatus: "setup" }), 0)).toBeUndefined();
   });
+
+  test("an operator deadline leaves the countdown to the strip", () => {
+    const funnel = { ...clock(1, 7 * 24 * HOUR), pauseReason: "early_access_ended" };
+    expect(companionBilling(withAccount({ billingStatus: "setup", funnel }), 1)).toBeUndefined();
+  });
 });
