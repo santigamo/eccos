@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { signPayload } from "@eccos/core/signature";
 import type { EccosGateway } from "../../src/gateway";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
+import { getGatewayStubForWaba } from "../../src/gateway-stub";
 import { bootstrapAccount, gatewayStub, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 /**
@@ -38,6 +39,41 @@ const CONTACTS = syncEnvelope("smb_app_state_sync", {
   metadata: METADATA,
   state_sync: [{ type: "contact", contact: { full_name: "Test Contact", phone_number: "34600000002" }, action: "add" }],
 });
+
+const OTHER_WABA_ID = "WABA_OTHER";
+const OTHER_CONTACTS = syncEnvelope(
+  "smb_app_state_sync",
+  {
+    messaging_product: "whatsapp",
+    metadata: { display_phone_number: "34600000009", phone_number_id: "PNID2" },
+    state_sync: [{ type: "contact", contact: { full_name: "Other Contact", phone_number: "34600000003" }, action: "add" }],
+  },
+  OTHER_WABA_ID,
+);
+
+/** One callback naming both WABAs, the first one in two entries around the other's. */
+const TWO_WABAS = {
+  object: "whatsapp_business_account",
+  entry: [{ ...HISTORY.entry[0]!, time: 1700000000 }, OTHER_CONTACTS.entry[0]!, CONTACTS.entry[0]!],
+};
+
+async function bootstrapTwoWabas(): Promise<void> {
+  await bootstrapAccount();
+  await bootstrapAccount("other-account", OTHER_WABA_ID, [{ phoneNumberId: "PNID2" }]);
+}
+
+function storedIn(wabaId: string): Promise<Array<{ fields: string; body: unknown }>> {
+  return runInDurableObject(getGatewayStubForWaba(env, wabaId), (instance: EccosGateway) =>
+    storedPayloads(instance).map(({ fields, body }) => ({ fields, body: JSON.parse(body) })),
+  );
+}
+
+async function expectEachWabaHoldsItsOwn(): Promise<void> {
+  expect(await storedIn(TEST_WABA_ID)).toEqual([
+    { fields: "history,smb_app_state_sync", body: { ...TWO_WABAS, entry: [TWO_WABAS.entry[0], TWO_WABAS.entry[2]] } },
+  ]);
+  expect(await storedIn(OTHER_WABA_ID)).toEqual([{ fields: "smb_app_state_sync", body: OTHER_CONTACTS }]);
+}
 
 async function postWebhook(body: string): Promise<Response> {
   return exports.default.fetch("http://example.com/webhooks/meta", {
@@ -103,6 +139,72 @@ describe("coexistence sync capture", () => {
       expect(stored).toHaveLength(1);
       expect(stored[0]!.fields).toBe("history,smb_app_state_sync");
     });
+  });
+
+  it("stores in each WABA only its own entries, once, when a callback names two", async () => {
+    await bootstrapTwoWabas();
+    const body = JSON.stringify(TWO_WABAS);
+    expect((await postWebhook(body)).status).toBe(200);
+    await expectEachWabaHoldsItsOwn();
+
+    expect((await postWebhook(body)).status).toBe(200);
+    await expectEachWabaHoldsItsOwn();
+  });
+
+  it("stores only the sync change of a callback that also carries a live message, ingested once", async () => {
+    await bootstrapAccount();
+    const live = {
+      field: "messages",
+      value: {
+        messaging_product: "whatsapp",
+        metadata: METADATA,
+        messages: [{ from: "34600000001", id: "wamid.LIVE", timestamp: "1700000000", type: "text", text: { body: "live" } }],
+      },
+    };
+    const body = JSON.stringify({
+      object: "whatsapp_business_account",
+      entry: [{ id: TEST_WABA_ID, changes: [live, ...HISTORY.entry[0]!.changes] }],
+    });
+    for (let post = 0; post < 2; post++) {
+      expect((await postWebhook(body)).status).toBe(200);
+      expect(await storedIn(TEST_WABA_ID)).toEqual([{ fields: "history", body: HISTORY }]);
+      await runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+        expect(instance.sql.exec("SELECT message_id FROM inbound_events").toArray()).toEqual([{ message_id: "wamid.LIVE" }]);
+        expect(instance.sql.exec("SELECT COUNT(*) AS c FROM deliveries").one().c).toBe(1);
+      });
+    }
+  });
+
+  it("recognises a repeat of a webhook whose first copy was stored whole", async () => {
+    await bootstrapTwoWabas();
+    const body = JSON.stringify(TWO_WABAS);
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) =>
+      instance.captureSyncPayload(["history", "smb_app_state_sync"], body),
+    );
+    expect((await postWebhook(body)).status).toBe(200);
+    expect(await storedIn(TEST_WABA_ID)).toEqual([{ fields: "history,smb_app_state_sync", body: TWO_WABAS }]);
+    expect(await storedIn(OTHER_WABA_ID)).toEqual([{ fields: "smb_app_state_sync", body: OTHER_CONTACTS }]);
+  });
+
+  it("stores the body exactly as Meta sent it when there is nothing to cut", async () => {
+    await bootstrapAccount();
+    const body = JSON.stringify(HISTORY, null, 2);
+    expect((await postWebhook(body)).status).toBe(200);
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      expect(storedPayloads(instance).map((stored) => stored.body)).toEqual([body]);
+    });
+  });
+
+  it("stores two different webhooks whose part for this WABA is the same", async () => {
+    await bootstrapTwoWabas();
+    for (const time of [1, 2]) {
+      const body = JSON.stringify({ ...HISTORY, entry: [HISTORY.entry[0], { ...OTHER_CONTACTS.entry[0], time }] });
+      expect((await postWebhook(body)).status).toBe(200);
+    }
+    expect(await storedIn(TEST_WABA_ID)).toEqual([
+      { fields: "history", body: HISTORY },
+      { fields: "history", body: HISTORY },
+    ]);
   });
 
   it("splits a payload over 2 MB into parts that reassemble byte-identical", async () => {
@@ -172,5 +274,21 @@ describe("coexistence sync capture", () => {
       // The transaction rolled back: no header row without its parts.
       expect(instance.sql.exec("SELECT COUNT(*) AS c FROM sync_payloads").one().c).toBe(0);
     });
+  });
+
+  it("answers 5xx when one of two WABAs cannot store, and the retry leaves each with one copy", async () => {
+    await bootstrapTwoWabas();
+    const other = getGatewayStubForWaba(env, OTHER_WABA_ID);
+    const body = JSON.stringify(TWO_WABAS);
+    await runInDurableObject(other, (instance: EccosGateway) => {
+      instance.sql.exec("ALTER TABLE sync_payload_parts RENAME TO unavailable_parts");
+    });
+    expect((await postWebhook(body)).status).toBe(503);
+    await runInDurableObject(other, (instance: EccosGateway) => {
+      instance.sql.exec("ALTER TABLE unavailable_parts RENAME TO sync_payload_parts");
+    });
+
+    expect((await postWebhook(body)).status).toBe(200);
+    await expectEachWabaHoldsItsOwn();
   });
 });
