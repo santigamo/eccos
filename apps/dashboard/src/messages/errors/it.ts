@@ -124,6 +124,12 @@ export const it: ErrorCopy = {
       detail: "Eccos ha sospeso questo spazio di lavoro e il messaggio non è stato inviato.",
       action: { label: "Contatta il supporto", to: "support" },
     },
+    waba_suspended: {
+      title: "Account WhatsApp Business sospeso",
+      detail:
+        "Eccos ha sospeso questo account WhatsApp Business e il messaggio non è stato inviato. Gli altri account dello spazio di lavoro non sono interessati.",
+      action: { label: "Contatta il supporto", to: "support" },
+    },
     rate_limited: {
       title: "Limite di invii raggiunto",
       detail:

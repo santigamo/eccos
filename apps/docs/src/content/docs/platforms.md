@@ -13,8 +13,8 @@ Business Account (WABA), and you tag each WABA with your own id for the customer
   ([connect sessions](/connect-sessions)).
 - One webhook for every customer: each batch names its `wabaId`, and each WABA carries your
   `reference` ([WABAs and references](/wabas)).
-- Notices when a customer's WABA connects or disconnects, and when Meta changes one of their
-  templates.
+- Notices when a customer's WABA connects, disconnects or is suspended by Eccos, and when Meta
+  changes one of their templates.
 - A health read per WABA that says what is wrong and whose move it is
   ([health](/wabas#health-of-a-waba)).
 
@@ -96,12 +96,14 @@ answer holds up the batches queued behind it. Deduplicate per event
 
 ## 5. React to the notices
 
-On a platform account, your webhook also receives three notices from Eccos, each in a batch of its
+On a platform account, your webhook also receives five notices from Eccos, each in a batch of its
 own, never mixed with WhatsApp events. They are not stored: the
 [events read](/data-endpoints#events) does not return them. Deduplicate by `(wabaId, type, at)` for
 the WABA notices and by `(wabaId, templateId, language, status, at)` for `template_status`. Batches
 can arrive out of order. For `waba_connected` and `waba_disconnected`, keep the `at` of the last
-one you applied per WABA and ignore an older one; when unsure, `GET /v1/wabas` is the state. Track
+one you applied per WABA and ignore an older one; do the same, apart, for `waba_suspended` and
+`waba_unsuspended`, since a WABA can be connected and suspended at once. When unsure,
+`GET /v1/wabas` is the state of both. Track
 `template_status` per `(wabaId, templateId, language)`; when unsure,
 `GET /v1/wabas/{wabaId}/templates` is the state.
 
@@ -119,7 +121,9 @@ upsert: link `wabaId` to the customer
 named by `reference`, store `phones`, mark them live. `reference` is `null` for a WABA with none;
 tag it. `referenceConflict` means the session asked for a reference the WABA did not take, because
 it already had another: the number is already linked to that other customer, so check before you
-move it. `sessionId` is present only when a connect session made the connection.
+move it. `sessionId` is present only when a connect session made the connection. One exception to
+"can send": a WABA that Eccos suspended is still suspended after it connects again, with no new
+`waba_suspended`; `suspended` in `GET /v1/wabas` says so.
 
 ### `waba_disconnected`
 
@@ -137,6 +141,18 @@ customer to reconnect meanwhile. `coexistence_lapsed` means every registered num
 Cloud API (likely because the WhatsApp Business app went unopened): ask the customer to open the
 WhatsApp Business app first, or offer to reconnect. Eccos re-checks for 7 days and reactivates the
 WABA automatically (sending `waba_connected`) once a number reports `CONNECTED`/`CLOUD_API` again.
+
+### `waba_suspended` and `waba_unsuspended`
+
+```json
+{ "type": "waba_suspended", "at": 1767225600000 }
+```
+
+Eccos suspended this one customer's WABA for a policy reason. Its sends answer `403 waba_suspended`,
+running broadcasts and pending scheduled sends wait (a scheduled send still expires at its
+`expiresAt`), and its incoming messages keep reaching you. Your other customers are not affected.
+Stop sending for that customer and contact support: connecting again does not lift it.
+`waba_unsuspended`, with the same fields, says it can send again and that what waited goes on.
 
 ### `template_status`
 
@@ -181,6 +197,7 @@ you, and what to tell the customer:
 | `sends_failing` | Check | Several sends failed in the last hour for a transport or Meta-side reason. Check the `502` answers to your send calls and the console's **Messages** log before you tell the customer anything |
 | `bulk_paused` | Customer | Meta rated a number `RED`, or refused a send with error `368`. New broadcasts and scheduled sends answer `409 bulk_paused`; running broadcasts and pending scheduled sends wait (a scheduled send still expires at its `expiresAt`), while messages to one person still go out. Tell them their recipients are blocking or reporting them and to send less, and only to people who opted in. `quality_red` lifts at the next daily read with no `RED` number; `meta_368` only when Eccos support clears it and a send to one person is delivered again ([details](/bulk-sending#paused-for-reputation)) |
 | `account_suspended` | Eccos | Eccos suspended your whole account for a policy reason: sends and connect sessions answer `403 account_suspended`, events are kept but not pushed, and no number can be connected. Contact support. Once lifted, replay held events from the console or catch up with the [events read](/data-endpoints#events) |
+| `waba_suspended` | Eccos | Eccos suspended this WABA alone for a policy reason: its sends answer `403 waba_suspended`, while its incoming messages and your other customers go on. Reconnecting does not lift it. Contact support |
 | `forwarding_held` | You | Your Eccos account is paused or closed for billing: events are kept, not pushed, and sends answer `402`. Resume the subscription, then replay held events from the console or catch up with the [events read](/data-endpoints#events) |
 | `no_target` | You | No webhook is set. Set it in the console |
 

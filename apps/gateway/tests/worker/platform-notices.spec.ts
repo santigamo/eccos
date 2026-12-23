@@ -12,7 +12,7 @@ import worker from "../../src/worker";
 import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 /**
- * `waba_connected` and `waba_disconnected`: queued by the control plane with the change, handed
+ * `waba_connected`, `waba_disconnected`, `waba_suspended` and `waba_unsuspended`: queued by the control plane with the change, handed
  * to the WABA's queue as batches of their own, retried by the cron, never billing activity. And a
  * reconnect of an active WABA, which keeps it sending until the new connection is provisioned.
  */
@@ -287,6 +287,7 @@ describe("platform notices", () => {
     await provisionWaba(env, TEST_ACCOUNT_ID, TEST_WABA_ID);
     await cp((i) => i.markWabaDisconnected(TEST_WABA_ID, "account_disabled", Date.now()));
     await cp((i) => i.reinstateDisabledWaba(TEST_WABA_ID, Date.now()));
+    await rpc().setWabaSuspension(TEST_WABA_ID, "policy_violation");
 
     expect(await handoffs()).toBe(0);
     expect(await notices()).toEqual([]);
@@ -369,6 +370,20 @@ describe("platform notices", () => {
     );
     await data((i) => alarmOf(i));
     expect(await activation()).toHaveLength(1);
+  });
+
+  it("tell the platform of a suspension and its lifting, forwarded while suspended, and neither activates the account", async () => {
+    await rpc().setWabaSuspension(TEST_WABA_ID, "policy_violation");
+    await data((i) => alarmOf(i));
+    await rpc().setWabaSuspension(TEST_WABA_ID, null);
+    await data((i) => alarmOf(i));
+
+    expect(forwarded.map(({ body }) => JSON.parse(body))).toEqual([
+      { wabaId: TEST_WABA_ID, events: [{ type: "waba_suspended", at: expect.any(Number) }] },
+      { wabaId: TEST_WABA_ID, events: [{ type: "waba_unsuspended", at: expect.any(Number) }] },
+    ]);
+    expect(await data((i) => i.sql.exec("SELECT DISTINCT status FROM deliveries").toArray())).toEqual([{ status: "delivered" }]);
+    expect(await data((i) => i.sql.exec("SELECT value FROM config WHERE key = '__activation__'").toArray())).toEqual([]);
   });
 
   it("tell the platform when Meta disconnects the WABA, either way, and when it lifts a ban", async () => {

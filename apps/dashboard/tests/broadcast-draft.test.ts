@@ -137,6 +137,11 @@ test("each refusal has its own sentence and next step", () => {
     title: expect.stringContaining("5 broadcasts are already running on this WhatsApp Business Account"),
     actions: ["broadcasts", "retry"],
   });
+  expect(broadcastFailureCopy({ code: "waba_suspended", detail: null }, context)).toEqual({
+    title: "Eccos suspended this WhatsApp Business account. Nothing was sent.",
+    detail: null,
+    actions: [],
+  });
   expect(broadcastFailureCopy({ code: "key_reused", detail: null }, context).actions).toEqual(["broadcasts", "edit"]);
   expect(
     broadcastFailureCopy({ code: "invalid_recipients", detail: null, invalid: Array.from({ length: 100 }, () => ({})) }, context).title,

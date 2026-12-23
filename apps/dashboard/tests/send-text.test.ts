@@ -72,13 +72,17 @@ describe("sendTextFailureCopy", () => {
 
   test("every other code reads as the template send reads it", () => {
     expect(sendTextFailureCopy("rate_limited", null).title).toBe("Send limit reached");
+    expect(sendTextFailureCopy("waba_suspended", null)).toMatchObject({
+      title: "WhatsApp Business account suspended",
+      action: { to: "support" },
+    });
     expect(sendTextFailureCopy("no_phone", "x").title).toBe("Number not available");
     expect(sendTextFailureCopy("recipient_not_allowlisted", null).title).toBe("Recipient not authorized");
     expect(sendTextFailureCopy("graph", "Meta says no").detail).toBe("Meta says no");
   });
 
   test("no copy uses an em dash or an en dash", () => {
-    for (const code of ["window_closed", "rate_limited", "no_phone", "recipient_not_allowlisted", "graph"] as const) {
+    for (const code of ["window_closed", "waba_suspended", "rate_limited", "no_phone", "recipient_not_allowlisted", "graph"] as const) {
       const copy = sendTextFailureCopy(code, null);
       expect(`${copy.title} ${copy.detail}`, code).not.toMatch(/[—–]/);
     }

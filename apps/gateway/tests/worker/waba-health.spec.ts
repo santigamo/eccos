@@ -162,6 +162,30 @@ describe("GET /v1/wabas/{wabaId}/health, held or not yet yours", () => {
     expect((await health()).body).toMatchObject({ health: "unhealthy", reason: "forwarding_held", target: "account" });
   });
 
+  it("is unhealthy while the WABA is suspended, listed so only then, and the connection still comes first", async () => {
+    await rpc().setAccountWebhook({ url: "https://account.example/hook" }, TEST_ACCOUNT_ID);
+    const listed = async () => {
+      const res = await exports.default.fetch("http://example.com/v1/wabas", { headers: { authorization: `Bearer ${apiKey}` } });
+      return ((await res.json()) as { wabas: Record<string, unknown>[] }).wabas[0]!;
+    };
+    expect(await listed()).not.toHaveProperty("suspended");
+
+    await rpc().setWabaSuspension(TEST_WABA_ID, "policy_violation");
+    expect((await health()).body).toMatchObject({ health: "unhealthy", reason: "waba_suspended", status: "active", held: 0 });
+    expect(await listed()).toMatchObject({ status: "active", suspended: true });
+    expect((await health("WABA_FOREIGN", otherKey)).body).toMatchObject({ reason: "no_target" });
+
+    // Over a billing hold, which keeps its own reason once the suspension is lifted.
+    await getControlPlaneStub(env).setAccountBilling(TEST_ACCOUNT_ID, { billingStatus: "paused" });
+    expect((await health()).body).toMatchObject({ reason: "waba_suspended" });
+    await setStatus("disconnected");
+    expect((await health()).body).toMatchObject({ reason: "not_connected" });
+    await setStatus("active");
+    await rpc().setWabaSuspension(TEST_WABA_ID, null);
+    expect((await health()).body).toMatchObject({ reason: "forwarding_held" });
+    expect(await listed()).not.toHaveProperty("suspended");
+  });
+
   it("shows nothing of the data a previous owner left in the object", async () => {
     await rpc().setAccountWebhook({ url: "https://account.example/hook" }, TEST_ACCOUNT_ID);
     await ingest("PREVIOUS_OWNER");

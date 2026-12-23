@@ -124,6 +124,12 @@ export const pt: ErrorCopy = {
       detail: "O Eccos suspendeu este espaço de trabalho e a mensagem não foi enviada.",
       action: { label: "Falar com o suporte", to: "support" },
     },
+    waba_suspended: {
+      title: "Conta do WhatsApp Business suspensa",
+      detail:
+        "O Eccos suspendeu esta conta do WhatsApp Business e a mensagem não foi enviada. As outras contas do espaço de trabalho não são afetadas.",
+      action: { label: "Falar com o suporte", to: "support" },
+    },
     rate_limited: {
       title: "Limite de envios atingido",
       detail:

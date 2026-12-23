@@ -110,6 +110,7 @@ import { watchGraph } from "./token-health";
 import { isPublicConfigKey } from "./private-config-keys";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { ACCOUNT_SUSPENDED } from "./account-suspension";
+import { WABA_SUSPENDED } from "./waba-suspension";
 import type { ActivationTrigger } from "./funnel";
 import { type BulkHold, storedErrorBlockCode } from "./capabilities";
 import { sendErrorOf } from "./copilot-diagnosis";
@@ -174,7 +175,7 @@ interface ForwardCircuit {
 export type TargetCaller = { accountId: string; operational: boolean };
 
 /** What the control plane answers while running broadcasts and scheduled sends must wait, not end. */
-const BULK_WAITS: ReadonlySet<string> = new Set([SUBSCRIPTION_REQUIRED, ACCOUNT_SUSPENDED, "bulk_paused"]);
+const BULK_WAITS: ReadonlySet<string> = new Set([SUBSCRIPTION_REQUIRED, ACCOUNT_SUSPENDED, WABA_SUSPENDED, "bulk_paused"]);
 
 const NOT_OWNED_YET = "this WABA is not connected to the account yet: set the workspace target instead";
 

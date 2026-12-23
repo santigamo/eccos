@@ -410,6 +410,41 @@ Signup answers `failed` before exchanging Meta's code; and every registration pa
 account id and the code. After lifting it, held events go out once released from the console, as
 after a billing pause.
 
+## Suspending one WABA
+
+When one WABA of an account breaks the policy, such as one store of a platform, suspend that WABA and
+leave the rest of the account working. Set it over the same remote binding (operator-only, outside
+`GatewayApi`; see [Billing status](#billing-status) for the tool):
+
+- `GatewayRPC.setWabaSuspension(wabaId, reason)`: `reason` follows the account suspension's rules;
+  `null` lifts it. It returns `{ reason, at }`, or `null` when the WABA is not suspended.
+
+It takes any well-formed WABA id, connected or not, so a mistyped one is stored without an error:
+for a connected one, check that
+`GatewayRPC.getWabaHealth(wabaId, accountId)` reports `waba_suspended`. Repeating the same call changes
+nothing; another reason replaces the code and keeps the date.
+
+While suspended: every send of that WABA (messages, read receipts, template tests, new broadcasts and
+scheduled sends, from the API, the console, the MCP or the copilot) answers `waba_suspended`, `403`
+over HTTP. Running broadcasts and pending scheduled sends wait, can be cancelled, and go on once it is
+lifted; a scheduled send still expires. Everything else goes on: incoming messages, forwarding
+(nothing is held), statuses, templates, export and erasure. `wabas.status` does not change. An
+account suspension answers first, and billing after; lifting one leaves the others in force.
+
+Only this call lifts it. It lives in its own table (`waba_suspensions`), so it stays through a
+removal, the purge, a reconnection, a move to another account, a billing change or a lifted bulk
+pause. The account sees that the WABA is suspended (`suspended: true` in `GET /v1/wabas`, the health
+reason), never the reason code. A platform gets a `waba_suspended` or `waba_unsuspended` notice when
+the state changes, not when the reason does nor when a suspended WABA connects again. Each change logs
+`waba_suspended` or `waba_unsuspended` with the WABA id and the code (the lifted one, for a lift).
+
+**A new WABA id is not covered.** The suspension is on the WABA id, and a store can move its number to
+a new WABA. Nothing detects that: check by hand whether the account, or another one, connected the
+same number or business under another WABA id, and suspend that one too.
+
+A rollback to a gateway older than this feature ignores the table, so suspended WABAs send again until
+the newer version is back. To keep one stopped meanwhile, suspend its account.
+
 ## Bulk pause
 
 A WABA's broadcasts and scheduled sends pause, apart from its `send_state`, when Meta signals damage

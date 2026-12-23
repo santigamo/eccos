@@ -145,6 +145,12 @@ export const en = {
       detail: "Eccos suspended this workspace, so the message was not sent.",
       action: { label: "Contact Eccos support", to: "support" },
     },
+    waba_suspended: {
+      title: "WhatsApp Business account suspended",
+      detail:
+        "Eccos suspended this WhatsApp Business account, so the message was not sent. The workspace's other accounts are not affected.",
+      action: { label: "Contact Eccos support", to: "support" },
+    },
     rate_limited: {
       title: "Send limit reached",
       detail:

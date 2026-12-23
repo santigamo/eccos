@@ -304,6 +304,8 @@ export type ScheduleSendFailureCode =
   | "subscription_required"
   /** The operator suspended the account; nothing is sent. */
   | "account_suspended"
+  /** The operator suspended this WABA alone; nothing is sent from it. */
+  | "waba_suspended"
   /** The WABA's bulk sends are paused; `detail` is the {@link BulkPauseReason}. */
   | "bulk_paused"
   | "no_phone"
@@ -899,6 +901,8 @@ export interface PlatformWaba {
   wabaId: string;
   reference: string | null;
   status: ProvisioningStatus;
+  /** Present only while Eccos suspends this WABA: it receives, but cannot send. */
+  suspended?: true;
   reason?: WabaDisconnectReason | ProvisioningReason;
   sessionId?: string;
   phones: Omit<AccountPhoneResource, "wabaId">[];
@@ -918,12 +922,13 @@ export type ConnectSessionResult =
     }
   | { ok: false; code: "connect_unconfigured"; detail: string };
 
-/** `GET /v1/wabas/{wabaId}/health`'s reasons: the relay's, then the connection's, the account's, the bulk pause's and the target's. */
+/** `GET /v1/wabas/{wabaId}/health`'s reasons: the relay's, then the connection's, the suspensions', the account's billing's, the bulk pause's and the target's. */
 export type WabaHealthReason =
   | HealthReason
   | "setting_up"
   | "not_connected"
   | "account_suspended"
+  | "waba_suspended"
   | "forwarding_held"
   | "bulk_paused"
   | "no_target";
@@ -1389,6 +1394,8 @@ export type SendTestFailureCode =
   | "subscription_required"
   /** The operator suspended the account; Meta was never called. */
   | "account_suspended"
+  /** The operator suspended this WABA alone; Meta was never called. */
+  | "waba_suspended"
   /** Eccos' own limiter refused; Meta was never called. */
   | "rate_limited"
   /** The requested phone is not registered on the WABA. */
@@ -1460,6 +1467,8 @@ export type SendTextFailureCode =
   | "subscription_required"
   /** The operator suspended the account; Meta was never called. */
   | "account_suspended"
+  /** The operator suspended this WABA alone; Meta was never called. */
+  | "waba_suspended"
   /** Eccos' own limiter refused; Meta was never called. */
   | "rate_limited"
   /** The requested phone is not registered on the WABA. */
