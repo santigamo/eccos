@@ -3060,7 +3060,8 @@ export class EccosControlPlane extends DurableObject<Env> {
    * Hands queued platform notices to their WABA's Durable Object, oldest first: those of one WABA
    * right after the change that queued them, all of them from the cron. One that fails backs off,
    * and the WABA's later ones wait behind it; one not handed over within `NOTICE_RETENTION_MS` is
-   * dropped. The object drops a repeat, and one whose owner is no longer the WABA's (`acceptNotice`).
+   * dropped. The object drops a repeat, and refuses (`acceptNotice`) while it holds a previous owner's
+   * data: that one backs off too, until the new owner's claim. A removal cancels its own (`cancelNotices`).
    */
   async deliverWabaNotices(wabaId: string | null = null, limit = 50): Promise<number> {
     const now = Date.now();
@@ -3072,7 +3073,8 @@ export class EccosControlPlane extends DurableObject<Env> {
     for (const handoff of dueNotices(this.sql, wabaId, now, limit)) {
       if (failed.has(handoff.wabaId)) continue;
       try {
-        await getGatewayStubForWaba(this.env, handoff.wabaId).acceptNotice(handoff.id, handoff.accountId, handoff.notice);
+        const accepted = await getGatewayStubForWaba(this.env, handoff.wabaId).acceptNotice(handoff.id, handoff.accountId, handoff.notice);
+        if (!accepted) throw new Error("the WABA's data is still a previous owner's");
         noticeHandedOver(this.sql, handoff.id);
         delivered += 1;
       } catch {

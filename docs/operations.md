@@ -443,7 +443,10 @@ a new WABA. Nothing detects that: check by hand whether the account, or another 
 same number or business under another WABA id, and suspend that one too.
 
 A rollback to a gateway older than this feature ignores the table, so suspended WABAs send again until
-the newer version is back. To keep one stopped meanwhile, suspend its account.
+the newer version is back. Suspending its account stops it meanwhile, with the account's other WABAs,
+but only while that account keeps the WABA: a suspended account can still remove it, and once another
+account connects it, it sends again. If it must stay stopped whoever connects it, do not roll back
+below this feature: ship the fix on a version that keeps the block by WABA id.
 
 ## Bulk pause
 

@@ -422,6 +422,25 @@ describe("platform notices", () => {
     expect(await notices()).toEqual([expect.objectContaining({ type: "waba_disconnected", reason: "partner_removed" })]);
   });
 
+  it("wait while the WABA's data is still its previous owner's, and reach the new platform in order", async () => {
+    await data((i) => i.claimOwner(TEST_ACCOUNT_ID, null));
+    await bootstrapAccount("acc-next", "WABA_NEXT", [{ phoneNumberId: "PN_NEXT" }]);
+    await rpc().setPlatformEnabled("acc-next", true);
+    await rpc().removeAccountWaba(TEST_WABA_ID, TEST_ACCOUNT_ID);
+    await reconnect({ accountId: "acc-next" });
+
+    await rpc().setWabaSuspension(TEST_WABA_ID, "policy_violation");
+    expect(await handoffs()).toBe(1);
+    expect(await notices()).toEqual([]);
+
+    await provisionWaba(env, "acc-next", TEST_WABA_ID);
+    await cp((i) => i.sql.exec("UPDATE waba_notice_handoffs SET next_attempt_at = 0"));
+    await cp((i) => i.deliverWabaNotices());
+
+    expect((await notices()).map((notice) => notice.type)).toEqual(["waba_suspended", "waba_connected"]);
+    expect(await handoffs()).toBe(0);
+  });
+
   it("are queued once however often the same handoff arrives", async () => {
     const notice = { type: "waba_disconnected" as const, at: 1, reason: "not_found" as const };
     expect(await data((i) => i.acceptNotice(7, TEST_ACCOUNT_ID, notice))).toBe(true);

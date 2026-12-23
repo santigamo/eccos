@@ -188,6 +188,25 @@ describe("a suspended WABA", () => {
     expect(await statusOf("scheduled_sends")).toBe("sent");
   });
 
+  it("stops the broadcasts whose turn comes after the suspension, even in a tick already sending", async () => {
+    await broadcast();
+    await broadcast();
+    await data((i) => i.sql.exec("UPDATE broadcasts SET next_send_at = 0"));
+    const graph = vi.mocked(globalThis.fetch).getMockImplementation()!;
+    vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/messages")) await suspend("policy_violation");
+      return graph(input, init);
+    });
+
+    await runAlarm();
+
+    expect(sends).toEqual(["PNID1"]);
+    expect(await data((i) => i.sql.exec("SELECT status FROM broadcast_recipients ORDER BY status").toArray())).toEqual([
+      { status: "queued" },
+      { status: "sent" },
+    ]);
+  });
+
   it("still expires a scheduled send past its expiresAt, and lets both kinds be cancelled", async () => {
     const { broadcast: running } = (await (await broadcast()).json()) as { broadcast: { id: string } };
     await schedule("late");

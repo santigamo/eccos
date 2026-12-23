@@ -2611,7 +2611,6 @@ export class EccosGateway extends DurableObject<Env> {
         now - STALE_SENDING_MS,
       );
     }
-    let token: string | BulkHold | null = null;
     for (const broadcast of running) {
       const id = String(broadcast.id);
       if (Number(broadcast.next_send_at) > now) continue;
@@ -2637,7 +2636,8 @@ export class EccosGateway extends DurableObject<Env> {
         this.finishBroadcastIfDone(id, now);
         continue;
       }
-      token ??= await this.sendToken("broadcast");
+      // Asked again for each broadcast: a block may have landed while the previous one waited for Meta.
+      const token = await this.sendToken("broadcast");
       if (typeof token !== "string" || token === "missing" || token === "unavailable" || BULK_WAITS.has(token)) {
         this.requeue(id, due.map((row) => Number(row.seq)), Date.now());
         if (token === "missing") this.endBroadcast(id, "halted", "the WhatsApp Business Account is no longer connected", Date.now());
