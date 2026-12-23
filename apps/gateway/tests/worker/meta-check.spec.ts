@@ -157,7 +157,9 @@ describe("checkActiveWabas", () => {
       { status: "active", meta_check_failures: 0 },
     ]);
     expect(telegram()).toHaveLength(1);
-    expect(String(JSON.parse(String(telegram()[0]?.[1]?.body)).text)).toContain("2 definitive refusals out of 2");
+    const { text } = JSON.parse(String(telegram()[0]?.[1]?.body));
+    expect(text).toContain("2 definitive refusals out of 2");
+    expect(text).not.toContain("Ref ");
   });
 
   it("is undone by a reconnect: the re-registration clears the state", async () => {

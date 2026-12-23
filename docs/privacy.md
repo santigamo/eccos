@@ -153,9 +153,10 @@ Third parties that see this data, and why:
   strings, cookies and user identity are turned off (`dataCollection` in `apps/gateway/src/sentry.ts`
   and `apps/dashboard/src/lib/sentry.ts`). Nothing is sent unless a DSN is set; Eccos Cloud sets both.
 - **Telegram** (gateway, opt-in): operator alerts (every caller of `sendOpsAlert`,
-  `apps/gateway/src/ops-alert.ts`): opaque account ids, WABA, phone number and business portfolio
-  ids, counts, status and reason codes, and the event types and missing field names of dropped
-  inbound messages. No workspace names, free-text errors, message content or end-user numbers. Off
+  `apps/gateway/src/ops-alert.ts`): the kind of problem, counts, status and reason codes, the event
+  types and missing field names of dropped inbound messages, and a random reference. No account,
+  WABA, phone number or business portfolio ids, workspace names, free-text errors, message content
+  or phone numbers. The reference is paired with the ids only in the gateway's own logs. Off
   unless the three `OPS_TELEGRAM_*` secrets are set; Eccos Cloud sets them. Telegram has no EU
   adequacy decision, SCCs or EU–U.S. DPF certification, so nothing more may be added to an alert.
 - **Mail provider** (console): verification, password reset and invitation emails go through the
