@@ -6,16 +6,22 @@
 import { env, exports } from "cloudflare:workers";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EccosGateway, backoffMs, withJitter } from "../../src/gateway";
+import { EccosGateway, backoffMs, resolveRetentionDays, withJitter } from "../../src/gateway";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { signPayload } from "@eccos/core/signature";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
+import { RELAY_CONTENT_MAX_AGE_MS } from "../../src/relay-storage";
+import { setStorageMode } from "../../src/storage-mode";
 import { EVENTS_PAGE_DEFAULT, EVENTS_PAGE_MAX } from "../../src/events-query";
 import { codeSpans, fences, jsonFences, quoted, tableRows } from "../docs-md";
 import authMd from "../../../docs/src/content/docs/authentication.md?raw";
+import bulkMd from "../../../docs/src/content/docs/bulk-sending.md?raw";
 import dataMd from "../../../docs/src/content/docs/data-endpoints.md?raw";
 import errorsMd from "../../../docs/src/content/docs/errors-and-rate-limits.md?raw";
 import idempotencyMd from "../../../docs/src/content/docs/idempotency.md?raw";
+import platformsMd from "../../../docs/src/content/docs/platforms.md?raw";
+import relayMd from "../../../docs/src/content/docs/relay-only.md?raw";
+import scheduledMd from "../../../docs/src/content/docs/scheduled-sends.md?raw";
 import sendingMd from "../../../docs/src/content/docs/sending-messages.md?raw";
 import webhooksMd from "../../../docs/src/content/docs/webhooks.md?raw";
 import wabasMd from "../../../docs/src/content/docs/wabas.md?raw";
@@ -1149,5 +1155,54 @@ describe("data-endpoints.md events", () => {
     expect(await limited.json()).toEqual(
       JSON.parse(errors.match(/`(\{"ok":false[^`]*\})`/)![1]!),
     );
+  });
+});
+
+describe("relay-only.md", () => {
+  const rows = tableRows(relayMd, "| Request").map(([request, answer]) => {
+    const [method, path] = codeSpans(request!)[0]!.split(" ");
+    return { method: method!, path: path!, answer: JSON.parse(codeSpans(answer!)[0]!) as unknown };
+  });
+  const request = ({ method, path }: { method: string; path: string }) =>
+    call({
+      path: path.replace("{wabaId}", TEST_WABA_ID).replace("{key}", "appt-1"),
+      method,
+      body: method === "GET" ? undefined : {},
+    });
+
+  it.each(rows)("$method $path answers the documented 409 while relay-only is on, and only then", async (row) => {
+    expect((await request(row)).status).not.toBe(409);
+    await setStorageMode(env, TEST_ACCOUNT_ID, "relay");
+    const refused = await request(row);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toEqual(row.answer);
+    await setStorageMode(env, TEST_ACCOUNT_ID, "full");
+    expect((await request(row)).status).not.toBe(409);
+  });
+
+  it("the endpoints' own pages document the same answer and link here", () => {
+    const [{ answer }] = rows as [(typeof rows)[number]];
+    expect(dataMd).toContain(`\`${JSON.stringify(answer)}\``);
+    for (const md of [bulkMd, scheduledMd]) {
+      expect(tableRows(md, "| Response").find(([status]) => status === "`409`")![1]).toContain(`\`${(answer as { error: string }).error}\``);
+    }
+    for (const md of [platformsMd, dataMd, bulkMd, scheduledMd, webhooksMd]) expect(md).toContain("(/relay-only)");
+  });
+
+  it("quotes the gateway's own windows", () => {
+    const hours = RELAY_CONTENT_MAX_AGE_MS / 3_600_000;
+    expect(new Set([...relayMd.matchAll(/(\d+) hours/g)].map(([, n]) => Number(n)))).toEqual(new Set([hours]));
+    expect(webhooksMd).toContain(`${hours} hours in a [relay-only](/relay-only) workspace`);
+    const { contentDays, deliveryDays } = resolveRetentionDays(env);
+    expect(tableRows(relayMd, "| Record").map(([, , window]) => window)).toEqual([`${contentDays} days`, `${deliveryDays} days`]);
+  });
+
+  it("still sends, and still lists broadcasts and scheduled sends", async () => {
+    await setStorageMode(env, TEST_ACCOUNT_ID, "relay");
+    mockMeta();
+    expect((await send()).status).toBe(200);
+    for (const path of ["broadcasts", "scheduled"]) {
+      expect((await call({ path: `/v1/wabas/${TEST_WABA_ID}/${path}`, method: "GET" })).status, path).toBe(200);
+    }
   });
 });

@@ -177,3 +177,18 @@ export function trafficFixture(accountId = "acct-a", wabaId = "waba-1"): Account
     deliveries: { [wabaId]: copy(DELIVERIES) },
   };
 }
+
+const RELAY_EVENT_FIELDS = ["type", "at", "transportMessageId", "messageId", "phoneNumberId", "errorCode"];
+
+/** The same traffic as a relay-only workspace stores it (apps/gateway/src/relay-storage.ts). */
+export function relayTrafficFixture(accountId = "acct-a", wabaId = "waba-1"): AccountFixture {
+  const fixture = trafficFixture(accountId, wabaId);
+  for (const row of fixture.inbound?.[wabaId] ?? []) {
+    row.payload = event(Object.fromEntries(Object.entries(JSON.parse(row.payload)).filter(([field]) => RELAY_EVENT_FIELDS.includes(field))));
+  }
+  for (const row of fixture.outbound?.[wabaId] ?? []) {
+    Object.assign(row, { recipient: "", request: "{}", error: row.error && event({ error: { code: JSON.parse(row.error).error.code } }) });
+  }
+  for (const row of fixture.deliveries?.[wabaId] ?? []) if (row.status === "delivered") row.payload = "";
+  return { ...fixture, storageMode: "relay" };
+}

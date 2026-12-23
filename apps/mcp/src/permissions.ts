@@ -30,6 +30,8 @@ export const LEAST_ROLE = {
  */
 export const GATEWAY_METHODS = {
   listAccountResources: "view",
+  // Changing the mode is the console's, so `setStorageMode` and `previewStorageMode` are left out.
+  getStorageMode: "view",
   listWabas: "view",
   getWabaHealth: "view",
   setWabaReference: "configure",

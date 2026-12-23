@@ -15,7 +15,8 @@ import {
   resetStubs,
   toolsCall,
 } from "./helpers";
-import { CONTENT, T0, trafficFixture } from "./traffic";
+import { RELAY_ONLY_NOTE } from "../../src/tools/storage";
+import { CONTENT, T0, relayTrafficFixture, trafficFixture } from "./traffic";
 
 let logLines: string[] = [];
 
@@ -340,6 +341,36 @@ describe("held_events_replay on a suspended workspace", () => {
 
     expect(text).toBe("Eccos suspended this workspace, so nothing is forwarded. The person should contact Eccos support.");
     expect(audits()).toEqual([expect.objectContaining({ outcome: "failed", detail: "account_suspended" })]);
+  });
+});
+
+describe("delivery tools in a relay-only workspace", () => {
+  beforeEach(() => gatewayStub.seed("acct-a", relayTrafficFixture()));
+
+  it("the reads say why a forward's events are missing", async () => {
+    const client = await connect(await grantToken(viewer()));
+    const listed = await structuredOf(client, "deliveries_list", { status: "delivered" });
+    const delivered = await structuredOf(client, "delivery_get", { deliveryId: 10 });
+    const emptied = await structuredOf(client, "delivery_get", { deliveryId: 13 });
+    await client.close();
+
+    expect(listed).toMatchObject({ deliveries: [{ id: 10, events: {}, retryable: false }], detail: `1 forward on WABA waba-1. ${RELAY_ONLY_NOTE}` });
+    expect(delivered).toMatchObject({ delivery: { messageIds: [] }, detail: `The webhook answered 2xx. ${RELAY_ONLY_NOTE}` });
+    expect(emptied.detail).toBe(`Every attempt failed, and Eccos no longer keeps its events, so it cannot be retried. ${RELAY_ONLY_NOTE}`);
+  });
+
+  it("the retries still queue what is left, and say why the rest cannot be retried", async () => {
+    const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
+    const refused = errorOf(await call(client, "delivery_retry", { deliveryId: 13 }));
+    const window = await structuredOf(client, "deliveries_retry_failed", { from: iso(0), to: iso(10) });
+    await client.close();
+
+    expect(refused).toBe(`Forward 13 cannot be retried: Eccos no longer keeps its events, so only its metadata remains. ${RELAY_ONLY_NOTE}`);
+    expect(window).toMatchObject({
+      requeued: 1,
+      skippedRedacted: 1,
+      detail: `1 failed forward queued again; 1 could not be, as Eccos no longer keeps their events. ${RELAY_ONLY_NOTE} Call deliveries_list in a minute to see them land.`,
+    });
   });
 });
 

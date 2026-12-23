@@ -68,6 +68,7 @@ These stay in the console, for a workspace owner or admin, whatever you grant:
 - set or change a platform's return origin (**Webhooks**);
 - remove a number (**Numbers**);
 - erase a contact's data;
+- turn [relay-only storage](/relay-only) on or off (**Settings**, owner only);
 - invite, change or remove team members;
 - subscribe, change the card or cancel (**Billing**). When a subscription is needed, the assistant
   tells you so and points you to the Billing page; it never gets a payment link.
@@ -134,6 +135,14 @@ on), under your agreement with them. Eccos keeps it to what the job needs:
   names that zone. The assistant is told to show times as you read dates, never as raw ISO or UTC.
   Until you have opened the console once, times are UTC.
 
+### In a relay-only workspace
+
+A [relay-only](/relay-only) workspace keeps no conversations or contacts, and deletes message content once it is
+forwarded. The assistant is told so: `workspace_get` returns `storageMode` (`full` or `relay`), and the message and forwarding tools explain what is
+missing and that the owner can change it in **Settings**. `messages_list` still returns ids, statuses, times and error
+codes, but not the customer; it cannot filter by customer, nor filter sent messages by type. A forward whose events were deleted
+shows none and cannot be retried.
+
 ## Revoking an assistant
 
 In the console, open **Settings > Connected agents** and press **Revoke** next to the assistant. Its
@@ -167,7 +176,7 @@ for good, or forwards many stored events at once. A host asks you every time.
 
 | Tool | Scopes | Approval | Kind | What it does |
 | --- | --- | --- | --- | --- |
-| `workspace_get` | view | No | Read | Who the assistant acts as and in which time zone, what it may do, and the setup checklist: subscription, number, webhook, API key, approved template |
+| `workspace_get` | view | No | Read | Who the assistant acts as and in which time zone, what it may do, whether the workspace is [relay-only](/relay-only), and the setup checklist: subscription, number, webhook, API key, approved template |
 | `connect_link_create` | administer | Yes | Sensitive write | Makes the single-use link, valid 7 days, that a person opens to connect a WhatsApp number |
 | `connect_link_get` | administer | No | Read | Where the connection link stands: pending, opened, connected, unconfirmed or expired |
 | `connect_session_create` | administer | Yes | Sensitive write | Starts a connect session for a platform's customer, with your reference |

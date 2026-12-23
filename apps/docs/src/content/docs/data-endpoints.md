@@ -56,6 +56,9 @@ number, more events are waiting: ask again right away with `after` set to `next`
 `null` you have everything for now; wait a minute or so before asking again. Events are kept for
 30 days by default, and an `after` older than that starts at the oldest event still held.
 
+A [relay-only](/relay-only) workspace has no events to read: this endpoint answers `409`
+`{"ok":false,"error":"relay_only"}`.
+
 Errors: `400` for an invalid parameter, `404` for an unknown WABA, and `429`
 `{"ok":false,"error":"rate limited"}` when you poll too often; back off and retry.
 
@@ -71,7 +74,8 @@ WABA, in one unpaginated response: incoming events (`inbound`), sent messages (`
 attempts (`deliveries`), conversations (`messages`), `contacts`, webhooks held while the WABA was
 not active yet (`held`), phone number and BSUID pairs (`customerIds`) and the connection settings
 without secrets (`config`). Message content is kept for 30 days by default; delivery records are
-kept longer.
+kept longer. A [relay-only](/relay-only) workspace exports the metadata it keeps and any content still
+waiting for your webhook.
 
 The response is streamed while Eccos reads it, so parse it once it has fully arrived; a body that
 ends early is a failed export. The collections are read one after another, not as one snapshot: a

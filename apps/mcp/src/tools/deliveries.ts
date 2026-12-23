@@ -5,6 +5,7 @@ import { subscriptionNeeded } from "./billing";
 import { type Step, offer } from "./next";
 import { ToolError, defineTool } from "./registry";
 import { cursorInput, cursorOf, isoInput, timeInput, trafficWaba, wabaIdInput } from "./scope";
+import { relayOnlyNote, withNote } from "./storage";
 import { isoAt, isoTime } from "./time";
 
 const deliveryRow = z.object({
@@ -18,7 +19,7 @@ const deliveryRow = z.object({
   finishedAt: z.string().nullable(),
   nextAttemptAt: z.string().nullable(),
   events: z.record(z.string(), z.number()).describe("Count by event type."),
-  retryable: z.boolean().describe("False once retention removed its events."),
+  retryable: z.boolean().describe("False once its events are gone."),
 });
 
 type Delivery = z.infer<typeof deliveryRow>;
@@ -33,6 +34,9 @@ function eventsOf(payload: string): Record<string, unknown>[] | null {
     return null;
   }
 }
+
+/** What emptied a forward: retention, or relay-only's shorter rules. */
+const removed = (note: string) => (note ? "Eccos no longer keeps" : "retention removed");
 
 /** Metadata only: the batch's event types are counted, its events never returned. */
 function delivery(row: DeliveryRecord, zone: string | null): Delivery {
@@ -91,7 +95,7 @@ export const deliveriesList = defineTool({
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   run: async (input, actor, deps) => {
     const { gateway } = deps.for("view");
-    const waba = await trafficWaba(deps, actor, input.wabaId);
+    const [waba, note] = await Promise.all([trafficWaba(deps, actor, input.wabaId), relayOnlyNote(deps, actor)]);
     const rows = await gateway.listDeliveries(
       { wabaId: waba.wabaId, status: input.status, before: cursorOf(input.cursor), limit: input.limit },
       actor.accountId,
@@ -99,7 +103,7 @@ export const deliveriesList = defineTool({
     const deliveries = rows.map((row) => delivery(row, actor.timeZone));
     const last = rows.at(-1);
     const next = rows.length === input.limit && last ? String(last.id) : null;
-    const fact = `${deliveries.length} forward${deliveries.length === 1 ? "" : "s"} on WABA ${waba.wabaId}.${next ? " Pass nextCursor for older ones." : ""}`;
+    const fact = withNote(`${deliveries.length} forward${deliveries.length === 1 ? "" : "s"} on WABA ${waba.wabaId}.${next ? " Pass nextCursor for older ones." : ""}`, note);
     const steps = [
       ...(deliveries.some((row) => row.status === "failed" && row.retryable) ? [RETRY, RETRY_WINDOW] : []),
       ...(deliveries.some((row) => row.status === "held") ? [REPLAY] : []),
@@ -125,7 +129,7 @@ export const deliveryGet = defineTool({
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   run: async (input, actor, deps) => {
     const { gateway } = deps.for("view");
-    const waba = await trafficWaba(deps, actor, input.wabaId);
+    const [waba, note] = await Promise.all([trafficWaba(deps, actor, input.wabaId), relayOnlyNote(deps, actor)]);
     const row = await gateway.getDelivery(input.deliveryId, waba.wabaId, actor.accountId);
     if (!row) {
       throw new ToolError(
@@ -142,14 +146,15 @@ export const deliveryGet = defineTool({
     const fact: Record<Delivery["status"], string> = {
       delivered: "The webhook answered 2xx.",
       pending: found.attempts === 0 ? "Queued; nothing has been tried yet, or no webhook is set." : "Waiting to be tried again.",
-      failed: found.retryable ? "Every attempt failed." : "Every attempt failed, and retention removed its events, so it cannot be retried.",
+      failed: found.retryable ? "Every attempt failed." : `Every attempt failed, and ${removed(note)} its events, so it cannot be retried.`,
       held: "Kept while the workspace is paused for billing.",
     };
     const step = found.status === "failed" && found.retryable ? RETRY : found.status === "held" ? REPLAY : null;
+    const detail = withNote(fact[found.status], note);
     return {
       wabaId: waba.wabaId,
       delivery: { ...found, messageIds },
-      ...(step ? offer(deps, actor, fact[found.status], step) : { detail: fact[found.status], nextTool: null }),
+      ...(step ? offer(deps, actor, detail, step) : { detail, nextTool: null }),
     };
   },
 });
@@ -200,7 +205,10 @@ export const deliveryRetry = defineTool({
         "held",
       );
     }
-    if (!result.ok) throw new ToolError(`Forward ${input.deliveryId} cannot be retried: retention removed its events, so only its metadata remains.`, "redacted");
+    if (!result.ok) {
+      const note = await relayOnlyNote(deps, actor);
+      throw new ToolError(withNote(`Forward ${input.deliveryId} cannot be retried: ${removed(note)} its events, so only its metadata remains.`, note), "redacted");
+    }
     const previousStatus = result.previousStatus as string;
     trail.detail(previousStatus);
     const fact = "Queued for another attempt.";
@@ -229,7 +237,7 @@ export const deliveriesRetryFailed = defineTool({
     status: z.literal("queued"),
     wabaId: z.string(),
     requeued: z.number(),
-    skippedRedacted: z.number().describe("Failures whose events retention removed; left as they are."),
+    skippedRedacted: z.number().describe("Failures whose events are gone; left as they are."),
     detail: z.string(),
     nextTool: z.string().nullable(),
   }),
@@ -250,7 +258,9 @@ export const deliveriesRetryFailed = defineTool({
     trail.note({ wabaId: waba.wabaId });
     const { requeued, skippedRedacted } = await gateway.retryFailedDeliveries({ from, to }, waba.wabaId, actor.accountId);
     trail.note({ requeued, skippedRedacted });
-    const fact = `${requeued} failed forward${requeued === 1 ? "" : "s"} queued again${skippedRedacted > 0 ? `; ${skippedRedacted} could not be, as retention removed their events` : ""}.`;
+    const note = skippedRedacted > 0 ? await relayOnlyNote(deps, actor) : "";
+    const skipped = skippedRedacted > 0 ? `; ${skippedRedacted} could not be, as ${removed(note)} their events` : "";
+    const fact = withNote(`${requeued} failed forward${requeued === 1 ? "" : "s"} queued again${skipped}.`, note);
     return {
       status: "queued" as const,
       wabaId: waba.wabaId,

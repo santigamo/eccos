@@ -18,6 +18,9 @@ Business Account (WABA), and you tag each WABA with your own id for the customer
 - A health read per WABA that says what is wrong and whose move it is
   ([health](/wabas#health-of-a-waba)).
 
+If you store your customers' messages yourself, [relay-only storage](/relay-only) forwards them without
+keeping the conversations in Eccos. It turns off broadcasts, scheduled sends and the events read.
+
 Everything else (sending, [broadcasts](/bulk-sending), [events](/event-reference)) works per WABA
 as for any other account. An AI agent working on your account can do the same through the
 [Eccos MCP server](/mcp): `numbers_list` filters by `reference` and `status`, `number_health_get`
@@ -221,7 +224,8 @@ Three operations have no API, by design:
   two-factor confirms it with their code.
 - **Removing a customer's number.** **Remove number** on the Numbers page removes the whole WABA:
   Eccos stops sending and receiving for it, including scheduled sends and broadcasts, and keeps
-  its conversations for 30 days in case the same WABA is connected again. It needs an owner or
+  its conversations for 30 days in case the same WABA is connected again (a
+  [relay-only](/relay-only) workspace deletes everything at once). It needs an owner or
   admin (and their two-factor code if they set one up), and sends no notice to your webhook. The number stays in the
   customer's WhatsApp Business Account in Meta.
 

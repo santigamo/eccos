@@ -2,6 +2,7 @@ import type { Client } from "@modelcontextprotocol/client";
 import type { AccountResources } from "@eccos/gateway-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AgentAction, MemberRole } from "@eccos/console-contract";
+import { RELAY_ONLY_NOTE } from "../../src/tools/storage";
 import { ALL_SCOPES, activeWaba, connect, consoleStub, gatewayStub, grantToken, makeActor, resetStubs } from "./helpers";
 
 beforeEach(resetStubs);
@@ -47,6 +48,7 @@ describe("workspace_get", () => {
       actions: ["view", "administer"],
       elevatedUntil: null,
       timeZone: null,
+      storageMode: "full",
       setup: {
         complete: false,
         steps: [
@@ -97,6 +99,17 @@ describe("workspace_get", () => {
       detail: "Setup steps left: subscription, number, webhook, api_key, template. Next: the subscription step.",
       nextTool: "billing_get",
     });
+  });
+
+  it("says the workspace is relay-only, to a viewer too", async () => {
+    await gatewayStub.seed("acct-a", { resources: account("acct-a"), storageMode: "relay" });
+    const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]));
+    const { storageMode, detail } = (await workspaceGet(client)).structuredContent as { storageMode: string; detail: string };
+    await client.close();
+
+    expect(storageMode).toBe("relay");
+    expect(detail).toMatch(/^Setup steps left: /);
+    expect(detail.endsWith(` ${RELAY_ONLY_NOTE}`)).toBe(true);
   });
 
   it("names the person's time zone and writes its times in it", async () => {
@@ -348,7 +361,7 @@ describe("workspace_get", () => {
       nextTool: null,
       blockedBy: null,
     });
-    expect((await gatewayStub.calls()).map((call) => call.method)).toEqual(["listAccountResources", "hasAccountWebhook"]);
+    expect((await gatewayStub.calls()).map((call) => call.method)).toEqual(["listAccountResources", "getStorageMode", "hasAccountWebhook"]);
   });
 
   it("probes at most 10 active WABAs, says so, and says how to check the rest", async () => {

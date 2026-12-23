@@ -4,6 +4,7 @@ import { metaErrorTitle } from "./meta-errors";
 import { offer } from "./next";
 import { ToolError, defineTool } from "./registry";
 import { cursorInput, cursorOf, timeInput, trafficWaba, wabaIdInput } from "./scope";
+import { relayOnlyNote, withNote } from "./storage";
 import { isoAt } from "./time";
 
 const OUTBOUND_STATUSES = ["sent", "failed"];
@@ -89,7 +90,8 @@ function outbound(row: OutboundRow, zone: string | null): MessageRow {
     type: text(request?.type) ?? "unknown",
     messageId: row.transport_message_id,
     phoneNumberId: row.phone_number_id,
-    contact: row.recipient,
+    // Stored empty in a relay-only workspace.
+    contact: row.recipient || null,
     at: isoAt(row.created_at, zone),
     status: row.status,
     errorCode,
@@ -164,11 +166,16 @@ export const messagesList = defineTool({
   annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   run: async (input, actor, deps) => {
     const { gateway } = deps.for("view");
-    const waba = await trafficWaba(deps, actor, input.wabaId);
+    const [waba, note] = await Promise.all([trafficWaba(deps, actor, input.wabaId), relayOnlyNote(deps, actor)]);
     const inboundCall = input.direction === "inbound";
     const allowed = inboundCall ? FORWARD_STATUSES : OUTBOUND_STATUSES;
     if (input.status !== undefined && !allowed.includes(input.status)) {
       throw new ToolError(`status "${input.status}" does not apply to ${input.direction} messages; use one of ${allowed.join(", ")}.`);
+    }
+    // Neither is stored in a relay-only workspace, so the filter would match nothing.
+    const unstored = input.contact !== undefined ? "contact" : !inboundCall && input.type !== undefined ? "type" : null;
+    if (note && unstored) {
+      throw new ToolError(`${note} So ${input.direction} messages cannot be filtered by ${unstored}; call again without it.`, "relay_only");
     }
     const since = input.since === undefined ? undefined : Date.parse(input.since);
     const until = input.until === undefined ? undefined : Date.parse(input.until);
@@ -184,7 +191,7 @@ export const messagesList = defineTool({
     const result = (messages: MessageRow[], next: number | null, scanned = false) => {
       const more = next === null ? "" : scanned ? " More rows were checked than one call reads; pass nextCursor to keep looking." : " Pass nextCursor for older ones.";
       const failedForward = messages.some((row) => row.forwardStatus === "failed");
-      const fact = `${messages.length} ${input.direction} message${messages.length === 1 ? "" : "s"} on WABA ${waba.wabaId}.${more}`;
+      const fact = withNote(`${messages.length} ${input.direction} message${messages.length === 1 ? "" : "s"} on WABA ${waba.wabaId}.${more}`, note);
       return {
         wabaId: waba.wabaId,
         messages,
@@ -210,7 +217,8 @@ export const messagesList = defineTool({
         (input.status === undefined || row.status === input.status);
       if (!kept) {
         const others = row ? " that matches the other filters" : "";
-        return { wabaId: waba.wabaId, messages: [], nextCursor: null, detail: `WABA ${waba.wabaId} has no send with messageId ${input.messageId}${others}.`, nextTool: null };
+        const detail = withNote(`WABA ${waba.wabaId} has no send with messageId ${input.messageId}${others}.`, note);
+        return { wabaId: waba.wabaId, messages: [], nextCursor: null, detail, nextTool: null };
       }
       const last = row.trail?.at(-1);
       const detail =
@@ -219,7 +227,7 @@ export const messagesList = defineTool({
           : last
             ? `Latest receipt: ${last.type} at ${last.at}.`
             : "Meta accepted it and no receipt has arrived yet. Call again in a minute.";
-      return { wabaId: waba.wabaId, messages: [row], nextCursor: null, detail, nextTool: null };
+      return { wabaId: waba.wabaId, messages: [row], nextCursor: null, detail: withNote(detail, note), nextTool: null };
     }
 
     const before = cursorOf(input.cursor);
