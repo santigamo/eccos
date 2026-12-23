@@ -271,6 +271,15 @@ Eccos: la API oficial de WhatsApp Cloud, en infraestructura que es tuya.
         { p: "¿Te has atascado? Responde a este email y te ayudo yo mismo." },
       ],
     },
+    "funnel-cancelled": {
+      subject: "¿Te ha faltado algo en Eccos?",
+      blocks: [
+        { p: "Hola {{name}}," },
+        { p: "He visto que has cancelado la suscripción. Todo sigue funcionando hasta que termine el periodo que ya has pagado." },
+        { p: "Me gustaría entender un poco mejor el motivo, para poder mejorar Eccos. ¿Te ha faltado algo o hay algo que te haya resultado complicado al usarlo?" },
+        { p: "Cualquier detalle me ayuda, aunque sea una línea 😄" },
+      ],
+    },
     "funnel-never-activated": {
       subject: "Tu número se pausa en 2 días. ¿Te ayudo?",
       preheader: "Normalmente falta un paso pequeño.",

@@ -11,6 +11,7 @@ Every error body has `"ok": false` and an `error` field.
 |---|---|---|
 | 400 | Body is not valid JSON | `"invalid body"` |
 | 400 | Bad recipient | `"invalid to: expected a phone number (5-15 digits) or a BSUID"` |
+| 400 | [Read receipt](/sending-messages#read-receipts-and-typing) without a message | `"invalid message_id: expected the id of an incoming message"` |
 | 400 | Several numbers and none chosen | `"phoneNumberId is required when a WABA has more than one phone"` |
 | 400 | URL and body name different numbers | `"phone selector mismatch"` |
 | 400 | Malformed `Idempotency-Key` | `"Idempotency-Key must be 1-255 printable ASCII characters"` |
@@ -60,6 +61,9 @@ validation, including idempotent replays and sends Meta rejects; requests reject
 `400` or `404` do not count. It is enforced at Cloudflare's edge, per location, so
 it is approximate rather than an exact global counter. Over the limit you get `429`
 `{"ok":false,"error":"rate limited"}`. No `Retry-After` header is sent: back off and retry.
+
+[Read receipts and typing indicators](/sending-messages#read-receipts-and-typing) have a limit of the
+same size, counted apart, so they never use up the messages you can send.
 
 ## Export cooldown
 

@@ -42,6 +42,7 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `event` | When | Fields |
 |---|---|---|
 | `outbound_send` | One per send request | `wabaId`, `phoneNumberId`, `messageType`, `ok`; `messageId` on success. On a Meta failure (`status` 502): `httpStatus` (Graph's; `0` when the request never got an answer), `errorCode`, `errorSubcode`, `errorType` (Meta's `error.code` / `error_subcode` / `type`, null when absent). A request refused before Meta is called has `reason = invalid_target` and the requested `wabaId` |
+| `read_receipt` | One per read receipt or typing indicator (`status: "read"`) that reaches Meta | `wabaId`, `phoneNumberId`, `ok`; on a Meta failure (`status` 502) the same `httpStatus` and error codes as `outbound_send` |
 
 Meta's error `message` and `error_data` are never logged: they can echo the recipient or content.
 

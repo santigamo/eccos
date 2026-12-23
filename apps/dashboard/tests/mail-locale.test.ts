@@ -47,6 +47,8 @@ const LIVE_ENGLISH: Record<string, string> = {
   "funnel-activation-nudge": "082d8f49b787be46b62da22b94cdb770e839e2eccb1a9e3fc28bfd5c0df7b480",
   // New with proactive alerts (eccos-vocc.14): the provider holds it once the deploy syncs the templates.
   "funnel-alert": "86d2eaa69803a8e74a99f2fc7091ed9c36342e6c51c817d1b1997f3d82ac16e6",
+  // New with the cancellation note (eccos-lvqk): the provider holds it once the deploy syncs the templates.
+  "funnel-cancelled": "4e42a09f653f59b56cc1979bb36ab978dde39fe55601ca0799ee69d355344877",
 };
 
 describe("the English templates are the live ones", () => {
@@ -60,7 +62,7 @@ const placeholders = (text: string) => [...new Set([...text.matchAll(/\{\{(\w+)\
 
 describe("every template, in every language", () => {
   test("there is one per template and language", () => {
-    expect(ALL).toHaveLength(12 * LOCALES.length);
+    expect(ALL).toHaveLength(13 * LOCALES.length);
     expect(new Set(ALL.map((t) => t.id)).size).toBe(ALL.length);
   });
 
