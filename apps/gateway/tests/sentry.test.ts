@@ -1,11 +1,18 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import * as Sentry from "@sentry/cloudflare";
 import { sentryOptions } from "../src/sentry";
 
 const DSN = "https://public@sentry.test/1";
 const PHONE = "34600000000";
 
-type Handler = () => Response;
+type Handler = () => Response | Promise<Response>;
+
+// Set before the SDK first starts, which wraps the `fetch` it finds.
+const realFetch = globalThis.fetch;
+globalThis.fetch = (async () => new Response("ok")) as unknown as typeof fetch;
+afterAll(() => {
+  globalThis.fetch = realFetch;
+});
 
 /** Runs one request through the real SDK, as `src/worker.ts` wraps it, and returns what it would send. */
 async function sentBy(handler: Handler, env: object, extra: Partial<Sentry.CloudflareOptions> = {}) {
@@ -34,7 +41,7 @@ async function sentBy(handler: Handler, env: object, extra: Partial<Sentry.Cloud
 }
 
 const fail: Handler = () => {
-  throw new Error(`GET https://graph.test/${PHONE}/messages?to=${PHONE} failed`);
+  throw new Error(`GET https://graph.test/${PHONE}/messages?to=${PHONE} failed for ${PHONE}`);
 };
 
 describe("Sentry in the gateway", () => {
@@ -64,9 +71,13 @@ describe("Sentry in the gateway", () => {
     });
   });
 
-  test("an error leaves with its stack and no phone, query string, IP or user", async () => {
+  test("an error leaves with its stack and no phone, query string, fragment, cookie, user agent, IP or console line", async () => {
     const sent = await sentBy(
-      () => {
+      async () => {
+        console.debug("Message from Ana");
+        await fetch(`https://media.test/${PHONE}/file?to=${PHONE}#frag.secret`);
+        Sentry.setTag("recipient", "+34 600 000 000");
+        Sentry.setExtra("reply", { to: PHONE });
         Sentry.addBreadcrumb({ message: `open /conversations?waId=${PHONE}`, data: { url: `/chats/%2B${PHONE}?waId=${PHONE}` } });
         return fail();
       },
@@ -76,16 +87,19 @@ describe("Sentry in the gateway", () => {
     expect(events).toHaveLength(1);
     const { payload, raw } = events[0]!;
     expect(raw).not.toContain(PHONE);
-    expect(raw).not.toContain("waId");
-    expect(raw).not.toContain("203.0.113.7");
+    for (const text of ["waId", "frag.secret", "600 000 000", "Message from Ana", "session=abc", "test-agent", "203.0.113.7"]) {
+      expect(raw).not.toContain(text);
+    }
     expect(payload.user).toBeUndefined();
     expect(payload.request.url).toBe("https://gw.test/v1/x/[redacted]");
-    expect(payload.breadcrumbs[0]).toMatchObject({
-      message: "open /conversations",
-      data: { url: "/chats/%2B[redacted]" },
-    });
+    expect(payload.breadcrumbs).toMatchObject([
+      { category: "fetch", data: { url: "https://media.test/[redacted]/file", status_code: 200 } },
+      { message: "open /conversations", data: { url: "/chats/%2B[redacted]" } },
+    ]);
+    expect(payload.tags.recipient).toBe("+[redacted]");
+    expect(payload.extra.reply).toEqual({ to: "[redacted]" });
     const [exception] = payload.exception.values;
-    expect(exception.value).toBe("GET https://graph.test/[redacted]/messages failed");
+    expect(exception.value).toBe("GET https://graph.test/[redacted]/messages failed for [redacted]");
     expect(exception.stacktrace.frames.at(-1).filename).toEndWith("tests/sentry.test.ts");
   });
 
