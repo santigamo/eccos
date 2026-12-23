@@ -43,6 +43,7 @@ import {
   FrameTitle,
 } from "../components/reui/frame";
 import { CONFIG_STALE_MS } from "../lib/route-stale";
+import { useRelay, waitingDays } from "../lib/storage-mode";
 import { hasWabaScope } from "../lib/scope-requirements";
 
 /**
@@ -105,6 +106,7 @@ function WebhooksPage() {
   const root = useLoaderData({ from: "__root__" });
   const router = useRouter();
   const m = useMessages(webhooks);
+  const relay = useRelay();
 
   const ready = root.ok && root.data.stage === "ready" ? root.data : null;
   const pending =
@@ -127,7 +129,7 @@ function WebhooksPage() {
   const webhook = account.data;
   const tag = forwardingTag(config ?? { ...webhook, lastForward: null });
   const override = config?.source === "waba" && config.url && selectedWabaId ? { wabaId: selectedWabaId, url: config.url } : null;
-  const retentionDays = root.ok ? root.deployment.contentRetentionDays : null;
+  const retentionDays = waitingDays(relay, root.ok ? root.deployment.contentRetentionDays : null);
   return (
     <Page
       title={m.page.title}

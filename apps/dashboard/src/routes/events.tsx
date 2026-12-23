@@ -23,6 +23,7 @@ import { RefreshControls } from "../components/logs/refresh-controls";
 import { useLiveRefresh } from "../hooks/use-live-refresh";
 import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { FailureView } from "../components/dashboard/failure";
+import { RelayNotice } from "../components/dashboard/relay-notice";
 import { loaderFailure, metaReason } from "../lib/failure";
 import { listInbound, retryDelivery } from "../server/gateway";
 import { useAddressedRow } from "../lib/addressed-row";
@@ -44,6 +45,7 @@ import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } fr
 import { COUNT_LINK, FILTER_BAR, Page, StatusTag, Time } from "../ui";
 import { cn } from "@/lib/utils";
 import { LIVE_STALE_MS } from "../lib/route-stale";
+import { useRelay, waitingDays } from "../lib/storage-mode";
 import { useMessages } from "../i18n/context";
 import { errors } from "../messages/errors";
 import { type LogsCopy, logs } from "../messages/logs";
@@ -338,6 +340,7 @@ function eventColumns(m: LogsCopy, options?: {
 function EventsPage() {
   const result = Route.useLoaderData();
   const m = useMessages(logs);
+  const relay = useRelay();
   const { kind, forward, before, trail, event, wabaId, to } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
@@ -388,6 +391,7 @@ function EventsPage() {
         setRetryError(retry.error);
         return;
       }
+      if (relay && !retry.data.ok) setRetryError(m.retry.notKept);
       await liveRefresh.refresh();
     } catch (error) {
       if (followSignIn(error)) return;
@@ -460,7 +464,8 @@ function EventsPage() {
   const filterBar = (
     <div className={FILTER_BAR}>
       <div className="flex items-center gap-2">
-        <NumberSearch to={to} onSearch={(number) => searchNumber(number, true)} />
+        {/* No number is stored to search by. */}
+        {relay ? null : <NumberSearch to={to} onSearch={(number) => searchNumber(number, true)} />}
         <label className="sr-only" htmlFor="event-forward-filter">
           {m.events.filterLabel}
         </label>
@@ -520,6 +525,7 @@ function EventsPage() {
 
   return (
     <Page title={m.events.title} kicker={m.kicker} actions={refreshControls}>
+      <RelayNotice screen="events" />
       <EventCounts
         byType={counts?.inboundByType ?? {}}
         total={counts?.inbound ?? 0}
@@ -533,7 +539,7 @@ function EventsPage() {
         pending={pending}
         hasForwardingTarget={target}
         wabaId={selectedWabaId}
-        retentionDays={root.ok ? root.deployment.contentRetentionDays : null}
+        retentionDays={waitingDays(relay, root.ok ? root.deployment.contentRetentionDays : null)}
       />
       {retryError ? (
         <p

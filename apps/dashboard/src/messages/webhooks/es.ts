@@ -94,6 +94,8 @@ export const es: WebhooksCopy = {
     noTarget: "Sin destino de reenvío",
     noTargetBody: (retention: string) =>
       `La URL de tu servidor a la que Eccos envía cada mensaje y estado según llega. Solo la necesitas si tu propio sistema debe recibirlos; Conversaciones funciona sin ella. Mientras no pongas una, los eventos quedan retenidos: al guardar un destino se envía todo lo retenido, y cada evento se borra ${retention}.`,
+    noTargetBodyRelay: (retention: string) =>
+      `La URL de tu servidor a la que Eccos envía cada mensaje y estado según llega. Este espacio de trabajo no guarda el contenido de los mensajes, así que sin un destino no quedan en ningún otro sitio: los eventos quedan retenidos, al guardar un destino se envía todo lo retenido, y cada evento se borra ${retention}.`,
     url: "URL de reenvío",
     secret: "Secreto de firma",
     keepSecret: "déjalo en blanco para conservar el secreto guardado",

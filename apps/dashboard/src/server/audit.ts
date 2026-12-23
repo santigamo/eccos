@@ -137,6 +137,8 @@ export type SensitiveAction =
   /** The workspace's conversation retention changed. Carries the stored window
    * in days (null = keep forever); no conversation content. */
   | "conversation_retention_set"
+  /** Relay-only storage turned on or off. Carries the mode asked for; no counts and no content. */
+  | "storage_mode_set"
   /** The events held while the workspace was paused, forwarded. Carries the count only. */
   | "held_replay"
   | "export_data"

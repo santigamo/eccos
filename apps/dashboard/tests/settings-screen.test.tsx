@@ -195,6 +195,29 @@ describe("Conversation history control (Settings)", () => {
   });
 });
 
+describe("message storage (Settings)", () => {
+  const relay = { mode: "relay" as const, purge: "done" as const, canChange: false };
+
+  test("every role that sees Settings sees which mode is on", () => {
+    for (const canAdminister of [true, false]) {
+      const html = renderToStaticMarkup(
+        <SettingsView accountId="account-a" canAdminister={canAdminister} retention={{ ok: true, data: 90 }} storageMode={relay} />,
+      );
+      expect(html).toContain('id="message-storage"');
+      expect(html).toContain("Relay only");
+    }
+  });
+
+  test("the conversation window says it has no effect in relay-only, and nothing otherwise", () => {
+    const view = (mode: "relay" | "full") =>
+      renderToStaticMarkup(
+        <SettingsView accountId="account-a" canAdminister retention={{ ok: true, data: 90 }} storageMode={{ ...relay, mode }} />,
+      );
+    expect(view("relay")).toContain(settingsCopy.retention.inactive);
+    expect(view("full")).not.toContain(settingsCopy.retention.inactive);
+  });
+});
+
 describe("saveRetentionChoice (the Save outcome)", () => {
   test("sends keep-forever as null and a window as its day count", async () => {
     const sent: Array<number | null> = [];

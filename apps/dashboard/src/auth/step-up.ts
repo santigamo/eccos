@@ -24,6 +24,8 @@ export const STEP_UP_WINDOW_SECONDS = 60 * 15;
 export const STEP_UP_ROWS = {
   "connect-link": "administer",
   "conversation-retention": "administer",
+  /** Relay-only storage on or off: turning it on deletes every conversation, so only the owner may. */
+  "storage-mode": "erase",
   resubscribe: "configure",
   "remove-number": "administer",
   /** Changing or removing the account's forwarding target; setting the first one is plain `configure`. */

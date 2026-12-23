@@ -103,6 +103,7 @@ export const en = {
     },
     moment: { finished: "finished", next: "next", held: "held" },
     contentExpired: "content expired",
+    contentNotKept: "content not kept",
     filterLabel: "Filter batches by forwarding state",
     allStates: "all states",
     retryFailed: "Retry failed…",
@@ -112,7 +113,11 @@ export const en = {
   },
 
   /** Retry on a batch, in the grid and in the sheets. */
-  retry: { action: "Retry", batch: (id: number | string) => `Retry batch ${id}` },
+  retry: {
+    action: "Retry",
+    batch: (id: number | string) => `Retry batch ${id}`,
+    notKept: "Its content is no longer kept, so it cannot be sent again.",
+  },
 
   /** The labels of the values a stored send carries, in the order Meta renders them. */
   slots: {
@@ -143,7 +148,9 @@ export const en = {
     metaSays: "Meta says",
     noTextAbout: (kind: string) => `A ${kind} event carries no text — it reports on the message it names.`,
     noText: "This event carries no text. What your server got is below.",
+    notKept: "Eccos did not keep what this event said. These are the details it has.",
     rawSummary: "Event JSON, exactly what your server got",
+    keptSummary: "What Eccos keeps of this event",
     rawNote: (others: number) =>
       others > 0
         ? plural("en", others, {
@@ -177,6 +184,7 @@ export const en = {
     rawErrorSummary: "Meta's error, exactly as stored",
     whatWasSent: "What was sent",
     expired: "The request body is past its retention window and has been removed.",
+    notKept: "Eccos did not keep the recipient or the content of this message.",
     notJson: "The stored request is not JSON, so there is nothing to read out of it. It is below exactly as it was stored.",
     rawRequestSummary: "Request body, exactly as sent to Meta",
     template: "Template",
@@ -195,6 +203,7 @@ export const en = {
     title: "Retry failed deliveries",
     introBefore: "Sends every failed delivery enqueued in this window again. Each keeps its",
     introAfter: ", so your server can drop repeats. Older events arrive late.",
+    relayWindow: "This workspace keeps undelivered content for about 72 hours, so older deliveries cannot be sent again.",
     from: "From",
     to: "To",
     windowBefore: "Both are your local time, and the minute you pick is included, so this window covers",

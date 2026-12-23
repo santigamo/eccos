@@ -22,6 +22,7 @@ import { normalizeSearchTrail, pageOfRows, type PageTrail } from "../lib/page-tr
 import { RetryFailedSheet } from "../components/logs/retry-failed-sheet";
 import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { FailureView } from "../components/dashboard/failure";
+import { RelayNotice } from "../components/dashboard/relay-notice";
 import { listDeliveries, retryDelivery } from "../server/gateway";
 import type { DeliveryRecord } from "../server/gateway";
 import { FORWARD_MAX_ATTEMPTS, batchEventSummary, deliveryMoment, forwardReading, targetMissing } from "../lib/forwarding";
@@ -29,6 +30,7 @@ import { EMPTY_CELL } from "../lib/logs";
 import { normalizeSearchBefore, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
 import { FILTER_BAR, Page, StatusTag, Time } from "../ui";
 import { LIVE_STALE_MS } from "../lib/route-stale";
+import { useRelay, waitingDays } from "../lib/storage-mode";
 import { useMessages } from "../i18n/context";
 import { type LogsCopy, logs } from "../messages/logs";
 
@@ -108,7 +110,7 @@ const columnHelper = createColumnHelper<DataGridFeatures, DeliveryRecord>();
  * in-flight retry state; there is nothing to retry on a page that has not
  * loaded.
  */
-function deliveryColumns(m: LogsCopy, hasForwardingTarget: boolean, showPhone = false) {
+function deliveryColumns(m: LogsCopy, hasForwardingTarget: boolean, showPhone = false, relay = false) {
   const c = m.deliveries.columns;
   return [
     columnHelper.accessor("id", {
@@ -137,7 +139,7 @@ function deliveryColumns(m: LogsCopy, hasForwardingTarget: boolean, showPhone = 
       id: "events",
       header: c.events,
       cell: (info) => {
-        const summary = batchEventSummary(info.getValue(), m);
+        const summary = relay && info.getValue() === "" ? m.deliveries.contentNotKept : batchEventSummary(info.getValue(), m);
         return (
           <span className={info.getValue() === "" ? "text-muted-foreground" : undefined}>
             {summary}
@@ -224,6 +226,7 @@ function momentWord(m: LogsCopy, label: "finished" | "next" | "held" | "unknown"
 function DeliveriesPage() {
   const result = Route.useLoaderData();
   const m = useMessages(logs);
+  const relay = useRelay();
   const { status, before, trail, wabaId } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
@@ -272,6 +275,7 @@ function DeliveriesPage() {
         setRetryError(retry.error);
         return;
       }
+      if (relay && !retry.data.ok) setRetryError(m.retry.notKept);
       await invalidatePage(router);
     } catch (error) {
       if (followSignIn(error)) return;
@@ -286,7 +290,7 @@ function DeliveriesPage() {
   }
 
   const deliveriesColumns = [
-    ...deliveryColumns(m, hasForwardingTarget, phones.length > 1),
+    ...deliveryColumns(m, hasForwardingTarget, phones.length > 1, relay),
     columnHelper.display({
       id: "action",
       header: m.deliveries.columns.action,
@@ -299,7 +303,8 @@ function DeliveriesPage() {
         // customer's system: the console must not offer a duplicate-maker as a
         // one-click row action. Every other row holds the column's rhythm with
         // a muted em-dash instead of a dead button.
-        if (record.status !== "failed") {
+        // Nor is there anything to send again once a relay-only batch is emptied.
+        if (record.status !== "failed" || (relay && record.payload === "")) {
           return <span className="text-muted-foreground">{EMPTY_CELL}</span>;
         }
         return (
@@ -419,6 +424,7 @@ function DeliveriesPage() {
       kicker={m.kicker}
       actions={retryWindowAction}
     >
+      <RelayNotice screen="deliveries" />
       {/* Always mounted, and silent unless it has something to say — the
           component owns that decision so the queue and the event log cannot
           disagree about when forwarding is held. */}
@@ -426,7 +432,7 @@ function DeliveriesPage() {
         pending={pending}
         hasForwardingTarget={target}
         wabaId={selectedWabaId}
-        retentionDays={root.ok ? root.deployment.contentRetentionDays : null}
+        retentionDays={waitingDays(relay, root.ok ? root.deployment.contentRetentionDays : null)}
       />
       {retryError ? <p className="mb-4 border-l-2 border-destructive px-3 py-2 text-sm text-destructive-foreground" role="alert">{retryError}</p> : null}
       {filterBar}

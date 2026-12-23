@@ -95,6 +95,7 @@ export const pt: LogsCopy = {
     },
     moment: { finished: "concluído", next: "próxima", held: "retido" },
     contentExpired: "conteúdo expirado",
+    contentNotKept: "conteúdo não guardado",
     filterLabel: "Filtrar os lotes pelo estado do reenvio",
     allStates: "todos os estados",
     retryFailed: "Tentar de novo os com falha…",
@@ -103,7 +104,11 @@ export const pt: LogsCopy = {
     empty: "Aqui aparecerão os lotes reenviados para o seu servidor.",
   },
 
-  retry: { action: "Tentar de novo", batch: (id: number | string) => `Tentar de novo o lote ${id}` },
+  retry: {
+    action: "Tentar de novo",
+    batch: (id: number | string) => `Tentar de novo o lote ${id}`,
+    notKept: "O conteúdo dele não está mais guardado, então não pode ser enviado de novo.",
+  },
 
   slots: {
     header: (placeholder: string | number) => `Cabeçalho {{${placeholder}}}`,
@@ -133,7 +138,9 @@ export const pt: LogsCopy = {
     metaSays: "A Meta diz",
     noTextAbout: (kind: string) => `Um evento ${kind} não traz texto: ele informa sobre a mensagem que cita.`,
     noText: "Este evento não traz texto. Abaixo está o que o seu servidor recebeu.",
+    notKept: "O Eccos não guardou o que este evento dizia. Estes são os dados que ele tem.",
     rawSummary: "JSON do evento, exatamente o que o seu servidor recebeu",
+    keptSummary: "O que o Eccos guarda deste evento",
     rawNote: (others: number) =>
       others > 0
         ? plural("pt", others, {
@@ -170,6 +177,7 @@ export const pt: LogsCopy = {
     rawErrorSummary: "O erro da Meta, exatamente como foi salvo",
     whatWasSent: "O que foi enviado",
     expired: "O corpo da requisição passou do prazo de retenção e foi removido.",
+    notKept: "O Eccos não guardou o destinatário nem o conteúdo desta mensagem.",
     notJson: "A requisição salva não é JSON, então não há nada para ler nela. Abaixo está exatamente como foi salva.",
     rawRequestSummary: "Corpo da requisição, exatamente como foi enviado à Meta",
     template: "Modelo",
@@ -188,6 +196,7 @@ export const pt: LogsCopy = {
     title: "Tentar de novo os reenvios com falha",
     introBefore: "Reenvia todos os reenvios com falha colocados na fila nesta janela. Cada um mantém o seu",
     introAfter: ", assim o seu servidor pode descartar os repetidos. Os eventos mais antigos chegam com atraso.",
+    relayWindow: "Este espaço de trabalho guarda o conteúdo não entregue por cerca de 72 horas, então os reenvios mais antigos não podem ser repetidos.",
     from: "De",
     to: "Até",
     windowBefore: "Os dois horários são no seu fuso local e o minuto escolhido está incluído, então esta janela abrange",

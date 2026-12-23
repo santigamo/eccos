@@ -4,11 +4,13 @@ import { TEMPLATE_NAME_PATTERN, templateRowsOf } from "@eccos/core/template-rule
 import { Callout } from "@/components/ui/callout";
 import { NewBroadcast } from "../components/broadcasts/new-broadcast";
 import { FailureView } from "../components/dashboard/failure";
+import { RelayEmpty } from "../components/dashboard/relay-notice";
 import { TemplateEditorPending } from "../components/templates/template-editor";
 import { loaderFailure } from "../lib/failure";
 import { CONFIG_STALE_MS } from "../lib/route-stale";
 import { normalizeSearchLanguage, normalizeSearchWabaId } from "../lib/search";
 import { broadcastBlock } from "../lib/sends-paused";
+import { useRelay } from "../lib/storage-mode";
 import type { TemplateRecord } from "../lib/template-view";
 import { getBroadcastPreflight, listTemplates } from "../server/gateway";
 import { useMessages } from "../i18n/context";
@@ -56,6 +58,15 @@ function NewBroadcastPage() {
       navigate({ search: (prev) => ({ ...prev, step: review ? "review" : undefined }), replace }),
     [navigate],
   );
+
+  const relay = useRelay();
+  if (relay) {
+    return (
+      <Page title={m.compose.title} kicker={m.kicker}>
+        <RelayEmpty screen="broadcasts" />
+      </Page>
+    );
+  }
 
   const failure = !preflight.ok ? preflight : !templates.ok ? templates : null;
   if (failure) {

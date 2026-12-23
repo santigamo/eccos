@@ -15,11 +15,13 @@ import {
 import { type FailureCopy, friendlyFailure, knownMetaError, sendTextFailureCopy } from "../../lib/failure";
 import { FailureActionLink } from "../dashboard/failure-action";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
+import { useRelay } from "../../lib/storage-mode";
 import { type Arrived, codedArrival, plusNumber, refusedSendCode, replyOutcome, TEST_REPLY, waLink } from "../../lib/setup-test";
 import { getOutboundMessage, listInbound, listOutbound, sendText } from "../../server/gateway";
 import { Stepper } from "../connect-wizard/stepper";
 import { refusesClose } from "../logs/retry-failed-sheet";
 import { QrCode } from "../dashboard/qr-code";
+import { RelayNotice } from "../dashboard/relay-notice";
 import { CopyLink } from "../setup-paths/self-test-qr";
 import { Waiting } from "../setup-paths/waiting";
 import { Callout } from "../ui/callout";
@@ -157,6 +159,7 @@ function TestRun({
   const m = useMessages(testSending);
   const { stalled: stalledLine } = useMessages(capabilities);
   const { send: sendCopy, meta: metaCopy } = useMessages(errors);
+  const relay = useRelay();
   const [since] = useState(now);
   const [message] = useState(() => testMessage());
   const [arrived, setArrived] = useState<Arrived | null>(null);
@@ -178,7 +181,7 @@ function TestRun({
   usePoll(async () => {
     const res = await listInbound({ data: { wabaId, type: "reply", limit: 50 } });
     if (res.ok) setArrived(codedArrival(res.data, phone.phoneNumberId, since, message));
-  }, waitingFor === "arrival" && !timedOut);
+  }, waitingFor === "arrival" && !timedOut && !relay);
 
   usePoll(async () => {
     if (!sent) return;
@@ -222,6 +225,9 @@ function TestRun({
       onBusyChange?.(false);
     }
   }
+
+  // The stored event has no text to find the code in.
+  if (relay) return <RelayNotice screen="test" />;
 
   return (
     <div className="flex flex-col gap-6">

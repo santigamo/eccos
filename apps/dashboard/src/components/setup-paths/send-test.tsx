@@ -9,9 +9,11 @@ import { setup } from "../../messages/setup";
 import { type FailureCopy, friendlyFailure, sendTestFailureCopy } from "../../lib/failure";
 import { FailureActionLink } from "../dashboard/failure-action";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
+import { useRelay } from "../../lib/storage-mode";
 import { digitsOf, HELLO_WORLD, plusNumber, type SendOutcome, sendToOutcome, shortTime } from "../../lib/setup-test";
 import { listOutbound, sendTemplateTest } from "../../server/gateway";
 import { sendSnippet, SendSnippet } from "../dashboard/api-keys";
+import { RelayNotice } from "../dashboard/relay-notice";
 import { Callout } from "../ui/callout";
 import { Stepper } from "../connect-wizard/stepper";
 import { BackAction, WizardCard, WizardFooter, WizardHeading } from "../connect-wizard/wizard-frame";
@@ -46,6 +48,7 @@ export function SendTest({
   const e = useMessages(errors);
   const { locale } = useLocale();
   const zone = useTimeZone();
+  const relay = useRelay();
   const [since] = useState(now);
   const [to, setTo] = useState("");
   const [outcome, setOutcome] = useState<SendOutcome>({ state: "waiting" });
@@ -69,7 +72,7 @@ export function SendTest({
         note: rich(m.proof.delivered(plusNumber(digits), shortTime(next.at, locale, zone)), CLOCK),
       });
     }
-  }, valid && outcome.state !== "delivered");
+  }, valid && !relay && outcome.state !== "delivered");
 
   async function sendHere() {
     if (!valid || busy) return;
@@ -132,6 +135,8 @@ export function SendTest({
       />
       {outcome.state === "failed" ? (
         <Callout tone="error">{m.send.notDelivered(outcome.reason)}</Callout>
+      ) : relay ? (
+        <RelayNotice screen="test" />
       ) : valid ? (
         <div className="border-t border-border pt-4">
           <Waiting>

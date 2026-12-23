@@ -7,6 +7,7 @@ import {
   type BillingState,
   type Failure,
   type Result,
+  type StorageModeView,
 } from "../server/gateway";
 import { FailureView } from "../components/dashboard/failure";
 import { SectionsSkeleton } from "../components/dashboard/settings-section";
@@ -16,6 +17,7 @@ import { settings } from "../messages/settings";
 import { rootRole } from "../lib/root-role";
 import { BillingPanel } from "../components/dashboard/billing-panel";
 import { ConversationRetentionPanel } from "../components/dashboard/conversation-retention";
+import { StorageModePanel } from "../components/dashboard/storage-mode";
 import { TwoFactorPanel } from "../components/dashboard/two-factor";
 import { WorkspacePanel, type WorkspaceView } from "../components/dashboard/workspace-panel";
 import { RoleNote } from "../components/dashboard/role-note";
@@ -25,8 +27,8 @@ import { ConnectedAgentsPanel } from "../components/dashboard/connected-agents";
 
 /**
  * Settings: the workspace itself, then billing and conversation history for a
- * role that may administer them, then the signed-in user's own two-factor
- * authentication, for every role. `requires: "none"`, because nothing here
+ * role that may administer them, then message storage and the signed-in user's
+ * own two-factor authentication, for every role. `requires: "none"`, because nothing here
  * waits on a number.
  */
 export const Route = createFileRoute("/settings")({
@@ -68,12 +70,15 @@ function SettingsPage() {
       canAdminister={role?.canAdminister}
       billingOn={role?.billing}
       retention={retention}
+      storageMode={root.storageMode}
       twoFactorEnabled={root.user?.twoFactorEnabled}
       connectedAgents={connectedAgents}
       billing={billing.ok ? billing.data : null}
       onChanged={() => void invalidatePage(router)}
       // The root holds the name the workspace switcher shows.
       onRenamed={() => void invalidateRoutes(router, rootRouteId)}
+      // The root holds the mode every screen reads.
+      onStorageChanged={() => invalidateRoutes(router, "/settings", rootRouteId)}
     />
   );
 }
@@ -86,11 +91,13 @@ export function SettingsView({
   canAdminister = false,
   billingOn = false,
   retention,
+  storageMode,
   twoFactorEnabled,
   connectedAgents,
   billing,
   onChanged,
   onRenamed,
+  onStorageChanged,
 }: {
   /** The root read failed: its failure is the page, not a role refusal. */
   rootFailure?: Failure | null;
@@ -100,6 +107,8 @@ export function SettingsView({
   /** Billing is on for this deployment, whatever this role may do with it. */
   billingOn?: boolean;
   retention?: Result<number | null>;
+  /** Null when it could not be read. */
+  storageMode?: StorageModeView | null;
   /** The signed-in user's own; undefined while the root has no user. */
   twoFactorEnabled?: boolean;
   /** The agents the user connected to this workspace; null when they could not be read. */
@@ -108,6 +117,7 @@ export function SettingsView({
   billing?: BillingState | null;
   onChanged?: () => void;
   onRenamed?: () => void;
+  onStorageChanged?: () => unknown;
 }) {
   const m = useMessages(settings);
   return (
@@ -122,11 +132,14 @@ export function SettingsView({
               {canAdminister ? (
                 <>
                   {billing ? <BillingPanel billing={billing} /> : null}
-                  {retention ? <ConversationRetentionPanel retention={retention} onChanged={onChanged} /> : null}
+                  {retention ? (
+                    <ConversationRetentionPanel retention={retention} relay={storageMode?.mode === "relay"} onChanged={onChanged} />
+                  ) : null}
                 </>
               ) : (
                 <RoleNote copy={{ title: m.adminOnly.title, detail: m.adminOnly.detail(billingOn) }} />
               )}
+              {storageMode === undefined ? null : <StorageModePanel state={storageMode} onChanged={onStorageChanged} />}
             </>
           ) : null}
           {twoFactorEnabled === undefined ? null : <TwoFactorPanel enabled={twoFactorEnabled} />}

@@ -14,6 +14,7 @@ import { MetaErrorCell } from "../components/broadcasts/meta-error-cell";
 import { CancelBroadcastDialog } from "../components/broadcasts/cancel-broadcast-dialog";
 import { RecipientCounts } from "../components/broadcasts/recipient-counts";
 import { FailureView } from "../components/dashboard/failure";
+import { RelayEmpty, RelayNotice } from "../components/dashboard/relay-notice";
 import { SectionHeading } from "../components/dashboard/plain-table";
 import { Callout } from "../components/ui/callout";
 import { GridEmptyState } from "../components/grid/empty-state";
@@ -43,6 +44,7 @@ import { EMPTY_CELL, wamidTail } from "../lib/logs";
 import { LIVE_STALE_MS } from "../lib/route-stale";
 import { normalizeSearchWabaId } from "../lib/search";
 import { rootSendsPaused } from "../lib/sends-paused";
+import { useRelay } from "../lib/storage-mode";
 import { broadcasts, type BroadcastsCopy } from "../messages/broadcasts";
 import { getBroadcast } from "../server/gateway";
 import type { BroadcastRecipientRow } from "../server/gateway";
@@ -149,6 +151,7 @@ function BroadcastPage() {
   const router = useRouter();
   const m = useMessages(broadcasts);
   const d = m.detail;
+  const relay = useRelay();
   const liveRefresh = useLiveRefresh("broadcast");
   const [cancelOpen, setCancelOpen] = useState(false);
   const rows = useMemo(() => (result.ok && result.data ? result.data.recipients.items : []), [result]);
@@ -162,6 +165,14 @@ function BroadcastPage() {
     return (
       <Page title={m.detailTitle} kicker={m.kicker} actions={refreshControls}>
         <FailureView failure={result} />
+      </Page>
+    );
+  }
+
+  if (relay && result.data === null) {
+    return (
+      <Page title={m.detailTitle} kicker={m.kicker}>
+        <RelayEmpty screen="broadcasts" />
       </Page>
     );
   }
@@ -269,6 +280,7 @@ function BroadcastPage() {
         </>
       }
     >
+      <RelayNotice screen="broadcasts" />
       <div className="mb-3 flex items-center gap-2">
         <StatusTag status={state.label} tone={STATE_TONE[stateKey]} />
         {broadcast.label ? (

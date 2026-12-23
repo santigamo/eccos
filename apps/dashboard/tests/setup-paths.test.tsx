@@ -50,6 +50,7 @@ const { createRoot } = await import("react-dom/client");
 const { SetupWizard } = await import("../src/components/setup-paths/setup-wizard");
 const { exchangeProof } = await import("../src/components/setup-paths/use-latest-exchange");
 const { openAfterHydration } = await import("../src/components/setup-paths/activation-dialog");
+const { StorageModeContext } = await import("../src/lib/storage-mode");
 const { SetupPaused } = await import("../src/components/setup-paths/setup-paused");
 
 const START = 1_000_000_000_000;
@@ -90,12 +91,13 @@ const settle = (ms = 5) =>
     for (let i = 0; i < 10; i++) await Promise.resolve();
   });
 
-async function wizard(props: Partial<Parameters<typeof SetupWizard>[0]> = {}): Promise<HTMLElement> {
+async function wizard(props: Partial<Parameters<typeof SetupWizard>[0]> = {}, mode: "full" | "relay" = "full"): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   await act(async () =>
     root.render(
+      <StorageModeContext.Provider value={{ mode, purge: "done", canChange: false }}>
       <SetupWizard
         wabaId="100"
         phoneNumberId="200"
@@ -108,7 +110,8 @@ async function wizard(props: Partial<Parameters<typeof SetupWizard>[0]> = {}): P
         navigate={(path) => navigated.push(path)}
         now={() => START}
         {...props}
-      />,
+      />
+      </StorageModeContext.Provider>,
     ),
   );
   unmount = () => root.unmount();
@@ -201,6 +204,15 @@ describe("path A: reply from Eccos", () => {
     expect(host.textContent).toContain("We couldn't send the reply. Try again in a moment.");
     expect(host.textContent).not.toContain("internal error");
   });
+});
+
+test("path A in a relay-only workspace says the test cannot see the message, instead of waiting for it", async () => {
+  const host = await wizard({}, "relay");
+  await press(host, "Just answer from Eccos");
+  expect(host.textContent).toContain("this test cannot tell when your message arrives");
+  expect(calls.listConversations).toBeUndefined();
+  await press(host, "Back");
+  expect(heading(host)).toBe("Your number is connected. What do you want to do first?");
 });
 
 describe("path B: connect my tool", () => {
@@ -346,6 +358,20 @@ describe("path C: send from my software", () => {
     jest.useRealTimers();
     expectPaywall(host);
     expect(host.textContent).toContain("Hello World");
+  });
+
+  test("in a relay-only workspace it says the test cannot see the send, and still sends it", async () => {
+    const host = await wizard({}, "relay");
+    await press(host, "Send from my software");
+    stubs.issueApiKey = ok({ keyId: "k1", apiKey: "ek_live_secret" });
+    await press(host, "Create key");
+    await type(host.querySelector<HTMLInputElement>('input[type="tel"]') as HTMLInputElement, "+34 600 111 222");
+    await settle();
+    expect(host.textContent).toContain("this test cannot tell when your message arrives");
+    expect(calls.listOutbound).toBeUndefined();
+    stubs.sendTemplateTest = ok({ ok: true, messageId: "wamid.hw" });
+    await press(host, "No terminal? Send it from here");
+    expect(calls.sendTemplateTest).toHaveLength(1);
   });
 });
 

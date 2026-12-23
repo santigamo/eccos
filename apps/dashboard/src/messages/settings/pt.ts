@@ -34,5 +34,65 @@ export const pt: SettingsCopy = {
     olderDeleted: "As conversas e os contatos mais antigos são apagados em todos os números deste espaço de trabalho.",
     save: "Salvar",
     saving: "Salvando…",
+    inactive: "Esta configuração não tem efeito enquanto o espaço de trabalho está em somente reenvio: não há conversas para guardar.",
+  },
+
+  storage: {
+    title: "Armazenamento de mensagens",
+    description: "Se o Eccos guarda as suas conversas ou apenas reenvia as mensagens para o seu webhook.",
+    mode: "Modo",
+    modes: { full: "Guarda as conversas", relay: "Somente reenvio" },
+    detail: {
+      full: "Conversas, contatos e arquivos ficam guardados no Eccos.",
+      relay:
+        "As mensagens são reenviadas para o seu webhook e o Eccos não guarda conversas, contatos nem arquivos. Ele guarda, sim, o ID, o tipo, o status, os horários e os códigos de erro de cada mensagem.",
+    },
+    purging: "Exclusão em andamento: o Eccos está apagando o que guardava antes. Esta página é atualizada quando terminar.",
+    purged: "O que o Eccos guardava antes foi apagado.",
+    ownerOnly: "Só um proprietário deste espaço de trabalho pode mudar isso.",
+    turnOn: "Ativar somente reenvio",
+    turnOff: "Voltar a guardar conversas",
+    unreadable: "Não foi possível ler o modo de armazenamento.",
+    retry: "Tentar de novo",
+    cancel: "Cancelar",
+    failed: "Não foi possível confirmar a mudança. Tente de novo.",
+    on: {
+      title: "Ativar somente reenvio?",
+      deleted: "As conversas, os contatos, as fotos, as mensagens de voz e os arquivos guardados no Eccos são apagados para sempre.",
+      stops: (scheduled: number, running: number) =>
+        `${plural("pt", scheduled, { one: `${scheduled} envio agendado pendente é cancelado`, other: `${scheduled} envios agendados pendentes são cancelados` })} e ${plural("pt", running, { one: `${running} transmissão em andamento para`, other: `${running} transmissões em andamento param` })}.`,
+      meanwhile: "Enquanto estiver ativo, não há conversas, envios agendados nem transmissões no Eccos.",
+      still: "As mensagens continuam chegando ao seu webhook e você pode continuar enviando.",
+      stillSends: "Você pode continuar enviando.",
+      reconnect: "Os seus números não precisam se reconectar.",
+      noWebhook:
+        "Nem todos os números têm webhook. As mensagens para um número sem webhook não ficariam guardadas em lugar nenhum: as não entregues são descartadas cerca de 72 horas depois de chegar.",
+      checking: "Verificando o que pararia…",
+      checkFailed: "Não foi possível verificar o que pararia.",
+      confirm: "Apagar e ativar",
+      saving: "Ativando…",
+    },
+    off: {
+      title: "Voltar a guardar conversas?",
+      stores: "O Eccos volta a guardar conversas a partir deste momento.",
+      gone: "Nada do que foi apagado volta, nem o histórico importado do app WhatsApp Business.",
+      confirm: "Guardar conversas",
+      saving: "Desativando…",
+    },
+  },
+
+  relay: {
+    label: "SOMENTE REENVIO",
+    link: "Mudar em Configurações",
+    screens: {
+      conversations: "Este espaço de trabalho não guarda o conteúdo das mensagens, então não há conversas nem contatos aqui.",
+      events: "Este espaço de trabalho não guarda o conteúdo das mensagens, então os eventos mostram tipo, horários, IDs e códigos de erro.",
+      messages: "Este espaço de trabalho não guarda o conteúdo das mensagens, então as mensagens mostram status, horários, IDs e códigos de erro.",
+      deliveries:
+        "Este espaço de trabalho não guarda o conteúdo das mensagens: o de um lote é apagado quando o seu servidor o aceita, ou cerca de 72 horas depois de chegar.",
+      scheduled: "Este espaço de trabalho não guarda o conteúdo das mensagens, então nada pode ser agendado.",
+      broadcasts: "Este espaço de trabalho não guarda o conteúdo das mensagens, então não pode enviar transmissões.",
+      test: "Este espaço de trabalho não guarda o conteúdo das mensagens, então este teste não consegue saber quando a sua chega.",
+    },
   },
 };

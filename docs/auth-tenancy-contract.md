@@ -127,6 +127,7 @@ defaults; `operator` and `viewer` are configured custom roles):
 | Connection link: make or replace | admin | **Yes** | One per workspace; see below. Reading its status needs no step-up |
 | Remove a number (`removeNumber`) | admin | **Yes** | Removes the whole WABA from the workspace (step-up row `remove-number`); ids-only audit line `waba_remove`, also on refusal or failure |
 | Conversation retention write | admin | **Yes** | Shortening it purges history |
+| Relay-only storage on or off (`setStorageMode`) | owner | **Yes** | Turning it on deletes every conversation, contact and file (step-up row `storage-mode`, on `erase`). Everybody who may view sees the mode. Console-only; audit line `storage_mode_set` with the mode |
 | Export data | admin | **Yes** | |
 | GDPR erasure (`eraseByPhone`) | owner | **Yes** | Owner-only destructive action |
 | Invitations & member role changes | owner/admin (Better Auth defaults) | **Yes** | Verified email required (§7) |
@@ -238,8 +239,8 @@ Connected agents. A demotion needs no handling: the live role check refuses firs
   eccos-0x0.11. Provider secrets live only in Worker secrets/bindings; the interface ships in
   eccos-0x0.2 so auth flows are testable with a stub sender.
 - **MFA policy**: TOTP is **optional**. A user who set it up proves it before sensitive actions:
-  connection links, export, erasure, membership/role changes, conversation retention, resubscribe
-  and number removal (§4). A user without it is never blocked: it caused more failed setups than
+  connection links, export, erasure, membership/role changes, conversation retention, relay-only
+  storage, resubscribe and number removal (§4). A user without it is never blocked: it caused more failed setups than
   the attacks it stopped (2026-12-20, `eccos-dhrr`). The cost is accepted: a stolen session of a
   user without TOTP can change the forwarding target, and with it where customers' messages go.
   Enforcement is implemented (`eccos-eyel`; docs/auth-hardening.md, "Step-up enforcement"). **Setting up TOTP requires a code mailed to the account's
