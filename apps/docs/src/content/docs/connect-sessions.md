@@ -1,6 +1,6 @@
 ---
 title: Connect sessions
-description: "Let your customers connect their WhatsApp number from your platform: a one-time Embedded Signup link that returns to your site, and the waba_connected and waba_disconnected notices."
+description: "Let your customers connect their WhatsApp number from your platform: a one-time Embedded Signup link that returns to your site, and the notices when a WABA connects, disconnects or is suspended."
 ---
 
 A connect session lets a customer of your platform connect their WhatsApp number to your Eccos
@@ -70,8 +70,9 @@ session was created, or the session expired, the browser stays on Eccos's own pa
 ## Notices
 
 While connect sessions are enabled for your account, with or without a return origin, your
-[webhook](/webhooks) also receives three
-notices from Eccos, for every WABA of the account: `waba_connected`, `waba_disconnected` and
+[webhook](/webhooks) also receives five
+notices from Eccos, for every WABA of the account: `waba_connected`, `waba_disconnected`,
+`waba_suspended`, `waba_unsuspended` and
 [`template_status`](/webhooks#template-status-notices), signed and in the same `{ "wabaId", "events" }`
 body as WhatsApp events, but always in a batch of their own. An account without connect sessions
 never gets them. They are not
@@ -93,6 +94,9 @@ it has none. `sessionId` is present only when a connect session connected it. A 
 changed: when the session asked for a different one, `referenceConflict` carries the one it asked
 for.
 
+A WABA that Eccos suspended stays suspended when it is connected again: `waba_connected` arrives with
+no new `waba_suspended`, so check `suspended` in `GET /v1/wabas` before you treat it as able to send.
+
 Reconnecting a number that is already active keeps it sending and receiving while Eccos sets up the
 new connection; `waba_connected` arrives once that is done, and only then does `GET /v1/wabas` show
 the new `sessionId`. If the reconnection fails, the WABA stays as it was, with neither.
@@ -108,3 +112,16 @@ Cloud API twice in a row. `reason` is `account_deleted`,
 `partner_removed`, `app_uninstalled`, `account_disabled`, `not_found`, `token_invalid`,
 `no_permission` or `coexistence_lapsed`. Removing a WABA yourself, from the console, sends nothing.
 It is sent again, with a new `at`, when Meta names another cause for a `coexistence_lapsed` WABA: act on the latest `reason`.
+
+### `waba_suspended` and `waba_unsuspended`
+
+```json
+{ "type": "waba_suspended", "at": 1767225600000 }
+```
+
+Sent when Eccos suspends one WABA for a policy reason, and `waba_unsuspended`, with the same fields,
+when Eccos lifts it. Meanwhile its sends answer
+[`403 waba_suspended`](/errors-and-rate-limits#errors), and running broadcasts and pending scheduled
+sends wait; it still receives, and your other WABAs are not affected. A WABA suspended while it was
+in no account sends no notice when it connects: `suspended` in
+[`GET /v1/wabas`](/wabas#listing-wabas) is the state.

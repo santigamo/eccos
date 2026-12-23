@@ -110,6 +110,7 @@ import { watchGraph } from "./token-health";
 import { isPublicConfigKey } from "./private-config-keys";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { ACCOUNT_SUSPENDED } from "./account-suspension";
+import { WABA_SUSPENDED } from "./waba-suspension";
 import type { ActivationTrigger } from "./funnel";
 import { type BulkHold, storedErrorBlockCode } from "./capabilities";
 import { sendErrorOf } from "./copilot-diagnosis";
@@ -174,7 +175,7 @@ interface ForwardCircuit {
 export type TargetCaller = { accountId: string; operational: boolean };
 
 /** What the control plane answers while running broadcasts and scheduled sends must wait, not end. */
-const BULK_WAITS: ReadonlySet<string> = new Set([SUBSCRIPTION_REQUIRED, ACCOUNT_SUSPENDED, "bulk_paused"]);
+const BULK_WAITS: ReadonlySet<string> = new Set([SUBSCRIPTION_REQUIRED, ACCOUNT_SUSPENDED, WABA_SUSPENDED, "bulk_paused"]);
 
 const NOT_OWNED_YET = "this WABA is not connected to the account yet: set the workspace target instead";
 
@@ -634,9 +635,9 @@ export class EccosGateway extends DurableObject<Env> {
       // shape, additive migrations are the only way a column arrives).
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_inbound_delivery
         ON inbound_events (delivery_id);`);
-      // Raw coexistence sync webhooks (history, contacts). Meta sends them once
-      // per number, so they are kept verbatim for reprocessing and are outside
-      // the retention sweep.
+      // Raw coexistence sync webhooks (history, contacts), cut down to this WABA's
+      // sync changes. Meta sends them once per number, so they are kept for
+      // reprocessing and are outside the retention sweep.
       this.sql.exec(HELD_WEBHOOKS_TABLE);
       // Older held rows stay NULL: SQLite's unique index lets NULLs repeat.
       ensureColumn("held_webhooks", "batch_hash");
@@ -825,15 +826,15 @@ export class EccosGateway extends DurableObject<Env> {
     });
   }
 
-  /** Stores a raw sync webhook body once, keyed by its SHA-256 (a Meta retry
-   * of the same body is a duplicate). */
+  /** Stores a sync webhook body once. The key is the SHA-256 of the webhook as Meta sent it,
+   * so a retry is a duplicate even though `body` holds only this WABA's part. */
   async captureSyncPayload(
     fields: string[],
-    rawBody: string,
+    body: string,
+    webhookSha256?: string,
   ): Promise<{ duplicate: boolean; bytes: number; parts: number }> {
-    const bytes = new TextEncoder().encode(rawBody);
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const bytes = new TextEncoder().encode(body);
+    const sha256 = webhookSha256 ?? (await sha256Hex(bytes));
     const parts = Math.max(1, Math.ceil(bytes.length / SYNC_PART_BYTES));
     let duplicate = true;
     this.ctx.storage.transactionSync(() => {
@@ -2610,7 +2611,6 @@ export class EccosGateway extends DurableObject<Env> {
         now - STALE_SENDING_MS,
       );
     }
-    let token: string | BulkHold | null = null;
     for (const broadcast of running) {
       const id = String(broadcast.id);
       if (Number(broadcast.next_send_at) > now) continue;
@@ -2618,6 +2618,25 @@ export class EccosGateway extends DurableObject<Env> {
       const perTick = tickShare - reserved;
       if (perTick <= 0) {
         this.sql.exec(`UPDATE broadcasts SET next_send_at = ? WHERE id = ?`, now + tickMs, id);
+        continue;
+      }
+      const queued = this.sql.exec(`SELECT 1 FROM broadcast_recipients WHERE broadcast_id = ? AND status = 'queued' LIMIT 1`, id);
+      if (queued.toArray().length === 0) {
+        this.finishBroadcastIfDone(id, now);
+        continue;
+      }
+      // Asked again for each broadcast, as a block may have landed while the previous one waited for Meta, and
+      // before any recipient is claimed: a claim cut short by a restart ends as unknown, never sent.
+      const token = await this.sendToken("broadcast");
+      if (this.sql.exec(`SELECT status FROM broadcasts WHERE id = ?`, id).toArray()[0]?.status !== "running") continue;
+      if (typeof token !== "string" || token === "missing" || token === "unavailable" || BULK_WAITS.has(token)) {
+        if (token === "missing") this.endBroadcast(id, "halted", "the WhatsApp Business Account is no longer connected", Date.now());
+        // A 368 block is temporary: the broadcast waits for it like for a bulk pause.
+        else if (typeof token !== "string" && token.refused === "send_blocked" && token.blockCode !== META_368) {
+          this.endBroadcast(id, "halted", `Meta blocked sending from this number (error ${token.blockCode ?? "unknown"})`, Date.now());
+        }
+        // Blocked sends wait too: the broadcast goes on once the account may send again.
+        else this.sql.exec(`UPDATE broadcasts SET next_send_at = ? WHERE id = ?`, Date.now() + 30_000, id);
         continue;
       }
       const due = this.sql
@@ -2634,18 +2653,6 @@ export class EccosGateway extends DurableObject<Env> {
         .toArray();
       if (due.length === 0) {
         this.finishBroadcastIfDone(id, now);
-        continue;
-      }
-      token ??= await this.sendToken("broadcast");
-      if (typeof token !== "string" || token === "missing" || token === "unavailable" || BULK_WAITS.has(token)) {
-        this.requeue(id, due.map((row) => Number(row.seq)), Date.now());
-        if (token === "missing") this.endBroadcast(id, "halted", "the WhatsApp Business Account is no longer connected", Date.now());
-        // A 368 block is temporary: the broadcast waits for it like for a bulk pause.
-        else if (typeof token !== "string" && token.refused === "send_blocked" && token.blockCode !== META_368) {
-          this.endBroadcast(id, "halted", `Meta blocked sending from this number (error ${token.blockCode ?? "unknown"})`, Date.now());
-        }
-        // Blocked sends wait too: the broadcast goes on once the account may send again.
-        else this.sql.exec(`UPDATE broadcasts SET next_send_at = ? WHERE id = ?`, Date.now() + 30_000, id);
         continue;
       }
       // The next tick is set before sending: an early wake must not send faster than the pace.

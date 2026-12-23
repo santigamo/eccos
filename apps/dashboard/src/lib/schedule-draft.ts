@@ -175,6 +175,8 @@ export function scheduleFailureCopy(
       return { title, detail: f.subscriptionRequired };
     case "account_suspended":
       return { title, detail: f.accountSuspended };
+    case "waba_suspended":
+      return { title, detail: f.wabaSuspended };
     case "bulk_paused":
       return { title, detail: f.bulkPaused(failure.detail) };
     case "no_phone":
