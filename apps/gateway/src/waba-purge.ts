@@ -3,9 +3,9 @@ import { getGatewayStubForWaba } from "./gateway-stub";
 import type { WabaPurge } from "./waba-removals";
 
 /** Deletes everything a removed WABA stored, then its tombstone. */
-export async function purgeWaba(env: Env, { wabaId, attempt }: WabaPurge): Promise<void> {
+export async function purgeWaba(env: Env, { wabaId, attempt, storage }: WabaPurge): Promise<void> {
   try {
-    await getGatewayStubForWaba(env, wabaId).purge(attempt);
+    await getGatewayStubForWaba(env, wabaId).purge(attempt, storage);
     await getControlPlaneStub(env).clearWabaRemoval(wabaId, attempt);
     console.log(JSON.stringify({ event: "waba_purged", wabaId }));
   } catch (error) {
@@ -15,6 +15,6 @@ export async function purgeWaba(env: Env, { wabaId, attempt }: WabaPurge): Promi
 }
 
 /** The cron's purge of the WABAs due one (`waba-removals.ts`). */
-export async function purgeRemovedWabas(env: Env, limit = 10): Promise<void> {
-  for (const purge of await getControlPlaneStub(env).claimWabaPurges(limit)) await purgeWaba(env, purge);
+export async function purgeRemovedWabas(env: Env, limit = 10, accountId: string | null = null): Promise<void> {
+  for (const purge of await getControlPlaneStub(env).claimWabaPurges(limit, accountId)) await purgeWaba(env, purge);
 }

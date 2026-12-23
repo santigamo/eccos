@@ -31,6 +31,8 @@ export interface HeldBatch {
   phoneNumberId: string | null;
   events: WhatsAppCallbackEvent[];
   heldAt: number;
+  /** Held under relay-only's rules, whatever the account's mode is now. */
+  relay: boolean;
 }
 
 function heldEventCount(sql: SqlStorage): number {
@@ -44,30 +46,33 @@ export function holdBatch(
   phoneNumberId: string | null,
   events: WhatsAppCallbackEvent[],
   now: number,
+  relay: boolean,
 ): { held: boolean; heldEvents: number } {
   const heldEvents = heldEventCount(sql);
   if (sql.exec("SELECT 1 FROM held_webhooks WHERE batch_hash = ?", key).toArray().length > 0) return { held: true, heldEvents };
   if (heldEvents + events.length > HELD_MAX_EVENTS) return { held: false, heldEvents };
   sql.exec(
-    "INSERT INTO held_webhooks (batch_hash, phone_number_id, events, event_count, held_at) VALUES (?, ?, ?, ?, ?)",
+    "INSERT INTO held_webhooks (batch_hash, phone_number_id, events, event_count, held_at, relay) VALUES (?, ?, ?, ?, ?, ?)",
     key,
     phoneNumberId,
     JSON.stringify(events),
     events.length,
     now,
+    relay ? 1 : 0,
   );
   return { held: true, heldEvents: heldEvents + events.length };
 }
 
 export function heldBatches(sql: SqlStorage): HeldBatch[] {
   return sql
-    .exec("SELECT id, phone_number_id, events, held_at FROM held_webhooks ORDER BY id")
+    .exec("SELECT id, phone_number_id, events, held_at, relay FROM held_webhooks ORDER BY id")
     .toArray()
     .map((row) => ({
       id: Number(row.id),
       phoneNumberId: (row.phone_number_id as string | null) ?? null,
       events: JSON.parse(row.events as string) as WhatsAppCallbackEvent[],
       heldAt: Number(row.held_at),
+      relay: row.relay === 1,
     }));
 }
 

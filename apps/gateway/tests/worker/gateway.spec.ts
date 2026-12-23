@@ -3,7 +3,7 @@ import { runInDurableObject, reset } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EccosGateway } from "../../src/gateway";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
-import { gatewayStub } from "./helpers";
+import { FULL_STORAGE, gatewayStub } from "./helpers";
 
 afterEach(async () => {
   await reset();
@@ -17,7 +17,7 @@ describe("EccosGateway", () => {
       at: 1_700_000_000_000,
     };
     await runInDurableObject(gatewayStub(), async (instance: EccosGateway) => {
-      const result = instance.ingest([event]);
+      const result = instance.ingest([event], FULL_STORAGE);
       expect(result.received).toBe(1);
       const inbound = instance.sql.exec("SELECT COUNT(*) AS c FROM inbound_events").toArray()[0]!.c;
       const deliveries = instance.sql.exec("SELECT COUNT(*) AS c FROM deliveries").toArray()[0]!.c;
@@ -35,8 +35,8 @@ describe("EccosGateway", () => {
       at: 1_700_000_000_000,
     };
     await runInDurableObject(gatewayStub(), async (instance: EccosGateway) => {
-      instance.ingest([event]);
-      instance.ingest([event]);
+      instance.ingest([event], FULL_STORAGE);
+      instance.ingest([event], FULL_STORAGE);
       const inbound = instance.sql.exec("SELECT COUNT(*) AS c FROM inbound_events").toArray()[0]!.c;
       const deliveries = instance.sql.exec("SELECT COUNT(*) AS c FROM deliveries").toArray()[0]!.c;
       expect(inbound).toBe(1);
@@ -53,7 +53,7 @@ describe("EccosGateway", () => {
       at: 1_700_000_000_000,
     };
     await runInDurableObject(gatewayStub(), async (instance: EccosGateway) => {
-      instance.ingest([reply, reply]);
+      instance.ingest([reply, reply], FULL_STORAGE);
       const inbound = instance.sql.exec("SELECT COUNT(*) AS c FROM inbound_events").toArray()[0]!.c;
       const deliveries = instance.sql.exec("SELECT COUNT(*) AS c FROM deliveries").toArray()[0]!.c;
       expect(inbound).toBe(1);
@@ -63,7 +63,7 @@ describe("EccosGateway", () => {
 
   it("logOutbound inserts into outbound_messages", async () => {
     await runInDurableObject(gatewayStub(), async (instance: EccosGateway) => {
-      instance.logOutbound("wamid.OUT", "34600000000", '{"to":"34600000000"}', "sent", null, "api", "PNID");
+      instance.logOutbound("wamid.OUT", "34600000000", '{"to":"34600000000"}', "sent", null, "api", "PNID", null, undefined, FULL_STORAGE);
       const rows = instance.sql
         .exec(
           "SELECT transport_message_id, recipient, phone_number_id, status FROM outbound_messages ORDER BY id DESC LIMIT 1",

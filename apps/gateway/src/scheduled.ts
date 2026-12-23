@@ -15,6 +15,7 @@ import type {
   ScheduledStatus,
 } from "@eccos/gateway-contract";
 import { isRecipient, parseTemplate, recipientKey, STALE_SENDING_MS } from "./broadcasts";
+import type { StorageStamp } from "./relay-storage";
 
 export const MAX_PENDING_SCHEDULED = 50_000;
 export const MAX_SCHEDULE_AHEAD_MS = 90 * 24 * 3600_000;
@@ -210,7 +211,7 @@ export function countScheduled(sql: SqlStorage, accountId: string): Record<Sched
 }
 
 export type PutState = "created" | "replaced" | "not_pending" | "full";
-export type ScheduledPut = { accountId: string; key: string; phoneNumberId: string; request: ScheduledRequest };
+export type ScheduledPut = { accountId: string; key: string; phoneNumberId: string; request: ScheduledRequest; storage?: StorageStamp };
 
 /** Creates or replaces the row under `key`. Sent, sending and unknown rows may have reached the customer: they stay. */
 export function upsertScheduled(

@@ -278,15 +278,24 @@ only code that touches them.
 ## Relay-only storage
 
 An account's storage mode is `full` (the default, everything above) or `relay`: events are forwarded
-and sends go out, but no conversation is kept (`apps/gateway/src/relay-storage.ts`). Nothing turns
-`relay` on yet: no route, RPC method or script writes it.
+and sends go out, but no conversation is kept (`apps/gateway/src/relay-storage.ts`). Any account can turn
+it on and off with `GatewayApi.setStorageMode`, with data or without, whatever its billing status
+([operations.md](./operations.md#relay-only-storage)).
 
 The mode lives on the account's control-plane row (`accounts.storage_mode`) with a revision that grows
 with each change. Calls from the Worker that store content carry both, and the WABA's Durable Object keeps
-the newest it has seen (`ops_state.storage`) for its alarm. A request in flight with an older revision
-runs in the newer mode. When the mode cannot be read, nothing is stored: the webhook answers 5xx, so Meta
-retries. While nothing can turn `relay` on, a call that names no mode to an object that has none stamped is
-`full`, so that a deploy can mix versions; the release that adds the switch makes that an error.
+the newest it has seen from the account whose data it holds (`ops_state.storage`) for its alarm. No other account's
+mode is kept there, nor marks or deletes anything: an object that names no owner asks the control plane first. A request in flight across a change is relay-only
+if either mode is, and so is what an account still writes to a WABA that has passed to another one. When the mode cannot be read, nothing is stored: the webhook answers 5xx, so Meta
+retries. A call that names no mode to an object that has none stamped is an error too, before anything is stored or
+sent. There are three exceptions:
+
+- The alarm asks the control plane. If it cannot learn the mode it only forwards and prunes, and asks again a minute
+  later at most; scheduled sends, broadcasts, history and media wait.
+- A send that Meta has already answered is recorded as in `relay`, without content: an error would make the client send
+  it again.
+- What reads, or only checks that the account is not relay-only, goes on as `full`. An object with no mode was only ever
+  written in full, and turning `relay` on stamps it before deleting anything.
 
 In `relay`:
 
@@ -300,20 +309,62 @@ In `relay`:
 | `outbound_messages` | No recipient and no body; Meta's error cut to its code, subcode and trace id |
 | `send_keys` | The client's key hashed, and the stored answer with its error cut the same way |
 
+These rules go with the row (`deliveries.relay`, `held_webhooks.relay`), not with the account's current mode: what was
+received or waiting in `relay` keeps them after the account goes back to `full`. It is emptied on the 2xx, gone at 72
+hours, and never written to a conversation when it is released, retried or replayed.
+
 A callback that repeats an event queues only its new ones, so delivered content does not come back.
 
 The 72 hours do not depend on the hourly sweep. Expired content is dropped before a drain, a retry, a replay
 or a release, and the alarm is armed for the oldest content still stored, a `failed` row's included.
 
 `GET /events` and new broadcasts and scheduled sends answer `409 relay_only`; listing and
-cancelling the ones that exist go on. A mode change does not touch what is already stored: rows written in
-`full` stay until their own window. Message ids (`wamid`) are kept in both modes, and one can encode the
+cancelling the ones that exist go on. Message ids (`wamid`) are kept in both modes, and one can encode the
 customer's number.
 
 `GET /media/{id}` streams the file live from Meta (`apps/gateway/src/relay-media.ts`) and writes nothing to R2 or
 SQLite. The lookup always names one of the WABA's numbers, so Meta answers only for media of that number. It works
 while Meta serves the id, about 7 days for one from a webhook. A file that an earlier `full` period left in R2 is not
 read.
+
+### Turning it on in an account with data
+
+The mode changes first, so everything that arrives from then on is relay-only. Then each WABA of the account
+purges what it stored before (`EccosGateway.purgeForRelay`, `apps/gateway/src/relay-purge.ts`):
+
+- **Stopped:** pending scheduled sends are cancelled and running broadcasts stopped. A broadcast or scheduled send
+  already on its way to Meta goes out, but Eccos keeps no record of it; one still waiting its turn does not go out.
+- **Deleted:** `messages`, `contacts`, `customer_ids`, `conversation_reads`, `history_media`, the media in R2 and its
+  `media` rows, `sync_payloads` and their parts, `broadcasts` and their recipients, `scheduled_sends`, and
+  `erased_numbers`, which only served to reprocess the sync payloads.
+- **Cut to the table above:** `inbound_events`, `outbound_messages`, `send_keys`, and the payload of `delivered`
+  `deliveries`. A send's broadcast id stays; its schedule key goes, as it is the client's own text, so a later status
+  of that send reaches the subscriber without `scheduleKey`.
+- **Still delivered:** batches waiting to be forwarded keep their content until they are delivered or 72 hours old,
+  whichever comes first.
+- **Kept:** tokens, the webhook and its secret, API keys, references, provisioning, activation and billing. No number
+  has to reconnect.
+
+A WABA the account removed earlier loses what is left of its 30 days: it is purged at once. If another account is
+already connecting it, that connection wipes it, or the purge does as soon as that account removes it; the first
+account's `purge` is `pending` until then.
+
+The purge runs in batches of up to 1,000 rows, at most 100 of them a run, and can be repeated. `setStorageMode` makes the first attempt, and the
+five-minute cron goes on until every WABA has confirmed (`storage_purges` in the control plane);
+`getStorageMode` answers `purge: "pending"` until then. A WABA does not confirm while a media download is in flight, nor
+while its object still holds a previous owner's data, which the connection in progress wipes.
+
+### Turning it off
+
+What arrives from that moment is stored again; what arrived before keeps the rules above. What was deleted does not
+come back, events received in `relay` stay as metadata, and the coexistence history is not requested again: Meta sends it only once. If a purge had not finished, it is
+abandoned: what it had not deleted yet stays, and `purge` is `done`. WABAs removed earlier go on being purged. Turning it
+on again purges everything, what was stored in between included.
+
+### What the purge does not reach
+
+Cloudflare can restore a Durable Object's SQLite storage to any point in the last **30 days** (point-in-time recovery),
+so what the purge deleted from it stays recoverable that way until the 30 days pass. Eccos has no code that does it.
 
 ## A removed WABA
 
@@ -326,7 +377,8 @@ and secret included. Retention does not run on a removed WABA (its window lives 
 plane), so the 30 days are the bound on what a removal keeps. Pending scheduled sends are cancelled
 and running broadcasts stopped at the removal.
 
-A WABA removed from a relay-only account has no 30 days: the removal itself deletes everything, and the cron
+A WABA removed from a relay-only account has no 30 days, nor has one removed before its account turned relay-only on:
+the removal, or the change, deletes everything, and the cron
 retries every five minutes or so if that fails (`waba_purge_failed`). Until it is done no account can register the WABA:
 `POST /v1/accounts/{accountId}/wabas` answers 409 and a connect fails. The same holds while the cron purges a WABA
 past its 30 days. An attempt that a later one overtook deletes nothing more, so it cannot reach what a new

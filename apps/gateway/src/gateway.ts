@@ -136,13 +136,19 @@ import {
   eventProjection,
   expireRelayContent,
   nextRelayExpiry,
+  RELAY_CONTENT_INDEX,
+  RELAY_CONTENT_MAX_AGE_MS,
   RELAY_ONLY,
+  markRelayContent,
   relayDeliveredSendAt,
   resolveStorage,
   sendKeyHash,
+  stampedStorage,
+  stampStorage,
   type StorageMode,
   type StorageStamp,
 } from "./relay-storage";
+import { purgeBatch } from "./relay-purge";
 
 /** OpsAlertEnv: the three optional Telegram HQ secrets (src/ops-alert.ts). */
 interface Env extends OpsAlertEnv, SendRateLimitEnv {
@@ -487,6 +493,14 @@ export class EccosGateway extends DurableObject<Env> {
   private circuitGeneration = 0;
   /** Bumped by every wipe, so a forward that started before one writes nothing after it. */
   private wipes = 0;
+  /** Media downloads and R2 deletes under way: a relay-only purge is not done while one could still leave an object. */
+  private mediaInFlight = 0;
+  /** Downloads finished, for a wipe to see that one ended while it listed the files. */
+  private mediaEnded = 0;
+  /** Wipes deleting files now: no download starts meanwhile. */
+  private wiping = 0;
+  /** Bumped by every claim and purge, so a wipe that a later one overtook stops before it touches what came after. */
+  private claims = 0;
   private templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -654,6 +668,12 @@ export class EccosGateway extends DurableObject<Env> {
       this.sql.exec(HELD_WEBHOOKS_TABLE);
       // Older held rows stay NULL: SQLite's unique index lets NULLs repeat.
       ensureColumn("held_webhooks", "batch_hash");
+      // Rows under relay-only's rules (`relay-storage.ts`), whatever the account's mode becomes.
+      ensureColumn("deliveries", "relay", "INTEGER NOT NULL DEFAULT 0");
+      ensureColumn("held_webhooks", "relay", "INTEGER NOT NULL DEFAULT 0");
+      this.sql.exec(RELAY_CONTENT_INDEX);
+      // A release without the mark may have written rows in this mode.
+      if (this.isRelay()) markRelayContent(this.sql);
       this.sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS uq_held_batch ON held_webhooks (batch_hash);");
       // The platform notices already queued, by the control plane's handoff id (`acceptNotice`).
       this.sql.exec(`CREATE TABLE IF NOT EXISTS platform_notices (
@@ -788,26 +808,62 @@ export class EccosGateway extends DurableObject<Env> {
    * control plane's record of the last removal, for objects stamped before this existed.
    */
   async claimOwner(accountId: string, removedOwner: string | null, storage?: StorageStamp): Promise<{ wiped: boolean }> {
+    this.claims++;
     const previous = this.ownerAccount() ?? removedOwner;
     const wiped = previous !== null && previous !== accountId;
     if (wiped) await this.wipe();
     this.stampOwner(accountId);
-    this.adoptStorage(storage);
+    if (storage) this.adoptStorage(storage);
     return { wiped };
   }
 
-  /** The mode the current write runs in, stamping the one it carries when it is newer (`resolveStorage`). */
+  /** The mode the current write runs in, stamping the one it carries when it is newer (`resolveStorage`). Throws when there is none. */
   adoptStorage(storage?: StorageStamp): StorageMode {
     return resolveStorage(this.sql, this.ownerAccount(), storage);
   }
 
-  private isRelay(): boolean {
-    return this.adoptStorage() === "relay";
+  /**
+   * Whether this is a relay-only account's object, for what reads or refuses. With no mode at all it is not: what it
+   * holds was stored in full, and turning relay-only on stamps it before anything is deleted. The stamp a removal's
+   * purge leaves is its past owner's, and says nothing of what the next one receives before its claim.
+   */
+  private isRelay(storage?: StorageStamp): boolean {
+    if (storage) return this.adoptStorage(storage) === "relay";
+    const stamped = stampedStorage(this.sql);
+    return stamped?.mode === "relay" && stamped.accountId === this.ownerAccount();
   }
 
-  /** Relay-only: drops the content past its 72 hours. Runs before anything that could send it or queue it again. */
-  private expireContent(mode: StorageMode): void {
-    if (mode !== "relay") return;
+  /**
+   * As `adoptStorage`, for what records a send Meta has answered. Refusing would make the client send it again, so
+   * with no mode it is recorded as relay-only does, without content.
+   */
+  private recordsRelay(storage?: StorageStamp): boolean {
+    return storage || stampedStorage(this.sql) ? this.adoptStorage(storage) === "relay" : true;
+  }
+
+  /** For the alarm: whether there is a mode to write in, asking the control plane when none is stamped. */
+  private async findStorage(): Promise<"known" | "none" | "unavailable"> {
+    const known = () => this.ownerAccount() !== null && stampedStorage(this.sql) !== null;
+    if (!known()) {
+      try {
+        const route = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
+        if (route.storage && this.forwardsFor(route)) this.adoptStorage(route.storage);
+      } catch (error) {
+        this.logWarn("storage", "mode-lookup-failed", error);
+        return "unavailable";
+      }
+    }
+    return known() ? "known" : "none";
+  }
+
+  /** The mode for rows that follow the account's mode now: the stamped one, unless the call carries a newer. */
+  private currentStorage(storage?: StorageStamp): StorageStamp | undefined {
+    const stamped = stampedStorage(this.sql);
+    return stamped && stamped.accountId === storage?.accountId && stamped.revision >= storage.revision ? stamped : storage;
+  }
+
+  /** Drops the relay-only content past its 72 hours. Runs before anything that could send it or queue it again. */
+  private expireContent(): void {
     const batches = expireRelayContent(this.sql, Date.now());
     if (batches === 0) return;
     console.warn(JSON.stringify({ level: "warn", area: "storage", event: "relay_content_expired", wabaId: this.wabaIdForOps(), batches }));
@@ -828,10 +884,16 @@ export class EccosGateway extends DurableObject<Env> {
   /**
    * Deletes everything a removed WABA stored, media included, for one attempt of its purge (`waba-removals.ts`).
    * Throws, deleting nothing more, once that attempt or a later one has wiped the object: the WABA may have
-   * been registered again since.
+   * been registered again since. Leaves the mode stamped, so a write that was in flight stores no content.
    */
-  async purge(attempt: number): Promise<void> {
+  async purge(attempt: number, storage?: StorageStamp): Promise<void> {
+    // Before the bump: an obsolete attempt must not stop a later claim.
+    if (attempt <= this.lastPurge()) throw new Error("this WABA was already purged");
+    this.claims++;
     await this.wipe(attempt);
+    if (storage) stampStorage(this.sql, storage);
+    // Its object may land after the wipe: the next attempt deletes it.
+    if (this.mediaInFlight > 0) throw new Error("a media download is still in flight");
   }
 
   private lastPurge(): number {
@@ -839,11 +901,22 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   private async wipe(purge?: number): Promise<void> {
+    const { claims } = this;
     const assertCurrent = () => {
       if (purge !== undefined && purge <= this.lastPurge()) throw new Error("this WABA was already purged");
+      if (this.claims !== claims) throw new Error("a later claim or purge overtook this wipe");
     };
-    await deleteMediaForWaba(this.env.MEDIA, this.wabaIdForOps(), assertCurrent);
-    assertCurrent();
+    this.wiping++;
+    try {
+      let ended: number;
+      do {
+        ended = this.mediaEnded;
+        await deleteMediaForWaba(this.env.MEDIA, this.wabaIdForOps(), assertCurrent);
+        assertCurrent();
+      } while (this.mediaEnded !== ended);
+    } finally {
+      this.wiping--;
+    }
     const lastPurge = purge ?? this.lastPurge();
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
@@ -856,8 +929,66 @@ export class EccosGateway extends DurableObject<Env> {
     if (lastPurge > 0) this.sql.exec("INSERT INTO ops_state (key, value) VALUES ('last_purge', ?)", String(lastPurge));
   }
 
+  /**
+   * One bounded batch of what turning relay-only on asks of this WABA: its sends stop, and what the
+   * mode does not keep goes (`relay-purge.ts`). `more` asks for another call at once; `waiting` for
+   * one later, as media is in flight, R2 refused, or the data is still another account's, for the
+   * owner's claim to wipe. `done` too when a newer change of mode has replaced this one.
+   */
+  async purgeForRelay(storage: StorageStamp): Promise<{ state: "done" | "more" | "waiting"; counts: Record<string, number> }> {
+    if (this.ownerAccount() === null) {
+      // As `claimOwner` would: the data is the registry's owner's, unless another account removed the WABA before.
+      const { owner, removedOwner, storage: current } = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
+      if (this.ownerAccount() === null && owner !== null && (removedOwner ?? owner) === owner) {
+        this.stampOwner(owner);
+        // Its mode now, so a purge of an older change that arrives late finds itself replaced.
+        if (current) this.adoptStorage(current);
+      }
+    }
+    if (this.ownerAccount() !== storage.accountId) return { state: "waiting", counts: {} };
+    this.adoptStorage(storage);
+    const replaced = () => {
+      const stamped = stampedStorage(this.sql);
+      return stamped?.accountId !== storage.accountId || stamped.revision !== storage.revision;
+    };
+    if (replaced()) return { state: "done", counts: {} };
+    const { counts, more } = this.ctx.storage.transactionSync(() => {
+      const { scheduled, broadcasts } = this.stopSends();
+      const batch = purgeBatch(this.sql, storage.revision);
+      this.tombstoneUnreferencedMedia(batch.mediaIds);
+      return { more: batch.more, counts: { ...batch.counts, scheduledStopped: scheduled, broadcastsStopped: broadcasts } };
+    });
+    this.syncCache = null;
+    // An alarm running now read the old mode: its own re-arm must not push this one's back.
+    this.wakeArrived = true;
+    this.expireContent();
+    const expiry = nextRelayExpiry(this.sql);
+    if (expiry !== null) await this.armBy(expiry);
+    if (this.mediaInFlight > 0 || !(await this.purgeErasedMedia()) || this.mediaInFlight > 0) {
+      await this.armBy(Date.now() + MEDIA_RETRY_MS);
+      return { state: more ? "more" : "waiting", counts };
+    }
+    if (more) return { state: "more", counts };
+    // An object no row names: a download the runtime cut short may have written it.
+    await deleteMediaForWaba(this.env.MEDIA, this.wabaIdForOps(), () => {
+      if (replaced()) throw new Error("the storage mode changed during the purge");
+    });
+    return { state: "done", counts };
+  }
+
+  /** What `stopSends` would stop, for the account that owns it. */
+  openOutbound(accountId: string): { scheduled: number; broadcasts: number } {
+    const count = (table: string, status: string) =>
+      Number(this.sql.exec(`SELECT COUNT(*) AS n FROM ${table} WHERE account_id = ? AND status = ?`, accountId, status).one().n);
+    return { scheduled: count("scheduled_sends", "pending"), broadcasts: count("broadcasts", "running") };
+  }
+
   /** On removal: pending scheduled sends are cancelled and running broadcasts stopped. */
   async stopOutbound(): Promise<{ scheduled: number; broadcasts: number }> {
+    return this.stopSends();
+  }
+
+  private stopSends(): { scheduled: number; broadcasts: number } {
     const now = Date.now();
     return this.ctx.storage.transactionSync(() => {
       const scheduled = this.sql
@@ -880,10 +1011,11 @@ export class EccosGateway extends DurableObject<Env> {
     webhookSha256?: string,
     storage?: StorageStamp,
   ): Promise<{ duplicate: boolean; bytes: number; parts: number }> {
-    // The webhook route drops it when the account is relay-only; here the mode changed since, and Meta's retry finds the new one.
-    if (this.adoptStorage(storage) === "relay") throw new Error(RELAY_ONLY);
     const bytes = new TextEncoder().encode(body);
     const sha256 = webhookSha256 ?? (await sha256Hex(bytes));
+    // The webhook route drops it when the account is relay-only; here the mode changed since, and Meta's retry finds the
+    // new one. After the last await, so a purge that ran during it is seen.
+    if (this.adoptStorage(storage) === "relay") throw new Error(RELAY_ONLY);
     const parts = Math.max(1, Math.ceil(bytes.length / SYNC_PART_BYTES));
     let duplicate = true;
     this.ctx.storage.transactionSync(() => {
@@ -932,7 +1064,7 @@ export class EccosGateway extends DurableObject<Env> {
   acceptNotice(handoffId: number, accountId: string, notice: PlatformNotice, storage?: StorageStamp): boolean {
     const owner = this.ownerAccount();
     if (owner !== null && owner !== accountId) return false;
-    this.adoptStorage(storage);
+    const relay = this.adoptStorage(storage) === "relay";
     const now = Date.now();
     this.ctx.storage.transactionSync(() => {
       const fresh = this.sql
@@ -940,11 +1072,12 @@ export class EccosGateway extends DurableObject<Env> {
         .toArray().length;
       if (!fresh) return;
       this.sql.exec(
-        `INSERT INTO deliveries (phone_number_id, payload, status, attempts, next_attempt_at, created_at)
-         VALUES (NULL, ?, 'pending', 0, ?, ?)`,
+        `INSERT INTO deliveries (phone_number_id, payload, status, attempts, next_attempt_at, created_at, relay)
+         VALUES (NULL, ?, 'pending', 0, ?, ?, ?)`,
         JSON.stringify({ events: [notice] }),
         now,
         now,
+        relay ? 1 : 0,
       );
     });
     this.wakeNow();
@@ -952,11 +1085,11 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** `heldPending` tells the worker that batches held while the WABA was not active still
-   * wait for `releaseHeld` (activation raced the hold). `receivedAt` dates a batch that waited
-   * elsewhere first, so its content does not live longer for it. */
-  ingest(events: WhatsAppCallbackEvent[], storage?: StorageStamp, receivedAt?: number): { received: number; heldPending: boolean } {
+   * wait for `releaseHeld` (activation raced the hold). `relayHeldAt` is when a batch held under
+   * relay-only's rules arrived: it keeps them, and that date, whatever the mode is now. */
+  ingest(events: WhatsAppCallbackEvent[], storage?: StorageStamp, relayHeldAt?: number): { received: number; heldPending: boolean } {
     if (events.length === 0) return { received: 0, heldPending: hasHeld(this.sql) };
-    const relay = this.adoptStorage(storage) === "relay";
+    const relay = this.adoptStorage(storage) === "relay" || relayHeldAt !== undefined;
     const now = Date.now();
     const insertedIds: number[] = [];
     const fresh: WhatsAppCallbackEvent[] = [];
@@ -999,13 +1132,14 @@ export class EccosGateway extends DurableObject<Env> {
         const phoneNumberId = phoneIds.size === 1 ? [...phoneIds][0] ?? null : null;
         const batch = this.sql
           .exec(
-            `INSERT INTO deliveries (phone_number_id, payload, status, attempts, next_attempt_at, created_at)
-             VALUES (?, ?, 'pending', 0, ?, ?)
+            `INSERT INTO deliveries (phone_number_id, payload, status, attempts, next_attempt_at, created_at, relay)
+             VALUES (?, ?, 'pending', 0, ?, ?, ?)
              RETURNING id`,
             phoneNumberId,
             JSON.stringify({ events: queued }),
             now,
-            receivedAt ?? now,
+            relayHeldAt ?? now,
+            relay ? 1 : 0,
           )
           .toArray()[0];
         // The link, written in the SAME transaction that created both sides, so
@@ -1052,8 +1186,11 @@ export class EccosGateway extends DurableObject<Env> {
     events: WhatsAppCallbackEvent[],
     storage?: StorageStamp,
   ): Promise<{ held: boolean; heldEvents: number }> {
-    this.adoptStorage(storage);
-    const result = holdBatch(this.sql, await heldBatchKey(phoneNumberId, events), phoneNumberId, events, Date.now());
+    // Before and after the await: the mode may change during it, either way.
+    const before = this.adoptStorage(storage);
+    const key = await heldBatchKey(phoneNumberId, events);
+    const after = this.adoptStorage(storage);
+    const result = holdBatch(this.sql, key, phoneNumberId, events, Date.now(), before === "relay" || after === "relay");
     if (result.held) await this.armSweep();
     return result;
   }
@@ -1080,17 +1217,18 @@ export class EccosGateway extends DurableObject<Env> {
     events: WhatsAppCallbackEvent[],
     storage?: StorageStamp,
   ): Promise<{ held: boolean; heldEvents: number; startedAt: number | null } | { endedAt: number }> {
-    this.adoptStorage(storage);
     const now = Date.now();
     const running = this.phoneReconcileRunning(now);
     if (!running && now - Number(this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) ?? 0) < PHONE_RECONCILE_EVERY_MS) {
       return { endedAt: Number(this.getConfigValue(PHONE_RECONCILE_ENDED_KEY) ?? 0) };
     }
+    const before = this.adoptStorage(storage);
     const key = await heldBatchKey(phoneNumberId, events);
     // Armed first, so a failed arm leaves neither a batch held nor a reconcile started.
     await this.armSweep();
     return this.ctx.storage.transactionSync(() => {
-      const result = holdBatch(this.sql, key, phoneNumberId, events, now);
+      const after = this.adoptStorage(storage);
+      const result = holdBatch(this.sql, key, phoneNumberId, events, now, before === "relay" || after === "relay");
       if (running) return { ...result, startedAt: null };
       this.sql.exec("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)", PHONE_RECONCILE_STARTED_KEY, String(now));
       return { ...result, startedAt: now };
@@ -1136,8 +1274,11 @@ export class EccosGateway extends DurableObject<Env> {
    * discards the rest; while a phone reconcile runs or a reconnect may bring it, an unknown
    * number's wait. */
   releaseHeld(phoneNumberIds: string[], storage?: StorageStamp): { released: number; discarded: number } {
-    const mode = this.adoptStorage(storage);
-    this.expireContent(mode);
+    if (storage) this.adoptStorage(storage);
+    // What is held follows its own mark and the mode now, not an older one this call may carry.
+    const current = this.currentStorage(storage);
+    const relay = this.isRelay(current);
+    this.expireContent();
     const registered = new Set(phoneNumberIds);
     const now = Date.now();
     const reconciling = this.phoneReconcileRunning(now) || now < Number(this.getConfigValue(PHONE_RECONNECT_WAIT_KEY) ?? 0);
@@ -1145,7 +1286,7 @@ export class EccosGateway extends DurableObject<Env> {
     let discarded = 0;
     for (const batch of heldBatches(this.sql)) {
       if (batch.phoneNumberId === null || registered.has(batch.phoneNumberId)) {
-        this.ingest(batch.events, storage, mode === "relay" ? batch.heldAt : undefined);
+        this.ingest(batch.events, current, relay || batch.relay ? batch.heldAt : undefined);
         released += batch.events.length;
       } else if (reconciling) {
         continue;
@@ -1186,7 +1327,7 @@ export class EccosGateway extends DurableObject<Env> {
     origin?: EventOrigin,
     storage?: StorageStamp,
   ): void {
-    const relay = this.adoptStorage(storage) === "relay";
+    const relay = this.recordsRelay(storage);
     const error = relay && errorJson !== null ? JSON.stringify(cutSendError(JSON.parse(errorJson))) : errorJson;
     const now = Date.now();
     const phoneId = phoneNumberId?.trim() || null;
@@ -1318,7 +1459,7 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   settleSendKey(accountId: string, key: string, result: string, storage?: StorageStamp): void {
-    const stored = this.adoptStorage(storage) === "relay" ? cutSendResult(result) : result;
+    const stored = this.recordsRelay(storage) ? cutSendResult(result) : result;
     this.sql.exec(`UPDATE send_keys SET result = ? WHERE account_id = ? AND key IN (?, ?)`, stored, accountId, key, sendKeyHash(key));
   }
 
@@ -2107,7 +2248,9 @@ export class EccosGateway extends DurableObject<Env> {
    * and cannot be replayed. A held row is refused: only replayHeldEvents, an owner's or
    * admin's act, releases what a paused account held. */
   retryDelivery(id: number, storage?: StorageStamp): RetryDeliveryResult {
-    this.expireContent(this.adoptStorage(storage));
+    if (storage) this.adoptStorage(storage);
+    const relay = this.isRelay(this.currentStorage(storage));
+    this.expireContent();
     const row = this.sql.exec("SELECT status, payload FROM deliveries WHERE id = ?", id).toArray()[0];
     if (!row) return { ok: false, previousStatus: null };
     if (row.status === "held") return { ok: false, previousStatus: "held", code: "held" };
@@ -2119,8 +2262,9 @@ export class EccosGateway extends DurableObject<Env> {
     // row is queued again, and a pending row that claims a completion moment
     // would be lying to every reader of that column.
     this.sql.exec(
-      "UPDATE deliveries SET status='pending', attempts=0, last_error=NULL, finished_at=NULL, last_duration_ms=NULL, retry_started_at=NULL, next_attempt_at=? WHERE id=? AND status != 'held'",
+      "UPDATE deliveries SET status='pending', attempts=0, last_error=NULL, finished_at=NULL, last_duration_ms=NULL, retry_started_at=NULL, next_attempt_at=?, relay=MAX(relay, ?) WHERE id=? AND status != 'held'",
       now,
+      relay ? 1 : 0,
       id,
     );
     this.resetCircuit("retry");
@@ -2147,7 +2291,8 @@ export class EccosGateway extends DurableObject<Env> {
     if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) {
       throw new Error("invalid retry window: from and to must be epoch ms with from <= to");
     }
-    this.expireContent(this.adoptStorage(storage));
+    if (storage) this.adoptStorage(storage);
+    this.expireContent();
     const count = (redacted: boolean): number =>
       Number(
         this.sql
@@ -2205,7 +2350,8 @@ export class EccosGateway extends DurableObject<Env> {
    * Returns the events queued; a second call finds nothing left.
    */
   replayHeld(storage?: StorageStamp): number {
-    this.expireContent(this.adoptStorage(storage));
+    if (storage) this.adoptStorage(storage);
+    this.expireContent();
     const { events } = this.heldEvents();
     if (events === 0) return 0;
     const now = Date.now();
@@ -2242,7 +2388,7 @@ export class EccosGateway extends DurableObject<Env> {
       this.logWarn("forward", "owner-mismatch");
       return null;
     }
-    this.adoptStorage(route.storage ?? undefined);
+    if (route.storage) this.adoptStorage(route.storage);
     if (route.held) {
       this.sql.exec(`UPDATE deliveries SET status = 'held' WHERE status = 'pending'`);
       return null;
@@ -2293,9 +2439,10 @@ export class EccosGateway extends DurableObject<Env> {
     idempotencyKey?: string;
     bodyHash: string;
     createdVia?: "api";
+    storage?: StorageStamp;
   }): Promise<{ state: "created" | "existing" | "reused" | "busy" | typeof RELAY_ONLY; broadcast: BroadcastSummary | null }> {
     // The routes refuse it first, as with scheduled sends: this is for a request that read the mode before it changed.
-    if (this.isRelay()) return { state: RELAY_ONLY, broadcast: null };
+    if (this.isRelay(input.storage)) return { state: RELAY_ONLY, broadcast: null };
     const now = Date.now();
     if (input.idempotencyKey !== undefined) {
       const replay = await this.replayBroadcast(input.accountId, input.idempotencyKey, input.bodyHash);
@@ -2303,6 +2450,8 @@ export class EccosGateway extends DurableObject<Env> {
       if (replay.state === "reused") return { state: "reused", broadcast: null };
     }
     if ((await this.runningBroadcasts()) >= MAX_RUNNING_BROADCASTS) return { state: "busy", broadcast: null };
+    // Again after the awaits: the mode may have changed during them.
+    if (this.isRelay(input.storage)) return { state: RELAY_ONLY, broadcast: null };
     const id = `bc_${crypto.randomUUID().replaceAll("-", "")}`;
     const { request } = input;
     this.ctx.storage.transactionSync(() => {
@@ -2412,7 +2561,7 @@ export class EccosGateway extends DurableObject<Env> {
   // --- Scheduled sends (src/scheduled.ts) ---------------------------------
 
   async putScheduled(input: ScheduledPut): Promise<{ state: "created" | "replaced" | "not_pending" | "full" | typeof RELAY_ONLY; scheduled: ScheduledSend | null }> {
-    if (this.isRelay()) return { state: RELAY_ONLY, scheduled: null };
+    if (this.isRelay(input.storage)) return { state: RELAY_ONLY, scheduled: null };
     const now = Date.now();
     const { state, row } = this.ctx.storage.transactionSync(() => {
       const put = upsertScheduled(this.sql, input, now);
@@ -2427,7 +2576,7 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** The console's put: create-only, so an existing key in any status comes back untouched. */
   async createScheduled(input: ScheduledPut): Promise<{ state: "created" | "exists" | "full" | typeof RELAY_ONLY; scheduled: ScheduledSend | null }> {
-    if (this.isRelay()) return { state: RELAY_ONLY, scheduled: null };
+    if (this.isRelay(input.storage)) return { state: RELAY_ONLY, scheduled: null };
     const now = Date.now();
     const { state, row } = this.ctx.storage.transactionSync(() => insertScheduled(this.sql, input, now));
     if (state === "created") await this.armScheduled(input.request.sendAt, now);
@@ -2806,6 +2955,20 @@ export class EccosGateway extends DurableObject<Env> {
       this.requeue(id, [seq], Date.now());
       return { kind: "throttled", attempts: 1 };
     }
+    // Re-read after the await: the broadcast may have been stopped, or the recipient erased.
+    const live = this.sql
+      .exec(
+        `SELECT 1 FROM broadcast_recipients r JOIN broadcasts b ON b.id = r.broadcast_id
+         WHERE b.id = ? AND b.status = 'running' AND r.seq = ? AND r.status = 'sending'`,
+        id,
+        seq,
+      )
+      .toArray();
+    if (live.length === 0) {
+      // Back in the queue, for the end of the tick to cancel with the rest.
+      this.requeue(id, [seq], Date.now());
+      return { kind: "done" };
+    }
     const own = row.components === null ? null : (JSON.parse(String(row.components)) as unknown[]);
     const body = recipientMessage(String(broadcast.template_name), String(broadcast.language), recipient, own ?? defaults);
     const result = await sendMessage(cfg, body);
@@ -2966,7 +3129,7 @@ export class EccosGateway extends DurableObject<Env> {
     }
     // The list below exists for the raw sync payloads, which a relay-only account does not store.
     const remembers =
-      this.adoptStorage(storage) !== "relay" || this.sql.exec("SELECT 1 FROM sync_payloads LIMIT 1").toArray().length > 0;
+      !this.isRelay(storage) || this.sql.exec("SELECT 1 FROM sync_payloads LIMIT 1").toArray().length > 0;
     const counts: ErasureCounts = {
       inboundEventsDeleted: 0,
       outboundMessagesDeleted: 0,
@@ -3497,7 +3660,10 @@ export class EccosGateway extends DurableObject<Env> {
      */
     const target = await this.drainTarget();
     const forwardTo = target === "retry" ? null : target;
-    this.expireContent(this.adoptStorage());
+    // Without a mode nothing that could store content or send runs: those steps wait for one.
+    const storage = await this.findStorage();
+    const hasMode = storage === "known";
+    this.expireContent();
     lap("route");
 
     // While the circuit is open nothing is sent and no attempt is spent; once its pause
@@ -3618,27 +3784,28 @@ export class EccosGateway extends DurableObject<Env> {
     lap("capabilities");
 
     // After the delivery wake is known: a slow control-plane call in sync must not hold it back.
-    const syncWake = await this.runSyncBatch(now);
+    const syncWake = hasMode ? await this.runSyncBatch(now) : null;
     lap("sync");
     if (syncWake !== null) wakes.push(Date.now() + syncWake);
-    const scheduled = await this.runScheduledStep();
+    const scheduled = hasMode ? await this.runScheduledStep() : { claimed: 0, retryAt: null };
     lap("scheduled");
     if (scheduled.retryAt !== null) wakes.push(scheduled.retryAt);
-    const broadcastWakeAt = await this.runBroadcastStep(scheduled.claimed);
+    const broadcastWakeAt = hasMode ? await this.runBroadcastStep(scheduled.claimed) : null;
     lap("broadcast");
     if (broadcastWakeAt !== null) wakes.push(broadcastWakeAt);
     // Last, after the sweep, so the media of the messages it just pruned is purged in this same alarm.
-    const media = await this.mediaStep(now, !this.isRelay());
+    const media = await this.mediaStep(now, hasMode && !this.isRelay());
     lap("media");
     if (media.wakeAt !== null) wakes.push(media.wakeAt);
     // After the last await, so what is held or scheduled during the run is not overwritten.
     if (hasHeld(this.sql) || this.hasBillingHeld()) wakes.push(nextSweepAt);
     // Failed rows too: nothing else would wake an idle WABA for the content they still hold.
-    const relayExpiry = this.isRelay() ? nextRelayExpiry(this.sql) : null;
+    const relayExpiry = nextRelayExpiry(this.sql);
     if (relayExpiry !== null) wakes.push(Math.max(relayExpiry, Date.now()));
     // Not after a failed step: its rows stay due, and a wake in the past would spin past the retry.
     const scheduledWakeAt = scheduled.retryAt === null ? this.scheduledWakeAt() : null;
-    if (scheduledWakeAt !== null) wakes.push(scheduledWakeAt);
+    if (scheduledWakeAt !== null) wakes.push(hasMode ? scheduledWakeAt : Math.max(scheduledWakeAt, nextSweepAt));
+    if (storage === "unavailable") wakes.push(Date.now() + ROUTE_RETRY_MS);
     // Work that arrived during this run was armed for now, and the earlier wakes above would overwrite it.
     if (this.wakeArrived) wakes.push(Date.now());
     if (wakes.length > 0) await this.ctx.storage.setAlarm(Math.min(...wakes));
@@ -3689,8 +3856,8 @@ export class EccosGateway extends DurableObject<Env> {
     if (!refused && !this.hasPendingSyncPayloads()) return null;
     // Every await comes before the reads below: an erase or reprocess can run during it.
     if (refused && !(await this.recordHistorySharingOff(waba))) return SYNC_RETRY_MS;
-    if (this.isRelay()) return null;
     const retention = await this.conversationRetention();
+    if (this.isRelay()) return null;
     // A WABA the control plane no longer knows waits for the next webhook, not a timer.
     if (retention === "missing") return null;
     if (retention === "unavailable") return SYNC_RETRY_MS;
@@ -4001,7 +4168,8 @@ export class EccosGateway extends DurableObject<Env> {
    */
   private async mediaStep(now: number, downloads: boolean): Promise<{ wakeAt: number | null; due: number }> {
     const wakes: number[] = [];
-    const due = downloads ? this.dueMediaIds(now) : [];
+    const due = downloads && this.wiping === 0 ? this.dueMediaIds(now) : [];
+    if (downloads && this.wiping > 0) wakes.push(now + MEDIA_RETRY_MS);
     if (due.length > 0) {
       console.log(
         JSON.stringify({ level: "info", area: "media", event: "media_batch_start", wabaId: this.wabaIdForOps(), dueMedia: due.length }),
@@ -4016,7 +4184,7 @@ export class EccosGateway extends DurableObject<Env> {
             due,
             MEDIA_CONCURRENCY,
             (mediaId) => this.downloadOneMedia(mediaId, token),
-            () => Date.now() >= deadline,
+            () => Date.now() >= deadline || this.wiping > 0,
           );
           // Ids the budget left, or that arrived while this batch ran, are due now. A webhook arms
           // the alarm, but the setAlarm at the end of this run would overwrite that, so come back at once.
@@ -4106,6 +4274,16 @@ export class EccosGateway extends DurableObject<Env> {
   /** Downloads one media id into R2 and records the outcome. Never throws: a failure
    * becomes a `failed` row with backoff, or a `gone` row once it cannot succeed. */
   private async downloadOneMedia(mediaId: string, token: string): Promise<void> {
+    this.mediaInFlight++;
+    try {
+      await this.downloadReferenced(mediaId, token);
+    } finally {
+      this.mediaInFlight--;
+      this.mediaEnded++;
+    }
+  }
+
+  private async downloadReferenced(mediaId: string, token: string): Promise<void> {
     const now = Date.now();
     // Checked again here, with no await before the write: the due list was read before
     // the token lookup, and an overlapping run may have settled this id since.
@@ -4298,6 +4476,7 @@ export class EccosGateway extends DurableObject<Env> {
         .map((row) => String(row.media_id));
       if (ids.length === 0) return true;
       this.sql.exec(`DELETE FROM media WHERE media_id IN ${JSON_IDS}`, JSON.stringify(ids));
+      this.mediaInFlight++;
       try {
         await deleteMediaObjects(this.env.MEDIA, this.wabaIdForOps(), ids);
       } catch (error) {
@@ -4312,6 +4491,8 @@ export class EccosGateway extends DurableObject<Env> {
           }),
         );
         return false;
+      } finally {
+        this.mediaInFlight--;
       }
     }
   }
@@ -4400,7 +4581,13 @@ export class EccosGateway extends DurableObject<Env> {
     headers["x-webhook-event"] = batch.events?.[0]?.type ?? "events";
     headers["x-idempotency-key"] = await sha256Hex(payload);
     // An erasure or expiry during the drain took content out of the row: what is left, if anything, goes on the next wake.
-    const current = this.sql.exec("SELECT payload FROM deliveries WHERE id = ? AND status = 'pending'", id).toArray()[0];
+    const current = this.sql
+      .exec(
+        "SELECT payload FROM deliveries WHERE id = ? AND status = 'pending' AND (relay = 0 OR created_at >= ?)",
+        id,
+        Date.now() - RELAY_CONTENT_MAX_AGE_MS,
+      )
+      .toArray()[0];
     if (current?.payload !== payload) return null;
     // "manual", never "follow": validateSubscriberUrl vetted THIS url only, and
     // following a Location would let the subscriber point the gateway anywhere.
@@ -4467,11 +4654,10 @@ export class EccosGateway extends DurableObject<Env> {
     if (ok) {
       this.sql.exec(
         `UPDATE deliveries SET status='delivered', attempts=?, last_error=NULL, finished_at=?, last_duration_ms=?,
-           payload = CASE WHEN ? THEN '' ELSE payload END WHERE id=?`,
+           payload = CASE WHEN relay = 1 THEN '' ELSE payload END WHERE id=?`,
         attempts,
         Date.now(),
         durationMs,
-        this.isRelay() ? 1 : 0,
         row.id,
       );
     } else if (attempts >= maxAttempts) {
