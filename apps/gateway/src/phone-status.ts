@@ -20,8 +20,8 @@ export const PHONE_STATUS_COLUMNS = {
 
 export type PhoneStatusVerdict = "dropped" | "connected" | "other" | "unknown";
 
-/** `held`: a drop would be confirmed now, but another WABA's began within the window. */
-export type PhoneStatusWabaOutcome = "all_dropped" | "has_connected" | "held" | null;
+/** `held`: a number's drop would be confirmed now, but another WABA's began within the window. */
+export type PhoneStatusWabaOutcome = { status: "all_dropped" | "has_connected" | null; held: boolean };
 
 /**
  * - `dropped`: `DISCONNECTED` and `ON_PREMISE` on a number the WhatsApp Business app still holds, what
@@ -82,10 +82,10 @@ export function storePhoneStatus(sql: SqlStorage, wabaId: string, read: PhoneQua
       phone.phoneNumberId,
     );
   }
-  if (connected) return "has_connected";
-  if (held) return "held";
+  if (connected) return { status: "has_connected", held };
   const rows = sql.exec("SELECT phone_disconnected_streak AS streak FROM phones WHERE waba_id = ?", wabaId).toArray();
-  return rows.length > 0 && rows.every((row) => Number(row.streak) >= PHONE_DISCONNECT_STREAK) ? "all_dropped" : null;
+  const allDropped = rows.length > 0 && rows.every((row) => Number(row.streak) >= PHONE_DISCONNECT_STREAK);
+  return { status: allDropped ? "all_dropped" : null, held };
 }
 
 /** True when at least one registered phone of the WABA is confirmed dropped off the Cloud API. */

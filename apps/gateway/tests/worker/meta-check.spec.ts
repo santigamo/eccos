@@ -371,10 +371,15 @@ describe("phone status (coexistence_lapsed)", () => {
   });
 
   const HOUR = 3600_000;
-  /** One read, as if the last one had been `ago` ms earlier. */
+  /** One read, as if the test WABA's last one had been `ago` ms earlier. Any other WABA keeps its clock. */
   const readAgain = async (ago = HOUR) => {
     await cp((i) =>
-      i.sql.exec("UPDATE phones SET phone_status_updated_at = phone_status_updated_at - ?, phone_dropped_at = phone_dropped_at - ?", ago, ago),
+      i.sql.exec(
+        "UPDATE phones SET phone_status_updated_at = phone_status_updated_at - ?, phone_dropped_at = phone_dropped_at - ? WHERE waba_id = ?",
+        ago,
+        ago,
+        TEST_WABA_ID,
+      ),
     );
     await due();
     await checkActiveWabas(env);
@@ -402,6 +407,30 @@ describe("phone status (coexistence_lapsed)", () => {
 
     for (let i = 0; i < 3; i++) await readAgain();
     expect(await row()).toMatchObject({ status: "disconnected", disconnect_reason: "coexistence_lapsed" });
+  });
+
+  it("tells ops of a held number even when another of its WABA is connected", async () => {
+    await bootstrapAccount(TEST_ACCOUNT_ID, TEST_WABA_ID, [{ phoneNumberId: "PNID1" }, { phoneNumberId: "PNID2" }]);
+    await addWaba("WABA_TWO", HOUR);
+    await cp((i) => i.sql.exec("UPDATE wabas SET provisioning_next_attempt_at = 1 WHERE waba_id = 'WABA_TWO'"));
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    graphPhones([HEALTHY, { ...DROPPED, id: "PNID2" }]);
+    await due();
+    await checkActiveWabas(env);
+    await readAgain();
+    expect(await row()).toMatchObject({ status: "active" });
+    expect(await phoneRow("PNID2")).toMatchObject({ phone_disconnected_streak: 1 });
+    expect(warn.mock.calls.some(([line]) => String(line).includes("waba_phone_drop_held"))).toBe(true);
+  });
+
+  it("forgets a drop when its WABA connects again, even of a number the reconnect does not name", async () => {
+    await bootstrapAccount(TEST_ACCOUNT_ID, TEST_WABA_ID, [{ phoneNumberId: "PNID1" }, { phoneNumberId: "PNID2" }]);
+    graphPhones([{ ...DROPPED, id: "PNID2" }]);
+    await due();
+    await checkActiveWabas(env);
+    expect(await phoneRow("PNID2")).toMatchObject({ phone_disconnected_streak: 1 });
+    await bootstrapAccount();
+    expect(await phoneRow("PNID2")).toMatchObject({ phone_status: null, phone_disconnected_streak: 0 });
   });
 
   it("counts only readings in a row: another state or a long gap starts over", async () => {
@@ -476,6 +505,20 @@ describe("phone status (coexistence_lapsed)", () => {
     expect(refusals.mock.calls.filter(([input]) => String(input).includes("WABA_TWO"))).toHaveLength(2);
     expect(await row()).toMatchObject({ disconnect_reason: "token_invalid" });
     expect(warn.mock.calls.some(([line]) => String(line).includes("waba_meta_check_suspended"))).toBe(false);
+  });
+
+  it("does not count a platform-wide refusal against a lapsed WABA", async () => {
+    await addWaba("WABA_TWO", null);
+    await addWaba("WABA_THREE", null);
+    await due();
+    await lapsed();
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    graph(401, { error: { code: 190, message: "revoked" } });
+    for (let i = 0; i < 2; i++) {
+      await cp((c) => c.sql.exec("UPDATE wabas SET meta_check_next_at = 0"));
+      await checkActiveWabas(env);
+    }
+    expect(await row()).toMatchObject({ disconnect_reason: "coexistence_lapsed", meta_check_failures: 0 });
   });
 
   it("tells a platform account when its number lapses and when it is back", async () => {

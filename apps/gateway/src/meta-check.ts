@@ -100,11 +100,11 @@ export async function checkActiveWabas(env: Env, limit = 20): Promise<void> {
     const verdict = await readVerdict(env, accountId, wabaId);
     if (verdict) checked.push({ accountId, wabaId, active, verdict });
   }
-  // A lapsed WABA is already stopped: its refusal says nothing about the platform.
+  // A lapsed WABA is already stopped: its refusal says nothing about the platform, but a platform failure is not its own.
   const refused = checked.filter(({ active, verdict }) => active && definitive(verdict));
   const mass = refused.length >= MASS_FAILURES;
-  for (const { accountId, wabaId, active, verdict } of checked) {
-    await record(env, accountId, wabaId, mass && active && definitive(verdict) ? "transient" : verdict);
+  for (const { accountId, wabaId, verdict } of checked) {
+    await record(env, accountId, wabaId, mass && definitive(verdict) ? "transient" : verdict);
   }
   if (!mass) return;
   const verdicts = [...new Set(refused.map(({ verdict }) => verdict))].sort().join(",");

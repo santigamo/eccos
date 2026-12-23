@@ -1523,15 +1523,15 @@ export class EccosControlPlane extends DurableObject<Env> {
     const { pauseChange, statusChange } = this.ctx.storage.transactionSync(() => {
       const current = this.sql.exec("SELECT status FROM wabas WHERE waba_id = ?", id).toArray()[0]?.status as string | undefined;
       const ratings = storeQuality(this.sql, id, read, now);
-      const statusOutcome = storePhoneStatus(this.sql, id, read, now);
-      let statusChange: "disconnected" | "reinstated" | "held" | null = statusOutcome === "held" ? "held" : null;
-      if (statusOutcome === "all_dropped") {
+      const { status, held } = storePhoneStatus(this.sql, id, read, now);
+      let statusChange: "disconnected" | "reinstated" | "held" | null = held ? "held" : null;
+      if (status === "all_dropped") {
         const owner = markDisconnected(this.sql, id, "coexistence_lapsed", null, now);
         if (owner) {
           queued = queueNotice(this.sql, owner, id, { type: "waba_disconnected", at: now, reason: "coexistence_lapsed" });
           statusChange = "disconnected";
         }
-      } else if (statusOutcome === "has_connected") {
+      } else if (status === "has_connected") {
         const revive = this.mayRevive(accountId, phonesOf(id, this.sql).length);
         const owner = reinstateCoexistenceLapsed(this.sql, id, now, revive);
         if (owner) {
