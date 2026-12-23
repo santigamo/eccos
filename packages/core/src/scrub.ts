@@ -12,11 +12,14 @@ const DIGIT = String.raw`(?!${ISO_DATE}|${UUID})\d`;
 const SEPARATOR = String.raw`(?:[-.\s()]|%(?:25)*20){0,3}`;
 /** 8 to 15 digits, however they are separated, on their own or after an encoded character ("%2B34600000000"). */
 const PHONE = String.raw`(^|%(?:25)*[\da-f]{2}|[^\da-z%])${DIGIT}(?:${SEPARATOR}${DIGIT}){7,14}(?![\da-z])`;
+/** Meta's message ids are base64 that contains the customer's number. */
+const WAMID = /wamid\.[\w+/=%-]+/g;
 /** No lookbehind: a browser without it would fail to load the console. */
 const KEPT_OR_PHONE = new RegExp(`(${ISO_DATE}|${UUID}|${META_ID})|${PHONE}`, "gi");
 
 function scrubText(text: string): string {
   return text
+    .replace(WAMID, "wamid.[redacted]")
     .replace(URL_LIKE, (url) => url.replace(/[?#].*/, ""))
     .replace(KEPT_OR_PHONE, (_match, kept?: string, before?: string) => kept ?? `${before}[redacted]`);
 }

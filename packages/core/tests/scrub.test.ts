@@ -33,6 +33,9 @@ describe("scrubReport", () => {
     [`cita-2026-12-23-${PHONE}`, "cita-2026-12-23-[redacted]"],
     [`/phones/${PHONE}/messages`, "/phones/[redacted]/messages"],
     [`/phones/00${PHONE}00`, "/phones/[redacted]"],
+    // Meta's message ids, which contain the number in base64.
+    [`wamid.${btoa(PHONE)}/a+b== was not found`, "wamid.[redacted] was not found"],
+    [`/messages/wamid.${btoa(PHONE)}%3D%3D?x=1`, "/messages/wamid.[redacted]"],
   ])("%s leaves as %s", (text, expected) => {
     expect(scrubReport(text)).toBe(expected);
   });
