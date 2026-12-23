@@ -230,7 +230,7 @@ describe("the data plane of a WABA the control plane does not know", () => {
 
   it("does not retry an unprocessed sync payload every minute", async () => {
     await holdAlarms(stub());
-    await runInDurableObject(stub(), (i: EccosGateway) => i.captureSyncPayload(["history"], JSON.stringify({ history: [] }), FULL_STORAGE));
+    await runInDurableObject(stub(), (i: EccosGateway) => i.captureSyncPayload(["history"], JSON.stringify({ history: [] }), undefined, FULL_STORAGE));
 
     expect((await alarmAfterRun()) ?? Number.POSITIVE_INFINITY).toBeGreaterThan(Date.now() + 60_000);
   });

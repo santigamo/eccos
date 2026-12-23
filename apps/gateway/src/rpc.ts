@@ -528,7 +528,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const account = requireAccountId(accountId, "accountId is required");
     if (!SCHEDULE_KEY.test(input?.key ?? "")) throw new Error("invalid key");
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
-    if (waba === SUBSCRIPTION_REQUIRED || waba === ACCOUNT_SUSPENDED) return { ok: false, code: waba, detail: null };
+    if (typeof waba === "string") return { ok: false, code: waba, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
     if (waba.storage.mode === "relay") return { ok: false, code: RELAY_ONLY, detail: null };
     if (waba.bulkPause) return { ok: false, code: "bulk_paused", detail: waba.bulkPause };
@@ -1146,7 +1146,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const account = requireAccountId(accountId, "accountId is required");
     const source = declaredSource(input.source, "mcp") ?? "console_test";
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
-    if (waba === SUBSCRIPTION_REQUIRED || waba === ACCOUNT_SUSPENDED) return { ok: false, code: waba, detail: null };
+    if (typeof waba === "string") return { ok: false, code: waba, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
 
     // A result, not a throw: the account's phones genuinely change between the
@@ -1292,7 +1292,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   ): Promise<SendTextResult> {
     const account = requireAccountId(accountId, "accountId is required");
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
-    if (waba === SUBSCRIPTION_REQUIRED || waba === ACCOUNT_SUSPENDED) return { ok: false, code: waba, detail: null };
+    if (typeof waba === "string") return { ok: false, code: waba, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
 
     if (!waba.phones.some((phone) => phone.phoneNumberId === input.phoneNumberId)) {
@@ -1588,6 +1588,14 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   async setAccountSuspension(accountId: string, reason: string | null): Promise<{ reason: string; at: number } | null> {
     const account = requireAccountId(accountId, "accountId is required");
     return getControlPlaneStub(this.env).setAccountSuspension(account, reason);
+  }
+
+  /**
+   * Operator-only and outside `GatewayApi`: suspends one WABA, connected or not, under a snake_case
+   * reason code, or lifts the suspension with null. See `docs/operations.md`, "Suspending one WABA".
+   */
+  async setWabaSuspension(wabaId: string, reason: string | null): Promise<{ reason: string; at: number } | null> {
+    return getControlPlaneStub(this.env).setWabaSuspension(wabaId, reason);
   }
 
   /**

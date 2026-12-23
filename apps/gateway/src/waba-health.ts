@@ -18,7 +18,7 @@ export async function readWabaHealth(env: Env, waba: WabaAccess): Promise<WabaHe
   ]);
   const target = config.source ?? null;
   const own = await stub.healthFor(caller, target !== null);
-  const { health, reason } = wabaHealth(waba.status, target !== null, scope, reputation.bulkPause !== null, own?.relay ?? null);
+  const { health, reason } = wabaHealth(waba.status, target !== null, scope, waba.suspended, reputation.bulkPause !== null, own?.relay ?? null);
   const last = config.lastForward;
   return {
     wabaId: waba.wabaId,

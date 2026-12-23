@@ -332,7 +332,7 @@ describe("the mode a write runs in", () => {
     const before = { ...(await storage()), mode: "full" as const, revision: 0 };
     await post(change("messages", text("wamid.RELAY")));
     await gatewayStub().ingest([{ type: "reply", from: PHONE, messageId: "wamid.STALE", text: TEXT, at: 1 }], before);
-    await expect(data((i) => i.captureSyncPayload(["history"], TEXT, before))).rejects.toThrow("relay_only");
+    await expect(data((i) => i.captureSyncPayload(["history"], TEXT, undefined, before))).rejects.toThrow("relay_only");
     expect(await rows("SELECT id FROM messages")).toEqual([]);
 
     await setMode("full");

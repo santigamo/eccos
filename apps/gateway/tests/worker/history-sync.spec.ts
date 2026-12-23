@@ -479,8 +479,14 @@ describe("alarm wake", () => {
 });
 
 describe("worker webhook", () => {
-  it("captures a history webhook and processes it from the alarm", async () => {
-    const body = JSON.stringify(historyChunk([thread(CUSTOMER, [textMessage(CUSTOMER, "wamid.W1", "1700000000", "hola")])]));
+  it("captures a sync webhook and processes its messages and contacts from the alarm", async () => {
+    const history = historyChunk([
+      thread(CUSTOMER, [
+        textMessage(CUSTOMER, "wamid.W1", "1700000000", "hola"),
+        textMessage(BUSINESS, "wamid.W2", "1700000060", "hello", "READ"),
+      ]),
+    ]);
+    const body = JSON.stringify({ ...history, entry: [...history.entry, ...appState("add", CUSTOMER, "Test Contact").entry] });
     const response = await exports.default.fetch("http://example.com/webhooks/meta", {
       method: "POST",
       headers: { "content-type": "application/json", "x-hub-signature-256": await signPayload(body, env.META_APP_SECRET) },
@@ -488,7 +494,11 @@ describe("worker webhook", () => {
     });
     expect(response.status).toBe(200);
     await drain();
-    expect((await query(`SELECT id FROM messages`))).toEqual([{ id: "wamid.W1" }]);
+    expect(await query(`SELECT id, wa_id, direction, origin, text, at, status FROM messages ORDER BY id`)).toEqual([
+      { id: "wamid.W1", wa_id: CUSTOMER, direction: "in", origin: "history", text: "hola", at: 1700000000000, status: null },
+      { id: "wamid.W2", wa_id: CUSTOMER, direction: "echo", origin: "history", text: "hello", at: 1700000060000, status: "read" },
+    ]);
+    expect((await snapshot()).contacts).toEqual([{ wa_id: CUSTOMER, name: "Test Contact", source: "app_state" }]);
   });
 });
 
@@ -529,7 +539,7 @@ describe("history sharing off reaches the control plane", () => {
     const coexStub = getGatewayStubForWaba(env, COEX_WABA);
     await holdAlarms(coexStub);
     await runInDurableObject(coexStub, (i: EccosGateway) =>
-      i.captureSyncPayload(["history"], JSON.stringify(sharingOff(COEX_WABA)), { ...FULL_STORAGE, accountId: COEX_ACCOUNT }),
+      i.captureSyncPayload(["history"], JSON.stringify(sharingOff(COEX_WABA)), undefined, { ...FULL_STORAGE, accountId: COEX_ACCOUNT }),
     );
 
     await runInDurableObject(coexStub, (i: EccosGateway) =>

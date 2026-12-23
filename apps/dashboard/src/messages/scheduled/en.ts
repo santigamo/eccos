@@ -149,6 +149,7 @@ export const en = {
     invalidTime: "That time cannot be scheduled.",
     invalidRequest: "Eccos refused this request.",
     accountSuspended: "Eccos suspended this workspace, so nothing can be scheduled.",
+    wabaSuspended: "Eccos suspended this WhatsApp Business account, so nothing can be scheduled from it.",
     bulkPaused: (reason: string | null): string =>
       reason === "meta_368"
         ? "Meta temporarily blocked this account for a policy violation, so scheduled sends are paused until Eccos support lifts the pause. Nothing was scheduled."

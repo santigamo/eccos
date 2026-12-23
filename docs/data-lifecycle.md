@@ -182,7 +182,11 @@ added after onboarding"): adopted, they are ingested; otherwise deleted.
 
 Coexistence sync payloads (`sync_payloads` + `sync_payload_parts`: the raw `history` and
 `smb_app_state_sync` webhooks, split into parts under 1 MB) are **outside both windows** and are
-not expired for now — Meta sends them once per number and they cannot be fetched again. Each is
+not expired for now — Meta sends them once per number and they cannot be fetched again. Each WABA
+stores only its own entries of a webhook and, within them, only the changes of those two fields, so
+another WABA's data or a live message in the same callback never lands here. Rows captured before
+this filter existed are not rewritten and hold the whole webhook. A repeat is recognised by the
+SHA-256 of the webhook as Meta sent it, for those older rows too. Each payload is
 applied to the conversation store once by the alarm, a bounded batch per wake, and keeps its
 progress (`cursor`, `processed_at`, `error`). A payload above 20 MB is parked unread, and one whose
 wakes keep failing or aborting is parked after 5 attempts, with the reason in `error`. Reprocessing

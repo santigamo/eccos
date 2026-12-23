@@ -10,8 +10,6 @@ import {
   parseBroadcastRequest,
 } from "./broadcasts";
 import { bulkRefusal } from "./capabilities";
-import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
-import { ACCOUNT_SUSPENDED } from "./account-suspension";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { isIdempotencyKey, sendBodyHash } from "./gateway";
 import { getGatewayStubForWaba } from "./gateway-stub";
@@ -46,7 +44,7 @@ export async function createConsoleBroadcast(
   }
   if (!isIdempotencyKey(input?.idempotencyKey)) throw new Error("invalid idempotencyKey");
   const waba = await getControlPlaneStub(env).getWabaForSend(accountId, input.wabaId);
-  if (waba === SUBSCRIPTION_REQUIRED || waba === ACCOUNT_SUSPENDED) return { ok: false, code: waba, detail: null };
+  if (typeof waba === "string") return { ok: false, code: waba, detail: null };
   if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${accountId}"`);
   if (waba.storage.mode === "relay") return { ok: false, code: RELAY_ONLY, detail: null };
   if (waba.bulkPause) return { ok: false, code: "bulk_paused", detail: waba.bulkPause };
