@@ -1,0 +1,43 @@
+{
+  "name": "@eccos/chat-adapter",
+  "version": "0.1.0",
+  "description": "Eccos adapter for Chat SDK: WhatsApp conversations for bots and eve agents through the Eccos gateway.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --dts --clean --sourcemap",
+    "prepublishOnly": "bun run build"
+  },
+  "dependencies": {
+    "@chat-adapter/shared": "^4.49.0",
+    "@chat-adapter/whatsapp": "^4.49.0"
+  },
+  "peerDependencies": {
+    "chat": "^4.0.0"
+  },
+  "devDependencies": {
+    "@chat-adapter/state-memory": "^4.49.0",
+    "@eccos/core": "workspace:*",
+    "chat": "^4.49.0",
+    "tsup": "^8.5.1"
+  },
+  "publishConfig": { "access": "public" },
+  "license": "MIT",
+  "homepage": "https://eccos.chat",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/santigamo/eccos.git",
+    "directory": "packages/chat-adapter"
+  },
+  "bugs": { "url": "https://github.com/santigamo/eccos/issues" },
+  "keywords": ["chat-sdk", "chat-adapter", "eve", "whatsapp", "whatsapp-cloud-api", "eccos", "ai-agent"]
+}

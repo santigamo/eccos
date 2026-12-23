@@ -66,7 +66,11 @@ export function alertCopy(
     case "webhook_failing":
       return { title: m.webhook_failing.title, line: m.webhook_failing.line(phone), action: m.webhook_failing.action };
     case "waba_disconnected":
-      return { title: m.waba_disconnected.title(phone), line: m.waba_disconnected.line, action: m.waba_disconnected.action };
+      return {
+        title: m.waba_disconnected.title(phone),
+        line: alert.code === "coexistence_lapsed" ? m.waba_disconnected.coexistenceLine : m.waba_disconnected.line,
+        action: m.waba_disconnected.action,
+      };
     case "connect_failed":
       return { title: m.connect_failed.title, line: m.connect_failed.line(alert.code), action: m.connect_failed.action };
   }

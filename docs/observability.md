@@ -42,6 +42,7 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `event` | When | Fields |
 |---|---|---|
 | `outbound_send` | One per send request | `wabaId`, `phoneNumberId`, `messageType`, `ok`; `messageId` on success. On a Meta failure (`status` 502): `httpStatus` (Graph's; `0` when the request never got an answer), `errorCode`, `errorSubcode`, `errorType` (Meta's `error.code` / `error_subcode` / `type`, null when absent). A request refused before Meta is called has `reason = invalid_target` and the requested `wabaId` |
+| `read_receipt` | One per read receipt or typing indicator (`status: "read"`) that reaches Meta | `wabaId`, `phoneNumberId`, `ok`; on a Meta failure (`status` 502) the same `httpStatus` and error codes as `outbound_send` |
 
 Meta's error `message` and `error_data` are never logged: they can echo the recipient or content.
 
@@ -87,9 +88,11 @@ These lines carry no `area` or `status`.
 | `event` | When | Fields |
 |---|---|---|
 | `waba_meta_check` | The cron's daily Graph read of an active WABA did not answer 2xx (a good answer logs nothing) | `accountId`, `wabaId`, `verdict` (`transient`, or `not_found` / `token_invalid` / `no_permission`), `failures` (definitive failures in a row, or `disconnected` on the second) |
-| `waba_disconnected` | See the webhook table above | `source: meta_check` here |
+| `waba_disconnected` | See the webhook table above | `source: meta_check` here (`reason`: Graph refusal or `coexistence_lapsed`) |
+| `waba_reinstated` | A `coexistence_lapsed` WABA reactivated after Meta reported a registered number `CONNECTED`/`CLOUD_API` again | `accountId`, `wabaId`, `reason` (`coexistence_lapsed`), `source` (`meta_check`) |
 | `waba_removed` | A WABA was removed from its account, or the account did not own it (`changed: false`) | `accountId`, `wabaId`, `by` (`operator` or `console`), `changed`, `phoneNumberIds`, `unsubscribed` (Meta accepted the `DELETE subscribed_apps`), `stopped` (`{ scheduled, broadcasts }` cancelled or stopped; null when that call failed) |
 | `waba_remove_refused` | A removal changed nothing | `accountId`, `wabaId`, `by`, `error` (`provisioning`, or the operator guard's message) |
+| `waba_phone_drop_held` | A number's drop off the Cloud API was not confirmed because another WABA's began within 6 hours (`level: warn`) | `accountId`, `wabaId` |
 | `waba_meta_check_suspended` | Two or more WABAs of one run were refused definitively: none was counted, and one Telegram ops alert goes out at most once a day (`level: warn`) | `refused`, `checked`, `verdicts` |
 | `waba_phone_reconcile` | An active WABA got a batch for a number it does not register, so its numbers were read from Graph (at most once per 15 minutes per WABA) | `accountId`, `wabaId`, `phoneNumberId` (the one that started it), `outcome` (`adopted`, or why not: `subscription_required` the plan allows no more numbers, `registered_elsewhere` another WABA has it, `not_listed` Meta does not list it, `failed` the read or the adoption failed; or Graph's list is not used: `waba_inactive` the WABA is no longer the account's and active, `reconnecting` a reconnect waits and its token may replace the stored one, so Graph is not asked and what is held waits for the reconnect's release; in both, the next batch may start another), `released`, `discarded` (held events) |
 | `waba_phone_reconcile_failed` | Ending a phone reconcile failed; its held batches wait for the next release or expire (`level: warn`) | `accountId`, `wabaId`, `phoneNumberId`, `outcome` |

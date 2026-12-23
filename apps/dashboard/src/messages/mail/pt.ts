@@ -38,7 +38,10 @@ export const pt: MailCopy = {
         access_denied: (phone) =>
           `A Meta responde às mensagens que ${phone} envia com "Access denied" (#131005), e não parece a restrição de 24 horas do app WhatsApp Business.`,
         webhook_failing: (phone) => `O endereço da sua ferramenta continua recusando as mensagens que o Eccos reenvia de ${phone}. Elas estão guardadas.`,
-        waba_disconnected: (phone) => `${phone} não está mais conectado ao Eccos, então não entram nem saem mensagens.`,
+        waba_disconnected: (phone, code) =>
+          code === "coexistence_lapsed"
+            ? `${phone} saiu da API do WhatsApp Cloud, provavelmente porque o app WhatsApp Business ficou dias sem ser aberto. Abra o app WhatsApp Business ou reconecte o número no Eccos para continuar.`
+            : `${phone} não está mais conectado ao Eccos, então não entram nem saem mensagens.`,
         connect_failed: (_phone, code) => `A Meta interrompeu suas duas últimas tentativas de conectar um número${code ? ` (erro #${code})` : ""}.`,
       },
       action: {
@@ -266,6 +269,15 @@ Eccos: a API oficial do WhatsApp Cloud, em infraestrutura que é sua.
         { p: "{{action}}" },
         { button: "Abrir o Eccos" },
         { p: "Travou em algum ponto? Responda a este e-mail e eu mesmo ajudo você." },
+      ],
+    },
+    "funnel-cancelled": {
+      subject: "Sentiu falta de algo no Eccos?",
+      blocks: [
+        { p: "Olá {{name}}," },
+        { p: "Vi que você cancelou a assinatura. Tudo continua funcionando até o fim do período que você já pagou." },
+        { p: "Gostaria de entender um pouco melhor o motivo, para poder melhorar o Eccos. Você sentiu falta de alguma coisa ou achou algo complicado de usar?" },
+        { p: "Qualquer detalhe me ajuda, mesmo que seja uma linha 😄" },
       ],
     },
     "funnel-never-activated": {

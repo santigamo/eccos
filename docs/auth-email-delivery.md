@@ -307,8 +307,8 @@ each, ready for `PUT …/transactional/templates`.
 
 **One provider template per language.** English keeps the bare name (`verify-email`); the others
 carry the language (`verify-email-es`, `funnel-paused-pt`). Every language has the same
-variable set as its English one, so `TEMPLATE_VARIABLES` stays one table. Fourteen emails, four
-languages: 56 templates. The funnel's 28 go on the funnel key's allowlist, the other 28 on the auth key's.
+variable set as its English one, so `TEMPLATE_VARIABLES` stays one table. Fifteen emails, four
+languages: 60 templates. The funnel's 32 go on the funnel key's allowlist, the other 28 on the auth key's.
 
 **A language not registered yet does not cost the message.** If the provider answers
 `template_not_found` or `template_not_allowed` for a non-English template, the adapter logs
@@ -316,7 +316,7 @@ languages: 56 templates. The funnel's 28 go on the funnel key's allowlist, the o
 missing is still a broken deployment. So a code deploy that lands before the templates do
 degrades to English instead of failing sign-ups.
 
-> The ten English templates in the repo are byte-for-byte the live ones (subject, text and
+> The English templates in the repo are byte-for-byte the live ones (subject, text and
 > HTML): `tests/mail-locale.test.ts` pins their SHA-256, so a sync reports the bare ids as
 > unchanged. Changing English copy means updating those hashes with the provider's.
 >
@@ -329,7 +329,7 @@ degrades to English instead of failing sign-ups.
 > `santi@eccos.chat`). After syncing the one document, update each key's allowlist:
 > `bun run mail:templates -- --allowlist auth` (28 ids: the account mails and the two
 > connection-link mails, in four languages) and
-> `bun run mail:templates -- --allowlist funnel` (the 28 funnel ids).
+> `bun run mail:templates -- --allowlist funnel` (the 32 funnel ids).
 
 **Which language.** The request's (its `eccos-locale` cookie, else a supported language in
 `Accept-Language`), else `user.locale`, else English (`mailLocale` in `src/auth/mail.ts`).
@@ -346,10 +346,11 @@ holder's. Migration `0008_user_locale.sql` adds the column.
 
 ## Funnel emails (eccos-dbb3.4)
 
-Six emails from Santi to a workspace's **owners and admins with a verified
+Eight emails from Santi to a workspace's **owners and admins with a verified
 address**: `funnel-recovery`, `funnel-activated`, `funnel-window-ending`,
-`funnel-paused`, `funnel-activation-nudge`, `funnel-never-activated`. Copy is from Paper "4 · Emails"
-(the day-2 nudge from eccos-vocc.16); the
+`funnel-paused`, `funnel-activation-nudge`, `funnel-never-activated`, `funnel-alert`,
+`funnel-cancelled`. Copy is from Paper "4 · Emails"
+(the day-2 nudge from eccos-vocc.16, the cancellation note from eccos-lvqk); the
 provider templates (subject, text and HTML) live in
 `apps/dashboard/src/server/funnel-templates.ts` and their variable sets in
 `src/auth/mail.ts`, like the others.
@@ -364,7 +365,7 @@ wrangler secret put FUNNEL_RECCADO_ENDPOINT   # same shape as RECCADO_ENDPOINT
 
 Real mail goes out only when `BETTER_AUTH_URL` is https **and** the key is set.
 Anywhere else (local, tests, a preview without the key) the console sender only
-logs. Before enabling: sync the six templates to the mailbox (operator session,
+logs. Before enabling: sync the funnel templates to the mailbox (operator session,
 `PUT …/transactional/templates`), put them on the key's allowlist, and apply
 `migrations/0007_funnel_mail.sql`.
 
@@ -373,7 +374,8 @@ logs. Before enabling: sync the six templates to the mailbox (operator session,
 settles only after every recipient's send returned, so a throw leaves it open for
 the next call, and the provider's Idempotency-Key,
 `sha256("<template>:<to>:<accountId>")` (`<accountId>:<kind>` for a proactive alert, whose
-ledger kind is `alert:<category>:<waba or account>:<raisedAt>`, one row per raise), keeps recipients already mailed from a
+ledger kind is `alert:<category>:<waba or account>:<raisedAt>`, one row per raise, and for a
+cancellation, `cancelled:<subscriptionId>`), keeps recipients already mailed from a
 second copy. A `409 idempotency_conflict` (the payload moved, e.g. a renamed user)
 counts as already sent.
 
@@ -388,6 +390,7 @@ counts as already sent.
 | `funnel-activation-nudge` | gateway (vocc.16) | day 2 after the first number connected, never activated; queued only within the day after, so an older account never gets it late. Links to `/setup`. Skipped unless `setup` |
 | `funnel-alert` | gateway (vocc.14) | a proactive alert is raised: at most once per WABA and category every 7 days, only while `PROACTIVE_ALERTS_ENABLED=true` (docs/operations.md, "Proactive alerts"). One sentence on what Eccos saw (`situation`) and one on where the fix is (`action`), linking to the banner's fix. Signed by Santi, so a reply reaches him |
 | `funnel-never-activated` | gateway (dbb3.2) | day 12 after the first number connected, never activated. Skipped unless `setup` |
+| `funnel-cancelled` | gateway (lvqk) | 2 h after the account's status turns `cancelled` (Creem's `scheduled_cancel`: the customer cancelled and the period runs on), and only if Creem still has that subscription cancelled when it is sent. Once per subscription, legacy accounts included. Asks what was missing; no link. A subscription that ends over failed payments goes `past_due` then `closed` and gets none |
 
 **What dbb3.2 calls.** A service binding from the gateway to the dashboard's
 `FunnelMailRPC` entrypoint (`apps/dashboard/src/server/funnel-rpc.ts`), typed by
@@ -413,11 +416,12 @@ row per `(accountId, kind)`, in the same step as the state change it announces;
 the input is frozen at that moment. `activated` is tried right away from the
 activation report; every cron tick (5 min) tries every unsent row, each call
 bounded to 5 s, after the timers have run. A row is marked `sent_at` once the
-RPC returns (any result) and is never tried again; a throw or a timeout leaves
+RPC returns (any result) and is never tried again, except a skipped cancellation, whose row is
+deleted so a later one may ask; a throw or a timeout leaves
 it for the next tick, until it is too old to be true (`FUNNEL_MAIL_MAX_AGE_MS`:
 a day for `activated`, `activation_nudge`, `window_ending` and `proactive_alert`, two for the
-warning, three for `paused`) and is dropped with `sent_at = 0`. Billing off, nothing is queued or sent. Legacy accounts
-(`connected_at` 0 or null) never get a clock, so never get a row.
+warning, three for `paused` and `cancelled`) and is dropped with `sent_at = 0`. Billing off, nothing is queued or sent. Legacy accounts
+(`connected_at` 0 or null) never get a clock, so the only row they get is a cancellation's.
 
 ```ts
 await env.FUNNEL_MAIL.sendFunnelEmail({ kind: "activated", organizationId, accountId, activatedAt, via: "webhook", windowEndsAt });
@@ -425,6 +429,7 @@ await env.FUNNEL_MAIL.sendFunnelEmail({ kind: "window_ending", organizationId, a
 await env.FUNNEL_MAIL.sendFunnelEmail({ kind: "paused", organizationId, accountId, pausedAt, reason: "window_ended" | "never_activated" });
 await env.FUNNEL_MAIL.sendFunnelEmail({ kind: "activation_nudge", organizationId, accountId, connectedAt });
 await env.FUNNEL_MAIL.sendFunnelEmail({ kind: "never_activated_warning", organizationId, accountId, connectedAt, pausesAt });
+await env.FUNNEL_MAIL.sendFunnelEmail({ kind: "cancelled", organizationId, accountId, subscriptionId });
 ```
 
 Times are Unix ms; the copy prints them in Europe/Madrid. `organizationId` is
@@ -434,7 +439,7 @@ idempotent per account and kind, so an alarm may retry it freely, and a throw
 means "retry later". Calling it from an alarm, after the state change it
 announces, is the whole contract.
 
-**Links.** Recovery and the day-12 warning go to `/numbers`; the others to
+**Links.** Recovery and the day-12 warning go to `/numbers`; the cancellation note has none; the others to
 `/billing` (eccos-dbb3.7), where the subscription starts.
 
 ## Local testing

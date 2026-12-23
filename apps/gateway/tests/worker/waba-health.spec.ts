@@ -129,6 +129,20 @@ describe("GET /v1/wabas/{wabaId}/health", () => {
       blockCode: "131042",
     });
   });
+
+  it("exposes phone status, platformType and isOnBizApp in quality once read", async () => {
+    await rpc().setAccountWebhook({ url: "https://account.example/hook" }, TEST_ACCOUNT_ID);
+    await runInDurableObject(getControlPlaneStub(env), (cp) =>
+      cp.recordWabaQuality(TEST_ACCOUNT_ID, TEST_WABA_ID, [
+        { phoneNumberId: "PNID1", rating: "GREEN", limit: "TIER_250", status: "DISCONNECTED", platformType: "ON_PREMISE", isOnBizApp: true },
+      ]),
+    );
+    expect((await health()).body).toMatchObject({
+      quality: [
+        { phoneNumberId: "PNID1", rating: "GREEN", limit: "TIER_250", status: "DISCONNECTED", platformType: "ON_PREMISE", isOnBizApp: true },
+      ],
+    });
+  });
 });
 
 describe("GatewayRPC.getWabaHealth", () => {

@@ -112,6 +112,7 @@ export const en = {
     } satisfies Record<"contacts" | "history", Record<SyncRefusal, string>>,
     someNotImported: "Some WhatsApp Business app data was not imported. Contact Eccos support.",
     recheckFailed: "This number could not be connected. See Connection failed above.",
+    recheckDisconnected: "Meta still reports this number as disconnected. Open the WhatsApp Business app, or reconnect the number.",
     recheckPending: "Meta has not confirmed the subscription yet. Eccos will keep retrying.",
     expired: (hasNumber: boolean) =>
       `${subject(hasNumber)} not connected: the 24-hour window to import your WhatsApp Business app chat history ran out. Your app keeps working on your phone. Contact Eccos support.`,
@@ -129,6 +130,7 @@ export const en = {
       not_found: "Meta no longer finds this WhatsApp Business account, or no longer lets Eccos see it.",
       token_invalid: "Meta no longer accepts the access this account granted Eccos.",
       no_permission: "Eccos no longer has permission to use this WhatsApp Business account.",
+      coexistence_lapsed: "This number dropped off the WhatsApp Cloud API, likely because the WhatsApp Business app went unopened. Open the WhatsApp Business app or reconnect it.",
     } satisfies Record<WabaDisconnectReason, string>,
     disconnectUnknown: "Meta stopped letting Eccos use this account.",
     disconnectedWaysOut:

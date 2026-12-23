@@ -743,7 +743,8 @@ export type ProvisioningStatus = "pending" | "active" | "failed" | "disconnected
 
 /**
  * Why a WABA is `disconnected`. The first four come from Meta's `account_update`
- * webhook; the last three from the daily Graph read failing twice in a row.
+ * webhook; the next three from the daily Graph read failing twice in a row;
+ * `coexistence_lapsed` when every registered number dropped off the Cloud API twice in a row.
  */
 export type WabaDisconnectReason =
   | "account_deleted"
@@ -752,7 +753,8 @@ export type WabaDisconnectReason =
   | "account_disabled"
   | "not_found"
   | "token_invalid"
-  | "no_permission";
+  | "no_permission"
+  | "coexistence_lapsed";
 
 /** Present only while the WABA is `disconnected`. `at` is Unix ms. */
 export interface WabaDisconnection {
@@ -874,6 +876,12 @@ export interface PhoneQuality {
   limit: string | null;
   /** Unix ms of the read. */
   updatedAt: number;
+  /** Meta's phone `status` (e.g. `CONNECTED`, `DISCONNECTED`), when read. */
+  status?: string | null;
+  /** Meta's `platform_type` (e.g. `CLOUD_API`, `ON_PREMISE`), when read. */
+  platformType?: string | null;
+  /** Meta's `is_on_biz_app`, when read. */
+  isOnBizApp?: boolean | null;
 }
 
 /** Why a WABA is not set up, as `GET /v1/wabas` states it. `setup_failed` covers every other cause. */

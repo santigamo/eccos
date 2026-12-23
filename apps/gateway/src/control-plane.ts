@@ -51,6 +51,7 @@ import type { FunnelMailInput } from "@eccos/gateway-contract/funnel-mail";
 import {
   ACTIVATION_WINDOW_MS,
   type ActivationTrigger,
+  CANCELLED_MAIL_DELAY_MS,
   FUNNEL_COLUMNS,
   FUNNEL_MAIL_MAX_AGE_MS,
   FUNNEL_MAIL_SCHEMA,
@@ -118,6 +119,7 @@ import { getGatewayStubForWaba } from "./gateway-stub";
 import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR, SUSPENSION_COLUMNS, suspensionOf, validateSuspensionReason } from "./account-suspension";
 import { BULK_PAUSE_COLUMNS, type BulkPauseLift, applyQualityPause, bulkPauseOf, isBulkPauseReason, liftPause, pauseFor368 } from "./bulk-pause";
 import { PHONE_QUALITY_COLUMNS, type PhoneQualityRead, qualityOf, storeQuality } from "./phone-quality";
+import { PHONE_STATUS_COLUMNS, resetPhoneStatus, storePhoneStatus } from "./phone-status";
 import {
   DISCONNECT_COLUMNS,
   META_CHECK_STATE_SCHEMA,
@@ -127,6 +129,7 @@ import {
   markDisconnected,
   recordMetaCheck,
   claimMassAlert,
+  reinstateCoexistenceLapsed,
   reinstateDisabled,
 } from "./waba-disconnect";
 import type {
@@ -1012,7 +1015,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_phones_waba
         ON phones (waba_id);`);
       const phoneColumns = this.sql.exec("PRAGMA table_info(phones)").toArray();
-      for (const [column, type] of Object.entries(PHONE_QUALITY_COLUMNS)) {
+      for (const [column, type] of Object.entries({ ...PHONE_QUALITY_COLUMNS, ...PHONE_STATUS_COLUMNS })) {
         if (!phoneColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE phones ADD COLUMN ${column} ${type}`);
       }
       this.sql.exec(`CREATE TABLE IF NOT EXISTS connect_states (
@@ -1508,13 +1511,42 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (accountId) await this.reportBulkPause(id, accountId, "paused", "meta_368", "send");
   }
 
-  /** The daily check's Graph read of the WABA's numbers (`meta-check.ts`): stores it, and pauses or lifts `quality_red`. */
-  async recordWabaQuality(accountId: string, wabaId: string, read: PhoneQualityRead[]): Promise<void> {
+  /**
+   * The daily check's Graph read of the WABA's numbers (`meta-check.ts`): stores quality and
+   * Cloud API phone status, pauses or lifts `quality_red`, disconnects as `coexistence_lapsed`
+   * when every registered phone dropped twice in a row, and reactivates when one returns.
+   */
+  async recordWabaQuality(accountId: string, wabaId: string, read: PhoneQualityRead[]): Promise<"disconnected" | "reinstated" | "held" | null> {
     const id = validateWabaId(wabaId, "wabaId");
-    if (!this.ownsWaba(accountId, id)) return;
+    if (!this.ownsWaba(accountId, id)) return null;
     const now = Date.now();
-    const change = this.ctx.storage.transactionSync(() => applyQualityPause(this.sql, id, storeQuality(this.sql, id, read, now), now));
-    if (change) await this.reportBulkPause(id, accountId, change, "quality_red", "meta_check");
+    let queued = false;
+    const { pauseChange, statusChange } = this.ctx.storage.transactionSync(() => {
+      const current = this.sql.exec("SELECT status FROM wabas WHERE waba_id = ?", id).toArray()[0]?.status as string | undefined;
+      const ratings = storeQuality(this.sql, id, read, now);
+      const { status, held } = storePhoneStatus(this.sql, id, read, now);
+      let statusChange: "disconnected" | "reinstated" | "held" | null = held ? "held" : null;
+      if (status === "all_dropped") {
+        const owner = markDisconnected(this.sql, id, "coexistence_lapsed", null, now);
+        if (owner) {
+          queued = queueNotice(this.sql, owner, id, { type: "waba_disconnected", at: now, reason: "coexistence_lapsed" });
+          statusChange = "disconnected";
+        }
+      } else if (status === "has_connected") {
+        const revive = this.mayRevive(accountId, phonesOf(id, this.sql).length);
+        const owner = reinstateCoexistenceLapsed(this.sql, id, now, revive);
+        if (owner) {
+          queued = queueConnected(this.sql, id, now, false);
+          statusChange = "reinstated";
+        }
+      }
+      const shouldPause = statusChange === "reinstated" || (current === "active" && statusChange !== "disconnected");
+      const pauseChange = shouldPause ? applyQualityPause(this.sql, id, ratings, now) : null;
+      return { pauseChange, statusChange };
+    });
+    if (queued) await this.deliverWabaNotices(id);
+    if (pauseChange) await this.reportBulkPause(id, accountId, pauseChange, "quality_red", "meta_check");
+    return statusChange;
   }
 
   /** Keeps the portfolio Meta says owns the WABA; null (an unanswered read) keeps what was known. */
@@ -1733,7 +1765,17 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (paid && this.funnelRow(id).connected_at) {
       funnelEvent("paid", id, this.organizationOf(id), { from: stored.billingStatus });
     }
-    return this.getAccountBilling(id) as AccountBilling;
+    const updated = this.getAccountBilling(id) as AccountBilling;
+    const cancelledNow =
+      updated.billingStatus === "cancelled" &&
+      (stored.billingStatus !== "cancelled" || stored.subscriptionId !== updated.subscriptionId);
+    if (cancelledNow && updated.subscriptionId && this.billingOn()) {
+      const kind = `cancelled:${updated.subscriptionId}`;
+      // Undone and repeated: the delay starts again. An undo itself touches nothing: the console asks Creem before it sends.
+      this.sql.exec("DELETE FROM funnel_mail WHERE account_id = ? AND kind = ? AND sent_at IS NULL", id, kind);
+      this.queueFunnelMail(id, { kind: "cancelled", subscriptionId: updated.subscriptionId }, kind);
+    }
+    return updated;
   }
 
   private billingOn(): boolean {
@@ -1782,17 +1824,21 @@ export class EccosControlPlane extends DurableObject<Env> {
   }
 
   /**
-   * Queues one funnel email, once per account and kind. An account without an organization
+   * Queues one funnel email, once per account and `outboxKind`. An account without an organization
    * has no one to mail; without the `FUNNEL_MAIL` binding nothing is queued, so a binding
    * added later never sends a backlog.
    */
-  private queueFunnelMail(accountId: string, mail: DistributiveOmit<FunnelMailInput, "organizationId" | "accountId">): void {
+  private queueFunnelMail(
+    accountId: string,
+    mail: DistributiveOmit<FunnelMailInput, "organizationId" | "accountId">,
+    outboxKind: string = mail.kind,
+  ): void {
     const organizationId = this.organizationOf(accountId);
     if (!organizationId || !funnelMailer(this.env)) return;
     this.sql.exec(
       "INSERT OR IGNORE INTO funnel_mail (account_id, kind, input, queued_at) VALUES (?, ?, ?, ?)",
       accountId,
-      mail.kind,
+      outboxKind,
       JSON.stringify({ ...mail, organizationId, accountId }),
       Date.now(),
     );
@@ -1810,7 +1856,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (!mailer || !this.billingOn()) return done;
     const now = Date.now();
     for (const [kind, maxAge] of Object.entries(FUNNEL_MAIL_MAX_AGE_MS)) {
-      // A proactive alert's kind carries its raise after the name (`alertMailKind`).
+      // A proactive alert's kind carries its raise after the name (`alertMailKind`), a cancellation's its subscription.
       this.sql.exec(
         "UPDATE funnel_mail SET sent_at = 0 WHERE sent_at IS NULL AND (kind = ? OR kind LIKE ?) AND queued_at < ?",
         kind,
@@ -1822,15 +1868,24 @@ export class EccosControlPlane extends DurableObject<Env> {
       .exec(
         // Alert emails go only from the cron's full pass, right after its scan reconciled them, and
         // never while the flag is off: it is also their kill switch.
-        `SELECT account_id, kind, input FROM funnel_mail WHERE sent_at IS NULL ${accountId ? "AND account_id = ?" : ""}
+        `SELECT account_id, kind, input, queued_at FROM funnel_mail WHERE sent_at IS NULL
+          AND (kind NOT LIKE 'cancelled:%' OR queued_at <= ?) ${accountId ? "AND account_id = ?" : ""}
           ${accountId || !proactiveAlertsOn(this.env) ? "AND kind NOT LIKE 'proactive_alert:%'" : ""}`,
+        now - CANCELLED_MAIL_DELAY_MS,
         ...(accountId ? [accountId] : []),
       )
       .toArray();
     for (const row of rows) {
       try {
-        await withTimeout(mailer.sendFunnelEmail(JSON.parse(String(row.input)) as FunnelMailInput), FUNNEL_MAIL_TIMEOUT_MS);
-        this.sql.exec("UPDATE funnel_mail SET sent_at = ? WHERE account_id = ? AND kind = ?", Date.now(), row.account_id, row.kind);
+        const result = await withTimeout(mailer.sendFunnelEmail(JSON.parse(String(row.input)) as FunnelMailInput), FUNNEL_MAIL_TIMEOUT_MS);
+        // `queued_at`: a cancellation undone and repeated during the call queued a new row, still unsent.
+        const queued = [row.account_id, row.kind, row.queued_at];
+        if (result.status === "skipped" && String(row.kind).startsWith("cancelled:")) {
+          // Nobody was asked, so a later cancellation of the subscription still may.
+          this.sql.exec("DELETE FROM funnel_mail WHERE account_id = ? AND kind = ? AND queued_at = ?", ...queued);
+        } else {
+          this.sql.exec("UPDATE funnel_mail SET sent_at = ? WHERE account_id = ? AND kind = ? AND queued_at = ?", Date.now(), ...queued);
+        }
         done.sent += 1;
       } catch {
         console.warn(JSON.stringify({ level: "warn", area: "funnel", event: "mail-failed", accountId: row.account_id, kind: row.kind }));
@@ -2265,6 +2320,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           registeredAt,
           registeredAt,
         );
+        resetPhoneStatus(this.sql, item.wabaId);
         for (const phone of item.phones) {
           this.sql.exec(
             "INSERT OR REPLACE INTO phones (waba_id, phone_number_id, display_phone_number) VALUES (?, ?, ?)",
@@ -2346,6 +2402,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           }
           this.recordSession(item.wabaId, item.session);
           // Already provisioned on exactly this: nothing to redo, only the platform to tell.
+          if (live) resetPhoneStatus(this.sql, item.wabaId);
           if (live && queueConnected(this.sql, item.wabaId, now, true)) notify.push(item.wabaId);
           continue;
         }
@@ -2436,6 +2493,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           item.tokenExpiresAt,
           item.tokenDataAccessExpiresAt,
         );
+        resetPhoneStatus(this.sql, item.wabaId);
         // An empty phone set means the handoff told us nothing about numbers —
         // a v4 completion without one — not that the WABA's existing numbers
         // are gone. Pruning on that would let a reconnect that happened to see
@@ -2570,6 +2628,11 @@ export class EccosControlPlane extends DurableObject<Env> {
     return wabaAccessOf(row, phonesOf(wabaIdN, this.sql));
   }
 
+  /** Whether the plan lets a disconnected WABA's numbers come back. */
+  mayReviveWaba(accountId: string, wabaId: string): boolean {
+    return this.mayRevive(this.requireAccount(accountId), phonesOf(validateWabaId(wabaId, "wabaId"), this.sql).length);
+  }
+
   async retryWabaProvisioning(accountId: string, wabaId: string): Promise<AccountWaba | null> {
     const account = this.requireAccount(accountId);
     const id = validateWabaId(wabaId, "wabaId");
@@ -2579,7 +2642,7 @@ export class EccosControlPlane extends DurableObject<Env> {
         .exec("SELECT 1 FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'disconnected'", account, id)
         .toArray().length > 0;
       if (disconnected && !this.mayRevive(account, phonesOf(id, this.sql).length)) throw new Error(SUBSCRIPTION_REQUIRED_ERROR);
-      this.sql.exec(
+      const retried = this.sql.exec(
         // `coexistence_sync_deadline_at` and the two `*_sync_started_at` columns
         // are deliberately untouched: a retry is not a new onboarding, so it must
         // not buy the customer more of Meta's 24 hours, and it must not re-issue a
@@ -2598,7 +2661,8 @@ export class EccosControlPlane extends DurableObject<Env> {
         id,
         SEALED_TOKEN_PREFIX.length,
         SEALED_TOKEN_PREFIX,
-      );
+      ).rowsWritten;
+      if (retried > 0) resetPhoneStatus(this.sql, id);
     });
     // A quarantined WABA stays `failed`: retrying it could never succeed, and
     // `getWabaRecord` below surfaces the actionable "reconnect the number".
@@ -3009,7 +3073,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     return claimMassAlert(this.sql);
   }
 
-  claimWabaMetaChecks(limit: number): { accountId: string; wabaId: string }[] {
+  claimWabaMetaChecks(limit: number): { accountId: string; wabaId: string; active: boolean }[] {
     if (!Number.isInteger(limit) || limit <= 0 || limit > 100) throw new Error("limit must be an integer between 1 and 100");
     return claimMetaChecks(this.sql, limit);
   }
@@ -3278,6 +3342,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     );
     if (!reprovision) return null;
     this.recordSession(wabaId, reprovision.session);
+    resetPhoneStatus(this.sql, wabaId);
     this.sql.exec(
       `UPDATE wabas SET meta_access_token = ?, callback_url = COALESCE(?, callback_url), token_expires_at = ?,
          token_data_access_expires_at = ?, token_rejected_at = NULL, last_connected_at = ? WHERE waba_id = ?`,

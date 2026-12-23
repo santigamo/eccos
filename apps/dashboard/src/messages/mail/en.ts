@@ -23,7 +23,8 @@ export type MailTemplateKey =
   | "funnel-paused"
   | "funnel-never-activated"
   | "funnel-activation-nudge"
-  | "funnel-alert";
+  | "funnel-alert"
+  | "funnel-cancelled";
 
 /** What the five account emails share. `tagline` is HTML. */
 export interface AccountCommon {
@@ -118,7 +119,10 @@ export const en: MailCopy = {
         access_denied: (phone) =>
           `Meta answers the messages ${phone} sends with "Access denied" (#131005), and it does not look like the WhatsApp Business app's 24-hour restriction.`,
         webhook_failing: (phone) => `Your tool's address keeps refusing the messages Eccos forwards from ${phone}. They are stored safely.`,
-        waba_disconnected: (phone) => `${phone} is no longer connected to Eccos, so messages are not coming in or going out.`,
+        waba_disconnected: (phone, code) =>
+          code === "coexistence_lapsed"
+            ? `${phone} dropped off the WhatsApp Cloud API, likely because the WhatsApp Business app went unopened. Open the WhatsApp Business app or reconnect the number in Eccos to resume.`
+            : `${phone} is no longer connected to Eccos, so messages are not coming in or going out.`,
         connect_failed: (_phone, code) => `Meta stopped your last two attempts to connect a number${code ? ` (error #${code})` : ""}.`,
       },
       action: {
@@ -344,6 +348,15 @@ Eccos - the official WhatsApp Cloud API, on infrastructure you own.
         { p: "{{action}}" },
         { button: "Open Eccos" },
         { p: "Stuck? Reply to this email and I'll help you myself." },
+      ],
+    },
+    "funnel-cancelled": {
+      subject: "Was anything missing from Eccos?",
+      blocks: [
+        { p: "Hi {{name}}," },
+        { p: "I saw you cancelled your subscription. Everything keeps working until the end of the period you already paid for." },
+        { p: "I'd like to understand why a little better, so I can improve Eccos. Was anything missing, or hard to use?" },
+        { p: "Any detail helps, even just a line 😄" },
       ],
     },
     "funnel-never-activated": {

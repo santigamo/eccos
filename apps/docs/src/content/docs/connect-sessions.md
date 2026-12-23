@@ -86,7 +86,8 @@ and `GET /v1/wabas` is the state to check against. Deduplicate by `(wabaId, type
 ```
 
 Sent when a WABA is ready to send and receive: after a connect session, a connection from the
-console, a reconnection, when Meta lifts a ban, or when a number added to the WABA in WhatsApp
+console, a reconnection, when Meta lifts a ban, when a `coexistence_lapsed` number returns to
+`CONNECTED`/`CLOUD_API`, or when a number added to the WABA in WhatsApp
 Manager is adopted (its first messages are kept and delivered). `reference` is the WABA's reference, `null` when
 it has none. `sessionId` is present only when a connect session connected it. A reference is never
 changed: when the session asked for a different one, `referenceConflict` carries the one it asked
@@ -102,6 +103,8 @@ the new `sessionId`. If the reconnection fails, the WABA stays as it was, with n
 { "type": "waba_disconnected", "at": 1767225600000, "reason": "partner_removed" }
 ```
 
-Sent when Meta removes Eccos's access to the WABA. `reason` is `account_deleted`,
-`partner_removed`, `app_uninstalled`, `account_disabled`, `not_found`, `token_invalid` or
-`no_permission`. Removing a WABA yourself, from the console, sends nothing.
+Sent when Meta removes Eccos's access to the WABA, or when every registered number drops off the
+Cloud API twice in a row. `reason` is `account_deleted`,
+`partner_removed`, `app_uninstalled`, `account_disabled`, `not_found`, `token_invalid`,
+`no_permission` or `coexistence_lapsed`. Removing a WABA yourself, from the console, sends nothing.
+It is sent again, with a new `at`, when Meta names another cause for a `coexistence_lapsed` WABA: act on the latest `reason`.

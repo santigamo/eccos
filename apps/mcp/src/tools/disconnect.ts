@@ -11,6 +11,7 @@ const DISCONNECT_REASON: Record<WabaDisconnectReason, string> = {
   not_found: "Meta no longer finds the WhatsApp Business account, or Eccos may not see it.",
   token_invalid: "Meta no longer accepts the access the business granted Eccos.",
   no_permission: "Eccos no longer has permission to use the WhatsApp Business account.",
+  coexistence_lapsed: "the number dropped off the WhatsApp Cloud API (likely because the WhatsApp Business app went unopened).",
 };
 
 /** Why Meta stopped letting Eccos use a disconnected WABA. */
@@ -32,6 +33,14 @@ export function reconnectAdvice(waba: AccountWabaResource, actor: McpActor, deps
   }
   if (reason === "account_deleted") {
     return { detail: `${fact} It cannot be reconnected; a workspace owner or admin removes it on the console's Numbers page.`, nextTool: null };
+  }
+  if (reason === "coexistence_lapsed") {
+    return offer(
+      deps,
+      actor,
+      `${fact} Ask the person to open the WhatsApp Business app on their phone first; Eccos re-checks automatically for 7 days and reactivates it once Meta reports it connected again. If it stays disconnected, they can connect it again through a new connection link.`,
+      { tool: "connect_link_create", call: "If opening the app does not bring it back, call connect_link_create with replace: true and give them the link." },
+    );
   }
   return offer(
     deps,

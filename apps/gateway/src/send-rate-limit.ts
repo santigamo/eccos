@@ -24,8 +24,17 @@ export function sendRatePerMinute(env: SendRateLimitEnv, accountId: string): num
 
 /** True when the send may proceed; always true with no limiter bound. */
 export async function checkSendRate(env: SendRateLimitEnv, accountId: string, wabaId: string): Promise<boolean> {
+  return checkRate(env, accountId, `${accountId}:${wabaId}`);
+}
+
+/** Read receipts and typing indicators: as many a minute as sends, counted apart, so an agent that types cannot use up its replies. */
+export async function checkReadRate(env: SendRateLimitEnv, accountId: string, wabaId: string): Promise<boolean> {
+  return checkRate(env, accountId, `${accountId}:${wabaId}:read`);
+}
+
+async function checkRate(env: SendRateLimitEnv, accountId: string, key: string): Promise<boolean> {
   const limiter = isHighThroughput(env, accountId) && env.SEND_RATE_LIMITER_HIGH ? env.SEND_RATE_LIMITER_HIGH : env.SEND_RATE_LIMITER;
   if (!limiter) return true;
-  const { success } = await limiter.limit({ key: `${accountId}:${wabaId}` });
+  const { success } = await limiter.limit({ key });
   return success;
 }
