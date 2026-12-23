@@ -101,6 +101,7 @@ export const pt: NumbersCopy = {
     },
     someNotImported: "Alguns dados do app WhatsApp Business não foram importados. Fale com o suporte do Eccos.",
     recheckFailed: "Não foi possível conectar este número. Veja \"A conexão falhou\" acima.",
+    recheckDisconnected: "A Meta ainda indica este número como desconectado. Abra o app WhatsApp Business ou reconecte o número.",
     recheckPending: "A Meta ainda não confirmou a inscrição. O Eccos vai continuar tentando.",
     expired: (hasNumber: boolean) =>
       `${not(hasNumber)}: o prazo de 24 horas para importar seu histórico de conversas do app WhatsApp Business acabou. O app continua funcionando no seu celular. Fale com o suporte do Eccos.`,
@@ -118,6 +119,7 @@ export const pt: NumbersCopy = {
       not_found: "A Meta não encontra mais esta conta do WhatsApp Business, ou não deixa mais o Eccos vê-la.",
       token_invalid: "A Meta não aceita mais o acesso que esta conta deu ao Eccos.",
       no_permission: "O Eccos não tem mais permissão para usar esta conta do WhatsApp Business.",
+      coexistence_lapsed: "Este número saiu da API do WhatsApp Cloud, provavelmente porque o app WhatsApp Business ficou dias sem ser aberto. Abra o app WhatsApp Business ou reconecte-o.",
     },
     disconnectUnknown: "A Meta deixou de permitir que o Eccos use esta conta.",
     disconnectedWaysOut:

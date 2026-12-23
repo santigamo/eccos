@@ -410,6 +410,27 @@ describe("WABA disconnected or failed", () => {
     await scan();
     expect(await alerts()).toMatchObject([{ category: "waba_disconnected", code: null }]);
   });
+
+  it("alerts coexistence_lapsed only once a phone reaches 2 dropped reads, naming the dropped phone on a multi-phone WABA", async () => {
+    await cp((i) => i.sql.exec("INSERT INTO phones (waba_id, phone_number_id, display_phone_number) VALUES (?, 'PNID2', '+34600000002')", TEST_WABA_ID));
+    // Healthy phone and a single unconfirmed drop raise no alert.
+    await cp((i) => i.sql.exec("UPDATE phones SET phone_status = 'CONNECTED', platform_type = 'CLOUD_API', phone_disconnected_streak = 0 WHERE phone_number_id = 'PNID1'"));
+    await cp((i) => i.sql.exec("UPDATE phones SET phone_status = 'DISCONNECTED', platform_type = 'ON_PREMISE', phone_disconnected_streak = 1 WHERE phone_number_id = 'PNID2'"));
+    await scan();
+    expect(await alerts()).toEqual([]);
+
+    // Confirmed drop on PNID2 raises waba_disconnected (coexistence_lapsed) even while the WABA stays active.
+    await cp((i) => i.sql.exec("UPDATE phones SET phone_disconnected_streak = 2 WHERE phone_number_id = 'PNID2'"));
+    await scan(T0 + MINUTE);
+    expect(await alerts()).toMatchObject([
+      { category: "waba_disconnected", code: "coexistence_lapsed", phoneNumberId: "PNID2", displayPhoneNumber: "+34600000002" },
+    ]);
+
+    // Recovery clears the alert.
+    await cp((i) => i.sql.exec("UPDATE phones SET phone_status = 'CONNECTED', platform_type = 'CLOUD_API', phone_disconnected_streak = 0 WHERE phone_number_id = 'PNID2'"));
+    await scan(T0 + HOUR);
+    expect(await alerts()).toEqual([]);
+  });
 });
 
 describe("two failed connect attempts", () => {

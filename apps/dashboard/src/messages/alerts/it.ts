@@ -20,6 +20,8 @@ export const it: AlertsCopy = {
   waba_disconnected: {
     title: (phone: string) => `${phone} è disconnesso`,
     line: "Eccos non invia né riceve più per questo numero. Ricollegalo per riprendere.",
+    coexistenceLine:
+      "Questo numero è uscito dalla WhatsApp Cloud API, probabilmente perché l'app WhatsApp Business non viene aperta da giorni. Apri l'app WhatsApp Business o ricollega il numero per riprendere.",
     action: "Apri Numeri",
   },
   connect_failed: {
