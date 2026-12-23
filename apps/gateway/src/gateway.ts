@@ -143,6 +143,7 @@ import {
   type StorageMode,
   type StorageStamp,
 } from "./relay-storage";
+import { purgeBatch } from "./relay-purge";
 
 /** OpsAlertEnv: the three optional Telegram HQ secrets (src/ops-alert.ts). */
 interface Env extends OpsAlertEnv, SendRateLimitEnv {
@@ -487,6 +488,8 @@ export class EccosGateway extends DurableObject<Env> {
   private circuitGeneration = 0;
   /** Bumped by every wipe, so a forward that started before one writes nothing after it. */
   private wipes = 0;
+  /** Media downloads and R2 deletes under way: a relay-only purge is not done while one could still leave an object. */
+  private mediaInFlight = 0;
   private templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -814,7 +817,8 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** The routes refuse these first; this holds for a request that read the account's mode before it changed. */
-  private refuseInRelay(): void {
+  private refuseInRelay(storage?: StorageStamp): void {
+    if (storage) this.adoptStorage(storage);
     if (this.isRelay()) throw new Error(RELAY_ONLY);
   }
 
@@ -846,8 +850,52 @@ export class EccosGateway extends DurableObject<Env> {
     this.initSchema();
   }
 
+  /**
+   * One bounded batch of what turning relay-only on asks of this WABA: its sends stop, and what the
+   * mode does not keep goes (`relay-purge.ts`). `more` asks for another call at once; `waiting` for
+   * one later, as media is in flight or R2 refused. `done` too when a newer change of mode has
+   * replaced this one, or when the data is another account's, which the owner's claim wipes.
+   */
+  async purgeForRelay(
+    storage: StorageStamp,
+    removedOwner: string | null,
+  ): Promise<{ state: "done" | "more" | "waiting"; counts: Record<string, number> }> {
+    const owner = this.ownerAccount() ?? removedOwner;
+    if (owner !== null && owner !== storage.accountId) return { state: "done", counts: {} };
+    this.adoptStorage(storage);
+    if (stampedStorage(this.sql)?.revision !== storage.revision) return { state: "done", counts: {} };
+    const { counts, more } = this.ctx.storage.transactionSync(() => {
+      const { scheduled, broadcasts } = this.stopSends();
+      const batch = purgeBatch(this.sql, storage.revision);
+      this.tombstoneUnreferencedMedia(batch.mediaIds);
+      return { more: batch.more, counts: { ...batch.counts, scheduledStopped: scheduled, broadcastsStopped: broadcasts } };
+    });
+    this.syncCache = null;
+    // An alarm running now read the old mode: its own re-arm must not push this one's back.
+    this.wakeArrived = true;
+    this.expireContent();
+    const expiry = nextRelayExpiry(this.sql);
+    if (expiry !== null) await this.armBy(expiry);
+    if (this.mediaInFlight > 0 || !(await this.purgeErasedMedia()) || this.mediaInFlight > 0) {
+      await this.armBy(Date.now() + MEDIA_RETRY_MS);
+      return { state: more ? "more" : "waiting", counts };
+    }
+    return { state: more ? "more" : "done", counts };
+  }
+
+  /** What `stopSends` would stop, for the account that owns it. */
+  openOutbound(accountId: string): { scheduled: number; broadcasts: number } {
+    const count = (table: string, status: string) =>
+      Number(this.sql.exec(`SELECT COUNT(*) AS n FROM ${table} WHERE account_id = ? AND status = ?`, accountId, status).one().n);
+    return { scheduled: count("scheduled_sends", "pending"), broadcasts: count("broadcasts", "running") };
+  }
+
   /** On removal: pending scheduled sends are cancelled and running broadcasts stopped. */
   async stopOutbound(): Promise<{ scheduled: number; broadcasts: number }> {
+    return this.stopSends();
+  }
+
+  private stopSends(): { scheduled: number; broadcasts: number } {
     const now = Date.now();
     return this.ctx.storage.transactionSync(() => {
       const scheduled = this.sql
@@ -869,10 +917,11 @@ export class EccosGateway extends DurableObject<Env> {
     rawBody: string,
     storage?: StorageStamp,
   ): Promise<{ duplicate: boolean; bytes: number; parts: number }> {
-    // The webhook route drops it when the account is relay-only; here the mode changed since, and Meta's retry finds the new one.
-    if (this.adoptStorage(storage) === "relay") throw new Error(RELAY_ONLY);
     const bytes = new TextEncoder().encode(rawBody);
     const digest = await crypto.subtle.digest("SHA-256", bytes);
+    // The webhook route drops it when the account is relay-only; here the mode changed since, and Meta's retry finds the
+    // new one. After the last await, so a purge that ran during it is seen.
+    if (this.adoptStorage(storage) === "relay") throw new Error(RELAY_ONLY);
     const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
     const parts = Math.max(1, Math.ceil(bytes.length / SYNC_PART_BYTES));
     let duplicate = true;
@@ -2274,8 +2323,9 @@ export class EccosGateway extends DurableObject<Env> {
     idempotencyKey?: string;
     bodyHash: string;
     createdVia?: "api";
+    storage?: StorageStamp;
   }): Promise<{ state: "created" | "existing" | "reused" | "busy"; broadcast: BroadcastSummary | null }> {
-    this.refuseInRelay();
+    this.refuseInRelay(input.storage);
     const now = Date.now();
     if (input.idempotencyKey !== undefined) {
       const replay = await this.replayBroadcast(input.accountId, input.idempotencyKey, input.bodyHash);
@@ -2283,6 +2333,8 @@ export class EccosGateway extends DurableObject<Env> {
       if (replay.state === "reused") return { state: "reused", broadcast: null };
     }
     if ((await this.runningBroadcasts()) >= MAX_RUNNING_BROADCASTS) return { state: "busy", broadcast: null };
+    // Again after the awaits: the mode may have changed during them.
+    this.refuseInRelay();
     const id = `bc_${crypto.randomUUID().replaceAll("-", "")}`;
     const { request } = input;
     this.ctx.storage.transactionSync(() => {
@@ -2392,7 +2444,7 @@ export class EccosGateway extends DurableObject<Env> {
   // --- Scheduled sends (src/scheduled.ts) ---------------------------------
 
   async putScheduled(input: ScheduledPut): Promise<{ state: "created" | "replaced" | "not_pending" | "full"; scheduled: ScheduledSend | null }> {
-    this.refuseInRelay();
+    this.refuseInRelay(input.storage);
     const now = Date.now();
     const { state, row } = this.ctx.storage.transactionSync(() => {
       const put = upsertScheduled(this.sql, input, now);
@@ -2407,7 +2459,7 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** The console's put: create-only, so an existing key in any status comes back untouched. */
   async createScheduled(input: ScheduledPut): Promise<{ state: "created" | "exists" | "full"; scheduled: ScheduledSend | null }> {
-    this.refuseInRelay();
+    this.refuseInRelay(input.storage);
     const now = Date.now();
     const { state, row } = this.ctx.storage.transactionSync(() => insertScheduled(this.sql, input, now));
     if (state === "created") await this.armScheduled(input.request.sendAt, now);
@@ -2416,6 +2468,11 @@ export class EccosGateway extends DurableObject<Env> {
 
   private async armScheduled(at: number, now: number): Promise<void> {
     if (at <= now) return this.wakeNow();
+    await this.armBy(at);
+  }
+
+  /** Makes sure an alarm comes at `at` or before. */
+  private async armBy(at: number): Promise<void> {
     const armed = await this.ctx.storage.getAlarm();
     if (armed === null || armed > at) this.ctx.storage.setAlarm(at);
   }
@@ -3679,8 +3736,8 @@ export class EccosGateway extends DurableObject<Env> {
     if (!refused && !this.hasPendingSyncPayloads()) return null;
     // Every await comes before the reads below: an erase or reprocess can run during it.
     if (refused && !(await this.recordHistorySharingOff(waba))) return SYNC_RETRY_MS;
-    if (this.isRelay()) return null;
     const retention = await this.conversationRetention();
+    if (this.isRelay()) return null;
     // A WABA the control plane no longer knows waits for the next webhook, not a timer.
     if (retention === "missing") return null;
     if (retention === "unavailable") return SYNC_RETRY_MS;
@@ -4096,6 +4153,15 @@ export class EccosGateway extends DurableObject<Env> {
   /** Downloads one media id into R2 and records the outcome. Never throws: a failure
    * becomes a `failed` row with backoff, or a `gone` row once it cannot succeed. */
   private async downloadOneMedia(mediaId: string, token: string): Promise<void> {
+    this.mediaInFlight++;
+    try {
+      await this.downloadReferenced(mediaId, token);
+    } finally {
+      this.mediaInFlight--;
+    }
+  }
+
+  private async downloadReferenced(mediaId: string, token: string): Promise<void> {
     const now = Date.now();
     // Checked again here, with no await before the write: the due list was read before
     // the token lookup, and an overlapping run may have settled this id since.
@@ -4288,6 +4354,7 @@ export class EccosGateway extends DurableObject<Env> {
         .map((row) => String(row.media_id));
       if (ids.length === 0) return true;
       this.sql.exec(`DELETE FROM media WHERE media_id IN ${JSON_IDS}`, JSON.stringify(ids));
+      this.mediaInFlight++;
       try {
         await deleteMediaObjects(this.env.MEDIA, this.wabaIdForOps(), ids);
       } catch (error) {
@@ -4302,6 +4369,8 @@ export class EccosGateway extends DurableObject<Env> {
           }),
         );
         return false;
+      } finally {
+        this.mediaInFlight--;
       }
     }
   }

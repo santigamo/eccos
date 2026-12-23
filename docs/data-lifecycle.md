@@ -274,8 +274,9 @@ only code that touches them.
 ## Relay-only storage
 
 An account's storage mode is `full` (the default, everything above) or `relay`: events are forwarded
-and sends go out, but no conversation is kept (`apps/gateway/src/relay-storage.ts`). Nothing turns
-`relay` on yet: no route, RPC method or script writes it.
+and sends go out, but no conversation is kept (`apps/gateway/src/relay-storage.ts`). Any account can turn
+it on and off with `GatewayApi.setStorageMode`, with data or without, whatever its billing status
+([operations.md](./operations.md#relay-only-storage)).
 
 The mode lives on the account's control-plane row (`accounts.storage_mode`) with a revision that grows
 with each change. Calls from the Worker that store content carry both, and the WABA's Durable Object keeps
@@ -299,9 +300,44 @@ The 72 hours do not depend on the hourly sweep. Expired content is dropped befor
 or a release, and the alarm is armed for the oldest content still stored, a `failed` row's included.
 
 `GET /events`, `GET /media/{id}` and new broadcasts and scheduled sends answer `409 relay_only`; listing and
-cancelling the ones that exist go on. A mode change does not touch what is already stored: rows written in
-`full` stay until their own window. Message ids (`wamid`) are kept in both modes, and one can encode the
+cancelling the ones that exist go on. Message ids (`wamid`) are kept in both modes, and one can encode the
 customer's number.
+
+### Turning it on in an account with data
+
+The mode changes first, so everything that arrives from then on is relay-only. Then each WABA of the account
+purges what it stored before (`EccosGateway.purgeForRelay`, `apps/gateway/src/relay-purge.ts`):
+
+- **Stopped:** pending scheduled sends are cancelled and running broadcasts stopped. A broadcast or scheduled send
+  already on its way to Meta goes out, but Eccos keeps no record of it.
+- **Deleted:** `messages`, `contacts`, `customer_ids`, `conversation_reads`, `history_media`, the media in R2 and its
+  `media` rows, `sync_payloads` and their parts, `broadcasts` and their recipients, `scheduled_sends`, and
+  `erased_numbers`, which only served to reprocess the sync payloads.
+- **Cut to the table above:** `inbound_events`, `outbound_messages`, `send_keys`, and the payload of `delivered`
+  `deliveries`. A send's broadcast id stays; its schedule key goes, as it is the client's own text, so a later status
+  of that send reaches the subscriber without `scheduleKey`.
+- **Still delivered:** batches waiting to be forwarded keep their content until they are delivered or 72 hours old,
+  whichever comes first.
+- **Kept:** tokens, the webhook and its secret, API keys, references, provisioning, activation and billing. No number
+  has to reconnect.
+
+A WABA the account removed earlier loses what is left of its 30 days: it is purged at once.
+
+The purge runs in batches of up to 1,000 rows and can be repeated. `setStorageMode` makes the first attempt, and the
+five-minute cron goes on until every WABA has confirmed (`storage_purges` in the control plane);
+`getStorageMode` answers `purge: "pending"` until then. A WABA does not confirm while a media download is in flight.
+
+### Turning it off
+
+Content is stored again from that moment. What was deleted does not come back, events received in `relay` stay as
+metadata, and the coexistence history is not requested again: Meta sends it only once. If a purge had not finished, it is
+abandoned: what it had not deleted yet stays, and `purge` is `done`. WABAs removed earlier go on being purged. Turning it
+on again purges everything, what was stored in between included.
+
+### What the purge does not reach
+
+Cloudflare can restore a Durable Object's SQLite storage to any point in the last **30 days** (point-in-time recovery),
+so what the purge deleted from it stays recoverable that way until the 30 days pass. Eccos has no code that does it.
 
 ## A removed WABA
 
@@ -314,7 +350,8 @@ and secret included. Retention does not run on a removed WABA (its window lives 
 plane), so the 30 days are the bound on what a removal keeps. Pending scheduled sends are cancelled
 and running broadcasts stopped at the removal.
 
-A WABA removed from a relay-only account has no 30 days: the removal itself deletes everything, and the cron
+A WABA removed from a relay-only account has no 30 days, nor has one removed before its account turned relay-only on:
+the removal, or the change, deletes everything, and the cron
 retries every five minutes or so if that fails (`waba_purge_failed`). Until it is done no account can register the WABA:
 `POST /v1/accounts/{accountId}/wabas` answers 409 and a connect fails.
 

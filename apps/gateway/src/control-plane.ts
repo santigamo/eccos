@@ -19,6 +19,8 @@ import type {
   SecretClaimRefusal,
   SecretClaimRequest,
   SetSubscriberConfigInput,
+  StorageMode,
+  StorageModeState,
   AccountWebhook,
 } from "@eccos/gateway-contract";
 import {
@@ -114,6 +116,16 @@ import {
   removedOwnerOf,
 } from "./waba-removals";
 import { STORAGE_COLUMNS, type StorageStamp, storageOf } from "./relay-storage";
+import {
+  STORAGE_PURGES_SCHEMA,
+  changeStorageMode,
+  claimPurges,
+  dropPurge,
+  settlePurge,
+  type StorageModeChange,
+  type StoragePurge,
+  storageModeState,
+} from "./storage-mode";
 import { parseWabaReference } from "./waba-reference";
 import {
   WABA_NOTICE_HANDOFFS_SCHEMA,
@@ -1051,6 +1063,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       for (const statement of PROACTIVE_ALERTS_SCHEMA) this.sql.exec(statement);
       this.sql.exec(SECRET_CLAIMS_SCHEMA);
       this.sql.exec(WABA_REMOVALS_SCHEMA);
+      this.sql.exec(STORAGE_PURGES_SCHEMA);
       this.sql.exec(META_CHECK_STATE_SCHEMA);
       const secretClaimColumns = this.sql.exec("PRAGMA table_info(secret_claims)").toArray();
       for (const column of SECRET_CLAIMS_ADDED_COLUMNS) {
@@ -1639,6 +1652,24 @@ export class EccosControlPlane extends DurableObject<Env> {
       id,
     );
     return value;
+  }
+
+  storageMode(accountId: string): StorageModeState {
+    return storageModeState(this.sql, this.requireAccount(accountId));
+  }
+
+  /** Changes the mode and notes what is to be purged (`storage-mode.ts`); null when it already was `mode`. */
+  changeStorageMode(accountId: string, mode: StorageMode): StorageModeChange | null {
+    const id = this.requireAccount(accountId);
+    return this.ctx.storage.transactionSync(() => changeStorageMode(this.sql, id, mode));
+  }
+
+  claimStoragePurges(limit: number, accountId: string | null): StoragePurge[] {
+    return claimPurges(this.sql, limit, accountId);
+  }
+
+  settleStoragePurge(wabaId: string, revision: number, done: boolean): void {
+    settlePurge(this.sql, validateWabaId(wabaId, "wabaId"), revision, done);
   }
 
   private conversationRetentionOf(accountId: string): number | null {
@@ -3036,6 +3067,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       this.sql.exec("DELETE FROM wabas WHERE account_id = ? AND waba_id = ?", account, id);
       cancelSubscriberSecretClaims(this.sql, account, id);
       cancelNotices(this.sql, id);
+      dropPurge(this.sql, id);
       recordRemoval(this.sql, account, id, storageOf(this.sql, account).mode === "relay");
       return phones;
     });
@@ -3111,8 +3143,8 @@ export class EccosControlPlane extends DurableObject<Env> {
     return isPurging(this.sql, validateWabaId(wabaId, "wabaId"));
   }
 
-  dueWabaPurges(limit: number): string[] {
-    return duePurges(this.sql, limit);
+  dueWabaPurges(limit: number, accountId: string | null = null): string[] {
+    return duePurges(this.sql, limit, accountId);
   }
 
   /** True at most once a day: the daily check's mass-failure alert (`meta-check.ts`). */

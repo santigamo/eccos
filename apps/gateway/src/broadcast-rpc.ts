@@ -69,6 +69,7 @@ export async function createConsoleBroadcast(
     accountId,
     phoneNumberId: input.phoneNumberId,
     ratePerMinute: sendRatePerMinute(env, accountId),
+    storage: waba.storage,
     templateName: input.templateName,
     language: input.languageCode,
     key: idempotencyKey,

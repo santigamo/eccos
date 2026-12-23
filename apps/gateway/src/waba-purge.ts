@@ -14,6 +14,6 @@ export async function purgeWaba(env: Env, wabaId: string): Promise<void> {
 }
 
 /** The cron's purge of the WABAs due one (`waba-removals.ts`). */
-export async function purgeRemovedWabas(env: Env, limit = 10): Promise<void> {
-  for (const wabaId of await getControlPlaneStub(env).dueWabaPurges(limit)) await purgeWaba(env, wabaId);
+export async function purgeRemovedWabas(env: Env, limit = 10, accountId: string | null = null): Promise<void> {
+  for (const wabaId of await getControlPlaneStub(env).dueWabaPurges(limit, accountId)) await purgeWaba(env, wabaId);
 }

@@ -84,9 +84,28 @@ export function alarmOf(instance: EccosGateway): Promise<void> {
   return Object.getPrototypeOf(instance).alarm.call(instance);
 }
 
+/** Where a sentinel is stored: every table of the control plane and of the named WABAs, and every R2 object of theirs. */
+export async function storedTraces(sentinels: string[], wabas: Record<string, string>): Promise<string[]> {
+  const found = new Set<string>();
+  const dump = (name: string) => (i: { sql: SqlStorage }) => {
+    for (const { name: table } of i.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'").toArray()) {
+      for (const row of i.sql.exec(`SELECT * FROM ${table}`).toArray()) {
+        const value = JSON.stringify(Object.values(row).map((v) => (v instanceof ArrayBuffer ? new TextDecoder().decode(v) : v)));
+        if (sentinels.some((sentinel) => value.includes(sentinel))) found.add(`${name}.${table}`);
+      }
+    }
+  };
+  await runInDurableObject(getControlPlaneStub(env), dump("control"));
+  for (const [name, wabaId] of Object.entries(wabas)) {
+    await runInDurableObject(getGatewayStubForWaba(env, wabaId), dump(name));
+    for (const object of (await env.MEDIA.list({ prefix: `waba/${wabaId}/` })).objects) found.add(`r2:${object.key}`);
+  }
+  return [...found].sort();
+}
+
 /** Runs the gateway's alarm once, clearing the scheduled one first as the runtime does. */
-export async function runAlarm(): Promise<void> {
-  await runInDurableObject(gatewayStub(), async (instance: EccosGateway, state: DurableObjectState) => {
+export async function runAlarm(stub = gatewayStub()): Promise<void> {
+  await runInDurableObject(stub, async (instance: EccosGateway, state: DurableObjectState) => {
     await state.storage.deleteAlarm();
     await alarmOf(instance);
   });

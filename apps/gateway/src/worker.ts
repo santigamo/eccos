@@ -45,6 +45,7 @@ import { parseTemplateStatusUpdates } from "@eccos/core/template-status";
 import { ACCOUNT_SUSPENDED, SUSPENDED_SEND_ERROR, isAccountSuspended } from "./account-suspension";
 import { sendOpsAlert } from "./ops-alert";
 import { checkActiveWabas, checkWaba } from "./meta-check";
+import { runStoragePurges } from "./storage-mode";
 import { purgeRemovedWabas } from "./waba-purge";
 import { isWabaPurging } from "./waba-removals";
 import { EccosGateway as Gateway } from "./gateway";
@@ -1291,6 +1292,7 @@ async function createBroadcastRoute(c: AppContext) {
     accountId: account.accountId,
     phoneNumberId: phone.phoneNumberId,
     ratePerMinute: sendRatePerMinute(c.env, account.accountId),
+    storage: waba.storage,
     templateName: request.templateName,
     language: request.language,
     ...(key !== undefined ? { key } : {}),
@@ -1438,6 +1440,7 @@ async function putScheduledRoute(c: AppContext) {
     key,
     phoneNumberId: phone.phoneNumberId,
     request: parsed.request,
+    storage: waba.storage,
   });
   const status = put.state === "created" ? 201 : put.state === "replaced" ? 200 : 409;
   logEvent("scheduled_put", cid, status, { wabaId: waba.wabaId, state: put.state });
@@ -1616,6 +1619,9 @@ const worker = {
     );
     await purgeRemovedWabas(env).catch(() =>
       console.warn(JSON.stringify({ level: "warn", area: "purge", event: "purge-error" })),
+    );
+    await runStoragePurges(env).catch(() =>
+      console.warn(JSON.stringify({ level: "warn", area: "purge", event: "storage-purge-error" })),
     );
   },
 };

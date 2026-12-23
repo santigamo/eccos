@@ -3,6 +3,7 @@
 // cron purges them. A different account provisioning it wipes them at once
 // (`EccosGateway.claimOwner`). A WABA removed from a relay-only account has no grace period: the
 // removal purges it at once, the cron retries, and nobody can register it until that is done.
+// Turning relay-only on does the same to the ones the account removed before (`storage-mode.ts`).
 
 export const REMOVAL_GRACE_MS = 30 * 24 * 3600_000;
 
@@ -64,16 +65,19 @@ export function clearRemoval(sql: SqlStorage, wabaId: string, purged: boolean): 
 }
 
 /** Immediate purges whose last attempt did not finish, each leased to this caller, then tombstones
- * past the grace period whose WABA nobody registered since. */
-export function duePurges(sql: SqlStorage, limit: number, now = Date.now()): string[] {
+ * past the grace period whose WABA nobody registered since. Of one account when given. */
+export function duePurges(sql: SqlStorage, limit: number, accountId: string | null = null, now = Date.now()): string[] {
   const due = sql
     .exec(
       `SELECT r.waba_id FROM waba_removals r
        WHERE (r.purge_at <= ? OR (r.purge_at IS NULL AND r.removed_at <= ?))
+         AND (? IS NULL OR r.account_id = ?)
          AND NOT EXISTS (SELECT 1 FROM wabas w WHERE w.waba_id = r.waba_id)
        ORDER BY r.purge_at IS NULL, r.removed_at LIMIT ?`,
       now,
       now - REMOVAL_GRACE_MS,
+      accountId,
+      accountId,
       limit,
     )
     .toArray()

@@ -97,8 +97,11 @@ These lines carry no `area` or `status`.
 | `waba_phone_reconcile` | An active WABA got a batch for a number it does not register, so its numbers were read from Graph (at most once per 15 minutes per WABA) | `accountId`, `wabaId`, `phoneNumberId` (the one that started it), `outcome` (`adopted`, or why not: `subscription_required` the plan allows no more numbers, `registered_elsewhere` another WABA has it, `not_listed` Meta does not list it, `failed` the read or the adoption failed; or Graph's list is not used: `waba_inactive` the WABA is no longer the account's and active, `reconnecting` a reconnect waits and its token may replace the stored one, so Graph is not asked and what is held waits for the reconnect's release; in both, the next batch may start another), `released`, `discarded` (held events) |
 | `waba_phone_reconcile_failed` | Ending a phone reconcile failed; its held batches wait for the next release or expire (`level: warn`) | `accountId`, `wabaId`, `phoneNumberId`, `outcome` |
 | `waba_data_reset` | A WABA's first provisioning by another account deleted the previous owner's data, media and forwarding config | `accountId` (the new owner), `wabaId` |
-| `waba_purged` | The cron deleted the data of a WABA removed more than 30 days ago | `wabaId` |
+| `waba_purged` | The data of a removed WABA was deleted: 30 days after the removal, or at once in a relay-only account | `wabaId` |
 | `waba_purge_failed` | That purge failed; the next run retries (`level: warn`) | `wabaId`, `errorType` |
+| `storage_mode_changed` | An account turned relay-only storage on or off | `accountId`, `mode` (`relay` or `full`), `revision`, `wabas`, `removedWabas` (removed earlier, now due to be purged) |
+| `storage_purge` | One batch of a WABA's purge after relay-only was turned on | `accountId`, `wabaId`, `revision`, `state` (`done`, `more` another batch follows, `waiting` the cron tries again), `counts` (rows deleted or cut by table, `scheduledStopped`, `broadcastsStopped`) |
+| `storage_purge_failed` | That batch failed; the cron tries again (`level: warn`) | `accountId`, `wabaId`, `revision`, `errorType` |
 
 The console's removal also writes an audit line, `area = audit`, `action = waba_remove` (ids and the phone count).
 

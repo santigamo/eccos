@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import { metaErrorCodes } from "@eccos/core/send";
+import type { StorageMode } from "@eccos/gateway-contract";
 import { SMB_APP_DATA_HISTORY_SHARING_OFF_CODE } from "./meta/smb-app-data";
 import { syncItems } from "./history";
 
@@ -14,7 +15,7 @@ export const RELAY_ONLY = "relay_only";
 /** Undelivered, failed and held content is dropped this long after Eccos received it. */
 export const RELAY_CONTENT_MAX_AGE_MS = 72 * 60 * 60 * 1000;
 
-export type StorageMode = "full" | "relay";
+export type { StorageMode };
 
 /** An account's mode. `revision` grows with every change, so a request already in flight cannot bring an older one back. */
 export interface StorageStamp {

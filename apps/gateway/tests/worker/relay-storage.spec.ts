@@ -11,7 +11,7 @@ import { registerWabasForToken } from "../../src/routes/connect";
 import { GatewayRPC } from "../../src/rpc";
 import { purgeRemovedWabas } from "../../src/waba-purge";
 import { PURGE_LEASE_MS } from "../../src/waba-removals";
-import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, setSendState, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, setSendState, storedTraces, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 /** The customer, and what they and the business write: what a relay-only account must not keep. */
 const PHONE = "34699112233";
@@ -46,24 +46,10 @@ function at(now: number): void {
   vi.useFakeTimers({ now, toFake: ["Date"] });
 }
 
-/** Where a sentinel is stored or logged: every table of both objects, every R2 object, every log line. */
+/** Where a sentinel is stored or logged. */
 async function traces(): Promise<string[]> {
-  const found: string[] = [];
-  const look = (place: string, value: string) => {
-    if (SENTINELS.some((sentinel) => value.includes(sentinel))) found.push(place);
-  };
-  const dump = (name: string) => (i: { sql: SqlStorage }) => {
-    for (const { name: table } of i.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'").toArray()) {
-      for (const row of i.sql.exec(`SELECT * FROM ${table}`).toArray()) {
-        look(`${name}.${table}`, JSON.stringify(Object.values(row).map((v) => (v instanceof ArrayBuffer ? new TextDecoder().decode(v) : v))));
-      }
-    }
-  };
-  await data(dump("waba"));
-  await cp(dump("control"));
-  for (const object of (await env.MEDIA.list()).objects) found.push(`r2:${object.key}`);
-  for (const line of logged) look("log", line);
-  return [...new Set(found)].sort();
+  const inLog = logged.some((line) => SENTINELS.some((sentinel) => line.includes(sentinel)));
+  return [...(await storedTraces(SENTINELS, { waba: TEST_WABA_ID })), ...(inLog ? ["log"] : [])];
 }
 
 function change(field: string, value: Record<string, unknown>, phoneNumberId = "PNID1") {

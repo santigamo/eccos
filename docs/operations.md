@@ -410,6 +410,31 @@ Signup answers `failed` before exchanging Meta's code; and every registration pa
 account id and the code. After lifting it, held events go out once released from the console, as
 after a billing pause.
 
+## Relay-only storage
+
+An account in relay-only mode forwards events and sends messages but keeps no conversation, contact or media
+([data-lifecycle.md](./data-lifecycle.md#relay-only-storage) has what is deleted and what is kept). It is changed over
+the gateway binding, for one account, whatever its billing status or suspension:
+
+- `GatewayApi.previewStorageMode(accountId)`: `{ scheduledSends, runningBroadcasts }`, what turning it on would stop now.
+- `GatewayApi.setStorageMode(accountId, "relay" | "full")`: changes the mode and answers as `getStorageMode`. Setting
+  the mode it already has changes nothing.
+- `GatewayApi.getStorageMode(accountId)`: `{ mode, purge }`. `purge` is `pending` until every WABA has deleted what it
+  stored before.
+
+**Turning it on deletes data and cannot be undone**: turning it off only stores content again from then on. The
+coexistence history does not come back either, because Meta sends it once. Cloudflare's point-in-time recovery still
+covers the Durable Objects' last 30 days, so for 30 days the deletion is not final at the provider.
+
+`storage_mode_changed` logs the change, and `storage_purge` each batch of each WABA with its counts. If `purge` stays
+`pending`, look for the WABA's last line: `storage_purge_failed` (the call failed), or `storage_purge` with
+`state: waiting` (a media download in flight, or R2 refused a delete, which also logs `purge-failed`). The cron tries
+again every five to ten minutes, so nothing needs doing unless it repeats. A WABA removed earlier is purged as a
+removal, and logs `waba_purged` or `waba_purge_failed`.
+
+Before rolling the gateway back to a release without `setStorageMode`, let every `pending` purge finish: the older
+release has no cron step to go on with it.
+
 ## Bulk pause
 
 A WABA's broadcasts and scheduled sends pause, apart from its `send_state`, when Meta signals damage
@@ -599,7 +624,7 @@ webhooks for the old WABA are dropped (answered 200 and ignored), not held.
 - **Stopped:** its pending scheduled sends are cancelled and its running broadcasts stopped, in its
   Durable Object (`waba_removed.stopped` has the counts; null when that call failed, and then they
   wait for a token that never comes and expire).
-- **Kept for 30 days, then purged:** the WABA's Durable Object (history, contacts, deliveries,
+- **Kept for 30 days, then purged** (at once in a [relay-only](#relay-only-storage) account): the WABA's Durable Object (history, contacts, deliveries,
   forwarding URL and secret) and its R2 media under `waba/<wabaId>/media/`. The removal leaves a
   tombstone in the control plane (`waba_removals`: WABA id, account id, `removed_at`). If the **same
   account** registers the same WABA again within 30 days, the tombstone goes and everything comes

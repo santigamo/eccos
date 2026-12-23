@@ -1636,6 +1636,20 @@ export interface MediaObject {
   range?: { offset: number; length: number };
 }
 
+/** `relay` keeps no conversation, contact or media: events are forwarded and sends go out. */
+export type StorageMode = "full" | "relay";
+
+export interface StorageModeState {
+  mode: StorageMode;
+  /** `pending` until every WABA has deleted what relay-only does not keep. */
+  purge: "done" | "pending";
+}
+
+export interface StorageModePreview {
+  scheduledSends: number;
+  runningBroadcasts: number;
+}
+
 export interface GatewayApi {
   /** Every method requires the owning account's id: the gateway is unconditionally
    * account-scoped and fails closed when the WABA is not owned by the account. */
@@ -1984,6 +1998,16 @@ export interface GatewayApi {
    * 30 to 3650 days). Returns the stored value. Only the conversation history
    * follows this setting; the short relay buffer keeps its own windows. */
   setConversationRetention(accountId: string, days: number | null): Promise<number | null>;
+
+  getStorageMode(accountId: string): Promise<StorageModeState>;
+  /** What turning relay-only on would stop now. */
+  previewStorageMode(accountId: string): Promise<StorageModePreview>;
+  /**
+   * Turns relay-only storage on or off, whatever the billing status. On, everything stored that the
+   * mode does not keep is deleted and nothing brings it back; off, content is stored again from
+   * then on. Setting the mode the account already has changes nothing.
+   */
+  setStorageMode(accountId: string, mode: StorageMode): Promise<StorageModeState>;
 
   /** Null for an account that does not exist. */
   getAccountBilling(accountId: string): Promise<AccountBilling | null>;
