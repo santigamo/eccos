@@ -14,6 +14,7 @@ const SRC = join(import.meta.dir, "../src");
 /** Navigations that change who is signed in or which workspace is active: each must use `leaveScope`. */
 const SCOPE_CHANGES = [
   "components/blocks/app-shell-7/components/nav-user.tsx",
+  "components/dashboard/contract-dialog.tsx",
   "hooks/use-workspace-switch.ts",
   "routes/invitations.tsx",
   "routes/workspaces.new.tsx",

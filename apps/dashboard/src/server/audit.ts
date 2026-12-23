@@ -132,6 +132,8 @@ export type SensitiveAction =
   | "api_key_revoke"
   /** The workspace renamed. Ids only, never the name; `detail` says when the gateway's copy did not follow. */
   | "workspace_rename"
+  /** A contract version accepted for the workspace, once per version. Carries the version and the console's language. */
+  | "contract_accept"
   /** A platform's return origin set or removed. Carries only `set` or `removed`, never the origin. */
   | "platform_return_origin_write"
   /** The workspace's conversation retention changed. Carries the stored window

@@ -1,10 +1,11 @@
-import { useState, type ComponentProps } from "react";
+import { useContext, useState, type ComponentProps } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Logo } from "@/components/blocks/app-shell-7/components/logo";
 import { AUTH_ERROR_BANNER_CLASS } from "@/components/auth/auth-page";
+import { ContractContext, ContractNotice } from "@/components/dashboard/contract-notice";
 import { useMessages } from "@/i18n/context";
 import { auth } from "@/messages/auth";
 import { validateWorkspaceName } from "./validation";
@@ -103,6 +104,8 @@ export function WorkspaceFormFields({
   };
   const nameId = `${idPrefix}-name`;
   const errorId = `${idPrefix}-error`;
+  const contractId = `${idPrefix}-contract`;
+  const hasContract = useContext(ContractContext) !== null;
   return (
     <form
       className="flex flex-col gap-5"
@@ -158,9 +161,12 @@ export function WorkspaceFormFields({
         </p>
       ) : null}
 
-      <Button type="submit" disabled={pending} className="w-full">
-        {pending ? m.workspace.pending : m.workspace.submit}
-      </Button>
+      <div className="flex flex-col gap-2">
+        <Button type="submit" disabled={pending} className="w-full" aria-describedby={hasContract ? contractId : undefined}>
+          {pending ? m.workspace.pending : m.workspace.submit}
+        </Button>
+        <ContractNotice id={contractId} />
+      </div>
     </form>
   );
 }

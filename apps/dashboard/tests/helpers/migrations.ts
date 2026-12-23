@@ -8,6 +8,11 @@ export function applyAgentElevation(db: Database): void {
   db.exec(readFileSync(new URL("0009_agent_elevation.sql", MIGRATIONS), "utf8"));
 }
 
+/** The console's own table, for a schema Better Auth's getMigrations built. */
+export function applyContractAcceptance(db: Database): void {
+  db.exec(readFileSync(new URL("0012_contract_acceptance.sql", MIGRATIONS), "utf8"));
+}
+
 /** The shipped D1 migrations, in order, with foreign keys enforced as D1 enforces them. */
 export function applyShippedMigrations(db: Database): void {
   db.exec("PRAGMA foreign_keys = ON");
