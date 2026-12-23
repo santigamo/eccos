@@ -18,10 +18,10 @@ let respond: (request: Request) => Response | undefined = () => undefined;
 const eccos = Bun.serve({
   port: 0,
   async fetch(request) {
-    const answer = respond(request);
-    if (answer) return answer;
     const body = request.method === "POST" ? ((await request.json()) as Sent["body"]) : {};
     sent.push({ path: new URL(request.url).pathname, auth: request.headers.get("authorization"), body });
+    const answer = respond(request);
+    if (answer) return answer;
     return Response.json({ ok: true, messages: [{ id: `wamid.out${sent.length}` }], sendState: "verified" });
   },
 });
@@ -249,10 +249,16 @@ test("media goes out by public link; a file to upload is refused before any call
   expect(sent).toHaveLength(1);
 });
 
-test("typing and read receipts say they are not implemented, which eve skips", async () => {
-  const { adapter } = setup();
-  await expect(adapter.startTyping()).rejects.toMatchObject({ code: "NOT_IMPLEMENTED" });
-  await expect(adapter.markAsRead()).rejects.toMatchObject({ code: "NOT_IMPLEMENTED" });
+test("typing shows on the customer's last message, which it marks as read", async () => {
+  const { adapter, bot, deliver } = setup();
+  await deliver(batch(text("Hi"), text("Anyone?")));
+  respond = () => Response.json({ ok: true, success: true });
+  await bot.thread(THREAD).startTyping();
+  await adapter.markAsRead(THREAD, "wamid.in0");
+  expect(sent.map((s) => s.body)).toEqual([
+    { messaging_product: "whatsapp", status: "read", message_id: "wamid.in1", typing_indicator: { type: "text" } },
+    { messaging_product: "whatsapp", status: "read", message_id: "wamid.in0" },
+  ]);
 });
 
 test("a missing setting names its environment variable", () => {

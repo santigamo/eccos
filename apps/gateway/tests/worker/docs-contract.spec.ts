@@ -204,6 +204,7 @@ describe("errors-and-rate-limits.md error table", () => {
 
   const drivers: Record<string, () => Promise<Response>> = {
     "Body is not valid JSON": () => send("{nope"),
+    "[Read receipt](/sending-messages#read-receipts-and-typing) without a message": () => send({ status: "read" }),
     "Bad recipient": () => send(text("12")),
     "Several numbers and none chosen": () =>
       send(text(), undefined, `/v1/wabas/${MULTI}/messages`),

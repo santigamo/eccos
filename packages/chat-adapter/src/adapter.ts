@@ -1,7 +1,7 @@
 import { NetworkError, ValidationError, verifyMetaSignature } from "@chat-adapter/shared";
 import { WhatsAppAdapter, WhatsAppApiError, type WhatsAppAdapterConfig, type WhatsAppThreadId } from "@chat-adapter/whatsapp";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
-import { ConsoleLogger, type Logger, NotImplementedError, type ThreadInfo, type WebhookOptions } from "chat";
+import { ConsoleLogger, type Logger, type ThreadInfo, type WebhookOptions } from "chat";
 import { type StatusEvent, toInbound, toStatus } from "./events";
 
 /** A secret, or a function that returns it, called every time it is needed. */
@@ -136,15 +136,6 @@ export class EccosAdapter extends WhatsAppAdapter {
     }
     if (response.ok) return response;
     throw new WhatsAppApiError("Eccos API error", response.status, metaError(await response.text()));
-  }
-
-  // Eccos has no endpoint for either yet. eve skips what is not implemented.
-  override async startTyping(): Promise<void> {
-    throw new NotImplementedError("Eccos does not support typing indicators yet", "startTyping");
-  }
-
-  override async markAsRead(): Promise<void> {
-    throw new NotImplementedError("Eccos does not support read receipts yet", "markAsRead");
   }
 
   override encodeThreadId({ phoneNumberId, userWaId }: WhatsAppThreadId): string {
