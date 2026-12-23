@@ -13,19 +13,27 @@ export class MediaPermanentError extends Error {
   override name = "MediaPermanentError";
 }
 
+/** The file is over {@link MAX_MEDIA_BYTES}. */
+export class MediaTooLargeError extends MediaPermanentError {
+  override name = "MediaTooLargeError";
+}
+
 /** Meta rejected the WABA's token. Nothing is wrong with the media, so no attempt is counted:
  * the caller waits and retries once the token is fixed. */
 export class MediaTokenError extends Error {
   override name = "MediaTokenError";
 }
 
-export interface DownloadMetaMediaInput {
-  bucket: R2Bucket;
-  wabaId: string;
+export interface MetaMediaRequest {
   mediaId: string;
   token: string;
   graphVersion: string;
   fetch?: typeof fetch;
+}
+
+export interface DownloadMetaMediaInput extends MetaMediaRequest {
+  bucket: R2Bucket;
+  wabaId: string;
 }
 
 export interface DownloadedMedia {
@@ -34,7 +42,7 @@ export interface DownloadedMedia {
   sha256: string | null;
 }
 
-interface MetaMediaInfo {
+export interface MetaMediaInfo {
   url: string;
   mimeType: string;
   sha256: string | undefined;
@@ -53,14 +61,34 @@ interface MetaMediaInfo {
  * and the caller retries with backoff.
  */
 export async function downloadMetaMedia(input: DownloadMetaMediaInput): Promise<DownloadedMedia> {
-  const { bucket, wabaId, mediaId, token, graphVersion } = input;
-  const send = input.fetch ?? ((url: string, init: RequestInit) => fetch(url, init));
-  const headers = { authorization: `Bearer ${token}` };
+  const { bucket, wabaId, mediaId } = input;
+  const info = await lookupMetaMedia(input);
+  const body = await fetchMetaMedia(input, info.url);
 
-  const lookup = await send(`https://graph.facebook.com/${graphVersion}/${mediaId}`, {
-    headers,
-    signal: AbortSignal.timeout(GRAPH_TIMEOUT_MS),
-  });
+  const { readable, writable } = new FixedLengthStream(info.size);
+  await Promise.all([
+    putMedia(bucket, {
+      wabaId,
+      mediaId,
+      body: readable,
+      contentType: info.mimeType,
+      sha256: info.sha256,
+    }),
+    body.pipeTo(writable),
+  ]);
+  return { size: info.size, contentType: info.mimeType, sha256: info.sha256 ?? null };
+}
+
+function sendWithToken(request: MetaMediaRequest, url: string, timeoutMs: number): Promise<Response> {
+  const send = request.fetch ?? ((input: string, init: RequestInit) => fetch(input, init));
+  return send(url, { headers: { authorization: `Bearer ${request.token}` }, signal: AbortSignal.timeout(timeoutMs) });
+}
+
+/** What Meta says of a media id. With `phoneNumberId`, Meta answers only if the media belongs to that number. */
+export async function lookupMetaMedia(request: MetaMediaRequest, phoneNumberId?: string): Promise<MetaMediaInfo> {
+  const { mediaId, graphVersion } = request;
+  const scope = phoneNumberId === undefined ? "" : `?phone_number_id=${encodeURIComponent(phoneNumberId)}`;
+  const lookup = await sendWithToken(request, `https://graph.facebook.com/${graphVersion}/${mediaId}${scope}`, GRAPH_TIMEOUT_MS);
   if (!lookup.ok) {
     const { code, subcode } = await graphError(lookup);
     if (lookup.status === 404 || subcode === GRAPH_SUBCODE_NONEXISTENT) {
@@ -73,24 +101,19 @@ export async function downloadMetaMedia(input: DownloadMetaMediaInput): Promise<
   }
   const info = parseMediaInfo(await lookup.json());
   if (info.size > MAX_MEDIA_BYTES) {
-    throw new MediaPermanentError(`media is ${info.size} bytes, over the ${MAX_MEDIA_BYTES} byte limit`);
+    throw new MediaTooLargeError(`media is ${info.size} bytes, over the ${MAX_MEDIA_BYTES} byte limit`);
   }
+  return info;
+}
 
-  const download = await send(info.url, { headers, signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
-  if (!download.ok || !download.body) throw new Error(`media download failed with ${download.status}`);
-
-  const { readable, writable } = new FixedLengthStream(info.size);
-  await Promise.all([
-    putMedia(bucket, {
-      wabaId,
-      mediaId,
-      body: readable,
-      contentType: info.mimeType,
-      sha256: info.sha256,
-    }),
-    download.body.pipeTo(writable),
-  ]);
-  return { size: info.size, contentType: info.mimeType, sha256: info.sha256 ?? null };
+/** The bytes behind a lookup's `url`. The timeout covers reading them too. */
+export async function fetchMetaMedia(request: MetaMediaRequest, url: string): Promise<ReadableStream<Uint8Array>> {
+  const download = await sendWithToken(request, url, DOWNLOAD_TIMEOUT_MS);
+  if (!download.ok || !download.body) {
+    await download.body?.cancel().catch(() => {});
+    throw new Error(`media download failed with ${download.status}`);
+  }
+  return download.body;
 }
 
 async function graphError(response: Response): Promise<{ code: number | null; subcode: number | null }> {
