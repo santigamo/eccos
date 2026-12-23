@@ -37,7 +37,8 @@ import { exportCooldownMs } from "./export-usage";
 import { isSubscriptionRequired, SEND_REFUSED_ERROR, SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { reconcileWabaPhones } from "./phone-reconcile";
 import { reconcilePendingWabas, reconcileWaba } from "./provisioning";
-import { syncFieldsByWaba } from "./sync-capture";
+import { sha256Hex } from "./encoding";
+import { syncCapturesByWaba } from "./sync-capture";
 import { parseAccountUpdates } from "@eccos/core/account-update";
 import { parseAccountAlerts } from "@eccos/core/account-alerts";
 import { parseTemplateStatusUpdates } from "@eccos/core/template-status";
@@ -421,11 +422,15 @@ app.post("/webhooks/meta", async (c) => {
   let syncCaptured = false;
   try {
     await Promise.all(
-      [...syncFieldsByWaba(payload)]
+      [...syncCapturesByWaba(payload)]
         .filter(([wabaId]) => WABA_ID_PATTERN.test(wabaId))
-        .map(async ([wabaId, fields]) => {
+        .map(async ([wabaId, { fields, body }]) => {
           if (!(await cp.getWabaById(wabaId))) return;
-          const stored = await getGatewayStubForWaba(c.env, wabaId).captureSyncPayload(fields, rawBody);
+          const stored = await getGatewayStubForWaba(c.env, wabaId).captureSyncPayload(
+            fields,
+            body,
+            await sha256Hex(rawBody),
+          );
           syncCaptured = true;
           logEvent("webhook_sync_captured", cid, 200, { wabaId, fields: fields.join(","), ...stored });
         }),
