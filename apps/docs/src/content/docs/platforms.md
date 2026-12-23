@@ -133,7 +133,10 @@ the customer that WhatsApp is disconnected, and offer to reconnect with a new co
 (same `reference`). `reason` is Meta's cause ([codes](/connect-sessions#waba_disconnected));
 `account_disabled` means Meta disabled the customer's account: reconnecting will not help, and when
 Meta lifts the ban Eccos reactivates the WABA by itself and sends `waba_connected`. Do not ask the
-customer to reconnect meanwhile.
+customer to reconnect meanwhile. `coexistence_lapsed` means every registered number dropped off the
+Cloud API (likely because the WhatsApp Business app went unopened): ask the customer to open the
+WhatsApp Business app first, or offer to reconnect. Eccos re-checks for 7 days and reactivates the
+WABA automatically (sending `waba_connected`) once a number reports `CONNECTED`/`CLOUD_API` again.
 
 ### `template_status`
 
@@ -172,7 +175,7 @@ you, and what to tell the customer:
 
 | `reason` | Whose move | What to do |
 |---|---|---|
-| `not_connected` | Customer | The WABA is `failed` or `disconnected`. Check `reason` in `GET /v1/wabas` first: for `account_disabled` or `account_deleted` a reconnect will not help; otherwise ask them to reconnect through a new connect session |
+| `not_connected` | Customer | The WABA is `failed` or `disconnected`. Check `reason` in `GET /v1/wabas` first: for `account_disabled` or `account_deleted` a reconnect will not help; for `coexistence_lapsed` ask them to open the WhatsApp Business app first (Eccos re-checks for 7 days) or reconnect; otherwise ask them to reconnect through a new connect session |
 | `setting_up` | Wait | Still being set up. If `GET /v1/wabas` shows `awaiting_phone_number`, they must add a number in WhatsApp Manager |
 | `circuit_open`, `batch_failed`, `forwarding_delayed` | You | Your webhook is failing or slow. Fix it, then retry failed batches from the console's **Forwarding queue** or catch up with the [events read](/data-endpoints#events). Nothing to tell the customer beyond a delay |
 | `sends_failing` | Check | Several sends failed in the last hour for a transport or Meta-side reason. Check the `502` answers to your send calls and the console's **Messages** log before you tell the customer anything |

@@ -1,6 +1,7 @@
 import { metaErrorCodes } from "@eccos/core/send";
 import type { ProactiveAlert, ProactiveAlertCategory, ProactiveAlertRef } from "@eccos/gateway-contract/proactive-alerts";
 import { SEND_BLOCK_CODE_LIST } from "./capabilities";
+import { firstDisconnectedPhone, hasDisconnectedPhone } from "./phone-status";
 
 /**
  * Proactive alerts (eccos-vocc.14, docs/operations.md "Proactive alerts"): the cron finds
@@ -186,6 +187,9 @@ export function alertConditions(
       continue;
     }
     if (row.status !== "active") continue;
+    if (hasDisconnectedPhone(sql, wabaId)) {
+      add("waba_disconnected", "coexistence_lapsed");
+    }
     if (row.send_state === "blocked" && (SEND_BLOCK_CODE_LIST as readonly unknown[]).includes(row.send_block_code)) {
       add("send_blocked", String(row.send_block_code));
     }
@@ -281,10 +285,13 @@ export function alertMailKind(alert: { category: ProactiveAlertCategory; wabaId:
   return raisedAt === undefined ? base : `${base}:${raisedAt}`;
 }
 
-/** The alert as the console and the email read it, with the WABA's first number and its owner portfolio. */
+/** The alert as the console and the email read it, with the affected (or first) number and its owner portfolio. */
 export function alertView(sql: SqlStorage, row: { category: string; waba_id: string; code: unknown; raised_at: unknown }): ProactiveAlert {
   const phone = row.waba_id
-    ? sql
+    ? (row.category === "waba_disconnected" && row.code === "coexistence_lapsed"
+        ? firstDisconnectedPhone(sql, row.waba_id)
+        : undefined) ??
+      sql
         .exec("SELECT phone_number_id, display_phone_number FROM phones WHERE waba_id = ? ORDER BY phone_number_id LIMIT 1", row.waba_id)
         .toArray()[0]
     : undefined;

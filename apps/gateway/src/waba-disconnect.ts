@@ -1,14 +1,20 @@
 import type { WabaDisconnectReason, WabaDisconnection } from "@eccos/gateway-contract";
+import { hasPendingPhoneDisconnect } from "./phone-status";
 
 // When Meta stops letting Eccos use an active WABA, the control plane marks it
-// `disconnected`: from Meta's `account_update` webhook at once, or from the daily
-// Graph read once it failed twice in a row with a definitive error.
+// `disconnected`: from Meta's `account_update` webhook at once, from the daily
+// Graph read once it failed twice in a row with a definitive error, or once every
+// registered phone read as dropped twice in a row (`coexistence_lapsed`, phone-status.ts).
 
 const CHECK_EVERY_MS = 24 * 3600_000;
 const RECHECK_AFTER_FAILURE_MS = 3600_000;
 /** Claimed rows are not handed out again for this long, so overlapping crons cannot double-count. */
 const CHECK_LEASE_MS = 10 * 60_000;
 const FAILURES_TO_DISCONNECT = 2;
+/** How long after `coexistence_lapsed` the cron keeps re-checking for a return to CONNECTED/CLOUD_API. */
+export const COEXISTENCE_RECHECK_WINDOW_MS = 7 * 24 * 3600_000;
+/** The rows the daily read covers: active, or lapsed and still waiting for the number to come back. */
+const CHECKED = "(status = 'active' OR (status = 'disconnected' AND disconnect_reason = 'coexistence_lapsed'))";
 
 export const DISCONNECT_COLUMNS = {
   disconnected_at: "INTEGER",
@@ -106,6 +112,30 @@ export function reinstateDisabled(
   return (row?.account_id as string | undefined) ?? null;
 }
 
+/**
+ * Meta reports a connected number again on a WABA disconnected for `coexistence_lapsed`:
+ * reactivates it unless `revive` is false (the plan refuses its numbers).
+ */
+export function reinstateCoexistenceLapsed(
+  sql: SqlStorage,
+  wabaId: string,
+  now = Date.now(),
+  revive = true,
+): string | null {
+  if (!revive) return null;
+  const row = sql
+    .exec(
+      `UPDATE wabas SET status = 'active', disconnected_at = NULL, disconnect_reason = NULL,
+         meta_check_failures = 0, meta_check_next_at = ?, ${DROP_REPROVISION}
+       WHERE waba_id = ? AND status = 'disconnected' AND disconnect_reason = 'coexistence_lapsed'
+       RETURNING account_id`,
+      nextDailyCheck(now),
+      wabaId,
+    )
+    .toArray()[0];
+  return (row?.account_id as string | undefined) ?? null;
+}
+
 /** True when the last mass-failure alert is more than a day old, and records this one. */
 export function claimMassAlert(sql: SqlStorage, now = Date.now()): boolean {
   return (
@@ -122,9 +152,11 @@ export function claimMassAlert(sql: SqlStorage, now = Date.now()): boolean {
 }
 
 /**
- * Active WABAs due for their Graph read, oldest first, leased for a few minutes. One
- * provisioned in the last day is skipped: provisioning just proved the same access. So is one
- * being reconnected: the read would use the token the reconnect replaces.
+ * Active WABAs due for their Graph read — plus `coexistence_lapsed` WABAs disconnected within
+ * the last 7 days, so they reactivate on their own when Meta reports them connected again —
+ * oldest first, leased for a few minutes. One provisioned in the last day is skipped:
+ * provisioning just proved the same access. So is one being reconnected: the read would use
+ * the token the reconnect replaces.
  */
 export function claimMetaChecks(sql: SqlStorage, limit: number, now = Date.now()): { accountId: string; wabaId: string }[] {
   return sql
@@ -132,13 +164,18 @@ export function claimMetaChecks(sql: SqlStorage, limit: number, now = Date.now()
       `UPDATE wabas SET meta_check_next_at = ?
        WHERE waba_id IN (
          SELECT waba_id FROM wabas
-         WHERE status = 'active' AND provisioning_next_attempt_at = 0 AND meta_check_next_at <= ?
+         WHERE provisioning_next_attempt_at = 0 AND meta_check_next_at <= ?
            AND COALESCE(provisioned_at, created_at) <= ?
+           AND (
+             status = 'active'
+             OR (status = 'disconnected' AND disconnect_reason = 'coexistence_lapsed' AND disconnected_at > ?)
+           )
          ORDER BY meta_check_next_at, waba_id LIMIT ?)
        RETURNING account_id, waba_id`,
       now + CHECK_LEASE_MS,
       now,
       now - CHECK_EVERY_MS,
+      now - COEXISTENCE_RECHECK_WINDOW_MS,
       limit,
     )
     .toArray()
@@ -147,7 +184,9 @@ export function claimMetaChecks(sql: SqlStorage, limit: number, now = Date.now()
 
 /**
  * Records one Graph read. A transient failure counts for nothing; the second definitive
- * failure in a row disconnects. Returns the failure count, or `disconnected`.
+ * failure in a row disconnects, or replaces a lapse as the reason, which ends its re-checks.
+ * An `ok` read with an unconfirmed phone drop, or on a lapsed WABA, re-checks in an hour.
+ * Returns the failure count, or `disconnected`.
  */
 export function recordMetaCheck(
   sql: SqlStorage,
@@ -157,12 +196,15 @@ export function recordMetaCheck(
   now = Date.now(),
 ): number | "disconnected" | null {
   if (verdict === "ok" || verdict === "transient") {
+    const soon = now + RECHECK_AFTER_FAILURE_MS;
     const row = sql
       .exec(
-        `UPDATE wabas SET meta_check_next_at = ?,
+        `UPDATE wabas SET meta_check_next_at = CASE WHEN status = 'active' THEN ? ELSE ? END,
            meta_check_failures = CASE WHEN ? THEN 0 ELSE meta_check_failures END
-         WHERE account_id = ? AND waba_id = ? AND status = 'active' RETURNING meta_check_failures`,
-        verdict === "ok" ? nextDailyCheck(now) : now + RECHECK_AFTER_FAILURE_MS,
+         WHERE account_id = ? AND waba_id = ? AND ${CHECKED}
+         RETURNING meta_check_failures`,
+        verdict === "ok" && !hasPendingPhoneDisconnect(sql, wabaId) ? nextDailyCheck(now) : soon,
+        soon,
         verdict === "ok" ? 1 : 0,
         accountId,
         wabaId,
@@ -178,8 +220,8 @@ export function recordMetaCheck(
          status = CASE WHEN meta_check_failures + 1 >= ? THEN 'disconnected' ELSE status END,
          disconnected_at = CASE WHEN meta_check_failures + 1 >= ? THEN ? ELSE disconnected_at END,
          disconnect_reason = CASE WHEN meta_check_failures + 1 >= ? THEN ? ELSE disconnect_reason END
-       WHERE account_id = ? AND waba_id = ? AND status = 'active'
-       RETURNING status, meta_check_failures`,
+       WHERE account_id = ? AND waba_id = ? AND ${CHECKED}
+       RETURNING meta_check_failures`,
       now + RECHECK_AFTER_FAILURE_MS,
       FAILURES_TO_DISCONNECT,
       FAILURES_TO_DISCONNECT,
@@ -191,7 +233,7 @@ export function recordMetaCheck(
     )
     .toArray()[0];
   if (!row) return null;
-  if (row.status !== "disconnected") return Number(row.meta_check_failures);
+  if (Number(row.meta_check_failures) < FAILURES_TO_DISCONNECT) return Number(row.meta_check_failures);
   sql.exec(`UPDATE wabas SET ${DROP_REPROVISION} WHERE waba_id = ?`, wabaId);
   return "disconnected";
 }

@@ -87,7 +87,8 @@ These lines carry no `area` or `status`.
 | `event` | When | Fields |
 |---|---|---|
 | `waba_meta_check` | The cron's daily Graph read of an active WABA did not answer 2xx (a good answer logs nothing) | `accountId`, `wabaId`, `verdict` (`transient`, or `not_found` / `token_invalid` / `no_permission`), `failures` (definitive failures in a row, or `disconnected` on the second) |
-| `waba_disconnected` | See the webhook table above | `source: meta_check` here |
+| `waba_disconnected` | See the webhook table above | `source: meta_check` here (`reason`: Graph refusal or `coexistence_lapsed`) |
+| `waba_reinstated` | A `coexistence_lapsed` WABA reactivated after Meta reported a registered number `CONNECTED`/`CLOUD_API` again | `accountId`, `wabaId`, `reason` (`coexistence_lapsed`), `source` (`meta_check`) |
 | `waba_removed` | A WABA was removed from its account, or the account did not own it (`changed: false`) | `accountId`, `wabaId`, `by` (`operator` or `console`), `changed`, `phoneNumberIds`, `unsubscribed` (Meta accepted the `DELETE subscribed_apps`), `stopped` (`{ scheduled, broadcasts }` cancelled or stopped; null when that call failed) |
 | `waba_remove_refused` | A removal changed nothing | `accountId`, `wabaId`, `by`, `error` (`provisioning`, or the operator guard's message) |
 | `waba_meta_check_suspended` | Two or more WABAs of one run were refused definitively: none was counted, and one Telegram ops alert goes out at most once a day (`level: warn`) | `refused`, `checked`, `verdicts` |

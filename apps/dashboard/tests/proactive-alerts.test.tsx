@@ -140,6 +140,19 @@ describe("the banner", () => {
     const host = await mount([alert({ category: "waba_disconnected", displayPhoneNumber: null })], { locale: "es" });
     expect(titles(host)).toEqual(["tu número está desconectado"]);
   });
+
+  test.each([
+    ["en", "Open the WhatsApp Business app or reconnect the number to resume.", "Open the WhatsApp Business app or reconnect the number in Eccos to resume."],
+    ["es", "Abre la app WhatsApp Business o vuelve a conectar el número para seguir.", "Abre la app WhatsApp Business o vuelve a conectar el número en Eccos para seguir."],
+    ["it", "Apri l'app WhatsApp Business o ricollega il numero per riprendere.", "Apri l'app WhatsApp Business o ricollega il numero in Eccos per riprendere."],
+    ["pt", "Abra o app WhatsApp Business ou reconecte o número para continuar.", "Abra o app WhatsApp Business ou reconecte o número no Eccos para continuar."],
+  ] as const)("coexistence_lapsed differentiates banner and mail copy in %s", async (locale, bannerLine, mailLine) => {
+    const { mail } = await import("../src/messages/mail");
+    const host = await mount([alert({ category: "waba_disconnected", code: "coexistence_lapsed" })], { locale });
+    expect(host.textContent).toContain(bannerLine);
+    expect(mail[locale].funnel.alert.situation.waba_disconnected("+34 612 345 678", "coexistence_lapsed")).toContain(mailLine);
+    expect(mail[locale].funnel.alert.situation.waba_disconnected("+34 612 345 678", "partner_removed")).not.toContain("WhatsApp Business");
+  });
 });
 
 /** The Avisso loader as E4's tests fake it: the script loads, then `onReady` says whether the copilot can open. */

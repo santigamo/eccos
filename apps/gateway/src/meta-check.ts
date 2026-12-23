@@ -37,14 +37,21 @@ async function readVerdict(env: Env, accountId: string, wabaId: string): Promise
 }
 
 /**
- * Once the WABA read succeeded, one best-effort read of its numbers' quality (`phone-quality.ts`),
- * which may pause or lift bulk sends (`bulk-pause.ts`). A failure is logged and never changes the
- * verdict: it cannot count toward a disconnect.
+ * Once the WABA read succeeded, one best-effort read of its numbers' quality (`phone-quality.ts`)
+ * and Cloud API status (`phone-status.ts`), which may pause or lift bulk sends (`bulk-pause.ts`),
+ * disconnect the WABA when every number dropped twice in a row (`coexistence_lapsed`), or
+ * reactivate a lapsed WABA once a number reports CONNECTED/CLOUD_API again. A failure is logged
+ * and never changes the verdict: it cannot count toward a Graph-refusal disconnect.
  */
 async function readQuality(env: Env, accountId: string, wabaId: string, token: string): Promise<void> {
   try {
     const phones = await readPhoneQuality(getAppConfig(env), wabaId, token);
-    await getControlPlaneStub(env).recordWabaQuality(accountId, wabaId, phones);
+    const outcome = await getControlPlaneStub(env).recordWabaQuality(accountId, wabaId, phones);
+    if (outcome === "disconnected") {
+      console.log(JSON.stringify({ event: "waba_disconnected", accountId, wabaId, reason: "coexistence_lapsed", source: "meta_check" }));
+    } else if (outcome === "reinstated") {
+      console.log(JSON.stringify({ event: "waba_reinstated", accountId, wabaId, reason: "coexistence_lapsed", source: "meta_check" }));
+    }
   } catch (error) {
     const code = error instanceof MetaGraphError ? error.code : null;
     console.warn(JSON.stringify({ level: "warn", event: "waba_quality_read_failed", accountId, wabaId, code, errorType: error instanceof Error ? error.name : "unknown" }));

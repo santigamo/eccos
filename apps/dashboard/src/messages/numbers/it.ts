@@ -118,6 +118,7 @@ export const it: NumbersCopy = {
       not_found: "Meta non trova più questo account WhatsApp Business, o non lo mostra più a Eccos.",
       token_invalid: "Meta non accetta più l'accesso che questo account ha concesso a Eccos.",
       no_permission: "Eccos non ha più il permesso di usare questo account WhatsApp Business.",
+      coexistence_lapsed: "Questo numero è uscito dalla WhatsApp Cloud API, probabilmente perché l'app WhatsApp Business non viene aperta da giorni. Apri l'app WhatsApp Business o ricollegalo.",
     },
     disconnectUnknown: "Meta non consente più a Eccos di usare questo account.",
     disconnectedWaysOut:

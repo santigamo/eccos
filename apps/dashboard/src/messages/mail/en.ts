@@ -118,7 +118,10 @@ export const en: MailCopy = {
         access_denied: (phone) =>
           `Meta answers the messages ${phone} sends with "Access denied" (#131005), and it does not look like the WhatsApp Business app's 24-hour restriction.`,
         webhook_failing: (phone) => `Your tool's address keeps refusing the messages Eccos forwards from ${phone}. They are stored safely.`,
-        waba_disconnected: (phone) => `${phone} is no longer connected to Eccos, so messages are not coming in or going out.`,
+        waba_disconnected: (phone, code) =>
+          code === "coexistence_lapsed"
+            ? `${phone} dropped off the WhatsApp Cloud API, likely because the WhatsApp Business app went unopened. Open the WhatsApp Business app or reconnect the number in Eccos to resume.`
+            : `${phone} is no longer connected to Eccos, so messages are not coming in or going out.`,
         connect_failed: (_phone, code) => `Meta stopped your last two attempts to connect a number${code ? ` (error #${code})` : ""}.`,
       },
       action: {

@@ -40,6 +40,7 @@ that reference, and `phoneNumberId` keeps the WABA that holds that number.
 | `reconnect_required` | `failed` | Connect the number again |
 | `setup_failed` | `pending`, `failed` | Any other setup failure |
 | `account_deleted`, `partner_removed`, `app_uninstalled`, `account_disabled`, `not_found`, `token_invalid`, `no_permission` | `disconnected` | Meta's cause |
+| `coexistence_lapsed` | `disconnected` | Every number dropped off the Cloud API, likely because the WhatsApp Business app went unopened; ask the customer to open it, or to connect again |
 
 New codes may be added; treat an unknown one as `setup_failed`.
 

@@ -129,6 +129,7 @@ export const en = {
       not_found: "Meta no longer finds this WhatsApp Business account, or no longer lets Eccos see it.",
       token_invalid: "Meta no longer accepts the access this account granted Eccos.",
       no_permission: "Eccos no longer has permission to use this WhatsApp Business account.",
+      coexistence_lapsed: "This number dropped off the WhatsApp Cloud API, likely because the WhatsApp Business app went unopened. Open the WhatsApp Business app or reconnect it.",
     } satisfies Record<WabaDisconnectReason, string>,
     disconnectUnknown: "Meta stopped letting Eccos use this account.",
     disconnectedWaysOut:

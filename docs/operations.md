@@ -657,6 +657,20 @@ mark it, both only on an `active` row:
   timeouts, throttling, Meta's own errors) and any other request error counts for nothing (read
   again in an hour), and a 2xx resets the count.
   Logged as `waba_meta_check`.
+- **Phone status (`coexistence_lapsed`).** After `GET /<wabaId>?fields=id` returns 200, the same
+  `GET /<wabaId>/phone_numbers?fields=id,quality_rating,whatsapp_business_manager_messaging_limit,status,platform_type,is_on_biz_app`
+  read stores each registered number's Cloud API status (`apps/gateway/src/phone-status.ts`, no extra
+  Graph call). Missing or `null` values are ignored. A reading of `status: DISCONNECTED`,
+  `platform_type: ON_PREMISE` and `is_on_biz_app: true` together increments `phone_disconnected_streak`; the first schedules a re-check
+  in an hour, and the second in a row confirms the number dropped off the Cloud API. A WABA is
+  marked `disconnected` with `disconnect_reason = 'coexistence_lapsed'` only when every registered
+  number is confirmed dropped; on a multi-phone WABA where another number stays connected, the WABA
+  stays `active` while proactive alerts raise `waba_disconnected` (`coexistence_lapsed`) naming the
+  dropped number. A reading of `CONNECTED` and `CLOUD_API` together resets the streak to `0`. For
+  7 days after a `coexistence_lapsed` disconnect, the cron keeps checking the WABA every hour and reactivates
+  it (`waba_reinstated`, queuing `waba_connected` for platform accounts) once any registered number
+  returns to `CONNECTED`/`CLOUD_API` (if the plan allows reviving it); after 7 days it stays
+  `disconnected` until a manual **Re-check** or **Reconnect**.
 - **Mass-failure guard.** When two or more WABAs of one run are refused definitively, that is a
   platform problem (the app, its secret, a Meta incident), not customers leaving: none of them is
   counted, all are read again in an hour, the run logs `waba_meta_check_suspended`, and one Telegram
@@ -683,8 +697,9 @@ that wants a different number removes the disconnected one first, which frees th
 re-registers it as `pending` and clears the disconnection.
 
 **Notices.** On an account with the [platform permission](#platform-permission), both sources,
-and a lifted ban, queue a platform notice (`waba_disconnected`, or `waba_connected` after
-`REINSTATE`) in the same control-plane transaction, in `waba_notice_handoffs`; other accounts get
+a lifted ban, and a `coexistence_lapsed` reactivation queue a platform notice (`waba_disconnected`,
+or `waba_connected` after `REINSTATE` or `coexistence_lapsed` recovery) in the same control-plane
+transaction, in `waba_notice_handoffs`; other accounts get
 none. It is handed to the WABA's Durable Object at once and, when that fails (`handoff-failed`
 logs), by the five-minute cron, backing off from 5 minutes up to 6 hours. A WABA's later notices
 wait behind its failing one, so they arrive in order, while other WABAs' go on. One not handed over
@@ -788,7 +803,7 @@ on the gateway; it uses no AI and does not depend on `COPILOT_ENABLED`.
 | `send_blocked` | the WABA's send state is `blocked` with a code in `SEND_BLOCK_CODE_LIST` (`10`, `2593184`, `131042`, `131031`, `368`) | a send is delivered | the number's test sheet with the fix (`/numbers?wabaId=…&test=…`) |
 | `access_denied` | a send failed with `#131005` since the last delivered one (within 7 days), and either no echo burst came before the first refusal (no hour with 20 or more Business app echoes in the 24 h before it), or a refusal came 24 h or more after the first | a later send is delivered, or 7 days pass with no refusal | `/messages?status=failed` |
 | `webhook_failing` | a forwarding target exists and either the last 3 finished batches all failed (the latest within 24 h), or a batch's current retry cycle started over 6 h ago (`retry_started_at`, its first failed attempt since it was last queued, never its arrival) | a batch is delivered, or the target is removed | `/deliveries?status=failed` |
-| `waba_disconnected` | the WABA is `disconnected` (code: the reason) or `failed` | it is `active` again, or removed | `/numbers?wabaId=…` |
+| `waba_disconnected` | the WABA is `disconnected` (code: the reason) or `failed`, or an `active` WABA has a registered number confirmed dropped off the Cloud API twice in a row (code: `coexistence_lapsed`) | it is `active` again with no confirmed dropped number, or removed | `/numbers?wabaId=…` |
 | `connect_failed` | two connect attempts within 7 days ended with a Meta error code (Embedded Signup session event, from the console or a connection link) and no WABA connected after them | a WABA connects (which forgets the errors), or they age out | `/numbers`, where a retry shows the fix card for Meta's error |
 
 **Why these thresholds.** `#131005` after a burst of identical messages from the Business app is

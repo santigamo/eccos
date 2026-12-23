@@ -424,9 +424,10 @@ export async function readWaba(cfg: MetaGraphConfig, wabaId: string, token: stri
 }
 
 /**
- * GET /<waba_id>/phone_numbers?fields=id,quality_rating,whatsapp_business_manager_messaging_limit:
- * each number's quality rating and its portfolio's messaging limit tier, every page, so a RED
- * number past the first is never missed; a failed page fails the read.
+ * GET /<waba_id>/phone_numbers?fields=id,quality_rating,whatsapp_business_manager_messaging_limit,status,platform_type,is_on_biz_app:
+ * each number's quality rating, its portfolio's messaging limit tier, and its Cloud API status,
+ * every page, so a RED or dropped number past the first is never missed; a failed page fails the read.
+ * `id` stays first so callers matching `/phone_numbers?fields=id` keep working.
  * https://developers.facebook.com/documentation/business-messaging/whatsapp/messaging-limits
  * (read 2026-12-12): `{"whatsapp_business_manager_messaging_limit": "TIER_250", "id": "..."}`.
  */
@@ -434,13 +435,30 @@ export async function readPhoneQuality(
   cfg: MetaGraphConfig,
   wabaId: string,
   token: string,
-): Promise<{ phoneNumberId: string; rating: string | null; limit: string | null }[]> {
-  const records = await phoneNumberRecords(cfg, wabaId, token, "?fields=id,quality_rating,whatsapp_business_manager_messaging_limit&limit=100");
+): Promise<
+  {
+    phoneNumberId: string;
+    rating: string | null;
+    limit: string | null;
+    status: string | null;
+    platformType: string | null;
+    isOnBizApp: boolean | null;
+  }[]
+> {
+  const records = await phoneNumberRecords(
+    cfg,
+    wabaId,
+    token,
+    "?fields=id,quality_rating,whatsapp_business_manager_messaging_limit,status,platform_type,is_on_biz_app&limit=100",
+  );
   const enumOf = (value: unknown) => (typeof value === "string" && /^[A-Z][A-Z0-9_]{0,63}$/.test(value) ? value : null);
   return records.map((phone) => ({
     phoneNumberId: phone.id as string,
     rating: enumOf(phone.quality_rating),
     limit: enumOf(phone.whatsapp_business_manager_messaging_limit),
+    status: enumOf(phone.status),
+    platformType: enumOf(phone.platform_type),
+    isOnBizApp: typeof phone.is_on_biz_app === "boolean" ? phone.is_on_biz_app : null,
   }));
 }
 
