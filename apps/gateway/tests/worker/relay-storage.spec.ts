@@ -523,6 +523,11 @@ describe("content received in relay-only once the account is back to full", () =
     expect(await rows("SELECT id FROM held_webhooks")).toEqual([]);
   });
 
+  it("covers a platform notice too", async () => {
+    await gatewayStub().acceptNotice(1, TEST_ACCOUNT_ID, { type: "waba_suspended", at: 1 }, await storage());
+    expect(await rows("SELECT relay FROM deliveries")).toEqual([{ relay: 1 }]);
+  });
+
   it("is marked too when an earlier release stored it, once the object starts again", async () => {
     await post(change("messages", text("wamid.RELAY")));
     await data((i) => {
