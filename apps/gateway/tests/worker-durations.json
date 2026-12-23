@@ -42,6 +42,7 @@
   "outbound-send-logs.spec.ts": 200,
   "provisioning.spec.ts": 2100,
   "readiness.spec.ts": 0,
+  "relay-media.spec.ts": 600,
   "relay-storage.spec.ts": 800,
   "remove-waba.spec.ts": 700,
   "retention.spec.ts": 1100,

@@ -37,6 +37,7 @@ import { exportCooldownMs } from "./export-usage";
 import { isSubscriptionRequired, SEND_REFUSED_ERROR, SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { reconcileWabaPhones } from "./phone-reconcile";
 import { reconcilePendingWabas, reconcileWaba } from "./provisioning";
+import { openLiveMedia } from "./relay-media";
 import { RELAY_ONLY, refusesHistorySharing, type StorageStamp } from "./relay-storage";
 import { syncFieldsByWaba } from "./sync-capture";
 import { parseAccountUpdates } from "@eccos/core/account-update";
@@ -1559,6 +1560,36 @@ app.get("/v1/wabas/:wabaId/export", async (c) => {
 
 const MEDIA_ID_PATTERN = /^\d{1,32}$/;
 
+/** A relay-only account's file, straight from Meta: nothing is stored. */
+async function liveMedia(c: AppContext, cid: string, account: RequestAccount, mediaId: string): Promise<Response> {
+  const waba = await ownedWaba(c.env, account, requestedWabaId(c));
+  if (!waba) return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  const { wabaId } = waba;
+  const phone = resolvePhone(c, waba, { phone_number_id: c.req.query("phone_number_id") });
+  if (!phone.ok) {
+    logEvent("media_get", cid, 400, { wabaId, reason: "invalid_phone" });
+    return c.json({ ok: false, error: phone.error }, 400);
+  }
+  const limiter = c.env.READ_RATE_LIMITER;
+  if (limiter && !(await limiter.limit({ key: `${account.accountId}:${wabaId}` })).success) {
+    logEvent("media_get", cid, 429, { wabaId });
+    return c.json({ ok: false, error: "rate limited" }, 429);
+  }
+  const media = await openLiveMedia({
+    mediaId,
+    phoneNumberId: phone.phoneNumberId,
+    token: waba.metaAccessToken,
+    graphVersion: getAppConfig(c.env).META_GRAPH_VERSION,
+    fetch: watched(c, wabaId),
+  });
+  if (!media.ok) {
+    logEvent("media_get", cid, media.status, { wabaId, reason: media.reason });
+    return c.json({ ok: false, error: media.error }, media.status);
+  }
+  logEvent("media_get", cid, 200, { wabaId, size: media.size });
+  return new Response(media.body, { headers: media.headers });
+}
+
 app.get("/v1/wabas/:wabaId/media/:mediaId", async (c) => {
   const cid = correlationId(c);
   const account = c.get("account") ?? null;
@@ -1567,9 +1598,8 @@ app.get("/v1/wabas/:wabaId/media/:mediaId", async (c) => {
   if (!account) return c.json({ ok: false, error: "unauthorized" }, 401);
   const storage = await ownedStorage(c.env, account, wabaId);
   if (!storage) return c.json({ ok: false, error: "WABA is not configured" }, 404);
-  const relay = relayOnly(c, cid, "media_get", wabaId, storage);
-  if (relay) return relay;
   if (!MEDIA_ID_PATTERN.test(mediaId)) return c.json({ ok: false, error: "media not found" }, 404);
+  if (storage.mode === "relay") return liveMedia(c, cid, account, mediaId);
   const state = await getGatewayStubForWaba(c.env, wabaId).mediaState(mediaId);
   const stored = state === "stored" ? await getMedia(c.env.MEDIA, wabaId, mediaId) : null;
   if (!stored) {

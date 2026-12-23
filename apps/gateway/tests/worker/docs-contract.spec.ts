@@ -1074,6 +1074,63 @@ describe("data-endpoints.md", () => {
   });
 });
 
+describe("data-endpoints.md relay-only media", () => {
+  const section = dataMd.slice(dataMd.indexOf("### Relay-only accounts"), dataMd.indexOf("## Events"));
+  const rows = tableRows(section, "| Status");
+  const file = (extra: object = {}) =>
+    json({ url: "https://cdn.example/f", mime_type: "image/jpeg", sha256: "ab".repeat(32), file_size: 4, ...extra });
+  const media = (wabaId = TEST_WABA_ID) => call({ path: `/v1/wabas/${wabaId}/media/9001`, method: "GET" });
+
+  const drivers: Record<string, () => Promise<Response>> = {
+    "200": () => {
+      mockMeta(() => new Response("jpeg")).mockImplementationOnce(async () => file());
+      return media();
+    },
+    "400": () => media(MULTI),
+    "404": () => {
+      mockMeta(() => json({ error: { code: 100, error_subcode: 33 } }, 400));
+      return media();
+    },
+    "413": () => {
+      const megabytes = Number(rows.find(([status]) => status === "413")![1]!.match(/(\d+) MB/)![1]);
+      mockMeta(() => file({ file_size: megabytes * 1024 * 1024 + 1 }));
+      return media();
+    },
+    "429": () => {
+      (env as { READ_RATE_LIMITER?: RateLimit }).READ_RATE_LIMITER = { limit: async () => ({ success: false }) };
+      return media();
+    },
+    "502": () => {
+      mockMeta(() => json({}, 500));
+      return media();
+    },
+  };
+
+  beforeEach(() =>
+    runInDurableObject(getControlPlaneStub(env), (cp) => {
+      cp.sql.exec("UPDATE accounts SET storage_mode = 'relay' WHERE account_id = ?", TEST_ACCOUNT_ID);
+    }),
+  );
+
+  it("has a driver for every row", () => {
+    expect(rows.map(([status]) => status)).toEqual(Object.keys(drivers));
+  });
+
+  it.each(rows)("%s: %s", async (status, meaning) => {
+    const res = await drivers[status!]!();
+    expect(res.status).toBe(Number(status));
+    if (status === "200") {
+      for (const header of codeSpans(meaning!)) expect(res.headers.get(header), header).not.toBeNull();
+      expect(await res.text()).toBe("jpeg");
+      return;
+    }
+    const documented = codeSpans(meaning!)[0]!;
+    const body = await res.json();
+    if (documented.startsWith("{")) expect(body).toEqual(JSON.parse(documented));
+    else expect(body).toMatchObject({ ok: false });
+  });
+});
+
 describe("data-endpoints.md events", () => {
   const section = dataMd.slice(
     dataMd.indexOf("## Events"),
