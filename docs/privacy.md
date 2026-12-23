@@ -89,8 +89,10 @@ retention model so message content ages out before the operational audit trail d
     `deliveries` rows are deleted entirely.
   - **Coexistence sync payloads have fixed terms.** The raw copy (`sync_payloads` and
     `sync_payload_parts`) is deleted **30 days after it was applied** to the conversation store. One
-    that was not applied, or in which Meta reported an error, is deleted **90 days after it
-    arrived**, or after an operator last had the payloads reprocessed. The messages and contacts
+    in which Meta reported an error, or that could not be applied, is deleted **90 days after it was
+    read or given up on**. One still waiting is applied however old it is; if nothing will apply it any
+    more (the WABA was removed, or its account is relay-only), it is deleted **90 days after it arrived**,
+    or after an operator last had the payloads reprocessed. The messages and contacts
     built from it stay, under the workspace's window. A deleted payload leaves only the SHA-256 of
     its webhook, with no content, so a retry from Meta is not stored again. The raw
     copy is never forwarded to the subscriber nor included in the export. Per-number erasure
@@ -268,8 +270,11 @@ operator account).
     names: its content is in the conversation store, where other people's conversations stay as
     they were. Only the SHA-256 of each webhook stays, so a retry from Meta does not bring the
     copy back. The per-table counts do not include them;
-  - the number is recorded in `erased_numbers`, so history and app-state sync data that is
-    still held raw is not written back into the store when it is applied.
+  - media details that wait for their message (`history_media`) are deleted when they carry the id of
+    an erased message, or of one skipped later because its customer was erased;
+  - the number is recorded in `erased_numbers`, with the BSUIDs that a raw payload still to be applied
+    pairs with it, so history and app-state sync data that is still held raw is not written back into
+    the store when it is applied.
 
   Known limitations: (a) status events whose outbound/echo row already aged out of retention
   can no longer be linked to the number — by then they contain no phone number or content,
@@ -281,7 +286,11 @@ operator account).
   media object that cannot be deleted stays queued for the alarm, which retries it, and the
   erasure call reports the failure so it can be repeated; (e) a raw sync payload not applied yet, or
   parked because it could not be, is kept and can still contain the erased person until its own term
-  (§2).
+  (§2); (f) for a media message the business sent, Meta can deliver the caption and media id apart,
+  naming no customer. While its message has not been stored nothing ties it to a person, so an
+  erasure leaves it in `history_media`, which no conversation shows, until the workspace's window
+  passes, or until the WABA's storage is deleted if there is no window; (g) a BSUID that nothing
+  stored pairs with the erased number is not recognised as the same person.
 - Beyond that there is **no full "purge everything now" action** in `GatewayApi`. To wipe the
   entire store immediately, an operator must either wait for the alarm-driven prune, or
   delete/reset the Durable Object (e.g. via a new `wrangler.jsonc` migration that deletes the

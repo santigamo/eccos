@@ -50,7 +50,7 @@ import {
 import { TemplateDefinitions } from "./template-definitions";
 import type { EccosControlPlane, ForwardTarget, ForwardingRoute } from "./control-plane";
 import { getControlPlaneStub } from "./control-plane-stub";
-import { type HistoryMessage, type SyncItem, mapSyncItem, syncItems } from "./history";
+import { type HistoryMessage, type SyncItem, mapSyncItem, syncItemPairs, syncItems } from "./history";
 import {
   DOWNLOAD_TIMEOUT_MS,
   downloadMetaMedia,
@@ -2986,9 +2986,7 @@ export class EccosGateway extends DurableObject<Env> {
     if (!key) {
       return { ok: false, error: "invalid phone number: expected at least 5 digits or a BSUID" };
     }
-    // The list below exists for the raw sync payloads, which a relay-only account does not store.
-    const remembers =
-      this.adoptStorage(storage) !== "relay" || this.sql.exec("SELECT 1 FROM sync_payloads LIMIT 1").toArray().length > 0;
+    const relay = this.adoptStorage(storage) === "relay";
     const counts: ErasureCounts = {
       inboundEventsDeleted: 0,
       outboundMessagesDeleted: 0,
@@ -2998,14 +2996,13 @@ export class EccosGateway extends DurableObject<Env> {
       contactsDeleted: 0,
     };
     this.ctx.storage.transactionSync(() => {
+      // The raw sync payloads already applied: their content is in the store erased below.
+      deleteAppliedSyncPayloads(this.sql, Date.now());
+      // The erased numbers are listed for the raw payloads left. A relay-only account stores no new one.
+      const remembers = !relay || this.sql.exec("SELECT 1 FROM sync_payloads LIMIT 1").toArray().length > 0;
       // One customer may be known by a phone number and by BSUIDs: erase them all.
-      const phone = this.customerKey(key);
-      const keys = new Set([key, phone]);
-      for (const row of this.sql
-        .exec(`SELECT user_id FROM customer_ids WHERE wa_id = ? OR user_id = ?`, phone, key)
-        .toArray()) {
-        keys.add(row.user_id as string);
-      }
+      const keys = new Set([key]);
+      const pendingPairs = this.pendingSyncPairs();
 
       // 1. Inbound events whose event JSON names the customer. Meta emits phone
       //    numbers digits-only and BSUIDs whole, so LIKE on the key is a safe
@@ -3020,6 +3017,15 @@ export class EccosGateway extends DurableObject<Env> {
       const inboundIds = new Set<number>();
       for (let size = 0; size !== keys.size; ) {
         size = keys.size;
+        const known = JSON.stringify([...keys]);
+        for (const row of this.sql
+          .exec(`SELECT user_id, wa_id FROM customer_ids WHERE wa_id IN ${JSON_IDS} OR user_id IN ${JSON_IDS}`, known, known)
+          .toArray()) {
+          keys.add(row.user_id as string).add(row.wa_id as string);
+        }
+        for (const pair of pendingPairs) {
+          if (keys.has(pair.waId) || keys.has(pair.userId)) keys.add(pair.waId).add(pair.userId);
+        }
         const patterns = [...keys].map((k) => `%${k}%`);
         const likes = patterns.map(() => "payload LIKE ?").join(" OR ");
         for (const row of this.sql
@@ -3049,7 +3055,7 @@ export class EccosGateway extends DurableObject<Env> {
           if (pair) keys.add(pair.waId).add(pair.userId);
         }
       }
-      // Recorded first: a reprocess of the raw sync payloads must not bring this customer back.
+      // Recorded first: applying the raw sync payloads left must not bring this customer back.
       for (const k of keys) {
         this.sql.exec(`DELETE FROM customer_ids WHERE wa_id = ? OR user_id = ?`, k, k);
         if (remembers) this.sql.exec(`INSERT OR IGNORE INTO erased_numbers (digits, erased_at) VALUES (?, ?)`, k, Date.now());
@@ -3165,17 +3171,15 @@ export class EccosGateway extends DurableObject<Env> {
       }
       const waIdList = JSON.stringify([...waIds]);
       const mediaIds = this.mediaIdsOf(`wa_id IN ${JSON_IDS}`, waIdList);
-      counts.messagesDeleted = this.sql
-        .exec(`DELETE FROM messages WHERE wa_id IN ${JSON_IDS} RETURNING id`, waIdList)
-        .toArray().length;
+      const messages = this.sql.exec(`DELETE FROM messages WHERE wa_id IN ${JSON_IDS} RETURNING id`, waIdList).toArray();
+      counts.messagesDeleted = messages.length;
+      for (const row of messages) wamids.add(row.id as string);
+      this.sql.exec(`DELETE FROM history_media WHERE id IN ${JSON_IDS}`, JSON.stringify([...wamids]));
       counts.contactsDeleted = this.sql
         .exec(`DELETE FROM contacts WHERE wa_id IN ${JSON_IDS} RETURNING wa_id`, waIdList)
         .toArray().length;
       this.sql.exec(`DELETE FROM conversation_reads WHERE wa_id IN ${JSON_IDS}`, waIdList);
       this.tombstoneUnreferencedMedia(mediaIds);
-
-      // 6. The raw sync payloads already applied: their content is in the store erased above.
-      deleteAppliedSyncPayloads(this.sql, Date.now());
     });
     // The R2 objects go in the same request, so a successful erasure has deleted
     // its media. If R2 refuses, the tombstones keep the work queued: the alarm
@@ -3729,9 +3733,6 @@ export class EccosGateway extends DurableObject<Env> {
     if (retention === "unavailable") return SYNC_RETRY_MS;
     const { days } = retention;
     const cutoff = days === null ? null : now - days * DAY_MS;
-    const erased = new Set(
-      this.sql.exec(`SELECT digits FROM erased_numbers`).toArray().map((row) => row.digits as string),
-    );
     let budget = SYNC_BATCH_UNITS;
     for (const row of this.sql
       .exec(`SELECT id, cursor, attempts, byte_size FROM sync_payloads WHERE processed_at IS NULL ORDER BY id`)
@@ -3756,6 +3757,7 @@ export class EccosGateway extends DurableObject<Env> {
         this.parkSyncPayload(id, now, `unreadable payload: ${String(error).slice(0, 200)}`);
         continue;
       }
+      const erased = this.erasedKeys(items);
       const cursor = Number(row.cursor);
       const end = Math.min(items.length, cursor + budget);
       let sharingOff = false;
@@ -3871,11 +3873,13 @@ export class EccosGateway extends DurableObject<Env> {
       );
       return unit.code === SMB_APP_DATA_HISTORY_SHARING_OFF_CODE;
     }
-    if (unit.pair && (erased.has(unit.pair.waId) || erased.has(unit.pair.userId))) return false;
-    if (unit.kind === "message") this.learnCustomerPair(unit.pair);
+    const named = [unit.kind === "message" ? unit.message.waId : unit.waId, unit.pair?.waId, unit.pair?.userId];
+    if (named.some((id) => id != null && erased.has(id))) {
+      if (unit.kind === "message") this.sql.exec(`DELETE FROM history_media WHERE id = ?`, unit.message.id);
+      return false;
+    }
+    this.learnCustomerPair(unit.pair);
     if (unit.kind === "contact") {
-      if (erased.has(unit.waId)) return false;
-      this.learnCustomerPair(unit.pair);
       const waId = this.customerKey(unit.waId);
       if (unit.action === "remove") {
         // The contact stays (its messages stay); only the name Meta gave goes.
@@ -3891,7 +3895,7 @@ export class EccosGateway extends DurableObject<Env> {
       );
       return false;
     }
-    this.storeHistoryMessage(unit.message, erased, now, cutoff);
+    this.storeHistoryMessage(unit.message, now, cutoff);
     return false;
   }
 
@@ -3899,7 +3903,7 @@ export class EccosGateway extends DurableObject<Env> {
    * media placeholder takes the media reference of the message with the same id, so the
    * placeholder and the separate media webhook agree whichever arrives first. A message
    * older than `cutoff` (the workspace window) is not stored. */
-  private storeHistoryMessage(message: HistoryMessage, erased: Set<string>, now: number, cutoff: number | null): void {
+  private storeHistoryMessage(message: HistoryMessage, now: number, cutoff: number | null): void {
     if (cutoff !== null && message.at < cutoff) return;
     if (message.waId === null) {
       // A media webhook naming no customer: it completes its placeholder if one is stored,
@@ -3928,7 +3932,6 @@ export class EccosGateway extends DurableObject<Env> {
       );
       return;
     }
-    if (erased.has(message.waId)) return;
     let stored = { ...message, waId: this.customerKey(message.waId) };
     if (message.type === "media_placeholder") {
       const orphan = this.sql
@@ -3968,6 +3971,46 @@ export class EccosGateway extends DurableObject<Env> {
       stored.waId,
       now,
     );
+  }
+
+  /** The phone/BSUID pairs named by the payloads still to be applied, for an erasure. */
+  private pendingSyncPairs(): ReturnType<typeof syncItemPairs> {
+    return this.sql
+      .exec(`SELECT id FROM sync_payloads WHERE processed_at IS NULL AND byte_size <= ?`, SYNC_MAX_BYTES)
+      .toArray()
+      .flatMap((row) => {
+        try {
+          return syncItems(JSON.parse(this.syncPayloadBody(row.id as number)), this.wabaIdForOps()).flatMap(syncItemPairs);
+        } catch {
+          return []; // Unreadable: the alarm parks it.
+        }
+      });
+  }
+
+  /** Every id of the erased customers: the listed ones, those `customer_ids` learned since, and those
+   * `items` pair with them, which join the list so that later payloads skip them too. */
+  private erasedKeys(items: SyncItem[]): Set<string> {
+    while (true) {
+      const erased = new Set(
+        this.sql
+          .exec(
+            `WITH RECURSIVE erased(id) AS (
+               SELECT digits FROM erased_numbers
+               UNION
+               SELECT CASE c.user_id WHEN erased.id THEN c.wa_id ELSE c.user_id END
+               FROM erased JOIN customer_ids c ON c.user_id = erased.id OR c.wa_id = erased.id
+             ) SELECT id FROM erased`,
+          )
+          .toArray()
+          .map((row) => row.id as string),
+      );
+      if (erased.size === 0) return erased;
+      const linked = items.flatMap(syncItemPairs).filter((pair) => erased.has(pair.waId) !== erased.has(pair.userId));
+      if (linked.length === 0) return erased;
+      for (const id of linked.flatMap((pair) => [pair.waId, pair.userId])) {
+        this.sql.exec(`INSERT OR IGNORE INTO erased_numbers (digits, erased_at) VALUES (?, ?)`, id, Date.now());
+      }
+    }
   }
 
   /** The raw body of a sync payload, joined from its parts. */

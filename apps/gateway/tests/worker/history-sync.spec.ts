@@ -439,6 +439,67 @@ describe("reprocessing", () => {
     await expectErased();
   });
 
+  describe("a pending payload applied after an erasure", () => {
+    const BSUID = "US.13491208655302741918";
+    const erase = (id: string) => runInDurableObject(gatewayStub(), (i: EccosGateway) => i.eraseByPhone(id));
+    /** A chat of a customer Meta names by BSUID only. */
+    const bsuidChat = (id: string) =>
+      historyChunk([thread(BSUID, [{ ...textMessage(CUSTOMER, id, "1700000000", "secret"), from: undefined, from_user_id: BSUID }])]);
+    const linked = envelope("smb_app_state_sync", {
+      messaging_product: "whatsapp",
+      metadata: METADATA,
+      state_sync: [{ type: "contact", contact: { full_name: "Erased Contact", phone_number: CUSTOMER, user_id: BSUID }, action: "add" }],
+    });
+    const stored = async () => [await query(`SELECT id FROM messages ORDER BY id`), await query(`SELECT wa_id FROM contacts`)];
+
+    it("skips a BSUID that only a later pending payload links to the erased number", async () => {
+      await capture(bsuidChat("wamid.P1"), "history");
+      await capture(linked, "smb_app_state_sync");
+      expect(await erase(CUSTOMER)).toMatchObject({ ok: true });
+      await drain();
+      expect(await stored()).toEqual([[], []]);
+    });
+
+    it("skips a BSUID that a webhook arriving after the erasure links to it, there and from then on", async () => {
+      await erase(CUSTOMER);
+      await capture({ ...linked, entry: [...bsuidChat("wamid.P2").entry, ...linked.entry] }, "history,smb_app_state_sync");
+      await drain();
+      await capture(bsuidChat("wamid.P3"), "history");
+      await drain();
+      expect(await stored()).toEqual([[], []]);
+    });
+
+    it.each([
+      ["the phone was erased and the payload names the BSUID", CUSTOMER, bsuidChat("wamid.P4")],
+      ["the BSUID was erased and the payload names the phone", BSUID, historyChunk([thread(CUSTOMER, [textMessage(CUSTOMER, "wamid.P5", "1700000000", "secret")])])],
+    ])("skips history when %s, linked by a message received since", async (_name, erasedId, payload) => {
+      await capture(payload, "history");
+      await erase(erasedId);
+      await runInDurableObject(gatewayStub(), (i: EccosGateway) =>
+        i.ingest([{ type: "reply", from: CUSTOMER, fromUserId: BSUID, messageId: "wamid.NEW", text: "hi again", at: Date.now() }]),
+      );
+      await drain();
+      expect(await stored()).toEqual([[{ id: "wamid.NEW" }], [{ wa_id: CUSTOMER }]]);
+    });
+  });
+
+  it("erases the media that waits for a message of the erased customer, and no other", async () => {
+    const waiting = () => query(`SELECT id FROM history_media ORDER BY id`);
+    await runInDurableObject(gatewayStub(), (i: EccosGateway) =>
+      i.ingest([{ type: "echo", to: CUSTOMER, messageId: "wamid.HM1", text: "sent live", at: Date.now() }]),
+    );
+    for (const id of ["wamid.HM1", "wamid.HM2", "wamid.HM3"]) await capture(mediaWebhook(BUSINESS, id, "1700000000", "secret"), "history");
+    await drain();
+    expect(await waiting()).toHaveLength(3);
+    await capture(historyChunk([thread(CUSTOMER, [placeholder(BUSINESS, "wamid.HM2", "1700000000")])]), "history");
+
+    await runInDurableObject(gatewayStub(), (i: EccosGateway) => i.eraseByPhone(CUSTOMER));
+    expect(await waiting()).toEqual([{ id: "wamid.HM2" }, { id: "wamid.HM3" }]);
+    // The payload still pending names the customer of the second.
+    await drain();
+    expect(await waiting()).toEqual([{ id: "wamid.HM3" }]);
+  });
+
   it("applies a payload larger than one batch in bounded passes", async () => {
     const messages = Array.from({ length: 450 }, (_, n) =>
       textMessage(CUSTOMER, `wamid.B${n}`, String(1700000000 + n), `m${n}`),
