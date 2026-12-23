@@ -667,6 +667,7 @@ describe("template_send_test", () => {
 
   it.each([
     ["rate_limited", "Nothing was sent: this WhatsApp Business account reached its Eccos send rate limit, which it shares with the API and the console. Wait a minute before sending again, and do not retry in a loop."],
+    ["waba_suspended", "Nothing was sent: Eccos suspended this WhatsApp Business account, so it cannot send messages; the workspace's other accounts still can. Do not retry; the workspace owner should contact Eccos support."],
     ["recipient_not_allowlisted", expect.stringContaining("only sends to numbers on its allowed list")],
     ["template_not_found", 'Nothing was sent: Meta has no approved translation of "order_update" in en_US. Call templates_list to check its status and languages.'],
     ["parameter_mismatch", expect.stringContaining("Meta expected different parameters")],

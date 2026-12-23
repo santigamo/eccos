@@ -1,6 +1,7 @@
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import { sha256Hex } from "./encoding";
 import { getGatewayStubForWaba } from "./gateway-stub";
+import type { StorageStamp } from "./relay-storage";
 
 /**
  * Webhook batches of a registered WABA that is not active: `pending` (first provisioning or a
@@ -29,6 +30,7 @@ export interface HeldBatch {
   id: number;
   phoneNumberId: string | null;
   events: WhatsAppCallbackEvent[];
+  heldAt: number;
 }
 
 function heldEventCount(sql: SqlStorage): number {
@@ -59,12 +61,13 @@ export function holdBatch(
 
 export function heldBatches(sql: SqlStorage): HeldBatch[] {
   return sql
-    .exec("SELECT id, phone_number_id, events FROM held_webhooks ORDER BY id")
+    .exec("SELECT id, phone_number_id, events, held_at FROM held_webhooks ORDER BY id")
     .toArray()
     .map((row) => ({
       id: Number(row.id),
       phoneNumberId: (row.phone_number_id as string | null) ?? null,
       events: JSON.parse(row.events as string) as WhatsAppCallbackEvent[],
+      heldAt: Number(row.held_at),
     }));
 }
 
@@ -88,9 +91,9 @@ export function replaceHeld(sql: SqlStorage, id: number, events: WhatsAppCallbac
 
 /** Releases the WABA's held batches. A failure leaves them held, for the next webhook's
  * ingest (`heldPending`) to retry, or for the sweep to expire. */
-export async function releaseHeldBatches(env: Env, wabaId: string, phoneNumberIds: string[]): Promise<void> {
+export async function releaseHeldBatches(env: Env, wabaId: string, phoneNumberIds: string[], storage: StorageStamp): Promise<void> {
   try {
-    await getGatewayStubForWaba(env, wabaId).releaseHeld(phoneNumberIds);
+    await getGatewayStubForWaba(env, wabaId).releaseHeld(phoneNumberIds, storage);
   } catch (error) {
     console.warn(
       JSON.stringify({

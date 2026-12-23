@@ -50,8 +50,12 @@ export function broadcastFailureCopy(
       return { title: f.subscriptionRequired, detail: null, actions: [] };
     case "account_suspended":
       return { title: f.accountSuspended, detail: null, actions: [] };
+    case "waba_suspended":
+      return { title: f.wabaSuspended, detail: null, actions: [] };
     case "bulk_paused":
       return { title: f.bulkPaused(failure.detail), detail: null, actions: [] };
+    case "relay_only":
+      return { title: f.relayOnly, detail: null, actions: [] };
     case "setup_window":
       return { title: f.setupWindow, detail: null, actions: [] };
     case "no_phone":

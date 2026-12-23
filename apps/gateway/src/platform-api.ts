@@ -14,6 +14,7 @@ export function platformWaba(waba: WabaAccess): PlatformWaba {
     wabaId: waba.wabaId,
     reference: waba.reference,
     status: waba.status,
+    ...(waba.suspended ? { suspended: true as const } : {}),
     ...(reason ? { reason } : {}),
     ...(waba.sessionId ? { sessionId: waba.sessionId } : {}),
     phones: waba.phones,

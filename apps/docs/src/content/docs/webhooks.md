@@ -33,7 +33,8 @@ x-idempotency-key: <the batch's key>
   [WABAs and references](/wabas)). New top-level keys may be added: ignore the ones you do not
   know rather than rejecting the request.
 - On an account with [connect sessions](/connect-sessions) enabled, a batch can also hold one
-  notice from Eccos: [`waba_connected` or `waba_disconnected`](/connect-sessions#notices), or
+  notice from Eccos: [`waba_connected`, `waba_disconnected`, `waba_suspended` or
+  `waba_unsuspended`](/connect-sessions#notices), or
   [`template_status`](#template-status-notices), never mixed with WhatsApp [events](/event-reference).
 - The body is a **batch** of one or more events, and batches can arrive out of order. `at` is
   Meta's timestamp (whole seconds, times 1000), so statuses often tie; do not sort by it. Handle
@@ -48,7 +49,7 @@ x-idempotency-key: <the batch's key>
   events in its callbacks), and an erasure rewrites queued batches, which changes their key.
   Deduplicate per event: by `messageId` for incoming messages and echoes, and by
   `(transportMessageId, type)` for statuses, by `(scheduleKey, at)` for `scheduled_failed`, by
-  `(wabaId, type, at)` for `waba_connected` and `waba_disconnected`, and by
+  `(wabaId, type, at)` for the `waba_*` notices, and by
   `(wabaId, templateId, language, status, at)` for `template_status`.
 
 ## Template status notices

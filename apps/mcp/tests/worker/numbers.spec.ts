@@ -492,6 +492,38 @@ describe("number_health_get", () => {
     expect(result.detail.endsWith(` ${call_}`)).toBe(true);
   });
 
+  it("says a suspended WABA still receives and forwards, and who to contact", async () => {
+    await gatewayStub.seed("acct-a", {
+      resources: accountResources("acct-a", [activeWaba("waba-1", "acct-a", ["111"])]),
+      status: { "waba-1": STATUS },
+      health: {
+        "waba-1": {
+          wabaId: "waba-1",
+          health: "unhealthy",
+          reason: "waba_suspended",
+          status: "active",
+          target: "account",
+          lastForward: null,
+          held: 0,
+          sendState: "verified",
+          blockCode: null,
+          bulkPause: null,
+          quality: null,
+        },
+      },
+    });
+    const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]));
+    const result = await call(client, "number_health_get");
+    await client.close();
+
+    expect(result.structuredContent).toMatchObject({
+      reason: "waba_suspended",
+      detail:
+        "Unhealthy: Eccos suspended this WhatsApp Business account: nothing is sent from it, while incoming messages still arrive and are forwarded. The workspace's other accounts are not affected. The person should contact Eccos support.",
+      nextTool: null,
+    });
+  });
+
   it("tells a viewer with no WABA who can connect one", async () => {
     await seedA();
     const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]));
