@@ -51,6 +51,7 @@ import type { FunnelMailInput } from "@eccos/gateway-contract/funnel-mail";
 import {
   ACTIVATION_WINDOW_MS,
   type ActivationTrigger,
+  CANCELLED_MAIL_DELAY_MS,
   FUNNEL_COLUMNS,
   FUNNEL_MAIL_MAX_AGE_MS,
   FUNNEL_MAIL_SCHEMA,
@@ -1733,7 +1734,17 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (paid && this.funnelRow(id).connected_at) {
       funnelEvent("paid", id, this.organizationOf(id), { from: stored.billingStatus });
     }
-    return this.getAccountBilling(id) as AccountBilling;
+    const updated = this.getAccountBilling(id) as AccountBilling;
+    const cancelledNow =
+      updated.billingStatus === "cancelled" &&
+      (stored.billingStatus !== "cancelled" || stored.subscriptionId !== updated.subscriptionId);
+    if (cancelledNow && updated.subscriptionId && this.billingOn()) {
+      const kind = `cancelled:${updated.subscriptionId}`;
+      // Undone and repeated: the delay starts again. An undo itself touches nothing: the console asks Creem before it sends.
+      this.sql.exec("DELETE FROM funnel_mail WHERE account_id = ? AND kind = ? AND sent_at IS NULL", id, kind);
+      this.queueFunnelMail(id, { kind: "cancelled", subscriptionId: updated.subscriptionId }, kind);
+    }
+    return updated;
   }
 
   private billingOn(): boolean {
@@ -1782,17 +1793,21 @@ export class EccosControlPlane extends DurableObject<Env> {
   }
 
   /**
-   * Queues one funnel email, once per account and kind. An account without an organization
+   * Queues one funnel email, once per account and `outboxKind`. An account without an organization
    * has no one to mail; without the `FUNNEL_MAIL` binding nothing is queued, so a binding
    * added later never sends a backlog.
    */
-  private queueFunnelMail(accountId: string, mail: DistributiveOmit<FunnelMailInput, "organizationId" | "accountId">): void {
+  private queueFunnelMail(
+    accountId: string,
+    mail: DistributiveOmit<FunnelMailInput, "organizationId" | "accountId">,
+    outboxKind: string = mail.kind,
+  ): void {
     const organizationId = this.organizationOf(accountId);
     if (!organizationId || !funnelMailer(this.env)) return;
     this.sql.exec(
       "INSERT OR IGNORE INTO funnel_mail (account_id, kind, input, queued_at) VALUES (?, ?, ?, ?)",
       accountId,
-      mail.kind,
+      outboxKind,
       JSON.stringify({ ...mail, organizationId, accountId }),
       Date.now(),
     );
@@ -1810,7 +1825,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (!mailer || !this.billingOn()) return done;
     const now = Date.now();
     for (const [kind, maxAge] of Object.entries(FUNNEL_MAIL_MAX_AGE_MS)) {
-      // A proactive alert's kind carries its raise after the name (`alertMailKind`).
+      // A proactive alert's kind carries its raise after the name (`alertMailKind`), a cancellation's its subscription.
       this.sql.exec(
         "UPDATE funnel_mail SET sent_at = 0 WHERE sent_at IS NULL AND (kind = ? OR kind LIKE ?) AND queued_at < ?",
         kind,
@@ -1822,15 +1837,24 @@ export class EccosControlPlane extends DurableObject<Env> {
       .exec(
         // Alert emails go only from the cron's full pass, right after its scan reconciled them, and
         // never while the flag is off: it is also their kill switch.
-        `SELECT account_id, kind, input FROM funnel_mail WHERE sent_at IS NULL ${accountId ? "AND account_id = ?" : ""}
+        `SELECT account_id, kind, input, queued_at FROM funnel_mail WHERE sent_at IS NULL
+          AND (kind NOT LIKE 'cancelled:%' OR queued_at <= ?) ${accountId ? "AND account_id = ?" : ""}
           ${accountId || !proactiveAlertsOn(this.env) ? "AND kind NOT LIKE 'proactive_alert:%'" : ""}`,
+        now - CANCELLED_MAIL_DELAY_MS,
         ...(accountId ? [accountId] : []),
       )
       .toArray();
     for (const row of rows) {
       try {
-        await withTimeout(mailer.sendFunnelEmail(JSON.parse(String(row.input)) as FunnelMailInput), FUNNEL_MAIL_TIMEOUT_MS);
-        this.sql.exec("UPDATE funnel_mail SET sent_at = ? WHERE account_id = ? AND kind = ?", Date.now(), row.account_id, row.kind);
+        const result = await withTimeout(mailer.sendFunnelEmail(JSON.parse(String(row.input)) as FunnelMailInput), FUNNEL_MAIL_TIMEOUT_MS);
+        // `queued_at`: a cancellation undone and repeated during the call queued a new row, still unsent.
+        const queued = [row.account_id, row.kind, row.queued_at];
+        if (result.status === "skipped" && String(row.kind).startsWith("cancelled:")) {
+          // Nobody was asked, so a later cancellation of the subscription still may.
+          this.sql.exec("DELETE FROM funnel_mail WHERE account_id = ? AND kind = ? AND queued_at = ?", ...queued);
+        } else {
+          this.sql.exec("UPDATE funnel_mail SET sent_at = ? WHERE account_id = ? AND kind = ? AND queued_at = ?", Date.now(), ...queued);
+        }
         done.sent += 1;
       } catch {
         console.warn(JSON.stringify({ level: "warn", area: "funnel", event: "mail-failed", accountId: row.account_id, kind: row.kind }));

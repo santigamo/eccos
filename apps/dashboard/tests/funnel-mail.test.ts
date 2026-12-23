@@ -3,7 +3,7 @@ import { Database } from "bun:sqlite";
 import { readFileSync } from "node:fs";
 import type { FunnelMailInput } from "@eccos/gateway-contract/funnel-mail";
 import { CaptureMailSender, MailProviderError, TEMPLATE_VARIABLES, type MailSender } from "../src/auth/mail";
-import { funnelMailSender, funnelRecipients, sendFunnelEmail, type FunnelDeps } from "../src/server/funnel-mail";
+import { funnelDeps, funnelMailSender, funnelRecipients, sendFunnelEmail, type FunnelDeps } from "../src/server/funnel-mail";
 import { noteConnectError, RECOVERY_DELAY_MS, runDueRecoveries, scheduleRecovery } from "../src/server/funnel-recovery";
 
 import { FUNNEL_TEMPLATES } from "../src/server/funnel-templates";
@@ -31,6 +31,7 @@ let sqlite: Database;
 let mail: CaptureMailSender;
 let phones: { displayPhoneNumber: string }[];
 let billingStatus: string;
+let creemStatus: Record<string, string>;
 
 function deps(overrides: Partial<FunnelDeps> = {}): FunnelDeps {
   return {
@@ -38,6 +39,7 @@ function deps(overrides: Partial<FunnelDeps> = {}): FunnelDeps {
     mail,
     origin: "https://console.eccos.chat",
     now: () => NOW,
+    creem: () => ({ subscription: async (id: string) => ({ id, status: creemStatus[id] }) as never }),
     gateway: {
       getOrganizationAccountLink: async (org: string) => (org === "org_1" ? { accountId: "acc_1", status: "active" } : null),
       listAccountResources: async () => ({ phones }) as never,
@@ -65,6 +67,7 @@ beforeEach(() => {
   mail = new CaptureMailSender();
   phones = [{ displayPhoneNumber: "+34 612 345 678" }];
   billingStatus = "setup";
+  creemStatus = {};
 });
 
 const activated: FunnelMailInput = {
@@ -290,6 +293,48 @@ describe("recipient language", () => {
   test("a user with no name is greeted in their language", async () => {
     sqlite.query(`update "user" set "name" = ' ', "locale" = 'it' where "id" = 'u1'`).run();
     expect((await funnelRecipients(d1(sqlite), "org_1"))[0]).toEqual({ email: "marta@clinicanorte.es", name: "a tutti", locale: "it", timeZone: "Europe/Madrid" });
+  });
+});
+
+describe("cancellation", () => {
+  const cancelled: FunnelMailInput = { kind: "cancelled", organizationId: "org_1", accountId: "acc_1", subscriptionId: "sub_1" };
+
+  test("asks why in each recipient's language, as a plain note with no link", async () => {
+    creemStatus.sub_1 = "scheduled_cancel";
+    sqlite.query(`update "user" set "locale" = 'es' where "id" = 'u2'`).run();
+    expect(await sendFunnelEmail(deps(), cancelled)).toEqual({ status: "sent", recipients: 2 });
+    expect(mail.sent.map((m) => [m.template, m.locale, m.variables])).toEqual([
+      ["funnel-cancelled", "en", { name: "Marta" }],
+      ["funnel-cancelled", "es", { name: "Leo" }],
+    ]);
+    const spanish = FUNNEL_TEMPLATES.find((t) => t.id === "funnel-cancelled-es")!;
+    expect(spanish.body_text).toContain("He visto que has cancelado la suscripción.");
+    expect(spanish.body_html).not.toContain("<a ");
+  });
+
+  test("is dropped unless Creem still has that subscription cancelled, whatever the stored status", async () => {
+    billingStatus = "cancelled";
+    creemStatus.sub_2 = "scheduled_cancel";
+    for (const status of ["active", "canceled"]) {
+      creemStatus.sub_1 = status;
+      expect(await sendFunnelEmail(deps(), cancelled)).toEqual({ status: "skipped", reason: "subscribed" });
+    }
+    expect(await sendFunnelEmail(deps({ creem: () => null }), cancelled)).toEqual({ status: "skipped", reason: "subscribed" });
+    expect(mail.sent).toEqual([]);
+  });
+
+  test("a half-set billing config fails only the cancellation, never the other emails", async () => {
+    const { creem } = funnelDeps({ DB: d1(sqlite), CREEM_API_KEY: "creem_key" } as unknown as Cloudflare.Env);
+    expect(await sendFunnelEmail(deps({ creem }), activated)).toEqual({ status: "sent", recipients: 2 });
+    await expect(sendFunnelEmail(deps({ creem }), cancelled)).rejects.toThrow("CREEM_WEBHOOK_SECRET");
+  });
+
+  test("is sent once per subscription, each under its own provider key", async () => {
+    creemStatus = { sub_1: "scheduled_cancel", sub_2: "scheduled_cancel" };
+    await sendFunnelEmail(deps(), cancelled);
+    expect(await sendFunnelEmail(deps(), cancelled)).toEqual({ status: "duplicate" });
+    await sendFunnelEmail(deps(), { ...cancelled, subscriptionId: "sub_2" });
+    expect(new Set(mail.sent.map((m) => m.idempotencyKey)).size).toBe(4);
   });
 });
 
