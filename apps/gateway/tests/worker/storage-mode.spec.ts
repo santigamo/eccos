@@ -767,6 +767,18 @@ describe("whose mode it is", () => {
     });
   });
 
+  it("the mode a removal's purge left does not reach what the next owner receives before its claim, after a restart too", async () => {
+    const theirs = { accountId: OTHER_ACCOUNT, mode: "full" as const, revision: 0 };
+    await stub(SECOND).purge(1, { accountId: TEST_ACCOUNT_ID, mode: "relay", revision: 1 });
+    await stub(SECOND).hold("PNID2", [{ type: "reply", from: PHONE, messageId: "wamid.EARLY", text: TEXT, at: 1 }], theirs);
+    await data(SECOND, (i) => (i as unknown as { initSchema: () => void }).initSchema());
+    await stub(SECOND).claimOwner(OTHER_ACCOUNT, null, theirs);
+    await stub(SECOND).releaseHeld(["PNID2"], theirs);
+
+    expect(await rows(SECOND, "SELECT id FROM messages")).toEqual([{ id: "wamid.EARLY" }]);
+    expect(await rows(SECOND, "SELECT relay FROM deliveries")).toEqual([{ relay: 0 }]);
+  });
+
   it("keeps the name a Worker of the release before reads a removal's purge by", async () => {
     await turn("relay");
     vi.spyOn(EccosGateway.prototype, "purge").mockRejectedValue(new Error("down"));
