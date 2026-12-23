@@ -471,6 +471,42 @@ describe("what was in flight at the change", () => {
     expect((await env.MEDIA.list()).objects.map((object) => object.key)).toEqual([`waba/${TEST_WABA_ID}/media/2`]);
   });
 
+  it("a claim overtaken by a later one deletes nothing of the owner that claimed since", async () => {
+    await env.MEDIA.put(`waba/${TEST_WABA_ID}/media/1`, "old");
+    const gate = new Gate();
+    const list = env.MEDIA.list.bind(env.MEDIA);
+    vi.spyOn(env.MEDIA, "list").mockImplementationOnce(async (options) => {
+      await gate.pass();
+      return list(options);
+    });
+    const stalled = stub(TEST_WABA_ID).claimOwner("stalled-account", TEST_ACCOUNT_ID).then(() => "claimed", () => "refused");
+    await gate.whenReached();
+    await stub(TEST_WABA_ID).claimOwner(OTHER_ACCOUNT, TEST_ACCOUNT_ID, { accountId: OTHER_ACCOUNT, mode: "full", revision: 0 });
+    await env.MEDIA.put(`waba/${TEST_WABA_ID}/media/2`, "new");
+    gate.opened = true;
+
+    expect(await stalled).toBe("refused");
+    expect((await env.MEDIA.list()).objects.map((object) => object.key)).toEqual([`waba/${TEST_WABA_ID}/media/2`]);
+    expect(await rows(TEST_WABA_ID, "SELECT value FROM ops_state WHERE key = 'owner_account'")).toEqual([{ value: OTHER_ACCOUNT }]);
+  });
+
+  it("no media download starts while a claim wipes the files", async () => {
+    await post(TEST_WABA_ID, image("wamid.IMG", "9001"));
+    const gate = new Gate();
+    const list = env.MEDIA.list.bind(env.MEDIA);
+    vi.spyOn(env.MEDIA, "list").mockImplementationOnce(async (options) => {
+      await gate.pass();
+      return list(options);
+    });
+    const claim = stub(TEST_WABA_ID).claimOwner(OTHER_ACCOUNT, TEST_ACCOUNT_ID);
+    await gate.whenReached();
+    await runAlarm();
+    gate.opened = true;
+    await claim;
+
+    expect(requested.filter((url) => url.includes("cdn.test"))).toEqual([]);
+  });
+
   it("a batch being held is marked, so it keeps the rules after the mode is off again", async () => {
     const before = { accountId: TEST_ACCOUNT_ID, mode: "full" as const, revision: 0 };
     const events = [{ type: "reply" as const, from: PHONE, messageId: "wamid.HOLD", text: TEXT, at: 1 }];
@@ -709,6 +745,11 @@ describe("whose mode it is", () => {
         i.sql.exec("UPDATE deliveries SET status = 'failed'");
         i.sql.exec("DELETE FROM ops_state WHERE key IN ('owner_account', 'storage')");
       });
+    });
+
+    it("a retry before the purge puts the delivery under relay-only's rules", async () => {
+      expect(await stub(SECOND).retryDelivery(1, { accountId: TEST_ACCOUNT_ID, mode: "relay", revision: 1 })).toMatchObject({ ok: true });
+      expect(await rows(SECOND, "SELECT relay FROM deliveries")).toEqual([{ relay: 1 }]);
     });
 
     it("the account's own data is purged", async () => {
