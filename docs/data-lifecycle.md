@@ -284,8 +284,8 @@ it on and off with `GatewayApi.setStorageMode`, with data or without, whatever i
 
 The mode lives on the account's control-plane row (`accounts.storage_mode`) with a revision that grows
 with each change. Calls from the Worker that store content carry both, and the WABA's Durable Object keeps
-the newest it has seen (`ops_state.storage`) for its alarm. A request in flight with an older revision
-runs in the newer mode. When the mode cannot be read, nothing is stored: the webhook answers 5xx, so Meta
+the newest it has seen (`ops_state.storage`) for its alarm. A request in flight across a change is relay-only
+if either mode is, and so is what an account still writes to a WABA that has passed to another one. When the mode cannot be read, nothing is stored: the webhook answers 5xx, so Meta
 retries. A call that names no mode to an object that has none stamped is an error too, before anything is stored or
 sent. There are three exceptions:
 
@@ -327,7 +327,7 @@ The mode changes first, so everything that arrives from then on is relay-only. T
 purges what it stored before (`EccosGateway.purgeForRelay`, `apps/gateway/src/relay-purge.ts`):
 
 - **Stopped:** pending scheduled sends are cancelled and running broadcasts stopped. A broadcast or scheduled send
-  already on its way to Meta goes out, but Eccos keeps no record of it.
+  already on its way to Meta goes out, but Eccos keeps no record of it; one still waiting its turn does not go out.
 - **Deleted:** `messages`, `contacts`, `customer_ids`, `conversation_reads`, `history_media`, the media in R2 and its
   `media` rows, `sync_payloads` and their parts, `broadcasts` and their recipients, `scheduled_sends`, and
   `erased_numbers`, which only served to reprocess the sync payloads.
@@ -339,7 +339,9 @@ purges what it stored before (`EccosGateway.purgeForRelay`, `apps/gateway/src/re
 - **Kept:** tokens, the webhook and its secret, API keys, references, provisioning, activation and billing. No number
   has to reconnect.
 
-A WABA the account removed earlier loses what is left of its 30 days: it is purged at once.
+A WABA the account removed earlier loses what is left of its 30 days: it is purged at once. If another account is
+already connecting it, that connection wipes it, or the purge does as soon as that account removes it; the first
+account's `purge` is `pending` until then.
 
 The purge runs in batches of up to 1,000 rows and can be repeated. `setStorageMode` makes the first attempt, and the
 five-minute cron goes on until every WABA has confirmed (`storage_purges` in the control plane);

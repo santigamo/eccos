@@ -137,6 +137,7 @@ import {
   expireRelayContent,
   nextRelayExpiry,
   RELAY_CONTENT_INDEX,
+  RELAY_CONTENT_MAX_AGE_MS,
   RELAY_ONLY,
   markRelayContent,
   relayDeliveredSendAt,
@@ -870,6 +871,8 @@ export class EccosGateway extends DurableObject<Env> {
   async purge(attempt: number, storage?: StorageStamp): Promise<void> {
     await this.wipe(attempt);
     if (storage) this.adoptStorage(storage);
+    // Its object may land after the wipe: the next attempt deletes it.
+    if (this.mediaInFlight > 0) throw new Error("a media download is still in flight");
   }
 
   private lastPurge(): number {
@@ -1146,9 +1149,11 @@ export class EccosGateway extends DurableObject<Env> {
     events: WhatsAppCallbackEvent[],
     storage?: StorageStamp,
   ): Promise<{ held: boolean; heldEvents: number }> {
+    // Before and after the await: the mode may change during it, either way.
+    const before = this.adoptStorage(storage);
     const key = await heldBatchKey(phoneNumberId, events);
-    // After the await: the mode may have changed during it.
-    const result = holdBatch(this.sql, key, phoneNumberId, events, Date.now(), this.adoptStorage(storage) === "relay");
+    const after = this.adoptStorage(storage);
+    const result = holdBatch(this.sql, key, phoneNumberId, events, Date.now(), before === "relay" || after === "relay");
     if (result.held) await this.armSweep();
     return result;
   }
@@ -1180,11 +1185,13 @@ export class EccosGateway extends DurableObject<Env> {
     if (!running && now - Number(this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) ?? 0) < PHONE_RECONCILE_EVERY_MS) {
       return { endedAt: Number(this.getConfigValue(PHONE_RECONCILE_ENDED_KEY) ?? 0) };
     }
+    const before = this.adoptStorage(storage);
     const key = await heldBatchKey(phoneNumberId, events);
     // Armed first, so a failed arm leaves neither a batch held nor a reconcile started.
     await this.armSweep();
     return this.ctx.storage.transactionSync(() => {
-      const result = holdBatch(this.sql, key, phoneNumberId, events, now, this.adoptStorage(storage) === "relay");
+      const after = this.adoptStorage(storage);
+      const result = holdBatch(this.sql, key, phoneNumberId, events, now, before === "relay" || after === "relay");
       if (running) return { ...result, startedAt: null };
       this.sql.exec("INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)", PHONE_RECONCILE_STARTED_KEY, String(now));
       return { ...result, startedAt: now };
@@ -2907,6 +2914,20 @@ export class EccosGateway extends DurableObject<Env> {
       this.requeue(id, [seq], Date.now());
       return { kind: "throttled", attempts: 1 };
     }
+    // Re-read after the await: the broadcast may have been stopped, or the recipient erased.
+    const live = this.sql
+      .exec(
+        `SELECT 1 FROM broadcast_recipients r JOIN broadcasts b ON b.id = r.broadcast_id
+         WHERE b.id = ? AND b.status = 'running' AND r.seq = ? AND r.status = 'sending'`,
+        id,
+        seq,
+      )
+      .toArray();
+    if (live.length === 0) {
+      // Back in the queue, for the end of the tick to cancel with the rest.
+      this.requeue(id, [seq], Date.now());
+      return { kind: "done" };
+    }
     const own = row.components === null ? null : (JSON.parse(String(row.components)) as unknown[]);
     const body = recipientMessage(String(broadcast.template_name), String(broadcast.language), recipient, own ?? defaults);
     const result = await sendMessage(cfg, body);
@@ -4517,7 +4538,13 @@ export class EccosGateway extends DurableObject<Env> {
     headers["x-webhook-event"] = batch.events?.[0]?.type ?? "events";
     headers["x-idempotency-key"] = await sha256Hex(payload);
     // An erasure or expiry during the drain took content out of the row: what is left, if anything, goes on the next wake.
-    const current = this.sql.exec("SELECT payload FROM deliveries WHERE id = ? AND status = 'pending'", id).toArray()[0];
+    const current = this.sql
+      .exec(
+        "SELECT payload FROM deliveries WHERE id = ? AND status = 'pending' AND (relay = 0 OR created_at >= ?)",
+        id,
+        Date.now() - RELAY_CONTENT_MAX_AGE_MS,
+      )
+      .toArray()[0];
     if (current?.payload !== payload) return null;
     // "manual", never "follow": validateSubscriberUrl vetted THIS url only, and
     // following a Location would let the subscriber point the gateway anywhere.

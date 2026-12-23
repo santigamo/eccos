@@ -41,7 +41,7 @@ export function storageModeState(sql: SqlStorage, accountId: string): StorageMod
     sql
       .exec(
         `SELECT 1 FROM storage_purges WHERE account_id = ?
-         UNION ALL SELECT 1 FROM waba_removals WHERE account_id = ? AND purge_at IS NOT NULL LIMIT 1`,
+         UNION ALL SELECT 1 FROM waba_removals WHERE account_id = ? LIMIT 1`,
         accountId,
         accountId,
       )
@@ -68,6 +68,8 @@ export function changeStorageMode(sql: SqlStorage, accountId: string, mode: Stor
     now,
     accountId,
   );
+  // One that another account has registered since is left to that account's claim, or to its removal (`recordRemoval`):
+  // a purge would hold the registration back.
   const removed = sql
     .exec(
       `UPDATE waba_removals SET purge_at = ? WHERE account_id = ? AND purge_at IS NULL
@@ -101,10 +103,11 @@ export function claimStoragePurges(sql: SqlStorage, limit: number, accountId: st
     }));
 }
 
-/** Ends a purge, or makes it due again when it has more to do. One of an older change settles nothing. */
-export function settlePurge(sql: SqlStorage, wabaId: string, revision: number, done: boolean, now = Date.now()): void {
-  if (done) sql.exec("DELETE FROM storage_purges WHERE waba_id = ? AND revision = ?", wabaId, revision);
-  else sql.exec("UPDATE storage_purges SET next_at = ? WHERE waba_id = ? AND revision = ?", now, wabaId, revision);
+/** Ends a purge, or makes it due again when it has more to do. One of an older change, or of an earlier owner's, settles nothing. */
+export function settlePurge(sql: SqlStorage, wabaId: string, { accountId, revision }: StorageStamp, done: boolean, now = Date.now()): void {
+  const purge = "WHERE waba_id = ? AND account_id = ? AND revision = ?";
+  if (done) sql.exec(`DELETE FROM storage_purges ${purge}`, wabaId, accountId, revision);
+  else sql.exec(`UPDATE storage_purges SET next_at = ? ${purge}`, now, wabaId, accountId, revision);
 }
 
 export function dropPurge(sql: SqlStorage, wabaId: string): void {
@@ -116,7 +119,7 @@ async function purgeOnce(env: Env, { wabaId, storage, removedOwner }: StoragePur
   try {
     const { state, counts } = await getGatewayStubForWaba(env, wabaId).purgeForRelay(storage, removedOwner);
     // `waiting` keeps its lease, so the cron tries again.
-    if (state !== "waiting") await getControlPlaneStub(env).settleStoragePurge(wabaId, storage.revision, state === "done");
+    if (state !== "waiting") await getControlPlaneStub(env).settleStoragePurge(wabaId, storage, state === "done");
     console.log(JSON.stringify({ event: "storage_purge", ...ids, state, counts }));
   } catch (error) {
     console.warn(JSON.stringify({ level: "warn", event: "storage_purge_failed", ...ids, errorType: error instanceof Error ? error.name : "unknown" }));

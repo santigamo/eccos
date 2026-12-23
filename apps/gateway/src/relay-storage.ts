@@ -55,9 +55,10 @@ export function isRelayOnly(storage: StorageStamp | null | undefined): boolean {
 }
 
 /**
- * The mode a write runs in. The owner's newer revision replaces the stamp. A mode from an account
- * that is not the object's `owner` (a handover in progress) is never stamped, and that write runs
- * in the stricter of the two. Throws when there is neither a mode nor a stamp: storing in full is never a guess.
+ * The mode a write runs in. The owner's newer revision replaces the stamp; an older one leaves it, and
+ * the write runs in the stricter of the two, as it began under one and ends under the other. A write from
+ * an account that is not the object's `owner` (a handover in progress) stamps nothing and is relay-only:
+ * no account's content goes in another's object. Throws when there is neither a mode nor a stamp: storing in full is never a guess.
  */
 export function resolveStorage(sql: SqlStorage, owner: string | null, incoming?: StorageStamp): StorageMode {
   const stamped = stampedStorage(sql);
@@ -65,10 +66,10 @@ export function resolveStorage(sql: SqlStorage, owner: string | null, incoming?:
     if (!stamped) throw new Error("storage mode unresolved");
     return stamped.mode;
   }
-  if (owner !== null && owner !== incoming.accountId) {
-    return stamped?.mode === "relay" ? "relay" : incoming.mode;
+  if (owner !== null && owner !== incoming.accountId) return "relay";
+  if (stamped?.accountId === incoming.accountId && stamped.revision >= incoming.revision) {
+    return incoming.mode === "relay" ? "relay" : stamped.mode;
   }
-  if (stamped?.accountId === incoming.accountId && stamped.revision >= incoming.revision) return stamped.mode;
   sql.exec(
     "INSERT INTO ops_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     STAMP_KEY,
