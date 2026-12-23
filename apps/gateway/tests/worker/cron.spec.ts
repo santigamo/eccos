@@ -3,7 +3,7 @@ import { createExecutionContext, createScheduledController, reset, runInDurableO
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EccosControlPlane } from "../../src/control-plane";
 import type { EccosGateway } from "../../src/gateway";
-import { SYNC_APPLIED_MAX_AGE_MS } from "../../src/sync-expiry";
+import { SYNC_APPLIED_MAX_AGE_MS, SYNC_EXPIRY_REARM_MS } from "../../src/sync-expiry";
 import worker from "../../src/worker";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
@@ -149,7 +149,7 @@ describe("scheduled handler", () => {
     });
   });
 
-  it("arms each idle WABA's sync expiry once, in any status or removed, retrying the ones that fail", async () => {
+  it("arms each idle WABA's sync expiry once a day, in any status or removed, retrying the ones that fail", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     metaOkMock();
     const statuses = ["active", "failed", "disconnected", "removed"];
@@ -188,7 +188,14 @@ describe("scheduled handler", () => {
     });
     await inWaba("active", (_, state) => state.storage.deleteAlarm());
     await runScheduled();
-    // The failed one is retried; the active one was marked, so it is not visited again.
+    // The failed one is retried; the active one was marked, so it is not visited again yet.
     expect(await armedAt()).toEqual([null, due, due, due]);
+
+    // An alarm lost later, as while a rollback ran the previous version, comes back the next day.
+    await runInDurableObject(getControlPlaneStub(env), (instance: EccosControlPlane) =>
+      instance.sql.exec("UPDATE sync_expiry_armed SET armed_at = armed_at - ?", SYNC_EXPIRY_REARM_MS),
+    );
+    await runScheduled();
+    expect(await armedAt()).toEqual([due, due, due, due]);
   });
 });

@@ -90,10 +90,12 @@ retention model so message content ages out before the operational audit trail d
   - **Coexistence sync payloads have fixed terms.** The raw copy (`sync_payloads` and
     `sync_payload_parts`) is deleted **30 days after it was applied** to the conversation store. One
     that was not applied, or in which Meta reported an error, is deleted **90 days after it
-    arrived**. The messages and contacts built from it stay, under the workspace's window. The raw
+    arrived**, or after an operator last had the payloads reprocessed. The messages and contacts
+    built from it stay, under the workspace's window. A deleted payload leaves only the SHA-256 of
+    its webhook, with no content, so a retry from Meta is not stored again. The raw
     copy is never forwarded to the subscriber nor included in the export. Per-number erasure
     deletes the applied ones at once (§6). The terms hold on a WABA with no traffic: its alarm stays
-    armed for the next one due.
+    armed for the next one due, and a cron checks it about once a day.
 
   Both are plain (non-secret) `vars` entries in `apps/gateway/wrangler.jsonc`; the Workers target
   uses only the split vars and has no tenant-wide retention setting. All values are guard-railed
@@ -264,7 +266,8 @@ operator account).
     number and deleted outright (reported as `messagesDeleted` / `contactsDeleted`);
   - every raw coexistence sync payload of the WABA that was already read to its end is deleted, whoever it
     names: its content is in the conversation store, where other people's conversations stay as
-    they were. The per-table counts do not include them;
+    they were. Only the SHA-256 of each webhook stays, so a retry from Meta does not bring the
+    copy back. The per-table counts do not include them;
   - the number is recorded in `erased_numbers`, so history and app-state sync data that is
     still held raw is not written back into the store when it is applied.
 

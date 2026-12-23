@@ -194,6 +194,30 @@ describe("EccosGateway.eraseByPhone", () => {
     });
   });
 
+  it("ignores Meta's retry of a sync webhook whose raw copy the erasure deleted", async () => {
+    await bootstrapAccount();
+    await holdAlarms();
+    const contacts = (action: string, ...phones: string[]) => {
+      const state_sync = phones.map((phone_number) => ({ type: "contact", contact: { full_name: `Name ${phone_number}`, phone_number }, action }));
+      return JSON.stringify({ entry: [{ id: TEST_WABA_ID, changes: [{ field: "smb_app_state_sync", value: { state_sync } }] }] });
+    };
+    const capture = (body: string) =>
+      runInDurableObject(gatewayStub(), (i: EccosGateway) => i.captureSyncPayload(["smb_app_state_sync"], body));
+    const added = contacts("add", PHONE_A, PHONE_B);
+    await capture(added);
+    await capture(contacts("remove", PHONE_B));
+    await runAlarm();
+    await runInDurableObject(gatewayStub(), (i: EccosGateway) => i.eraseByPhone(PHONE_A));
+
+    expect(await capture(added)).toMatchObject({ duplicate: true });
+    await runAlarm();
+    await runInDurableObject(gatewayStub(), (i: EccosGateway) => {
+      expect(i.sql.exec("SELECT id FROM sync_payloads").toArray()).toEqual([]);
+      expect(i.sql.exec("SELECT payload_id FROM sync_payload_parts").toArray()).toEqual([]);
+      expect(i.sql.exec("SELECT wa_id, name FROM contacts").toArray()).toEqual([{ wa_id: PHONE_B, name: null }]);
+    });
+  });
+
   it("rejects inputs with fewer than 5 digits", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       const result = await i.eraseByPhone("+3-4");

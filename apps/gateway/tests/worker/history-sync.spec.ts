@@ -160,6 +160,20 @@ describe("history payloads", () => {
     expect(JSON.parse(row.content as string).media.id).toBe("MEDIA1");
   });
 
+  it("applies the contacts that follow a 2593109 refusal in the same webhook", async () => {
+    const refusal = envelope("history", {
+      messaging_product: "whatsapp",
+      metadata: METADATA,
+      history: [{ errors: [{ code: 2593109, title: "History sharing is off", message: "Sharing is off" }] }],
+    });
+    const mixed = { ...refusal, entry: [...refusal.entry, ...appState("add", CUSTOMER, "Test Contact").entry] };
+    await capture(mixed, "history,smb_app_state_sync");
+    await drain();
+
+    expect((await query(`SELECT error FROM sync_payloads`))[0]!.error).toBe("Meta error 2593109");
+    expect(await query(`SELECT wa_id, name FROM contacts`)).toEqual([{ wa_id: CUSTOMER, name: "Test Contact" }]);
+  });
+
   it("records the 2593109 refusal on the payload and does not store messages", async () => {
     await capture(
       envelope("history", {

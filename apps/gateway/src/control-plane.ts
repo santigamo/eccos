@@ -3070,13 +3070,13 @@ export class EccosControlPlane extends DurableObject<Env> {
     return duePurges(this.sql, limit);
   }
 
-  /** WABAs whose stored sync payloads may have no expiry alarm yet (`sync-expiry.ts`). */
+  /** WABAs whose stored sync payloads may have no expiry alarm (`sync-expiry.ts`). */
   unarmedSyncExpiries(limit: number): string[] {
     return unarmedSyncExpiries(this.sql, limit);
   }
 
   markSyncExpiryArmed(wabaId: string): void {
-    this.sql.exec("INSERT OR IGNORE INTO sync_expiry_armed (waba_id) VALUES (?)", validateWabaId(wabaId, "wabaId"));
+    this.sql.exec("INSERT OR REPLACE INTO sync_expiry_armed (waba_id, armed_at) VALUES (?, ?)", validateWabaId(wabaId, "wabaId"), Date.now());
   }
 
   /** True at most once a day: the daily check's mass-failure alert (`meta-check.ts`). */

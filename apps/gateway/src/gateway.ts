@@ -100,7 +100,15 @@ import {
 } from "./scheduled";
 import { checkSendRate, sendRatePerMinute, type SendRateLimitEnv } from "./send-rate-limit";
 import { expireHeld, hasHeld, HELD_WEBHOOKS_TABLE, heldBatches, heldBatchKey, holdBatch, replaceHeld } from "./held-webhooks";
-import { assertSyncPayloadsComplete, deleteAppliedSyncPayloads, expireSyncPayloads, nextSyncExpiry, SYNC_META_ERROR } from "./sync-expiry";
+import {
+  assertSyncPayloadsComplete,
+  deleteAppliedSyncPayloads,
+  expireSyncPayloads,
+  nextSyncExpiry,
+  SYNC_META_ERROR,
+  SYNC_PAYLOADS_DELETED_SCHEMA,
+  wasSyncPayloadDeleted,
+} from "./sync-expiry";
 import { PHONE_ALERT_EVERY_MS, PHONE_RECONCILE_EVERY_MS, PHONE_RECONCILE_LEASE_MS } from "./phone-reconcile";
 import { deriveHealth, readHealthEvidence } from "./health";
 import { EXPORT_SECTIONS, type ExportCursor, type ExportPage, type ExportSection, readExportPage, readExportSection } from "./export-pages";
@@ -635,9 +643,6 @@ export class EccosGateway extends DurableObject<Env> {
       // shape, additive migrations are the only way a column arrives).
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_inbound_delivery
         ON inbound_events (delivery_id);`);
-      // Raw coexistence sync webhooks (history, contacts), cut down to this WABA's
-      // sync changes. Meta sends them once per number, so they are kept for
-      // reprocessing and are outside the retention sweep.
       this.sql.exec(HELD_WEBHOOKS_TABLE);
       // Older held rows stay NULL: SQLite's unique index lets NULLs repeat.
       ensureColumn("held_webhooks", "batch_hash");
@@ -647,6 +652,9 @@ export class EccosGateway extends DurableObject<Env> {
         id          INTEGER PRIMARY KEY,
         received_at INTEGER NOT NULL
       );`);
+      // Raw coexistence sync webhooks (history, contacts), cut down to this WABA's
+      // sync changes. Meta sends them once per number, so they are kept for
+      // reprocessing until their own terms (sync-expiry.ts).
       this.sql.exec(`CREATE TABLE IF NOT EXISTS sync_payloads (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
         fields      TEXT NOT NULL,
@@ -669,6 +677,8 @@ export class EccosGateway extends DurableObject<Env> {
       ensureColumn("sync_payloads", "error", "TEXT");
       // Failed or aborted wakes on this payload since it last made progress (processSyncBatch).
       ensureColumn("sync_payloads", "attempts", "INTEGER NOT NULL DEFAULT 0");
+      ensureColumn("sync_payloads", "reprocessed_at", "INTEGER");
+      this.sql.exec(SYNC_PAYLOADS_DELETED_SCHEMA);
       // Numbers erased by eraseByPhone. Raw payloads not applied yet keep them, so processing
       // consults this table to keep an erased number from coming back.
       this.sql.exec(`CREATE TABLE IF NOT EXISTS erased_numbers (
@@ -838,6 +848,7 @@ export class EccosGateway extends DurableObject<Env> {
     const parts = Math.max(1, Math.ceil(bytes.length / SYNC_PART_BYTES));
     let duplicate = true;
     this.ctx.storage.transactionSync(() => {
+      if (wasSyncPayloadDeleted(this.sql, sha256)) return;
       const row = this.sql
         .exec(
           `INSERT OR IGNORE INTO sync_payloads (fields, sha256, byte_size, part_count, received_at)
@@ -3637,7 +3648,7 @@ export class EccosGateway extends DurableObject<Env> {
       this.ctx.storage.transactionSync(() => {
         for (const item of items.slice(cursor, end)) {
           try {
-            sharingOff ||= this.applySyncItem(id, item, erased, now, waba, cutoff);
+            if (this.applySyncItem(id, item, erased, now, waba, cutoff)) sharingOff = true;
           } catch (error) {
             console.warn(
               JSON.stringify({ level: "warn", area: "history", event: "item-skipped", wabaId: waba, error: String(error).slice(0, 200) }),
@@ -3864,7 +3875,8 @@ export class EccosGateway extends DurableObject<Env> {
    * Rebuilds the history and contact rows from the raw payloads: drops the history
    * messages and app-state names processing wrote, and clears every payload's progress,
    * so the alarm applies them all again. Live rows are untouched, and the rebuild yields
-   * what the first pass did. Throws, changing nothing, once any raw payload is gone.
+   * what the first pass did. Restarts the payloads' term, so the sweep cannot delete them before
+   * they are applied again. Throws, changing nothing, once any raw payload is gone.
    * Exposed as a method only; there is no public route.
    */
   reprocessSyncPayloads(): { payloads: number } {
@@ -3876,7 +3888,10 @@ export class EccosGateway extends DurableObject<Env> {
       this.sql.exec(`DELETE FROM history_media`);
       this.sql.exec(`DELETE FROM contacts WHERE source = 'history' AND wa_id NOT IN (SELECT wa_id FROM messages)`);
       this.sql.exec(`UPDATE contacts SET name = NULL WHERE source = 'app_state'`);
-      this.sql.exec(`UPDATE sync_payloads SET cursor = 0, processed_at = NULL, error = NULL, attempts = 0`);
+      this.sql.exec(
+        `UPDATE sync_payloads SET cursor = 0, processed_at = NULL, error = NULL, attempts = 0, reprocessed_at = ?`,
+        Date.now(),
+      );
       payloads = Number(this.sql.exec(`SELECT COUNT(*) AS n FROM sync_payloads`).one().n);
     });
     this.ctx.storage.setAlarm(Date.now());

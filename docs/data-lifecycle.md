@@ -186,7 +186,9 @@ their own fixed terms (`src/sync-expiry.ts`). Each WABA
 stores only its own entries of a webhook and, within them, only the changes of those two fields, so
 another WABA's data or a live message in the same callback never lands here. Rows captured before
 this filter existed are not rewritten and hold the whole webhook. A repeat is recognised by the
-SHA-256 of the webhook as Meta sent it, for those older rows too, while the row is still stored. Each payload is
+SHA-256 of the webhook as Meta sent it, for those older rows too. A deleted payload leaves only that hash
+(`sync_payloads_deleted`, kept until the WABA's storage is deleted), so a late retry from Meta does not store it
+or apply it again. Each payload is
 applied to the conversation store once by the alarm, a bounded batch per wake, and keeps its
 progress (`cursor`, `processed_at`, `error`). A payload above 20 MB is parked unread, and one whose
 wakes keep failing or aborting is parked after 5 attempts, with the reason in `error`.
@@ -197,13 +199,18 @@ wakes keep failing or aborting is parked after 5 attempts, with the reason in `e
 | Read to its end, but Meta reported an error in it (`Meta error …`) | **90 days** after it arrived (`received_at`), or at once by any `eraseByPhone` on the WABA |
 | Pending or parked | **90 days** after it arrived. An erasure keeps it, so it can still hold the erased person until then, or, once applied, until 30 days later |
 
+Reprocessing restarts the 90 days, counted from then (`reprocessed_at`), and the 30 days once the payload is
+applied again, so a rebuild has 90 days to finish before the sweep can delete what it still needs.
+
 The retention sweep deletes them, so up to an hour after the term. The payloads in the 90-day rows
 leave one `payloads-expired-unapplied` log line per sweep, with their ids and count and no content.
 The messages and contacts already applied stay. The terms hold on a WABA with no traffic: the alarm
-stays armed for the oldest due payload. WABAs that were idle when the terms were introduced get
-their first alarm from the five-minute cron, 20 per run, in any status and in the 30 days after a
-removal; the control plane lists the ones done in `sync_expiry_armed`, and one that fails is
-tried again on a later run.
+stays armed for the oldest due payload. The five-minute cron makes sure of that alarm about once a day per
+WABA, 20 per run, in any status and in the 30 days after a removal. That gives the first alarm to WABAs
+that were idle when the terms were introduced, and restores one lost while a rollback ran a version without
+them. The control plane keeps the last time in `sync_expiry_armed`, and one that fails is tried again on a
+later run. A WABA removed before removals were recorded (`waba_removals`) is in neither list, so the cron
+does not reach it: its storage has to be found and deleted by hand.
 
 The raw copy only serves to apply it again if it was read wrongly, and Meta sends it once per number,
 so a deleted one cannot be fetched again. Reprocessing

@@ -62,7 +62,10 @@ const STATES = {
 
 /** Moves the clock forward for everything stored: payload times and the last sweep. */
 async function age(ms: number): Promise<void> {
-  await query("UPDATE sync_payloads SET received_at = received_at - ?, processed_at = processed_at - ?", ms, ms);
+  await query(
+    "UPDATE sync_payloads SET received_at = received_at - ?1, processed_at = processed_at - ?1, reprocessed_at = reprocessed_at - ?1",
+    ms,
+  );
   await query("DELETE FROM config WHERE key = '__last_sweep_at__'");
 }
 
@@ -155,6 +158,39 @@ describe("an idle WABA", () => {
     expect(await counts()).toEqual({ payloads: 1, parts: 1 });
     expect(await armedAt()).toBeGreaterThan(before + HOUR_MS / 2);
     expect(await armedAt()).toBeLessThanOrEqual(Date.now() + HOUR_MS);
+  });
+});
+
+describe("reprocessing", () => {
+  it("rebuilds the history from a payload received over 90 days ago, then restarts its term", async () => {
+    await STATES.applied();
+    const before = await query("SELECT id, wa_id, text FROM messages");
+    expect(before).toHaveLength(1);
+    // Applied late, so it is still stored past 90 days.
+    await query("UPDATE sync_payloads SET received_at = received_at - ?", SYNC_UNAPPLIED_MAX_AGE_MS + DAY_MS);
+    await query("DELETE FROM config WHERE key = '__last_sweep_at__'");
+
+    await data((i) => i.reprocessSyncPayloads());
+    await runAlarm();
+    expect(await query("SELECT id, wa_id, text FROM messages")).toEqual(before);
+    expect(await counts()).toEqual({ payloads: 1, parts: 1 });
+
+    await age(SYNC_APPLIED_MAX_AGE_MS);
+    await runAlarm();
+    expect(await counts()).toEqual({ payloads: 0, parts: 0 });
+  });
+
+  it("deletes a payload still pending 90 days after the reprocess, and not before", async () => {
+    await STATES.pending();
+    await age(SYNC_UNAPPLIED_MAX_AGE_MS - HOUR_MS);
+    await data((i) => i.reprocessSyncPayloads());
+    await age(SYNC_UNAPPLIED_MAX_AGE_MS - HOUR_MS);
+    await runAlarm();
+    expect(await counts()).toEqual({ payloads: 1, parts: 1 });
+
+    await age(HOUR_MS);
+    await runAlarm();
+    expect(await counts()).toEqual({ payloads: 0, parts: 0 });
   });
 });
 
