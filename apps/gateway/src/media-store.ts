@@ -69,13 +69,15 @@ export async function getMedia(
   };
 }
 
-/** Deletes every object under the WABA's prefix, page by page. Returns the count removed. */
-export async function deleteMediaForWaba(bucket: R2Bucket, wabaId: string): Promise<number> {
+/** Deletes every object under the WABA's prefix, page by page. Returns the count removed. `assertCurrent`
+ * throws to stop before a listed page is deleted. */
+export async function deleteMediaForWaba(bucket: R2Bucket, wabaId: string, assertCurrent?: () => void): Promise<number> {
   const prefix = wabaPrefix(wabaId);
   let deleted = 0;
   let cursor: string | undefined;
   do {
     const page = await bucket.list({ prefix, cursor, limit: LIST_PAGE_SIZE });
+    assertCurrent?.();
     if (page.objects.length > 0) {
       await bucket.delete(page.objects.map((object) => object.key));
       deleted += page.objects.length;

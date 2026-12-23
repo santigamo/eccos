@@ -308,6 +308,8 @@ export type ScheduleSendFailureCode =
   | "waba_suspended"
   /** The WABA's bulk sends are paused; `detail` is the {@link BulkPauseReason}. */
   | "bulk_paused"
+  /** The account keeps no message content, which this would have to store. */
+  | "relay_only"
   | "no_phone"
   /** The key is taken in any status; `existing` is that send. */
   | "key_exists"

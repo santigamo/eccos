@@ -130,6 +130,19 @@ import {
 import { type UsageFacts, usageFacts } from "./usage-facts";
 import type { PlatformNotice } from "./platform-notices";
 import { isEventBatch } from "./events-query";
+import {
+  cutSendError,
+  cutSendResult,
+  eventProjection,
+  expireRelayContent,
+  nextRelayExpiry,
+  RELAY_ONLY,
+  relayDeliveredSendAt,
+  resolveStorage,
+  sendKeyHash,
+  type StorageMode,
+  type StorageStamp,
+} from "./relay-storage";
 
 /** OpsAlertEnv: the three optional Telegram HQ secrets (src/ops-alert.ts). */
 interface Env extends OpsAlertEnv, SendRateLimitEnv {
@@ -774,12 +787,30 @@ export class EccosGateway extends DurableObject<Env> {
    * webhooks, scheduled sends, and the forwarding target and secret. `removedOwner` is the
    * control plane's record of the last removal, for objects stamped before this existed.
    */
-  async claimOwner(accountId: string, removedOwner: string | null): Promise<{ wiped: boolean }> {
+  async claimOwner(accountId: string, removedOwner: string | null, storage?: StorageStamp): Promise<{ wiped: boolean }> {
     const previous = this.ownerAccount() ?? removedOwner;
     const wiped = previous !== null && previous !== accountId;
     if (wiped) await this.wipe();
     this.stampOwner(accountId);
+    this.adoptStorage(storage);
     return { wiped };
+  }
+
+  /** The mode the current write runs in, stamping the one it carries when it is newer (`resolveStorage`). */
+  adoptStorage(storage?: StorageStamp): StorageMode {
+    return resolveStorage(this.sql, this.ownerAccount(), storage);
+  }
+
+  private isRelay(): boolean {
+    return this.adoptStorage() === "relay";
+  }
+
+  /** Relay-only: drops the content past its 72 hours. Runs before anything that could send it or queue it again. */
+  private expireContent(mode: StorageMode): void {
+    if (mode !== "relay") return;
+    const batches = expireRelayContent(this.sql, Date.now());
+    if (batches === 0) return;
+    console.warn(JSON.stringify({ level: "warn", area: "storage", event: "relay_content_expired", wabaId: this.wabaIdForOps(), batches }));
   }
 
   private ownerAccount(): string | null {
@@ -794,13 +825,26 @@ export class EccosGateway extends DurableObject<Env> {
     );
   }
 
-  /** Deletes everything this WABA stored, media included: the end of a removal's grace period. */
-  async purge(): Promise<void> {
-    await this.wipe();
+  /**
+   * Deletes everything a removed WABA stored, media included, for one attempt of its purge (`waba-removals.ts`).
+   * Throws, deleting nothing more, once that attempt or a later one has wiped the object: the WABA may have
+   * been registered again since.
+   */
+  async purge(attempt: number): Promise<void> {
+    await this.wipe(attempt);
   }
 
-  private async wipe(): Promise<void> {
-    await deleteMediaForWaba(this.env.MEDIA, this.wabaIdForOps());
+  private lastPurge(): number {
+    return Number(this.sql.exec("SELECT value FROM ops_state WHERE key = 'last_purge'").toArray()[0]?.value ?? 0);
+  }
+
+  private async wipe(purge?: number): Promise<void> {
+    const assertCurrent = () => {
+      if (purge !== undefined && purge <= this.lastPurge()) throw new Error("this WABA was already purged");
+    };
+    await deleteMediaForWaba(this.env.MEDIA, this.wabaIdForOps(), assertCurrent);
+    assertCurrent();
+    const lastPurge = purge ?? this.lastPurge();
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     this.syncCache = null;
@@ -808,6 +852,8 @@ export class EccosGateway extends DurableObject<Env> {
     this.wipes++;
     this.templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
     this.initSchema();
+    // Outlives the wipe, a next owner's included, for an attempt still under way.
+    if (lastPurge > 0) this.sql.exec("INSERT INTO ops_state (key, value) VALUES ('last_purge', ?)", String(lastPurge));
   }
 
   /** On removal: pending scheduled sends are cancelled and running broadcasts stopped. */
@@ -832,7 +878,10 @@ export class EccosGateway extends DurableObject<Env> {
     fields: string[],
     body: string,
     webhookSha256?: string,
+    storage?: StorageStamp,
   ): Promise<{ duplicate: boolean; bytes: number; parts: number }> {
+    // The webhook route drops it when the account is relay-only; here the mode changed since, and Meta's retry finds the new one.
+    if (this.adoptStorage(storage) === "relay") throw new Error(RELAY_ONLY);
     const bytes = new TextEncoder().encode(body);
     const sha256 = webhookSha256 ?? (await sha256Hex(bytes));
     const parts = Math.max(1, Math.ceil(bytes.length / SYNC_PART_BYTES));
@@ -880,9 +929,10 @@ export class EccosGateway extends DurableObject<Env> {
    * inbound event, and never what activates the account (`isEventBatch`). A repeat of the same
    * handoff is dropped. False, queuing nothing, when this object holds another account's data.
    */
-  acceptNotice(handoffId: number, accountId: string, notice: PlatformNotice): boolean {
+  acceptNotice(handoffId: number, accountId: string, notice: PlatformNotice, storage?: StorageStamp): boolean {
     const owner = this.ownerAccount();
     if (owner !== null && owner !== accountId) return false;
+    this.adoptStorage(storage);
     const now = Date.now();
     this.ctx.storage.transactionSync(() => {
       const fresh = this.sql
@@ -902,11 +952,14 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** `heldPending` tells the worker that batches held while the WABA was not active still
-   * wait for `releaseHeld` (activation raced the hold). */
-  ingest(events: WhatsAppCallbackEvent[]): { received: number; heldPending: boolean } {
+   * wait for `releaseHeld` (activation raced the hold). `receivedAt` dates a batch that waited
+   * elsewhere first, so its content does not live longer for it. */
+  ingest(events: WhatsAppCallbackEvent[], storage?: StorageStamp, receivedAt?: number): { received: number; heldPending: boolean } {
     if (events.length === 0) return { received: 0, heldPending: hasHeld(this.sql) };
+    const relay = this.adoptStorage(storage) === "relay";
     const now = Date.now();
     const insertedIds: number[] = [];
+    const fresh: WhatsAppCallbackEvent[] = [];
     let noted = false;
     this.ctx.storage.transactionSync(() => {
       const stored = events.map((ev) => this.withOrigin(ev));
@@ -924,20 +977,25 @@ export class EccosGateway extends DurableObject<Env> {
             tmid,
             mid,
             phoneNumberId,
-            JSON.stringify(ev),
+            JSON.stringify(relay ? eventProjection(ev) : ev),
             now,
           )
           .toArray();
         const row = insertedRows[0];
-        if (row) insertedIds.push(Number(row.id));
-        this.writeConversation(ev, now);
+        if (row) {
+          insertedIds.push(Number(row.id));
+          fresh.push(ev);
+        }
+        if (!relay) this.writeConversation(ev, now);
       }
       if (stored.some((ev) => this.deliversOwnSend(ev.type, "transportMessageId" in ev ? ev.transportMessageId : null))) {
         this.noteActivation("outbound_delivered", now);
       }
       noted = noteEventCapabilities(this.sql, this.getConfigValue("CONNECTED_AT"), stored, now);
       if (insertedIds.length > 0) {
-        const phoneIds = new Set(stored.map((event) => event.phoneNumberId?.trim() || null));
+        // Relay-only: a repeated event may be delivered, and its content gone, already.
+        const queued = relay ? fresh : stored;
+        const phoneIds = new Set(queued.map((event) => event.phoneNumberId?.trim() || null));
         const phoneNumberId = phoneIds.size === 1 ? [...phoneIds][0] ?? null : null;
         const batch = this.sql
           .exec(
@@ -945,9 +1003,9 @@ export class EccosGateway extends DurableObject<Env> {
              VALUES (?, ?, 'pending', 0, ?, ?)
              RETURNING id`,
             phoneNumberId,
-            JSON.stringify({ events: stored }),
+            JSON.stringify({ events: queued }),
             now,
-            now,
+            receivedAt ?? now,
           )
           .toArray()[0];
         // The link, written in the SAME transaction that created both sides, so
@@ -989,15 +1047,26 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** Holds a batch of a WABA that is not active yet (see held-webhooks.ts). */
-  async hold(phoneNumberId: string | null, events: WhatsAppCallbackEvent[]): Promise<{ held: boolean; heldEvents: number }> {
+  async hold(
+    phoneNumberId: string | null,
+    events: WhatsAppCallbackEvent[],
+    storage?: StorageStamp,
+  ): Promise<{ held: boolean; heldEvents: number }> {
+    this.adoptStorage(storage);
     const result = holdBatch(this.sql, await heldBatchKey(phoneNumberId, events), phoneNumberId, events, Date.now());
     if (result.held) await this.armSweep();
     return result;
   }
 
-  /** The sweep expires held batches; make sure an alarm comes even if nothing else arms one. */
+  /** The sweep expires held batches; make sure an alarm comes for it. */
   private async armSweep(): Promise<void> {
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+    await this.armBy(Date.now() + SWEEP_INTERVAL_MS);
+  }
+
+  /** Sets the alarm for `at` unless one comes earlier. */
+  private async armBy(at: number): Promise<void> {
+    const armed = await this.ctx.storage.getAlarm();
+    if (armed === null || armed > at) await this.ctx.storage.setAlarm(at);
   }
 
   /**
@@ -1009,7 +1078,9 @@ export class EccosGateway extends DurableObject<Env> {
   async holdUnknownPhone(
     phoneNumberId: string,
     events: WhatsAppCallbackEvent[],
+    storage?: StorageStamp,
   ): Promise<{ held: boolean; heldEvents: number; startedAt: number | null } | { endedAt: number }> {
+    this.adoptStorage(storage);
     const now = Date.now();
     const running = this.phoneReconcileRunning(now);
     if (!running && now - Number(this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) ?? 0) < PHONE_RECONCILE_EVERY_MS) {
@@ -1036,6 +1107,7 @@ export class EccosGateway extends DurableObject<Env> {
     startedAt: number,
     phoneNumberIds: string[] | null,
     unasked: "inactive" | "reconnecting" | null = null,
+    storage?: StorageStamp,
   ): { released: number; discarded: number } {
     if (this.getConfigValue(PHONE_RECONCILE_STARTED_KEY) !== String(startedAt)) return { released: 0, discarded: 0 };
     if (unasked) {
@@ -1044,7 +1116,7 @@ export class EccosGateway extends DurableObject<Env> {
       return { released: 0, discarded: 0 };
     }
     this.saveConfig({ [PHONE_RECONCILE_ENDED_KEY]: String(Math.max(Date.now(), startedAt)) });
-    return phoneNumberIds ? this.releaseHeld(phoneNumberIds) : { released: 0, discarded: 0 };
+    return phoneNumberIds ? this.releaseHeld(phoneNumberIds, storage) : { released: 0, discarded: 0 };
   }
 
   /** True at most once per PHONE_ALERT_EVERY_MS: a number that stays unknown alerts once a day. */
@@ -1063,7 +1135,9 @@ export class EccosGateway extends DurableObject<Env> {
   /** Ingests the held batches of the WABA's registered phones, now that it is active, and
    * discards the rest; while a phone reconcile runs or a reconnect may bring it, an unknown
    * number's wait. */
-  releaseHeld(phoneNumberIds: string[]): { released: number; discarded: number } {
+  releaseHeld(phoneNumberIds: string[], storage?: StorageStamp): { released: number; discarded: number } {
+    const mode = this.adoptStorage(storage);
+    this.expireContent(mode);
     const registered = new Set(phoneNumberIds);
     const now = Date.now();
     const reconciling = this.phoneReconcileRunning(now) || now < Number(this.getConfigValue(PHONE_RECONNECT_WAIT_KEY) ?? 0);
@@ -1071,7 +1145,7 @@ export class EccosGateway extends DurableObject<Env> {
     let discarded = 0;
     for (const batch of heldBatches(this.sql)) {
       if (batch.phoneNumberId === null || registered.has(batch.phoneNumberId)) {
-        this.ingest(batch.events);
+        this.ingest(batch.events, storage, mode === "relay" ? batch.heldAt : undefined);
         released += batch.events.length;
       } else if (reconciling) {
         continue;
@@ -1110,7 +1184,10 @@ export class EccosGateway extends DurableObject<Env> {
     phoneNumberId?: string | null,
     waId?: string | null,
     origin?: EventOrigin,
+    storage?: StorageStamp,
   ): void {
+    const relay = this.adoptStorage(storage) === "relay";
+    const error = relay && errorJson !== null ? JSON.stringify(cutSendError(JSON.parse(errorJson))) : errorJson;
     const now = Date.now();
     const phoneId = phoneNumberId?.trim() || null;
     let template = null as TemplateSend | null;
@@ -1120,26 +1197,28 @@ export class EccosGateway extends DurableObject<Env> {
            (transport_message_id, recipient, phone_number_id, request, status, error, origin, source, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         transportMessageId,
-        recipient,
+        relay ? "" : recipient,
         phoneId,
-        requestJson,
+        relay ? "{}" : requestJson,
         status,
-        errorJson,
+        error,
         origin ? JSON.stringify(origin) : null,
         source,
         now,
       );
-      if (status === "failed") this.noteSendBlock(errorJson, now);
+      if (status === "failed") this.noteSendBlock(error, now);
       if (status !== "sent" || !transportMessageId) return;
-      const message = messageFromOutbound({
-        id: transportMessageId,
-        waId: waId || recipient,
-        request: requestJson,
-        phoneNumberId: phoneId,
-        at: now,
-      });
-      this.storeMessage(message, now);
-      template = message.template;
+      if (!relay) {
+        const message = messageFromOutbound({
+          id: transportMessageId,
+          waId: waId || recipient,
+          request: requestJson,
+          phoneNumberId: phoneId,
+          at: now,
+        });
+        this.storeMessage(message, now);
+        template = message.template;
+      }
       // A status callback can overtake the send's own response. It was stored
       // with no message to move, so replay it now that the message exists.
       const overtaken = this.sql
@@ -1149,7 +1228,7 @@ export class EccosGateway extends DurableObject<Env> {
         if (this.deliversOwnSend(String(row.type), transportMessageId) && this.noteActivation("outbound_delivered", now)) {
           this.wakeNow();
         }
-        this.applyStoredEvent(row.payload as string, now);
+        if (!relay) this.applyStoredEvent(row.payload as string, now);
         if (origin) {
           const deliveryId = row.delivery_id == null ? null : Number(row.delivery_id);
           this.attachLateOrigin(Number(row.id), deliveryId, transportMessageId, row.payload as string, origin);
@@ -1211,20 +1290,24 @@ export class EccosGateway extends DurableObject<Env> {
     const { events } = JSON.parse(String(batch.payload)) as { events: WhatsAppCallbackEvent[] };
     const patched = events.map((ev) => ("transportMessageId" in ev && ev.transportMessageId === wamid ? { ...ev, ...origin } : ev));
     this.sql.exec(`UPDATE deliveries SET payload = ? WHERE id = ?`, JSON.stringify({ events: patched }), deliveryId);
+    if (this.isRelay()) return;
     this.sql.exec(`UPDATE inbound_events SET payload = ? WHERE id = ?`, JSON.stringify({ ...JSON.parse(payload), ...origin }), eventId);
   }
 
-  /** Claims `key` for one send. Synchronous, so two concurrent claims cannot both see "new". */
-  claimSendKey(accountId: string, key: string, bodyHash: string, now = Date.now()): SendKeyClaim {
-    this.sql.exec(`DELETE FROM send_keys WHERE account_id = ? AND key = ? AND created_at < ?`, accountId, key, now - SEND_KEY_TTL_MS);
+  /** Claims `key` for one send. Synchronous, so two concurrent claims cannot both see "new". A
+   * relay-only account's is stored hashed; both forms are looked up, as the mode may have changed since. */
+  claimSendKey(accountId: string, key: string, bodyHash: string, now = Date.now(), storage?: StorageStamp): SendKeyClaim {
+    const relay = this.adoptStorage(storage) === "relay";
+    const hashed = sendKeyHash(key);
+    this.sql.exec(`DELETE FROM send_keys WHERE account_id = ? AND key IN (?, ?) AND created_at < ?`, accountId, key, hashed, now - SEND_KEY_TTL_MS);
     const row = this.sql
-      .exec(`SELECT body_hash, result FROM send_keys WHERE account_id = ? AND key = ?`, accountId, key)
+      .exec(`SELECT body_hash, result FROM send_keys WHERE account_id = ? AND key IN (?, ?)`, accountId, key, hashed)
       .toArray()[0];
     if (!row) {
       this.sql.exec(
         `INSERT INTO send_keys (account_id, key, body_hash, result, created_at) VALUES (?, ?, ?, NULL, ?)`,
         accountId,
-        key,
+        relay ? hashed : key,
         bodyHash,
         now,
       );
@@ -1234,8 +1317,9 @@ export class EccosGateway extends DurableObject<Env> {
     return row.result === null ? { state: "pending" } : { state: "done", result: row.result as string };
   }
 
-  settleSendKey(accountId: string, key: string, result: string): void {
-    this.sql.exec(`UPDATE send_keys SET result = ? WHERE account_id = ? AND key = ?`, result, accountId, key);
+  settleSendKey(accountId: string, key: string, result: string, storage?: StorageStamp): void {
+    const stored = this.adoptStorage(storage) === "relay" ? cutSendResult(result) : result;
+    this.sql.exec(`UPDATE send_keys SET result = ? WHERE account_id = ? AND key IN (?, ?)`, stored, accountId, key, sendKeyHash(key));
   }
 
   saveConfig(entries: Record<string, string>): void {
@@ -1652,6 +1736,7 @@ export class EccosGateway extends DurableObject<Env> {
    * moves the message in `messages`, never the `outbound_messages` row, so accepted alone is not enough.
    */
   lastDeliveredSendAt(): number | null {
+    if (this.isRelay()) return relayDeliveredSendAt(this.sql);
     const [row] = this.sql
       .exec(
         `SELECT o.created_at FROM outbound_messages o JOIN messages m ON m.id = o.transport_message_id
@@ -1808,6 +1893,7 @@ export class EccosGateway extends DurableObject<Env> {
   /** Marks a conversation read through its newest live message, or unread (`marked_unread`)
    * and keeps the read point. A conversation with no messages has nothing to mark. */
   markConversation(opts: { waId: string; read: boolean }): void {
+    if (this.isRelay()) return;
     const waId = this.customerKey(waIdOf(opts.waId));
     if (this.sql.exec(`SELECT 1 FROM messages WHERE wa_id = ? LIMIT 1`, waId).toArray().length === 0) return;
     const newest = `COALESCE((SELECT MAX(rowid) FROM messages WHERE wa_id = ? AND origin = 'live'), 0)`;
@@ -2020,7 +2106,8 @@ export class EccosGateway extends DurableObject<Env> {
    * Redacted rows (payload emptied by content retention or erasure) are metadata-only
    * and cannot be replayed. A held row is refused: only replayHeldEvents, an owner's or
    * admin's act, releases what a paused account held. */
-  retryDelivery(id: number): RetryDeliveryResult {
+  retryDelivery(id: number, storage?: StorageStamp): RetryDeliveryResult {
+    this.expireContent(this.adoptStorage(storage));
     const row = this.sql.exec("SELECT status, payload FROM deliveries WHERE id = ?", id).toArray()[0];
     if (!row) return { ok: false, previousStatus: null };
     if (row.status === "held") return { ok: false, previousStatus: "held", code: "held" };
@@ -2056,10 +2143,11 @@ export class EccosGateway extends DurableObject<Env> {
    * Count and update run in one synchronous turn, so the reported number is the
    * number moved. One alarm wake; the drain takes ALARM_BATCH rows at a time.
    */
-  retryFailedDeliveries(from: number, to: number): { requeued: number; skippedRedacted: number } {
+  retryFailedDeliveries(from: number, to: number, storage?: StorageStamp): { requeued: number; skippedRedacted: number } {
     if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) {
       throw new Error("invalid retry window: from and to must be epoch ms with from <= to");
     }
+    this.expireContent(this.adoptStorage(storage));
     const count = (redacted: boolean): number =>
       Number(
         this.sql
@@ -2116,7 +2204,8 @@ export class EccosGateway extends DurableObject<Env> {
    * can fire automated replies to real customers, so only the customer decides.
    * Returns the events queued; a second call finds nothing left.
    */
-  replayHeld(): number {
+  replayHeld(storage?: StorageStamp): number {
+    this.expireContent(this.adoptStorage(storage));
     const { events } = this.heldEvents();
     if (events === 0) return 0;
     const now = Date.now();
@@ -2153,6 +2242,7 @@ export class EccosGateway extends DurableObject<Env> {
       this.logWarn("forward", "owner-mismatch");
       return null;
     }
+    this.adoptStorage(route.storage ?? undefined);
     if (route.held) {
       this.sql.exec(`UPDATE deliveries SET status = 'held' WHERE status = 'pending'`);
       return null;
@@ -2203,7 +2293,9 @@ export class EccosGateway extends DurableObject<Env> {
     idempotencyKey?: string;
     bodyHash: string;
     createdVia?: "api";
-  }): Promise<{ state: "created" | "existing" | "reused" | "busy"; broadcast: BroadcastSummary | null }> {
+  }): Promise<{ state: "created" | "existing" | "reused" | "busy" | typeof RELAY_ONLY; broadcast: BroadcastSummary | null }> {
+    // The routes refuse it first, as with scheduled sends: this is for a request that read the mode before it changed.
+    if (this.isRelay()) return { state: RELAY_ONLY, broadcast: null };
     const now = Date.now();
     if (input.idempotencyKey !== undefined) {
       const replay = await this.replayBroadcast(input.accountId, input.idempotencyKey, input.bodyHash);
@@ -2319,7 +2411,8 @@ export class EccosGateway extends DurableObject<Env> {
 
   // --- Scheduled sends (src/scheduled.ts) ---------------------------------
 
-  async putScheduled(input: ScheduledPut): Promise<{ state: "created" | "replaced" | "not_pending" | "full"; scheduled: ScheduledSend | null }> {
+  async putScheduled(input: ScheduledPut): Promise<{ state: "created" | "replaced" | "not_pending" | "full" | typeof RELAY_ONLY; scheduled: ScheduledSend | null }> {
+    if (this.isRelay()) return { state: RELAY_ONLY, scheduled: null };
     const now = Date.now();
     const { state, row } = this.ctx.storage.transactionSync(() => {
       const put = upsertScheduled(this.sql, input, now);
@@ -2333,7 +2426,8 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** The console's put: create-only, so an existing key in any status comes back untouched. */
-  async createScheduled(input: ScheduledPut): Promise<{ state: "created" | "exists" | "full"; scheduled: ScheduledSend | null }> {
+  async createScheduled(input: ScheduledPut): Promise<{ state: "created" | "exists" | "full" | typeof RELAY_ONLY; scheduled: ScheduledSend | null }> {
+    if (this.isRelay()) return { state: RELAY_ONLY, scheduled: null };
     const now = Date.now();
     const { state, row } = this.ctx.storage.transactionSync(() => insertScheduled(this.sql, input, now));
     if (state === "created") await this.armScheduled(input.request.sendAt, now);
@@ -2342,8 +2436,7 @@ export class EccosGateway extends DurableObject<Env> {
 
   private async armScheduled(at: number, now: number): Promise<void> {
     if (at <= now) return this.wakeNow();
-    const armed = await this.ctx.storage.getAlarm();
-    if (armed === null || armed > at) this.ctx.storage.setAlarm(at);
+    await this.armBy(at);
   }
 
   async getScheduled(accountId: string, key: string): Promise<ScheduledSend | null> {
@@ -2854,7 +2947,9 @@ export class EccosGateway extends DurableObject<Env> {
    *    inside the event JSON and deleted; their `messageId`s join the wamid set,
    *    and status rows (`delivered`/`read`/`failed` — which carry only a wamid)
    *    are deleted via that set; the phone/BSUID pairs they carry widen the
-   *    customer's keys, since content outlives the `customer_ids` pair;
+   *    customer's keys, since content outlives the `customer_ids` pair. A relay-only
+   *    account's rows name nobody, so its undelivered batches are read the same way.
+   *    A `failed` status is matched too when Meta's error text holds the number;
    *  - `deliveries` batches are rewritten without the matching events; a batch
    *    left empty is redacted in place when terminal (metadata survives as
    *    erasure/audit evidence) or deleted when still pending (nothing left to
@@ -2864,11 +2959,14 @@ export class EccosGateway extends DurableObject<Env> {
    * need no wamid join. Returns per-table counts so the operator can evidence
    * the erasure.
    */
-  async eraseByPhone(phone: string): Promise<EraseByPhoneResult> {
+  async eraseByPhone(phone: string, storage?: StorageStamp): Promise<EraseByPhoneResult> {
     const key = customerKeyOf(phone);
     if (!key) {
       return { ok: false, error: "invalid phone number: expected at least 5 digits or a BSUID" };
     }
+    // The list below exists for the raw sync payloads, which a relay-only account does not store.
+    const remembers =
+      this.adoptStorage(storage) !== "relay" || this.sql.exec("SELECT 1 FROM sync_payloads LIMIT 1").toArray().length > 0;
     const counts: ErasureCounts = {
       inboundEventsDeleted: 0,
       outboundMessagesDeleted: 0,
@@ -2890,7 +2988,8 @@ export class EccosGateway extends DurableObject<Env> {
       // 1. Inbound events whose event JSON names the customer. Meta emits phone
       //    numbers digits-only and BSUIDs whole, so LIKE on the key is a safe
       //    prefilter; the exact comparison in JS then rules out substring false
-      //    positives. Their message ids join the wamid set so related status
+      //    positives. A `failed` status is read whatever it holds, as Meta's error
+      //    text may space the number. Their message ids join the wamid set so related status
       //    events are erased too. Content outlives the customer_ids pair (the
       //    retention sweep drops it with the contact), so the phone/BSUID pairs
       //    these events carry join the key set until it stops growing.
@@ -2899,9 +2998,10 @@ export class EccosGateway extends DurableObject<Env> {
       const inboundIds = new Set<number>();
       for (let size = 0; size !== keys.size; ) {
         size = keys.size;
-        const likes = [...keys].map(() => "payload LIKE ?").join(" OR ");
+        const patterns = [...keys].map((k) => `%${k}%`);
+        const likes = patterns.map(() => "payload LIKE ?").join(" OR ");
         for (const row of this.sql
-          .exec(`SELECT id, payload FROM inbound_events WHERE ${likes}`, ...[...keys].map((k) => `%${k}%`))
+          .exec(`SELECT id, payload FROM inbound_events WHERE type = 'failed' OR ${likes}`, ...patterns)
           .toArray()) {
           if (inboundIds.has(row.id as number)) continue;
           let ev: Record<string, unknown>;
@@ -2916,8 +3016,11 @@ export class EccosGateway extends DurableObject<Env> {
           const pair = customerPairOf(ev as unknown as WhatsAppCallbackEvent);
           if (pair) keys.add(pair.waId).add(pair.userId);
         }
-        // Held batches (held-webhooks.ts) carry phone/BSUID pairs too.
-        for (const ev of held.flatMap((batch) => batch.events)) {
+        // Batches held (held-webhooks.ts) or not delivered yet carry phone/BSUID pairs too.
+        const queued = this.sql
+          .exec(`SELECT payload FROM deliveries WHERE payload != '' AND (${likes})`, ...patterns)
+          .toArray();
+        for (const ev of [...held.flatMap((batch) => batch.events), ...queued.flatMap((row) => batchEvents(row.payload as string))]) {
           if (!eventNamesCustomer(ev as unknown as Record<string, unknown>, keys)) continue;
           if ("messageId" in ev && ev.messageId) wamids.add(ev.messageId);
           const pair = customerPairOf(ev);
@@ -2927,7 +3030,7 @@ export class EccosGateway extends DurableObject<Env> {
       // Recorded first: a reprocess of the raw sync payloads must not bring this customer back.
       for (const k of keys) {
         this.sql.exec(`DELETE FROM customer_ids WHERE wa_id = ? OR user_id = ?`, k, k);
-        this.sql.exec(`INSERT OR IGNORE INTO erased_numbers (digits, erased_at) VALUES (?, ?)`, k, Date.now());
+        if (remembers) this.sql.exec(`INSERT OR IGNORE INTO erased_numbers (digits, erased_at) VALUES (?, ?)`, k, Date.now());
       }
 
       // 2. Outbound messages to that customer: collect wamids, then delete the rows.
@@ -3140,13 +3243,13 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** This WABA's activity over the last four weeks, for the operator's usage read. */
   usageFacts(accountTarget = false): UsageFacts {
-    return usageFacts(this.sql, Date.now(), accountTarget || this.localTarget() !== null);
+    return usageFacts(this.sql, Date.now(), accountTarget || this.localTarget() !== null, this.isRelay());
   }
 
   /** What this WABA's history shows about its capabilities, for the operator's backfill. */
   capabilityFacts(): CapabilityFacts {
     const noted = this.notedActivation();
-    return capabilityFacts(this.sql, noted ? { trigger: noted.trigger, at: noted.at } : null);
+    return capabilityFacts(this.sql, noted ? { trigger: noted.trigger, at: noted.at } : null, this.isRelay());
   }
 
   /** Writes one normalized event into the conversation store. An inbound or echo
@@ -3394,6 +3497,7 @@ export class EccosGateway extends DurableObject<Env> {
      */
     const target = await this.drainTarget();
     const forwardTo = target === "retry" ? null : target;
+    this.expireContent(this.adoptStorage());
     lap("route");
 
     // While the circuit is open nothing is sent and no attempt is spent; once its pause
@@ -3506,7 +3610,6 @@ export class EccosGateway extends DurableObject<Env> {
       wakes.push(nextSweepAt);
     }
 
-    if (hasHeld(this.sql) || this.hasBillingHeld()) wakes.push(nextSweepAt);
     await this.reportActivation();
     lap("activation");
     // Before the scheduled and broadcast steps, so a number this run verified sends in it.
@@ -3525,10 +3628,14 @@ export class EccosGateway extends DurableObject<Env> {
     lap("broadcast");
     if (broadcastWakeAt !== null) wakes.push(broadcastWakeAt);
     // Last, after the sweep, so the media of the messages it just pruned is purged in this same alarm.
-    const media = await this.mediaStep(now);
+    const media = await this.mediaStep(now, !this.isRelay());
     lap("media");
     if (media.wakeAt !== null) wakes.push(media.wakeAt);
-    // After the last await, so a send scheduled during the run is not overwritten.
+    // After the last await, so what is held or scheduled during the run is not overwritten.
+    if (hasHeld(this.sql) || this.hasBillingHeld()) wakes.push(nextSweepAt);
+    // Failed rows too: nothing else would wake an idle WABA for the content they still hold.
+    const relayExpiry = this.isRelay() ? nextRelayExpiry(this.sql) : null;
+    if (relayExpiry !== null) wakes.push(Math.max(relayExpiry, Date.now()));
     // Not after a failed step: its rows stay due, and a wake in the past would spin past the retry.
     const scheduledWakeAt = scheduled.retryAt === null ? this.scheduledWakeAt() : null;
     if (scheduledWakeAt !== null) wakes.push(scheduledWakeAt);
@@ -3582,6 +3689,7 @@ export class EccosGateway extends DurableObject<Env> {
     if (!refused && !this.hasPendingSyncPayloads()) return null;
     // Every await comes before the reads below: an erase or reprocess can run during it.
     if (refused && !(await this.recordHistorySharingOff(waba))) return SYNC_RETRY_MS;
+    if (this.isRelay()) return null;
     const retention = await this.conversationRetention();
     // A WABA the control plane no longer knows waits for the next webhook, not a timer.
     if (retention === "missing") return null;
@@ -3884,16 +3992,16 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /**
-   * The media half of alarm(). Purges erased objects, then downloads one bounded
+   * The media half of alarm(). Purges erased objects, then, if `downloads`, downloads one bounded
    * batch of media that messages reference and that is not yet settled. Nothing
    * here runs in a webhook request: ingest only schedules the alarm.
    *
    * Returns when the alarm must run again (null when nothing is waiting) and how many ids were due.
    * Never throws: a media failure must not hold up deliveries or the sweep.
    */
-  private async mediaStep(now: number): Promise<{ wakeAt: number | null; due: number }> {
+  private async mediaStep(now: number, downloads: boolean): Promise<{ wakeAt: number | null; due: number }> {
     const wakes: number[] = [];
-    const due = this.dueMediaIds(now);
+    const due = downloads ? this.dueMediaIds(now) : [];
     if (due.length > 0) {
       console.log(
         JSON.stringify({ level: "info", area: "media", event: "media_batch_start", wabaId: this.wabaIdForOps(), dueMedia: due.length }),
@@ -4266,8 +4374,9 @@ export class EccosGateway extends DurableObject<Env> {
    * the reason on failure rather than a bare boolean: an invalid target and
    * "subscriber returned 502" are opposite diagnoses (config vs a destination
    * that rejects), and the delivery queue must tell an operator which one happened.
+   * Null, sending nothing, when the row changed since the drain read it.
    */
-  private async forwardOne(payload: string, target: ForwardTarget): Promise<ForwardOutcome> {
+  private async forwardOne({ id, payload }: DeliveryRow, target: ForwardTarget): Promise<ForwardOutcome | null> {
     const { url: rawUrl, secret } = target;
     let url: string;
     try {
@@ -4290,6 +4399,9 @@ export class EccosGateway extends DurableObject<Env> {
     }
     headers["x-webhook-event"] = batch.events?.[0]?.type ?? "events";
     headers["x-idempotency-key"] = await sha256Hex(payload);
+    // An erasure or expiry during the drain took content out of the row: what is left, if anything, goes on the next wake.
+    const current = this.sql.exec("SELECT payload FROM deliveries WHERE id = ? AND status = 'pending'", id).toArray()[0];
+    if (current?.payload !== payload) return null;
     // "manual", never "follow": validateSubscriberUrl vetted THIS url only, and
     // following a Location would let the subscriber point the gateway anywhere.
     // Not "error" either: workerd rejects it outright ("Invalid redirect
@@ -4322,7 +4434,8 @@ export class EccosGateway extends DurableObject<Env> {
     const wipes = this.wipes;
     const startedAt = Date.now();
     try {
-      const outcome = await this.forwardOne(row.payload, target);
+      const outcome = await this.forwardOne(row, target);
+      if (!outcome) return;
       ok = outcome.ok;
       httpStatus = outcome.httpStatus ?? null;
       if (!outcome.ok) error = outcome.reason;
@@ -4353,10 +4466,12 @@ export class EccosGateway extends DurableObject<Env> {
     // would make "last delivery" mean "last attempt".
     if (ok) {
       this.sql.exec(
-        `UPDATE deliveries SET status='delivered', attempts=?, last_error=NULL, finished_at=?, last_duration_ms=? WHERE id=?`,
+        `UPDATE deliveries SET status='delivered', attempts=?, last_error=NULL, finished_at=?, last_duration_ms=?,
+           payload = CASE WHEN ? THEN '' ELSE payload END WHERE id=?`,
         attempts,
         Date.now(),
         durationMs,
+        this.isRelay() ? 1 : 0,
         row.id,
       );
     } else if (attempts >= maxAttempts) {
@@ -4595,11 +4710,33 @@ function searchKeyOf(id: string): string | null {
   return isBsuid(trimmed) ? trimmed : normalizePhoneNumber(trimmed.replace(/\D/g, "").replace(/^00/, ""));
 }
 
-/** True when a normalized event names one of the erased customer's keys. */
+/** The events of a stored delivery batch; none when it does not parse. */
+function batchEvents(payload: string): WhatsAppCallbackEvent[] {
+  try {
+    const { events } = JSON.parse(payload) as { events?: unknown };
+    return Array.isArray(events) ? events : [];
+  } catch {
+    return [];
+  }
+}
+
+/** True when a normalized event names one of the erased customer's keys, Meta's error text included. */
 function eventNamesCustomer(e: Record<string, unknown>, keys: Set<string>): boolean {
+  if (typeof e.errorMessage === "string" && textNamesCustomer(e.errorMessage, keys)) return true;
   return (["from", "to", "fromUserId", "toUserId"] as const).some(
     (field) => typeof e[field] === "string" && keys.has(customerKeyOf(e[field] as string) ?? ""),
   );
+}
+
+/** Whether free text names one of the keys: a whole BSUID, or a whole phone number however it is spaced. */
+function textNamesCustomer(text: string, keys: Set<string>): boolean {
+  if (text.match(/[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]+/g)?.some((id) => keys.has(id))) return true;
+  return (text.match(/\+?\d(?:[\s().-]*\d)*/g) ?? [])
+    // After a "+" the digits are one number. Without it, an error code may stand before the number.
+    .flatMap((run) => (run.startsWith("+") ? [run] : [run, ...run.split(/\s+/)]))
+    .map((number) => number.replace(/\D/g, ""))
+    // Shorter ones are Meta's error codes, which every customer's failures share.
+    .some((digits) => digits.length >= 8 && keys.has(digits));
 }
 
 /** True when a normalized event in a delivery batch belongs to the erased customer,

@@ -35,7 +35,8 @@ export interface UsageReview extends UsageOwner {
   facts: UsageFacts | null;
 }
 
-export function usageFacts(sql: SqlStorage, now: number, webhookConfigured: boolean): UsageFacts {
+/** `relay`: the account keeps no conversations, so its messages are counted from the events. */
+export function usageFacts(sql: SqlStorage, now: number, webhookConfigured: boolean, relay: boolean): UsageFacts {
   const since = now - USAGE_WEEKS * WEEK_MS;
   const weeks: UsageWeek[] = Array.from({ length: USAGE_WEEKS }, () => ({
     sent: {},
@@ -60,8 +61,12 @@ export function usageFacts(sql: SqlStorage, now: number, webhookConfigured: bool
     else w.failedSends += Number(row.n);
   }
   for (const row of rows(
-    `SELECT CAST((? - at) / ? AS INTEGER) AS w, direction, COUNT(*) AS n FROM messages
-     WHERE origin = 'live' AND direction IN ('in', 'echo') AND at >= ? GROUP BY w, direction`,
+    relay
+      ? `SELECT CAST((? - received_at) / ? AS INTEGER) AS w, CASE WHEN type IN ('reply', 'message') THEN 'in' ELSE 'echo' END AS direction,
+           COUNT(*) AS n FROM inbound_events
+         WHERE type IN ('reply', 'message', 'echo', 'message_echo') AND received_at >= ? GROUP BY w, direction`
+      : `SELECT CAST((? - at) / ? AS INTEGER) AS w, direction, COUNT(*) AS n FROM messages
+         WHERE origin = 'live' AND direction IN ('in', 'echo') AND at >= ? GROUP BY w, direction`,
   )) {
     if (row.direction === "in") week(row).customerMessages += Number(row.n);
     else week(row).appEchoes += Number(row.n);

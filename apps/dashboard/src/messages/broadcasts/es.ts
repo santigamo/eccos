@@ -228,6 +228,7 @@ export const es: BroadcastsCopy = {
       reason === "meta_368"
         ? "Meta ha bloqueado temporalmente esta cuenta por incumplir sus políticas, así que las difusiones están en pausa hasta que el soporte de Eccos la levante. No se envió nada."
         : "Meta califica uno de los números de esta cuenta con calidad baja, así que las difusiones están en pausa hasta que se recupere. Los mensajes a una sola persona se siguen enviando. No se envió nada.",
+    relayOnly: "Este espacio de trabajo no guarda el contenido de los mensajes, así que no puede enviar difusiones. No se envió nada.",
     subscriptionRequired: "Los envíos están en pausa en este espacio de trabajo. No se envió nada.",
     setupWindow: "Las difusiones se inician desde la consola cuando este espacio de trabajo tiene una suscripción. No se envió nada.",
     noPhone: (sender: string) => `${sender} ya no está conectado a esta cuenta. No se envió nada.`,

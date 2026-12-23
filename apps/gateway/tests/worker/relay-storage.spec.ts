@@ -1,0 +1,786 @@
+import { env, exports } from "cloudflare:workers";
+import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { signPayload } from "@eccos/core/signature";
+import { EccosControlPlane } from "../../src/control-plane";
+import { getControlPlaneStub } from "../../src/control-plane-stub";
+import { sha256Hex } from "../../src/encoding";
+import { EccosGateway } from "../../src/gateway";
+import { releaseHeldBatches } from "../../src/held-webhooks";
+import { RELAY_CONTENT_MAX_AGE_MS, type StorageStamp } from "../../src/relay-storage";
+import { registerWabasForToken } from "../../src/routes/connect";
+import { GatewayRPC } from "../../src/rpc";
+import { purgeRemovedWabas } from "../../src/waba-purge";
+import { PURGE_LEASE_MS } from "../../src/waba-removals";
+import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, setSendState, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+
+/** The customer, and what they and the business write: what a relay-only account must not keep. */
+const PHONE = "34699112233";
+const BSUID = "US.13491208655302741918";
+const TEXT = "sentinel text 7f3a";
+const SENTINELS = [PHONE, BSUID, TEXT];
+const HOUR = 3_600_000;
+
+let apiKey: string;
+let logged: string[];
+let forwarded: string[];
+let subscriberStatus: number;
+/** Runs once, while the subscriber answers a forward. */
+let duringForward: (() => Promise<unknown>) | null;
+/** Meta's next answers to a send; an accepted send with a fresh id once they run out. */
+let graphAnswers: Array<{ status: number; body: unknown }>;
+
+const cp = <T>(fn: (instance: EccosControlPlane) => T | Promise<T>) => runInDurableObject(getControlPlaneStub(env), fn);
+const data = <T>(fn: (instance: EccosGateway, state: DurableObjectState) => T | Promise<T>) => runInDurableObject(gatewayStub(), fn);
+const rows = (sql: string) => data((i) => i.sql.exec(sql).toArray());
+const rpc = () => new GatewayRPC(createExecutionContext(), env);
+const storage = () => cp(async (i) => (await i.getWabaById(TEST_WABA_ID))!.storage);
+
+const setMode = (mode: string) =>
+  cp((i) => {
+    i.sql.exec("UPDATE accounts SET storage_mode = ?, storage_revision = storage_revision + 1 WHERE account_id = ?", mode, TEST_ACCOUNT_ID);
+  });
+const setStatus = (status: string) =>
+  cp((i) => {
+    i.sql.exec("UPDATE wabas SET status = ? WHERE waba_id = ?", status, TEST_WABA_ID);
+  });
+
+function at(now: number): void {
+  vi.useFakeTimers({ now, toFake: ["Date"] });
+}
+
+/** Where a sentinel is stored or logged: every table of both objects, every R2 object, every log line. */
+async function traces(): Promise<string[]> {
+  const found: string[] = [];
+  const look = (place: string, value: string) => {
+    if (SENTINELS.some((sentinel) => value.includes(sentinel))) found.push(place);
+  };
+  const dump = (name: string) => (i: { sql: SqlStorage }) => {
+    for (const { name: table } of i.sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'").toArray()) {
+      for (const row of i.sql.exec(`SELECT * FROM ${table}`).toArray()) {
+        look(`${name}.${table}`, JSON.stringify(Object.values(row).map((v) => (v instanceof ArrayBuffer ? new TextDecoder().decode(v) : v))));
+      }
+    }
+  };
+  await data(dump("waba"));
+  await cp(dump("control"));
+  for (const object of (await env.MEDIA.list()).objects) found.push(`r2:${object.key}`);
+  for (const line of logged) look("log", line);
+  return [...new Set(found)].sort();
+}
+
+function change(field: string, value: Record<string, unknown>, phoneNumberId = "PNID1") {
+  return { field, value: { messaging_product: "whatsapp", metadata: { display_phone_number: "34600000000", phone_number_id: phoneNumberId }, ...value } };
+}
+
+const text = (id: string, extra: Record<string, unknown> = {}) => ({
+  contacts: [{ profile: { name: `${TEXT} name` }, wa_id: PHONE, user_id: BSUID }],
+  messages: [{ from: PHONE, from_user_id: BSUID, id, timestamp: "1700000000", type: "text", text: { body: TEXT }, ...extra }],
+});
+const status = (id: string, name: string, extra: Record<string, unknown> = {}) => ({
+  statuses: [{ id, status: name, timestamp: "1700000100", recipient_id: PHONE, ...extra }],
+});
+
+async function post(...changes: unknown[]): Promise<Response> {
+  const body = JSON.stringify({ object: "whatsapp_business_account", entry: [{ id: TEST_WABA_ID, changes }] });
+  return exports.default.fetch("http://example.com/webhooks/meta", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-hub-signature-256": await signPayload(body, env.META_APP_SECRET) },
+    body,
+  });
+}
+
+function api(path: string, init: { method?: string; body?: unknown; headers?: Record<string, string> } = {}): Promise<Response> {
+  return exports.default.fetch(`http://example.com/v1/wabas/${TEST_WABA_ID}${path}`, {
+    method: init.method ?? "GET",
+    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json", ...init.headers },
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+  });
+}
+
+const sendText = (headers: Record<string, string> = {}) =>
+  api("/phones/PNID1/messages", { method: "POST", headers, body: { to: `+${PHONE}`, type: "text", text: { body: TEXT } } });
+
+/** A refusal whose text repeats the recipient and the message, as Meta's can. */
+const refusal = (code: number) => ({
+  status: 400,
+  body: { error: { message: `to ${PHONE}`, type: "OAuthException", code, error_subcode: 33, fbtrace_id: "Trace1", error_data: { details: TEXT } } },
+});
+
+beforeEach(async () => {
+  logged = [];
+  forwarded = [];
+  subscriberStatus = 200;
+  duringForward = null;
+  graphAnswers = [];
+  ({ apiKey } = await bootstrapAccount());
+  await holdAlarms();
+  await setMode("relay");
+  await gatewayStub().saveConfig({ SUBSCRIBER_WEBHOOK_URL: SUBSCRIBER_URL });
+  for (const method of ["log", "warn", "error", "info"] as const) {
+    vi.spyOn(console, method).mockImplementation((...args) => void logged.push(args.map(String).join(" ")));
+  }
+  let sent = 0;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url === SUBSCRIBER_URL) {
+      forwarded.push(String(init?.body));
+      const during = duringForward;
+      duringForward = null;
+      await during?.();
+      return new Response(null, { status: subscriberStatus });
+    }
+    if (url.includes("/phone_numbers")) return Response.json({ data: [{ id: "PNID1" }, { id: "PNID_LATE", display_phone_number: "+34 600 000 009" }] });
+    if (url.includes("/message_templates")) return Response.json({ data: [{ name: "promo", language: "es", status: "APPROVED", components: [] }] });
+    if (!url.endsWith("/messages")) return Response.json({ success: true });
+    const answer = graphAnswers.shift() ?? { status: 200, body: { contacts: [{ wa_id: PHONE }], messages: [{ id: `wamid.SENT${++sent}` }] } };
+    return Response.json(answer.body, { status: answer.status });
+  });
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  await reset();
+});
+
+describe("a relay-only account keeps no content", () => {
+  it("leaves a phone and a text sent through every path in no table, R2 object or log after the 2xx", async () => {
+    const answers = [
+      await post(
+        change("messages", text("wamid.IN1")),
+        change("messages", {
+          messages: [{ from: PHONE, id: "wamid.IN2", timestamp: "1700000001", type: "image", image: { id: "9001", mime_type: "image/jpeg", caption: TEXT } }],
+        }),
+        change("smb_message_echoes", {
+          message_echoes: [{ from: "34600000000", to: PHONE, id: "wamid.ECHO", timestamp: "1700000002", type: "text", text: { body: TEXT } }],
+        }),
+      ),
+      await post(
+        change("history", { history: [{ threads: [{ id: PHONE, messages: [{ from: PHONE, id: "wamid.H", timestamp: "1600000000", type: "text", text: { body: TEXT } }] }] }] }),
+        change("smb_app_state_sync", { state_sync: [{ type: "contact", action: "add", contact: { full_name: TEXT, phone_number: PHONE } }] }),
+      ),
+      // A number Eccos does not know yet: held, then adopted and released.
+      await post(change("messages", text("wamid.LATE"), "PNID_LATE")),
+    ];
+    await vi.waitFor(async () => expect(await rows("SELECT message_id FROM inbound_events WHERE message_id = 'wamid.LATE'")).toHaveLength(1));
+    // While the WABA is not active: held, then released.
+    await setStatus("pending");
+    answers.push(await post(change("messages", text("wamid.HELD"))));
+    expect(await rows("SELECT id FROM held_webhooks")).toHaveLength(1);
+    await setStatus("active");
+    await releaseHeldBatches(env, TEST_WABA_ID, ["PNID1"], await storage());
+
+    expect((await sendText({ "idempotency-key": `to-${PHONE}` })).status).toBe(200);
+    graphAnswers = [refusal(131026)];
+    expect((await sendText({ "idempotency-key": `again-${PHONE}` })).status).toBe(502);
+    graphAnswers = [{ status: 500, body: refusal(131000).body }];
+    expect((await sendText()).status).toBe(502);
+    const target = { wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", to: PHONE };
+    await rpc().sendText({ ...target, text: TEXT, idempotencyKey: `console-${PHONE}` }, TEST_ACCOUNT_ID);
+    graphAnswers = [refusal(131047)];
+    await rpc().sendText({ ...target, text: TEXT, idempotencyKey: `refused-${PHONE}` }, TEST_ACCOUNT_ID);
+    await rpc().sendReaction({ ...target, messageId: "wamid.IN1", emoji: "👍" }, TEST_ACCOUNT_ID);
+    await rpc().sendTemplateTest({ ...target, to: BSUID, templateName: "promo", languageCode: "es", bodyParams: [TEXT] }, TEST_ACCOUNT_ID);
+    graphAnswers = [refusal(132000)];
+    await rpc().sendTemplateTest({ ...target, templateName: "promo", languageCode: "es", bodyParams: [TEXT], idempotencyKey: `t-${PHONE}` }, TEST_ACCOUNT_ID);
+    answers.push(
+      await post(
+        change("messages", status("wamid.SENT1", "delivered")),
+        change("messages", status("wamid.SENT2", "failed", { errors: [{ code: 131026, title: TEXT, error_data: { details: `to ${PHONE}` } }] })),
+      ),
+    );
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200, 200, 200]);
+    // Only what waits for the subscriber holds it.
+    expect(await traces()).toEqual(["waba.deliveries"]);
+
+    await runAlarm();
+
+    for (const sentinel of SENTINELS) expect(forwarded.join()).toContain(sentinel);
+    expect((await rows("SELECT DISTINCT status FROM deliveries")).map((row) => row.status)).toEqual(["delivered"]);
+    for (const event of ["webhook_ingested", "outbound_send", "delivered"]) expect(logged.join()).toContain(`"event":"${event}"`);
+    expect(await traces()).toEqual([]);
+    for (const table of ["messages", "contacts", "customer_ids", "conversation_reads", "history_media", "media", "sync_payloads", "sync_payload_parts"]) {
+      expect(await rows(`SELECT * FROM ${table}`), table).toEqual([]);
+    }
+    expect(await rows("SELECT payload FROM inbound_events WHERE message_id = 'wamid.IN2'")).toEqual([
+      { payload: JSON.stringify({ type: "message", at: 1700000001000, messageId: "wamid.IN2", phoneNumberId: "PNID1", messageType: "image" }) },
+    ]);
+    expect(await rows("SELECT recipient, request, error FROM outbound_messages WHERE status = 'failed' ORDER BY id LIMIT 1")).toEqual([
+      { recipient: "", request: "{}", error: JSON.stringify({ error: { code: 131026, error_subcode: 33, fbtrace_id: "Trace1" } }) },
+    ]);
+  });
+
+  it("drops failed, undelivered and held content 72 hours after receiving it", async () => {
+    const start = Date.now();
+    subscriberStatus = 500;
+    await post(change("messages", text("wamid.FAILED")));
+    for (let hour = 0; hour < 4; hour++) {
+      at(start + hour * HOUR);
+      await runAlarm();
+    }
+    await cp((i) => i.setAccountSuspension(TEST_ACCOUNT_ID, "policy_violation"));
+    await post(change("messages", text("wamid.PAUSED")));
+    await runAlarm();
+    await cp((i) => i.setAccountSuspension(TEST_ACCOUNT_ID, null));
+    await post(change("messages", text("wamid.PENDING")));
+    await setStatus("pending");
+    await post(change("messages", text("wamid.HELD")));
+    expect((await rows("SELECT status FROM deliveries ORDER BY id")).map((row) => row.status)).toEqual(["failed", "held", "pending"]);
+    expect(await traces()).toEqual(["waba.deliveries", "waba.held_webhooks"]);
+
+    at(start + 3 * HOUR + RELAY_CONTENT_MAX_AGE_MS + 60_000);
+    await runAlarm();
+
+    expect(await traces()).toEqual([]);
+    expect(await rows("SELECT status, payload FROM deliveries")).toEqual([{ status: "failed", payload: "" }]);
+  });
+
+  it("wakes an idle WABA for a failed batch's content", async () => {
+    const start = Date.now();
+    at(start);
+    subscriberStatus = 500;
+    await post(change("messages", text("wamid.IDLE")));
+    for (let hour = 0; hour < 4; hour++) {
+      at(start + hour * HOUR);
+      await runAlarm();
+    }
+
+    expect(await data((_, state) => state.storage.getAlarm())).toBe(start + RELAY_CONTENT_MAX_AGE_MS + 1);
+  });
+
+  describe("past its 72 hours, before any alarm runs", () => {
+    /** One batch stored now and left in `state`, read again once it is too old. */
+    async function expired(state: "failed" | "held" | "waiting"): Promise<void> {
+      const start = Date.now();
+      at(start);
+      if (state === "waiting") await setStatus("pending");
+      await post(change("messages", text("wamid.OLD")));
+      if (state === "waiting") await setStatus("active");
+      else await data((i) => i.sql.exec("UPDATE deliveries SET status = ?", state).toArray());
+      at(start + RELAY_CONTENT_MAX_AGE_MS + 1);
+    }
+
+    it("retryDelivery refuses it", async () => {
+      await expired("failed");
+      const id = (await rows("SELECT id FROM deliveries"))[0]!.id as number;
+      expect(await rpc().retryDelivery(id, TEST_WABA_ID, TEST_ACCOUNT_ID)).toEqual({ ok: false, previousStatus: "failed" });
+      expect(await rows("SELECT status, payload FROM deliveries")).toEqual([{ status: "failed", payload: "" }]);
+    });
+
+    it("retryFailedDeliveries skips it", async () => {
+      await expired("failed");
+      expect(await rpc().retryFailedDeliveries({ from: 0, to: Date.now() }, TEST_WABA_ID, TEST_ACCOUNT_ID)).toEqual({ requeued: 0, skippedRedacted: 1 });
+      expect(await rows("SELECT status, payload FROM deliveries")).toEqual([{ status: "failed", payload: "" }]);
+    });
+
+    it("replayHeldEvents finds nothing", async () => {
+      await expired("held");
+      expect(await rpc().replayHeldEvents(TEST_ACCOUNT_ID)).toEqual({ ok: true, replayed: 0 });
+      expect(await rows("SELECT id FROM deliveries")).toEqual([]);
+    });
+
+    it("releaseHeld ingests nothing", async () => {
+      await expired("waiting");
+      expect(await gatewayStub().releaseHeld(["PNID1"], await storage())).toEqual({ released: 0, discarded: 0 });
+      expect(await rows("SELECT id FROM held_webhooks")).toEqual([]);
+      expect(await rows("SELECT id FROM inbound_events")).toEqual([]);
+    });
+  });
+
+  it("counts a released batch's 72 hours from when it was held", async () => {
+    const start = Date.now();
+    at(start);
+    await setStatus("pending");
+    await post(change("messages", text("wamid.HELD")));
+    await setStatus("active");
+    at(start + 71 * HOUR);
+    await releaseHeldBatches(env, TEST_WABA_ID, ["PNID1"], await storage());
+
+    expect(await rows("SELECT status, created_at FROM deliveries")).toEqual([{ status: "pending", created_at: start }]);
+  });
+
+  it("drops a sync webhook but still records that history sharing is off", async () => {
+    await cp((i) => i.sql.exec("UPDATE wabas SET onboarding_type = 'coexistence' WHERE waba_id = ?", TEST_WABA_ID).toArray());
+
+    expect((await post(change("history", { history: [{ errors: [{ code: 2593109, message: TEXT }] }] }))).status).toBe(200);
+
+    expect(await cp((i) => i.sql.exec("SELECT history_sync_request_id AS id FROM wabas").one().id)).toBe("unavailable:history_sharing_off");
+    expect(await rows("SELECT id FROM sync_payloads")).toEqual([]);
+    expect(await traces()).toEqual([]);
+  });
+
+  it("erases a customer from what waits to be delivered, by phone or by BSUID, and does not note the number", async () => {
+    await post(change("messages", text("wamid.PAIR")));
+    await post(change("messages", { messages: [{ from_user_id: BSUID, id: "wamid.BSUID", timestamp: "1700000001", type: "text", text: { body: TEXT } }] }));
+    expect(await rows("SELECT id FROM deliveries")).toHaveLength(2);
+
+    expect((await api("/privacy/erasure", { method: "POST", body: { phone: `+${PHONE}` } })).status).toBe(200);
+
+    expect(await traces()).toEqual([]);
+    expect(await rows("SELECT id FROM inbound_events")).toEqual([]);
+    expect(await rows("SELECT digits FROM erased_numbers")).toEqual([]);
+  });
+});
+
+describe("content that comes back or goes while it waits", () => {
+  it("queues only the new events of a callback that repeats a delivered one", async () => {
+    await post(change("messages", text("wamid.IN1")));
+    await runAlarm();
+    await post(change("messages", text("wamid.IN1")), change("messages", text("wamid.IN2")));
+    await runAlarm();
+
+    expect(forwarded.map((body) => JSON.parse(body).events.map((ev: { messageId: string }) => ev.messageId))).toEqual([["wamid.IN1"], ["wamid.IN2"]]);
+  });
+
+  it.each(["full", "relay"])("does not forward what was erased after the drain read it, in %s mode", async (mode) => {
+    await setMode(mode);
+    const other = { from: "34600000077", timestamp: "1700000000", type: "text", text: { body: "kept" } };
+    // More than the drain sends at a time, so the last two are still in memory while the first goes out.
+    for (let n = 0; n < 6; n++) await post(change("messages", { messages: [{ ...other, id: `wamid.O${n}` }] }));
+    await post(change("messages", text("wamid.ERASED")));
+    await post(change("messages", text("wamid.MIXED")), change("messages", { messages: [{ ...other, id: "wamid.KEPT" }] }));
+    const gateway = await data((i) => i);
+    duringForward = () => gateway.eraseByPhone(PHONE);
+
+    await runAlarm();
+    await runAlarm();
+
+    expect(forwarded.join()).toContain("wamid.KEPT");
+    for (const erased of [TEXT, "wamid.ERASED", "wamid.MIXED"]) expect(forwarded.join()).not.toContain(erased);
+  });
+
+  it.each(["pending", "failed", "held"])("erases a number that only Meta's error text names, from %s content", async (state) => {
+    const failed = (id: string, details: string) => change("messages", status(id, "failed", { errors: [{ code: 131026, title: "x", error_data: { details } }] }));
+    await post(failed("wamid.F1", `131026 ${PHONE} is not on WhatsApp`));
+    await post(failed("wamid.F2", "could not send to +34 699-11 22 33."));
+    await post(failed("wamid.F3", `another number, 1${PHONE}`));
+    await data((i) => i.sql.exec("UPDATE deliveries SET status = ?", state).toArray());
+
+    expect(await rpc().eraseByPhone(`+${PHONE}`, TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+
+    const left = (await rows("SELECT payload FROM deliveries WHERE payload != ''")).map((row) => String(row.payload));
+    expect(left).toHaveLength(1);
+    expect(left[0]).toContain("wamid.F3");
+  });
+
+  it("erases by Meta's error text only the customer it names, from the event log too", async () => {
+    await setMode("full");
+    const spaced = PHONE.replace(/^(...)(...)/, "$1-$2-");
+    const texts = [`could not send to +${spaced}`, `could not send to +1 ${spaced}`, `1-${spaced} is not on WhatsApp`, "(#131026) Message undeliverable"];
+    for (const [n, details] of texts.entries()) {
+      await post(change("messages", status(`wamid.F${n}`, "failed", { errors: [{ code: 131026, title: "x", error_data: { details } }] })));
+    }
+    const left = async (table: string) => (await rows(`SELECT payload FROM ${table} WHERE payload != ''`)).map((row) => /wamid\.F\d/.exec(String(row.payload))?.[0]);
+
+    for (const key of [`+${PHONE}`, "131026"]) {
+      expect(await rpc().eraseByPhone(key, TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+    }
+
+    for (const table of ["inbound_events", "deliveries"]) expect(await left(table)).toEqual(["wamid.F1", "wamid.F2", "wamid.F3"]);
+  });
+
+  it("brings an alarm set for later forward when it holds a batch, during an alarm too", async () => {
+    const later = Date.now() + 30 * 24 * HOUR;
+    const hold = (i: EccosGateway, id: string) => i.hold("PNID1", [{ type: "reply", from: PHONE, messageId: id, text: TEXT, at: 1 }]);
+    await data((_, state) => state.storage.setAlarm(later));
+    await data((i) => hold(i, "wamid.H1"));
+    expect(await data((_, state) => state.storage.getAlarm())).toBeLessThanOrEqual(Date.now() + HOUR);
+
+    await data((i) => {
+      i.sql.exec("DELETE FROM held_webhooks");
+      // The alarm's last step, after every other read.
+      const steps = i as unknown as { mediaStep: () => Promise<{ wakeAt: number; due: number }> };
+      steps.mediaStep = async () => {
+        await hold(i, "wamid.H2");
+        return { wakeAt: later, due: 0 };
+      };
+    });
+    await runAlarm();
+    expect(await data((_, state) => state.storage.getAlarm())).toBeLessThanOrEqual(Date.now() + HOUR);
+  });
+});
+
+describe("a WABA's object with no mode stamped, as every one is before this release", () => {
+  /** What a control plane deployed before the modes answers. */
+  function withoutStorage(method: "getWabaById" | "getWabaForSend" | "forwardingRoute"): void {
+    const original = EccosControlPlane.prototype[method] as (...args: unknown[]) => Promise<unknown>;
+    vi.spyOn(EccosControlPlane.prototype, method).mockImplementation(async function (this: EccosControlPlane, ...args: unknown[]) {
+      const { storage: _, ...rest } = (await original.apply(this, args)) as Record<string, unknown>;
+      return rest as never;
+    });
+  }
+  const stamps = () => rows("SELECT value FROM ops_state WHERE key = 'storage'");
+  const reply = { type: "reply" as const, from: PHONE, messageId: "wamid.R", text: TEXT, at: Date.now() };
+
+  beforeEach(() => setMode("full"));
+
+  it("ingests, logs a send and runs its alarm in full when neither side names a mode", async () => {
+    withoutStorage("forwardingRoute");
+    await gatewayStub().ingest([reply]);
+    await gatewayStub().logOutbound("wamid.O", PHONE, JSON.stringify({ type: "text", text: { body: TEXT } }), "sent", null, "api", "PNID1");
+    await runAlarm();
+
+    expect(forwarded).toHaveLength(1);
+    expect((await rows("SELECT id FROM messages ORDER BY id")).map((row) => row.id)).toEqual(["wamid.O", "wamid.R"]);
+    expect((await rows("SELECT payload FROM deliveries"))[0]!.payload).toContain(TEXT);
+    expect(await stamps()).toEqual([]);
+  });
+
+  it("sends and records it in full", async () => {
+    expect((await sendText()).status).toBe(200);
+    expect(await rows("SELECT id, text FROM messages")).toEqual([{ id: "wamid.SENT1", text: TEXT }]);
+  });
+
+  it("sends, from the API and the console, when the control plane names no mode", async () => {
+    withoutStorage("getWabaForSend");
+    expect((await sendText({ "idempotency-key": "k" })).status).toBe(200);
+    const console = { wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", to: PHONE, text: TEXT, idempotencyKey: "c" };
+    expect(await rpc().sendText(console, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+
+    expect(await rows("SELECT id FROM messages")).toHaveLength(2);
+    expect(await stamps()).toEqual([]);
+  });
+
+  it("runs a due scheduled send, and comes back for the next one, when its route names no mode", async () => {
+    withoutStorage("forwardingRoute");
+    const next = Date.now() + HOUR;
+    await data((i) => {
+      for (const [key, sendAt] of [["due", 1], ["next", next]] as const) {
+        i.sql.exec(
+          `INSERT INTO scheduled_sends (account_id, key, phone_number_id, recipient, template_name, language, status, send_at, expires_at, next_attempt_at, created_at, updated_at)
+           VALUES (?, ?, 'PNID1', ?, 'promo', 'es', 'pending', ?, 9e12, ?, 1, 1)`, TEST_ACCOUNT_ID, key, PHONE, sendAt, sendAt);
+      }
+      i.ingest([reply]);
+    });
+    await runAlarm();
+
+    expect(await rows("SELECT key, status FROM scheduled_sends ORDER BY key")).toEqual([{ key: "due", status: "sent" }, { key: "next", status: "pending" }]);
+    expect(await data((_, state) => state.storage.getAlarm())).toBeLessThanOrEqual(next);
+  });
+
+  it("answers the reads, the webhook and an erasure when the control plane names no mode", async () => {
+    withoutStorage("getWabaById");
+    expect((await post(change("messages", text("wamid.IN")))).status).toBe(200);
+    expect(await rows("SELECT id FROM messages")).toEqual([{ id: "wamid.IN" }]);
+    for (const path of ["/events", "/broadcasts", "/scheduled", "/export"]) expect((await api(path)).status, path).toBe(200);
+    expect((await api("/media/9001")).status).toBe(404);
+    expect((await api("/privacy/erasure", { method: "POST", body: { phone: PHONE } })).status).toBe(200);
+    expect(await rpc().eraseByPhone(PHONE, TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+  });
+});
+
+describe("the mode a write runs in", () => {
+  it.each([
+    ["the control plane is down", () => void vi.spyOn(EccosControlPlane.prototype, "getWabaById").mockRejectedValue(new Error("control plane down"))],
+    ["the account's mode is not one Eccos knows", () => setMode("partial")],
+  ])("answers 5xx and stores nothing when %s", async (_, fail) => {
+    await fail();
+
+    expect((await post(change("messages", text("wamid.X")))).status).toBe(503);
+    expect((await post(change("history", { history: [{ threads: [{ id: PHONE, messages: [] }] }] }))).status).toBe(503);
+
+    expect(await rows("SELECT id FROM inbound_events")).toEqual([]);
+    expect(await traces()).toEqual([]);
+  });
+
+  it("does not go back for a request in flight when the mode changed, and follows a later change both ways", async () => {
+    const before = { ...(await storage()), mode: "full" as const, revision: 0 };
+    await post(change("messages", text("wamid.RELAY")));
+    await gatewayStub().ingest([{ type: "reply", from: PHONE, messageId: "wamid.STALE", text: TEXT, at: 1 }], before);
+    await expect(data((i) => i.captureSyncPayload(["history"], TEXT, undefined, before))).rejects.toThrow("relay_only");
+    expect(await rows("SELECT id FROM messages")).toEqual([]);
+
+    await setMode("full");
+    await post(change("messages", text("wamid.FULL")));
+    expect(await rows("SELECT id FROM messages")).toEqual([{ id: "wamid.FULL" }]);
+    await runAlarm();
+    expect((await rows("SELECT payload FROM deliveries")).every((row) => row.payload !== "")).toBe(true);
+  });
+
+  it("runs another account's write in the stricter mode without stamping it, and takes that account's once it claims the object", async () => {
+    const reply = (messageId: string) => [{ type: "reply" as const, from: PHONE, messageId, text: TEXT, at: 1 }];
+    await setMode("full");
+    const mine = await storage();
+    const next: StorageStamp = { accountId: "next-account", mode: "relay", revision: 0 };
+    await gatewayStub().claimOwner(TEST_ACCOUNT_ID, null, mine);
+    await gatewayStub().ingest(reply("wamid.NEXT"), next);
+    await gatewayStub().ingest(reply("wamid.MINE"));
+    expect(await rows("SELECT id FROM messages")).toEqual([{ id: "wamid.MINE" }]);
+
+    await gatewayStub().claimOwner("next-account", null, next);
+    await gatewayStub().ingest(reply("wamid.LATE"), mine);
+    expect(await rows("SELECT message_id FROM inbound_events")).toEqual([{ message_id: "wamid.LATE" }]);
+    expect(await rows("SELECT id FROM messages")).toEqual([]);
+  });
+
+  it("releases a relay-only owner's held batch in that mode while the object is still another account's", async () => {
+    await setMode("full");
+    await gatewayStub().claimOwner(TEST_ACCOUNT_ID, null, await storage());
+    const next: StorageStamp = { accountId: "next-account", mode: "relay", revision: 0 };
+    const hold = (messageId: string) => gatewayStub().hold("PNID1", [{ type: "reply", from: PHONE, messageId, text: TEXT, at: 1 }], next);
+    const start = Date.now();
+    at(start);
+    await hold("wamid.OLD");
+    at(start + RELAY_CONTENT_MAX_AGE_MS + 1);
+    await hold("wamid.NEW");
+
+    expect(await gatewayStub().releaseHeld(["PNID1"], next)).toEqual({ released: 1, discarded: 0 });
+
+    expect(await rows("SELECT id FROM messages")).toEqual([]);
+    expect(await rows("SELECT message_id, payload LIKE '%sentinel%' AS content FROM inbound_events")).toEqual([{ message_id: "wamid.NEW", content: 0 }]);
+  });
+
+  it("keeps a key apart from another that is its hash", async () => {
+    const hash = await sha256Hex("key-1");
+    await sendText({ "idempotency-key": "key-1" });
+    await sendText({ "idempotency-key": hash });
+    await setMode("full");
+    await sendText({ "idempotency-key": hash });
+
+    expect(await rows("SELECT id FROM outbound_messages")).toHaveLength(2);
+  });
+
+  it("recognises a send key claimed before the mode changed, in either direction", async () => {
+    await setMode("full");
+    await sendText({ "idempotency-key": "key-full" });
+    await setMode("relay");
+    await sendText({ "idempotency-key": "key-full" });
+    await sendText({ "idempotency-key": "key-relay" });
+    await setMode("full");
+    await sendText({ "idempotency-key": "key-relay" });
+
+    expect(await rows("SELECT id FROM outbound_messages")).toHaveLength(2);
+  });
+
+  it("answers a repeated send key with the stored result, without Meta's text", async () => {
+    graphAnswers = [refusal(131026)];
+    const first = await sendText({ "idempotency-key": "key-1" });
+    expect(await first.json()).toMatchObject({ error: { error: { message: `to ${PHONE}` } } });
+
+    const repeated = await sendText({ "idempotency-key": "key-1" });
+    expect(repeated.status).toBe(502);
+    expect(await repeated.json()).toEqual({ ok: false, error: { error: { code: 131026, error_subcode: 33, fbtrace_id: "Trace1" } } });
+  });
+
+  it("leaves what an earlier full mode stored alone: no history applied, no media downloaded", async () => {
+    await setMode("full");
+    await post(change("messages", { messages: [{ from: PHONE, id: "wamid.IMG", timestamp: "1700000001", type: "image", image: { id: "9001", mime_type: "image/jpeg" } }] }));
+    await post(change("history", { history: [{ threads: [{ id: PHONE, messages: [{ from: PHONE, id: "wamid.H", timestamp: "1600000000", type: "text", text: { body: TEXT } }] }] }] }));
+    await setMode("relay");
+    await post(change("messages", status("wamid.NONE", "sent")));
+
+    await runAlarm();
+
+    expect(await rows("SELECT id FROM messages")).toEqual([{ id: "wamid.IMG" }]);
+    expect(await rows("SELECT media_id FROM media")).toEqual([]);
+  });
+});
+
+describe("what needs stored content answers relay_only", () => {
+  const template = { name: "promo", language: { code: "es" } };
+  const broadcast = { template, recipients: [{ to: PHONE }] };
+  const scheduled = { to: PHONE, template, sendAt: Date.now() + HOUR };
+  const bulk = [
+    ["POST", "/broadcasts", broadcast],
+    ["PUT", "/scheduled/key-1", scheduled],
+  ] as const;
+
+  it.each([["GET", "/events", undefined], ["GET", "/media/9001", undefined], ...bulk] as const)("%s %s with 409", async (method, path, body) => {
+    const response = await api(path, { method, body });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({ ok: false, error: "relay_only" });
+  });
+
+  it.each(bulk)("%s %s after the suspension and the billing refusals", async (method, path, body) => {
+    await cp((i) => i.sql.exec("UPDATE accounts SET connect_policy = 'closed' WHERE account_id = ?", TEST_ACCOUNT_ID).toArray());
+    expect((await api(path, { method, body })).status).toBe(402);
+    await cp((i) => i.setAccountSuspension(TEST_ACCOUNT_ID, "policy_violation"));
+    expect((await api(path, { method, body })).status).toBe(403);
+  });
+
+  it("also when the mode changed after the request read it", async () => {
+    await post(change("messages", text("wamid.STAMP")));
+    const original = EccosControlPlane.prototype.getWabaForSend;
+    vi.spyOn(EccosControlPlane.prototype, "getWabaForSend").mockImplementation(async function (this: EccosControlPlane, ...args) {
+      const waba = await original.apply(this, args);
+      return waba && typeof waba !== "string" ? { ...waba, storage: { ...waba.storage, mode: "full" } } : waba;
+    });
+    for (const [method, path, body] of bulk) {
+      const response = await api(path, { method, body });
+      expect(response.status, path).toBe(409);
+      expect(await response.json()).toEqual({ ok: false, error: "relay_only" });
+    }
+    const send = { wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", templateName: "promo", languageCode: "es" };
+    const refused = { ok: false, code: "relay_only", detail: null };
+    expect(await rpc().createBroadcast({ ...send, columns: [], recipients: [{ to: PHONE, values: [] }], idempotencyKey: "k" }, TEST_ACCOUNT_ID)).toEqual(refused);
+    expect(await rpc().scheduleSend({ ...send, to: PHONE, key: "k", sendAt: Date.now() + HOUR, expiresAt: Date.now() + 2 * HOUR }, TEST_ACCOUNT_ID)).toEqual(refused);
+  });
+
+  it("the console's broadcasts and scheduled sends too, while listing and cancelling go on", async () => {
+    const send = { wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", templateName: "promo", languageCode: "es" };
+    await expect(
+      rpc().createBroadcast({ ...send, columns: [], recipients: [{ to: PHONE, values: [] }], idempotencyKey: "k" }, TEST_ACCOUNT_ID),
+    ).resolves.toEqual({ ok: false, code: "relay_only", detail: null });
+    await expect(
+      rpc().scheduleSend({ ...send, to: PHONE, key: "k", sendAt: Date.now() + HOUR, expiresAt: Date.now() + 2 * HOUR }, TEST_ACCOUNT_ID),
+    ).resolves.toEqual({ ok: false, code: "relay_only", detail: null });
+
+    await data((i) => i.sql.exec(
+      `INSERT INTO scheduled_sends (account_id, key, phone_number_id, recipient, template_name, language, status, send_at, expires_at, next_attempt_at, created_at, updated_at)
+       VALUES (?, 'earlier', 'PNID1', '34600000001', 'promo', 'es', 'pending', 9e12, 9e12, 9e12, 1, 1)`, TEST_ACCOUNT_ID).toArray());
+    expect(await (await api("/scheduled")).json()).toMatchObject({ scheduled: [{ key: "earlier" }] });
+    expect(await (await api("/scheduled/earlier", { method: "DELETE" })).json()).toMatchObject({ scheduled: { status: "cancelled" } });
+    expect((await api("/broadcasts")).status).toBe(200);
+  });
+});
+
+describe("removing a relay-only WABA", () => {
+  const purged = () => rows("SELECT id FROM inbound_events").then((found) => found.length === 0);
+  const register = (accountId: string) =>
+    exports.default.fetch(`https://example.com/v1/accounts/${accountId}/wabas`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.ECCOS_ADMIN_API_KEY}`, "content-type": "application/json" },
+      body: JSON.stringify({ wabaId: TEST_WABA_ID, meta_access_token: "t", phones: [{ phoneNumberId: "PNID1" }] }),
+    });
+
+  beforeEach(async () => {
+    await post(change("messages", text("wamid.IN")));
+    await cp((i) => i.createAccount({ accountId: "next-account" }));
+  });
+
+  it("purges it at once, and then it can be registered again", async () => {
+    expect(await rpc().removeAccountWaba(TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+
+    expect(await purged()).toBe(true);
+    expect(await cp((i) => i.removedOwnerOfWaba(TEST_WABA_ID))).toBeNull();
+    expect((await register("next-account")).status).toBe(202);
+  });
+
+  it("refuses every registration until the purge ends, without naming who removed it, and the cron finishes it", async () => {
+    const purge = vi.spyOn(EccosGateway.prototype, "purge").mockRejectedValueOnce(new Error("R2 unavailable"));
+    await rpc().removeAccountWaba(TEST_WABA_ID, TEST_ACCOUNT_ID);
+    expect(await purged()).toBe(false);
+
+    for (const accountId of [TEST_ACCOUNT_ID, "next-account"]) {
+      const refused = await register(accountId);
+      expect(refused.status).toBe(409);
+      expect(await refused.text()).not.toContain(TEST_ACCOUNT_ID);
+      await cp((i) =>
+        expect(i.registerWaba({ accountId, wabaId: TEST_WABA_ID, metaAccessToken: "t", provisioningStatus: "active", phones: [{ phoneNumberId: "PNID1" }] })).rejects.toThrow(/still being deleted/),
+      );
+    }
+    const connect = await registerWabasForToken(env, () => {}, {
+      accountId: "next-account",
+      businessToken: "t",
+      callbackOrigin: "https://gateway.example",
+      onboardingType: "standard",
+      discovered: [{ wabaId: TEST_WABA_ID, phones: [{ id: "PNID1" }] }],
+    });
+    expect(connect).toEqual({ ok: false, code: "failed", error: expect.stringMatching(/still being deleted/) });
+
+    // The removal's own attempt has its lease first.
+    await purgeRemovedWabas(env);
+    expect(purge).toHaveBeenCalledTimes(1);
+    at(Date.now() + PURGE_LEASE_MS + 1);
+    await purgeRemovedWabas(env);
+    expect(await purged()).toBe(true);
+    expect((await register("next-account")).status).toBe(202);
+  });
+
+  it.each(["list", "delete"] as const)("neither wipes nor clears for an attempt overtaken during its R2 %s, once the WABA is registered again", async (step) => {
+    await env.MEDIA.put(`waba/${TEST_WABA_ID}/media/1`, "old");
+    // The removal's own attempt stalls on R2, already inside the object.
+    let resume = () => {};
+    const stalled = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    const original = env.MEDIA[step].bind(env.MEDIA) as (arg: unknown) => Promise<never>;
+    const reached = vi.spyOn(env.MEDIA, step).mockImplementationOnce(async (arg: unknown) => {
+      await stalled;
+      return original(arg);
+    });
+    const removal = rpc().removeAccountWaba(TEST_WABA_ID, TEST_ACCOUNT_ID);
+    await vi.waitFor(() => expect(reached).toHaveBeenCalledTimes(1));
+    const first = (await cp((i) => i.wabaPurgeAttempt(TEST_WABA_ID)))!;
+
+    at(Date.now() + PURGE_LEASE_MS + 1);
+    const [second] = await cp((i) => i.claimWabaPurges(1));
+    await cp((i) => i.clearWabaRemoval(TEST_WABA_ID, first));
+    expect((await register("next-account")).status).toBe(409);
+    await gatewayStub().purge(second!.attempt);
+    await cp((i) => i.clearWabaRemoval(TEST_WABA_ID, second!.attempt));
+    expect((await register("next-account")).status).toBe(202);
+    await gatewayStub().claimOwner("next-account", null);
+    await gatewayStub().ingest([{ type: "reply", from: PHONE, messageId: "wamid.NEXT", text: TEXT, at: 1 }]);
+    await env.MEDIA.put(`waba/${TEST_WABA_ID}/media/2`, "new");
+
+    resume();
+    await removal;
+    await expect(data((i) => i.purge(first))).rejects.toThrow(/already purged/);
+
+    expect(await rows("SELECT message_id FROM inbound_events")).toEqual([{ message_id: "wamid.NEXT" }]);
+    expect((await env.MEDIA.list()).objects.map((object) => object.key)).toEqual([`waba/${TEST_WABA_ID}/media/2`]);
+  });
+
+  it("purges at once what an earlier removal was keeping for its grace period", async () => {
+    await cp((i) => i.sql.exec("INSERT INTO waba_removals (waba_id, account_id, removed_at) VALUES (?, 'next-account', ?)", TEST_WABA_ID, Date.now()).toArray());
+
+    await rpc().removeAccountWaba(TEST_WABA_ID, TEST_ACCOUNT_ID);
+
+    expect(await purged()).toBe(true);
+    expect(await cp((i) => i.sql.exec("SELECT waba_id FROM waba_removals").toArray())).toEqual([]);
+  });
+});
+
+describe("operations without the conversation store", () => {
+  it("activates and verifies sending from a delivered status that overtook its send", async () => {
+    await setSendState("unverified");
+    graphAnswers = [{ status: 200, body: { messages: [{ id: "wamid.FAST" }] } }];
+    await post(change("messages", status("wamid.FAST", "delivered")));
+    await sendText();
+    expect(await rows("SELECT json_extract(value, '$.trigger') AS trigger FROM config WHERE key = '__activation__'")).toEqual([{ trigger: "outbound_delivered" }]);
+
+    await runAlarm();
+
+    expect(await cp((i) => i.sql.exec("SELECT send_state FROM wabas").one().send_state)).toBe("verified");
+    expect(await cp((i) => i.sql.exec("SELECT activated_at FROM accounts").one().activated_at)).toEqual(expect.any(Number));
+  });
+
+  it("reads the last delivered send, the usage and the capabilities from the events and the sends", async () => {
+    await sendText();
+    expect(await gatewayStub().lastDeliveredSendAt()).toBeNull();
+    await post(change("messages", status("wamid.SENT1", "read")), change("messages", text("wamid.IN")));
+    await post(change("smb_message_echoes", { message_echoes: [{ from: "34600000000", to: PHONE, id: "wamid.E", timestamp: "1700000002", type: "text", text: { body: TEXT } }] }));
+    await sendText();
+    await post(change("messages", status("wamid.SENT2", "failed", { errors: [{ code: 131042 }] })));
+
+    const [first, second] = (await rows("SELECT created_at FROM outbound_messages ORDER BY id")).map((row) => row.created_at);
+    expect(await gatewayStub().lastDeliveredSendAt()).toBe(first);
+    expect((await gatewayStub().usageFacts()).weeks[0]).toMatchObject({ sent: { api: 2 }, customerMessages: 1, appEchoes: 1 });
+    expect(await gatewayStub().capabilityFacts()).toMatchObject({
+      receivedAt: 1700000002000,
+      deliveredAt: first,
+      block: { code: "131042", at: second },
+    });
+  });
+
+  it("counts refused sends in health and the alerts by their code", async () => {
+    graphAnswers = [refusal(131000), refusal(131000), refusal(131000), refusal(131005)];
+    for (let i = 0; i < 4; i++) await sendText();
+
+    expect(await gatewayStub().getHealth(true)).toMatchObject({ health: "degraded", signals: { reason: "sends_failing" } });
+    const facts = await gatewayStub().alertFacts({ accountId: TEST_ACCOUNT_ID, operational: true }, true);
+    expect(facts?.accessDenied).toMatchObject({ lastAt: expect.any(Number) });
+    expect((await gatewayStub().recentSendErrors(1))[0]).toMatchObject({ code: 131005, subcode: 33, fbtraceId: "Trace1" });
+  });
+
+  it("forwards a reply with the origin of the send it answers", async () => {
+    await gatewayStub().logOutbound("wamid.BROADCAST", PHONE, TEXT, "sent", null, "broadcast", "PNID1", PHONE, { broadcastId: "bc_1" }, await storage());
+    await post(change("messages", text("wamid.REPLY", { context: { id: "wamid.BROADCAST" } })));
+    await runAlarm();
+
+    expect(JSON.parse(forwarded[0]!).events[0]).toMatchObject({ messageId: "wamid.REPLY", replyTo: "wamid.BROADCAST", broadcastId: "bc_1" });
+    expect(await traces()).toEqual([]);
+  });
+});

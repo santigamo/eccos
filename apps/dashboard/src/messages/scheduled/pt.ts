@@ -152,6 +152,7 @@ export const pt: ScheduledCopy = {
       reason === "meta_368"
         ? "A Meta bloqueou temporariamente esta conta por violar as políticas dela, então os envios agendados estão pausados até o suporte do Eccos liberar. Nada foi agendado."
         : "A Meta classifica um dos números desta conta com qualidade baixa, então os envios agendados estão pausados até ela se recuperar. Nada foi agendado.",
+    relayOnly: "Este espaço de trabalho não guarda o conteúdo das mensagens, então nada pode ser agendado.",
     subscriptionRequired: "Os envios estão em pausa neste espaço de trabalho, então nada pode ser agendado.",
     noPhone: "Este número não está mais conectado à conta.",
     tooManyPending: "Esta conta já tem 50.000 envios pendentes, que é o limite.",

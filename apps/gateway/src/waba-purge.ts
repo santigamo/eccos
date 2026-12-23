@@ -1,17 +1,20 @@
 import { getControlPlaneStub } from "./control-plane-stub";
 import { getGatewayStubForWaba } from "./gateway-stub";
+import type { WabaPurge } from "./waba-removals";
 
-/** The cron's purge of WABAs removed more than the grace period ago (`waba-removals.ts`). */
-export async function purgeRemovedWabas(env: Env, limit = 10): Promise<void> {
-  const controlPlane = getControlPlaneStub(env);
-  for (const wabaId of await controlPlane.dueWabaPurges(limit)) {
-    try {
-      await getGatewayStubForWaba(env, wabaId).purge();
-      await controlPlane.clearWabaRemoval(wabaId);
-      console.log(JSON.stringify({ event: "waba_purged", wabaId }));
-    } catch (error) {
-      // The tombstone stays, so the next run tries again.
-      console.warn(JSON.stringify({ level: "warn", event: "waba_purge_failed", wabaId, errorType: error instanceof Error ? error.name : "unknown" }));
-    }
+/** Deletes everything a removed WABA stored, then its tombstone. */
+export async function purgeWaba(env: Env, { wabaId, attempt }: WabaPurge): Promise<void> {
+  try {
+    await getGatewayStubForWaba(env, wabaId).purge(attempt);
+    await getControlPlaneStub(env).clearWabaRemoval(wabaId, attempt);
+    console.log(JSON.stringify({ event: "waba_purged", wabaId }));
+  } catch (error) {
+    // The tombstone stays, so the next cron run tries again.
+    console.warn(JSON.stringify({ level: "warn", event: "waba_purge_failed", wabaId, errorType: error instanceof Error ? error.name : "unknown" }));
   }
+}
+
+/** The cron's purge of the WABAs due one (`waba-removals.ts`). */
+export async function purgeRemovedWabas(env: Env, limit = 10): Promise<void> {
+  for (const purge of await getControlPlaneStub(env).claimWabaPurges(limit)) await purgeWaba(env, purge);
 }

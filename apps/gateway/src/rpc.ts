@@ -37,6 +37,8 @@ import type { BulkPauseLift } from "./bulk-pause";
 import { bulkRefusal, type CapabilityEvidence, type KnownCapabilities } from "./capabilities";
 import type { CapabilityReview } from "./capability-backfill";
 import type { UsageReview } from "./usage-facts";
+import { RELAY_ONLY, type StorageStamp, isRelayOnly } from "./relay-storage";
+import { purgeWaba } from "./waba-purge";
 import type {
   AccountKeyResource,
   ConnectSessionResult,
@@ -323,6 +325,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     displayPhone: string | null;
     provisionedAt: number | null;
     caller: TargetCaller;
+    storage: StorageStamp;
   }> {
     const account = requireAccountId(accountId, "accountId is required");
     const controlPlane = getControlPlaneStub(this.env);
@@ -347,6 +350,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       displayPhone: waba.phones[0]?.displayPhoneNumber || null,
       provisionedAt: waba.provisionedAt ?? null,
       caller: { accountId: account, operational: waba.status === "active" || waba.status === "disconnected" },
+      storage: waba.storage,
     };
   }
 
@@ -479,7 +483,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     accountId: string,
   ): Promise<BroadcastSummary | null> {
     // Ownership only, whatever the WABA's status: stopping sends is always safe.
-    const stub = await this.ownedStub(input.wabaId, accountId);
+    const { stub } = await this.ownedStub(input.wabaId, accountId);
     return stub.cancelBroadcast(accountId, input.broadcastId);
   }
 
@@ -510,7 +514,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   async cancelScheduled(input: { wabaId: string; key: string }, accountId: string): Promise<ScheduledCancelResult> {
     // Ownership only, whatever the WABA's status: stopping a send is always safe.
     if (!SCHEDULE_KEY.test(input?.key ?? "")) throw new Error("invalid key");
-    const stub = await this.ownedStub(input.wabaId, accountId);
+    const { stub } = await this.ownedStub(input.wabaId, accountId);
     const { state, scheduled } = await stub.cancelScheduled(accountId, input.key);
     return { state, scheduled };
   }
@@ -526,6 +530,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
     if (typeof waba === "string") return { ok: false, code: waba, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
+    if (isRelayOnly(waba.storage)) return { ok: false, code: RELAY_ONLY, detail: null };
     if (waba.bulkPause) return { ok: false, code: "bulk_paused", detail: waba.bulkPause };
     const notVerified = bulkRefusal(waba.sendState);
     if (notVerified) return { ok: false, code: notVerified, detail: null };
@@ -565,6 +570,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       phoneNumberId: input.phoneNumberId,
       request: parsed.request,
     });
+    if (state === RELAY_ONLY) return { ok: false, code: RELAY_ONLY, detail: null };
     if (state === "exists" && scheduled) return { ok: false, code: "key_exists", detail: null, existing: scheduled };
     if (state === "created" && scheduled) return { ok: true, scheduled };
     return { ok: false, code: "too_many_pending", detail: null };
@@ -693,8 +699,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
 
   /** Retry a failed delivery (or replay a delivered one) — re-enqueues + wakes the alarm. */
   async retryDelivery(id: number, wabaId: string, accountId: string): Promise<RetryDeliveryResult> {
-    const { stub } = await this.scoped(wabaId, accountId);
-    return stub.retryDelivery(id);
+    const { stub, storage } = await this.scoped(wabaId, accountId);
+    return stub.retryDelivery(id, storage);
   }
 
   /** Bulk re-enqueue of failed deliveries inside an explicit window (eccos-r92o). */
@@ -703,8 +709,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     wabaId: string,
     accountId: string,
   ): Promise<RetryFailedResult> {
-    const { stub } = await this.scoped(wabaId, accountId);
-    return stub.retryFailedDeliveries(window.from, window.to);
+    const { stub, storage } = await this.scoped(wabaId, accountId);
+    return stub.retryFailedDeliveries(window.from, window.to, storage);
   }
 
   async getHeldEvents(accountId: string): Promise<HeldEvents> {
@@ -723,10 +729,10 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
 
   /** Refused while the account is still paused or suspended: the drain would only hold the backlog again. */
   async replayHeldEvents(accountId: string): Promise<ReplayHeldResult> {
-    const { held, suspended, wabaIds } = await getControlPlaneStub(this.env).forwardingScope(requireAccountId(accountId, "accountId is required"));
+    const { held, suspended, wabaIds, storage } = await getControlPlaneStub(this.env).forwardingScope(requireAccountId(accountId, "accountId is required"));
     if (held) return { ok: false, code: suspended ? ACCOUNT_SUSPENDED : SUBSCRIPTION_REQUIRED };
     let replayed = 0;
-    for (const wabaId of wabaIds) replayed += await this.stubFor(wabaId).replayHeld();
+    for (const wabaId of wabaIds) replayed += await this.stubFor(wabaId).replayHeld(storage);
     console.log(JSON.stringify({ level: "info", area: "rpc", event: "held_replayed", accountId, replayed }));
     return { ok: true, replayed };
   }
@@ -901,22 +907,22 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   /** Right-to-erasure (GDPR Art. 17): delete/redact every stored trace of a customer,
    * named by phone number or by BSUID. Returns per-table counts as erasure evidence. */
   async eraseByPhone(phone: string, wabaId: string, accountId: string): Promise<EraseByPhoneResult> {
-    return (await this.ownedStub(wabaId, accountId)).eraseByPhone(phone);
+    const { stub, storage } = await this.ownedStub(wabaId, accountId);
+    return stub.eraseByPhone(phone, storage);
   }
 
   async exportData(wabaId: string, accountId: string): Promise<GatewayExport> {
-    return (await this.ownedStub(wabaId, accountId)).exportData();
+    return (await this.ownedStub(wabaId, accountId)).stub.exportData();
   }
 
   /** Ownership only, whatever the WABA's status: erasure and export must reach the content
    * held while it is not active (held-webhooks.ts). */
   private async ownedStub(wabaId: string, accountId: string) {
     const account = requireAccountId(accountId, "accountId is required");
-    if (!(await getControlPlaneStub(this.env).ownsWaba(account, wabaId))) {
-      throw new Error(`WABA "${wabaId}" is not owned by account "${account}"`);
-    }
+    const waba = await getControlPlaneStub(this.env).getWabaById(wabaId);
+    if (waba?.accountId !== account) throw new Error(`WABA "${wabaId}" is not owned by account "${account}"`);
     logScope(account, wabaId);
-    return this.stubFor(wabaId);
+    return { stub: this.stubFor(wabaId), storage: waba.storage };
   }
 
   /** A stored WhatsApp media object, streamed from R2. Account-scoped like every data-plane
@@ -1043,7 +1049,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
    * Removes the WABA from the control plane, asks Meta to drop this app's webhook
    * subscription with the token it held, and stops its scheduled sends and broadcasts.
    * Both are best effort: Meta may already have removed the access, and the removal stands.
-   * The data plane is kept for the grace period of `waba-removals.ts`, then purged.
+   * The data plane is kept for the grace period of `waba-removals.ts`, then purged; a relay-only
+   * account's is purged here, and by the cron if that fails.
    */
   private async removeFromRegistry(
     wabaId: string,
@@ -1084,6 +1091,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
         .catch(() => null);
       const phoneNumberIds = removed.map((phone) => phone.phoneNumberId);
       log("waba_removed", { changed: true, phoneNumberIds, unsubscribed, stopped });
+      const attempt = await controlPlane.wabaPurgeAttempt(id).catch(() => null);
+      if (attempt !== null) await purgeWaba(this.env, { wabaId: id, attempt });
       return { ok: true, phoneNumberIds, unsubscribed };
     } catch (err) {
       log("waba_remove_refused", { changed: false, error: err instanceof Error ? err.message : String(err) });
@@ -1183,7 +1192,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     });
     const stub = this.stubFor(waba.wabaId);
     const keyed = { key: input.idempotencyKey, bodyHash: await sendBodyHash(input.phoneNumberId, metaBody) };
-    return this.sendOnce(stub, account, waba.wabaId, keyed, async (): Promise<SendTemplateTestResult> => {
+    return this.sendOnce(stub, account, waba, keyed, async (): Promise<SendTemplateTestResult> => {
       const result = await sendMessage(cfg, metaBody);
       logSend("send_test", waba.wabaId, input.phoneNumberId, "template", result);
 
@@ -1199,6 +1208,9 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
           JSON.stringify(result.error),
           source,
           input.phoneNumberId,
+          null,
+          undefined,
+          waba.storage,
         );
         if (sendOutcomeUnknown(result)) return { ok: false, code: "unknown", detail: null };
         const { code, message } = graphError(result.error);
@@ -1219,6 +1231,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
         source,
         input.phoneNumberId,
         result.waId,
+        undefined,
+        waba.storage,
       );
       return { ok: true, messageId: result.id, sendState: waba.sendState };
     });
@@ -1305,7 +1319,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     });
     const stub = this.stubFor(waba.wabaId);
     const keyed = { key: input.idempotencyKey, bodyHash: await sendBodyHash(input.phoneNumberId, metaBody) };
-    return this.sendOnce(stub, account, waba.wabaId, keyed, async (): Promise<SendTextResult> => {
+    return this.sendOnce(stub, account, waba, keyed, async (): Promise<SendTextResult> => {
       const result = await sendMessage(cfg, metaBody);
       logSend(source, waba.wabaId, input.phoneNumberId, String(metaBody.type), result);
 
@@ -1318,6 +1332,9 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
           JSON.stringify(result.error),
           outboundSource,
           input.phoneNumberId,
+          null,
+          undefined,
+          waba.storage,
         );
         if (sendOutcomeUnknown(result)) return { ok: false, code: "unknown", detail: null };
         const { code, message } = graphError(result.error);
@@ -1334,6 +1351,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
         outboundSource,
         input.phoneNumberId,
         result.waId,
+        undefined,
+        waba.storage,
       );
       // Sent from the open thread, so its operator has read it, whatever the list showed.
       // Best effort: the message is out, and a failed mark must not read as a failed send.
@@ -1354,13 +1373,13 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   private async sendOnce<T extends SendTemplateTestResult | SendTextResult>(
     stub: ReturnType<GatewayRPC["stubFor"]>,
     accountId: string,
-    wabaId: string,
+    { wabaId, storage }: { wabaId: string; storage: StorageStamp },
     { key, bodyHash }: { key: string | undefined; bodyHash: string },
     send: () => Promise<T>,
   ): Promise<T | { ok: false; code: "in_progress" | "key_reused"; detail: null }> {
     if (key === undefined) return send();
     if (!isIdempotencyKey(key)) throw new Error("invalid idempotencyKey");
-    const claim = await stub.claimSendKey(accountId, key, bodyHash);
+    const claim = await stub.claimSendKey(accountId, key, bodyHash, undefined, storage);
     if (claim.state === "pending") return { ok: false, code: "in_progress", detail: null };
     if (claim.state === "reused") return { ok: false, code: "key_reused", detail: null };
     if (claim.state === "done") {
@@ -1368,7 +1387,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       return JSON.parse(claim.result) as T;
     }
     const result = await send();
-    if (result.ok || result.code !== "unknown") await stub.settleSendKey(accountId, key, JSON.stringify(result));
+    if (result.ok || result.code !== "unknown") await stub.settleSendKey(accountId, key, JSON.stringify(result), storage);
     return result;
   }
 
