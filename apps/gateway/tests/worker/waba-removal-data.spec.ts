@@ -124,6 +124,18 @@ describe("a removed WABA's data", () => {
     expect(await cp((i) => i.removedOwnerOfWaba(WABA))).toBeNull();
   });
 
+  it("does not wait behind purges that keep failing", async () => {
+    const removed = Date.now() - REMOVAL_GRACE_MS;
+    await cp((i) => {
+      const add = (wabaId: string, removedAt: number, purgeAt: number | null) =>
+        i.sql.exec("INSERT INTO waba_removals (waba_id, account_id, removed_at, purge_at) VALUES (?, ?, ?, ?)", wabaId, OLD, removedAt, purgeAt);
+      add("WABA_FAILING", removed - 60_000, Date.now() - 1);
+      add("WABA_WAITING", removed - 1_000, null);
+    });
+
+    expect((await cp((i) => i.claimWabaPurges(1))).map((purge) => purge.wabaId)).toEqual(["WABA_WAITING"]);
+  });
+
   it("cannot be registered while the cron purges it, and a late attempt spares what came after", async () => {
     await provision(OLD);
     await rpc().removeAccountWaba(WABA, OLD);
