@@ -495,6 +495,8 @@ export class EccosGateway extends DurableObject<Env> {
   private wipes = 0;
   /** Media downloads and R2 deletes under way: a relay-only purge is not done while one could still leave an object. */
   private mediaInFlight = 0;
+  /** Downloads finished, for a wipe to see that one ended while it listed the files. */
+  private mediaEnded = 0;
   private templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -817,10 +819,13 @@ export class EccosGateway extends DurableObject<Env> {
 
   /**
    * Whether this is a relay-only account's object, for what reads or refuses. With no mode at all it is not: what it
-   * holds was stored in full, and turning relay-only on stamps it before anything is deleted.
+   * holds was stored in full, and turning relay-only on stamps it before anything is deleted. The stamp a removal's
+   * purge leaves is its past owner's, and says nothing of what the next one receives before its claim.
    */
   private isRelay(storage?: StorageStamp): boolean {
-    return (storage ? this.adoptStorage(storage) : stampedStorage(this.sql)?.mode) === "relay";
+    if (storage) return this.adoptStorage(storage) === "relay";
+    const stamped = stampedStorage(this.sql);
+    return stamped?.mode === "relay" && stamped.accountId === this.ownerAccount();
   }
 
   /**
@@ -885,8 +890,12 @@ export class EccosGateway extends DurableObject<Env> {
     const assertCurrent = () => {
       if (purge !== undefined && purge <= this.lastPurge()) throw new Error("this WABA was already purged");
     };
-    await deleteMediaForWaba(this.env.MEDIA, this.wabaIdForOps(), assertCurrent);
-    assertCurrent();
+    let ended: number;
+    do {
+      ended = this.mediaEnded;
+      await deleteMediaForWaba(this.env.MEDIA, this.wabaIdForOps(), assertCurrent);
+      assertCurrent();
+    } while (this.mediaEnded !== ended);
     const lastPurge = purge ?? this.lastPurge();
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
@@ -908,8 +917,12 @@ export class EccosGateway extends DurableObject<Env> {
   async purgeForRelay(storage: StorageStamp): Promise<{ state: "done" | "more" | "waiting"; counts: Record<string, number> }> {
     if (this.ownerAccount() === null) {
       // As `claimOwner` would: the data is the registry's owner's, unless another account removed the WABA before.
-      const { owner, removedOwner } = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
-      if (this.ownerAccount() === null && owner !== null && (removedOwner ?? owner) === owner) this.stampOwner(owner);
+      const { owner, removedOwner, storage: current } = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
+      if (this.ownerAccount() === null && owner !== null && (removedOwner ?? owner) === owner) {
+        this.stampOwner(owner);
+        // Its mode now, so a purge of an older change that arrives late finds itself replaced.
+        if (current) this.adoptStorage(current);
+      }
     }
     if (this.ownerAccount() !== storage.accountId) return { state: "waiting", counts: {} };
     this.adoptStorage(storage);
@@ -1240,7 +1253,11 @@ export class EccosGateway extends DurableObject<Env> {
    * discards the rest; while a phone reconcile runs or a reconnect may bring it, an unknown
    * number's wait. */
   releaseHeld(phoneNumberIds: string[], storage?: StorageStamp): { released: number; discarded: number } {
-    const relay = this.isRelay(storage);
+    if (storage) this.adoptStorage(storage);
+    // What is held follows its own mark and the mode now, not an older one this call may carry.
+    const stamped = stampedStorage(this.sql);
+    const current = stamped && stamped.accountId === storage?.accountId ? stamped : storage;
+    const relay = this.isRelay(current);
     this.expireContent();
     const registered = new Set(phoneNumberIds);
     const now = Date.now();
@@ -1249,7 +1266,7 @@ export class EccosGateway extends DurableObject<Env> {
     let discarded = 0;
     for (const batch of heldBatches(this.sql)) {
       if (batch.phoneNumberId === null || registered.has(batch.phoneNumberId)) {
-        this.ingest(batch.events, storage, relay || batch.relay ? batch.heldAt : undefined);
+        this.ingest(batch.events, current, relay || batch.relay ? batch.heldAt : undefined);
         released += batch.events.length;
       } else if (reconciling) {
         continue;
@@ -2211,7 +2228,8 @@ export class EccosGateway extends DurableObject<Env> {
    * and cannot be replayed. A held row is refused: only replayHeldEvents, an owner's or
    * admin's act, releases what a paused account held. */
   retryDelivery(id: number, storage?: StorageStamp): RetryDeliveryResult {
-    const relay = this.isRelay(storage);
+    if (storage) this.adoptStorage(storage);
+    const relay = this.isRelay();
     this.expireContent();
     const row = this.sql.exec("SELECT status, payload FROM deliveries WHERE id = ?", id).toArray()[0];
     if (!row) return { ok: false, previousStatus: null };
@@ -4240,6 +4258,7 @@ export class EccosGateway extends DurableObject<Env> {
       await this.downloadReferenced(mediaId, token);
     } finally {
       this.mediaInFlight--;
+      this.mediaEnded++;
     }
   }
 

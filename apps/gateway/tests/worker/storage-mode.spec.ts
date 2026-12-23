@@ -428,6 +428,31 @@ describe("what was in flight at the change", () => {
     expect(await traces(TEST_WABA_ID)).toEqual([]);
   });
 
+  it.each(["purge", "claim"])("a media download that ends while a removed WABA's %s lists its files leaves no object", async (by) => {
+    await post(TEST_WABA_ID, image("wamid.IMG", "9001"));
+    const gate = new Gate();
+    gates["cdn.test"] = gate;
+    let ended = false;
+    const alarm = runAlarm().then(() => {
+      ended = true;
+    });
+    await gate.whenReached();
+    const list = env.MEDIA.list.bind(env.MEDIA);
+    vi.spyOn(env.MEDIA, "list").mockImplementationOnce(async (options) => {
+      const listed = await list(options);
+      gate.opened = true;
+      while (!ended) await scheduler.wait(5);
+      return listed;
+    });
+
+    if (by === "purge") await stub(TEST_WABA_ID).purge(1);
+    else await stub(TEST_WABA_ID).claimOwner(OTHER_ACCOUNT, TEST_ACCOUNT_ID);
+    await alarm;
+
+    expect(ended).toBe(true);
+    expect((await env.MEDIA.list()).objects).toEqual([]);
+  });
+
   it("a purge overtaken by the WABA's next owner deletes none of the media stored since", async () => {
     await env.MEDIA.put(`waba/${TEST_WABA_ID}/media/1`, "old");
     const gate = new Gate();
@@ -691,6 +716,18 @@ describe("whose mode it is", () => {
       expect(await rows(SECOND, "SELECT id FROM messages")).toEqual([]);
     });
 
+    it("a late purge of an older change deletes nothing once the account is back to full", async () => {
+      await cp((i) => {
+        i.changeStorageMode(TEST_ACCOUNT_ID, "relay");
+        i.changeStorageMode(TEST_ACCOUNT_ID, "full");
+      });
+
+      expect(await stub(SECOND).purgeForRelay({ accountId: TEST_ACCOUNT_ID, mode: "relay", revision: 1 })).toEqual({ state: "done", counts: {} });
+
+      expect(await rows(SECOND, "SELECT id FROM messages")).toEqual([{ id: "wamid.MINE" }]);
+      expect(await rows(SECOND, "SELECT relay FROM deliveries")).toEqual([{ relay: 0 }]);
+    });
+
     it("a new relay-only owner's alarm and webhooks do not touch the data of the one that may come back", async () => {
       await rpc().removeAccountWaba(SECOND, TEST_ACCOUNT_ID);
       await rpc().setStorageMode(OTHER_ACCOUNT, "relay");
@@ -714,6 +751,18 @@ describe("whose mode it is", () => {
 
       expect(await rows(SECOND, "SELECT relay FROM held_webhooks")).toEqual([{ relay: 0 }]);
     });
+  });
+
+  it("the mode a removal's purge left does not reach what the next owner receives before its claim, after a restart too", async () => {
+    const theirs = { accountId: OTHER_ACCOUNT, mode: "full" as const, revision: 0 };
+    await stub(SECOND).purge(1, { accountId: TEST_ACCOUNT_ID, mode: "relay", revision: 1 });
+    await stub(SECOND).hold("PNID2", [{ type: "reply", from: PHONE, messageId: "wamid.EARLY", text: TEXT, at: 1 }], theirs);
+    await data(SECOND, (i) => (i as unknown as { initSchema: () => void }).initSchema());
+    await stub(SECOND).claimOwner(OTHER_ACCOUNT, null, theirs);
+    await stub(SECOND).releaseHeld(["PNID2"], theirs);
+
+    expect(await rows(SECOND, "SELECT id FROM messages")).toEqual([{ id: "wamid.EARLY" }]);
+    expect(await rows(SECOND, "SELECT relay FROM deliveries")).toEqual([{ relay: 0 }]);
   });
 
   it("keeps the name a Worker of the release before reads a removal's purge by", async () => {
