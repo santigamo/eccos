@@ -109,7 +109,10 @@ export async function lookupMetaMedia(request: MetaMediaRequest, phoneNumberId?:
 /** The bytes behind a lookup's `url`. The timeout covers reading them too. */
 export async function fetchMetaMedia(request: MetaMediaRequest, url: string): Promise<ReadableStream<Uint8Array>> {
   const download = await sendWithToken(request, url, DOWNLOAD_TIMEOUT_MS);
-  if (!download.ok || !download.body) throw new Error(`media download failed with ${download.status}`);
+  if (!download.ok || !download.body) {
+    await download.body?.cancel().catch(() => {});
+    throw new Error(`media download failed with ${download.status}`);
+  }
   return download.body;
 }
 

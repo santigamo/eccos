@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import * as Sentry from "@sentry/cloudflare";
 import { getGatewayStubForWaba } from "./gateway-stub";
-import { getMedia } from "./media-store";
+import { FILE_HEADERS, getMedia } from "./media-store";
 import { releaseHeldBatches } from "./held-webhooks";
 import { connectRoutes } from "./routes/connect";
 import { constantTimeEqual, verifyMetaSignature } from "@eccos/core/signature";
@@ -1580,6 +1580,8 @@ const MEDIA_ID_PATTERN = /^\d{1,32}$/;
 
 /** A relay-only account's file, straight from Meta: nothing is stored. */
 async function liveMedia(c: AppContext, cid: string, account: RequestAccount, mediaId: string): Promise<Response> {
+  // Hono answers HEAD with this route, and would leave the download open.
+  if (c.req.method === "HEAD") return c.json({ ok: false, error: "method not allowed" }, 405, { allow: "GET" });
   const waba = await ownedWaba(c.env, account, requestedWabaId(c));
   if (!waba) return c.json({ ok: false, error: "WABA is not configured" }, 404);
   const { wabaId } = waba;
@@ -1635,7 +1637,7 @@ app.get("/v1/wabas/:wabaId/media/:mediaId", async (c) => {
       "content-type": stored.contentType ?? "application/octet-stream",
       "content-length": String(stored.size),
       ...(stored.sha256 ? { "x-media-sha256": stored.sha256 } : {}),
-      "cache-control": "no-store",
+      ...FILE_HEADERS,
     },
   });
 });

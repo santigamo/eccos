@@ -80,7 +80,9 @@ beforeEach(async () => {
       return Response.json({ ok: true });
     }
     calls.push({ url, init });
-    return url.startsWith("https://graph.facebook.com/") ? lookup() : download();
+    const res = url.startsWith("https://graph.facebook.com/") ? lookup() : download();
+    const location = res.headers.get("location");
+    return location && init?.redirect !== "manual" ? globalThis.fetch(location, init) : res;
   });
 });
 
@@ -102,6 +104,9 @@ describe("a relay-only account's media, live from Meta", () => {
       "content-length": String(BYTES.length),
       "x-media-sha256": DIGEST,
       "cache-control": "no-store",
+      "content-disposition": "attachment",
+      "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'none'; sandbox",
     });
     expect(await res.text()).toBe(BYTES);
     expect(calls.map(({ url }) => url)).toEqual([`https://graph.facebook.com/v25.0/${MEDIA_ID}?phone_number_id=PNID1`, CDN]);
@@ -133,6 +138,34 @@ describe("a relay-only account's media, live from Meta", () => {
     meta.enqueue(encode(BYTES.slice(4)));
     meta.close();
     expect((await reader.read()).value).toBe(BYTES.slice(4));
+  });
+
+  it("stops Meta's download when the caller hangs up", async () => {
+    let meta!: ReadableStreamDefaultController<Uint8Array>;
+    const cancelled = vi.fn();
+    const source = new ReadableStream<Uint8Array>({
+      start(controller) {
+        meta = controller;
+      },
+      cancel: cancelled,
+    });
+    download = () => new Response(source);
+    const media = await openLiveMedia({ mediaId: MEDIA_ID, phoneNumberId: "PNID1", token: TOKEN, graphVersion: "v25.0", fetch: globalThis.fetch });
+    if (!media.ok) throw new Error(media.reason);
+
+    await media.body.cancel();
+    meta.enqueue(new TextEncoder().encode("x"));
+
+    await vi.waitFor(() => expect(cancelled).toHaveBeenCalled());
+  });
+
+  it("refuses HEAD without opening a download", async () => {
+    const res = await exports.default.fetch(`http://example.com/v1/wabas/${TEST_WABA_ID}/media/${MEDIA_ID}`, {
+      method: "HEAD",
+      headers: { authorization: `Bearer ${apiKey}` },
+    });
+    expect(res.status).toBe(405);
+    expect(calls).toEqual([]);
   });
 
   it("asks for the number named when the WABA has several", async () => {
@@ -173,6 +206,7 @@ describe("a relay-only account's media, live from Meta", () => {
     ["502 for a rejected token", { lookup: graphError(401, { code: 190 }) }, 502, "media_unavailable", "token_rejected"],
     ["502 when the lookup fails", { lookup: graphError(500, { code: 1 }) }, 502, "media_unavailable", "unavailable"],
     ["502 when the download URL is not https", { lookup: () => info({ url: "http://lookaside.example/x" }) }, 502, "media_unavailable", "unavailable"],
+    ["502 when Meta does not say the size", { lookup: () => info({ file_size: undefined }) }, 502, "media_unavailable", "unavailable"],
     ["502 when the download redirects", { download: () => new Response(null, { status: 302, headers: { location: "https://elsewhere.example/" } }) }, 502, "media_unavailable", "unavailable"],
     ["502 when the download fails", { download: () => new Response(META_TEXT, { status: 403 }) }, 502, "media_unavailable", "unavailable"],
     ["502 when Meta cannot be reached", { download: unreachable }, 502, "media_unavailable", "unavailable"],

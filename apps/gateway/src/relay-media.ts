@@ -6,6 +6,7 @@ import {
   MediaTooLargeError,
   type MetaMediaRequest,
 } from "./media-download";
+import { FILE_HEADERS } from "./media-store";
 
 // A relay-only account keeps no media (`relay-storage.ts`): each file is streamed from Meta to the caller.
 
@@ -28,7 +29,7 @@ export async function openLiveMedia(input: LiveMediaRequest): Promise<LiveMedia>
       "content-type": mimeType,
       "content-length": String(size),
       ...(sha256 ? { "x-media-sha256": sha256 } : {}),
-      "cache-control": "no-store",
+      ...FILE_HEADERS,
     });
     const source = await fetchMetaMedia(request, url);
     // Fails the body when Meta sends another size than it announced. The reader gets that error, so the pipe's is dropped.
