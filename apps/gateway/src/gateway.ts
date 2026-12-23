@@ -505,6 +505,10 @@ export class EccosGateway extends DurableObject<Env> {
   private mediaInFlight = 0;
   /** Downloads finished, for a wipe to see that one ended while it listed the files. */
   private mediaEnded = 0;
+  /** Wipes deleting files now: no download starts meanwhile. */
+  private wiping = 0;
+  /** Bumped by every claim and purge, so a wipe that a later one overtook stops before it touches what came after. */
+  private claims = 0;
   private templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -814,6 +818,7 @@ export class EccosGateway extends DurableObject<Env> {
    * control plane's record of the last removal, for objects stamped before this existed.
    */
   async claimOwner(accountId: string, removedOwner: string | null, storage?: StorageStamp): Promise<{ wiped: boolean }> {
+    this.claims++;
     const previous = this.ownerAccount() ?? removedOwner;
     const wiped = previous !== null && previous !== accountId;
     if (wiped) await this.wipe();
@@ -861,6 +866,12 @@ export class EccosGateway extends DurableObject<Env> {
     return known() ? "known" : "none";
   }
 
+  /** The mode for rows that follow the account's mode now: the stamped one, unless the call carries a newer. */
+  private currentStorage(storage?: StorageStamp): StorageStamp | undefined {
+    const stamped = stampedStorage(this.sql);
+    return stamped && stamped.accountId === storage?.accountId && stamped.revision >= storage.revision ? stamped : storage;
+  }
+
   /** Drops the relay-only content past its 72 hours. Runs before anything that could send it or queue it again. */
   private expireContent(): void {
     const batches = expireRelayContent(this.sql, Date.now());
@@ -886,6 +897,9 @@ export class EccosGateway extends DurableObject<Env> {
    * been registered again since. Leaves the mode stamped, so a write that was in flight stores no content.
    */
   async purge(attempt: number, storage?: StorageStamp): Promise<void> {
+    // Before the bump: an obsolete attempt must not stop a later claim.
+    if (attempt <= this.lastPurge()) throw new Error("this WABA was already purged");
+    this.claims++;
     await this.wipe(attempt);
     if (storage) stampStorage(this.sql, storage);
     // Its object may land after the wipe: the next attempt deletes it.
@@ -897,15 +911,22 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   private async wipe(purge?: number): Promise<void> {
+    const { claims } = this;
     const assertCurrent = () => {
       if (purge !== undefined && purge <= this.lastPurge()) throw new Error("this WABA was already purged");
+      if (this.claims !== claims) throw new Error("a later claim or purge overtook this wipe");
     };
-    let ended: number;
-    do {
-      ended = this.mediaEnded;
-      await deleteMediaForWaba(this.env.MEDIA, this.wabaIdForOps(), assertCurrent);
-      assertCurrent();
-    } while (this.mediaEnded !== ended);
+    this.wiping++;
+    try {
+      let ended: number;
+      do {
+        ended = this.mediaEnded;
+        await deleteMediaForWaba(this.env.MEDIA, this.wabaIdForOps(), assertCurrent);
+        assertCurrent();
+      } while (this.mediaEnded !== ended);
+    } finally {
+      this.wiping--;
+    }
     const lastPurge = purge ?? this.lastPurge();
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
@@ -1284,8 +1305,7 @@ export class EccosGateway extends DurableObject<Env> {
   releaseHeld(phoneNumberIds: string[], storage?: StorageStamp): { released: number; discarded: number } {
     if (storage) this.adoptStorage(storage);
     // What is held follows its own mark and the mode now, not an older one this call may carry.
-    const stamped = stampedStorage(this.sql);
-    const current = stamped && stamped.accountId === storage?.accountId ? stamped : storage;
+    const current = this.currentStorage(storage);
     const relay = this.isRelay(current);
     this.expireContent();
     const registered = new Set(phoneNumberIds);
@@ -2258,7 +2278,7 @@ export class EccosGateway extends DurableObject<Env> {
    * admin's act, releases what a paused account held. */
   retryDelivery(id: number, storage?: StorageStamp): RetryDeliveryResult {
     if (storage) this.adoptStorage(storage);
-    const relay = this.isRelay();
+    const relay = this.isRelay(this.currentStorage(storage));
     this.expireContent();
     const row = this.sql.exec("SELECT status, payload FROM deliveries WHERE id = ?", id).toArray()[0];
     if (!row) return { ok: false, previousStatus: null };
@@ -2460,7 +2480,7 @@ export class EccosGateway extends DurableObject<Env> {
     }
     if ((await this.runningBroadcasts()) >= MAX_RUNNING_BROADCASTS) return { state: "busy", broadcast: null };
     // Again after the awaits: the mode may have changed during them.
-    if (this.isRelay()) return { state: RELAY_ONLY, broadcast: null };
+    if (this.isRelay(input.storage)) return { state: RELAY_ONLY, broadcast: null };
     const id = `bc_${crypto.randomUUID().replaceAll("-", "")}`;
     const { request } = input;
     this.ctx.storage.transactionSync(() => {
@@ -4247,7 +4267,8 @@ export class EccosGateway extends DurableObject<Env> {
    */
   private async mediaStep(now: number, downloads: boolean): Promise<{ wakeAt: number | null; due: number }> {
     const wakes: number[] = [];
-    const due = downloads ? this.dueMediaIds(now) : [];
+    const due = downloads && this.wiping === 0 ? this.dueMediaIds(now) : [];
+    if (downloads && this.wiping > 0) wakes.push(now + MEDIA_RETRY_MS);
     if (due.length > 0) {
       console.log(
         JSON.stringify({ level: "info", area: "media", event: "media_batch_start", wabaId: this.wabaIdForOps(), dueMedia: due.length }),
@@ -4262,7 +4283,7 @@ export class EccosGateway extends DurableObject<Env> {
             due,
             MEDIA_CONCURRENCY,
             (mediaId) => this.downloadOneMedia(mediaId, token),
-            () => Date.now() >= deadline,
+            () => Date.now() >= deadline || this.wiping > 0,
           );
           // Ids the budget left, or that arrived while this batch ran, are due now. A webhook arms
           // the alarm, but the setAlarm at the end of this run would overwrite that, so come back at once.
