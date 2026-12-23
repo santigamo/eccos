@@ -27,6 +27,8 @@ let forwarded: string[];
 let subscriberStatus: number;
 /** Runs once, while the subscriber answers a forward. */
 let duringForward: (() => Promise<unknown>) | null;
+/** Runs once, before Meta answers a send. */
+let duringSend: (() => Promise<unknown>) | null;
 /** Meta's next answers to a send; an accepted send with a fresh id once they run out. */
 let graphAnswers: Array<{ status: number; body: unknown }>;
 
@@ -98,6 +100,7 @@ beforeEach(async () => {
   forwarded = [];
   subscriberStatus = 200;
   duringForward = null;
+  duringSend = null;
   graphAnswers = [];
   ({ apiKey } = await bootstrapAccount());
   await holdAlarms();
@@ -119,6 +122,9 @@ beforeEach(async () => {
     if (url.includes("/phone_numbers")) return Response.json({ data: [{ id: "PNID1" }, { id: "PNID_LATE", display_phone_number: "+34 600 000 009" }] });
     if (url.includes("/message_templates")) return Response.json({ data: [{ name: "promo", language: "es", status: "APPROVED", components: [] }] });
     if (!url.endsWith("/messages")) return Response.json({ success: true });
+    const sending = duringSend;
+    duringSend = null;
+    await sending?.();
     const answer = graphAnswers.shift() ?? { status: 200, body: { contacts: [{ wa_id: PHONE }], messages: [{ id: `wamid.SENT${++sent}` }] } };
     return Response.json(answer.body, { status: answer.status });
   });
@@ -336,6 +342,23 @@ describe("content that comes back or goes while it waits", () => {
     for (const erased of [TEXT, "wamid.ERASED", "wamid.MIXED"]) expect(forwarded.join()).not.toContain(erased);
   });
 
+  it("does not forward what passed its 72 hours after the drain read it", async () => {
+    const start = Date.now();
+    at(start);
+    // More than the drain sends at a time.
+    for (let n = 0; n < 8; n++) await post(change("messages", text(`wamid.S${n}`)));
+    at(start + RELAY_CONTENT_MAX_AGE_MS);
+    duringForward = async () => at(start + RELAY_CONTENT_MAX_AGE_MS + 1);
+
+    await runAlarm();
+    expect(forwarded.length).toBeGreaterThan(0);
+    expect(forwarded.length).toBeLessThan(8);
+    await runAlarm();
+
+    expect(forwarded.length).toBeLessThan(8);
+    expect(await traces()).toEqual([]);
+  });
+
   it.each(["pending", "failed", "held"])("erases a number that only Meta's error text names, from %s content", async (state) => {
     const failed = (id: string, details: string) => change("messages", status(id, "failed", { errors: [{ code: 131026, title: "x", error_data: { details } }] }));
     await post(failed("wamid.F1", `131026 ${PHONE} is not on WhatsApp`));
@@ -387,7 +410,7 @@ describe("content that comes back or goes while it waits", () => {
   });
 });
 
-describe("a WABA's object with no mode stamped", () => {
+describe("a WABA's object with no mode or owner stamped", () => {
   const reply = { type: "reply" as const, from: PHONE, messageId: "wamid.R", text: TEXT, at: Date.now() };
   const routeDown = () => vi.spyOn(EccosControlPlane.prototype, "forwardingRoute").mockRejectedValue(new Error("control plane down"));
   const alarmAt = () => data((_, state) => state.storage.getAlarm());
@@ -398,7 +421,7 @@ describe("a WABA's object with no mode stamped", () => {
 
   beforeEach(async () => {
     await setMode("full");
-    await data((i) => void i.sql.exec("DELETE FROM ops_state WHERE key = 'storage'"));
+    await data((i) => void i.sql.exec("DELETE FROM ops_state WHERE key IN ('storage', 'owner_account')"));
   });
 
   it("refuses what would store content, and claims no send key, when the call carries no mode", async () => {
@@ -414,9 +437,11 @@ describe("a WABA's object with no mode stamped", () => {
 
   it("records a send Meta has already accepted, without its content, rather than fail", async () => {
     await gatewayStub().logOutbound("wamid.O", PHONE, JSON.stringify({ type: "text", text: { body: TEXT } }), "sent", null, "api", "PNID1");
-    await gatewayStub().settleSendKey(TEST_ACCOUNT_ID, "k", JSON.stringify({ status: 200, body: { ok: true } }));
+    await data((i) => void i.sql.exec("INSERT INTO send_keys (account_id, key, body_hash, result, created_at) VALUES (?, 'k', 'hash', NULL, ?)", TEST_ACCOUNT_ID, Date.now()));
+    await gatewayStub().settleSendKey(TEST_ACCOUNT_ID, "k", JSON.stringify({ status: 502, body: { ok: false, error: refusal(131026).body } }));
 
     expect(await rows("SELECT transport_message_id AS id, status, recipient FROM outbound_messages")).toEqual([{ id: "wamid.O", status: "sent", recipient: "" }]);
+    expect(JSON.parse(String((await rows("SELECT result FROM send_keys"))[0]!.result))).toMatchObject({ status: 502, body: { error: { error: { code: 131026 } } } });
     expect(await traces()).toEqual([]);
   });
 
@@ -598,6 +623,55 @@ describe("the mode a write runs in", () => {
     expect(await rows("SELECT id FROM messages")).toEqual([]);
   });
 
+  it("keeps a write that began in relay-only without content when it lands after the switch to full", async () => {
+    const before = await storage();
+    await setMode("full");
+    await gatewayStub().adoptStorage(await storage());
+    const reply = (messageId: string) => [{ type: "reply" as const, from: PHONE, messageId, text: TEXT, at: 1 }];
+
+    await gatewayStub().ingest(reply("wamid.ROUTED"), before);
+    await gatewayStub().hold("PNID1", reply("wamid.HOLD"), before);
+    await gatewayStub().logOutbound("wamid.SENT", PHONE, JSON.stringify({ type: "text", text: { body: TEXT } }), "sent", null, "api", "PNID1", PHONE, undefined, before);
+
+    expect(await rows("SELECT id FROM messages")).toEqual([]);
+    expect(await rows("SELECT recipient FROM outbound_messages")).toEqual([{ recipient: "" }]);
+    expect(await rows("SELECT relay FROM deliveries UNION ALL SELECT relay FROM held_webhooks")).toEqual([{ relay: 1 }, { relay: 1 }]);
+    // The mode itself did not go back.
+    await gatewayStub().ingest(reply("wamid.FULL"), await storage());
+    expect(await rows("SELECT id FROM messages")).toEqual([{ id: "wamid.FULL" }]);
+  });
+
+  it.each(["hold", "holdUnknownPhone"] as const)("%s keeps relay-only's rules when the mode goes to full while the batch waits", async (method) => {
+    const stale = { ...(await storage()), mode: "full" as const, revision: 0 };
+    await gatewayStub().adoptStorage(await storage());
+    await setMode("full");
+    const full = await storage();
+    const digest = crypto.subtle.digest.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (algorithm, bytes) => {
+      await gatewayStub().adoptStorage(full);
+      return digest(algorithm, bytes);
+    });
+
+    await gatewayStub()[method]("PNID1", [{ type: "reply", from: PHONE, messageId: "wamid.H", text: TEXT, at: 1 }], stale);
+
+    expect(await rows("SELECT relay FROM held_webhooks")).toEqual([{ relay: 1 }]);
+  });
+
+  it("records a send that lands after the WABA passed to another account without its content", async () => {
+    await setMode("full");
+    const mine = await storage();
+    const next: StorageStamp = { accountId: "next-account", mode: "full", revision: 0 };
+    await gatewayStub().claimOwner(TEST_ACCOUNT_ID, null, mine);
+    duringSend = () => gatewayStub().claimOwner("next-account", null, next);
+
+    expect((await sendText({ "idempotency-key": `to-${PHONE}` })).status).toBe(200);
+
+    expect(await rows("SELECT recipient, request FROM outbound_messages")).toEqual([{ recipient: "", request: "{}" }]);
+    expect(await traces()).toEqual([]);
+    await gatewayStub().ingest([{ type: "reply", from: PHONE, messageId: "wamid.THEIRS", text: TEXT, at: 1 }], next);
+    expect(await rows("SELECT id FROM messages")).toEqual([{ id: "wamid.THEIRS" }]);
+  });
+
   it("releases a relay-only owner's held batch in that mode while the object is still another account's", async () => {
     await setMode("full");
     await gatewayStub().claimOwner(TEST_ACCOUNT_ID, null, await storage());
@@ -670,7 +744,7 @@ describe("what needs stored content answers relay_only", () => {
     ["PUT", "/scheduled/key-1", scheduled],
   ] as const;
 
-  it.each([["GET", "/events", undefined], ["GET", "/media/9001", undefined], ...bulk] as const)("%s %s with 409", async (method, path, body) => {
+  it.each([["GET", "/events", undefined], ...bulk] as const)("%s %s with 409", async (method, path, body) => {
     const response = await api(path, { method, body });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ ok: false, error: "relay_only" });

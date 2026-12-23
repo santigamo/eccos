@@ -246,7 +246,7 @@ conversations. Objects live under `waba/<wabaId>/media/<mediaId>`, and `src/medi
 only code that touches them.
 
 - **Download.** The DO's alarm finds the messages that reference a media id with no stored object,
-  and downloads up to five per alarm (`src/media-download.ts`). Meta's media ids expire (about 30
+  and downloads up to five per alarm (`src/media-download.ts`). Meta's media ids expire (about 7
   days for live messages, 14 for history), so a download is attempted on the next alarm, not on a
   schedule. A transient failure retries with backoff up to five attempts. The attempt is counted
   before the download starts, so an alarm the runtime cancels mid-download still spends it and the
@@ -284,8 +284,9 @@ it on and off with `GatewayApi.setStorageMode`, with data or without, whatever i
 
 The mode lives on the account's control-plane row (`accounts.storage_mode`) with a revision that grows
 with each change. Calls from the Worker that store content carry both, and the WABA's Durable Object keeps
-the newest it has seen (`ops_state.storage`) for its alarm. A request in flight with an older revision
-runs in the newer mode. When the mode cannot be read, nothing is stored: the webhook answers 5xx, so Meta
+the newest it has seen from the account whose data it holds (`ops_state.storage`) for its alarm. No other account's
+mode is kept there, nor marks or deletes anything: an object that names no owner asks the control plane first. A request in flight across a change is relay-only
+if either mode is, and so is what an account still writes to a WABA that has passed to another one. When the mode cannot be read, nothing is stored: the webhook answers 5xx, so Meta
 retries. A call that names no mode to an object that has none stamped is an error too, before anything is stored or
 sent. There are three exceptions:
 
@@ -317,9 +318,14 @@ A callback that repeats an event queues only its new ones, so delivered content 
 The 72 hours do not depend on the hourly sweep. Expired content is dropped before a drain, a retry, a replay
 or a release, and the alarm is armed for the oldest content still stored, a `failed` row's included.
 
-`GET /events`, `GET /media/{id}` and new broadcasts and scheduled sends answer `409 relay_only`; listing and
+`GET /events` and new broadcasts and scheduled sends answer `409 relay_only`; listing and
 cancelling the ones that exist go on. Message ids (`wamid`) are kept in both modes, and one can encode the
 customer's number.
+
+`GET /media/{id}` streams the file live from Meta (`apps/gateway/src/relay-media.ts`) and writes nothing to R2 or
+SQLite. The lookup always names one of the WABA's numbers, so Meta answers only for media of that number. It works
+while Meta serves the id, about 7 days for one from a webhook. A file that an earlier `full` period left in R2 is not
+read.
 
 ### Turning it on in an account with data
 
@@ -327,7 +333,7 @@ The mode changes first, so everything that arrives from then on is relay-only. T
 purges what it stored before (`EccosGateway.purgeForRelay`, `apps/gateway/src/relay-purge.ts`):
 
 - **Stopped:** pending scheduled sends are cancelled and running broadcasts stopped. A broadcast or scheduled send
-  already on its way to Meta goes out, but Eccos keeps no record of it.
+  already on its way to Meta goes out, but Eccos keeps no record of it; one still waiting its turn does not go out.
 - **Deleted:** `messages`, `contacts`, `customer_ids`, `conversation_reads`, `history_media`, the media in R2 and its
   `media` rows, `sync_payloads` and their parts, `broadcasts` and their recipients, `scheduled_sends`, and
   `erased_numbers`, which only served to reprocess the sync payloads.
@@ -339,17 +345,19 @@ purges what it stored before (`EccosGateway.purgeForRelay`, `apps/gateway/src/re
 - **Kept:** tokens, the webhook and its secret, API keys, references, provisioning, activation and billing. No number
   has to reconnect.
 
-A WABA the account removed earlier loses what is left of its 30 days: it is purged at once.
+A WABA the account removed earlier loses what is left of its 30 days: it is purged at once. If another account is
+already connecting it, that connection wipes it, or the purge does as soon as that account removes it; the first
+account's `purge` is `pending` until then.
 
-The purge runs in batches of up to 1,000 rows and can be repeated. `setStorageMode` makes the first attempt, and the
+The purge runs in batches of up to 1,000 rows, at most 100 of them a run, and can be repeated. `setStorageMode` makes the first attempt, and the
 five-minute cron goes on until every WABA has confirmed (`storage_purges` in the control plane);
 `getStorageMode` answers `purge: "pending"` until then. A WABA does not confirm while a media download is in flight, nor
 while its object still holds a previous owner's data, which the connection in progress wipes.
 
 ### Turning it off
 
-What arrives from that moment is stored again; what arrived before keeps the rules above. What was deleted does not come back, events received in `relay` stay as
-metadata, and the coexistence history is not requested again: Meta sends it only once. If a purge had not finished, it is
+What arrives from that moment is stored again; what arrived before keeps the rules above. What was deleted does not
+come back, events received in `relay` stay as metadata, and the coexistence history is not requested again: Meta sends it only once. If a purge had not finished, it is
 abandoned: what it had not deleted yet stays, and `purge` is `done`. WABAs removed earlier go on being purged. Turning it
 on again purges everything, what was stored in between included.
 
@@ -386,7 +394,8 @@ number on demand (GDPR Art. 17): `EccosGateway.eraseByPhone(phone)`, exposed to 
 or deleting batches left empty), and returns per-table counts as erasure evidence. Details and
 limitations in [docs/privacy.md](./privacy.md#erasure). In a relay-only account the rows name nobody, so the
 customer is found in what still waits to be delivered, Meta's error text included, and the number is not noted in `erased_numbers` unless
-sync payloads from an earlier `full` period remain.
+sync payloads from an earlier `full` period remain. Erasing a person does not revoke a media id: while Meta still
+serves it, `GET /media/{id}` in a relay-only account returns the file to whoever holds the id and the account's key.
 
 Retention only controls **application data pruning**. It does not shrink the file
 automatically (`bun:sqlite`) or reclaim space in DO SQLite storage; expect the on-disk size to

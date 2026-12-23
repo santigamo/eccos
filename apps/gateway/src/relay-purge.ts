@@ -102,6 +102,18 @@ export function purgeBatch(sql: SqlStorage, revision: number): PurgeBatch {
     left -= gone.length * cost;
   }
 
+  // With no message left nothing references a media file, those of messages deleted before included.
+  const media = sql
+    .exec(
+      `UPDATE media SET state = 'erased', next_attempt_at = NULL
+       WHERE media_id IN (SELECT media_id FROM media WHERE state != 'erased' LIMIT ?) RETURNING media_id`,
+      left,
+    )
+    .toArray().length;
+  if (media > 0) counts.media = media;
+  left -= media;
+  if (left === 0) return { counts, mediaIds, more: true };
+
   const cursor = readCursor(sql, revision);
   let more = false;
   for (const [table, { columns, cut }] of Object.entries(CUTS)) {
