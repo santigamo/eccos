@@ -742,7 +742,7 @@ describe("what needs stored content answers relay_only", () => {
     ["PUT", "/scheduled/key-1", scheduled],
   ] as const;
 
-  it.each([["GET", "/events", undefined], ["GET", "/media/9001", undefined], ...bulk] as const)("%s %s with 409", async (method, path, body) => {
+  it.each([["GET", "/events", undefined], ...bulk] as const)("%s %s with 409", async (method, path, body) => {
     const response = await api(path, { method, body });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ ok: false, error: "relay_only" });
