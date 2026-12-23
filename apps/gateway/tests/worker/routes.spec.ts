@@ -19,6 +19,7 @@ function mockGraphFetch(): MockInstance<typeof fetch> {
         headers: { "content-type": "application/json" },
       });
     }
+    if (url.includes("/phone_numbers")) return Response.json({ data: [] });
     if (url.includes("/message_templates")) {
       return new Response(
         JSON.stringify({ data: [{ name: "hello_world", language: "en_US", status: "APPROVED" }] }),
@@ -507,6 +508,6 @@ describe("routes", () => {
     await runInDurableObject(getGatewayStubForWaba(env, "WABA_TRANSITION"), async (instance: EccosGateway) => {
       expect(instance.getCounts().inbound).toBe(2);
     });
-    expect(fetchMock).toHaveBeenCalledTimes(2); // only provisioning: subscribed_apps and the owner read
+    expect(fetchMock).toHaveBeenCalledTimes(3); // only provisioning: subscribed_apps, the owner read and the numbers' status
   });
 });

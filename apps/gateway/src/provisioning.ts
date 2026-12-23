@@ -29,6 +29,7 @@ import {
   syncUnavailableMarker,
   verifiedOnboardingTypeFrom,
 } from "./coexistence";
+import { registerNewNumbers } from "./phone-registration";
 import { getAppConfig } from "./tenant-config";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
@@ -519,6 +520,7 @@ export async function runClaim(
     });
     if (waba?.status === "active") {
       await releaseHeldBatches(env, claim.wabaId, waba.phones.map((p) => p.phoneNumberId), waba.storage);
+      await registerNewNumbers(env, waba);
     }
     return { waba, attempted: true, error: null };
   } catch (error) {
@@ -578,7 +580,10 @@ export async function reconcileWaba(
     waba = await controlPlane.retryWabaProvisioning(accountId, wabaId);
   }
   if (!waba) return { waba: null, attempted: false, error: null };
-  return provisionWaba(env, accountId, wabaId);
+  const run = await provisionWaba(env, accountId, wabaId);
+  // Already connected: what is left to retry is a number Meta still holds unregistered.
+  if (!run.attempted && run.waba?.status === "active") await registerNewNumbers(env, run.waba);
+  return run;
 }
 
 export async function resubscribeWaba(
