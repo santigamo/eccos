@@ -46,13 +46,13 @@ These answer `409` in a relay-only workspace:
 
 So there is no [events read](/data-endpoints#events) to catch up from, and no new
 [broadcasts](/bulk-sending) or [scheduled sends](/scheduled-sends). The console shows no conversations.
-When a customer connects a WhatsApp Business app number, the chat history and contacts the app shares are
-not imported.
+When a customer connects a WhatsApp Business app number, Meta still sends Eccos the chat history and contacts
+the app shares, once. Eccos discards them without storing them.
 
 [Sending messages](/sending-messages), webhooks, statuses and
 [connecting numbers](/connect-sessions) work the same.
 
-**Media** is fetched live from Meta through the same endpoint: see [Media files](/data-endpoints#media-files).
+**Media** is fetched live from Meta through the same endpoint: see [Relay-only accounts](/data-endpoints#relay-only-accounts).
 
 ## Turning it on
 
@@ -68,12 +68,16 @@ New messages are relay-only at once. What Eccos had stored is deleted in the bac
 ## Turning it off
 
 Eccos stores conversations again from that moment. Nothing that was deleted comes back, and messages
-that arrived while it was on do not appear in the console's conversations.
+that arrived while it was on do not appear in the console's conversations. The chat history of a WhatsApp
+Business app number connected while it was on cannot be imported later: Meta sends it only once.
 
 ## Limits
 
 - **Message ids can reveal the customer.** Meta's message ids (`wamid...`) can contain the customer's
-  phone number in encoded form, and Eccos keeps those ids for the times above.
+  phone number in encoded form, and Eccos keeps those ids with its events and sends for 30 days.
+- **Erasing one customer.** The [erasure endpoint](/data-endpoints#data-endpoints) removes what still waits for
+  your webhook. The records of messages already delivered do not name the customer, so it cannot find them, and
+  their message ids stay until the 30 days pass.
 - **Recovery copies.** Eccos's infrastructure can restore its database to any point in the last 30 days, so
   what was deleted stays recoverable there until those days pass.
 - **Meta's own copy.** Meta keeps messages on its side for up to 30 days

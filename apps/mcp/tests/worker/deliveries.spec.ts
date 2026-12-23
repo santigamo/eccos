@@ -374,6 +374,18 @@ describe("delivery tools in a relay-only workspace", () => {
   });
 });
 
+describe("when the storage mode cannot be read", () => {
+  it("a retry that already queued still says how many", async () => {
+    await gatewayStub.seed("acct-a", relayTrafficFixture());
+    await gatewayStub.fail("getStorageMode", "unavailable");
+    const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
+    const window = await structuredOf(client, "deliveries_retry_failed", { from: iso(0), to: iso(10) });
+    await client.close();
+
+    expect(window).toMatchObject({ requeued: 1, skippedRedacted: 1 });
+  });
+});
+
 describe("roles and scopes", () => {
   it("lists the reads for a viewer and the retries for an operator, and replay only for an admin or owner", async () => {
     const viewerClient = await connect(await grantToken(viewer()));

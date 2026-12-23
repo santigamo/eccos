@@ -214,7 +214,7 @@ reads.
 
 ## What stays in the console
 
-Three operations have no API, by design:
+Four operations have no API, by design:
 
 - **Changing or removing the webhook.** It receives every customer's messages. It is set in the
   console only, so a leaked API key cannot redirect them; a user with two-factor authentication
@@ -228,6 +228,8 @@ Three operations have no API, by design:
   [relay-only](/relay-only) workspace deletes everything at once). It needs an owner or
   admin (and their two-factor code if they set one up), and sends no notice to your webhook. The number stays in the
   customer's WhatsApp Business Account in Meta.
+- **Turning [relay-only storage](/relay-only) on or off.** Turning it on deletes stored conversations for
+  good, so only an owner can do it, in **Settings** (with their two-factor code if they set one up).
 
 When a customer leaves your platform, stop sending for them right away, then remove their number in
 the console.

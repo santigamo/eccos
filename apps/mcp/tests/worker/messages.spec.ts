@@ -241,13 +241,14 @@ describe("messages_list in a relay-only workspace", () => {
     [{ direction: "outbound", contact: "34600111222", messageId: "wamid.OUT1" }, "outbound", "contact"],
     [{ direction: "inbound", contact: "34600111222" }, "inbound", "contact"],
     [{ direction: "outbound", type: "template" }, "outbound", "type"],
+    [{ direction: "outbound", contact: "34600111222", type: "template" }, "outbound", "contact or type"],
   ])("refuses a filter on what is not kept instead of answering an empty list: %j", async (args, direction, field) => {
     await gatewayStub.seed("acct-a", relayTrafficFixture());
     const client = await connect(await grantToken(viewer()));
     const text = errorOf(await call(client, "messages_list", args));
     await client.close();
 
-    expect(text).toBe(`${RELAY_ONLY_NOTE} So ${direction} messages cannot be filtered by ${field}; call again without it.`);
+    expect(text).toBe(`${RELAY_ONLY_NOTE} So ${direction} messages cannot be filtered by ${field}; call again without ${field.includes(" or ") ? "them" : "it"}.`);
   });
 
   it("still filters inbound events by type", async () => {

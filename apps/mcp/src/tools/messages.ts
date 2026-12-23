@@ -173,9 +173,9 @@ export const messagesList = defineTool({
       throw new ToolError(`status "${input.status}" does not apply to ${input.direction} messages; use one of ${allowed.join(", ")}.`);
     }
     // Neither is stored in a relay-only workspace, so the filter would match nothing.
-    const unstored = input.contact !== undefined ? "contact" : !inboundCall && input.type !== undefined ? "type" : null;
+    const unstored = [input.contact !== undefined && "contact", !inboundCall && input.type !== undefined && "type"].filter(Boolean).join(" or ");
     if (note && unstored) {
-      throw new ToolError(`${note} So ${input.direction} messages cannot be filtered by ${unstored}; call again without it.`, "relay_only");
+      throw new ToolError(`${note} So ${input.direction} messages cannot be filtered by ${unstored}; call again without ${unstored.includes(" or ") ? "them" : "it"}.`, "relay_only");
     }
     const since = input.since === undefined ? undefined : Date.parse(input.since);
     const until = input.until === undefined ? undefined : Date.parse(input.until);

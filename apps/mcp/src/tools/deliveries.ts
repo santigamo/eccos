@@ -298,10 +298,11 @@ export const heldEventsReplay = defineTool({
     }
     if (!result.ok) throw new ToolError("Eccos suspended this workspace, so nothing is forwarded. The person should contact Eccos support.", result.code);
     trail.note({ replayed: result.replayed });
+    const note = result.replayed === 0 && deps.can("view") ? await relayOnlyNote(deps, actor) : "";
     return {
       status: "queued" as const,
       replayed: result.replayed,
-      detail: result.replayed === 0 ? "Nothing was held." : `${result.replayed} held event${result.replayed === 1 ? "" : "s"} queued for the webhook.`,
+      detail: result.replayed === 0 ? withNote("Nothing was held.", note) : `${result.replayed} held event${result.replayed === 1 ? "" : "s"} queued for the webhook.`,
       nextTool: null,
     };
   },

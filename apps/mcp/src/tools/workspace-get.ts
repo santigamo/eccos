@@ -6,7 +6,7 @@ import { forbiddenMessage } from "../permissions";
 import { AFTER_SUBSCRIBING, subscribeInConsole } from "./billing";
 import { type NextTool, type Step, callable, offer } from "./next";
 import { type McpActor, type ToolDeps, actorRef, defineTool, isElevated } from "./registry";
-import { relayOnlyNote, withNote } from "./storage";
+import { RELAY_ONLY_NOTE, storageMode, withNote } from "./storage";
 import { isoAt } from "./time";
 
 const STEP_IDS = ["subscription", "number", "webhook", "api_key", "template"] as const;
@@ -221,7 +221,7 @@ export const workspaceGet = defineTool({
     actions: z.array(z.enum(["view", "operate", "send", "configure", "administer"])),
     elevatedUntil: z.string().nullable(),
     timeZone: z.string().nullable().describe("The person's IANA time zone; every time in a result is in it, offset included. Null when unknown: times are UTC."),
-    storageMode: z.enum(["full", "relay"]).describe("relay (relay-only): events are forwarded and sends go out, but no conversation is kept."),
+    storageMode: z.enum(["full", "relay"]).nullable().describe("relay (relay-only): events are forwarded and sends go out, but no conversation is kept. null: it could not be read now."),
     setup: z.object({ complete: z.boolean(), steps: z.array(step) }),
     detail: z.string(),
     nextTool: z.string().nullable(),
@@ -231,11 +231,11 @@ export const workspaceGet = defineTool({
   run: async (_input, actor, deps) => {
     const { gateway } = deps.for("view");
     const administer = deps.can("administer") ? deps.for("administer") : null;
-    const [billing, resources, keys, relayNote] = await Promise.all([
+    const [billing, resources, keys, mode] = await Promise.all([
       administer ? administer.console.getBilling(actorRef(actor)) : null,
       gateway.listAccountResources(actor.accountId),
       administer ? administer.gateway.listApiKeys(actor.accountId) : null,
-      relayOnlyNote(deps, actor),
+      storageMode(deps, actor),
     ]);
     // Every active WABA, or the one the console would pick while none is active yet. Whether a
     // forwarding target exists is a view fact, as in the console's checklist (server/gateway.ts
@@ -291,13 +291,13 @@ export const workspaceGet = defineTool({
       actions: actor.actions,
       elevatedUntil: actor.elevatedUntil !== null && isElevated(actor) ? isoAt(actor.elevatedUntil, actor.timeZone) : null,
       timeZone: actor.timeZone ?? null,
-      storageMode: relayNote ? ("relay" as const) : ("full" as const),
+      storageMode: mode,
       setup: { complete, steps },
       detail: withNote(
         complete
           ? `Setup is complete${unchecked > 0 ? ` for the ${probed.length} active WABAs checked` : ""}.${uncheckedNote}`
           : `Setup steps left: ${pending.map((s) => s.id).join(", ")}.${pendingNext ? ` Next: the ${pendingNext.id} step.` : " See each step's detail for who can do it."}${uncheckedNote}`,
-        relayNote,
+        mode === "relay" ? RELAY_ONLY_NOTE : "",
       ),
       nextTool: next?.nextTool ?? null,
     };

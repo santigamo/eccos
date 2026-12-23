@@ -118,7 +118,8 @@ use your [webhook](/webhooks) or read them page by page from [Events](#events).
 
 **Erasure** deletes or redacts every stored trace of one customer, named by phone number or BSUID
 in the `phone` field of the JSON body (never in the URL). A phone number is matched on its
-digits, so formatting does not matter. It is safe to repeat:
+digits, so formatting does not matter. In a [relay-only](/relay-only#limits) workspace it finds only what still
+waits for your webhook. It is safe to repeat:
 
 ```json
 { "ok": true, "phone": "34600000000",

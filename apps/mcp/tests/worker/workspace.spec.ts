@@ -112,6 +112,17 @@ describe("workspace_get", () => {
     expect(detail.endsWith(` ${RELAY_ONLY_NOTE}`)).toBe(true);
   });
 
+  it("still answers when the storage mode cannot be read, and does not guess it", async () => {
+    await gatewayStub.seed("acct-a", { resources: account("acct-a"), storageMode: "relay" });
+    await gatewayStub.fail("getStorageMode", "unavailable");
+    const client = await connect(await grantToken(makeActor({ role: "viewer", actions: ["view"] }), ["eccos:view"]));
+    const { storageMode, detail } = (await workspaceGet(client)).structuredContent as { storageMode: string | null; detail: string };
+    await client.close();
+
+    expect(storageMode).toBeNull();
+    expect(detail).toMatch(/^Setup steps left: /);
+  });
+
   it("names the person's time zone and writes its times in it", async () => {
     const until = Date.now() + 60 * 60 * 1000;
     const actor = makeActor({ elevatedUntil: until, timeZone: "America/Sao_Paulo" });
