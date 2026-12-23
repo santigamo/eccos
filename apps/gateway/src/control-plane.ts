@@ -105,11 +105,12 @@ import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
 import {
   WABA_PURGING_ERROR,
   WABA_REMOVALS_SCHEMA,
+  type WabaPurge,
   addImmediatePurge,
   cancelOwnRemoval,
+  claimPurges,
   clearRemoval,
-  duePurges,
-  isPurging,
+  purgeAttemptOf,
   recordRemoval,
   removedOwnerOf,
 } from "./waba-removals";
@@ -128,6 +129,7 @@ import {
 } from "./platform-notices";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR, SUSPENSION_COLUMNS, suspensionOf, validateSuspensionReason } from "./account-suspension";
+import { WABA_SUSPENDED, WABA_SUSPENSIONS_SCHEMA, storeWabaSuspension, wabaSuspensionOf } from "./waba-suspension";
 import { BULK_PAUSE_COLUMNS, type BulkPauseLift, applyQualityPause, bulkPauseOf, isBulkPauseReason, liftPause, pauseFor368 } from "./bulk-pause";
 import { PHONE_QUALITY_COLUMNS, type PhoneQualityRead, qualityOf, storeQuality } from "./phone-quality";
 import { PHONE_STATUS_COLUMNS, resetPhoneStatus, storePhoneStatus } from "./phone-status";
@@ -287,6 +289,8 @@ export interface WabaAccess {
   /** When its last successful connection finished, a reconnect of an active WABA included. */
   lastConnectedAt: number | null;
   status: ProvisioningStatus;
+  /** By the operator (`waba-suspension.ts`). Never why: this record reaches the account. */
+  suspended: boolean;
   provisioningError: string | null;
   /** The platform's own id for this WABA, set once by `PATCH /v1/wabas/{wabaId}` or a connect session. */
   reference: string | null;
@@ -733,11 +737,10 @@ const WABA_ACCESS_COLUMN_NAMES = [
   ...(Object.keys(CAPABILITY_COLUMNS) as (keyof typeof CAPABILITY_COLUMNS)[]),
 ];
 
-const WABA_ACCESS_COLUMNS = WABA_ACCESS_COLUMN_NAMES.join(", ");
-
-/** The same columns qualified with a table alias, for the joined reads. */
+/** Those columns, and whether the WABA is suspended, for a read that calls `wabas` `alias`. */
 function wabaAccessColumnsFor(alias: string): string {
-  return WABA_ACCESS_COLUMN_NAMES.map((column) => `${alias}.${column}`).join(", ");
+  const columns = WABA_ACCESS_COLUMN_NAMES.map((column) => `${alias}.${column}`).join(", ");
+  return `${columns}, EXISTS (SELECT 1 FROM waba_suspensions s WHERE s.waba_id = ${alias}.waba_id) AS suspended`;
 }
 
 function wabaAccessOf(row: Record<string, unknown>, phones: PhoneRecord[], storage: StorageStamp): WabaAccess {
@@ -752,6 +755,7 @@ function wabaAccessOf(row: Record<string, unknown>, phones: PhoneRecord[], stora
     provisionedAt: (row.provisioned_at as number | null) ?? null,
     lastConnectedAt: (row.last_connected_at as number | null) ?? null,
     status,
+    suspended: row.suspended === 1,
     provisioningError: (row.provisioning_error as string | null) ?? null,
     reference: (row.reference as string | null) ?? null,
     sessionId: (row.session_id as string | null) ?? null,
@@ -1051,6 +1055,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       for (const statement of PROACTIVE_ALERTS_SCHEMA) this.sql.exec(statement);
       this.sql.exec(SECRET_CLAIMS_SCHEMA);
       this.sql.exec(WABA_REMOVALS_SCHEMA);
+      this.sql.exec(WABA_SUSPENSIONS_SCHEMA);
       this.sql.exec(META_CHECK_STATE_SCHEMA);
       const secretClaimColumns = this.sql.exec("PRAGMA table_info(secret_claims)").toArray();
       for (const column of SECRET_CLAIMS_ADDED_COLUMNS) {
@@ -1331,12 +1336,12 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /**
    * As {@link getMetaAccessTokenForWaba}, for a broadcast or scheduled send: a suspended account,
-   * a status that blocks sends and a bulk pause each get their code, and a number whose sending
-   * is not verified a hold. Running broadcasts and scheduled sends wait on the three codes.
+   * a suspended WABA, a status that blocks sends and a bulk pause each get their code, and a number
+   * whose sending is not verified a hold. Running broadcasts and scheduled sends wait on the four codes.
    */
   async getBulkSendTokenForWaba(
     wabaId: string,
-  ): Promise<string | typeof ACCOUNT_SUSPENDED | typeof SUBSCRIPTION_REQUIRED | "bulk_paused" | BulkHold | null> {
+  ): Promise<string | typeof ACCOUNT_SUSPENDED | typeof WABA_SUSPENDED | typeof SUBSCRIPTION_REQUIRED | "bulk_paused" | BulkHold | null> {
     const id = validateWabaId(wabaId, "wabaId");
     const row = this.sql
       .exec("SELECT account_id, status, send_state, send_block_code, bulk_pause_reason FROM wabas WHERE waba_id = ?", id)
@@ -1344,6 +1349,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     // Scheduled sends wait (and expire); a broadcast halts as "no longer connected".
     if (row?.status === "disconnected") return null;
     if (row && suspensionOf(this.sql, row.account_id as string)) return ACCOUNT_SUSPENDED;
+    if (row && wabaSuspensionOf(this.sql, id)) return WABA_SUSPENDED;
     if (row && blocksSends(this.billingStatusOf(row.account_id as string))) return SUBSCRIPTION_REQUIRED;
     if (isBulkPauseReason(row?.bulk_pause_reason)) return "bulk_paused";
     const refused = row && bulkRefusal(isSendState(row.send_state) ? row.send_state : "unverified");
@@ -1627,6 +1633,29 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   accountSuspension(accountId: string): { reason: string; at: number } | null {
     return suspensionOf(this.sql, validateAccountId(accountId));
+  }
+
+  /**
+   * Operator-only: suspends one WABA under a reason code, connected or not, or lifts it with null
+   * (`waba-suspension.ts`). The owner, when it is a platform, is told only when the WABA becomes
+   * suspended or stops being it: repeating the state changes nothing, another reason only replaces the code.
+   */
+  async setWabaSuspension(wabaId: string, reason: string | null): Promise<{ reason: string; at: number } | null> {
+    const id = validateWabaId(wabaId, "wabaId");
+    const code = validateSuspensionReason(reason);
+    const before = wabaSuspensionOf(this.sql, id);
+    if ((before?.reason ?? null) === code) return before;
+    const now = Date.now();
+    const queued = this.ctx.storage.transactionSync(() => {
+      storeWabaSuspension(this.sql, id, code, now);
+      const owner = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", id).toArray()[0]?.account_id as string | undefined;
+      if (!owner || (before && code)) return false;
+      return queueNotice(this.sql, owner, id, { type: code ? "waba_suspended" : "waba_unsuspended", at: now });
+    });
+    const event = code ? "waba_suspended" : "waba_unsuspended";
+    console.log(JSON.stringify({ level: "warn", area: "suspension", event, wabaId: id, reason: code ?? before?.reason }));
+    if (queued) await this.deliverWabaNotices(id);
+    return wabaSuspensionOf(this.sql, id);
   }
 
   /** Stores the retention and returns it. */
@@ -2245,7 +2274,7 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /** Whichever account asks, and without naming the one that removed it. */
   private assertNotPurging(prepared: PreparedWaba[]): void {
-    if (prepared.some((item) => isPurging(this.sql, item.wabaId))) throw new Error(WABA_PURGING_ERROR);
+    if (prepared.some((item) => purgeAttemptOf(this.sql, item.wabaId) !== null)) throw new Error(WABA_PURGING_ERROR);
   }
 
   private assertWabaOwnership(prepared: PreparedWaba[]): void {
@@ -2583,22 +2612,18 @@ export class EccosControlPlane extends DurableObject<Env> {
   }
 
   /** As {@link getWaba}, for a send: a disconnected WABA is refused, a suspended account gets
-   * `account_suspended` and a status that blocks sends `subscription_required`. A disconnected
-   * one still reads and receives. */
+   * `account_suspended`, a suspended WABA `waba_suspended` and a status that blocks sends
+   * `subscription_required`. A disconnected one still reads and receives. */
   async getWabaForSend(
     accountId: string,
     wabaId: string,
-  ): Promise<AccountWaba | typeof ACCOUNT_SUSPENDED | typeof SUBSCRIPTION_REQUIRED | null> {
+  ): Promise<AccountWaba | typeof ACCOUNT_SUSPENDED | typeof WABA_SUSPENDED | typeof SUBSCRIPTION_REQUIRED | null> {
     const waba = await this.getWaba(accountId, wabaId);
     if (!waba || waba.status === "disconnected") return null;
     if (suspensionOf(this.sql, waba.accountId)) return ACCOUNT_SUSPENDED;
+    if (wabaSuspensionOf(this.sql, waba.wabaId)) return WABA_SUSPENDED;
     if (blocksSends(this.billingStatusOf(waba.accountId))) return SUBSCRIPTION_REQUIRED;
     return waba;
-  }
-
-  /** The storage mode of a WABA the account owns, whatever its status; null when it does not own it. */
-  ownedWabaStorage(accountId: string, wabaId: string): StorageStamp | null {
-    return this.readWabaRow(accountId, wabaId) ? storageOf(this.sql, accountId.trim()) : null;
   }
 
   /** Whether the account owns the WABA, whatever its status; credentials stay sealed. */
@@ -2655,7 +2680,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const wabaIdN = validateWabaId(wabaId, "wabaId");
     const row = this.sql
       .exec(
-        `SELECT ${WABA_ACCESS_COLUMNS} FROM wabas WHERE waba_id = ?`,
+        `SELECT ${wabaAccessColumnsFor("wabas")} FROM wabas WHERE waba_id = ?`,
         wabaIdN,
       )
       .toArray()[0];
@@ -3072,7 +3097,8 @@ export class EccosControlPlane extends DurableObject<Env> {
    * Hands queued platform notices to their WABA's Durable Object, oldest first: those of one WABA
    * right after the change that queued them, all of them from the cron. One that fails backs off,
    * and the WABA's later ones wait behind it; one not handed over within `NOTICE_RETENTION_MS` is
-   * dropped. The object drops a repeat, and one whose owner is no longer the WABA's (`acceptNotice`).
+   * dropped. The object drops a repeat, and refuses (`acceptNotice`) while it holds a previous owner's
+   * data: that one backs off too, until the new owner's claim. A removal cancels its own (`cancelNotices`).
    */
   async deliverWabaNotices(wabaId: string | null = null, limit = 50): Promise<number> {
     const now = Date.now();
@@ -3084,7 +3110,13 @@ export class EccosControlPlane extends DurableObject<Env> {
     for (const handoff of dueNotices(this.sql, wabaId, now, limit)) {
       if (failed.has(handoff.wabaId)) continue;
       try {
-        await getGatewayStubForWaba(this.env, handoff.wabaId).acceptNotice(handoff.id, handoff.accountId, handoff.notice, storageOf(this.sql, handoff.accountId));
+        const accepted = await getGatewayStubForWaba(this.env, handoff.wabaId).acceptNotice(
+          handoff.id,
+          handoff.accountId,
+          handoff.notice,
+          storageOf(this.sql, handoff.accountId),
+        );
+        if (!accepted) throw new Error("the WABA's data is still a previous owner's");
         noticeHandedOver(this.sql, handoff.id);
         delivered += 1;
       } catch {
@@ -3101,18 +3133,16 @@ export class EccosControlPlane extends DurableObject<Env> {
     return removedOwnerOf(this.sql, validateWabaId(wabaId, "wabaId"));
   }
 
-  /** `purged` once its data is gone. Without it, a removal whose purge is under way stays. */
-  clearWabaRemoval(wabaId: string, purged = false): void {
-    clearRemoval(this.sql, validateWabaId(wabaId, "wabaId"), purged);
+  clearWabaRemoval(wabaId: string, attempt: number | null = null): void {
+    clearRemoval(this.sql, validateWabaId(wabaId, "wabaId"), attempt);
   }
 
-  /** Whether the WABA was removed from an account that keeps no content, and its purge has not finished. */
-  isWabaPurging(wabaId: string): boolean {
-    return isPurging(this.sql, validateWabaId(wabaId, "wabaId"));
+  wabaPurgeAttempt(wabaId: string): number | null {
+    return purgeAttemptOf(this.sql, validateWabaId(wabaId, "wabaId"));
   }
 
-  dueWabaPurges(limit: number): string[] {
-    return duePurges(this.sql, limit);
+  claimWabaPurges(limit: number): WabaPurge[] {
+    return claimPurges(this.sql, limit);
   }
 
   /** True at most once a day: the daily check's mass-failure alert (`meta-check.ts`). */

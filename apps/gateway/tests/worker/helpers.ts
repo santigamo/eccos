@@ -3,13 +3,9 @@ import { runInDurableObject } from "cloudflare:test";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import type { EccosGateway } from "../../src/gateway";
-import type { StorageStamp } from "../../src/relay-storage";
 
 export const TEST_WABA_ID = "WABA_TEST";
 export const TEST_ACCOUNT_ID = "test-account";
-
-/** For a spec that writes to a WABA's object without `bootstrapAccount`, which stamps it. */
-export const FULL_STORAGE: StorageStamp = { accountId: TEST_ACCOUNT_ID, mode: "full", revision: 0 };
 
 export function gatewayStub() {
   return getGatewayStubForWaba(env, env.META_WABA_ID ?? TEST_WABA_ID);
@@ -48,8 +44,6 @@ export async function bootstrapAccount(
     cp.sql.exec("UPDATE wabas SET send_state = 'verified' WHERE waba_id = ?", wabaId);
     return created?.apiKey ?? null;
   });
-  // The mode a spec's direct writes to the object run in: the routes carry it on each call.
-  await getGatewayStubForWaba(env, wabaId).adoptStorage({ ...FULL_STORAGE, accountId });
   return { accountId, wabaId, apiKey: result ?? "ek-account-key" };
 }
 

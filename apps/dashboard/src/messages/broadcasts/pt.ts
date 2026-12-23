@@ -223,6 +223,7 @@ export const pt: BroadcastsCopy = {
       `O Eccos recusou ${capped ? "pelo menos 100" : n(refused)} linhas desta lista. Nada foi enviado.`,
     invalidRequest: "Não foi possível montar a transmissão. Nada foi enviado.",
     accountSuspended: "O Eccos suspendeu este espaço de trabalho. Nada foi enviado.",
+    wabaSuspended: "O Eccos suspendeu esta conta do WhatsApp Business. Nada foi enviado.",
     bulkPaused: (reason: string | null) =>
       reason === "meta_368"
         ? "A Meta bloqueou temporariamente esta conta por violar as políticas dela, então as transmissões estão pausadas até o suporte do Eccos liberar. Nada foi enviado."

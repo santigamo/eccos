@@ -61,19 +61,21 @@ export function deriveHealth(e: HealthEvidence, now: number): { health: Health; 
 /**
  * One WABA's health as a platform reads it: the connection first, then the relay's own signals,
  * then whether anything receives its events. Never `healthy` without a target, while the
- * account's forwarding is held (suspended, or paused or closed billing), nor while its bulk sends
- * are paused. `relay` is null until the WABA's data is the account's (`EccosGateway.healthFor`).
+ * account's forwarding is held (suspended, or paused or closed billing), nor while the WABA is
+ * suspended or its bulk sends are paused. `relay` is null until the WABA's data is the account's (`EccosGateway.healthFor`).
  */
 export function wabaHealth(
   status: ProvisioningStatus,
   hasTarget: boolean,
   account: { held: boolean; suspended: boolean },
+  wabaSuspended: boolean,
   bulkPaused: boolean,
   relay: { health: Health; signals: HealthSignals } | null,
 ): { health: Health; reason: WabaHealthReason | null } {
   if (status === "failed" || status === "disconnected") return { health: "unhealthy", reason: "not_connected" };
   if (status === "pending" || relay === null) return { health: "degraded", reason: "setting_up" };
   if (account.suspended) return { health: "unhealthy", reason: "account_suspended" };
+  if (wabaSuspended) return { health: "unhealthy", reason: "waba_suspended" };
   if (account.held) return { health: "unhealthy", reason: "forwarding_held" };
   if (relay.health !== "healthy") return { health: relay.health, reason: relay.signals.reason };
   if (bulkPaused) return { health: "degraded", reason: "bulk_paused" };

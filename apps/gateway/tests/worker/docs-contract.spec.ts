@@ -226,6 +226,10 @@ describe("errors-and-rate-limits.md error table", () => {
       await getControlPlaneStub(env).setAccountSuspension(TEST_ACCOUNT_ID, "policy_violation");
       return send();
     },
+    "WABA suspended by Eccos": async () => {
+      await getControlPlaneStub(env).setWabaSuspension(TEST_WABA_ID, "policy_violation");
+      return send();
+    },
     "WABA unknown, malformed, not yours, or not active": () =>
       send(text(), undefined, "/v1/wabas/WABA_NOPE/messages"),
     "Number not in this WABA": () =>
@@ -280,7 +284,7 @@ describe("errors-and-rate-limits.md error table", () => {
         );
       if (status === 502) expect(body).toEqual(metaError);
       if (status === 402) expect(body).toMatchObject({ code: "subscription_required" });
-      if (status === 403) expect(body).toMatchObject({ code: "account_suspended" });
+      if (status === 403) expect(body).toMatchObject({ code: errorCell.match(/"code": "(\w+)"/)![1] });
     });
   }
 
@@ -922,7 +926,7 @@ describe("wabas.md", () => {
 // --- connect-sessions.md ---------------------------------------------------------
 
 describe("connect-sessions.md", () => {
-  const [created, connected, disconnected] = jsonFences(sessionsMd) as Array<Record<string, unknown>>;
+  const [created, connected, disconnected, suspended] = jsonFences(sessionsMd) as Array<Record<string, unknown>>;
   const returnUrl = "https://app.example.com/whatsapp/done";
   // Over https: the link is built on the gateway's own public origin.
   const create = (body: unknown, key = apiKey) =>
@@ -958,7 +962,7 @@ describe("connect-sessions.md", () => {
     expect((await create({ reference: "customer-42", returnUrl }, "ek_nope")).status).toBe(401);
   });
 
-  it("documents the fields of both notices", async () => {
+  it("documents the fields of the WABA notices", async () => {
     mockMeta(() => json({ success: true }));
     await cp((i) => i.setPlatformEnabled(TEST_ACCOUNT_ID, true));
     await cp((i) =>
@@ -973,12 +977,14 @@ describe("connect-sessions.md", () => {
     );
     await provisionWaba(env, TEST_ACCOUNT_ID, TEST_WABA_ID);
     await cp((i) => i.markWabaDisconnected(TEST_WABA_ID, "partner_removed", Date.now()));
+    await cp((i) => i.setWabaSuspension(TEST_WABA_ID, "policy_violation"));
+    await cp((i) => i.setWabaSuspension(TEST_WABA_ID, null));
 
     const queued = await runInDurableObject(gatewayStub(), (i: EccosGateway) =>
       i.sql.exec("SELECT payload FROM deliveries ORDER BY id").toArray().map((row) => JSON.parse(String(row.payload)).events[0]),
     );
     expect(queued.map((n: Record<string, unknown>) => Object.keys(n).sort())).toEqual(
-      [connected!, disconnected!].map((n) => Object.keys(n).sort()),
+      [connected!, disconnected!, suspended!, suspended!].map((n) => Object.keys(n).sort()),
     );
   });
 });

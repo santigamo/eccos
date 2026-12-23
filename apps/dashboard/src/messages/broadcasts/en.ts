@@ -228,6 +228,7 @@ export const en = {
       `Eccos refused ${capped ? "at least 100" : n(refused)} rows of this list. Nothing was sent.`,
     invalidRequest: "The broadcast could not be built. Nothing was sent.",
     accountSuspended: "Eccos suspended this workspace. Nothing was sent.",
+    wabaSuspended: "Eccos suspended this WhatsApp Business account. Nothing was sent.",
     bulkPaused: (reason: string | null): string =>
       reason === "meta_368"
         ? "Meta temporarily blocked this account for a policy violation, so broadcasts are paused until Eccos support lifts the pause. Nothing was sent."

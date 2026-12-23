@@ -96,6 +96,13 @@ describe("schedule draft", () => {
     });
   });
 
+  test("a suspended WhatsApp Business account is named as such, not as the workspace", () => {
+    expect(scheduleFailureCopy({ code: "waba_suspended", detail: null }, "x")).toEqual({
+      title: "Not scheduled",
+      detail: "Eccos suspended this WhatsApp Business account, so nothing can be scheduled from it.",
+    });
+  });
+
   test("a taken key names what holds it; a template refusal names Meta's status", () => {
     const existing = { status: "pending", sendAt: Date.UTC(2026, 10, 20, 8) } as never;
     expect(scheduleFailureCopy({ code: "key_exists", detail: null, existing }, "reminder (es)", MADRID).detail).toBe(
