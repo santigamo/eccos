@@ -99,7 +99,7 @@ function mockGraph(
       if (url.includes("/subscribed_apps")) {
         return new Response(JSON.stringify({ success: true }), { status: 200 });
       }
-      if (url.includes("is_on_biz_app")) {
+      if (url.includes("is_on_biz_app") && !url.includes("/phone_numbers")) {
         verifyCalls.push(url);
         return verifyResponse();
       }

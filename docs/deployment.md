@@ -702,7 +702,7 @@ throws too. There is no plaintext fallback and no "try plaintext" read path.
 
 **Rotation.** The secret is *not* rotatable in place: re-keying would require re-sealing every
 row. Rotating `ECCOS_TOKEN_ENCRYPTION_KEY` today means every registered number must be reconnected
-through Embedded Signup. Treat the value as long-lived and back it up wherever your other Worker
+through Embedded Signup, and the PINs of the numbers Eccos registered (`phone_pins`) are lost. Treat the value as long-lived and back it up wherever your other Worker
 secrets are kept — losing it is equivalent to losing every stored token.
 
 ### Rows written before token encryption (one-time cut-over)
