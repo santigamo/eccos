@@ -151,7 +151,7 @@ describe("conversations the daily retention pass must keep", () => {
   it.each([
     ["its removal", "ops_state WHERE key = 'owner_account'"],
     ["the object's stamp", "waba_removals"],
-  ])("when they are a previous owner's and the window is the next one's, as only %s tells", async (_name, other) => {
+  ])("when they are a previous owner's and the window is the next one's, as only %s tells", async (name, other) => {
     await cp(async (i) => {
       await i.removeWaba(TEST_ACCOUNT_ID, TEST_WABA_ID, { confirmActiveWabaId: TEST_WABA_ID });
       await i.createAccount({ accountId: "next-account" });
@@ -159,6 +159,12 @@ describe("conversations the daily retention pass must keep", () => {
       await i.registerWaba({ accountId: "next-account", wabaId: TEST_WABA_ID, metaAccessToken: "t", provisioningStatus: "active", phones: [{ phoneNumberId: "PNID1" }] });
     });
     await (other.startsWith("waba") ? cp : data)((i: { sql: SqlStorage }) => i.sql.exec(`DELETE FROM ${other}`).toArray());
+    if (name === "its removal") {
+      // Known before the visit, so they do not wake the object every day either.
+      await store("messages", 4000 * DAY_MS);
+      expect(await passes()).toBe(false);
+      await data((i) => i.sql.exec("DELETE FROM messages").toArray());
+    }
     await storeOld();
     expect(await passes()).toBe(true);
     await expectOnlyTheEventGone();

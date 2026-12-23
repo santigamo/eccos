@@ -679,8 +679,8 @@ webhooks for the old WABA are dropped (answered 200 and ignored), not held.
   configured (`waba_data_reset`). The data plane stamps its owner (`ops_state.owner_account`) at
   provisioning, so this holds for later removals too. A Durable Object provisioned before this
   existed carries no stamp: only a tombstone tells it apart, so a WABA removed before this release
-  and connected by another account would keep its data. Until the purge, retention does not run on
-  a removed WABA (its window lives in the control plane); 30 days is the bound.
+  and connected by another account would keep its data. Until the purge, the workspace's conversation
+  window does not run on a removed WABA; the forwarding buffer and the sync payloads keep their terms.
 - **Unsubscribed, best effort:** after the rows are gone, the gateway sends
   `DELETE /<wabaId>/subscribed_apps` with the token the WABA held, so Meta stops sending its
   webhooks. A refusal (Meta already removed the access, the WABA is deleted) or a timeout is

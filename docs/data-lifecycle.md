@@ -412,8 +412,8 @@ contacts, media and forwarding config back. After them, the five-minute cron del
 Object's storage and the media (`waba_purged`). A different account provisioning the same WABA, at
 any time, deletes all of it before its first configuration (`waba_data_reset`), forwarding target
 and secret included. The workspace's conversation window does not run on a removed WABA (it lives in
-the control plane), so the 30 days are the bound on what a removal keeps; raw sync payloads that fall
-due within them are still deleted. Pending scheduled sends are cancelled
+the control plane), so the 30 days are the bound on what a removal keeps; the forwarding buffer and the
+raw sync payloads still keep their own terms. Pending scheduled sends are cancelled
 and running broadcasts stopped at the removal.
 
 A WABA removed from a relay-only account has no 30 days, nor has one removed before its account turned relay-only on:

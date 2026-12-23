@@ -4489,8 +4489,10 @@ export class EccosGateway extends DurableObject<Env> {
    * address book, not a conversation, so it stays with or without messages.
    */
   async pruneConversations(now: number): Promise<void> {
+    const { wipes } = this;
     const retention = await this.conversationRetention();
-    if (typeof retention === "string" || retention.days === null) return;
+    // After a wipe the window may be the previous owner's.
+    if (this.wipes !== wipes || typeof retention === "string" || retention.days === null) return;
     const cutoff = conversationCutoff(now, retention.days);
     this.ctx.storage.transactionSync(() => {
       const mediaIds = this.mediaIdsOf(`at < ?`, cutoff);
