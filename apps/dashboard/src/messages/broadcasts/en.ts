@@ -232,6 +232,7 @@ export const en = {
       reason === "meta_368"
         ? "Meta temporarily blocked this account for a policy violation, so broadcasts are paused until Eccos support lifts the pause. Nothing was sent."
         : "Meta rates one of this account's numbers as low quality, so broadcasts are paused until it recovers. Messages to one person still go out. Nothing was sent.",
+    relayOnly: "This workspace does not store message content, so it cannot send broadcasts. Nothing was sent.",
     subscriptionRequired: "Sending is paused for this workspace. Nothing was sent.",
     setupWindow: "Broadcasts start from the console once this workspace is subscribed. Nothing was sent.",
     noPhone: (sender: string) => `${sender} is no longer connected to this account. Nothing was sent.`,

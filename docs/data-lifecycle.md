@@ -271,6 +271,38 @@ only code that touches them.
   registered it since, and at once when a different account provisions it. The same account
   reconnecting it within the 30 days keeps everything.
 
+## Relay-only storage
+
+An account's storage mode is `full` (the default, everything above) or `relay`: events are forwarded
+and sends go out, but no conversation is kept (`apps/gateway/src/relay-storage.ts`). Nothing turns
+`relay` on yet: no route, RPC method or script writes it.
+
+The mode lives on the account's control-plane row (`accounts.storage_mode`) with a revision that grows
+with each change. Calls from the Worker that store content carry both, and the WABA's Durable Object keeps
+the newest it has seen (`ops_state.storage`) for its alarm. A request in flight with an older revision
+runs in the newer mode. When the mode cannot be read, nothing is stored: the webhook answers 5xx, so Meta
+retries, and the alarm asks again a minute later. It never falls back to `full`.
+
+In `relay`:
+
+| Data | What is kept |
+|---|---|
+| `messages`, `contacts`, `customer_ids`, `conversation_reads`, `history_media`, `media`, R2 | Nothing is written |
+| Coexistence sync webhooks | Dropped before they reach the Durable Object. The sync is still requested, and Meta's answer that history sharing is off is still recorded |
+| `deliveries` | The payload is emptied by the same update that records the subscriber's 2xx. Undelivered content goes **72 hours after Eccos received it**: `pending` and `held` rows are deleted, `failed` ones emptied |
+| `held_webhooks` | 72 hours. A released batch keeps the time it was held at, so holding does not add to the 72 hours |
+| `inbound_events` | Type, time, message id, phone number id, message type and error code |
+| `outbound_messages` | No recipient and no body; Meta's error cut to its code, subcode and trace id |
+| `send_keys` | The client's key hashed, and the stored answer with its error cut the same way |
+
+The 72 hours do not depend on the hourly sweep. Expired content is dropped before a drain, a retry, a replay
+or a release, and the alarm is armed for the oldest content still stored, a `failed` row's included.
+
+`GET /events`, `GET /media/{id}` and new broadcasts and scheduled sends answer `409 relay_only`; listing and
+cancelling the ones that exist go on. A mode change does not touch what is already stored: rows written in
+`full` stay until their own window. Message ids (`wamid`) are kept in both modes, and one can encode the
+customer's number.
+
 ## A removed WABA
 
 Removing a WABA unlinks it from the control plane and keeps its Durable Object and R2 media for
@@ -282,6 +314,10 @@ and secret included. Retention does not run on a removed WABA (its window lives 
 plane), so the 30 days are the bound on what a removal keeps. Pending scheduled sends are cancelled
 and running broadcasts stopped at the removal.
 
+A WABA removed from a relay-only account has no 30 days: the removal itself deletes everything, and the cron
+retries every five minutes or so if that fails (`waba_purge_failed`). Until it is done no account can register the WABA:
+`POST /v1/accounts/{accountId}/wabas` answers 409 and a connect fails.
+
 ## Right to erasure (`eraseByPhone`)
 
 Independent of retention, the Workers target can erase every stored trace of a single phone
@@ -290,7 +326,9 @@ number on demand (GDPR Art. 17): `EccosGateway.eraseByPhone(phone)`, exposed to 
 (`{"phone": "+34..."}`, Bearer account key). It deletes matching `inbound_events` and
 `outbound_messages` rows, rewrites `deliveries` batches to drop the number's events (redacting
 or deleting batches left empty), and returns per-table counts as erasure evidence. Details and
-limitations in [docs/privacy.md](./privacy.md#erasure).
+limitations in [docs/privacy.md](./privacy.md#erasure). In a relay-only account the rows name nobody, so the
+customer is found in what still waits to be delivered, and the number is not noted in `erased_numbers` unless
+sync payloads from an earlier `full` period remain.
 
 Retention only controls **application data pruning**. It does not shrink the file
 automatically (`bun:sqlite`) or reclaim space in DO SQLite storage; expect the on-disk size to

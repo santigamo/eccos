@@ -102,7 +102,18 @@ import {
 import { opsAlertsEnabled, sendOpsAlert } from "./ops-alert";
 import { type TokenHealth, tokenFingerprint } from "./token-health";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
-import { WABA_REMOVALS_SCHEMA, cancelOwnRemoval, clearRemoval, duePurges, recordRemoval, removedOwnerOf } from "./waba-removals";
+import {
+  WABA_PURGING_ERROR,
+  WABA_REMOVALS_SCHEMA,
+  addImmediatePurge,
+  cancelOwnRemoval,
+  clearRemoval,
+  duePurges,
+  isPurging,
+  recordRemoval,
+  removedOwnerOf,
+} from "./waba-removals";
+import { STORAGE_COLUMNS, type StorageStamp, storageOf } from "./relay-storage";
 import { parseWabaReference } from "./waba-reference";
 import {
   WABA_NOTICE_HANDOFFS_SCHEMA,
@@ -245,6 +256,7 @@ export interface AccountWaba {
   /** Meta's code that blocked sending, null unless `sendState` is `blocked`. */
   sendBlockCode: string | null;
   bulkPause: BulkPauseReason | null;
+  storage: StorageStamp;
 }
 
 /** Where a WABA's events go when it has no target of its own. */
@@ -261,6 +273,8 @@ export interface ForwardingRoute {
   removedOwner: string | null;
   held: boolean;
   target: ForwardTarget | null;
+  /** The owner's; null without one. */
+  storage: StorageStamp | null;
 }
 
 /** Ownership metadata of a WABA — every credential is excluded. */
@@ -288,6 +302,7 @@ export interface WabaAccess {
   capabilities: WabaCapabilities;
   /** The portfolio that owns it, as Meta last reported it; null until read. */
   ownerBusiness: OwnerBusiness | null;
+  storage: StorageStamp;
 }
 
 export interface WabaCapabilityRow {
@@ -383,6 +398,7 @@ export interface WabaProvisioningClaim {
   /** An active WABA's reconnect: its gateway keeps its configuration until the claim wins
    * (`completeWabaProvisioning` writes it then). */
   reprovision: boolean;
+  storage: StorageStamp;
 }
 
 /** Which of the two coexistence syncs a call refers to. */
@@ -724,7 +740,7 @@ function wabaAccessColumnsFor(alias: string): string {
   return WABA_ACCESS_COLUMN_NAMES.map((column) => `${alias}.${column}`).join(", ");
 }
 
-function wabaAccessOf(row: Record<string, unknown>, phones: PhoneRecord[]): WabaAccess {
+function wabaAccessOf(row: Record<string, unknown>, phones: PhoneRecord[], storage: StorageStamp): WabaAccess {
   const status = (row.status as ProvisioningStatus) ?? "active";
   const coexistence = coexistenceOf(row);
   const capabilities = capabilitiesOf(row, coexistence);
@@ -749,6 +765,7 @@ function wabaAccessOf(row: Record<string, unknown>, phones: PhoneRecord[]): Waba
     ownerBusiness: row.owner_business_id
       ? { id: row.owner_business_id as string, name: (row.owner_business_name as string | null) ?? null }
       : null,
+    storage,
   };
 }
 
@@ -1074,6 +1091,10 @@ export class EccosControlPlane extends DurableObject<Env> {
       for (const [column, type] of Object.entries(SUSPENSION_COLUMNS)) {
         if (!accountColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
       }
+      for (const [column, type] of Object.entries(STORAGE_COLUMNS)) {
+        if (!accountColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
+      }
+      addImmediatePurge(this.sql);
       for (const [column, type] of [
         ["activated_at", "INTEGER"],
         ["warning_due_at", "INTEGER"],
@@ -1400,7 +1421,7 @@ export class EccosControlPlane extends DurableObject<Env> {
         id,
       )
       .toArray()[0];
-    if (!row) return { owner: null, operational: false, removedOwner, held: false, target: null };
+    if (!row) return { owner: null, operational: false, removedOwner, held: false, target: null, storage: null };
     const owner = row.account_id as string;
     const url = (row.webhook_url as string | null) ?? null;
     return {
@@ -1409,6 +1430,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       removedOwner,
       held: this.forwardingHeld(owner),
       target: url === null ? null : { url, secret: await this.openWebhookSecret(owner, row.webhook_secret) },
+      storage: storageOf(this.sql, owner),
     };
   }
 
@@ -1448,13 +1470,13 @@ export class EccosControlPlane extends DurableObject<Env> {
   }
 
   /** The account's WABAs, and whether its forwarding is still held (`suspended` says when by the operator): what a replay needs. */
-  forwardingScope(accountId: string): { held: boolean; suspended: boolean; wabaIds: string[] } {
+  forwardingScope(accountId: string): { held: boolean; suspended: boolean; wabaIds: string[]; storage: StorageStamp } {
     const id = this.requireAccount(accountId);
     const wabaIds = this.sql
       .exec("SELECT waba_id FROM wabas WHERE account_id = ? ORDER BY waba_id", id)
       .toArray()
       .map((row) => row.waba_id as string);
-    return { held: this.forwardingHeld(id), suspended: suspensionOf(this.sql, id) !== null, wabaIds };
+    return { held: this.forwardingHeld(id), suspended: suspensionOf(this.sql, id) !== null, wabaIds, storage: storageOf(this.sql, id) };
   }
 
   /** Billing that blocks sends, or the operator's suspension, holds the account's forwarding. */
@@ -2221,6 +2243,11 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (prepared.some((item) => suspensionOf(this.sql, item.accountId))) throw new Error(ACCOUNT_SUSPENDED_ERROR);
   }
 
+  /** Whichever account asks, and without naming the one that removed it. */
+  private assertNotPurging(prepared: PreparedWaba[]): void {
+    if (prepared.some((item) => isPurging(this.sql, item.wabaId))) throw new Error(WABA_PURGING_ERROR);
+  }
+
   private assertWabaOwnership(prepared: PreparedWaba[]): void {
     for (const item of prepared) {
       const waba = this.sql
@@ -2254,6 +2281,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const registeredAt = Date.now();
     const { kept, refused } = this.ctx.storage.transactionSync(() => {
       this.assertNotSuspended(prepared);
+      this.assertNotPurging(prepared);
       this.assertWabaOwnership(prepared);
       const outcome = this.refuseNewNumbers(prepared, true);
       for (const item of outcome.kept) {
@@ -2374,6 +2402,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const notify: string[] = [];
     const { kept, refused } = this.ctx.storage.transactionSync(() => {
       this.assertNotSuspended(prepared);
+      this.assertNotPurging(prepared);
       this.assertWabaOwnership(prepared);
       const outcome = this.refuseNewNumbers(prepared, false);
       for (const item of outcome.kept) {
@@ -2567,6 +2596,11 @@ export class EccosControlPlane extends DurableObject<Env> {
     return waba;
   }
 
+  /** The storage mode of a WABA the account owns, whatever its status; null when it does not own it. */
+  ownedWabaStorage(accountId: string, wabaId: string): StorageStamp | null {
+    return this.readWabaRow(accountId, wabaId) ? storageOf(this.sql, accountId.trim()) : null;
+  }
+
   /** Whether the account owns the WABA, whatever its status; credentials stay sealed. */
   ownsWaba(accountId: string, wabaId: string): boolean {
     return this.readWabaRow(accountId, wabaId) !== null;
@@ -2612,6 +2646,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       sendState: isSendState(row.send_state) ? row.send_state : "unverified",
       sendBlockCode: (row.send_block_code as string | null) ?? null,
       bulkPause: isBulkPauseReason(row.bulk_pause_reason) ? row.bulk_pause_reason : null,
+      storage: storageOf(this.sql, accountId),
     };
   }
 
@@ -2625,7 +2660,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       )
       .toArray()[0];
     if (!row) return null;
-    return wabaAccessOf(row, phonesOf(wabaIdN, this.sql));
+    return wabaAccessOf(row, phonesOf(wabaIdN, this.sql), storageOf(this.sql, row.account_id as string));
   }
 
   /** Whether the plan lets a disconnected WABA's numbers come back. */
@@ -2754,6 +2789,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       // as it stands at the moment it is about to act.
       coexistence: coexistenceOf(claimed, now),
       reprovision: claimed.status === "active",
+      storage: storageOf(this.sql, accountId),
     };
   }
 
@@ -2825,14 +2861,18 @@ export class EccosControlPlane extends DurableObject<Env> {
    * the account's and active. `reconnecting` while a reconnect waits in `reprovision`: the stored
    * token may be the one it replaces.
    */
-  async phoneReconcileAccess(accountId: string, wabaId: string): Promise<{ token: string; reconnecting: boolean } | null> {
+  async phoneReconcileAccess(accountId: string, wabaId: string): Promise<{ token: string; reconnecting: boolean; storage: StorageStamp } | null> {
     const account = validateAccountId(accountId);
     const id = validateWabaId(wabaId, "wabaId");
     const row = this.sql
       .exec("SELECT meta_access_token, reprovision FROM wabas WHERE account_id = ? AND waba_id = ? AND status = 'active'", account, id)
       .toArray()[0];
     if (!row) return null;
-    return { token: await this.decryptStoredToken(account, id, row.meta_access_token), reconnecting: row.reprovision !== null };
+    return {
+      token: await this.decryptStoredToken(account, id, row.meta_access_token),
+      reconnecting: row.reprovision !== null,
+      storage: storageOf(this.sql, account),
+    };
   }
 
   /**
@@ -2967,7 +3007,8 @@ export class EccosControlPlane extends DurableObject<Env> {
   /**
    * Operator recovery: forget a WABA and its phones, so routing, `mayAddNumber`,
    * billing and the phone ownership check no longer see it. The data plane's
-   * history stays. An `active` WABA with phones is refused unless `confirmActiveWabaId`
+   * history stays, unless the account's storage is relay-only: then it is due to be purged now.
+   * An `active` WABA with phones is refused unless `confirmActiveWabaId`
    * repeats its id, and a WABA mid-provisioning is refused: a re-registration would restart
    * its revision at 1, which the in-flight claim would match.
    * Returns the removed phones, null when the account does not own the WABA, or
@@ -2995,7 +3036,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       this.sql.exec("DELETE FROM wabas WHERE account_id = ? AND waba_id = ?", account, id);
       cancelSubscriberSecretClaims(this.sql, account, id);
       cancelNotices(this.sql, id);
-      recordRemoval(this.sql, account, id);
+      recordRemoval(this.sql, account, id, storageOf(this.sql, account).mode === "relay");
       return phones;
     });
   }
@@ -3043,7 +3084,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     for (const handoff of dueNotices(this.sql, wabaId, now, limit)) {
       if (failed.has(handoff.wabaId)) continue;
       try {
-        await getGatewayStubForWaba(this.env, handoff.wabaId).acceptNotice(handoff.id, handoff.accountId, handoff.notice);
+        await getGatewayStubForWaba(this.env, handoff.wabaId).acceptNotice(handoff.id, handoff.accountId, handoff.notice, storageOf(this.sql, handoff.accountId));
         noticeHandedOver(this.sql, handoff.id);
         delivered += 1;
       } catch {
@@ -3060,8 +3101,14 @@ export class EccosControlPlane extends DurableObject<Env> {
     return removedOwnerOf(this.sql, validateWabaId(wabaId, "wabaId"));
   }
 
-  clearWabaRemoval(wabaId: string): void {
-    clearRemoval(this.sql, validateWabaId(wabaId, "wabaId"));
+  /** `purged` once its data is gone. Without it, a removal whose purge is under way stays. */
+  clearWabaRemoval(wabaId: string, purged = false): void {
+    clearRemoval(this.sql, validateWabaId(wabaId, "wabaId"), purged);
+  }
+
+  /** Whether the WABA was removed from an account that keeps no content, and its purge has not finished. */
+  isWabaPurging(wabaId: string): boolean {
+    return isPurging(this.sql, validateWabaId(wabaId, "wabaId"));
   }
 
   dueWabaPurges(limit: number): string[] {
@@ -3455,6 +3502,7 @@ export class EccosControlPlane extends DurableObject<Env> {
   private wabasOf(accountId: string, filter: { reference?: string; phoneNumberId?: string } = {}): WabaAccess[] {
     const reference = filter.reference ?? null;
     const phoneNumberId = filter.phoneNumberId ?? null;
+    const storage = storageOf(this.sql, accountId);
     return this.sql
       .exec(
         `SELECT ${wabaAccessColumnsFor("w")},
@@ -3475,7 +3523,7 @@ export class EccosControlPlane extends DurableObject<Env> {
         phoneNumberId,
       )
       .toArray()
-      .map((row) => wabaAccessOf(row, parsePhonesJson((row.phones as string | null) ?? "[]")));
+      .map((row) => wabaAccessOf(row, parsePhonesJson((row.phones as string | null) ?? "[]"), storage));
   }
 
   /**

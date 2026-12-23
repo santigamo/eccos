@@ -151,6 +151,7 @@ export const it: ScheduledCopy = {
       reason === "meta_368"
         ? "Meta ha bloccato temporaneamente questo account per una violazione delle sue regole, quindi gli invii programmati sono in pausa finché il supporto di Eccos non la toglie. Non è stato programmato nulla."
         : "Meta valuta di bassa qualità uno dei numeri di questo account, quindi gli invii programmati sono in pausa finché non migliora. Non è stato programmato nulla.",
+    relayOnly: "Questo spazio di lavoro non conserva il contenuto dei messaggi, quindi non si può programmare nulla.",
     subscriptionRequired: "Gli invii sono in pausa per questo spazio di lavoro, quindi non si può programmare nulla.",
     noPhone: "Questo numero non è più collegato all'account.",
     tooManyPending: "Questo account ha già 50.000 invii in attesa, che è il limite.",

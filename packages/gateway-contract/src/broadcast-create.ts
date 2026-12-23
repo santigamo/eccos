@@ -39,6 +39,8 @@ export type CreateBroadcastFailureCode =
   | "account_suspended"
   /** The WABA's bulk sends are paused; `detail` is the reason. */
   | "bulk_paused"
+  /** The account keeps no message content, which this would have to store. */
+  | "relay_only"
   | "no_phone"
   /** Some rows break the gateway's rules; `invalid` names them (up to 100). Nothing was queued. */
   | "invalid_recipients"

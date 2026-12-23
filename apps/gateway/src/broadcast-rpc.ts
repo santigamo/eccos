@@ -15,6 +15,7 @@ import { ACCOUNT_SUSPENDED } from "./account-suspension";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { isIdempotencyKey, sendBodyHash } from "./gateway";
 import { getGatewayStubForWaba } from "./gateway-stub";
+import { RELAY_ONLY } from "./relay-storage";
 import { sendRatePerMinute } from "./send-rate-limit";
 import { getAppConfig, tenantConfig } from "./tenant-config";
 
@@ -47,6 +48,7 @@ export async function createConsoleBroadcast(
   const waba = await getControlPlaneStub(env).getWabaForSend(accountId, input.wabaId);
   if (waba === SUBSCRIPTION_REQUIRED || waba === ACCOUNT_SUSPENDED) return { ok: false, code: waba, detail: null };
   if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${accountId}"`);
+  if (waba.storage.mode === "relay") return { ok: false, code: RELAY_ONLY, detail: null };
   if (waba.bulkPause) return { ok: false, code: "bulk_paused", detail: waba.bulkPause };
   if (!waba.phones.some((phone) => phone.phoneNumberId === input.phoneNumberId)) {
     return { ok: false, code: "no_phone", detail: null };

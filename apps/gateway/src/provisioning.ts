@@ -443,10 +443,10 @@ async function runCoexistenceSync(
  * everything it stored is deleted (`EccosGateway.claimOwner`), then the removal's tombstone goes.
  * Webhooks held since this registration go too.
  */
-async function claimDataOwnership(env: Env, accountId: string, wabaId: string): Promise<void> {
+async function claimDataOwnership(env: Env, { accountId, wabaId, storage }: WabaProvisioningClaim): Promise<void> {
   const controlPlane = getControlPlaneStub(env);
   const removedOwner = await controlPlane.removedOwnerOfWaba(wabaId);
-  const { wiped } = await getGatewayStubForWaba(env, wabaId).claimOwner(accountId, removedOwner);
+  const { wiped } = await getGatewayStubForWaba(env, wabaId).claimOwner(accountId, removedOwner, storage);
   if (removedOwner !== null) await controlPlane.clearWabaRemoval(wabaId);
   if (wiped) console.log(JSON.stringify({ event: "waba_data_reset", accountId, wabaId }));
 }
@@ -470,7 +470,7 @@ export async function runClaim(
     const appConfig = getAppConfig(env);
     if (!claim.callbackUrl) throw new Error("incomplete provisioning record");
     stage = "gateway";
-    await claimDataOwnership(env, claim.accountId, claim.wabaId);
+    await claimDataOwnership(env, claim);
     // Subscribing is a WABA-level call and needs no phone number, so it happens
     // before the number is known to exist. That ordering is what makes a
     // number-less v4 onboarding recoverable rather than inert: the webhooks are
@@ -518,7 +518,7 @@ export async function runClaim(
       coexistence,
     });
     if (waba?.status === "active") {
-      await releaseHeldBatches(env, claim.wabaId, waba.phones.map((p) => p.phoneNumberId));
+      await releaseHeldBatches(env, claim.wabaId, waba.phones.map((p) => p.phoneNumberId), waba.storage);
     }
     return { waba, attempted: true, error: null };
   } catch (error) {

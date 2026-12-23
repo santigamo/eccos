@@ -227,6 +227,7 @@ export const pt: BroadcastsCopy = {
       reason === "meta_368"
         ? "A Meta bloqueou temporariamente esta conta por violar as políticas dela, então as transmissões estão pausadas até o suporte do Eccos liberar. Nada foi enviado."
         : "A Meta classifica um dos números desta conta com qualidade baixa, então as transmissões estão pausadas até ela se recuperar. Mensagens para uma pessoa continuam sendo enviadas. Nada foi enviado.",
+    relayOnly: "Este espaço de trabalho não guarda o conteúdo das mensagens, então não pode enviar transmissões. Nada foi enviado.",
     subscriptionRequired: "Os envios estão em pausa neste espaço de trabalho. Nada foi enviado.",
     setupWindow: "As transmissões começam pelo console quando este espaço de trabalho tem uma assinatura. Nada foi enviado.",
     noPhone: (sender: string) => `${sender} não está mais conectado a esta conta. Nada foi enviado.`,

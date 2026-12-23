@@ -1,9 +1,20 @@
 // A removed WABA leaves a tombstone. Its Durable Object and media are kept for
 // REMOVAL_GRACE_MS so the same account can reconnect and find its history, then the
 // cron purges them. A different account provisioning it wipes them at once
-// (`EccosGateway.claimOwner`).
+// (`EccosGateway.claimOwner`). A WABA removed from a relay-only account has no grace period: the
+// removal purges it at once, the cron retries, and nobody can register it until that is done.
 
 export const REMOVAL_GRACE_MS = 30 * 24 * 3600_000;
+
+/** How long one purge attempt has before the cron makes another. */
+export const PURGE_LEASE_MS = 5 * 60_000;
+
+/** By message: an error crosses the Durable Object boundary without its class. */
+export const WABA_PURGING_ERROR = "the data of this WABA is still being deleted; try again in a few minutes";
+
+export function isWabaPurging(error: unknown): boolean {
+  return (error instanceof Error ? error.message : String(error)).includes(WABA_PURGING_ERROR);
+}
 
 export const WABA_REMOVALS_SCHEMA = `CREATE TABLE IF NOT EXISTS waba_removals (
   waba_id    TEXT PRIMARY KEY,
@@ -11,19 +22,31 @@ export const WABA_REMOVALS_SCHEMA = `CREATE TABLE IF NOT EXISTS waba_removals (
   removed_at INTEGER NOT NULL
 );`;
 
+/** `purge_at` is when the next attempt at an immediate purge is due; NULL waits for the grace period. */
+export function addImmediatePurge(sql: SqlStorage): void {
+  if (sql.exec("PRAGMA table_info(waba_removals)").toArray().some((row) => row.name === "purge_at")) return;
+  sql.exec("ALTER TABLE waba_removals ADD COLUMN purge_at INTEGER");
+}
+
 /**
  * A row still here names an account whose data the object may hold: the next owner's
  * `claimOwner` clears it, and the same owner reconnecting cancels it. So an account
- * removing the WABA before its claim ran leaves the earlier row as it is.
+ * removing the WABA before its claim ran leaves the earlier row as it is, except that an
+ * immediate purge applies to it too.
  */
-export function recordRemoval(sql: SqlStorage, accountId: string, wabaId: string, now = Date.now()): void {
+export function recordRemoval(sql: SqlStorage, accountId: string, wabaId: string, purgeNow: boolean, now = Date.now()): void {
   sql.exec(
-    `INSERT INTO waba_removals (waba_id, account_id, removed_at) VALUES (?, ?, ?)
-     ON CONFLICT(waba_id) DO NOTHING`,
+    `INSERT INTO waba_removals (waba_id, account_id, removed_at, purge_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(waba_id) DO UPDATE SET purge_at = excluded.purge_at WHERE excluded.purge_at IS NOT NULL`,
     wabaId,
     accountId,
     now,
+    purgeNow ? now + PURGE_LEASE_MS : null,
   );
+}
+
+export function isPurging(sql: SqlStorage, wabaId: string): boolean {
+  return sql.exec("SELECT 1 FROM waba_removals WHERE waba_id = ? AND purge_at IS NOT NULL", wabaId).toArray().length > 0;
 }
 
 /** The same account registering the WABA again cancels the purge. */
@@ -36,20 +59,27 @@ export function removedOwnerOf(sql: SqlStorage, wabaId: string): string | null {
   return (row?.account_id as string | undefined) ?? null;
 }
 
-export function clearRemoval(sql: SqlStorage, wabaId: string): void {
-  sql.exec("DELETE FROM waba_removals WHERE waba_id = ?", wabaId);
+export function clearRemoval(sql: SqlStorage, wabaId: string, purged: boolean): void {
+  sql.exec(`DELETE FROM waba_removals WHERE waba_id = ?${purged ? "" : " AND purge_at IS NULL"}`, wabaId);
 }
 
-/** Tombstones past the grace period whose WABA nobody registered since. */
+/** Immediate purges whose last attempt did not finish, each leased to this caller, then tombstones
+ * past the grace period whose WABA nobody registered since. */
 export function duePurges(sql: SqlStorage, limit: number, now = Date.now()): string[] {
-  return sql
+  const due = sql
     .exec(
       `SELECT r.waba_id FROM waba_removals r
-       WHERE r.removed_at <= ? AND NOT EXISTS (SELECT 1 FROM wabas w WHERE w.waba_id = r.waba_id)
-       ORDER BY r.removed_at LIMIT ?`,
+       WHERE (r.purge_at <= ? OR (r.purge_at IS NULL AND r.removed_at <= ?))
+         AND NOT EXISTS (SELECT 1 FROM wabas w WHERE w.waba_id = r.waba_id)
+       ORDER BY r.purge_at IS NULL, r.removed_at LIMIT ?`,
+      now,
       now - REMOVAL_GRACE_MS,
       limit,
     )
     .toArray()
     .map((row) => row.waba_id as string);
+  for (const wabaId of due) {
+    sql.exec("UPDATE waba_removals SET purge_at = ? WHERE waba_id = ? AND purge_at IS NOT NULL", now + PURGE_LEASE_MS, wabaId);
+  }
+  return due;
 }

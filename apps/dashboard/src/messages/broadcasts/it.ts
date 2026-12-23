@@ -227,6 +227,7 @@ export const it: BroadcastsCopy = {
       reason === "meta_368"
         ? "Meta ha bloccato temporaneamente questo account per una violazione delle sue regole, quindi le trasmissioni sono in pausa finché il supporto di Eccos non la toglie. Non è stato inviato nulla."
         : "Meta valuta di bassa qualità uno dei numeri di questo account, quindi le trasmissioni sono in pausa finché non migliora. I messaggi a una sola persona partono comunque. Non è stato inviato nulla.",
+    relayOnly: "Questo spazio di lavoro non conserva il contenuto dei messaggi, quindi non può fare invii di massa. Non è stato inviato nulla.",
     subscriptionRequired: "Gli invii sono in pausa per questo spazio di lavoro. Non è stato inviato nulla.",
     setupWindow: "Gli invii di massa partono dalla console quando questo spazio di lavoro ha un abbonamento. Non è stato inviato nulla.",
     noPhone: (sender: string) => `${sender} non è più collegato a questo account. Non è stato inviato nulla.`,

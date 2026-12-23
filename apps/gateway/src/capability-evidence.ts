@@ -7,6 +7,7 @@ import {
   sendBlockCode,
 } from "./capabilities";
 import type { ActivationTrigger } from "./funnel";
+import { relayDeliveredSendAt } from "./relay-storage";
 
 // The data plane's side of the capabilities (capabilities.ts): what it saw, kept in ops_state
 // until the alarm reports it, and what the control plane answered, so a number already known
@@ -162,17 +163,27 @@ export interface CapabilityFacts {
   runningBroadcasts: number;
 }
 
-export function capabilityFacts(sql: SqlStorage, activation: CapabilityFacts["activation"]): CapabilityFacts {
+/** `relay`: the account keeps no conversations, so the same facts come from the events and the sends. */
+export function capabilityFacts(sql: SqlStorage, activation: CapabilityFacts["activation"], relay: boolean): CapabilityFacts {
   const codes = SEND_BLOCK_CODE_LIST.join(", ");
+  const quotedCodes = SEND_BLOCK_CODE_LIST.map((code) => `'${code}'`).join(", ");
   const one = (query: string) => sql.exec(query).toArray()[0];
-  const received = one(`SELECT MAX(at) AS at FROM messages WHERE origin = 'live' AND direction IN ('in', 'echo')`);
-  const delivered = one(
-    `SELECT MAX(at) AS at FROM messages WHERE origin = 'live' AND direction = 'out' AND status IN ('delivered', 'read')`,
+  const received = one(
+    relay
+      ? `SELECT MAX(json_extract(payload, '$.at')) AS at FROM inbound_events WHERE type IN ('reply', 'message', 'echo', 'message_echo')`
+      : `SELECT MAX(at) AS at FROM messages WHERE origin = 'live' AND direction IN ('in', 'echo')`,
   );
+  const delivered = relay
+    ? { at: relayDeliveredSendAt(sql) }
+    : one(`SELECT MAX(at) AS at FROM messages WHERE origin = 'live' AND direction = 'out' AND status IN ('delivered', 'read')`);
   const blocks = [
     one(
-      `SELECT error AS code, at FROM messages WHERE origin = 'live' AND direction = 'out' AND status = 'failed'
-         AND error IN (${SEND_BLOCK_CODE_LIST.map((code) => `'${code}'`).join(", ")}) ORDER BY at DESC LIMIT 1`,
+      relay
+        ? `SELECT json_extract(e.payload, '$.errorCode') AS code, o.created_at AS at FROM inbound_events e
+             JOIN outbound_messages o ON o.transport_message_id = e.transport_message_id
+           WHERE e.type = 'failed' AND json_extract(e.payload, '$.errorCode') IN (${quotedCodes}) ORDER BY o.created_at DESC LIMIT 1`
+        : `SELECT error AS code, at FROM messages WHERE origin = 'live' AND direction = 'out' AND status = 'failed'
+             AND error IN (${quotedCodes}) ORDER BY at DESC LIMIT 1`,
     ),
     one(
       `SELECT CASE WHEN json_extract(error, '$.error.code') IN (${codes}) THEN json_extract(error, '$.error.code')

@@ -6,7 +6,7 @@ import type { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { type EccosGateway, SYNC_MAX_ATTEMPTS, SYNC_MAX_BYTES } from "../../src/gateway";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
-import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, runAlarm, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { alarmOf, bootstrapAccount, FULL_STORAGE, gatewayStub, holdAlarms, runAlarm, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 /**
  * Processing of the raw coexistence sync payloads into `messages` and `contacts`.
@@ -529,7 +529,7 @@ describe("history sharing off reaches the control plane", () => {
     const coexStub = getGatewayStubForWaba(env, COEX_WABA);
     await holdAlarms(coexStub);
     await runInDurableObject(coexStub, (i: EccosGateway) =>
-      i.captureSyncPayload(["history"], JSON.stringify(sharingOff(COEX_WABA))),
+      i.captureSyncPayload(["history"], JSON.stringify(sharingOff(COEX_WABA)), { ...FULL_STORAGE, accountId: COEX_ACCOUNT }),
     );
 
     await runInDurableObject(coexStub, (i: EccosGateway) =>

@@ -2,6 +2,7 @@ import { getControlPlaneStub } from "./control-plane-stub";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { listPhoneNumbers } from "./meta/connect-api";
 import { sendOpsAlert } from "./ops-alert";
+import type { StorageStamp } from "./relay-storage";
 import { getAppConfig } from "./tenant-config";
 
 /**
@@ -35,9 +36,11 @@ export async function reconcileWabaPhones(
   const gateway = getGatewayStubForWaba(env, wabaId);
   let outcome: Outcome = "failed";
   let phones: string[] | null = null;
+  let storage: StorageStamp | undefined;
   try {
     const cp = getControlPlaneStub(env);
     const access = await cp.phoneReconcileAccess(accountId, wabaId);
+    storage = access?.storage;
     if (!access) outcome = "waba_inactive";
     // The reconnect's completion releases what is held, with the phones it brings.
     else if (access.reconnecting) outcome = "reconnecting";
@@ -61,7 +64,7 @@ export async function reconcileWabaPhones(
   }
   const unasked = outcome === "waba_inactive" ? "inactive" : outcome === "reconnecting" ? "reconnecting" : null;
   try {
-    const { released, discarded } = await gateway.endPhoneReconcile(startedAt, phones, unasked);
+    const { released, discarded } = await gateway.endPhoneReconcile(startedAt, phones, unasked, storage);
     console.log(JSON.stringify({ event: "waba_phone_reconcile", accountId, wabaId, phoneNumberId, outcome, released, discarded }));
     if (!unasked && outcome !== "adopted" && (await gateway.claimPhoneAlert())) {
       await sendOpsAlert(
