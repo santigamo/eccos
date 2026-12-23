@@ -75,6 +75,7 @@ export async function startBroadcast(opts: {
     bodyHash,
   });
   if (created.state === "reused") return { ok: false, code: "key_reused", detail: null };
+  if (created.state === "relay_only") return { ok: false, code: "relay_only", detail: null };
   if (created.state === "busy" || !created.broadcast) {
     return { ok: false, code: "too_many_running", detail: null };
   }

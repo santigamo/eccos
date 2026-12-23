@@ -80,7 +80,7 @@ export function changeStorageMode(sql: SqlStorage, accountId: string, mode: Stor
 }
 
 /** The purges due, those of one account or everyone's, each leased to this caller. */
-export function claimPurges(sql: SqlStorage, limit: number, accountId: string | null, now = Date.now()): StoragePurge[] {
+export function claimStoragePurges(sql: SqlStorage, limit: number, accountId: string | null, now = Date.now()): StoragePurge[] {
   return sql
     .exec(
       `UPDATE storage_purges SET next_at = ? WHERE waba_id IN (

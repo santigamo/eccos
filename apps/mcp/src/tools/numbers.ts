@@ -300,6 +300,8 @@ const HEALTH_DETAIL: Record<WabaHealthReason | "healthy", string> = {
   // number_health_get reads this reason only for a disconnected WABA; a failed one is refused before it.
   not_connected: "Unhealthy: this WABA is disconnected, so Eccos can no longer send from it; messages Meta still delivers keep arriving.",
   account_suspended: "Unhealthy: Eccos suspended this workspace: nothing is sent, and events are kept, not forwarded. The person should contact Eccos support.",
+  waba_suspended:
+    "Unhealthy: Eccos suspended this WhatsApp Business account: nothing is sent from it, while incoming messages still arrive and are forwarded. The workspace's other accounts are not affected. The person should contact Eccos support.",
   forwarding_held: "Unhealthy: the workspace is paused or closed for billing, so events are kept, not forwarded, until it is resumed.",
   bulk_paused:
     "Degraded: broadcasts and scheduled sends are paused (bulkPause): quality_red while Meta rates a number RED, meta_368 after Meta restricted the account, until Eccos lifts it. Messages to one person still go out.",

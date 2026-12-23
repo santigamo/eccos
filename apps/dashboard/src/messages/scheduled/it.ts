@@ -147,6 +147,7 @@ export const it: ScheduledCopy = {
     invalidTime: "Quell'ora non si può programmare.",
     invalidRequest: "Eccos ha rifiutato questa richiesta.",
     accountSuspended: "Eccos ha sospeso questo spazio di lavoro, quindi non si può programmare nulla.",
+    wabaSuspended: "Eccos ha sospeso questo account WhatsApp Business, quindi non si può programmare nulla da qui.",
     bulkPaused: (reason: string | null) =>
       reason === "meta_368"
         ? "Meta ha bloccato temporaneamente questo account per una violazione delle sue regole, quindi gli invii programmati sono in pausa finché il supporto di Eccos non la toglie. Non è stato programmato nulla."

@@ -671,6 +671,8 @@ export const templateSendTest = defineTool({
       ).detail,
       account_suspended:
         "Nothing was sent: Eccos suspended this workspace, so it cannot send messages. Do not retry; the workspace owner should contact Eccos support.",
+      waba_suspended:
+        "Nothing was sent: Eccos suspended this WhatsApp Business account, so it cannot send messages; the workspace's other accounts still can. Do not retry; the workspace owner should contact Eccos support.",
       rate_limited:
         "Nothing was sent: this WhatsApp Business account reached its Eccos send rate limit, which it shares with the API and the console. Wait a minute before sending again, and do not retry in a loop.",
       no_phone: say(

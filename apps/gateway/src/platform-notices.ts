@@ -1,7 +1,7 @@
 import type { WabaDisconnectReason } from "@eccos/gateway-contract";
 
-// Platform notices tell the account's webhook that a WABA connected or disconnected, or that Meta
-// changed one of its templates' status. They are not `WhatsAppCallbackEvent`s: the control plane
+// Platform notices tell the account's webhook that a WABA connected or disconnected, that the
+// operator suspended it or lifted that, or that Meta changed one of its templates' status. They are not `WhatsAppCallbackEvent`s: the control plane
 // queues one in the transaction that changes the WABA (or as Meta's webhook arrives), hands it to
 // the WABA's Durable Object, and the cron retries what did not get there. The object queues it as
 // a batch of its own in `deliveries`. Only platforms get them (`accounts.platform_enabled_at`):
@@ -22,6 +22,8 @@ export type PlatformNotice =
       phones: { phoneNumberId: string; displayPhoneNumber: string }[];
     }
   | { type: "waba_disconnected"; at: number; reason: WabaDisconnectReason }
+  /** The operator's suspension of the WABA (`waba-suspension.ts`). Its reason is never told. */
+  | { type: "waba_suspended" | "waba_unsuspended"; at: number }
   | {
       type: "template_status";
       at: number;

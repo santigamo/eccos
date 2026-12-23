@@ -64,10 +64,10 @@ const CUTS: Record<string, { columns: string; cut: (sql: SqlStorage, row: Row) =
     columns: "key, result",
     cut: (sql, row) => {
       const key = String(row.key);
-      // One that already reads as a hash stays: hashing it again would lose the client's retry.
       sql.exec(
         "UPDATE OR REPLACE send_keys SET key = ?, result = ? WHERE rowid = ?",
-        /^[0-9a-f]{64}$/.test(key) ? key : sendKeyHash(key),
+        // One already hashed stays: hashing it again would lose the client's retry.
+        key.startsWith("sha256 ") ? key : sendKeyHash(key),
         row.result === null ? null : cutSendResult(String(row.result)),
         row.at,
       );

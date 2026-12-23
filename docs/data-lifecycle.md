@@ -182,7 +182,11 @@ added after onboarding"): adopted, they are ingested; otherwise deleted.
 
 Coexistence sync payloads (`sync_payloads` + `sync_payload_parts`: the raw `history` and
 `smb_app_state_sync` webhooks, split into parts under 1 MB) are **outside both windows** and are
-not expired for now — Meta sends them once per number and they cannot be fetched again. Each is
+not expired for now — Meta sends them once per number and they cannot be fetched again. Each WABA
+stores only its own entries of a webhook and, within them, only the changes of those two fields, so
+another WABA's data or a live message in the same callback never lands here. Rows captured before
+this filter existed are not rewritten and hold the whole webhook. A repeat is recognised by the
+SHA-256 of the webhook as Meta sent it, for those older rows too. Each payload is
 applied to the conversation store once by the alarm, a bounded batch per wake, and keeps its
 progress (`cursor`, `processed_at`, `error`). A payload above 20 MB is parked unread, and one whose
 wakes keep failing or aborting is parked after 5 attempts, with the reason in `error`. Reprocessing
@@ -282,7 +286,8 @@ The mode lives on the account's control-plane row (`accounts.storage_mode`) with
 with each change. Calls from the Worker that store content carry both, and the WABA's Durable Object keeps
 the newest it has seen (`ops_state.storage`) for its alarm. A request in flight with an older revision
 runs in the newer mode. When the mode cannot be read, nothing is stored: the webhook answers 5xx, so Meta
-retries, and the alarm asks again a minute later. It never falls back to `full`.
+retries. While nothing can turn `relay` on, a call that names no mode to an object that has none stamped is
+`full`, so that a deploy can mix versions; the release that adds the switch makes that an error.
 
 In `relay`:
 
@@ -295,6 +300,8 @@ In `relay`:
 | `inbound_events` | Type, time, message id, phone number id, message type and error code |
 | `outbound_messages` | No recipient and no body; Meta's error cut to its code, subcode and trace id |
 | `send_keys` | The client's key hashed, and the stored answer with its error cut the same way |
+
+A callback that repeats an event queues only its new ones, so delivered content does not come back.
 
 The 72 hours do not depend on the hourly sweep. Expired content is dropped before a drain, a retry, a replay
 or a release, and the alarm is armed for the oldest content still stored, a `failed` row's included.
@@ -353,7 +360,9 @@ and running broadcasts stopped at the removal.
 A WABA removed from a relay-only account has no 30 days, nor has one removed before its account turned relay-only on:
 the removal, or the change, deletes everything, and the cron
 retries every five minutes or so if that fails (`waba_purge_failed`). Until it is done no account can register the WABA:
-`POST /v1/accounts/{accountId}/wabas` answers 409 and a connect fails.
+`POST /v1/accounts/{accountId}/wabas` answers 409 and a connect fails. The same holds while the cron purges a WABA
+past its 30 days. An attempt that a later one overtook deletes nothing more, so it cannot reach what a new
+registration stored.
 
 ## Right to erasure (`eraseByPhone`)
 
@@ -364,7 +373,7 @@ number on demand (GDPR Art. 17): `EccosGateway.eraseByPhone(phone)`, exposed to 
 `outbound_messages` rows, rewrites `deliveries` batches to drop the number's events (redacting
 or deleting batches left empty), and returns per-table counts as erasure evidence. Details and
 limitations in [docs/privacy.md](./privacy.md#erasure). In a relay-only account the rows name nobody, so the
-customer is found in what still waits to be delivered, and the number is not noted in `erased_numbers` unless
+customer is found in what still waits to be delivered, Meta's error text included, and the number is not noted in `erased_numbers` unless
 sync payloads from an earlier `full` period remain.
 
 Retention only controls **application data pruning**. It does not shrink the file

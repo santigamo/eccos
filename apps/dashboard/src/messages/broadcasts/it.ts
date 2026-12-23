@@ -223,6 +223,7 @@ export const it: BroadcastsCopy = {
       `Eccos ha rifiutato ${capped ? "almeno 100" : n(refused)} righe di questa lista. Non è stato inviato nulla.`,
     invalidRequest: "Non è stato possibile creare l'invio di massa. Non è stato inviato nulla.",
     accountSuspended: "Eccos ha sospeso questo spazio di lavoro. Non è stato inviato nulla.",
+    wabaSuspended: "Eccos ha sospeso questo account WhatsApp Business. Non è stato inviato nulla.",
     bulkPaused: (reason: string | null) =>
       reason === "meta_368"
         ? "Meta ha bloccato temporaneamente questo account per una violazione delle sue regole, quindi le trasmissioni sono in pausa finché il supporto di Eccos non la toglie. Non è stato inviato nulla."

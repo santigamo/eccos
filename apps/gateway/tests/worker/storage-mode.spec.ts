@@ -406,12 +406,12 @@ describe("what was in flight at the change", () => {
       await gate.pass();
       return 0;
     });
-    const answer = broadcast(TEST_WABA_ID).catch(() => null);
+    const answer = broadcast(TEST_WABA_ID);
     await gate.whenReached();
     await turn("relay");
     gate.opened = true;
 
-    expect((await answer)?.status ?? 500).toBe(500);
+    expect((await answer).status).toBe(409);
     expect(await rows(TEST_WABA_ID, "SELECT 1 FROM broadcasts")).toEqual([]);
   });
 });
