@@ -360,18 +360,32 @@ describe("path C: send from my software", () => {
     expect(host.textContent).toContain("Hello World");
   });
 
-  test("in a relay-only workspace it says the test cannot see the send, and still sends it", async () => {
+  test("in a relay-only workspace it follows the send made from here, by its id", async () => {
+    jest.useFakeTimers();
     const host = await wizard({}, "relay");
     await press(host, "Send from my software");
     stubs.issueApiKey = ok({ keyId: "k1", apiKey: "ek_live_secret" });
     await press(host, "Create key");
     await type(host.querySelector<HTMLInputElement>('input[type="tel"]') as HTMLInputElement, "+34 600 111 222");
     await settle();
-    expect(host.textContent).toContain("this test cannot tell when your message arrives");
-    expect(calls.listOutbound).toBeUndefined();
+    expect(host.textContent).toContain("this test can only follow the message you send from here");
+    expect(calls.getOutboundMessage).toBeUndefined();
+
     stubs.sendTemplateTest = ok({ ok: true, messageId: "wamid.hw" });
+    const row = { id: 9, transport_message_id: "wamid.hw", recipient: "", phone_number_id: "200", request: "{}", status: "sent", error: null, created_at: START };
+    stubs.getOutboundMessage = ok({ ...row, trail: [] });
     await press(host, "No terminal? Send it from here");
-    expect(calls.sendTemplateTest).toHaveLength(1);
+    await settle();
+    expect(host.textContent).toContain("Waiting for the message to reach your phone");
+    expect(calls.getOutboundMessage?.[0]).toEqual({ data: { wabaId: "100", messageId: "wamid.hw" } });
+    // The phone typed may change after the send: the proof names the one it went to.
+    await type(host.querySelector<HTMLInputElement>('input[type="tel"]') as HTMLInputElement, "+34 600 999 999");
+    stubs.getOutboundMessage = ok({ ...row, trail: deliveredTrail(START + 5_000) });
+    await settle(3_100);
+    jest.useRealTimers();
+    expectPaywall(host);
+    expect(host.textContent).toContain("+34600111222");
+    expect(calls.listOutbound).toBeUndefined();
   });
 });
 

@@ -10,8 +10,8 @@ import { type FailureCopy, friendlyFailure, sendTestFailureCopy } from "../../li
 import { FailureActionLink } from "../dashboard/failure-action";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
 import { useRelay } from "../../lib/storage-mode";
-import { digitsOf, HELLO_WORLD, plusNumber, type SendOutcome, sendToOutcome, shortTime } from "../../lib/setup-test";
-import { listOutbound, sendTemplateTest } from "../../server/gateway";
+import { digitsOf, HELLO_WORLD, plusNumber, replyOutcome, type SendOutcome, sendToOutcome, shortTime } from "../../lib/setup-test";
+import { getOutboundMessage, listOutbound, sendTemplateTest } from "../../server/gateway";
 import { sendSnippet, SendSnippet } from "../dashboard/api-keys";
 import { RelayNotice } from "../dashboard/relay-notice";
 import { Callout } from "../ui/callout";
@@ -25,7 +25,8 @@ import { Waiting } from "./waiting";
 /**
  * 2.C2: the key once, the operator's own phone, and a copy-paste send. Success
  * is Meta's delivered receipt on any send to that phone since this screen
- * opened, from their terminal or from the button here.
+ * opened, from their terminal or from the button here. A relay-only workspace
+ * stores no recipient, so there only the send from here is followed, by its id.
  */
 export function SendTest({
   wabaId,
@@ -52,6 +53,7 @@ export function SendTest({
   const [since] = useState(now);
   const [to, setTo] = useState("");
   const [outcome, setOutcome] = useState<SendOutcome>({ state: "waiting" });
+  const [sent, setSent] = useState<{ messageId: string; to: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<Pick<FailureCopy, "detail" | "action"> | null>(null);
   const gate = useRef<SendGate>({ phase: "idle" });
@@ -60,19 +62,30 @@ export function SendTest({
   const valid = digits.length >= 5 && digits.length <= 15;
   const snippet = { wabaId, gatewayOrigin, apiKey, to: valid ? digits : undefined };
 
+  async function readOutcome(): Promise<{ to: string; next: SendOutcome } | null> {
+    if (!relay) {
+      const res = await listOutbound({ data: { wabaId } });
+      return res.ok ? { to: digits, next: sendToOutcome(res.data, digits, since, e.meta) } : null;
+    }
+    if (!sent) return null;
+    const res = await getOutboundMessage({ data: { wabaId, messageId: sent.messageId } });
+    return res.ok ? { to: sent.to, next: replyOutcome(res.data, e.meta) } : null;
+  }
+
+  const following = relay ? sent !== null : valid;
   usePoll(async () => {
-    const res = await listOutbound({ data: { wabaId } });
-    if (!res.ok) return;
-    const next = sendToOutcome(res.data, digits, since, e.meta);
+    const read = await readOutcome();
+    if (!read) return;
+    const { to, next } = read;
     setOutcome(next);
     if (next.state === "delivered") {
       onSuccess({
-        title: plusNumber(digits),
+        title: plusNumber(to),
         messages: [{ key: "out", direction: "out", text: "Hello World", at: next.at, delivered: true }],
-        note: rich(m.proof.delivered(plusNumber(digits), shortTime(next.at, locale, zone)), CLOCK),
+        note: rich(m.proof.delivered(plusNumber(to), shortTime(next.at, locale, zone)), CLOCK),
       });
     }
-  }, valid && !relay && outcome.state !== "delivered");
+  }, following && outcome.state !== "delivered");
 
   async function sendHere() {
     if (!valid || busy) return;
@@ -83,6 +96,10 @@ export function SendTest({
       const res = await sendKeyed(gate.current, payload, (data) => sendTemplateTest({ data }));
       if (!res.ok) setError({ detail: friendlyFailure(res, m.send.failed, e.failure) });
       else if (!res.data.ok) setError(sendTestFailureCopy(res.data.code, null, e.send));
+      else if (relay) {
+        setSent({ messageId: res.data.messageId, to: digits });
+        setOutcome({ state: "waiting" });
+      }
     } finally {
       setBusy(false);
     }
@@ -135,15 +152,15 @@ export function SendTest({
       />
       {outcome.state === "failed" ? (
         <Callout tone="error">{m.send.notDelivered(outcome.reason)}</Callout>
-      ) : relay ? (
-        <RelayNotice screen="test" />
-      ) : valid ? (
+      ) : following ? (
         <div className="border-t border-border pt-4">
           <Waiting>
             <span className="text-[15px] leading-5 font-semibold text-foreground">{m.send.waiting}</span>
           </Waiting>
         </div>
-      ) : null}
+      ) : (
+        <RelayNotice screen="send" />
+      )}
       {error ? (
         <Callout tone="error">
           {error.detail}
