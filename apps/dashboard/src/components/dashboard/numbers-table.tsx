@@ -16,6 +16,7 @@ import { RemoveNumberDialog } from "./remove-number-dialog";
 import { SupportText } from "./support-text";
 import { CELL, ROW, Th } from "./plain-table";
 import { useMessages, useTimes } from "../../i18n/context";
+import { useRelay } from "../../lib/storage-mode";
 import { errors } from "../../messages/errors";
 import { numbers } from "../../messages/numbers";
 import { capabilities } from "../../messages/capabilities";
@@ -427,8 +428,9 @@ function RowAction({
 function NextNote({ count, wabaId }: { count: number; wabaId: string }) {
   const search = { wabaId };
   const { notes } = useMessages(numbers);
+  const relay = useRelay();
   const parts = notes.nextBody(count, {
-    conversations: (
+    conversations: relay ? null : (
       <Link to="/conversations" search={search} className={INLINE_LINK}>
         {notes.conversations}
       </Link>

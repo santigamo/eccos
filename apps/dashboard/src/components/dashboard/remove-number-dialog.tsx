@@ -14,6 +14,7 @@ import { failureCopy } from "../../lib/failure";
 import { followSignIn } from "../../lib/follow-sign-in";
 import { removeNumberCopy } from "../../lib/provisioning-copy";
 import { withStepUp } from "../../lib/step-up";
+import { useRelay } from "../../lib/storage-mode";
 import { wabaLabel } from "../../lib/wabas";
 import { StepUpSheet } from "./step-up-sheet";
 import { useMessages } from "../../i18n/context";
@@ -38,6 +39,7 @@ export function RemoveNumberDialog({
   const [error, setError] = useState<RemoveError | null>(null);
   const m = useMessages(numbers);
   const e = useMessages(errors);
+  const relay = useRelay();
 
   async function onConfirm() {
     setRemoving(true);
@@ -62,7 +64,7 @@ export function RemoveNumberDialog({
         <AlertDialogHeader>
           <AlertDialogTitle>{m.remove.title(wabaLabel(waba))}</AlertDialogTitle>
           <AlertDialogDescription>
-            {removeNumberCopy(waba, m).map((line) => (
+            {removeNumberCopy(waba, m, relay).map((line) => (
               <span key={line} className="block">
                 {line}
               </span>
