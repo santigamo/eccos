@@ -892,11 +892,11 @@ gateway keeps an error only when it can charge it to a connect attempt it starte
 reported none before; at most 10 are kept per account. On a connection link each attempt is a real
 `start`, which that link's own limit already caps.
 
-**Who gets them.** Billing on, a funnel clock (`connected_at > 0`: not legacy, has connected), an
-active organization, billing that allows sends (not `paused` or `closed`), and no suspension. An
-account that stops qualifying has its alerts cleared. Legacy and never-connected accounts are left
-out on purpose: a first-time connector already gets `funnel-recovery`, and alerting it too would mail
-twice.
+**Who gets them.** Billing on, an account that has connected a number (`connected_at` set; `0` is one
+that connected before the funnel), an active organization, billing that allows sends (not `paused` or
+`closed`), and no suspension. An account that stops qualifying has its alerts cleared. Never-connected
+accounts are left out on purpose: a first-time connector already gets `funnel-recovery`, and alerting
+it too would mail twice.
 
 **Seven days.** One row per account, WABA (`''` for account-wide) and category in `proactive_alerts`.
 A condition with no raise in the last 7 days is raised afresh: undismissed, and one email queued in
