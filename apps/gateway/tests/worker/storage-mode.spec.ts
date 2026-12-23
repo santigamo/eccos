@@ -559,7 +559,7 @@ describe("what was in flight at the change", () => {
     const gate = new Gate();
     const limiters = env as { SEND_RATE_LIMITER?: RateLimit };
     const original = limiters.SEND_RATE_LIMITER;
-    limiters.SEND_RATE_LIMITER = { limit: async () => ({ success: (await gate.pass(), true) }) };
+    limiters.SEND_RATE_LIMITER = { limit: () => gate.pass().then(() => ({ success: true })) };
     try {
       const alarm = runAlarm();
       await gate.whenReached();
