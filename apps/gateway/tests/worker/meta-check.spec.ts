@@ -63,8 +63,8 @@ describe("checkActiveWabas", () => {
     expect(await row()).toMatchObject({ status: "active", meta_check_failures: 0 });
     expect(Number((await row()).meta_check_next_at)).toBeGreaterThan(Date.now() + DAY - 60_000);
     await checkActiveWabas(env);
-    // The WABA read, its numbers' quality and its owner; nothing on the second run.
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    // The WABA read, its numbers' quality, its number's category and its owner; nothing on the second run.
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
   it("fills and refreshes the owner portfolio of a WABA connected before it was read, and keeps it when a read fails", async () => {

@@ -1,3 +1,4 @@
+import { HEALTH_DATA_LIMIT } from "@eccos/gateway-contract/health-data";
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 import { selectWaba } from "@eccos/gateway-contract/select-waba";
@@ -291,6 +292,10 @@ const {
   previewStorageMode,
   setStorageMode,
   validateStorageModeInput,
+  getHealthData,
+  setHealthData,
+  validateHealthDataInput,
+  getMembersWithoutTwoFactor,
   listConversations,
   getConversation,
   getThreadView,
@@ -2909,6 +2914,8 @@ describe("step-up rows of the capability matrix", () => {
     ["openConnectLink", () => openConnectLink({ data: { fresh: true } })],
     ["setConversationRetention", () => setConversationRetention({ data: { days: 90 } })],
     ["setStorageMode", () => setStorageMode({ data: { mode: "relay", organizationId: ORG_ID } })],
+    ["setHealthData", () => setHealthData({ data: { handles: true, days: 30, organizationId: ORG_ID } })],
+    ["setHealthData", () => setHealthData({ data: { handles: false, days: null, organizationId: ORG_ID } })],
     ["resubscribe", () => resubscribe()],
     ["removeNumber", () => removeNumber({ data: { wabaId: "waba-a" } })],
   ];
@@ -2929,6 +2936,7 @@ describe("step-up rows of the capability matrix", () => {
       revokeApiKey: record("revokeApiKey"),
       setConversationRetention: record("setConversationRetention"),
       setStorageMode: record("setStorageMode"),
+      setHealthData: record("setHealthData"),
       setSubscriberConfig: record("setSubscriberConfig"),
       resubscribe: record("resubscribe"),
       removeAccountWaba: record("removeNumber"),
@@ -3470,6 +3478,138 @@ describe("getStorageMode / previewStorageMode / setStorageMode (Settings, messag
     expect(validateStorageModeInput({ mode: "full", organizationId })).toEqual({ mode: "full", organizationId });
     for (const mode of [undefined, null, "", "none", true]) expect(() => validateStorageModeInput({ mode, organizationId })).toThrow();
     for (const shown of [undefined, null, ""]) expect(() => validateStorageModeInput({ mode: "full", organizationId: shown })).toThrow();
+  });
+});
+
+describe("getHealthData / setHealthData (Settings, health data)", () => {
+  const answer = { handles: true, userId: "user-owner", at: 1_760_000_000_000 };
+  function healthBinding(calls: unknown[][], set: () => Promise<unknown> = async () => ({ retentionDays: 30 })) {
+    withResources({
+      getHealthData: async (...args: unknown[]) => {
+        calls.push(["get", ...args]);
+        return { healthNumber: true, answer, needsWindow: false };
+      },
+      setHealthData: async (...args: unknown[]) => {
+        calls.push(["set", ...args]);
+        return set();
+      },
+      setConversationRetention: set,
+      setStorageMode: set,
+    });
+  }
+  const yes = (over: object = {}) => setHealthData({ data: { handles: true, days: 30, organizationId: ORG_ID, ...over } });
+  const limit = async () => {
+    throw new Error(HEALTH_DATA_LIMIT);
+  };
+  async function audited(run: () => Promise<unknown>) {
+    const emitted: string[] = [];
+    const original = console.info;
+    console.info = (line: string) => {
+      emitted.push(String(line));
+    };
+    try {
+      await run();
+    } finally {
+      console.info = original;
+    }
+    return emitted.map((line) => JSON.parse(line)).filter((line) => line.area === "audit");
+  }
+
+  test("an owner answers for the session's account, under their own id, and each answer is audited", async () => {
+    const calls: unknown[][] = [];
+    healthBinding(calls);
+    actAs("owner");
+    const audits = await audited(async () => {
+      expect(await yes({ accountId: "account-b", userId: "somebody-else" })).toEqual({ ok: true, data: { retentionDays: 30 } });
+      await yes({ handles: false, days: null });
+    });
+    expect(calls).toEqual([
+      ["set", "account-a", { handles: true, userId: "user-1", retentionDays: 30 }],
+      ["set", "account-a", { handles: false, userId: "user-1", retentionDays: null }],
+    ]);
+    expect(audits).toMatchObject([
+      { action: "health_data_set", accountId: "account-a", actorUserId: "user-1", resource: { handles: true, days: 30 }, outcome: "success" },
+      { action: "health_data_set", accountId: "account-a", actorUserId: "user-1", resource: { handles: false, days: 30 }, outcome: "success" },
+    ]);
+  });
+
+  test.each(["admin", "operator", "viewer"])("a role below owner reads the answer and is refused giving one: %s", async (role) => {
+    const calls: unknown[][] = [];
+    healthBinding(calls);
+    actAs(role);
+    for (const handles of [true, false]) {
+      expect(await yes({ handles })).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
+    }
+    expect(calls).toEqual([]);
+    expect(await getHealthData()).toMatchObject({ ok: true, data: { canAnswer: false } });
+  });
+
+  test("the browser gets the answer and when, not who gave it", async () => {
+    healthBinding([]);
+    actAs("owner");
+    expect(await getHealthData()).toEqual({
+      ok: true,
+      data: { healthNumber: true, answer: { handles: true, at: answer.at }, needsWindow: false, canAnswer: true, viewer: "user-1" },
+    });
+  });
+
+  test("a page of another workspace is refused, and the refusal is audited", async () => {
+    const calls: unknown[][] = [];
+    healthBinding(calls);
+    actAs("owner");
+    const audits = await audited(async () => {
+      expect(await yes({ organizationId: "org-other-tab" })).toMatchObject({ ok: false, kind: "forbidden", reason: "workspace-changed" });
+    });
+    expect(calls).toEqual([]);
+    expect(audits).toMatchObject([{ action: "health_data_set", organizationId: ORG_ID, outcome: "denied", detail: "workspace-changed" }]);
+  });
+
+  test("the gateway's limit comes back as its code from every change it refuses, and is audited as denied", async () => {
+    healthBinding([], limit);
+    actAs("owner");
+    const refusal = { ok: false, kind: "forbidden", code: HEALTH_DATA_LIMIT, error: HEALTH_DATA_LIMIT };
+    const audits = await audited(async () => {
+      expect(await yes()).toEqual(refusal);
+      expect(await setStorageMode({ data: { mode: "full", organizationId: ORG_ID } })).toEqual(refusal);
+      expect(await setConversationRetention({ data: { days: 365 } })).toEqual(refusal);
+    });
+    expect(audits).toMatchObject([
+      { action: "health_data_set", outcome: "denied", detail: HEALTH_DATA_LIMIT },
+      { action: "storage_mode_set", outcome: "denied", detail: HEALTH_DATA_LIMIT },
+    ]);
+  });
+
+  test("an answer that fails is audited as failed", async () => {
+    healthBinding([], async () => {
+      throw new Error("down");
+    });
+    actAs("owner");
+    const audits = await audited(async () => {
+      expect(await yes()).toMatchObject({ ok: false, kind: "unreachable" });
+    });
+    expect(audits).toMatchObject([{ action: "health_data_set", outcome: "failed" }]);
+  });
+
+  test("a gateway without the methods fails the read instead of throwing", async () => {
+    withResources({});
+    actAs("owner");
+    expect(await getHealthData()).toMatchObject({ ok: false, kind: "unreachable" });
+  });
+
+  test("who has no two-factor is for owners and admins", async () => {
+    withResources({});
+    for (const role of ["operator", "viewer"]) {
+      actAs(role);
+      expect(await getMembersWithoutTwoFactor()).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
+    }
+  });
+
+  test("the validator takes yes or no, the offered windows or none, and the workspace on screen", () => {
+    const organizationId = ORG_ID;
+    for (const days of [null, 30, 60, 90]) expect(validateHealthDataInput({ handles: true, days, organizationId })).toEqual({ handles: true, days, organizationId });
+    for (const handles of [undefined, null, "yes", 1]) expect(() => validateHealthDataInput({ handles, days: null, organizationId })).toThrow();
+    for (const days of [undefined, 29, 91, 365, "30"]) expect(() => validateHealthDataInput({ handles: true, days, organizationId })).toThrow();
+    expect(() => validateHealthDataInput({ handles: true, days: 30 })).toThrow();
   });
 });
 

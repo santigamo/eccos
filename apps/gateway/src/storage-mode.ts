@@ -1,6 +1,7 @@
 import type { StorageMode, StorageModeState } from "@eccos/gateway-contract";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { getGatewayStubForWaba } from "./gateway-stub";
+import { requireHealthWindow } from "./health-data";
 import { type StorageStamp, storageOf } from "./relay-storage";
 import { purgeRemovedWabas } from "./waba-purge";
 import { PURGE_LEASE_MS } from "./waba-removals";
@@ -53,6 +54,7 @@ export function storageModeState(sql: SqlStorage, accountId: string): StorageMod
 export function changeStorageMode(sql: SqlStorage, accountId: string, mode: StorageMode, now = Date.now()): StorageModeChange | null {
   if (mode !== "full" && mode !== "relay") throw new Error("invalid storage mode");
   if (storageOf(sql, accountId).mode === mode) return null;
+  if (mode === "full") requireHealthWindow(sql, accountId);
   sql.exec("UPDATE accounts SET storage_mode = ?, storage_revision = storage_revision + 1 WHERE account_id = ?", mode, accountId);
   const storage = storageOf(sql, accountId);
   const wabaIds = sql

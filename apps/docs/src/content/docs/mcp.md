@@ -69,6 +69,7 @@ These stay in the console, for a workspace owner or admin, whatever you grant:
 - remove a number (**Numbers**);
 - erase a contact's data;
 - turn [relay-only storage](/relay-only) on or off (**Settings**, owner only);
+- say whether the workspace handles health data (**Settings**, owner only), or change how long conversations are kept (**Settings**);
 - invite, change or remove team members;
 - subscribe, change the card or cancel (**Billing**). When a subscription is needed, the assistant
   tells you so and points you to the Billing page; it never gets a payment link.

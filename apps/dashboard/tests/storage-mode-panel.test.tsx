@@ -1,6 +1,7 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { ComponentType, ReactNode } from "react";
+import { HEALTH_DATA_LIMIT } from "@eccos/gateway-contract/health-data";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
 /** Settings' message storage panel in a real DOM: the confirmation, the step-up and the deletion's progress. */
@@ -295,6 +296,16 @@ test("turning it off says what does not come back, and reads no preview", async 
   await press("Keep conversations");
   expect(calls).toEqual([["setStorageMode", { data: { mode: "full", organizationId: "org-a" } }]]);
   expect(text()).toContain("Keeps conversations");
+});
+
+test("turning it off while the workspace handles health data with a longer window says what to change first", async () => {
+  stubs.setStorageMode = async () => ({ ok: false, kind: "forbidden", code: HEALTH_DATA_LIMIT, error: HEALTH_DATA_LIMIT });
+  await panel(RELAY);
+  await press("Keep conversations again");
+  await press("Keep conversations");
+  expect(text()).toContain("Choose a window of 90 days or less in Conversation history first.");
+  expect(text()).not.toContain(HEALTH_DATA_LIMIT);
+  expect(text()).toContain("Relay only");
 });
 
 /** The panel's timers, moved by hand. Bun's fake timers can put the event loop to sleep inside `act` on Linux. */

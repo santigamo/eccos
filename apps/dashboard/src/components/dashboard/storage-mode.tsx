@@ -16,8 +16,10 @@ import { usePoll } from "../../hooks/use-poll";
 import { useMessages } from "../../i18n/context";
 import { friendlyFailure } from "../../lib/failure";
 import { followSignIn } from "../../lib/follow-sign-in";
+import { isHealthLimit } from "../../lib/health-data";
 import { withStepUp } from "../../lib/step-up";
 import { errors } from "../../messages/errors";
+import { healthData } from "../../messages/health-data";
 import { settings } from "../../messages/settings";
 import {
   type Failure,
@@ -144,6 +146,7 @@ function StorageModeDialog({
 }) {
   const m = useMessages(settings).storage;
   const e = useMessages(errors);
+  const { limit } = useMessages(healthData);
   const { mode, organizationId } = change;
   const turnOn = mode === "relay";
   /** What confirming does, read just before; null while it is being read. */
@@ -217,7 +220,7 @@ function StorageModeDialog({
         </AlertDialogHeader>
         {known?.noWebhook ? <Callout tone="warning">{m.on.noWebhook}</Callout> : null}
         <output aria-live="polite" aria-atomic="true" className={error ? ERROR_CLASS : undefined}>
-          {error ? friendlyFailure(error, m.failed, e.failure) : null}
+          {error ? (isHealthLimit(error) ? limit.storage : friendlyFailure(error, m.failed, e.failure)) : null}
         </output>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={saving}>{m.cancel}</AlertDialogCancel>

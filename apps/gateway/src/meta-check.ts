@@ -1,6 +1,8 @@
+import type { AccountWaba } from "./control-plane";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { MetaGraphError, readPhoneQuality, readWaba } from "./meta/connect-api";
 import { classifyGraphError } from "./meta/graph-error";
+import { readHealthCategory } from "./meta/business-profile";
 import { readWabaOwner } from "./meta/waba-owner";
 import { sendOpsAlert } from "./ops-alert";
 import { getAppConfig } from "./tenant-config";
@@ -29,6 +31,7 @@ async function readVerdict(env: Env, accountId: string, wabaId: string): Promise
     if (!waba) return null;
     await readWaba(getAppConfig(env), wabaId, waba.metaAccessToken);
     await readQuality(env, accountId, wabaId, waba.metaAccessToken);
+    if (waba.status === "active") await readHealthCategories(env, waba);
     await readOwner(env, accountId, wabaId, waba.metaAccessToken);
     return "ok";
   } catch (error) {
@@ -65,6 +68,23 @@ async function readQuality(env: Env, accountId: string, wabaId: string, token: s
     const code = error instanceof MetaGraphError ? error.code : null;
     console.warn(JSON.stringify({ level: "warn", event: "waba_quality_read_failed", accountId, wabaId, code, errorType: error instanceof Error ? error.name : "unknown" }));
   }
+}
+
+/**
+ * Best effort and apart from the quality read: whether each number's business category is health
+ * (`health-data.ts`). A number Meta does not answer for keeps what was known.
+ */
+async function readHealthCategories(env: Env, { accountId, wabaId, metaAccessToken, phones }: AccountWaba): Promise<void> {
+  const cfg = getAppConfig(env);
+  const answers = await Promise.allSettled(
+    phones.map(async ({ phoneNumberId }) => ({ phoneNumberId, health: await readHealthCategory(cfg, phoneNumberId, metaAccessToken) })),
+  );
+  const failed = answers.filter(({ status }) => status === "rejected").length;
+  if (failed > 0) console.warn(JSON.stringify({ level: "warn", event: "waba_profile_read_failed", accountId, wabaId, failed }));
+  const read = answers.flatMap((answer) =>
+    answer.status === "fulfilled" && answer.value.health !== null ? [{ phoneNumberId: answer.value.phoneNumberId, health: answer.value.health }] : [],
+  );
+  if (read.length > 0) await getControlPlaneStub(env).recordHealthCategories(accountId, wabaId, read).catch(() => undefined);
 }
 
 /** Best effort, like the quality read: keeps the WABA's owner portfolio current, and fills it for one connected before it was read. */

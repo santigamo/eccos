@@ -439,7 +439,8 @@ the gateway binding, for one account, whatever its billing status or suspension:
 
 - `GatewayApi.previewStorageMode(accountId)`: `{ scheduledSends, runningBroadcasts }`, what turning it on would stop now.
 - `GatewayApi.setStorageMode(accountId, "relay" | "full")`: changes the mode and answers as `getStorageMode`. Setting
-  the mode it already has changes nothing.
+  the mode it already has changes nothing. Turning it off throws `health_data_retention_limit` in an account that
+  [handles health data](#health-data) with a conversation window over 90 days: shorten the window first.
 - `GatewayApi.getStorageMode(accountId)`: `{ mode, purge }`. `purge` is `pending` until every WABA has deleted what it
   stored before.
 
@@ -458,6 +459,26 @@ connecting keeps the first account `pending` with no log line: finish that conne
 Before rolling the gateway back to a release without `setStorageMode`, let every `pending` purge finish: the older
 release has no cron step to go on with it. That release also goes by the account's mode alone, so in an account turned
 back to `full` it keeps what relay-only received and had not delivered yet.
+
+## Health data
+
+An owner answers in Settings whether the workspace handles health data regularly. The gateway suggests who to ask:
+the daily Meta check reads `GET /<phoneNumberId>/whatsapp_business_profile?fields=vertical` for each registered number
+of an active WABA, after its quality read, and keeps only whether the category is `HEALTH` (`phones.health_category`).
+So a new number is known about a day after it connects, and a reconnect forgets it until the next daily read. A failed
+read changes nothing and never counts toward a disconnect; it logs `waba_profile_read_failed` with how many numbers
+of the WABA failed. An answer without the field changes nothing either; any other category turns it off.
+
+- `GatewayApi.getHealthData(accountId)`: `{ healthNumber, answer, needsWindow }`.
+- `GatewayApi.setHealthData(accountId, { handles, userId, retentionDays })`: stores the answer and, for a yes that
+  needs one, the window. While it is yes, `setConversationRetention` over 90 days (or null) throws
+  `health_data_retention_limit`, whoever calls.
+
+Messages, the API and forwarding do not depend on the answer.
+
+Deploy the gateway before the console: with an older gateway the console asks nobody and shows no row. A gateway
+rolled back to a release without `setHealthData` stops applying the limit, though it keeps the answers: after
+rolling forward again, an account may hold a yes with a longer window, set in between, until its owner shortens it.
 
 ## Suspending one WABA
 

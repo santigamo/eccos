@@ -5,7 +5,7 @@ type MetaAppConfig = Pick<CoreConfig, "META_GRAPH_VERSION" | "META_APP_SECRET" |
 type MetaGraphConfig = Pick<CoreConfig, "META_GRAPH_VERSION">;
 type MetaSubscriptionConfig = Pick<CoreConfig, "META_GRAPH_VERSION" | "META_WEBHOOK_VERIFY_TOKEN">;
 
-function asRecord(value: unknown): Record<string, unknown> | null {
+export function asRecord(value: unknown): Record<string, unknown> | null {
   if (value == null || typeof value !== "object" || Array.isArray(value)) return null;
   return value as Record<string, unknown>;
 }
@@ -57,7 +57,7 @@ export class MetaGraphError extends Error {
   }
 }
 
-function graphError(prefix: string, res: Response, json: unknown): MetaGraphError {
+export function graphError(prefix: string, res: Response, json: unknown): MetaGraphError {
   const error = asRecord(asRecord(json)?.error);
   const message = typeof error?.message === "string" ? error.message : null;
   const code = typeof error?.code === "number" ? error.code : null;

@@ -130,6 +130,13 @@ until a number is erased (`eraseByPhone`) or the workspace's own window passes. 
 the account's control-plane row as `conversation_retention_days` (NULL = forever). The windows
 below never touch conversation history.
 
+**An account that handles health data keeps 90 days at most.** An owner says so in Settings
+(`accounts.health_data`, with who and when). A yes and the window it needs are written in one statement, so an
+account never ends up with a yes and a longer window; in relay-only, where there is no history, a yes needs none.
+While it is yes, the control plane refuses a longer window or none, and refuses leaving relay-only until the
+window is short enough (`HEALTH_DATA_LIMIT`, `apps/gateway/src/health-data.ts`). A no lifts the limit and leaves
+the window as it is.
+
 **Relay buffer (Workers target, `apps/gateway`)** — retention is split in two windows, because
 message content lives in *three* tables (`deliveries.payload` carries a full copy of each forwarded
 event batch) while the operational audit trail (did the forward succeed, how many attempts,
@@ -317,7 +324,8 @@ only code that touches them.
 An account's storage mode is `full` (the default, everything above) or `relay`: events are forwarded
 and sends go out, but no conversation is kept (`apps/gateway/src/relay-storage.ts`). Any account can turn
 it on and off with `GatewayApi.setStorageMode`, with data or without, whatever its billing status
-([operations.md](./operations.md#relay-only-storage)).
+([operations.md](./operations.md#relay-only-storage)). The one refusal is turning it off in an account that
+handles health data and has a conversation window over 90 days.
 
 The mode lives on the account's control-plane row (`accounts.storage_mode`) with a revision that grows
 with each change. Calls from the Worker that store content carry both, and the WABA's Durable Object keeps

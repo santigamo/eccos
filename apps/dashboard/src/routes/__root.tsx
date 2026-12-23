@@ -14,6 +14,8 @@ import { RouteProgress } from "../components/dashboard/route-progress"
 import { SendingNotice } from "../components/dashboard/subscription-notice"
 import { ProactiveAlerts } from "../components/dashboard/proactive-alerts"
 import { alertRef } from "../lib/proactive-alerts"
+import { HealthDataNotice } from "../components/dashboard/health-data-notice"
+import { asksHealthData } from "../lib/health-data"
 import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts"
 import { SetupWindowStrip } from "../components/dashboard/setup-window-strip"
 import { setupWindowOf, type SetupWindow } from "../lib/setup-window"
@@ -31,7 +33,7 @@ import { AnalyticsScripts, LinkVerifiedVisit, VERIFIED_PARAM } from "../componen
 import { getAnalyticsConfig } from "../server/analytics"
 import { CopilotWidget } from "../components/copilot"
 import { loadCopilotWidget } from "../lib/copilot"
-import { type Deployment, type getDashboardState, dismissProactiveAlert, getDeployment, getHeldEvents, getStorageMode, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
+import { type Deployment, type getDashboardState, dismissProactiveAlert, getDeployment, getHealthData, getHeldEvents, getStorageMode, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
 import { getSessionUser } from "../organizations"
 import { useRootRefresh } from "../hooks/use-root-refresh"
 import { watchUnhandledSignIn } from "../lib/follow-sign-in"
@@ -127,7 +129,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // The checklist read is deliberately NOT folded into `getDashboardState`:
     // that shape drives the root redirect and the stage machine, and display
     // data has no business deciding where an operator lands.
-    const [user, forwardingTarget, analytics, deployment, heldMessages, storageMode, locale, timeZone, copilot, contract] = await Promise.all([
+    const [user, forwardingTarget, analytics, deployment, heldMessages, storageMode, healthData, locale, timeZone, copilot, contract] = await Promise.all([
       getSessionUser(),
       // Without a workspace there is no target, without asking the gateway; before the
       // first number it is the account's. `null` is a read that failed: unknown, never "no target".
@@ -146,6 +148,10 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
       rootRole(state)
         ? getStorageMode().then((mode) => (mode.ok ? mode.data : null), () => null)
         : Promise.resolve(null),
+      // The same, and null too with a gateway that does not know the question yet: nobody is asked.
+      rootRole(state)
+        ? getHealthData().then((health) => (health.ok ? health.data : null), () => null)
+        : Promise.resolve(null),
       // Read from the request on the server so the first paint is in it; the browser has the same cookie.
       typeof window === "undefined" ? getRequestLocale().catch(() => "en" as const) : browserLocale(),
       typeof window === "undefined" ? getRequestTimeZone().catch(() => null) : (cookieTimeZone(document.cookie) ?? null),
@@ -154,7 +160,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
       // A failed read asks nobody to accept, and never blocks the console.
       getContract().catch(() => null),
     ])
-    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, storageMode, locale, timeZone, copilot, contract }
+    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, storageMode, healthData, locale, timeZone, copilot, contract }
   },
   head: () => ({
     meta: [
@@ -328,11 +334,14 @@ function RootComponent() {
   }
   const alerts = state.ok && "alerts" in state.data ? (state.data.alerts ?? []) : []
   const canDismiss = state.ok && "canOperate" in state.data && state.data.canOperate
+  const organizationId = state.user?.activeWorkspaceId
+  const health = asksHealthData(state.healthData) && organizationId ? <HealthDataNotice viewer={state.healthData.viewer} organizationId={organizationId} /> : null
   const notice =
-    paused || alerts.length ? (
+    paused || alerts.length || health ? (
       <>
         {paused ? <SendingNotice {...paused} heldMessages={state.heldMessages} /> : null}
         {alerts.length ? <ProactiveAlerts alerts={alerts} dismiss={canDismiss ? dismissAlert : null} /> : null}
+        {health}
       </>
     ) : null
   useRootRefresh()

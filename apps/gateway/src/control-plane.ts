@@ -67,6 +67,7 @@ import {
   warningAt,
 } from "./funnel";
 import { withTimeout } from "./with-timeout";
+import type { HealthDataAnswer, HealthDataState } from "@eccos/gateway-contract/health-data";
 import type { ProactiveAlert, ProactiveAlertRef } from "@eccos/gateway-contract/proactive-alerts";
 import {
   type AlertFacts,
@@ -144,6 +145,15 @@ import { getGatewayStubForWaba } from "./gateway-stub";
 import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR, SUSPENSION_COLUMNS, suspensionOf, validateSuspensionReason } from "./account-suspension";
 import { WABA_SUSPENDED, WABA_SUSPENSIONS_SCHEMA, storeWabaSuspension, wabaSuspensionOf } from "./waba-suspension";
 import { BULK_PAUSE_COLUMNS, type BulkPauseLift, applyQualityPause, bulkPauseOf, isBulkPauseReason, liftPause, pauseFor368 } from "./bulk-pause";
+import {
+  HEALTH_CATEGORY_COLUMNS,
+  HEALTH_DATA_COLUMNS,
+  type HealthCategoryRead,
+  healthDataOf,
+  requireHealthWindow,
+  storeHealthCategories,
+  storeHealthData,
+} from "./health-data";
 import { PHONE_QUALITY_COLUMNS, type PhoneQualityRead, qualityOf, storeQuality } from "./phone-quality";
 import { PHONE_STATUS_COLUMNS, resetPhoneStatus, storePhoneStatus } from "./phone-status";
 import {
@@ -1049,7 +1059,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_phones_waba
         ON phones (waba_id);`);
       const phoneColumns = this.sql.exec("PRAGMA table_info(phones)").toArray();
-      for (const [column, type] of Object.entries({ ...PHONE_QUALITY_COLUMNS, ...PHONE_STATUS_COLUMNS })) {
+      for (const [column, type] of Object.entries({ ...PHONE_QUALITY_COLUMNS, ...PHONE_STATUS_COLUMNS, ...HEALTH_CATEGORY_COLUMNS })) {
         if (!phoneColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE phones ADD COLUMN ${column} ${type}`);
       }
       this.sql.exec(`CREATE TABLE IF NOT EXISTS connect_states (
@@ -1111,7 +1121,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       for (const [column, type] of Object.entries(SUSPENSION_COLUMNS)) {
         if (!accountColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
       }
-      for (const [column, type] of Object.entries(STORAGE_COLUMNS)) {
+      for (const [column, type] of Object.entries({ ...STORAGE_COLUMNS, ...HEALTH_DATA_COLUMNS })) {
         if (!accountColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
       }
       addImmediatePurge(this.sql);
@@ -1595,6 +1605,12 @@ export class EccosControlPlane extends DurableObject<Env> {
     return statusChange;
   }
 
+  /** Keeps, for the WABA's numbers, whether Meta's business category is health (`health-data.ts`). */
+  recordHealthCategories(accountId: string, wabaId: string, read: HealthCategoryRead[]): void {
+    const id = validateWabaId(wabaId, "wabaId");
+    if (this.ownsWaba(accountId, id)) storeHealthCategories(this.sql, id, read);
+  }
+
   /** Keeps the portfolio Meta says owns the WABA; null (an unanswered read) keeps what was known. */
   recordWabaOwner(accountId: string, wabaId: string, owner: OwnerBusiness | null): void {
     const id = validateWabaId(wabaId, "wabaId");
@@ -1680,12 +1696,24 @@ export class EccosControlPlane extends DurableObject<Env> {
   setConversationRetentionDays(accountId: string, days: number | null): number | null {
     const id = this.requireAccount(accountId);
     const value = validateConversationRetentionDays(days);
+    requireHealthWindow(this.sql, id, value);
     this.sql.exec(
       "UPDATE accounts SET conversation_retention_days = ? WHERE account_id = ?",
       value,
       id,
     );
     return value;
+  }
+
+  healthData(accountId: string): HealthDataState {
+    return healthDataOf(this.sql, this.requireAccount(accountId));
+  }
+
+  /** Stores the answer and the window it sets, both or neither; returns the stored window. */
+  setHealthData(accountId: string, answer: HealthDataAnswer): number | null {
+    const id = this.requireAccount(accountId);
+    const retentionDays = validateConversationRetentionDays(answer.retentionDays);
+    return this.ctx.storage.transactionSync(() => storeHealthData(this.sql, id, { ...answer, retentionDays }));
   }
 
   storageMode(accountId: string): StorageModeState {

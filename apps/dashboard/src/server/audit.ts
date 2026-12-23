@@ -141,6 +141,8 @@ export type SensitiveAction =
   | "conversation_retention_set"
   /** Relay-only storage turned on or off. Carries the mode asked for; no counts and no content. */
   | "storage_mode_set"
+  /** Whether the workspace handles health data, answered or changed. Carries the answer and the conversation window in days (stored, or asked for when refused). */
+  | "health_data_set"
   /** The events held while the workspace was paused, forwarded. Carries the count only. */
   | "held_replay"
   | "export_data"
