@@ -23,6 +23,36 @@ the message that references it. This endpoint returns it:
 | 409 | `{"ok":false,"error":"media_not_ready"}`: the download has not finished. Retry after the `retry-after` seconds |
 | 404 | `{"ok":false,"error":"media not found"}`: unknown id, erased, past retention, or Meta no longer had it |
 
+### Relay-only accounts
+
+A relay-only account keeps no messages or media in Eccos. There, the same endpoint streams the file live
+from Meta and stores nothing:
+
+```
+GET  /v1/wabas/{wabaId}/media/{mediaId}?phone_number_id={phoneNumberId}
+```
+
+`phone_number_id` is the number that received the message, the event's `phoneNumberId`. It is optional
+when the WABA has one number and required when it has several. Meta returns the file only if it belongs to
+that number.
+
+| Status | Meaning |
+|---|---|
+| 200 | The file, as Meta sends it. `content-type` and `content-length` describe it, and `x-media-sha256` is the hex SHA-256 Meta gives for it, when it gives one |
+| 400 | `phone_number_id` is missing and the WABA has several numbers, or it is not one of the WABA's numbers |
+| 404 | `{"ok":false,"error":"media not found"}`: Meta does not have it, or no longer does |
+| 413 | `{"ok":false,"error":"media_too_large"}`: the file is over 100 MB |
+| 429 | `{"ok":false,"error":"rate limited"}`: back off and retry |
+| 502 | `{"ok":false,"error":"media_unavailable"}`: Meta rejected the WABA's token, or the download failed |
+
+- Download the file soon: Meta keeps the media ids it sends in webhooks for about 7 days.
+- Check the bytes against `x-media-sha256`. Eccos sends the headers before the file has passed through, so it
+  cannot check them for you. A download that fails halfway, or takes over two minutes, is cut short of its
+  `content-length`: ask again.
+- `Range` is not supported: every request returns the whole file.
+- [Erasing a customer](#data-endpoints) does not revoke their media ids. While Meta still serves an id, this
+  endpoint returns its file, so delete the ids you stored too.
+
 ## Events
 
 ```

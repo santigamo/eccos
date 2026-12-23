@@ -37,17 +37,22 @@ export function addImmediatePurge(sql: SqlStorage): void {
 /**
  * A row still here names an account whose data the object may hold: the next owner's
  * `claimOwner` clears it, and the same owner reconnecting cancels it. So an account
- * removing the WABA before its claim ran leaves the earlier row as it is, except that an
- * immediate purge applies to it too.
+ * removing the WABA before its claim ran leaves the earlier row as it is, except that it is
+ * purged at once when either account is relay-only.
  */
-export function recordRemoval(sql: SqlStorage, accountId: string, wabaId: string, purgeNow: boolean, now = Date.now()): void {
+export function recordRemoval(sql: SqlStorage, accountId: string, wabaId: string, now = Date.now()): void {
   sql.exec(
-    `INSERT INTO waba_removals (waba_id, account_id, removed_at, purge_at) VALUES (?, ?, ?, ?)
-     ON CONFLICT(waba_id) DO UPDATE SET purge_at = excluded.purge_at WHERE excluded.purge_at IS NOT NULL`,
+    "INSERT INTO waba_removals (waba_id, account_id, removed_at) VALUES (?, ?, ?) ON CONFLICT(waba_id) DO NOTHING",
     wabaId,
     accountId,
     now,
-    purgeNow ? now + PURGE_LEASE_MS : null,
+  );
+  sql.exec(
+    `UPDATE waba_removals SET purge_at = ? WHERE waba_id = ?
+       AND EXISTS (SELECT 1 FROM accounts a WHERE a.account_id IN (waba_removals.account_id, ?) AND a.storage_mode = 'relay')`,
+    now + PURGE_LEASE_MS,
+    wabaId,
+    accountId,
   );
 }
 

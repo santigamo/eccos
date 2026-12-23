@@ -5,6 +5,14 @@ const MEDIA_ID = /^\d{1,32}$/;
 const SHA256_HEX = /^[0-9a-f]{64}$/i;
 const LIST_PAGE_SIZE = 1000;
 
+/** For every response that carries a customer's file: it may be HTML or SVG, and must never run as a page of this origin. */
+export const FILE_HEADERS = {
+  "cache-control": "no-store",
+  "content-disposition": "attachment",
+  "x-content-type-options": "nosniff",
+  "content-security-policy": "default-src 'none'; sandbox",
+};
+
 export interface MediaInput {
   wabaId: string;
   mediaId: string;

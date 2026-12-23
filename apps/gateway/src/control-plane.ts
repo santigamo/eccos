@@ -1697,8 +1697,8 @@ export class EccosControlPlane extends DurableObject<Env> {
     return claimStoragePurges(this.sql, limit, accountId);
   }
 
-  settleStoragePurge(wabaId: string, revision: number, done: boolean): void {
-    settlePurge(this.sql, validateWabaId(wabaId, "wabaId"), revision, done);
+  settleStoragePurge(wabaId: string, storage: StorageStamp, done: boolean): void {
+    settlePurge(this.sql, validateWabaId(wabaId, "wabaId"), storage, done);
   }
 
   private conversationRetentionOf(accountId: string): number | null {
@@ -3093,7 +3093,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       cancelSubscriberSecretClaims(this.sql, account, id);
       cancelNotices(this.sql, id);
       dropPurge(this.sql, id);
-      recordRemoval(this.sql, account, id, storageOf(this.sql, account).mode === "relay");
+      recordRemoval(this.sql, account, id);
       return phones;
     });
   }

@@ -295,6 +295,56 @@ describe("turning relay-only on", () => {
     expect(await cp((i) => i.sql.exec("SELECT waba_id, purge_at FROM waba_removals").toArray())).toEqual([{ waba_id: OTHER, purge_at: null }]);
   });
 
+  describe("a WABA removed earlier that another account is connecting", () => {
+    const register = (accountId: string) =>
+      cp((i) => i.beginWabaProvisioning({ accountId, wabaId: SECOND, metaAccessToken: "t", callbackUrl: "https://gateway.example/webhooks/meta", phones: [{ phoneNumberId: "PNID2" }] }));
+
+    beforeEach(async () => {
+      await fill(SECOND);
+      await rpc().removeAccountWaba(SECOND, TEST_ACCOUNT_ID);
+      await register(OTHER_ACCOUNT);
+      expect(await turn("relay")).toEqual({ mode: "relay", purge: "pending" });
+      // The connection is not held back.
+      await register(OTHER_ACCOUNT);
+    });
+
+    it("is pending until the new owner's claim wipes it", async () => {
+      await stub(SECOND).claimOwner(OTHER_ACCOUNT, TEST_ACCOUNT_ID, { accountId: OTHER_ACCOUNT, mode: "full", revision: 0 });
+      await cp((i) => i.clearWabaRemoval(SECOND));
+
+      expect(await rpc().getStorageMode(TEST_ACCOUNT_ID)).toEqual({ mode: "relay", purge: "done" });
+      expect(await traces(SECOND)).toEqual([]);
+    });
+
+    it("is purged at once when the new owner removes it, and nobody registers it before", async () => {
+      const purge = vi.spyOn(EccosGateway.prototype, "purge").mockRejectedValueOnce(new Error("R2 unavailable"));
+      await rpc().removeAccountWaba(SECOND, OTHER_ACCOUNT);
+      expect(purge).toHaveBeenCalledTimes(1);
+      await cp((i) =>
+        expect(i.beginWabaProvisioning({ accountId: TEST_ACCOUNT_ID, wabaId: SECOND, metaAccessToken: "t", callbackUrl: "https://gateway.example/webhooks/meta", phones: [] })).rejects.toThrow(/still being deleted/),
+      );
+      await nextCron();
+
+      expect(await rpc().getStorageMode(TEST_ACCOUNT_ID)).toEqual({ mode: "relay", purge: "done" });
+      expect(await traces(SECOND)).toEqual([]);
+    });
+  });
+
+  it("deletes the media whose message was gone before the change", async () => {
+    await data(TEST_WABA_ID, (i) => {
+      const add = (id: number, state: string) => i.sql.exec("INSERT INTO media (media_id, state, attempts, updated_at) VALUES (?, ?, 1, 1)", String(id), state);
+      for (let id = 1; id <= PURGE_BATCH + 10; id++) add(id, "gone");
+      add(9002, "stored");
+    });
+    await putMedia(env.MEDIA, { wabaId: TEST_WABA_ID, mediaId: "9002", body: TEXT, contentType: "image/jpeg" });
+
+    expect(await turn("relay")).toEqual({ mode: "relay", purge: "done" });
+
+    expect(await rows(TEST_WABA_ID, "SELECT * FROM media")).toEqual([]);
+    expect((await env.MEDIA.list()).objects).toEqual([]);
+    expect(event("storage_purge").map((line) => line.state)).toContain("more");
+  });
+
   it("wakes an idle WABA when the content of a batch that failed before the change expires", async () => {
     const start = Date.now();
     at(start);
@@ -355,11 +405,14 @@ describe("what was in flight at the change", () => {
     const alarm = runAlarm();
     await gate.whenReached();
     await rpc().removeAccountWaba(TEST_WABA_ID, TEST_ACCOUNT_ID);
-    expect(await turn("relay")).toEqual({ mode: "relay", purge: "done" });
+    expect(await turn("relay")).toEqual({ mode: "relay", purge: "pending" });
     gate.opened = true;
     await alarm;
+    // As if the runtime had cut the alarm short once the object was written.
+    await putMedia(env.MEDIA, { wabaId: TEST_WABA_ID, mediaId: "9001", body: TEXT, contentType: "image/jpeg" });
+    await nextCron();
 
-    expect((await env.MEDIA.list()).objects).toEqual([]);
+    expect(await rpc().getStorageMode(TEST_ACCOUNT_ID)).toEqual({ mode: "relay", purge: "done" });
     expect(await traces(TEST_WABA_ID)).toEqual([]);
   });
 
@@ -501,6 +554,27 @@ describe("what was in flight at the change", () => {
     expect(await traces(TEST_WABA_ID)).toEqual([]);
   });
 
+  it.each(["the purge", "a cancel"])("a broadcast recipient waiting at the rate limiter is not sent after %s", async (by) => {
+    expect((await broadcast(TEST_WABA_ID)).status).toBe(202);
+    const gate = new Gate();
+    const limiters = env as { SEND_RATE_LIMITER?: RateLimit };
+    const original = limiters.SEND_RATE_LIMITER;
+    limiters.SEND_RATE_LIMITER = { limit: () => gate.pass().then(() => ({ success: true })) };
+    try {
+      const alarm = runAlarm();
+      await gate.whenReached();
+      if (by === "the purge") await turn("relay");
+      else await stub(TEST_WABA_ID).stopOutbound();
+      gate.opened = true;
+      await alarm;
+    } finally {
+      limiters.SEND_RATE_LIMITER = original;
+    }
+
+    expect(requested.filter((url) => url.endsWith("/messages"))).toEqual([]);
+    expect(await rows(TEST_WABA_ID, "SELECT status FROM broadcast_recipients")).toEqual(by === "the purge" ? [] : [{ status: "cancelled" }]);
+  });
+
   it("a broadcast being created is refused", async () => {
     const gate = new Gate();
     vi.spyOn(EccosGateway.prototype, "runningBroadcasts").mockImplementationOnce(async () => {
@@ -550,7 +624,7 @@ describe("turning it off", () => {
     await runAlarm();
 
     expect(await stub(TEST_WABA_ID).purgeForRelay(late, null)).toEqual({ state: "done", counts: {} });
-    await cp((i) => i.settleStoragePurge(TEST_WABA_ID, 1, true));
+    await cp((i) => i.settleStoragePurge(TEST_WABA_ID, late, true));
     await nextCron();
     expect((await rows(TEST_WABA_ID, "SELECT id FROM messages ORDER BY id")).map((row) => row.id)).toEqual(["wamid.BEFORE", "wamid.WHILE_OFF"]);
     expect(await rows(TEST_WABA_ID, "SELECT status FROM scheduled_sends")).toEqual([{ status: "pending" }]);
@@ -566,9 +640,22 @@ describe("turning it off", () => {
     await turn("full");
     await turn("relay");
 
-    await cp((i) => i.settleStoragePurge(TEST_WABA_ID, 1, true));
+    await cp((i) => i.settleStoragePurge(TEST_WABA_ID, { accountId: TEST_ACCOUNT_ID, mode: "relay", revision: 1 }, true));
 
     expect(await cp((i) => i.sql.exec("SELECT revision FROM storage_purges WHERE waba_id = ?", TEST_WABA_ID).toArray())).toEqual([{ revision: 3 }]);
+  });
+
+  it("nor does an earlier owner's confirmation with the same revision", async () => {
+    vi.spyOn(EccosGateway.prototype, "purgeForRelay").mockRejectedValue(new Error("down"));
+    await turn("relay");
+    const purge = () => cp((i) => i.sql.exec("SELECT * FROM storage_purges WHERE waba_id = ?", TEST_WABA_ID).one());
+    const before = await purge();
+
+    for (const done of [false, true]) {
+      await cp((i) => i.settleStoragePurge(TEST_WABA_ID, { accountId: OTHER_ACCOUNT, mode: "relay", revision: 1 }, done));
+    }
+
+    expect(await purge()).toEqual(before);
   });
 });
 
