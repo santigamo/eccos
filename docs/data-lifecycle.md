@@ -321,7 +321,9 @@ and running broadcasts stopped at the removal.
 
 A WABA removed from a relay-only account has no 30 days: the removal itself deletes everything, and the cron
 retries every five minutes or so if that fails (`waba_purge_failed`). Until it is done no account can register the WABA:
-`POST /v1/accounts/{accountId}/wabas` answers 409 and a connect fails.
+`POST /v1/accounts/{accountId}/wabas` answers 409 and a connect fails. The same holds while the cron purges a WABA
+past its 30 days. An attempt that a later one overtook deletes nothing more, so it cannot reach what a new
+registration stored.
 
 ## Right to erasure (`eraseByPhone`)
 

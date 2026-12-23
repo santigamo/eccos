@@ -830,13 +830,26 @@ export class EccosGateway extends DurableObject<Env> {
     );
   }
 
-  /** Deletes everything this WABA stored, media included: the end of a removal's grace period. */
-  async purge(): Promise<void> {
-    await this.wipe();
+  /**
+   * Deletes everything a removed WABA stored, media included, for one attempt of its purge (`waba-removals.ts`).
+   * Throws, deleting nothing more, once that attempt or a later one has wiped the object: the WABA may have
+   * been registered again since.
+   */
+  async purge(attempt: number): Promise<void> {
+    await this.wipe(attempt);
   }
 
-  private async wipe(): Promise<void> {
-    await deleteMediaForWaba(this.env.MEDIA, this.wabaIdForOps());
+  private lastPurge(): number {
+    return Number(this.sql.exec("SELECT value FROM ops_state WHERE key = 'last_purge'").toArray()[0]?.value ?? 0);
+  }
+
+  private async wipe(purge?: number): Promise<void> {
+    const assertCurrent = () => {
+      if (purge !== undefined && purge <= this.lastPurge()) throw new Error("this WABA was already purged");
+    };
+    await deleteMediaForWaba(this.env.MEDIA, this.wabaIdForOps(), assertCurrent);
+    assertCurrent();
+    const lastPurge = purge ?? this.lastPurge();
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     this.syncCache = null;
@@ -844,6 +857,8 @@ export class EccosGateway extends DurableObject<Env> {
     this.wipes++;
     this.templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
     this.initSchema();
+    // Outlives the wipe, a next owner's included, for an attempt still under way.
+    if (lastPurge > 0) this.sql.exec("INSERT INTO ops_state (key, value) VALUES ('last_purge', ?)", String(lastPurge));
   }
 
   /** On removal: pending scheduled sends are cancelled and running broadcasts stopped. */

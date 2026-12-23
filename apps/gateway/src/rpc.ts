@@ -1090,7 +1090,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
         .catch(() => null);
       const phoneNumberIds = removed.map((phone) => phone.phoneNumberId);
       log("waba_removed", { changed: true, phoneNumberIds, unsubscribed, stopped });
-      if (await controlPlane.isWabaPurging(id).catch(() => false)) await purgeWaba(this.env, id);
+      const attempt = await controlPlane.wabaPurgeAttempt(id).catch(() => null);
+      if (attempt !== null) await purgeWaba(this.env, { wabaId: id, attempt });
       return { ok: true, phoneNumberIds, unsubscribed };
     } catch (err) {
       log("waba_remove_refused", { changed: false, error: err instanceof Error ? err.message : String(err) });

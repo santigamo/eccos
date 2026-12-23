@@ -105,11 +105,12 @@ import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
 import {
   WABA_PURGING_ERROR,
   WABA_REMOVALS_SCHEMA,
+  type WabaPurge,
   addImmediatePurge,
   cancelOwnRemoval,
+  claimPurges,
   clearRemoval,
-  duePurges,
-  isPurging,
+  purgeAttemptOf,
   recordRemoval,
   removedOwnerOf,
 } from "./waba-removals";
@@ -2273,7 +2274,7 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /** Whichever account asks, and without naming the one that removed it. */
   private assertNotPurging(prepared: PreparedWaba[]): void {
-    if (prepared.some((item) => isPurging(this.sql, item.wabaId))) throw new Error(WABA_PURGING_ERROR);
+    if (prepared.some((item) => purgeAttemptOf(this.sql, item.wabaId) !== null)) throw new Error(WABA_PURGING_ERROR);
   }
 
   private assertWabaOwnership(prepared: PreparedWaba[]): void {
@@ -3132,18 +3133,16 @@ export class EccosControlPlane extends DurableObject<Env> {
     return removedOwnerOf(this.sql, validateWabaId(wabaId, "wabaId"));
   }
 
-  /** `purged` once its data is gone. Without it, a removal whose purge is under way stays. */
-  clearWabaRemoval(wabaId: string, purged = false): void {
-    clearRemoval(this.sql, validateWabaId(wabaId, "wabaId"), purged);
+  clearWabaRemoval(wabaId: string, attempt: number | null = null): void {
+    clearRemoval(this.sql, validateWabaId(wabaId, "wabaId"), attempt);
   }
 
-  /** Whether the WABA was removed from an account that keeps no content, and its purge has not finished. */
-  isWabaPurging(wabaId: string): boolean {
-    return isPurging(this.sql, validateWabaId(wabaId, "wabaId"));
+  wabaPurgeAttempt(wabaId: string): number | null {
+    return purgeAttemptOf(this.sql, validateWabaId(wabaId, "wabaId"));
   }
 
-  dueWabaPurges(limit: number): string[] {
-    return duePurges(this.sql, limit);
+  claimWabaPurges(limit: number): WabaPurge[] {
+    return claimPurges(this.sql, limit);
   }
 
   /** True at most once a day: the daily check's mass-failure alert (`meta-check.ts`). */
