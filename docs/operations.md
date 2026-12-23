@@ -442,6 +442,10 @@ the state changes, not when the reason does nor when a suspended WABA connects a
 a new WABA. Nothing detects that: check by hand whether the account, or another one, connected the
 same number or business under another WABA id, and suspend that one too.
 
+Do not suspend a WABA until the console and the MCP server know `waba_suspended`, nor roll either back
+below it while one is suspended: older ones break on the code. Both work with an older gateway, so on
+this release deploy them before it.
+
 A rollback to a gateway older than this feature ignores the table, so suspended WABAs send again until
 the newer version is back. Suspending its account stops it meanwhile, with the account's other WABAs,
 but only while that account keeps the WABA: a suspended account can still remove it, and once another

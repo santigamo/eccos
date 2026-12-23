@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { signPayload } from "@eccos/core/signature";
 import type { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import type { EccosGateway } from "../../src/gateway";
@@ -207,6 +208,22 @@ describe("a suspended WABA", () => {
     ]);
   });
 
+  it("claims no recipient before it may send, so a cancel meanwhile leaves none behind", async () => {
+    const { broadcast: running } = (await (await broadcast()).json()) as { broadcast: { id: string } };
+    const statuses = () => data((i) => i.sql.exec("SELECT status FROM broadcast_recipients").toArray().map((row) => row.status));
+    await data(async (i) => {
+      i.sql.exec("UPDATE broadcasts SET next_send_at = 0");
+      vi.spyOn(i as unknown as { sendToken(): Promise<string> }, "sendToken").mockImplementation(async () => {
+        expect(i.sql.exec("SELECT status FROM broadcast_recipients").toArray()).toEqual([{ status: "queued" }]);
+        await i.cancelBroadcast(TEST_ACCOUNT_ID, running.id);
+        return "token";
+      });
+      await alarmOf(i);
+    });
+    expect(sends).toEqual([]);
+    expect(await statuses()).toEqual(["cancelled"]);
+  });
+
   it("still expires a scheduled send past its expiresAt, and lets both kinds be cancelled", async () => {
     const { broadcast: running } = (await (await broadcast()).json()) as { broadcast: { id: string } };
     await schedule("late");
@@ -226,13 +243,29 @@ describe("a suspended WABA", () => {
   });
 
   it("still ingests and forwards what arrives, with its status unchanged", async () => {
+    await sendOne();
     await suspend("policy_violation");
-    await getGatewayStubForWaba(env, TEST_WABA_ID).ingest([
-      { type: "message", from: GUEST, messageId: "wamid.IN", at: Date.now(), phoneNumberId: "PNID1", messageType: "text", text: "hola" },
-    ]);
+    const timestamp = String(Math.floor(Date.now() / 1000));
+    const value = {
+      messaging_product: "whatsapp",
+      metadata: { phone_number_id: "PNID1" },
+      messages: [{ id: "wamid.IN", from: GUEST, timestamp, type: "text", text: { body: "hola" } }],
+      statuses: [{ id: "wamid.1", status: "delivered", timestamp, recipient_id: GUEST }],
+    };
+    const body = JSON.stringify({
+      object: "whatsapp_business_account",
+      entry: [{ id: TEST_WABA_ID, changes: [{ field: "messages", value }] }],
+    });
+    const res = await exports.default.fetch("https://gateway.example/webhooks/meta", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-hub-signature-256": await signPayload(body, env.META_APP_SECRET) },
+      body,
+    });
+    expect(res.status).toBe(200);
     await runAlarm();
 
-    expect(forwarded).toEqual([{ wabaId: TEST_WABA_ID, events: [expect.objectContaining({ type: "message", messageId: "wamid.IN" })] }]);
+    expect(forwarded.map(({ wabaId }) => wabaId)).toEqual([TEST_WABA_ID]);
+    expect(forwarded[0]!.events.map(({ type }) => type).sort()).toEqual(["delivered", "reply"]);
     expect((await listed()).find((waba) => waba.wabaId === TEST_WABA_ID)).toMatchObject({ status: "active", suspended: true });
   });
 
@@ -253,7 +286,9 @@ describe("a suspended WABA", () => {
 
   it("stays suspended when the removed WABA's data is purged and when a bulk pause is lifted", async () => {
     await suspend("policy_violation");
-    await rpc().liftBulkPause(TEST_WABA_ID);
+    await cp((i) => i.recordBulkPause368(TEST_WABA_ID, Date.now()));
+    expect(await rpc().liftBulkPause(TEST_WABA_ID)).toMatchObject({ lifted: "meta_368" });
+    expect(await codeOf(await sendOne())).toEqual([403, "waba_suspended"]);
     await rpc().removeAccountWaba(TEST_WABA_ID, TEST_ACCOUNT_ID);
     await cp((i) => i.sql.exec("UPDATE waba_removals SET removed_at = 1"));
     await purgeRemovedWabas(env);
