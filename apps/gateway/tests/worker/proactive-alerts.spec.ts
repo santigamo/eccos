@@ -612,15 +612,21 @@ describe("the email", () => {
   });
 });
 
-it("a scan that fails says why, and the rest of the cron still runs", async () => {
+it("cron steps that fail say why, and the rest still run", async () => {
+  vi.spyOn(EccosControlPlane.prototype, "claimPendingWabaProvisioning").mockImplementation(() => {
+    throw new Error("claim failed");
+  });
   vi.spyOn(EccosControlPlane.prototype, "runProactiveAlerts").mockImplementation(() => {
     throw new Error("pattern too complex for +34600000001");
   });
   const mailed = vi.spyOn(EccosControlPlane.prototype, "sendFunnelMail");
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
   await worker.scheduled!(createScheduledController({ scheduledTime: new Date(T0) }), env, createExecutionContext());
-  const logged = warn.mock.calls.map(([line]) => JSON.parse(String(line))).filter((line) => line.area === "alerts");
-  expect(logged).toEqual([{ level: "warn", area: "alerts", event: "scan-error", error: "Error", message: "pattern too complex for +[redacted]" }]);
+  const logged = warn.mock.calls.map(([line]) => JSON.parse(String(line))).filter((line) => /^(?:provisioning|alerts)$/.test(line.area));
+  expect(logged).toEqual([
+    { level: "warn", area: "provisioning", event: "reconcile-error", error: "Error", message: "claim failed" },
+    { level: "warn", area: "alerts", event: "scan-error", error: "Error", message: "pattern too complex for +[redacted]" },
+  ]);
   expect(mailed).toHaveBeenCalled();
 });
 

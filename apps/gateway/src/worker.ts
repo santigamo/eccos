@@ -1647,17 +1647,16 @@ app.get("/v1/wabas/:wabaId/media/:mediaId", async (c) => {
   });
 });
 
-/** A cron step that fails must not stop the next ones, but it must say why: a dropped error hid a dead scan for days (eccos-r4ur). */
+/** A cron step that fails must not stop the next ones, but it must say why. Sentry already gets what a Durable Object throws. */
 const cronFailed = (area: string, event: string) => (error: unknown) => {
   const { name, message } = error instanceof Error ? error : { name: typeof error, message: "" };
   console.warn(JSON.stringify(scrubReport({ level: "warn", area, event, error: name, message })));
-  Sentry.captureException(error, { tags: { area, event } });
 };
 
 const worker = {
   fetch: app.fetch,
   scheduled: async (_controller: ScheduledController, env: Bindings): Promise<void> => {
-    await reconcilePendingWabas(env);
+    await reconcilePendingWabas(env).catch(cronFailed("provisioning", "reconcile-error"));
     // Platform notices whose handoff right after the change failed.
     await getControlPlane(env)
       .deliverWabaNotices()
