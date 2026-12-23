@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### A note that asks why a customer cancelled
+
+- Two hours after a customer cancels their subscription, and only if it is still cancelled, the
+  workspace's owners and admins get a short personal note from Santi, in their language, asking what
+  was missing. Once per subscription. On an existing install: sync the four `funnel-cancelled`
+  templates, put them on the funnel key's allowlist, then deploy the console before the gateway
+  (docs/auth-email-delivery.md).
+
 ### The MCP, promoted
 
 - The console's sidebar carries a card, "Use Eccos from your AI", that opens a new `/ai-agents` page:

@@ -59,6 +59,16 @@ export type FunnelMailInput =
       organizationId: string;
       accountId: string;
       alert: ProactiveAlert;
+    }
+  | {
+      /**
+       * The customer cancelled, and the subscription runs to the end of its period: Santi asks why.
+       * Once per subscription. Skipped unless Creem still has that subscription cancelled.
+       */
+      kind: "cancelled";
+      organizationId: string;
+      accountId: string;
+      subscriptionId: string;
     };
 
 export type FunnelMailKind = FunnelMailInput["kind"];

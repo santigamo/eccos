@@ -47,6 +47,9 @@ Bun workspace (`packages/*` + `apps/*`); the Bun self-host target lives at `src/
   dashboard's customer auth.
 - `packages/copilot-playbooks/` — the Meta blockers playbook the support copilot follows, as Zod-validated
   data (paths in en/es/it/pt, what not to touch, how Eccos verifies the fix).
+- `packages/chat-adapter/` (`@eccos/chat-adapter`) — the Chat SDK adapter that puts a bot or an eve
+  agent on an Eccos number. Published to npm: it extends `@chat-adapter/whatsapp` and swaps Meta for
+  Eccos's webhook and `/v1` API, so an API change it relies on needs a release of it too.
 - `apps/site/` — the public site at eccos.chat (Astro on Workers): landing and the legal pages.
 - `src/` — the **Bun** self-host target (kept aside, retaken post-v1): Hono app, `bun:sqlite`
   storage, in-process delivery loop, `loadConfig(process.env)` adding `PORT` / `DATABASE_PATH`.

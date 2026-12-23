@@ -23,7 +23,8 @@ export type MailTemplateKey =
   | "funnel-paused"
   | "funnel-never-activated"
   | "funnel-activation-nudge"
-  | "funnel-alert";
+  | "funnel-alert"
+  | "funnel-cancelled";
 
 /** What the five account emails share. `tagline` is HTML. */
 export interface AccountCommon {
@@ -344,6 +345,15 @@ Eccos - the official WhatsApp Cloud API, on infrastructure you own.
         { p: "{{action}}" },
         { button: "Open Eccos" },
         { p: "Stuck? Reply to this email and I'll help you myself." },
+      ],
+    },
+    "funnel-cancelled": {
+      subject: "Was anything missing from Eccos?",
+      blocks: [
+        { p: "Hi {{name}}," },
+        { p: "I saw you cancelled your subscription. Everything keeps working until the end of the period you already paid for." },
+        { p: "I'd like to understand why a little better, so I can improve Eccos. Was anything missing, or hard to use?" },
+        { p: "Any detail helps, even just a line 😄" },
       ],
     },
     "funnel-never-activated": {

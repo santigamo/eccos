@@ -1,7 +1,7 @@
 /**
  * The funnel templates, as synced to the provider (docs/auth-email-delivery.md,
  * "Funnel emails"), one per language. Copy from Paper "4 · Emails", translated in
- * `src/messages/mail`. The recovery email is a plain personal note; the others use
+ * `src/messages/mail`. The recovery, day-2 nudge and cancellation emails are plain personal notes; the others use
  * the console's transactional shell.
  */
 import { providerTemplateId, type MailTemplate } from "../auth/mail";
@@ -18,7 +18,7 @@ export interface ProviderTemplate extends RenderedTemplate {
   locale: Locale;
 }
 
-/** How each email ends: the recovery note, the day-2 nudge and the day-12 warning are signed with a name, the others with its title. */
+/** How each email ends: the plain notes, the day-12 warning and the alert are signed with a name, the others with its title. */
 const SIGNOFF = {
   "funnel-recovery": { style: "plain", signoff: "santi" },
   "funnel-activated": { style: "shell", signoff: "founder" },
@@ -27,6 +27,7 @@ const SIGNOFF = {
   "funnel-never-activated": { style: "shell", signoff: "santi" },
   "funnel-activation-nudge": { style: "plain", signoff: "santi" },
   "funnel-alert": { style: "shell", signoff: "santi" },
+  "funnel-cancelled": { style: "plain", signoff: "santi" },
 } as const satisfies Record<FunnelTemplateName, { style: "plain" | "shell"; signoff: "santi" | "founder" }>;
 
 export const FUNNEL_TEMPLATES: ProviderTemplate[] = LOCALES.flatMap((locale) =>

@@ -490,6 +490,129 @@ describe("funnel emails", () => {
     expect(await cp((i) => i.sql.exec("SELECT sent_at FROM funnel_mail WHERE kind = 'activated'").one().sent_at)).toBe(0);
   });
 
+  describe("the note that asks why a customer cancelled", () => {
+    const bill = (billingStatus: BillingStatus, subscriptionId: string | null = "sub_1") =>
+      cp((i) => i.setAccountBilling(TEST_ACCOUNT_ID, { billingStatus, subscriptionId }));
+    const note = (subscriptionId: string) => [{ kind: "cancelled", ...ids, subscriptionId }];
+
+    /** The console's answer once Creem says the cancellation was undone. */
+    const undone = async () => ({ status: "skipped", reason: "subscribed" });
+
+    beforeEach(async () => {
+      billingOn();
+      await bill("active");
+    });
+
+    it("goes out 2h after the cancellation, once however often Creem repeats it", async () => {
+      await bill("cancelled");
+      await tick(T0 + 2 * HOUR - 1);
+      expect(mail).not.toHaveBeenCalled();
+      await bill("cancelled");
+      await tick(T0 + 2 * HOUR);
+      await bill("cancelled");
+      await tick(T0 + 5 * HOUR);
+      expect(mail.mock.calls).toEqual([note("sub_1")]);
+    });
+
+    it("asks again after a later cancellation when the console skipped an undone one", async () => {
+      await bill("cancelled");
+      await bill("active");
+      mail.mockImplementationOnce(undone);
+      await tick(T0 + 2 * HOUR);
+      await tick(T0 + 3 * HOUR);
+      expect(mail).toHaveBeenCalledTimes(1);
+      await bill("cancelled");
+      await tick(T0 + 5 * HOUR);
+      await tick(T0 + 8 * HOUR);
+      expect(mail).toHaveBeenCalledTimes(2);
+    });
+
+    it("waits 2h again when a cancellation is undone and repeated", async () => {
+      await bill("cancelled");
+      at(T0 + HOUR);
+      await bill("active");
+      await bill("cancelled");
+      await tick(T0 + 2 * HOUR);
+      expect(mail).not.toHaveBeenCalled();
+      await tick(T0 + 3 * HOUR);
+      expect(mail.mock.calls).toEqual([note("sub_1")]);
+    });
+
+    it("survives a late reconcile that writes active over it", async () => {
+      await bill("cancelled");
+      await bill("active");
+      await tick(T0 + 2 * HOUR);
+      expect(mail.mock.calls).toEqual([note("sub_1")]);
+    });
+
+    it("asks once per subscription", async () => {
+      await bill("cancelled");
+      await tick(T0 + 2 * HOUR);
+      await bill("active");
+      await bill("cancelled");
+      await tick(T0 + 5 * HOUR);
+      expect(mail.mock.calls).toEqual([note("sub_1")]);
+      await bill("closed", null);
+      await bill("active", "sub_2");
+      await bill("cancelled", "sub_2");
+      await tick(T0 + 8 * HOUR);
+      expect(mail.mock.calls).toEqual([note("sub_1"), note("sub_2")]);
+    });
+
+    it("asks about a replacement subscription first seen already cancelled", async () => {
+      await bill("cancelled");
+      await tick(T0 + 2 * HOUR);
+      await bill("cancelled", "sub_2");
+      await tick(T0 + 4 * HOUR);
+      expect(mail.mock.calls).toEqual([note("sub_1"), note("sub_2")]);
+    });
+
+    it("keeps a cancellation repeated while the undone one was being sent", async () => {
+      await bill("cancelled");
+      mail.mockImplementationOnce(async () => {
+        await bill("active");
+        await bill("cancelled");
+        return undone();
+      });
+      await tick(T0 + 2 * HOUR);
+      await tick(T0 + 4 * HOUR);
+      await tick(T0 + 6 * HOUR);
+      expect(mail.mock.calls).toEqual([note("sub_1"), note("sub_1")]);
+    });
+
+    it("goes to a legacy account too", async () => {
+      await cp((i) => i.sql.exec("UPDATE accounts SET connected_at = 0"));
+      await bill("cancelled");
+      await tick(T0 + 2 * HOUR);
+      expect(mail.mock.calls).toEqual([note("sub_1")]);
+    });
+
+    it("is not for an account already cancelled before the release", async () => {
+      await bill("cancelled");
+      await cp((i) => i.sql.exec("DELETE FROM funnel_mail"));
+      await bill("cancelled");
+      await tick(T0 + 3 * HOUR);
+      expect(mail).not.toHaveBeenCalled();
+    });
+
+    it("is not for a subscription that failed payments closed", async () => {
+      await bill("past_due");
+      await bill("closed", null);
+      await tick(T0 + 3 * HOUR);
+      expect(mail).not.toHaveBeenCalled();
+    });
+
+    it("queues nothing with billing off or without the binding", async () => {
+      delete (env as { CONNECT_POLICY_DEFAULT?: string }).CONNECT_POLICY_DEFAULT;
+      await bill("cancelled");
+      billingOn();
+      await bill("active");
+      delete (env as { FUNNEL_MAIL?: unknown }).FUNNEL_MAIL;
+      await bill("cancelled");
+      expect(await cp((i) => i.sql.exec("SELECT kind FROM funnel_mail").toArray())).toEqual([]);
+    });
+  });
+
   it("sends nothing and fails nothing without the binding", async () => {
     billingOn();
     delete (env as { FUNNEL_MAIL?: unknown }).FUNNEL_MAIL;

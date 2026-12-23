@@ -11,7 +11,7 @@ import {
   type MetaWebhookBatch,
 } from "@eccos/core/parser";
 import { isBsuid } from "@eccos/core/bsuid";
-import { metaErrorCodes, sendMessage, sendOutcomeUnknown } from "@eccos/core/send";
+import { markRead, metaErrorCodes, sendMessage, sendOutcomeUnknown } from "@eccos/core/send";
 import { findTemplate, listTemplates, TEMPLATE_FIELDS } from "@eccos/core/templates";
 import { authenticateRequest, extractApiKey, type RequestAccount } from "./tenant-auth";
 import { getAppConfig, tenantConfig } from "./tenant-config";
@@ -48,7 +48,7 @@ import { purgeRemovedWabas } from "./waba-purge";
 import { EccosGateway as Gateway } from "./gateway";
 import { EccosControlPlane as ControlPlane } from "./control-plane";
 import { sentryOptions } from "./sentry";
-import { checkSendRate, sendRatePerMinute } from "./send-rate-limit";
+import { checkReadRate, checkSendRate, sendRatePerMinute } from "./send-rate-limit";
 import {
   MAX_BROADCAST_BODY_BYTES,
   parseBroadcastRequest,
@@ -933,7 +933,8 @@ async function tenantSendTarget(
       waba: AccountWaba;
       phoneNumberId: string;
       metaAccessToken: string;
-      recipient: string;
+      /** Null for a read receipt, which names a message instead of a person. */
+      recipient: string | null;
       metaBody: Record<string, unknown>;
     }
   | { ok: false; status: 400 | 402 | 403 | 404; error: string; code?: typeof SUBSCRIPTION_REQUIRED | typeof ACCOUNT_SUSPENDED }
@@ -944,12 +945,20 @@ async function tenantSendTarget(
   if (!waba) return { ok: false, status: 404, error: "WABA is not configured" };
   const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
   if (!body || typeof body !== "object") return { ok: false, status: 400, error: "invalid body" };
-  // Meta's rule: `to` wins over `recipient`, which only addresses a BSUID.
-  const recipient = body.to === undefined && typeof body.recipient === "string" && isBsuid(body.recipient)
-    ? body.recipient
-    : body.to;
-  if (typeof recipient !== "string" || !isSendRecipient(recipient)) {
-    return { ok: false, status: 400, error: "invalid to: expected a phone number (5-15 digits) or a BSUID" };
+  let recipient: string | null = null;
+  if (body.status === "read") {
+    if (typeof body.message_id !== "string" || !body.message_id) {
+      return { ok: false, status: 400, error: "invalid message_id: expected the id of an incoming message" };
+    }
+  } else {
+    // Meta's rule: `to` wins over `recipient`, which only addresses a BSUID.
+    const to = body.to === undefined && typeof body.recipient === "string" && isBsuid(body.recipient)
+      ? body.recipient
+      : body.to;
+    if (typeof to !== "string" || !isSendRecipient(to)) {
+      return { ok: false, status: 400, error: "invalid to: expected a phone number (5-15 digits) or a BSUID" };
+    }
+    recipient = to;
   }
   const phone = resolvePhone(c, waba, body);
   if (!phone.ok) return phone;
@@ -1018,8 +1027,10 @@ async function sendMessageRoute(c: AppContext) {
     });
     return c.json({ ok: false, error: target.error, ...(target.code ? { code: target.code } : {}) }, target.status);
   }
+  const { recipient } = target;
   // Per-location and eventually consistent: spike protection, not an exact quota.
-  if (!(await checkSendRate(c.env, account.accountId, target.waba.wabaId))) {
+  const checkRate = recipient === null ? checkReadRate : checkSendRate;
+  if (!(await checkRate(c.env, account.accountId, target.waba.wabaId))) {
     logEvent("v1_rate_limited", cid, 429, { path: c.req.path });
     return c.json({ ok: false, error: "rate limited" }, 429);
   }
@@ -1029,8 +1040,17 @@ async function sendMessageRoute(c: AppContext) {
     metaAccessToken: target.metaAccessToken,
     fetch: watched(c, target.waba.wabaId),
   });
-  const { recipient } = target;
   const ids = { wabaId: target.waba.wabaId, phoneNumberId: target.phoneNumberId };
+  // Not a message: nothing to store, and repeating it does no harm, so it takes no idempotency key.
+  if (recipient === null) {
+    const read = await markRead(cfg, target.metaBody);
+    if (read.ok) {
+      logEvent("read_receipt", cid, 200, { ...ids, ok: true });
+      return c.json({ ok: true, success: true });
+    }
+    logEvent("read_receipt", cid, 502, { ...ids, ok: false, httpStatus: read.status, ...metaErrorCodes(read.error) });
+    return c.json({ ok: false, error: read.error }, 502);
+  }
   const messageType = typeof target.metaBody.type === "string" ? target.metaBody.type : "unknown";
   const stub = getGatewayStubForWaba(c.env, target.waba.wabaId);
   const claim =
