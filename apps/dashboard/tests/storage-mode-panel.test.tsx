@@ -296,14 +296,12 @@ test("turning it off says what does not come back, and reads no preview", async 
   expect(text()).toContain("Keeps conversations");
 });
 
-/** Moves the fake clock, a poll at a time so each read settles before the next. */
+/** Moves the fake clock in one go: on Linux, Bun can stall in a long run of `act` calls while timers are fake. */
 async function wait(ms = 10_000) {
-  for (let left = ms; left > 0; left -= 10_000) {
-    await act(async () => {
-      jest.advanceTimersByTime(10_000);
-      for (let i = 0; i < 10; i++) await Promise.resolve();
-    });
-  }
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  });
 }
 
 const PENDING: View = { ...RELAY, purge: "pending" };
