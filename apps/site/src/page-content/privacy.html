@@ -82,7 +82,7 @@
       <li><strong>Audit log.</strong> A record of sensitive console actions: who acted (user identifier and email), in which workspace, on which resource, and the outcome. It never contains message content, customer phone numbers or secrets. It is written to our Cloudflare logs.</li>
       <li><strong>Console emails.</strong> Verification, password reset and invitation emails are sent with our own mail software, which runs on our Cloudflare account and sends through Cloudflare's email service. It processes the recipient's address and the content of the email.</li>
       <li><strong>Billing.</strong> Subscriptions are sold by Creem, which acts as merchant of record. When a subscription is started we send Creem the email address of the user who starts it and the identifier of the workspace's account. Card details, billing address and tax data are entered on Creem's pages and never reach us; Creem handles them as a controller under its own privacy policy. We store only Creem's customer and subscription identifiers and the subscription status.</li>
-      <li><strong>Operational alerts.</strong> Alerts about failing deliveries and a daily status summary are sent to a private Telegram group that only we read. They carry workspace names, account and number identifiers, counts and a truncated technical error. They never carry message content or customer phone numbers. A workspace name can be personal data when the client is a natural person.</li>
+      <li><strong>Operational alerts.</strong> Operational alerts (rejected WABA tokens, bulk-send pauses and lifts, dropped inbound messages, repeated refusals on the daily Meta check, unadoptable business phone numbers, and Meta account alerts) are sent to a private Telegram group that only we read. They carry opaque account identifiers, WhatsApp Business Account, business phone number and business portfolio identifiers (as applicable), counts, status, severity, type, reason, source, verdict or outcome codes, and the event types and missing field names of dropped inbound messages. They never carry workspace names, free-text errors, message content or customer phone numbers.</li>
       <li><strong>Email to us.</strong> Your address and the content of your message.</li>
     </ul>
   </section>
@@ -183,10 +183,15 @@
       Economic Area.
     </p>
     <p>
-      Where data leaves the European Economic Area, the transfers rely on the
-      safeguards in each provider's data processing terms: the EU Standard
-      Contractual Clauses and, where the provider holds a current certification, the
-      EU–U.S. Data Privacy Framework.
+      For our other providers, where data leaves the European Economic Area the
+      transfers rely on the safeguards in each provider's data processing terms:
+      the EU Standard Contractual Clauses and, where the provider holds a current
+      certification, the EU–U.S. Data Privacy Framework. Telegram is an
+      exception: it has no EU adequacy decision, no Standard Contractual Clauses
+      with us, and no EU–U.S. Data Privacy Framework certification. Only the
+      identifiers, counts, codes, event types and missing field names listed under
+      Operational alerts above are sent to it: never workspace names, free-text
+      errors, message content or customer phone numbers.
     </p>
   </section>
 
