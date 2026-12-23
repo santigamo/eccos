@@ -144,6 +144,7 @@ import {
   resolveStorage,
   sendKeyHash,
   stampedStorage,
+  stampStorage,
   type StorageMode,
   type StorageStamp,
 } from "./relay-storage";
@@ -832,16 +833,17 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** For the alarm: whether there is a mode to write in, asking the control plane when none is stamped. */
   private async findStorage(): Promise<"known" | "none" | "unavailable"> {
-    if (!stampedStorage(this.sql)) {
+    const known = () => this.ownerAccount() !== null && stampedStorage(this.sql) !== null;
+    if (!known()) {
       try {
-        const { storage } = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
-        if (storage) this.adoptStorage(storage);
+        const route = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
+        if (route.storage && this.forwardsFor(route)) this.adoptStorage(route.storage);
       } catch (error) {
         this.logWarn("storage", "mode-lookup-failed", error);
         return "unavailable";
       }
     }
-    return stampedStorage(this.sql) ? "known" : "none";
+    return known() ? "known" : "none";
   }
 
   /** Drops the relay-only content past its 72 hours. Runs before anything that could send it or queue it again. */
@@ -870,7 +872,7 @@ export class EccosGateway extends DurableObject<Env> {
    */
   async purge(attempt: number, storage?: StorageStamp): Promise<void> {
     await this.wipe(attempt);
-    if (storage) this.adoptStorage(storage);
+    if (storage) stampStorage(this.sql, storage);
     // Its object may land after the wipe: the next attempt deletes it.
     if (this.mediaInFlight > 0) throw new Error("a media download is still in flight");
   }
@@ -903,12 +905,13 @@ export class EccosGateway extends DurableObject<Env> {
    * one later, as media is in flight, R2 refused, or the data is still another account's, for the
    * owner's claim to wipe. `done` too when a newer change of mode has replaced this one.
    */
-  async purgeForRelay(
-    storage: StorageStamp,
-    removedOwner: string | null,
-  ): Promise<{ state: "done" | "more" | "waiting"; counts: Record<string, number> }> {
-    const owner = this.ownerAccount() ?? removedOwner;
-    if (owner !== null && owner !== storage.accountId) return { state: "waiting", counts: {} };
+  async purgeForRelay(storage: StorageStamp): Promise<{ state: "done" | "more" | "waiting"; counts: Record<string, number> }> {
+    if (this.ownerAccount() === null) {
+      // As `claimOwner` would: the data is the registry's owner's, unless another account removed the WABA before.
+      const { owner, removedOwner } = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
+      if (this.ownerAccount() === null && owner !== null && (removedOwner ?? owner) === owner) this.stampOwner(owner);
+    }
+    if (this.ownerAccount() !== storage.accountId) return { state: "waiting", counts: {} };
     this.adoptStorage(storage);
     const replaced = () => {
       const stamped = stampedStorage(this.sql);

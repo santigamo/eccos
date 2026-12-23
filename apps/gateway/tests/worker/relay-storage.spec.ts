@@ -410,7 +410,7 @@ describe("content that comes back or goes while it waits", () => {
   });
 });
 
-describe("a WABA's object with no mode stamped", () => {
+describe("a WABA's object with no mode or owner stamped", () => {
   const reply = { type: "reply" as const, from: PHONE, messageId: "wamid.R", text: TEXT, at: Date.now() };
   const routeDown = () => vi.spyOn(EccosControlPlane.prototype, "forwardingRoute").mockRejectedValue(new Error("control plane down"));
   const alarmAt = () => data((_, state) => state.storage.getAlarm());
@@ -421,7 +421,7 @@ describe("a WABA's object with no mode stamped", () => {
 
   beforeEach(async () => {
     await setMode("full");
-    await data((i) => void i.sql.exec("DELETE FROM ops_state WHERE key = 'storage'"));
+    await data((i) => void i.sql.exec("DELETE FROM ops_state WHERE key IN ('storage', 'owner_account')"));
   });
 
   it("refuses what would store content, and claims no send key, when the call carries no mode", async () => {
@@ -437,9 +437,11 @@ describe("a WABA's object with no mode stamped", () => {
 
   it("records a send Meta has already accepted, without its content, rather than fail", async () => {
     await gatewayStub().logOutbound("wamid.O", PHONE, JSON.stringify({ type: "text", text: { body: TEXT } }), "sent", null, "api", "PNID1");
-    await gatewayStub().settleSendKey(TEST_ACCOUNT_ID, "k", JSON.stringify({ status: 200, body: { ok: true } }));
+    await data((i) => void i.sql.exec("INSERT INTO send_keys (account_id, key, body_hash, result, created_at) VALUES (?, 'k', 'hash', NULL, ?)", TEST_ACCOUNT_ID, Date.now()));
+    await gatewayStub().settleSendKey(TEST_ACCOUNT_ID, "k", JSON.stringify({ status: 502, body: { ok: false, error: refusal(131026).body } }));
 
     expect(await rows("SELECT transport_message_id AS id, status, recipient FROM outbound_messages")).toEqual([{ id: "wamid.O", status: "sent", recipient: "" }]);
+    expect(JSON.parse(String((await rows("SELECT result FROM send_keys"))[0]!.result))).toMatchObject({ status: 502, body: { error: { error: { code: 131026 } } } });
     expect(await traces()).toEqual([]);
   });
 

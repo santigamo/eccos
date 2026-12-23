@@ -19,12 +19,12 @@ export const STORAGE_PURGES_SCHEMA = `CREATE TABLE IF NOT EXISTS storage_purges 
 /** How long one run starts new batches; the next cron run goes on from there. */
 const RUN_BUDGET_MS = 10_000;
 const RUN_CONCURRENCY = 10;
+/** Batches one run makes, up to three calls each: a Worker invocation has a limit of them, which the cron's other steps share. */
+export const RUN_MAX_BATCHES = 100;
 
 export interface StoragePurge {
   wabaId: string;
   storage: StorageStamp;
-  /** The account a pending removal names: whose data an object with no owner stamp holds. */
-  removedOwner: string | null;
 }
 
 export interface StorageModeChange {
@@ -87,8 +87,7 @@ export function claimStoragePurges(sql: SqlStorage, limit: number, accountId: st
     .exec(
       `UPDATE storage_purges SET next_at = ? WHERE waba_id IN (
          SELECT waba_id FROM storage_purges WHERE next_at <= ? AND (? IS NULL OR account_id = ?) ORDER BY next_at LIMIT ?)
-       RETURNING waba_id, account_id, revision,
-         (SELECT r.account_id FROM waba_removals r WHERE r.waba_id = storage_purges.waba_id) AS removed_owner`,
+       RETURNING waba_id, account_id, revision`,
       now + PURGE_LEASE_MS,
       now,
       accountId,
@@ -99,7 +98,6 @@ export function claimStoragePurges(sql: SqlStorage, limit: number, accountId: st
     .map((row) => ({
       wabaId: String(row.waba_id),
       storage: { accountId: String(row.account_id), mode: "relay", revision: Number(row.revision) },
-      removedOwner: (row.removed_owner as string | null) ?? null,
     }));
 }
 
@@ -114,10 +112,10 @@ export function dropPurge(sql: SqlStorage, wabaId: string): void {
   sql.exec("DELETE FROM storage_purges WHERE waba_id = ?", wabaId);
 }
 
-async function purgeOnce(env: Env, { wabaId, storage, removedOwner }: StoragePurge): Promise<void> {
+async function purgeOnce(env: Env, { wabaId, storage }: StoragePurge): Promise<void> {
   const ids = { accountId: storage.accountId, wabaId, revision: storage.revision };
   try {
-    const { state, counts } = await getGatewayStubForWaba(env, wabaId).purgeForRelay(storage, removedOwner);
+    const { state, counts } = await getGatewayStubForWaba(env, wabaId).purgeForRelay(storage);
     // `waiting` keeps its lease, so the cron tries again.
     if (state !== "waiting") await getControlPlaneStub(env).settleStoragePurge(wabaId, storage, state === "done");
     console.log(JSON.stringify({ event: "storage_purge", ...ids, state, counts }));
@@ -126,14 +124,15 @@ async function purgeOnce(env: Env, { wabaId, storage, removedOwner }: StoragePur
   }
 }
 
-/** The purges due, batch after batch until none is or the run's time is up. */
+/** The purges due, batch after batch until none is or the run's share is spent; the next one goes on. */
 export async function runStoragePurges(env: Env, accountId: string | null = null): Promise<void> {
   const deadline = Date.now() + RUN_BUDGET_MS;
-  do {
-    const due = await getControlPlaneStub(env).claimStoragePurges(RUN_CONCURRENCY, accountId);
+  for (let left = RUN_MAX_BATCHES; left > 0 && Date.now() < deadline; ) {
+    const due = await getControlPlaneStub(env).claimStoragePurges(Math.min(RUN_CONCURRENCY, left), accountId);
     if (due.length === 0) return;
+    left -= due.length;
     await Promise.all(due.map((purge) => purgeOnce(env, purge)));
-  } while (Date.now() < deadline);
+  }
 }
 
 /** Changes the mode, then carries it to the account's WABAs. A purge that fails is left to the cron, not thrown. */
@@ -149,7 +148,7 @@ export async function setStorageMode(env: Env, accountId: string, mode: StorageM
       mode === "relay"
         ? [runStoragePurges(env, accountId), purgeRemovedWabas(env, RUN_CONCURRENCY, accountId)]
         : // Each write carries the mode too; this is for a WABA that gets none for a while.
-          wabaIds.map((wabaId) => getGatewayStubForWaba(env, wabaId).adoptStorage(storage)),
+          wabaIds.slice(0, RUN_MAX_BATCHES).map((wabaId) => getGatewayStubForWaba(env, wabaId).adoptStorage(storage)),
     );
   }
   return controlPlane.storageMode(accountId);

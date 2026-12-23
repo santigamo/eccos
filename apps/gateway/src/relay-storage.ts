@@ -55,10 +55,11 @@ export function isRelayOnly(storage: StorageStamp | null | undefined): boolean {
 }
 
 /**
- * The mode a write runs in. The owner's newer revision replaces the stamp; an older one leaves it, and
+ * The mode a write runs in. The `owner`'s newer revision replaces the stamp; an older one leaves it, and
  * the write runs in the stricter of the two, as it began under one and ends under the other. A write from
- * an account that is not the object's `owner` (a handover in progress) stamps nothing and is relay-only:
- * no account's content goes in another's object. Throws when there is neither a mode nor a stamp: storing in full is never a guess.
+ * an account that is not the owner (a handover in progress) stamps nothing and is relay-only: no account's
+ * content goes in another's object. With no owner known yet the write runs in its own mode and stamps
+ * nothing either, as what the object holds may be another account's. Throws when there is neither a mode nor a stamp: storing in full is never a guess.
  */
 export function resolveStorage(sql: SqlStorage, owner: string | null, incoming?: StorageStamp): StorageMode {
   const stamped = stampedStorage(sql);
@@ -70,13 +71,17 @@ export function resolveStorage(sql: SqlStorage, owner: string | null, incoming?:
   if (stamped?.accountId === incoming.accountId && stamped.revision >= incoming.revision) {
     return incoming.mode === "relay" ? "relay" : stamped.mode;
   }
+  if (owner !== null) stampStorage(sql, incoming);
+  return incoming.mode;
+}
+
+export function stampStorage(sql: SqlStorage, storage: StorageStamp): void {
   sql.exec(
     "INSERT INTO ops_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     STAMP_KEY,
-    JSON.stringify(incoming),
+    JSON.stringify(storage),
   );
-  if (incoming.mode === "relay") markRelayContent(sql);
-  return incoming.mode;
+  if (storage.mode === "relay") markRelayContent(sql);
 }
 
 /** Puts what waits to be forwarded or released under relay-only's rules. The mark stays with the row, so turning the mode off does not lift them. */

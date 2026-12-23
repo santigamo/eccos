@@ -284,7 +284,8 @@ it on and off with `GatewayApi.setStorageMode`, with data or without, whatever i
 
 The mode lives on the account's control-plane row (`accounts.storage_mode`) with a revision that grows
 with each change. Calls from the Worker that store content carry both, and the WABA's Durable Object keeps
-the newest it has seen (`ops_state.storage`) for its alarm. A request in flight across a change is relay-only
+the newest it has seen from the account whose data it holds (`ops_state.storage`) for its alarm. No other account's
+mode is kept there, nor marks or deletes anything: an object that names no owner asks the control plane first. A request in flight across a change is relay-only
 if either mode is, and so is what an account still writes to a WABA that has passed to another one. When the mode cannot be read, nothing is stored: the webhook answers 5xx, so Meta
 retries. A call that names no mode to an object that has none stamped is an error too, before anything is stored or
 sent. There are three exceptions:
@@ -348,7 +349,7 @@ A WABA the account removed earlier loses what is left of its 30 days: it is purg
 already connecting it, that connection wipes it, or the purge does as soon as that account removes it; the first
 account's `purge` is `pending` until then.
 
-The purge runs in batches of up to 1,000 rows and can be repeated. `setStorageMode` makes the first attempt, and the
+The purge runs in batches of up to 1,000 rows, at most 100 of them a run, and can be repeated. `setStorageMode` makes the first attempt, and the
 five-minute cron goes on until every WABA has confirmed (`storage_purges` in the control plane);
 `getStorageMode` answers `purge: "pending"` until then. A WABA does not confirm while a media download is in flight, nor
 while its object still holds a previous owner's data, which the connection in progress wipes.

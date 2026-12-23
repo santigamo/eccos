@@ -48,8 +48,8 @@ export async function bootstrapAccount(
     cp.sql.exec("UPDATE wabas SET send_state = 'verified' WHERE waba_id = ?", wabaId);
     return created?.apiKey ?? null;
   });
-  // The mode a spec's direct writes to the object run in: the routes carry it on each call.
-  await getGatewayStubForWaba(env, wabaId).adoptStorage({ ...FULL_STORAGE, accountId });
+  // As provisioning does, with the mode a spec's direct writes to the object run in: the routes carry it on each call.
+  await getGatewayStubForWaba(env, wabaId).claimOwner(accountId, null, { ...FULL_STORAGE, accountId });
   return { accountId, wabaId, apiKey: result ?? "ek-account-key" };
 }
 

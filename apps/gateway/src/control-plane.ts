@@ -3173,6 +3173,11 @@ export class EccosControlPlane extends DurableObject<Env> {
     return currentPurge(this.sql, validateWabaId(wabaId, "wabaId"));
   }
 
+  /** What a Worker of the release before `wabaPurge` calls, while a deploy or a rollback mixes them. */
+  wabaPurgeAttempt(wabaId: string): number | null {
+    return this.wabaPurge(wabaId)?.attempt ?? null;
+  }
+
   claimWabaPurges(limit: number, accountId: string | null = null): WabaPurge[] {
     return claimPurges(this.sql, limit, accountId);
   }

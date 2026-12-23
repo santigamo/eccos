@@ -68,7 +68,7 @@ function seed(i: EccosGateway) {
 
 describe("EccosGateway.eraseByPhone", () => {
   beforeEach(async () => {
-    await gatewayStub().adoptStorage(FULL_STORAGE);
+    await gatewayStub().claimOwner(FULL_STORAGE.accountId, null, FULL_STORAGE);
   });
 
   it("erases every trace of the phone across the three tables and reports counts", async () => {
