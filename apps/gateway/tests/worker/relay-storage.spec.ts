@@ -20,6 +20,8 @@ const BSUID = "US.13491208655302741918";
 const TEXT = "sentinel text 7f3a";
 const SENTINELS = [PHONE, BSUID, TEXT];
 const HOUR = 3_600_000;
+/** A message id as Meta builds it, with the customer's number inside. */
+const messageId = (number: string, tail: string) => `wamid.${btoa(`\x1c\x18${String.fromCharCode(number.length)}${number}\x15\x02\x00${tail}`)}`;
 
 let apiKey: string;
 let logged: string[];
@@ -312,6 +314,23 @@ describe("a relay-only account keeps no content", () => {
     expect(await traces()).toEqual([]);
     expect(await rows("SELECT id FROM inbound_events")).toEqual([]);
     expect(await rows("SELECT digits FROM erased_numbers")).toEqual([]);
+  });
+
+  it("erases a customer's delivered messages and sends by the number in their ids, and nobody else's", async () => {
+    const [mine, sent, status, other] = [messageId(PHONE, "IN"), messageId(PHONE, "OUT"), messageId(PHONE, "OLD"), messageId("34600000099", "IN")];
+    await data((i) => {
+      for (const id of [mine, other]) {
+        i.sql.exec("INSERT INTO inbound_events (type, message_id, payload, received_at) VALUES ('reply', ?, ?, 1)", id, JSON.stringify({ type: "reply", messageId: id }));
+      }
+      i.sql.exec("INSERT INTO inbound_events (type, transport_message_id, payload, received_at) VALUES ('read', ?, '{}', 1)", status);
+      i.sql.exec("INSERT INTO outbound_messages (transport_message_id, recipient, request, status, created_at) VALUES (?, '', '{}', 'sent', 1)", sent);
+    });
+
+    const res = await api("/privacy/erasure", { method: "POST", body: { phone: `+${PHONE}` } });
+
+    expect(await res.json()).toMatchObject({ ok: true, counts: { inboundEventsDeleted: 2, outboundMessagesDeleted: 1 } });
+    expect(await rows("SELECT message_id FROM inbound_events")).toEqual([{ message_id: other }]);
+    expect(await rows("SELECT id FROM outbound_messages")).toEqual([]);
   });
 });
 

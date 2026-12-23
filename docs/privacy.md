@@ -264,6 +264,8 @@ operator account).
     matched on the `from`/`to` inside the normalized event JSON (replies/echoes) and deleted;
   - status events (`delivered`/`read`/`failed`) carry only a Meta message id, no phone — they are
     linked through the message ids of the deleted outbound/echo rows and deleted too;
+  - Meta's message ids encode the customer's number (`src/message-id.ts`), so an event or a send that
+    keeps nothing else, as a delivered one in a relay-only account, is matched on its id and deleted;
   - `deliveries` batches (which can mix several numbers' events) are rewritten without the
     erased number's events; a batch left empty is redacted in place when terminal (the
     metadata row remains as erasure evidence) or deleted when still pending;
@@ -279,9 +281,9 @@ operator account).
     pairs with it, so history and app-state sync data that is still held raw is not written back into
     the store when it is applied.
 
-  Known limitations: (a) status events whose outbound/echo row already aged out of retention
-  can no longer be linked to the number — by then they contain no phone number or content,
-  only a Meta message id; (b) a phone number quoted inside the free text of *another*
+  Known limitations: (a) a row that keeps only a Meta message id is matched on the number
+  that id encodes, a format Meta does not document: an id without it, or an erasure by BSUID with no
+  known phone pair, does not find that row, which expires with its retention window; (b) a phone number quoted inside the free text of *another*
   contact's message is not matched (that row is the other data subject's content); (c) erasure
   covers this gateway's storage only — events already forwarded to your
   `SUBSCRIBER_WEBHOOK_URL` live in your downstream system and must be erased there separately;

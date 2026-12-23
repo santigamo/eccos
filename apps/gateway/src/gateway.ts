@@ -59,6 +59,7 @@ import {
   MediaTokenError,
 } from "./media-download";
 import { deleteMediaForWaba, deleteMediaObjects } from "./media-store";
+import { numberInMessageId } from "./message-id";
 import {
   BROADCAST_SCHEMA,
   type BroadcastRecipientRow,
@@ -3138,7 +3139,8 @@ export class EccosGateway extends DurableObject<Env> {
    *  - `inbound_events` rows are matched on `from`/`to`/`fromUserId`/`toUserId`
    *    inside the event JSON and deleted; their `messageId`s join the wamid set,
    *    and status rows (`delivered`/`read`/`failed` — which carry only a wamid)
-   *    are deleted via that set; the phone/BSUID pairs they carry widen the
+   *    are deleted via that set, as is any row whose wamid itself encodes the
+   *    number (`numberInMessageId`); the phone/BSUID pairs they carry widen the
    *    customer's keys, since content outlives the `customer_ids` pair. A relay-only
    *    account's rows name nobody, so its undelivered batches are read the same way.
    *    A `failed` status is matched too when Meta's error text holds the number;
@@ -3239,9 +3241,18 @@ export class EccosGateway extends DurableObject<Env> {
       for (const row of this.sql
         .exec(`SELECT id, recipient, transport_message_id FROM outbound_messages`)
         .toArray()) {
-        if (!keys.has(customerKeyOf(row.recipient as string) ?? "")) continue;
+        const wamid = row.transport_message_id as string | null;
+        if (!keys.has(customerKeyOf(row.recipient as string) ?? "") && !keys.has(numberInMessageId(wamid) ?? "")) continue;
         outboundIds.push(row.id as number);
-        if (row.transport_message_id) wamids.add(row.transport_message_id as string);
+        if (wamid) wamids.add(wamid);
+      }
+
+      // Rows left with only Meta's id, which still holds the number: a relay-only account's
+      // delivered events, and statuses whose message is gone.
+      for (const row of this.sql.exec(`SELECT transport_message_id, message_id FROM inbound_events`)) {
+        for (const wamid of [row.transport_message_id, row.message_id] as (string | null)[]) {
+          if (wamid && keys.has(numberInMessageId(wamid) ?? "")) wamids.add(wamid);
+        }
       }
 
       for (const row of this.sql
