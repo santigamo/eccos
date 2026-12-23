@@ -15,6 +15,7 @@ import {
   prettyJson,
   wamidTail,
 } from "../../lib/logs";
+import { isCutEvent, useRelay } from "../../lib/storage-mode";
 import { useMessages } from "../../i18n/context";
 import { logs } from "../../messages/logs";
 import { INLINE_LINK, StatusTag, Time } from "../../ui";
@@ -59,13 +60,18 @@ export interface EventDetailProps {
    * so the section renders no dead control (data rule 5). */
   onRetry?: () => void;
   retrying?: boolean;
+  /** Why the last retry of this batch did not go through: the page's own line is behind the sheet. */
+  retryError?: string | null;
 }
 
-export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retrying }: EventDetailProps) {
+export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retrying, retryError }: EventDetailProps) {
   const messages = useMessages(logs);
   const m = messages.eventSheet;
   const kind = eventKindNoun(row.type, 1, messages.kinds);
   const reading = eventReading(row.type, row.payload);
+  const cut = isCutEvent(row, reading.party);
+  // A status or a failure stored cut looks whole, so in this mode none claims to be what the server got.
+  const kept = useRelay() || cut;
   const forward = forwardReading({
     status: row.delivery_status,
     attempts: row.delivery_attempts,
@@ -151,14 +157,14 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
           // parser learns to emit later would otherwise inherit a sentence
           // about receipts that nobody checked.
           <p className="m-0 text-muted-foreground text-sm">
-            {row.transport_message_id ? m.noTextAbout(kind) : m.noText}
+            {cut ? m.notKept : row.transport_message_id ? m.noTextAbout(kind) : m.noText}
           </p>
         ) : null}
 
         <RawDisclosure
-          summary={m.rawSummary}
+          summary={kept ? m.keptSummary : m.rawSummary}
           json={prettyJson(row.payload)}
-          note={m.rawNote(others)}
+          note={kept ? undefined : m.rawNote(others)}
         />
       </SheetSection>
 
@@ -180,6 +186,11 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
           ) : null
         }
       >
+        {retryError ? (
+          <p className="m-0 border-l-2 border-destructive px-3 py-2 text-destructive-foreground text-sm" role="alert">
+            {retryError}
+          </p>
+        ) : null}
         {forward === null ? (
           // No batch to describe. Never invent one: an event ingested before
           // the event→batch link existed, or one whose batch has aged out of

@@ -10,7 +10,7 @@
  *   configure  — write subscriber config, resubscribe webhook, re-check a
  *                number's provisioning
  *   administer — API key management, Embedded Signup (/connect), export data
- *   erase      — GDPR erasure (eraseByPhone)
+ *   erase      — GDPR erasure (eraseByPhone), relay-only storage on or off
  *
  * Role matrix (minimum role per action):
  *   view: viewer+ | operate: operator+ | configure: admin+ |

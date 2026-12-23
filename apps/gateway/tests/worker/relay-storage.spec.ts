@@ -315,6 +315,34 @@ describe("a relay-only account keeps no content", () => {
   });
 });
 
+describe("an erasure with raw sync payloads left from a full period", () => {
+  const capture = (id: string) =>
+    data((i) =>
+      i.captureSyncPayload(
+        ["history"],
+        JSON.stringify({
+          entry: [{ id: TEST_WABA_ID, changes: [change("history", { history: [{ threads: [{ id: PHONE, messages: [text(id).messages[0]] }] }] })] }],
+        }),
+      ),
+    );
+
+  it.each([
+    ["does not note the number when all were applied", false, []],
+    ["notes the number and its BSUID while one is pending", true, [{ digits: PHONE }, { digits: BSUID }]],
+  ])("%s", async (_name, pending, noted) => {
+    await setMode("full");
+    await capture("wamid.APPLIED");
+    await runAlarm();
+    if (pending) await capture("wamid.PENDING");
+    await setMode("relay");
+
+    expect(await rpc().eraseByPhone(PHONE, TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+
+    expect(await rows("SELECT id FROM sync_payloads")).toHaveLength(pending ? 1 : 0);
+    expect(await rows("SELECT digits FROM erased_numbers ORDER BY digits")).toEqual(noted);
+  });
+});
+
 describe("content that comes back or goes while it waits", () => {
   it("queues only the new events of a callback that repeats a delivered one", async () => {
     await post(change("messages", text("wamid.IN1")));

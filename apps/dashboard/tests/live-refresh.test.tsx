@@ -71,6 +71,7 @@ const { Route: EventsRoute } = await import("../src/routes/events");
 const { Route: MessagesRoute } = await import("../src/routes/messages");
 const { NumberSearch, numberNoMatches } = await import("../src/components/logs/number-search");
 const { logs } = await import("../src/messages/logs");
+const { StorageModeContext } = await import("../src/lib/storage-mode");
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -164,6 +165,38 @@ describe("useAlwaysLive", () => {
       host.remove();
     }
   });
+});
+
+test("/conversations stops polling while the workspace is relay-only", async () => {
+  const { Route } = await import("../src/routes/conversations?live");
+  const Screen = (Route as unknown as { component: () => ReactElement }).component;
+  const realSetInterval = globalThis.setInterval;
+  let intervals = 0;
+  globalThis.setInterval = (() => ++intervals) as unknown as typeof setInterval;
+  const before = [loaderData, rootData, searchData] as const;
+  loaderData = { conversations: { ok: false, kind: "unreachable", error: "down" }, canSend: false };
+  rootData = { ok: false, kind: "unreachable", error: "down" };
+  searchData = {};
+  const pollsIn = async (mode: "full" | "relay") => {
+    intervals = 0;
+    const root = createRoot(document.createElement("div"));
+    await act(async () =>
+      root.render(
+        <StorageModeContext.Provider value={{ mode, purge: "done", canChange: true }}>
+          <Screen />
+        </StorageModeContext.Provider>,
+      ),
+    );
+    await act(async () => root.unmount());
+    return intervals;
+  };
+  try {
+    expect(await pollsIn("full")).toBe(1);
+    expect(await pollsIn("relay")).toBe(0);
+  } finally {
+    globalThis.setInterval = realSetInterval;
+    [loaderData, rootData, searchData] = before;
+  }
 });
 
 describe("useLiveRefresh auto", () => {

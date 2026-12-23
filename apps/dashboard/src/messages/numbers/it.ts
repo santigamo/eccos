@@ -50,11 +50,10 @@ export const it: NumbersCopy = {
   notes: {
     disconnected: "Scollegato da Meta",
     next: "Prossimo passo",
-    nextBody: (count: number, links: { conversations: ReactNode; target: ReactNode; key: ReactNode }): ReactNode[] => [
+    nextBody: (count: number, links: { conversations: ReactNode | null; target: ReactNode; key: ReactNode }): ReactNode[] => [
       count === 1 ? "Questo numero è attivo." : "Questi numeri sono attivi.",
-      " Rispondi ai clienti da ",
-      links.conversations,
-      ". Per ricevere gli eventi nel tuo sistema, ",
+      ...(links.conversations ? [" Rispondi ai clienti da ", links.conversations, "."] : []),
+      " Per ricevere gli eventi nel tuo sistema, ",
       links.target,
       "; per inviare dal tuo server, ",
       links.key,
@@ -129,9 +128,11 @@ export const it: NumbersCopy = {
   remove: {
     title: (label: string) => `Rimuovere ${label} da questo spazio di lavoro?`,
     wholeAccount: (count: number) => `Così rimuovi l'intero account WhatsApp Business, con i suoi ${count} numeri.`,
-    consequences: [
+    consequences: (relay: boolean) => [
       "Eccos smette di ricevere e inviare messaggi per questo account, inclusi invii programmati e invii di massa.",
-      "Conversazioni e file restano per 30 giorni, poi vengono eliminati. Tornano solo se questo spazio di lavoro ricollega lo stesso account entro quei 30 giorni.",
+      relay
+        ? "Ciò che Eccos conserva di questo account viene eliminato subito, senza aspettare 30 giorni, compresi gli eventi non ancora inoltrati. Non torna nemmeno se ricolleghi l'account."
+        : "Conversazioni e file restano per 30 giorni, poi vengono eliminati. Tornano solo se questo spazio di lavoro ricollega lo stesso account entro quei 30 giorni.",
       "Il numero non viene eliminato in Meta: resta nel tuo account WhatsApp Business.",
       "Per usarlo di nuovo con Eccos, collegalo con Aggiungi numero.",
     ],

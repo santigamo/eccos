@@ -9,6 +9,7 @@ import { ConversationList } from "../components/conversations/conversation-list"
 import { ConversationThread } from "../components/conversations/conversation-thread";
 import { NewConversation } from "../components/conversations/new-conversation";
 import { FailureView } from "../components/dashboard/failure";
+import { RelayEmpty } from "../components/dashboard/relay-notice";
 import { GridEmptyState } from "../components/grid/empty-state";
 import { useWhenIdle } from "../hooks/use-idle-prefetch";
 import { useConversationSearch } from "../hooks/use-conversation-search";
@@ -23,6 +24,7 @@ import { conversations as conversationsMessages } from "../messages/conversation
 import { errors } from "../messages/errors";
 import { failureCopy, loaderFailure, sendTextFailureCopy } from "../lib/failure";
 import { sendKeyed } from "../lib/send-gate";
+import { useRelay } from "../lib/storage-mode";
 import {
   conversationsSearch,
   conversationTitle,
@@ -99,7 +101,8 @@ function ConversationsPage() {
   const loaded = Route.useLoaderData();
   const { wabaId, waId, q } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
-  useAlwaysLive();
+  const relay = useRelay();
+  useAlwaysLive(!relay);
   const ready = root.ok && root.data.stage === "ready" ? root.data : null;
   const selectedWabaId = wabaId ?? ready?.scope.selectedWabaId;
   const conversations = useLastGood(loaded.conversations, selectedWabaId ?? "");
@@ -112,6 +115,14 @@ function ConversationsPage() {
   const patchRow = useRef<RowPatch | null>(null);
   const now = Date.now();
   const phones = ready?.scope.resources.wabas.find((waba) => waba.wabaId === selectedWabaId)?.phones ?? [];
+
+  if (relay) {
+    return (
+      <Page title={m.title} kicker={m.kicker}>
+        <RelayEmpty screen="conversations" />
+      </Page>
+    );
+  }
 
   if (!conversations.ok) {
     return (

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { TOOLS } from "../../src/tools";
 import type { AccountFixture } from "../stubs/gateway";
 import { ALL_SCOPES, accountResources, activeWaba, connect, consoleStub, gatewayStub, grantToken, makeActor, resetStubs, wabaIn } from "./helpers";
-import { T0, trafficFixture } from "./traffic";
+import { T0, relayTrafficFixture, trafficFixture } from "./traffic";
 
 beforeEach(resetStubs);
 
@@ -57,6 +57,7 @@ const FIXTURES: Record<string, AccountFixture> = {
       sendTemplateTest: { ok: false, code: "subscription_required", detail: null },
     },
   },
+  relay: relayTrafficFixture("acct-a", "w-live"),
   // Every write succeeds, so their success-path details are said too.
   succeeding: {
     resources: accountResources("acct-a", [activeWaba("w-live", "acct-a", ["4"])]),

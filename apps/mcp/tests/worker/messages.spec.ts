@@ -1,7 +1,8 @@
 import type { Client } from "@modelcontextprotocol/client";
 import { beforeEach, describe, expect, it } from "vitest";
 import { accountResources, activeWaba, call, connect, errorOf, gatewayStub, grantToken, listedTools, makeActor, resetStubs, wabaIn } from "./helpers";
-import { CONTENT, T0, trafficFixture } from "./traffic";
+import { RELAY_ONLY_NOTE } from "../../src/tools/storage";
+import { CONTENT, T0, relayTrafficFixture, trafficFixture } from "./traffic";
 
 beforeEach(resetStubs);
 
@@ -204,6 +205,59 @@ describe("messages_list", () => {
     const client = await connect(await grantToken(viewer()));
     expect(await listedTools(client)).toContain("messages_list");
     await client.close();
+  });
+});
+
+describe("messages_list in a relay-only workspace", () => {
+  it("lists the metadata that is kept, with no customer, and says why the rest is missing", async () => {
+    await gatewayStub.seed("acct-a", relayTrafficFixture());
+    const client = await connect(await grantToken(viewer()));
+    const outbound = await list(client, { direction: "outbound" });
+    const inbound = await list(client, { direction: "inbound" });
+    const found = await list(client, { direction: "outbound", messageId: "wamid.OUT1" });
+    const missing = await list(client, { direction: "outbound", messageId: "wamid.NOPE" });
+    await client.close();
+
+    expect(outbound.messages.map((row) => [row.messageId, row.contact, row.status, row.errorCode, row.template])).toEqual([
+      ["wamid.OUT3", null, "sent", null, null],
+      [null, null, "failed", "131030", null],
+      ["wamid.OUT1", null, "sent", null, null],
+    ]);
+    expect(inbound.messages.map((row) => [row.type, row.messageId, row.contact])).toEqual([
+      ["scheduled_failed", null, null],
+      ["reply", "wamid.IN4", null],
+      ["failed", "wamid.OUT3", null],
+      ["delivered", "wamid.OUT1", null],
+      ["message", "wamid.IN1", null],
+    ]);
+    expect(outbound.detail).toBe(`3 outbound messages on WABA waba-1. ${RELAY_ONLY_NOTE}`);
+    expect(inbound).toMatchObject({ detail: expect.stringContaining(`5 inbound messages on WABA waba-1. ${RELAY_ONLY_NOTE} Some were not forwarded`), nextTool: "deliveries_list" });
+    expect(found.detail).toBe(`Latest receipt: delivered at ${iso(2)}. ${RELAY_ONLY_NOTE}`);
+    expect(missing.detail).toBe(`WABA waba-1 has no send with messageId wamid.NOPE. ${RELAY_ONLY_NOTE}`);
+  });
+
+  it.each([
+    [{ direction: "outbound", contact: "34600111222" }, "outbound", "contact"],
+    [{ direction: "outbound", contact: "34600111222", messageId: "wamid.OUT1" }, "outbound", "contact"],
+    [{ direction: "inbound", contact: "34600111222" }, "inbound", "contact"],
+    [{ direction: "outbound", type: "template" }, "outbound", "type"],
+    [{ direction: "outbound", contact: "34600111222", type: "template" }, "outbound", "contact or type"],
+  ])("refuses a filter on what is not kept instead of answering an empty list: %j", async (args, direction, field) => {
+    await gatewayStub.seed("acct-a", relayTrafficFixture());
+    const client = await connect(await grantToken(viewer()));
+    const text = errorOf(await call(client, "messages_list", args));
+    await client.close();
+
+    expect(text).toBe(`${RELAY_ONLY_NOTE} So ${direction} messages cannot be filtered by ${field}; call again without ${field.includes(" or ") ? "them" : "it"}.`);
+  });
+
+  it("still filters inbound events by type", async () => {
+    await gatewayStub.seed("acct-a", relayTrafficFixture());
+    const client = await connect(await grantToken(viewer()));
+    const result = await list(client, { direction: "inbound", type: "reply" });
+    await client.close();
+
+    expect(result.messages.map((row) => row.id)).toEqual([4]);
   });
 });
 

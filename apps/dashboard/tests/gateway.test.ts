@@ -131,6 +131,8 @@ let fakeSessionHeaders: Headers | null = null;
 let fakeMemberships: { id: string; name?: string }[] = [{ id: "org-fixture" }];
 /** Gateway actions the fake role does NOT hold, to drive the forbidden path. */
 let fakeDeniedActions = new Set<string>();
+/** The fake member's role string; null reads it off `fakeDeniedActions`. */
+let fakeRole: string | null = null;
 /** Why the fake session fails step-up, or null when it passes. */
 let fakeStepUpRefusal: "reauth-required" | null = null;
 
@@ -146,6 +148,8 @@ const ORG_ID = "org-fixture";
 // working against the real requirePermission/verifyMembership/ForbiddenError.
 const { isStepUpRow, STEP_UP_ROWS } = await import("../src/auth/step-up");
 type Grant = Parameters<typeof isStepUpRow>[0];
+const { GATEWAY_ACTIONS } = await import("../src/auth/permissions");
+const { roleAllows } = await import("../src/auth/identity");
 const realTenant = await import("../src/auth/tenant?real-module");
 const realServerAuth = await import("../src/auth/server-auth?real-module");
 
@@ -164,7 +168,7 @@ mock.module("../src/auth/tenant", () => ({
   resolveMemberships: (...args: Parameters<typeof realTenant.resolveMemberships>) =>
     fakesActive ? Promise.resolve(fakeMemberships) : realTenant.resolveMemberships(...args),
   memberRole: (...args: Parameters<typeof realTenant.memberRole>) =>
-    fakesActive ? Promise.resolve(fakeDeniedActions.has("administer") ? "operator" : "owner") : realTenant.memberRole(...args),
+    fakesActive ? Promise.resolve(fakeRole ?? (fakeDeniedActions.has("administer") ? "operator" : "owner")) : realTenant.memberRole(...args),
 }));
 
 // The seam throws the SAME typed errors the real guards do — the boundary in
@@ -283,6 +287,10 @@ const {
   getConversationRetention,
   setConversationRetention,
   validateRetentionInput,
+  getStorageMode,
+  previewStorageMode,
+  setStorageMode,
+  validateStorageModeInput,
   listConversations,
   getConversation,
   getThreadView,
@@ -306,8 +314,15 @@ afterEach(() => {
   fakeSessionHeaders = null;
   fakeMemberships = [{ id: "org-fixture" }];
   fakeDeniedActions = new Set();
+  fakeRole = null;
   fakeStepUpRefusal = null;
 });
+
+/** The session's member holds exactly this role, with the real role matrix. */
+function actAs(role: string): void {
+  fakeRole = role;
+  fakeDeniedActions = new Set(GATEWAY_ACTIONS.filter((action) => !roleAllows(role, action)));
+}
 
 const UNCONFIGURED_ERROR = "GATEWAY service binding is not configured";
 
@@ -2893,6 +2908,7 @@ describe("step-up rows of the capability matrix", () => {
   const steppedUp: Array<[string, () => Promise<{ ok: boolean }>]> = [
     ["openConnectLink", () => openConnectLink({ data: { fresh: true } })],
     ["setConversationRetention", () => setConversationRetention({ data: { days: 90 } })],
+    ["setStorageMode", () => setStorageMode({ data: { mode: "relay", organizationId: ORG_ID } })],
     ["resubscribe", () => resubscribe()],
     ["removeNumber", () => removeNumber({ data: { wabaId: "waba-a" } })],
   ];
@@ -2912,6 +2928,7 @@ describe("step-up rows of the capability matrix", () => {
       issueApiKey: record("issueApiKey"),
       revokeApiKey: record("revokeApiKey"),
       setConversationRetention: record("setConversationRetention"),
+      setStorageMode: record("setStorageMode"),
       setSubscriberConfig: record("setSubscriberConfig"),
       resubscribe: record("resubscribe"),
       removeAccountWaba: record("removeNumber"),
@@ -2967,7 +2984,7 @@ describe("step-up rows of the capability matrix", () => {
   test("a role without the action is told so, not asked to step up", async () => {
     mutationBinding();
     fakeStepUpRefusal = "reauth-required";
-    fakeDeniedActions = new Set(["configure", "administer"]);
+    fakeDeniedActions = new Set(["configure", "administer", "erase"]);
     for (const [name, call] of steppedUp) {
       expect([name, await call()]).toMatchObject([name, { reason: "missing-permission" }]);
     }
@@ -3302,6 +3319,157 @@ describe("getConversationRetention / setConversationRetention (Settings, convers
     for (const days of [undefined, "90", 29, 3651, 90.5, Number.NaN]) {
       expect(() => validateRetentionInput({ days })).toThrow();
     }
+  });
+});
+
+describe("getStorageMode / previewStorageMode / setStorageMode (Settings, message storage)", () => {
+  /** `own`: each WABA's own forwarding target. */
+  function storageBinding(calls: unknown[][], opts: { account?: string | null; own?: (string | null)[] } = {}) {
+    const wabas = (opts.own ?? []).map((_, i) => wabaFixture("account-a", `waba-${i}`));
+    withResources({
+      listAccountResources: async () => ({ account: { accountId: "account-a", name: "A" }, keys: [], wabas, phones: [] }),
+      getStorageMode: async (...args: unknown[]) => {
+        calls.push(["get", ...args]);
+        return { mode: "relay", purge: "pending" };
+      },
+      previewStorageMode: async (...args: unknown[]) => {
+        calls.push(["preview", ...args]);
+        return { scheduledSends: 3, runningBroadcasts: 1 };
+      },
+      setStorageMode: async (...args: unknown[]) => {
+        calls.push(["set", ...args]);
+        return { mode: args[1], purge: "done" };
+      },
+      getAccountWebhook: async () => ({ url: opts.account ?? null, hasSecret: false }),
+      getSubscriberConfig: async (wabaId: unknown) => ({
+        url: opts.own?.[Number(String(wabaId).slice("waba-".length))] ?? opts.account ?? null,
+        hasSecret: false,
+        lastForward: null,
+      }),
+    });
+  }
+
+  test("the owner turns it on and off, always on the session's account, and each change is audited", async () => {
+    const calls: unknown[][] = [];
+    storageBinding(calls);
+    actAs("owner");
+    const emitted: string[] = [];
+    const original = console.info;
+    console.info = (line: string) => {
+      emitted.push(String(line));
+    };
+    try {
+      expect(await setStorageMode({ data: { mode: "relay", organizationId: ORG_ID, accountId: "account-b" } })).toEqual({
+        ok: true,
+        data: { mode: "relay", purge: "done" },
+      });
+      expect(await setStorageMode({ data: { mode: "full", organizationId: ORG_ID } })).toEqual({ ok: true, data: { mode: "full", purge: "done" } });
+    } finally {
+      console.info = original;
+    }
+    expect(calls).toEqual([
+      ["set", "account-a", "relay"],
+      ["set", "account-a", "full"],
+    ]);
+    const audits = emitted.map((line) => JSON.parse(line)).filter((line) => line.area === "audit");
+    expect(audits).toMatchObject([
+      { action: "storage_mode_set", accountId: "account-a", actorUserId: "user-1", resource: { mode: "relay" }, outcome: "success" },
+      { action: "storage_mode_set", accountId: "account-a", actorUserId: "user-1", resource: { mode: "full" }, outcome: "success" },
+    ]);
+  });
+
+  test.each(["admin", "operator", "viewer"])("a role below owner is refused the change and its preview: %s", async (role) => {
+    const calls: unknown[][] = [];
+    storageBinding(calls);
+    actAs(role);
+    for (const call of [
+      () => setStorageMode({ data: { mode: "relay", organizationId: ORG_ID } }),
+      () => setStorageMode({ data: { mode: "full", organizationId: ORG_ID } }),
+      () => previewStorageMode({ data: { organizationId: ORG_ID } }),
+    ]) {
+      expect(await call()).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  test.each([
+    ["owner", true],
+    ["owner,admin", true],
+    ["admin", false],
+    ["operator", false],
+    ["viewer", false],
+  ])("every role reads the mode, and whether it may change it: %s", async (role, canChange) => {
+    storageBinding([]);
+    actAs(role);
+    fakeStepUpRefusal = "reauth-required";
+    expect(await getStorageMode()).toEqual({ ok: true, data: { mode: "relay", purge: "pending", canChange } });
+  });
+
+  test.each([
+    ["no number and no workspace target", { own: [] }, true],
+    ["a workspace target", { account: "https://a.example", own: [null, null] }, false],
+    ["a workspace target before any number", { account: "https://a.example", own: [] }, false],
+    ["every number with its own", { own: ["https://a.example", "https://b.example"] }, false],
+    ["one number without any", { own: ["https://a.example", null] }, true],
+  ])("the preview counts what would stop and warns when messages would be kept nowhere: %s", async (_name, opts, noWebhook) => {
+    storageBinding([], opts);
+    expect(await previewStorageMode({ data: { organizationId: ORG_ID } })).toEqual({ ok: true, data: { scheduledSends: 3, runningBroadcasts: 1, noWebhook } });
+  });
+
+  test("a webhook that cannot be read fails the preview rather than say there is one", async () => {
+    storageBinding([], { own: [null] });
+    (gatewayBinding as Binding).getSubscriberConfig = async () => {
+      throw new Error("down");
+    };
+    expect(await previewStorageMode({ data: { organizationId: ORG_ID } })).toMatchObject({ ok: false, kind: "unreachable" });
+  });
+
+  test("a page of another workspace is refused its preview and its change, and the refusal is audited", async () => {
+    const calls: unknown[][] = [];
+    storageBinding(calls);
+    actAs("owner");
+    const refusal = { ok: false, kind: "forbidden", reason: "workspace-changed" };
+    const emitted: string[] = [];
+    const original = console.info;
+    console.info = (line: string) => {
+      emitted.push(String(line));
+    };
+    try {
+      expect(await previewStorageMode({ data: { organizationId: "org-other-tab" } })).toMatchObject(refusal);
+      expect(await setStorageMode({ data: { mode: "relay", organizationId: "org-other-tab" } })).toMatchObject(refusal);
+    } finally {
+      console.info = original;
+    }
+    expect(calls).toEqual([]);
+    const audits = emitted.map((line) => JSON.parse(line)).filter((line) => line.area === "audit");
+    expect(audits).toMatchObject([
+      { action: "storage_mode_set", organizationId: ORG_ID, resource: { mode: "relay" }, outcome: "denied", detail: "workspace-changed" },
+    ]);
+  });
+
+  test("a change that fails is audited as failed", async () => {
+    storageBinding([]);
+    (gatewayBinding as Binding).setStorageMode = async () => {
+      throw new Error("down");
+    };
+    const emitted: string[] = [];
+    const original = console.info;
+    console.info = (line: string) => {
+      emitted.push(String(line));
+    };
+    try {
+      expect(await setStorageMode({ data: { mode: "relay", organizationId: ORG_ID } })).toMatchObject({ ok: false, kind: "unreachable" });
+    } finally {
+      console.info = original;
+    }
+    expect(emitted.join()).toContain('"outcome":"failed"');
+  });
+
+  test("the validator takes only the two modes, and the workspace on screen", () => {
+    const organizationId = ORG_ID;
+    expect(validateStorageModeInput({ mode: "full", organizationId })).toEqual({ mode: "full", organizationId });
+    for (const mode of [undefined, null, "", "none", true]) expect(() => validateStorageModeInput({ mode, organizationId })).toThrow();
+    for (const shown of [undefined, null, ""]) expect(() => validateStorageModeInput({ mode: "full", organizationId: shown })).toThrow();
   });
 });
 

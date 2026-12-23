@@ -45,6 +45,8 @@ import type {
   SecretClaimRequest,
   PlatformWaba,
   SetWabaReferenceResult,
+  StorageMode,
+  StorageModeState,
   SubscriberConfig,
   TemplatesResult,
   WabaHealthReport,
@@ -52,6 +54,8 @@ import type {
 
 export interface AccountFixture {
   resources: AccountResources;
+  /** `full` when unset. */
+  storageMode?: StorageMode;
   subscriber?: Record<string, SubscriberConfig>;
   /** The account's own forwarding target; unset when absent. */
   accountWebhook?: AccountWebhook;
@@ -135,6 +139,10 @@ const isLive = (link: ConnectLinkSummary | undefined) => link?.state === "pendin
 export class GatewayRPC extends WorkerEntrypoint {
   async listAccountResources(accountId: string): Promise<AccountResources> {
     return owned("listAccountResources", accountId).resources;
+  }
+
+  async getStorageMode(accountId: string): Promise<StorageModeState> {
+    return { mode: owned("getStorageMode", accountId).storageMode ?? "full", purge: "done" };
   }
 
   async listApiKeys(accountId: string): Promise<AccountKeyResource[]> {

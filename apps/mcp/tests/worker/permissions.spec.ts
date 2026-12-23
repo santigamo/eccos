@@ -60,6 +60,10 @@ describe("capabilities", () => {
       for (const method of ["setSubscriberConfig", "setAccountWebhook", "setPlatformReturnOrigin", "removeAccountWaba"]) {
         expect(method in gateway).toBe(false);
       }
+      // So does what a workspace keeps (relay-only).
+      for (const method of ["setStorageMode", "previewStorageMode"]) {
+        expect(method in gateway).toBe(false);
+      }
       expect("requestElevation" in console).toBe(false);
       expect("authorize" in console).toBe(false);
     }
@@ -229,6 +233,11 @@ describe("permissions table", () => {
         // Keys are the API keys page's, which is administer; under view they are stripped.
         [consoleGateway, `/** Key metadata for the caller's account. \`administer\`, like issuing: which * keys exist is part of managing them. */`],
       ],
+    },
+    // The console does not read the mode yet: a viewer needs it to understand the messages they may read.
+    getStorageMode: {
+      action: "view",
+      evidence: [[consoleGateway, `withScopedData({ action: "view", wabaId: data?.wabaId }, (gateway, org) => gateway.readInbound(org, withoutWaba(data)),`]],
     },
     // The platform API's reads and writes have no console screen of their own; each is gated as the
     // console gates the same data: the WABA list, the status, a WABA's settings, the connection link.

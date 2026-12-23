@@ -95,6 +95,7 @@ export const es: LogsCopy = {
     },
     moment: { finished: "terminado", next: "próximo", held: "retenido" },
     contentExpired: "contenido caducado",
+    contentNotKept: "contenido no guardado",
     filterLabel: "Filtrar los lotes por estado de reenvío",
     allStates: "todos los estados",
     retryFailed: "Reintentar fallidos…",
@@ -103,7 +104,11 @@ export const es: LogsCopy = {
     empty: "Aquí aparecerán los lotes reenviados a tu servidor.",
   },
 
-  retry: { action: "Reintentar", batch: (id: number | string) => `Reintentar el lote ${id}` },
+  retry: {
+    action: "Reintentar",
+    batch: (id: number | string) => `Reintentar el lote ${id}`,
+    notKept: "Su contenido ya no se guarda, así que no se puede volver a enviar.",
+  },
 
   slots: {
     header: (placeholder: string | number) => `Cabecera {{${placeholder}}}`,
@@ -133,7 +138,9 @@ export const es: LogsCopy = {
     metaSays: "Meta dice",
     noTextAbout: (kind: string) => `Un evento ${kind} no lleva texto: informa sobre el mensaje al que se refiere.`,
     noText: "Este evento no lleva texto. Abajo está lo que recibió tu servidor.",
+    notKept: "Eccos no guardó lo que decía este evento. Estos son los datos que tiene.",
     rawSummary: "JSON del evento, exactamente lo que recibió tu servidor",
+    keptSummary: "Lo que Eccos guarda de este evento",
     rawNote: (others: number) =>
       others > 0
         ? plural("es", others, {
@@ -170,6 +177,7 @@ export const es: LogsCopy = {
     rawErrorSummary: "El error de Meta, tal como se guardó",
     whatWasSent: "Qué se envió",
     expired: "El cuerpo de la solicitud superó su plazo de retención y se ha eliminado.",
+    notKept: "Eccos no guardó el destinatario ni el contenido de este mensaje.",
     notJson: "La solicitud guardada no es JSON, así que no hay nada que leer en ella. Abajo está tal como se guardó.",
     rawRequestSummary: "Cuerpo de la solicitud, exactamente como se envió a Meta",
     template: "Plantilla",
@@ -188,6 +196,7 @@ export const es: LogsCopy = {
     title: "Reintentar reenvíos fallidos",
     introBefore: "Vuelve a enviar todos los reenvíos fallidos puestos en cola en esta ventana. Cada uno conserva su",
     introAfter: ", así que tu servidor puede descartar los repetidos. Los eventos antiguos llegan con retraso.",
+    relayWindow: "Este espacio de trabajo guarda el contenido sin entregar unas 72 horas, así que los reenvíos más antiguos no se pueden repetir.",
     from: "Desde",
     to: "Hasta",
     windowBefore: "Ambas son en tu hora local y el minuto que elijas está incluido, así que esta ventana abarca",
@@ -203,8 +212,8 @@ export const es: LogsCopy = {
     queuedAgain: (n: number) => plural("es", n, { one: `${n} reenvío puesto en cola de nuevo`, other: `${n} reenvíos puestos en cola de nuevo` }),
     skipped: (n: number) =>
       plural("es", n, {
-        one: `${n} no se pudo reenviar: su contenido superó el plazo de retención.`,
-        other: `${n} no se pudieron reenviar: su contenido superó el plazo de retención.`,
+        one: `${n} no se ha podido reenviar: su contenido ya no se conserva.`,
+        other: `${n} no se han podido reenviar: su contenido ya no se conserva.`,
       }),
     nothingInWindow: "No había reenvíos fallidos en cola en esta ventana.",
   },

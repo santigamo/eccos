@@ -65,6 +65,6 @@ export function disconnectedCopy(waba: Pick<AccountWabaResource, "disconnection"
 }
 
 /** What removing a WABA from the workspace does, for its confirmation. */
-export function removeNumberCopy(waba: Pick<AccountWabaResource, "phones">, m: NumbersCopy = en): string[] {
-  return [...(waba.phones.length > 1 ? [m.remove.wholeAccount(waba.phones.length)] : []), ...m.remove.consequences];
+export function removeNumberCopy(waba: Pick<AccountWabaResource, "phones">, m: NumbersCopy = en, relay = false): string[] {
+  return [...(waba.phones.length > 1 ? [m.remove.wholeAccount(waba.phones.length)] : []), ...m.remove.consequences(relay)];
 }

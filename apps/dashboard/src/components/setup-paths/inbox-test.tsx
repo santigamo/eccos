@@ -8,7 +8,9 @@ import { errors } from "../../messages/errors";
 import { setup } from "../../messages/setup";
 import { type FailureCopy, friendlyFailure, sendTextFailureCopy } from "../../lib/failure";
 import { FailureActionLink } from "../dashboard/failure-action";
+import { RelayNotice } from "../dashboard/relay-notice";
 import { sendKeyed, type SendGate } from "../../lib/send-gate";
+import { useRelay } from "../../lib/storage-mode";
 import {
   type Arrived,
   arrivedMessage,
@@ -47,6 +49,7 @@ export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now
   const { locale } = useLocale();
   const zone = useTimeZone();
   const { meta } = useMessages(errors);
+  const relay = useRelay();
   const [since] = useState(now);
   const [arrived, setArrived] = useState<Arrived | null>(null);
   const [sent, setSent] = useState<{ messageId: string; text: string; at: number } | null>(null);
@@ -55,7 +58,7 @@ export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now
   usePoll(async () => {
     const res = await listConversations({ data: { wabaId, limit: 10 } });
     if (res.ok) setArrived(arrivedMessage(res.data.items, since));
-  }, arrived === null);
+  }, arrived === null && !relay);
 
   usePoll(async () => {
     if (!sent) return;
@@ -74,6 +77,19 @@ export function InboxTest({ wabaId, phoneNumberId, phone, onBack, onSuccess, now
       });
     }
   }, sent !== null && outcome.state === "waiting");
+
+  // No conversation is stored to watch: the wait would never end.
+  if (relay) {
+    return (
+      <WizardCard>
+        <WizardHeading title={m.inbox.title} />
+        <RelayNotice screen="test" />
+        <WizardFooter>
+          <BackAction onClick={onBack} />
+        </WizardFooter>
+      </WizardCard>
+    );
+  }
 
   if (!arrived) {
     return (

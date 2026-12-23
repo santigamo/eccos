@@ -59,12 +59,11 @@ export const en = {
   notes: {
     disconnected: "Disconnected from Meta",
     next: "Next",
-    /** The links arrive rendered; the sentence places them. */
-    nextBody: (count: number, links: { conversations: ReactNode; target: ReactNode; key: ReactNode }): ReactNode[] => [
+    /** The links arrive rendered; the sentence places them. No `conversations` in a relay-only workspace. */
+    nextBody: (count: number, links: { conversations: ReactNode | null; target: ReactNode; key: ReactNode }): ReactNode[] => [
       count === 1 ? "This number is live." : "These numbers are live.",
-      " Reply to customers from ",
-      links.conversations,
-      ". To receive events in your own system, ",
+      ...(links.conversations ? [" Reply to customers from ", links.conversations, "."] : []),
+      " To receive events in your own system, ",
       links.target,
       "; to send from your server, ",
       links.key,
@@ -140,9 +139,11 @@ export const en = {
   remove: {
     title: (label: string) => `Remove ${label} from this workspace?`,
     wholeAccount: (count: number) => `This removes the whole WhatsApp Business account, with its ${count} numbers.`,
-    consequences: [
+    consequences: (relay: boolean) => [
       "Eccos stops receiving and sending messages for it, including scheduled sends and broadcasts.",
-      "Conversations and media are kept for 30 days, then deleted. They come back only if this workspace connects this same account again within those 30 days.",
+      relay
+        ? "What Eccos keeps for this account, events not yet forwarded included, is deleted right away instead of after 30 days. It does not come back if you connect the account again."
+        : "Conversations and media are kept for 30 days, then deleted. They come back only if this workspace connects this same account again within those 30 days.",
       "The number is not deleted in Meta: it stays in your WhatsApp Business account.",
       "To use it with Eccos again, connect it with Add number.",
     ],

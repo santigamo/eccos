@@ -15,6 +15,7 @@ import {
   prettyJson,
   requestReading,
 } from "../../lib/logs";
+import { isCutSend } from "../../lib/storage-mode";
 import { useMessages } from "../../i18n/context";
 import { errors } from "../../messages/errors";
 import { logs } from "../../messages/logs";
@@ -74,7 +75,7 @@ export function MessageDetail({ row, hasForwardingTarget, wabaId }: MessageDetai
     <div className="flex flex-col gap-4 px-4 pb-4">
       <SheetSection label={m.facts}>
         <dl className="m-0">
-          <FactRow label={m.to} value={row.recipient} mono />
+          <FactRow label={m.to} value={row.recipient || EMPTY_CELL} mono />
           <FactRow label={m.fromNumber} value={row.phone_number_id ?? EMPTY_CELL} mono />
           <FactRow
             label={m.sentAt}
@@ -154,6 +155,7 @@ function SentContent({ request, wabaId }: { request: string; wabaId?: string }) 
       </p>
     );
   }
+  if (isCutSend(request)) return <p className="m-0 text-muted-foreground text-sm">{m.notKept}</p>;
   const reading = requestReading(request, messages.slots);
   if (!reading) {
     return (

@@ -73,9 +73,12 @@ export async function saveRetentionChoice(
  */
 export function ConversationRetentionPanel({
   retention,
+  relay = false,
   onChanged,
 }: {
   retention: Result<number | null>;
+  /** The workspace is relay-only: the window has nothing to act on. */
+  relay?: boolean;
   onChanged?: () => void;
 }) {
   const m = useMessages(settings).retention;
@@ -112,7 +115,7 @@ export function ConversationRetentionPanel({
       description={m.description}
     >
       <SectionFrame>
-
+        {relay ? <p className="mt-0 mb-3 text-sm text-pretty text-muted-foreground">{m.inactive}</p> : null}
         {retention.ok ? (
           <form onSubmit={onSave} aria-busy={saving} className="flex flex-col gap-3">
             <div>

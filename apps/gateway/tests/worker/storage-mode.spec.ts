@@ -121,6 +121,7 @@ async function fill(wabaId: string): Promise<void> {
     i.sql.exec("INSERT INTO history_media (id, at, type, text) VALUES ('wamid.ORPHAN', 1, 'image', ?)", TEXT);
     i.sql.exec("INSERT INTO conversation_reads (wa_id, read_seq) VALUES (?, 1) ON CONFLICT DO NOTHING", PHONE);
     i.sql.exec("INSERT INTO platform_notices (id, received_at) VALUES (1, ?)", Date.now());
+    i.sql.exec("INSERT INTO sync_payloads_deleted (sha256) VALUES ('hash')");
     const failure = JSON.stringify({ error: { message: `to ${PHONE}`, code: 131026, error_data: { details: TEXT } } });
     i.logOutbound(null, PHONE, TEXT, "failed", failure, "scheduled", "PNID1", null, { scheduleKey: `visit-${PHONE}` });
     i.logOutbound("wamid.BULK", PHONE, "{}", "sent", null, "broadcast", "PNID1", PHONE, { broadcastId: "bc_1" });
@@ -696,6 +697,19 @@ describe("turning it off", () => {
     expect(await rows(TEST_WABA_ID, "SELECT id FROM messages WHERE direction = 'in'")).toContainEqual({ id: "wamid.AFTER" });
     expect(await rows(TEST_WABA_ID, "SELECT id FROM messages WHERE id LIKE 'wamid.IN.%' OR id LIKE 'wamid.H.%'")).toEqual([]);
     expect(await rpc().getStorageMode(TEST_ACCOUNT_ID)).toEqual({ mode: "full", purge: "done" });
+  });
+
+  it("keeps out Meta's retry of a sync webhook whose raw copy the purge deleted", async () => {
+    expect(await post(TEST_WABA_ID, history("wamid.PAST"))).toBe(200);
+    await runAlarm();
+    await stub(TEST_WABA_ID).eraseByPhone(PHONE);
+    expect(await post(TEST_WABA_ID, history("wamid.PENDING"))).toBe(200);
+    await turn("relay");
+    await turn("full");
+    for (const id of ["wamid.PAST", "wamid.PENDING"]) expect(await post(TEST_WABA_ID, history(id))).toBe(200);
+    await runAlarm();
+    expect(await rows(TEST_WABA_ID, "SELECT id FROM sync_payloads")).toEqual([]);
+    expect(await rows(TEST_WABA_ID, "SELECT id FROM messages")).toEqual([]);
   });
 
   it("carries the mode to a WABA that gets no write", async () => {

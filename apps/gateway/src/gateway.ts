@@ -50,7 +50,7 @@ import {
 import { TemplateDefinitions } from "./template-definitions";
 import type { EccosControlPlane, ForwardTarget, ForwardingRoute } from "./control-plane";
 import { getControlPlaneStub } from "./control-plane-stub";
-import { type HistoryMessage, type SyncItem, mapSyncItem, syncItems } from "./history";
+import { type HistoryMessage, type SyncItem, mapSyncItem, syncItemPairs, syncItems } from "./history";
 import {
   DOWNLOAD_TIMEOUT_MS,
   downloadMetaMedia,
@@ -100,6 +100,24 @@ import {
 } from "./scheduled";
 import { checkSendRate, sendRatePerMinute, type SendRateLimitEnv } from "./send-rate-limit";
 import { expireHeld, hasHeld, HELD_WEBHOOKS_TABLE, heldBatches, heldBatchKey, holdBatch, replaceHeld } from "./held-webhooks";
+import {
+  assertSyncPayloadsComplete,
+  deleteAppliedSyncPayloads,
+  expireSyncPayloads,
+  nextSyncExpiry,
+  SYNC_META_ERROR,
+  SYNC_PAYLOADS_DELETED_SCHEMA,
+  wasSyncPayloadDeleted,
+} from "./sync-expiry";
+import {
+  applyRules,
+  bufferRules,
+  conversationCutoff,
+  conversationRules,
+  haveWork,
+  REDACTED_PAYLOAD,
+  SEND_KEY_TTL_MS,
+} from "./retention";
 import { PHONE_ALERT_EVERY_MS, PHONE_RECONCILE_EVERY_MS, PHONE_RECONCILE_LEASE_MS } from "./phone-reconcile";
 import { deriveHealth, readHealthEvidence } from "./health";
 import { EXPORT_SECTIONS, type ExportCursor, type ExportPage, type ExportSection, readExportPage, readExportSection } from "./export-pages";
@@ -304,8 +322,6 @@ const ACTIVATION_KEY = "__activation__";
 type NotedActivation = { at: number; trigger: ActivationTrigger; connectedAt: string | null; reported?: true };
 /** Bumped on every write of SUBSCRIBER_SECRET, so a secret claim made before it goes stale. */
 const SUBSCRIBER_SECRET_REVISION_KEY = "__SUBSCRIBER_SECRET_REVISION";
-/** How long a send's idempotency key dedupes a retry. */
-export const SEND_KEY_TTL_MS = DAY_MS;
 
 /** An `Idempotency-Key`: printable ASCII, no spaces. A UUID fits, and so does any sane client key. */
 export function isIdempotencyKey(key: unknown): key is string {
@@ -450,14 +466,6 @@ export function validateSubscriberUrl(rawUrl: string): string {
  * filter). Anything else in the `config` table is considered safe connection
  * metadata (WABA/phone ids, callback URL, display phone, connected-at).
  */
-/**
- * Sentinel written to `deliveries.payload` when message content is redacted
- * (content retention expiry, or GDPR erasure of a batch whose events were all
- * removed). The column stays `TEXT NOT NULL`; a real payload is always a
- * non-empty JSON object string, so the empty string is unambiguous.
- */
-export const REDACTED_PAYLOAD = "";
-
 /**
  * Split retention windows, resolved from env with destructive-operation guards:
  * a non-numeric or non-positive value falls back to the default instead of
@@ -662,9 +670,6 @@ export class EccosGateway extends DurableObject<Env> {
       // shape, additive migrations are the only way a column arrives).
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_inbound_delivery
         ON inbound_events (delivery_id);`);
-      // Raw coexistence sync webhooks (history, contacts), cut down to this WABA's
-      // sync changes. Meta sends them once per number, so they are kept for
-      // reprocessing and are outside the retention sweep.
       this.sql.exec(HELD_WEBHOOKS_TABLE);
       // Older held rows stay NULL: SQLite's unique index lets NULLs repeat.
       ensureColumn("held_webhooks", "batch_hash");
@@ -680,6 +685,9 @@ export class EccosGateway extends DurableObject<Env> {
         id          INTEGER PRIMARY KEY,
         received_at INTEGER NOT NULL
       );`);
+      // Raw coexistence sync webhooks (history, contacts), cut down to this WABA's
+      // sync changes. Meta sends them once per number, so they are kept for
+      // reprocessing until their own terms (sync-expiry.ts).
       this.sql.exec(`CREATE TABLE IF NOT EXISTS sync_payloads (
         id          INTEGER PRIMARY KEY AUTOINCREMENT,
         fields      TEXT NOT NULL,
@@ -702,8 +710,10 @@ export class EccosGateway extends DurableObject<Env> {
       ensureColumn("sync_payloads", "error", "TEXT");
       // Failed or aborted wakes on this payload since it last made progress (processSyncBatch).
       ensureColumn("sync_payloads", "attempts", "INTEGER NOT NULL DEFAULT 0");
-      // Numbers erased by eraseByPhone. Raw payloads keep them, so processing consults
-      // this table to keep an erased number from coming back on reprocess.
+      ensureColumn("sync_payloads", "reprocessed_at", "INTEGER");
+      this.sql.exec(SYNC_PAYLOADS_DELETED_SCHEMA);
+      // Numbers erased by eraseByPhone. Raw payloads not applied yet keep them, so processing
+      // consults this table to keep an erased number from coming back.
       this.sql.exec(`CREATE TABLE IF NOT EXISTS erased_numbers (
         digits    TEXT PRIMARY KEY,
         erased_at INTEGER NOT NULL
@@ -1019,6 +1029,7 @@ export class EccosGateway extends DurableObject<Env> {
     const parts = Math.max(1, Math.ceil(bytes.length / SYNC_PART_BYTES));
     let duplicate = true;
     this.ctx.storage.transactionSync(() => {
+      if (wasSyncPayloadDeleted(this.sql, sha256)) return;
       const row = this.sql
         .exec(
           `INSERT OR IGNORE INTO sync_payloads (fields, sha256, byte_size, part_count, received_at)
@@ -1198,6 +1209,24 @@ export class EccosGateway extends DurableObject<Env> {
   /** The sweep expires held batches; make sure an alarm comes for it. */
   private async armSweep(): Promise<void> {
     await this.armBy(Date.now() + SWEEP_INTERVAL_MS);
+  }
+
+  /**
+   * The cron's daily pass (`retention-pass.ts`). With no traffic nothing else wakes this object to prune, so this arms
+   * the alarm when a row is overdue, and for the sync payloads' next expiry; with neither it arms nothing.
+   * `conversationDays` only decides whether to wake: the sweep asks for the window again.
+   */
+  async armRetention(conversationDays: number | null): Promise<void> {
+    const now = Date.now();
+    const { contentDays, deliveryDays } = resolveRetentionDays(this.env);
+    const rules = bufferRules(now, contentDays, deliveryDays);
+    if (conversationDays !== null) rules.push(...conversationRules(conversationCutoff(now, conversationDays)));
+    const at = haveWork(this.sql, rules) ? now : nextSyncExpiry(this.sql);
+    if (at !== null) await this.armBy(Math.max(at, this.nextSweepAt()));
+  }
+
+  private nextSweepAt(): number {
+    return Number(this.getConfigValue(LAST_SWEEP_KEY) ?? 0) + SWEEP_INTERVAL_MS;
   }
 
   /** Sets the alarm for `at` unless one comes earlier. */
@@ -3127,9 +3156,7 @@ export class EccosGateway extends DurableObject<Env> {
     if (!key) {
       return { ok: false, error: "invalid phone number: expected at least 5 digits or a BSUID" };
     }
-    // The list below exists for the raw sync payloads, which a relay-only account does not store.
-    const remembers =
-      !this.isRelay(storage) || this.sql.exec("SELECT 1 FROM sync_payloads LIMIT 1").toArray().length > 0;
+    const relay = this.isRelay(storage);
     const counts: ErasureCounts = {
       inboundEventsDeleted: 0,
       outboundMessagesDeleted: 0,
@@ -3139,14 +3166,13 @@ export class EccosGateway extends DurableObject<Env> {
       contactsDeleted: 0,
     };
     this.ctx.storage.transactionSync(() => {
+      // The raw sync payloads already applied: their content is in the store erased below.
+      deleteAppliedSyncPayloads(this.sql, Date.now());
+      // The erased numbers are listed for the raw payloads left. A relay-only account stores no new one.
+      const remembers = !relay || this.sql.exec("SELECT 1 FROM sync_payloads LIMIT 1").toArray().length > 0;
       // One customer may be known by a phone number and by BSUIDs: erase them all.
-      const phone = this.customerKey(key);
-      const keys = new Set([key, phone]);
-      for (const row of this.sql
-        .exec(`SELECT user_id FROM customer_ids WHERE wa_id = ? OR user_id = ?`, phone, key)
-        .toArray()) {
-        keys.add(row.user_id as string);
-      }
+      const keys = new Set([key]);
+      const pendingPairs = this.pendingSyncPairs();
 
       // 1. Inbound events whose event JSON names the customer. Meta emits phone
       //    numbers digits-only and BSUIDs whole, so LIKE on the key is a safe
@@ -3161,6 +3187,15 @@ export class EccosGateway extends DurableObject<Env> {
       const inboundIds = new Set<number>();
       for (let size = 0; size !== keys.size; ) {
         size = keys.size;
+        const known = JSON.stringify([...keys]);
+        for (const row of this.sql
+          .exec(`SELECT user_id, wa_id FROM customer_ids WHERE wa_id IN ${JSON_IDS} OR user_id IN ${JSON_IDS}`, known, known)
+          .toArray()) {
+          keys.add(row.user_id as string).add(row.wa_id as string);
+        }
+        for (const pair of pendingPairs) {
+          if (keys.has(pair.waId) || keys.has(pair.userId)) keys.add(pair.waId).add(pair.userId);
+        }
         const patterns = [...keys].map((k) => `%${k}%`);
         const likes = patterns.map(() => "payload LIKE ?").join(" OR ");
         for (const row of this.sql
@@ -3190,7 +3225,7 @@ export class EccosGateway extends DurableObject<Env> {
           if (pair) keys.add(pair.waId).add(pair.userId);
         }
       }
-      // Recorded first: a reprocess of the raw sync payloads must not bring this customer back.
+      // Recorded first: applying the raw sync payloads left must not bring this customer back.
       for (const k of keys) {
         this.sql.exec(`DELETE FROM customer_ids WHERE wa_id = ? OR user_id = ?`, k, k);
         if (remembers) this.sql.exec(`INSERT OR IGNORE INTO erased_numbers (digits, erased_at) VALUES (?, ?)`, k, Date.now());
@@ -3306,9 +3341,10 @@ export class EccosGateway extends DurableObject<Env> {
       }
       const waIdList = JSON.stringify([...waIds]);
       const mediaIds = this.mediaIdsOf(`wa_id IN ${JSON_IDS}`, waIdList);
-      counts.messagesDeleted = this.sql
-        .exec(`DELETE FROM messages WHERE wa_id IN ${JSON_IDS} RETURNING id`, waIdList)
-        .toArray().length;
+      const messages = this.sql.exec(`DELETE FROM messages WHERE wa_id IN ${JSON_IDS} RETURNING id`, waIdList).toArray();
+      counts.messagesDeleted = messages.length;
+      for (const row of messages) wamids.add(row.id as string);
+      this.sql.exec(`DELETE FROM history_media WHERE id IN ${JSON_IDS}`, JSON.stringify([...wamids]));
       counts.contactsDeleted = this.sql
         .exec(`DELETE FROM contacts WHERE wa_id IN ${JSON_IDS} RETURNING wa_id`, waIdList)
         .toArray().length;
@@ -3723,8 +3759,9 @@ export class EccosGateway extends DurableObject<Env> {
     //    (payload redacted in place; id/status/attempts/last_error/timestamps survive),
     //    and rows still `pending` are deleted outright (see pruneExpired).
     //  - delivery window: the redacted audit rows themselves are deleted.
-    let nextSweepAt = Number(this.getConfigValue(LAST_SWEEP_KEY) ?? 0) + SWEEP_INTERVAL_MS;
-    if (now >= nextSweepAt) {
+    let nextSweepAt = this.nextSweepAt();
+    const sweeps = now >= nextSweepAt;
+    if (sweeps) {
       this.pruneExpired(now, contentDays, deliveryDays);
       const expired = expireHeld(this.sql, now);
       if (expired > 0) {
@@ -3787,6 +3824,8 @@ export class EccosGateway extends DurableObject<Env> {
     const syncWake = hasMode ? await this.runSyncBatch(now) : null;
     lap("sync");
     if (syncWake !== null) wakes.push(Date.now() + syncWake);
+    // After the batch, and pending ones only when it ran and asked for no wake: then nothing will apply them.
+    if (sweeps) this.expireSync(now, hasMode && syncWake === null);
     const scheduled = hasMode ? await this.runScheduledStep() : { claimed: 0, retryAt: null };
     lap("scheduled");
     if (scheduled.retryAt !== null) wakes.push(scheduled.retryAt);
@@ -3797,6 +3836,12 @@ export class EccosGateway extends DurableObject<Env> {
     const media = await this.mediaStep(now, hasMode && !this.isRelay());
     lap("media");
     if (media.wakeAt !== null) wakes.push(media.wakeAt);
+    const syncExpiry = nextSyncExpiry(this.sql);
+    // One overdue that this sweep kept waits for the next batch, or for the cron's pass.
+    if (syncExpiry !== null && (syncExpiry > now || !sweeps)) wakes.push(Math.max(syncExpiry, nextSweepAt));
+    // An alarm set during this run (a hold, an erasure's retry) must not be pushed back.
+    const armed = await this.ctx.storage.getAlarm();
+    if (armed !== null) wakes.push(armed);
     // After the last await, so what is held or scheduled during the run is not overwritten.
     if (hasHeld(this.sql) || this.hasBillingHeld()) wakes.push(nextSweepAt);
     // Failed rows too: nothing else would wake an idle WABA for the content they still hold.
@@ -3863,9 +3908,6 @@ export class EccosGateway extends DurableObject<Env> {
     if (retention === "unavailable") return SYNC_RETRY_MS;
     const { days } = retention;
     const cutoff = days === null ? null : now - days * DAY_MS;
-    const erased = new Set(
-      this.sql.exec(`SELECT digits FROM erased_numbers`).toArray().map((row) => row.digits as string),
-    );
     let budget = SYNC_BATCH_UNITS;
     for (const row of this.sql
       .exec(`SELECT id, cursor, attempts, byte_size FROM sync_payloads WHERE processed_at IS NULL ORDER BY id`)
@@ -3890,13 +3932,14 @@ export class EccosGateway extends DurableObject<Env> {
         this.parkSyncPayload(id, now, `unreadable payload: ${String(error).slice(0, 200)}`);
         continue;
       }
+      const erased = this.erasedKeys(items);
       const cursor = Number(row.cursor);
       const end = Math.min(items.length, cursor + budget);
       let sharingOff = false;
       this.ctx.storage.transactionSync(() => {
         for (const item of items.slice(cursor, end)) {
           try {
-            sharingOff ||= this.applySyncItem(id, item, erased, now, waba, cutoff);
+            if (this.applySyncItem(id, item, erased, now, waba, cutoff)) sharingOff = true;
           } catch (error) {
             console.warn(
               JSON.stringify({ level: "warn", area: "history", event: "item-skipped", wabaId: waba, error: String(error).slice(0, 200) }),
@@ -3923,6 +3966,15 @@ export class EccosGateway extends DurableObject<Env> {
     return null;
   }
 
+  private expireSync(now: number, pendingStuck: boolean): void {
+    const unapplied = this.ctx.storage.transactionSync(() => expireSyncPayloads(this.sql, now, pendingStuck));
+    if (unapplied.length === 0) return;
+    this.syncCache = null;
+    console.warn(
+      JSON.stringify({ level: "warn", area: "history", event: "payloads-expired-unapplied", wabaId: this.wabaIdForOps(), count: unapplied.length, payloads: unapplied }),
+    );
+  }
+
   private hasPendingSyncPayloads(): boolean {
     return this.sql.exec(`SELECT 1 FROM sync_payloads WHERE processed_at IS NULL LIMIT 1`).toArray().length > 0;
   }
@@ -3944,11 +3996,11 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** The workspace's retention window in days (null keeps everything). "missing" when the
-   * control plane does not know the WABA; "unavailable" when it cannot say, which is logged:
+   * control plane does not know the WABA, or knows it as another account's than this data; "unavailable" when it cannot say, which is logged:
    * an unknown window is never guessed. */
   private async conversationRetention(): Promise<{ days: number | null } | "missing" | "unavailable"> {
     try {
-      return (await getControlPlaneStub(this.env).getConversationRetentionDaysForWaba(this.wabaIdForOps())) ?? "missing";
+      return (await getControlPlaneStub(this.env).getConversationRetentionDaysForWaba(this.wabaIdForOps(), this.ownerAccount())) ?? "missing";
     } catch (error) {
       console.warn(
         JSON.stringify({ level: "warn", area: "retention", event: "lookup-failed", wabaId: this.wabaIdForOps(), error: String(error).slice(0, 200) }),
@@ -3984,7 +4036,7 @@ export class EccosGateway extends DurableObject<Env> {
     const unit = mapSyncItem(item, waba);
     if (!unit) return false;
     if (unit.kind === "error") {
-      this.sql.exec(`UPDATE sync_payloads SET error = ? WHERE id = ?`, `Meta error ${unit.code}`, payloadId);
+      this.sql.exec(`UPDATE sync_payloads SET error = ? WHERE id = ?`, `${SYNC_META_ERROR} ${unit.code}`, payloadId);
       console.warn(
         JSON.stringify({
           level: "warn",
@@ -3996,11 +4048,13 @@ export class EccosGateway extends DurableObject<Env> {
       );
       return unit.code === SMB_APP_DATA_HISTORY_SHARING_OFF_CODE;
     }
-    if (unit.pair && (erased.has(unit.pair.waId) || erased.has(unit.pair.userId))) return false;
-    if (unit.kind === "message") this.learnCustomerPair(unit.pair);
+    const named = [unit.kind === "message" ? unit.message.waId : unit.waId, unit.pair?.waId, unit.pair?.userId];
+    if (named.some((id) => id != null && erased.has(id))) {
+      if (unit.kind === "message") this.sql.exec(`DELETE FROM history_media WHERE id = ?`, unit.message.id);
+      return false;
+    }
+    this.learnCustomerPair(unit.pair);
     if (unit.kind === "contact") {
-      if (erased.has(unit.waId)) return false;
-      this.learnCustomerPair(unit.pair);
       const waId = this.customerKey(unit.waId);
       if (unit.action === "remove") {
         // The contact stays (its messages stay); only the name Meta gave goes.
@@ -4016,7 +4070,7 @@ export class EccosGateway extends DurableObject<Env> {
       );
       return false;
     }
-    this.storeHistoryMessage(unit.message, erased, now, cutoff);
+    this.storeHistoryMessage(unit.message, now, cutoff);
     return false;
   }
 
@@ -4024,7 +4078,7 @@ export class EccosGateway extends DurableObject<Env> {
    * media placeholder takes the media reference of the message with the same id, so the
    * placeholder and the separate media webhook agree whichever arrives first. A message
    * older than `cutoff` (the workspace window) is not stored. */
-  private storeHistoryMessage(message: HistoryMessage, erased: Set<string>, now: number, cutoff: number | null): void {
+  private storeHistoryMessage(message: HistoryMessage, now: number, cutoff: number | null): void {
     if (cutoff !== null && message.at < cutoff) return;
     if (message.waId === null) {
       // A media webhook naming no customer: it completes its placeholder if one is stored,
@@ -4053,7 +4107,6 @@ export class EccosGateway extends DurableObject<Env> {
       );
       return;
     }
-    if (erased.has(message.waId)) return;
     let stored = { ...message, waId: this.customerKey(message.waId) };
     if (message.type === "media_placeholder") {
       const orphan = this.sql
@@ -4095,6 +4148,46 @@ export class EccosGateway extends DurableObject<Env> {
     );
   }
 
+  /** The phone/BSUID pairs named by the payloads still to be applied, for an erasure. */
+  private pendingSyncPairs(): ReturnType<typeof syncItemPairs> {
+    return this.sql
+      .exec(`SELECT id FROM sync_payloads WHERE processed_at IS NULL AND byte_size <= ?`, SYNC_MAX_BYTES)
+      .toArray()
+      .flatMap((row) => {
+        try {
+          return syncItems(JSON.parse(this.syncPayloadBody(row.id as number)), this.wabaIdForOps()).flatMap(syncItemPairs);
+        } catch {
+          return []; // Unreadable: the alarm parks it.
+        }
+      });
+  }
+
+  /** Every id of the erased customers: the listed ones, those `customer_ids` learned since, and those
+   * `items` pair with them, which join the list so that later payloads skip them too. */
+  private erasedKeys(items: SyncItem[]): Set<string> {
+    while (true) {
+      const erased = new Set(
+        this.sql
+          .exec(
+            `WITH RECURSIVE erased(id) AS (
+               SELECT digits FROM erased_numbers
+               UNION
+               SELECT CASE c.user_id WHEN erased.id THEN c.wa_id ELSE c.user_id END
+               FROM erased JOIN customer_ids c ON c.user_id = erased.id OR c.wa_id = erased.id
+             ) SELECT id FROM erased`,
+          )
+          .toArray()
+          .map((row) => row.id as string),
+      );
+      if (erased.size === 0) return erased;
+      const linked = items.flatMap(syncItemPairs).filter((pair) => erased.has(pair.waId) !== erased.has(pair.userId));
+      if (linked.length === 0) return erased;
+      for (const id of linked.flatMap((pair) => [pair.waId, pair.userId])) {
+        this.sql.exec(`INSERT OR IGNORE INTO erased_numbers (digits, erased_at) VALUES (?, ?)`, id, Date.now());
+      }
+    }
+  }
+
   /** The raw body of a sync payload, joined from its parts. */
   private syncPayloadBody(id: number): string {
     const chunks = this.sql
@@ -4114,20 +4207,26 @@ export class EccosGateway extends DurableObject<Env> {
    * Rebuilds the history and contact rows from the raw payloads: drops the history
    * messages and app-state names processing wrote, and clears every payload's progress,
    * so the alarm applies them all again. Live rows are untouched, and the rebuild yields
-   * what the first pass did. Exposed as a method only; there is no public route.
+   * what the first pass did. Restarts the payloads' term, so the sweep cannot delete them before
+   * they are applied again. Throws, changing nothing, once any raw payload is gone.
+   * Exposed as a method only; there is no public route.
    */
   reprocessSyncPayloads(): { payloads: number } {
     let payloads = 0;
     this.ctx.storage.transactionSync(() => {
+      assertSyncPayloadsComplete(this.sql);
       this.sql.exec(`DELETE FROM messages WHERE origin = 'history'`);
       this.sql.exec(`DELETE FROM conversation_reads WHERE wa_id NOT IN (SELECT wa_id FROM messages)`);
       this.sql.exec(`DELETE FROM history_media`);
       this.sql.exec(`DELETE FROM contacts WHERE source = 'history' AND wa_id NOT IN (SELECT wa_id FROM messages)`);
       this.sql.exec(`UPDATE contacts SET name = NULL WHERE source = 'app_state'`);
-      this.sql.exec(`UPDATE sync_payloads SET cursor = 0, processed_at = NULL, error = NULL, attempts = 0`);
+      this.sql.exec(
+        `UPDATE sync_payloads SET cursor = 0, processed_at = NULL, error = NULL, attempts = 0, reprocessed_at = ?`,
+        Date.now(),
+      );
       payloads = Number(this.sql.exec(`SELECT COUNT(*) AS n FROM sync_payloads`).one().n);
     });
-    this.ctx.storage.setAlarm(Date.now());
+    this.wakeNow();
     return { payloads };
   }
 
@@ -4411,18 +4510,14 @@ export class EccosGateway extends DurableObject<Env> {
    * address book, not a conversation, so it stays with or without messages.
    */
   async pruneConversations(now: number): Promise<void> {
+    const { wipes } = this;
     const retention = await this.conversationRetention();
-    if (typeof retention === "string" || retention.days === null) return;
-    const cutoff = now - retention.days * DAY_MS;
+    // After a wipe the window may be the previous owner's.
+    if (this.wipes !== wipes || typeof retention === "string" || retention.days === null) return;
+    const cutoff = conversationCutoff(now, retention.days);
     this.ctx.storage.transactionSync(() => {
       const mediaIds = this.mediaIdsOf(`at < ?`, cutoff);
-      this.sql.exec(`DELETE FROM messages WHERE at < ?`, cutoff);
-      this.sql.exec(`DELETE FROM conversation_reads WHERE wa_id NOT IN (SELECT wa_id FROM messages)`);
-      this.sql.exec(`DELETE FROM history_media WHERE at < ?`, cutoff);
-      this.sql.exec(
-        `DELETE FROM contacts WHERE source != 'app_state' AND wa_id NOT IN (SELECT wa_id FROM messages)`,
-      );
-      this.sql.exec(`DELETE FROM customer_ids WHERE wa_id NOT IN (SELECT wa_id FROM contacts)`);
+      applyRules(this.sql, conversationRules(cutoff));
       this.tombstoneUnreferencedMedia(mediaIds);
     });
   }
@@ -4501,53 +4596,7 @@ export class EccosGateway extends DurableObject<Env> {
    * delivery-audit. Called at most once an hour from alarm(); exposed so tests
    * can drive it directly instead of racing the throttle. */
   pruneExpired(now: number, contentDays: number, deliveryDays: number): void {
-    const contentCutoff = now - contentDays * DAY_MS;
-    const deliveryCutoff = now - deliveryDays * DAY_MS;
-    this.sql.exec(
-      `UPDATE deliveries SET payload = ? WHERE status IN ('delivered','failed') AND created_at < ? AND payload != ?`,
-      REDACTED_PAYLOAD,
-      contentCutoff,
-      REDACTED_PAYLOAD,
-    );
-    // A `pending` row past the content window is DELETED, not redacted.
-    //
-    // Redaction is right for a terminal row: the forward already happened, so
-    // what survives is audit evidence about a delivery that took place. A
-    // pending row has not been forwarded yet, and the drain does not consult
-    // retention — so a redacted pending row would still go out the moment a
-    // target is configured, and would arrive at the subscriber as a batch with
-    // an empty body. The receiver cannot tell that from a real event, so it
-    // would be worse than never sending it: the content is gone either way, and
-    // one of the two options also injects a lie into the customer's system.
-    //
-    // This rule is new because `pending` is new as a long-lived state. Before
-    // alarm() started HOLDING the drain while no forwarding target exists,
-    // every row reached `delivered` or `failed` within about an hour, so
-    // "pending rows are never touched by age" cost nothing. With the hold, a
-    // target-less WABA would otherwise keep full event payloads — message
-    // bodies and contact phone numbers — indefinitely, breaking the retention
-    // promise in docs/privacy.md for exactly the customer the hold was built
-    // for. The window is the CONTENT window, deliberately: this is a content
-    // deletion, not an audit-trail expiry.
-    // A row held for billing is unsent content too, so it goes the same way.
-    this.sql.exec(`DELETE FROM deliveries WHERE status IN ('pending', 'held') AND created_at < ?`, contentCutoff);
-    this.sql.exec(`DELETE FROM inbound_events  WHERE received_at < ?`, contentCutoff);
-    this.sql.exec(`DELETE FROM outbound_messages WHERE created_at < ?`, contentCutoff);
-    this.sql.exec(`DELETE FROM deliveries WHERE status IN ('delivered','failed') AND created_at < ?`, deliveryCutoff);
-    this.sql.exec(`DELETE FROM platform_notices WHERE received_at < ?`, deliveryCutoff);
-    this.sql.exec(`DELETE FROM send_keys WHERE created_at < ?`, now - SEND_KEY_TTL_MS);
-    // Recipients are phone numbers and message values: content, gone with the content window.
-    this.sql.exec(
-      `DELETE FROM broadcast_recipients WHERE broadcast_id IN
-        (SELECT id FROM broadcasts WHERE created_at < ? AND status != 'running')`,
-      contentCutoff,
-    );
-    this.sql.exec(`DELETE FROM broadcasts WHERE created_at < ? AND status != 'running'`, contentCutoff);
-    // A scheduled send that has not ended is kept: the client asked for it.
-    this.sql.exec(
-      `DELETE FROM scheduled_sends WHERE updated_at < ? AND status NOT IN ('pending', 'sending')`,
-      contentCutoff,
-    );
+    applyRules(this.sql, bufferRules(now, contentDays, deliveryDays));
   }
 
   /**

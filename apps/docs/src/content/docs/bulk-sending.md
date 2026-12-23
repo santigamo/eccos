@@ -49,7 +49,7 @@ Eccos checks the request before queueing anything:
 | `400` | A malformed request. When recipients are invalid, `invalid` lists them (`index`, `error`, up to 100) and nothing is queued. |
 | `403` | `account_suspended`: Eccos suspended your workspace. Or `waba_suspended`: Eccos suspended this WhatsApp Business Account only. Contact support. |
 | `404` | The WhatsApp Business Account, or the phone number, is not connected to your account. |
-| `409` | Five broadcasts are already running on this WhatsApp Business Account. Wait for one to finish or cancel one. Or `send_not_verified` / `send_blocked` (with `sendState`): the number cannot broadcast yet, see below. Or `bulk_paused` (with `reason`): see [Paused for reputation](#paused-for-reputation). |
+| `409` | Five broadcasts are already running on this WhatsApp Business Account. Wait for one to finish or cancel one. Or `send_not_verified` / `send_blocked` (with `sendState`): the number cannot broadcast yet, see below. Or `bulk_paused` (with `reason`): see [Paused for reputation](#paused-for-reputation). Or `relay_only`: the workspace is [relay-only](/relay-only). |
 | `413` | The request body is over 8 MB. Split the recipients into several broadcasts. |
 | `422` | `template_not_found` or `template_not_approved` (with `templateStatus`) for that name and language, or `idempotency_key_reused`. |
 | `502` | Eccos could not read your templates from Meta. Nothing was queued. |

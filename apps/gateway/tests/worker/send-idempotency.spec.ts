@@ -2,7 +2,8 @@ import { env, exports } from "cloudflare:workers";
 import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GatewayRPC } from "../../src/rpc";
-import { SEND_KEY_TTL_MS, type EccosGateway } from "../../src/gateway";
+import type { EccosGateway } from "../../src/gateway";
+import { SEND_KEY_TTL_MS } from "../../src/retention";
 import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 let API_KEY = "ek-test";

@@ -11,6 +11,7 @@ import {
   submitRetryFailed,
   type RetryFailedNotice,
 } from "../../lib/retry-window";
+import { useRelay } from "../../lib/storage-mode";
 import { useMessages, useTimes } from "../../i18n/context";
 import { dateTime } from "../../i18n/format";
 import { errors } from "../../messages/errors";
@@ -70,6 +71,7 @@ export function RetryFailedFields({
 }: RetryFailedFieldsProps) {
   const m = useMessages(logs).retryFailed;
   const times = useTimes();
+  const relay = useRelay();
   const reading = readWindow(from, to, m);
 
   return (
@@ -78,6 +80,7 @@ export function RetryFailedFields({
         {m.introBefore} <code className="font-mono text-xs">x-idempotency-key</code>
         {m.introAfter}
       </p>
+      {relay ? <p className={HELP}>{m.relayWindow}</p> : null}
 
       <div>
         <label htmlFor="retry-failed-from" className={LABEL}>

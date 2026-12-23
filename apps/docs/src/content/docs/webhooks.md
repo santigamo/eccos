@@ -8,7 +8,7 @@ description: "Receive WhatsApp messages and delivery statuses on your own HTTPS 
 Set the **Forwarding URL** and **Signing secret** in the console under **Webhooks**. The URL must
 be `https`, without credentials, and not a private or local host. Until a URL is set, events are
 queued, not attempted, and go out when you save one; queued events expire with the retention
-window (30 days by default). The target belongs to the workspace: every WABA you connect forwards
+window (30 days by default, 72 hours in a [relay-only](/relay-only) workspace). The target belongs to the workspace: every WABA you connect forwards
 to it, including ones connected after you set it. You can set it before your first number.
 If you set up two-factor authentication, changing or removing it asks for your code. It is set in the console only; the API
 cannot read or change it.
@@ -79,7 +79,9 @@ Aim to answer in **under 2 seconds**: store the batch, answer `2xx`, and do the 
 (a queue or a background job). A slow answer holds up the batches queued behind it.
 
 Every event is also stored, so [`GET /v1/wabas/{wabaId}/events`](/data-endpoints#events) can
-catch you up after your endpoint was down, or replace the webhook if you would rather poll.
+catch you up after your endpoint was down, or replace the webhook if you would rather poll. A
+[relay-only](/relay-only) workspace has no such copy: a batch is gone once you answer `2xx`, or 72 hours after
+it arrived.
 
 There are 6 attempts in total. After failed attempt n, the next one waits 5 s x 5^(n-1), capped
 at 1 hour, with +/-10% jitter:

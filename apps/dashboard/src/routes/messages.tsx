@@ -16,6 +16,7 @@ import { awaitingMeta } from "../lib/awaiting-meta";
 import { MessageSheet } from "../components/logs/message-sheet";
 import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { FailureView } from "../components/dashboard/failure";
+import { RelayNotice } from "../components/dashboard/relay-notice";
 import { loaderFailure, outboundErrorReading } from "../lib/failure";
 import { listOutbound } from "../server/gateway";
 import { useAddressedRow } from "../lib/addressed-row";
@@ -34,6 +35,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { LIVE_STALE_MS } from "../lib/route-stale";
+import { useRelay } from "../lib/storage-mode";
 import { useMessages, useTimes } from "../i18n/context";
 import { type ErrorCopy, errors } from "../messages/errors";
 import { en as enErrors } from "../messages/errors/en";
@@ -263,7 +265,10 @@ function messageColumns(
     columnHelper.accessor("recipient", {
       id: "recipient",
       header: m.messages.columns.to,
-      cell: (info) => <NumberLink value={info.row.original.recipient_wa_id ?? info.getValue()} log="/messages" />,
+      cell: (info) => {
+        const recipient = info.row.original.recipient_wa_id ?? info.getValue();
+        return recipient ? <NumberLink value={recipient} log="/messages" /> : EMPTY_CELL;
+      },
       meta: { cellClassName: "whitespace-nowrap" },
     }),
     messageColumn(m, onOpen),
@@ -299,6 +304,7 @@ function MessagesPage() {
   const result = Route.useLoaderData();
   const m = useMessages(logs);
   const meta = useMessages(errors).meta;
+  const relay = useRelay();
   const sw = useMessages(statusMessages).words;
   const { status, outcome, before, trail, message, wabaId, to } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
@@ -349,7 +355,8 @@ function MessagesPage() {
   const filterBar = (
     <div className={FILTER_BAR}>
       <div className="flex items-center gap-2">
-        <NumberSearch to={to} onSearch={(number) => searchNumber(number, true)} />
+        {/* No number is stored to search by. */}
+        {relay ? null : <NumberSearch to={to} onSearch={(number) => searchNumber(number, true)} />}
         <label className="sr-only" htmlFor="message-status-filter">
           {m.messages.filterLabel}
         </label>
@@ -414,6 +421,7 @@ function MessagesPage() {
 
   return (
     <Page title={m.messages.title} kicker={m.kicker} actions={refreshControls}>
+      <RelayNotice screen="messages" />
       {/* Data rule 3's count row, above the evidence it counts. Every entry is
           a door into this same page, filtered — the counts and the rows can
           never disagree because they are the same list. */}

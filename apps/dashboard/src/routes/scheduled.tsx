@@ -7,6 +7,7 @@ import type { BulkSendRefusal } from "@eccos/gateway-contract";
 import { Button } from "@/components/ui/button";
 import { MetaErrorCell } from "../components/broadcasts/meta-error-cell";
 import { FailureView } from "../components/dashboard/failure";
+import { RelayEmpty, RelayNotice } from "../components/dashboard/relay-notice";
 import { GridEmptyState } from "../components/grid/empty-state";
 import { GridPending } from "../components/grid/grid-pending";
 import { LogGrid } from "../components/grid/log-grid";
@@ -40,6 +41,7 @@ import {
 } from "../lib/scheduled";
 import { shortWhen } from "../lib/schedule-draft";
 import { normalizeSearchWabaId } from "../lib/search";
+import { useRelay } from "../lib/storage-mode";
 import { rootSendsPaused, scopedWaba } from "../lib/sends-paused";
 import { bulkRefusal } from "../lib/capabilities";
 import { BulkGateBanner } from "../components/numbers/bulk-gate-banner";
@@ -218,6 +220,7 @@ function ScheduledPage() {
   const m = useMessages(scheduledMessages);
   const zone = useTimeZone();
   const caps = useMessages(capabilities);
+  const relay = useRelay();
   const liveRefresh = useLiveRefresh("scheduled");
   const refreshControls = <RefreshControls {...liveRefresh} />;
   const [cancelling, setCancelling] = useState<ScheduledSend | null>(null);
@@ -237,7 +240,7 @@ function ScheduledPage() {
   const phones =
     ready?.scope.resources.wabas.find((waba) => waba.wabaId === selectedWabaId)?.phones ?? [];
   const { counts, nextCursor } = result.data;
-  const canSchedule = Boolean(rootRole(root)?.canOperate && selectedWabaId && phones.length > 0);
+  const canSchedule = Boolean(!relay && rootRole(root)?.canOperate && selectedWabaId && phones.length > 0);
   const waba = scopedWaba(root, wabaId);
   const refusal = bulkRefusal(waba);
   const gate = canSchedule ? <BulkGateBanner waba={waba} what="scheduled" /> : null;
@@ -270,6 +273,14 @@ function ScheduledPage() {
         onStale={() => void invalidatePage(router)}
       />
     ) : null;
+
+  if (relay && scheduledFirstRun(counts)) {
+    return (
+      <Page title={m.title} kicker={m.kicker} actions={refreshControls}>
+        <RelayEmpty screen="scheduled" />
+      </Page>
+    );
+  }
 
   if (scheduledFirstRun(counts)) {
     const path = "…/scheduled/appt-8812";
@@ -367,6 +378,7 @@ function ScheduledPage() {
         </>
       }
     >
+      <RelayNotice screen="scheduled" />
       {rootSendsPaused(root) && counts.pending > 0 ? (
         <Callout tone="warning" className="mb-4">
           {m.pausedNote(counts.pending)}

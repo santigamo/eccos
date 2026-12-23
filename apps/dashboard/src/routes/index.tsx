@@ -13,6 +13,7 @@ import { useMessages, useTimes } from "../i18n/context";
 import { status as statusMessages } from "../messages/status";
 import { humanMessageCount } from "../lib/setup-checklist";
 import { knownMetaError } from "../lib/failure";
+import { useRelay, waitingDays } from "../lib/storage-mode";
 import { errors } from "../messages/errors";
 import type { RecentSends } from "@eccos/gateway-contract";
 import type { DashboardScope, GatewayStatus } from "../server/gateway";
@@ -40,6 +41,7 @@ function StatusPage() {
   const messages = useMessages(statusMessages);
   const times = useTimes();
   const { page: m } = messages;
+  const relay = useRelay();
   useFreshRootOnMount();
 
   if (!result.ok) {
@@ -60,7 +62,7 @@ function StatusPage() {
   const reading = healthReading(
     result.data.status,
     result.hasForwardingTarget,
-    result.deployment.contentRetentionDays,
+    waitingDays(relay, result.deployment.contentRetentionDays),
     scope.resources.wabas.find((waba) => waba.wabaId === scope.selectedWabaId)?.readiness,
     messages,
     (at) => times.clock(at),

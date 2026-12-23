@@ -48,6 +48,7 @@ export default defineConfig({
         { slug: "webhooks" },
         { slug: "event-reference" },
         { slug: "data-endpoints" },
+        { slug: "relay-only" },
         { label: "Agents with eve and Chat SDK", slug: "eve" },
         {
           label: "AI agents (MCP)",

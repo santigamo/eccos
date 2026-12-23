@@ -1,6 +1,7 @@
 import { runInDurableObject, reset } from "cloudflare:test";
 import { beforeEach, afterEach, describe, expect, it } from "vitest";
-import { REDACTED_PAYLOAD, resolveRetentionDays, type EccosGateway } from "../../src/gateway";
+import { resolveRetentionDays, type EccosGateway } from "../../src/gateway";
+import { REDACTED_PAYLOAD } from "../../src/retention";
 import { bootstrapAccount, gatewayStub, runAlarm, SUBSCRIBER_URL } from "./helpers";
 
 afterEach(async () => {
