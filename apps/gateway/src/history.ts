@@ -83,6 +83,16 @@ export function syncItems(payload: unknown, wabaId: string): SyncItem[] {
   return items;
 }
 
+/** Every phone number and BSUID the item names together, on either side of a message. */
+export function syncItemPairs(item: SyncItem): NonNullable<CustomerPair>[] {
+  if (item.kind === "error") return [];
+  const pairs =
+    item.kind === "contact"
+      ? [pairOf(item.contact.phone_number, item.contact.user_id)]
+      : [pairOf(item.raw.from, item.raw.from_user_id), pairOf(item.raw.to, item.raw.to_user_id)];
+  return pairs.filter((pair) => pair !== null);
+}
+
 /** Maps one item to what the store applies, or null when it names no usable number or message. */
 export function mapSyncItem(item: SyncItem, wabaId: string): SyncUnit | null {
   if (item.kind === "error") return item;

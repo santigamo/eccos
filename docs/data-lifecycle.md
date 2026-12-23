@@ -181,24 +181,47 @@ of a number it does not register while Graph is asked for its numbers (operation
 added after onboarding"): adopted, they are ingested; otherwise deleted.
 
 Coexistence sync payloads (`sync_payloads` + `sync_payload_parts`: the raw `history` and
-`smb_app_state_sync` webhooks, split into parts under 1 MB) are **outside both windows** and are
-not expired for now — Meta sends them once per number and they cannot be fetched again. Each WABA
+`smb_app_state_sync` webhooks, split into parts under 1 MB) are **outside both windows** and have
+their own fixed terms (`src/sync-expiry.ts`). Each WABA
 stores only its own entries of a webhook and, within them, only the changes of those two fields, so
 another WABA's data or a live message in the same callback never lands here. Rows captured before
 this filter existed are not rewritten and hold the whole webhook. A repeat is recognised by the
-SHA-256 of the webhook as Meta sent it, for those older rows too. Each payload is
+SHA-256 of the webhook as Meta sent it, for those older rows too. A deleted payload leaves only that hash
+(`sync_payloads_deleted`, kept until the WABA's storage is deleted), so a late retry from Meta does not store it
+or apply it again. Each payload is
 applied to the conversation store once by the alarm, a bounded batch per wake, and keeps its
 progress (`cursor`, `processed_at`, `error`). A payload above 20 MB is parked unread, and one whose
-wakes keep failing or aborting is parked after 5 attempts, with the reason in `error`. Reprocessing
-rebuilds the history rows from these raw payloads; numbers erased with `eraseByPhone` are listed in
-`erased_numbers` and never come back that way.
+wakes keep failing or aborting is parked after 5 attempts, with the reason in `error`.
+
+| Payload | Deleted, parts included |
+|---|---|
+| Applied with no `error` | **30 days** after it was applied (`processed_at`), or at once by any `eraseByPhone` on the WABA |
+| Read to its end, but Meta reported an error in it (`Meta error …`) | **90 days** after it was read (`processed_at`), or at once by any `eraseByPhone` on the WABA |
+| Parked | **90 days** after it was parked (`processed_at`). An erasure keeps it, so it can still hold the erased person until then |
+| Pending | Kept while the alarm can still apply it, however old. When nothing will (the control plane no longer knows the WABA, or its account is relay-only; not when it cannot be asked), **90 days** after it arrived (`received_at`). An erasure keeps it, so it can still hold the erased person until then, or, once applied, until 30 days later |
+
+Reprocessing restarts the 90 days, counted from then (`reprocessed_at`), and the 30 days once the payload is
+applied again, so a rebuild has 90 days to finish before the sweep can delete what it still needs.
+
+The retention sweep deletes them, after that alarm has applied what it can, so up to an hour after the term. The payloads in the 90-day rows
+leave one `payloads-expired-unapplied` log line per sweep, with their ids and count and no content.
+The messages and contacts already applied stay. The terms hold on a WABA with no traffic: the alarm
+stays armed for the oldest due payload, and the [daily pass](#a-waba-with-no-traffic) gives it that alarm if it has none.
+
+The raw copy only serves to apply it again if it was read wrongly, and Meta sends it once per number,
+so a deleted one cannot be fetched again. Reprocessing
+(`reprocessSyncPayloads`, a method with no route) drops the history rows and rebuilds them from these
+payloads, so it refuses, changing nothing, once any payload of the WABA was deleted
+(`sync_payloads_deleted_at` in `ops_state`) or when there is none. Numbers erased with `eraseByPhone` are listed in
+`erased_numbers`, with every BSUID or number that `customer_ids`, a retained event or a payload pairs with them:
+neither a payload applied after the erasure nor a reprocess brings them back.
 
 The conversation store (`messages` + `contacts`, written from the same events and sends) is **outside both
 windows**: it is the conversation record itself, not a relay buffer. Its retention is the workspace's
 own window described above, not `CONTENT_RETENTION_DAYS`. The window is applied when history is stored
-too, so an older history message is never kept. A contact synced from the phone's address book
-(`smb_app_state_sync`) is kept whether or not it still has a message; a history or live contact left
-with no message is deleted.
+too, so an older history message is never kept. With a window set, a history or live contact left with no message is
+deleted. One synced from the phone's address book (`smb_app_state_sync`) may never have had a message: with none, it is
+deleted once the window has passed since its last update in Eccos (`contacts.updated_at`). With no window, nothing is.
 
 So after ~30 days no relay-buffer content (bodies, phone numbers) exists outside the sync payloads
 and conversation history, and the metadata-only delivery rows remain another ~60 days as
@@ -232,12 +255,26 @@ re-armed by `setAlarm()` while there is delivery work, so the sweep runs at leas
 there's pending work — and when the drain is **held** for want of a forwarding target, `alarm()`
 re-arms itself on that same hourly cadence for as long as any row is held, so a target-less
 WABA that stopped receiving traffic still ages its held content out on time. Nothing is
-re-armed once the queue is empty. The same hourly sweep applies the workspace's conversation window
+re-armed once the queue is empty, except for the sync payloads' next expiry: from then on the daily pass below wakes it. The same hourly sweep applies the workspace's conversation window
 (`pruneConversations()`): it asks the control plane once per sweep, and deletes nothing when the
-window is forever or the lookup fails. The Bun target prunes once per delivery-loop tick
+window is forever, the lookup fails, or the WABA is now another account's than the data. The Bun target prunes once per delivery-loop tick
 (`processPending()`, every 5s via `startDeliveryLoop()`). Both are simple `DELETE`/`UPDATE
 ... WHERE <timestamp> < cutoff` statements. Workers scans stay inside one WABA's object, and
 the Bun scan stays inside one self-hosted instance.
+
+### A WABA with no traffic
+
+The five-minute cron visits each WABA about once a day (`src/retention-pass.ts`), 20 per run, longest due first, in
+any status and storage mode, and in the 30 days after a removal. The object looks for a row that a window above would delete or
+redact, with the same rules the sweep applies (`src/retention.ts`), and arms its alarm only if there is one, never
+sooner than an hour after the last sweep. With nothing overdue it arms nothing, except for the sync payloads' next
+expiry. So on a WABA with no traffic a row goes up to about a day after its term.
+
+The control plane keeps each WABA's next visit in `retention_passes` until the WABA is purged. One that fails is tried
+again on a later run, behind the others due. When the control plane cannot answer the cron, no object is visited. When
+it cannot answer the alarm, conversations stay until a later pass and the forwarding buffer is still pruned, as its
+windows do not depend on the workspace. A WABA removed before removals were recorded (`waba_removals`) is in
+neither list, so the cron does not reach it: its storage has to be found and deleted by hand.
 
 ## Media objects (R2, Workers target)
 
@@ -284,7 +321,8 @@ it on and off with `GatewayApi.setStorageMode`, with data or without, whatever i
 
 The mode lives on the account's control-plane row (`accounts.storage_mode`) with a revision that grows
 with each change. Calls from the Worker that store content carry both, and the WABA's Durable Object keeps
-the newest it has seen (`ops_state.storage`) for its alarm. A request in flight across a change is relay-only
+the newest it has seen from the account whose data it holds (`ops_state.storage`) for its alarm. No other account's
+mode is kept there, nor marks or deletes anything: an object that names no owner asks the control plane first. A request in flight across a change is relay-only
 if either mode is, and so is what an account still writes to a WABA that has passed to another one. When the mode cannot be read, nothing is stored: the webhook answers 5xx, so Meta
 retries. A call that names no mode to an object that has none stamped is an error too, before anything is stored or
 sent. There are three exceptions:
@@ -335,7 +373,8 @@ purges what it stored before (`EccosGateway.purgeForRelay`, `apps/gateway/src/re
   already on its way to Meta goes out, but Eccos keeps no record of it; one still waiting its turn does not go out.
 - **Deleted:** `messages`, `contacts`, `customer_ids`, `conversation_reads`, `history_media`, the media in R2 and its
   `media` rows, `sync_payloads` and their parts, `broadcasts` and their recipients, `scheduled_sends`, and
-  `erased_numbers`, which only served to reprocess the sync payloads.
+  `erased_numbers`, which only served to reprocess the sync payloads. The hash of each deleted payload stays
+  (`sync_payloads_deleted`), so a late retry of it from Meta is not stored once the mode is off again.
 - **Cut to the table above:** `inbound_events`, `outbound_messages`, `send_keys`, and the payload of `delivered`
   `deliveries`. A send's broadcast id stays; its schedule key goes, as it is the client's own text, so a later status
   of that send reaches the subscriber without `scheduleKey`.
@@ -348,7 +387,7 @@ A WABA the account removed earlier loses what is left of its 30 days: it is purg
 already connecting it, that connection wipes it, or the purge does as soon as that account removes it; the first
 account's `purge` is `pending` until then.
 
-The purge runs in batches of up to 1,000 rows and can be repeated. `setStorageMode` makes the first attempt, and the
+The purge runs in batches of up to 1,000 rows, at most 100 of them a run, and can be repeated. `setStorageMode` makes the first attempt, and the
 five-minute cron goes on until every WABA has confirmed (`storage_purges` in the control plane);
 `getStorageMode` answers `purge: "pending"` until then. A WABA does not confirm while a media download is in flight, nor
 while its object still holds a previous owner's data, which the connection in progress wipes.
@@ -372,8 +411,9 @@ Removing a WABA unlinks it from the control plane and keeps its Durable Object a
 contacts, media and forwarding config back. After them, the five-minute cron deletes the Durable
 Object's storage and the media (`waba_purged`). A different account provisioning the same WABA, at
 any time, deletes all of it before its first configuration (`waba_data_reset`), forwarding target
-and secret included. Retention does not run on a removed WABA (its window lives in the control
-plane), so the 30 days are the bound on what a removal keeps. Pending scheduled sends are cancelled
+and secret included. The workspace's conversation window does not run on a removed WABA (it lives in
+the control plane), so the 30 days are the bound on what a removal keeps; the forwarding buffer and the
+raw sync payloads still keep their own terms. Pending scheduled sends are cancelled
 and running broadcasts stopped at the removal.
 
 A WABA removed from a relay-only account has no 30 days, nor has one removed before its account turned relay-only on:
@@ -390,7 +430,8 @@ number on demand (GDPR Art. 17): `EccosGateway.eraseByPhone(phone)`, exposed to 
 `GatewayRPC.eraseByPhone()` (service binding) and as `POST /v1/wabas/<WABA_ID>/privacy/erasure`
 (`{"phone": "+34..."}`, Bearer account key). It deletes matching `inbound_events` and
 `outbound_messages` rows, rewrites `deliveries` batches to drop the number's events (redacting
-or deleting batches left empty), and returns per-table counts as erasure evidence. Details and
+or deleting batches left empty), deletes the WABA's applied raw sync payloads, and returns per-table
+counts as erasure evidence (the raw payloads are not counted). Details and
 limitations in [docs/privacy.md](./privacy.md#erasure). In a relay-only account the rows name nobody, so the
 customer is found in what still waits to be delivered, Meta's error text included, and the number is not noted in `erased_numbers` unless
 sync payloads from an earlier `full` period remain. Erasing a person does not revoke a media id: while Meta still

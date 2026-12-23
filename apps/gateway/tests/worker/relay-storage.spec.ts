@@ -315,6 +315,34 @@ describe("a relay-only account keeps no content", () => {
   });
 });
 
+describe("an erasure with raw sync payloads left from a full period", () => {
+  const capture = (id: string) =>
+    data((i) =>
+      i.captureSyncPayload(
+        ["history"],
+        JSON.stringify({
+          entry: [{ id: TEST_WABA_ID, changes: [change("history", { history: [{ threads: [{ id: PHONE, messages: [text(id).messages[0]] }] }] })] }],
+        }),
+      ),
+    );
+
+  it.each([
+    ["does not note the number when all were applied", false, []],
+    ["notes the number and its BSUID while one is pending", true, [{ digits: PHONE }, { digits: BSUID }]],
+  ])("%s", async (_name, pending, noted) => {
+    await setMode("full");
+    await capture("wamid.APPLIED");
+    await runAlarm();
+    if (pending) await capture("wamid.PENDING");
+    await setMode("relay");
+
+    expect(await rpc().eraseByPhone(PHONE, TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+
+    expect(await rows("SELECT id FROM sync_payloads")).toHaveLength(pending ? 1 : 0);
+    expect(await rows("SELECT digits FROM erased_numbers ORDER BY digits")).toEqual(noted);
+  });
+});
+
 describe("content that comes back or goes while it waits", () => {
   it("queues only the new events of a callback that repeats a delivered one", async () => {
     await post(change("messages", text("wamid.IN1")));
@@ -410,7 +438,7 @@ describe("content that comes back or goes while it waits", () => {
   });
 });
 
-describe("a WABA's object with no mode stamped", () => {
+describe("a WABA's object with no mode or owner stamped", () => {
   const reply = { type: "reply" as const, from: PHONE, messageId: "wamid.R", text: TEXT, at: Date.now() };
   const routeDown = () => vi.spyOn(EccosControlPlane.prototype, "forwardingRoute").mockRejectedValue(new Error("control plane down"));
   const alarmAt = () => data((_, state) => state.storage.getAlarm());
@@ -421,7 +449,7 @@ describe("a WABA's object with no mode stamped", () => {
 
   beforeEach(async () => {
     await setMode("full");
-    await data((i) => void i.sql.exec("DELETE FROM ops_state WHERE key = 'storage'"));
+    await data((i) => void i.sql.exec("DELETE FROM ops_state WHERE key IN ('storage', 'owner_account')"));
   });
 
   it("refuses what would store content, and claims no send key, when the call carries no mode", async () => {
@@ -437,9 +465,11 @@ describe("a WABA's object with no mode stamped", () => {
 
   it("records a send Meta has already accepted, without its content, rather than fail", async () => {
     await gatewayStub().logOutbound("wamid.O", PHONE, JSON.stringify({ type: "text", text: { body: TEXT } }), "sent", null, "api", "PNID1");
-    await gatewayStub().settleSendKey(TEST_ACCOUNT_ID, "k", JSON.stringify({ status: 200, body: { ok: true } }));
+    await data((i) => void i.sql.exec("INSERT INTO send_keys (account_id, key, body_hash, result, created_at) VALUES (?, 'k', 'hash', NULL, ?)", TEST_ACCOUNT_ID, Date.now()));
+    await gatewayStub().settleSendKey(TEST_ACCOUNT_ID, "k", JSON.stringify({ status: 502, body: { ok: false, error: refusal(131026).body } }));
 
     expect(await rows("SELECT transport_message_id AS id, status, recipient FROM outbound_messages")).toEqual([{ id: "wamid.O", status: "sent", recipient: "" }]);
+    expect(JSON.parse(String((await rows("SELECT result FROM send_keys"))[0]!.result))).toMatchObject({ status: 502, body: { error: { error: { code: 131026 } } } });
     expect(await traces()).toEqual([]);
   });
 
@@ -535,6 +565,22 @@ describe("content received in relay-only once the account is back to full", () =
     await runAlarm();
     expect(forwarded.join()).toContain(TEXT);
     expect(await traces()).toEqual([]);
+  });
+
+  it("a release or a retry that read the mode before the switch leaves what arrived since in full", async () => {
+    const before = await storage();
+    const hold = async (messageId: string) =>
+      gatewayStub().hold("PNID1", [{ type: "reply", from: PHONE, messageId, text: TEXT, at: 1 }], await storage());
+    await hold("wamid.RELAY");
+    await setMode("full");
+    await hold("wamid.FULL");
+
+    expect(await gatewayStub().releaseHeld(["PNID1"], before)).toEqual({ released: 2, discarded: 0 });
+
+    expect(await rows("SELECT id, text FROM messages")).toEqual([{ id: "wamid.FULL", text: TEXT }]);
+    expect(await rows("SELECT relay FROM deliveries ORDER BY id")).toEqual([{ relay: 1 }, { relay: 0 }]);
+    expect(await gatewayStub().retryDelivery(2, before)).toMatchObject({ ok: true });
+    expect(await rows("SELECT relay FROM deliveries ORDER BY id")).toEqual([{ relay: 1 }, { relay: 0 }]);
   });
 
   it("is gone at 72 hours, with an alarm set for it, and what arrived in full is not", async () => {

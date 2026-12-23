@@ -1,5 +1,6 @@
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import { cutSendError, cutSendResult, eventProjection, sendKeyHash } from "./relay-storage";
+import { rememberDeletedPayloads } from "./sync-expiry";
 
 // What a WABA's object deletes when its account turns relay-only on, one bounded batch per call.
 // Every step can run twice: a retry goes on from where the last one stopped.
@@ -33,6 +34,12 @@ const DROPPED = [
   "sync_payloads",
   "erased_numbers",
 ] as const;
+
+/** What a deleted row leaves for later: the media it named, or the hash that keeps Meta's retry of a sync webhook out. */
+const LEFT_BY: Partial<Record<(typeof DROPPED)[number], string>> = {
+  messages: "json_extract(content, '$.media.id')",
+  sync_payloads: "sha256",
+};
 
 type Row = Record<string, SqlStorageValue>;
 
@@ -92,11 +99,12 @@ export function purgeBatch(sql: SqlStorage, revision: number): PurgeBatch {
     const cost = table === "sync_payload_parts" ? SYNC_PART_COST : 1;
     if (left < cost) return { counts, mediaIds, more: true };
     const limit = Math.floor(left / cost);
-    const media = table === "messages" ? "json_extract(content, '$.media.id')" : "NULL";
     const gone = sql
-      .exec(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} LIMIT ?) RETURNING ${media} AS media_id`, limit)
+      .exec(`DELETE FROM ${table} WHERE rowid IN (SELECT rowid FROM ${table} LIMIT ?) RETURNING ${LEFT_BY[table] ?? "NULL"} AS kept`, limit)
       .toArray();
-    for (const row of gone) if (row.media_id !== null) mediaIds.push(String(row.media_id));
+    const kept = gone.flatMap((row) => (row.kept === null ? [] : [String(row.kept)]));
+    if (table === "messages") mediaIds.push(...kept);
+    if (table === "sync_payloads") rememberDeletedPayloads(sql, kept);
     if (gone.length > 0) counts[table] = gone.length;
     if (gone.length === limit) return { counts, mediaIds, more: true };
     left -= gone.length * cost;

@@ -1,8 +1,9 @@
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject, reset } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { REDACTED_PAYLOAD, normalizePhoneNumber, type EccosGateway } from "../../src/gateway";
-import { bootstrapAccount, FULL_STORAGE, gatewayStub } from "./helpers";
+import { SYNC_MAX_ATTEMPTS, normalizePhoneNumber, type EccosGateway } from "../../src/gateway";
+import { REDACTED_PAYLOAD } from "../../src/retention";
+import { bootstrapAccount, FULL_STORAGE, gatewayStub, holdAlarms, runAlarm, TEST_WABA_ID } from "./helpers";
 
 afterEach(async () => {
   await reset();
@@ -68,7 +69,7 @@ function seed(i: EccosGateway) {
 
 describe("EccosGateway.eraseByPhone", () => {
   beforeEach(async () => {
-    await gatewayStub().adoptStorage(FULL_STORAGE);
+    await gatewayStub().claimOwner(FULL_STORAGE.accountId, null, FULL_STORAGE);
   });
 
   it("erases every trace of the phone across the three tables and reports counts", async () => {
@@ -154,6 +155,71 @@ describe("EccosGateway.eraseByPhone", () => {
       if (!result.ok) return;
       expect(result.counts.outboundMessagesDeleted).toBe(0);
       expect(result.counts.inboundEventsDeleted).toBe(0);
+    });
+  });
+
+  it("deletes every applied raw sync payload, keeping parked and pending ones and other people's conversations", async () => {
+    await bootstrapAccount();
+    await holdAlarms();
+    const capture = (value: Record<string, unknown>) =>
+      runInDurableObject(gatewayStub(), (i: EccosGateway) =>
+        i.captureSyncPayload(["history"], JSON.stringify({ entry: [{ id: TEST_WABA_ID, changes: [{ field: "history", value }] }] })),
+      );
+    const chat = (phone: string, id: string) => ({
+      id: phone,
+      messages: [{ from: phone, id, timestamp: "1700000000", type: "text", text: { body: `hi from ${phone}` } }],
+    });
+    await capture({ history: [{ threads: [chat(PHONE_A, "wamid.HA"), chat(PHONE_B, "wamid.HB")] }] });
+    await capture({ history: [{ errors: [{ code: 1 }] }, { threads: [chat(PHONE_A, "wamid.HA2")] }] });
+    await capture({ history: [{ threads: [chat(PHONE_A, "wamid.PARKED")] }] });
+    await runInDurableObject(gatewayStub(), (i: EccosGateway) => {
+      i.sql.exec("UPDATE sync_payloads SET attempts = ? WHERE id = 3", SYNC_MAX_ATTEMPTS);
+    });
+    await runAlarm();
+    await capture({ history: [{ threads: [chat(PHONE_A, "wamid.PENDING")] }] });
+
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      const errors = i.sql.exec("SELECT error FROM sync_payloads ORDER BY id").toArray().map((r) => r.error);
+      expect(errors).toEqual([null, "Meta error 1", expect.stringMatching(/^gave up/), null]);
+      const storeOf = (phone: string) => [
+        i.sql.exec("SELECT * FROM messages WHERE wa_id = ? ORDER BY id", phone).toArray(),
+        i.sql.exec("SELECT * FROM contacts WHERE wa_id = ?", phone).toArray(),
+      ];
+      const other = storeOf(PHONE_B);
+      expect(other.map((rows) => rows.length)).toEqual([1, 1]);
+
+      expect(await i.eraseByPhone(PHONE_A)).toMatchObject({ ok: true, counts: { messagesDeleted: 2, contactsDeleted: 1 } });
+
+      expect(i.sql.exec("SELECT id FROM sync_payloads ORDER BY id").toArray()).toEqual([{ id: 3 }, { id: 4 }]);
+      expect(i.sql.exec("SELECT payload_id AS id FROM sync_payload_parts ORDER BY id").toArray()).toEqual([{ id: 3 }, { id: 4 }]);
+      expect(storeOf(PHONE_A)).toEqual([[], []]);
+      expect(storeOf(PHONE_B)).toEqual(other);
+      expect(() => i.reprocessSyncPayloads()).toThrow(/raw sync payloads are gone/);
+      expect(storeOf(PHONE_B)).toEqual(other);
+    });
+  });
+
+  it("ignores Meta's retry of a sync webhook whose raw copy the erasure deleted", async () => {
+    await bootstrapAccount();
+    await holdAlarms();
+    const contacts = (action: string, ...phones: string[]) => {
+      const state_sync = phones.map((phone_number) => ({ type: "contact", contact: { full_name: `Name ${phone_number}`, phone_number }, action }));
+      return JSON.stringify({ entry: [{ id: TEST_WABA_ID, changes: [{ field: "smb_app_state_sync", value: { state_sync } }] }] });
+    };
+    const capture = (body: string) =>
+      runInDurableObject(gatewayStub(), (i: EccosGateway) => i.captureSyncPayload(["smb_app_state_sync"], body));
+    const added = contacts("add", PHONE_A, PHONE_B);
+    await capture(added);
+    await capture(contacts("remove", PHONE_B));
+    await runAlarm();
+    await runInDurableObject(gatewayStub(), (i: EccosGateway) => i.eraseByPhone(PHONE_A));
+
+    expect(await capture(added)).toMatchObject({ duplicate: true });
+    await runAlarm();
+    await runInDurableObject(gatewayStub(), (i: EccosGateway) => {
+      expect(i.sql.exec("SELECT id FROM sync_payloads").toArray()).toEqual([]);
+      expect(i.sql.exec("SELECT payload_id FROM sync_payload_parts").toArray()).toEqual([]);
+      expect(i.sql.exec("SELECT wa_id, name FROM contacts").toArray()).toEqual([{ wa_id: PHONE_B, name: null }]);
     });
   });
 

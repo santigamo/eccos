@@ -5,7 +5,8 @@
 import { env } from "cloudflare:workers";
 import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type EccosGateway, REDACTED_PAYLOAD } from "../../src/gateway";
+import type { EccosGateway } from "../../src/gateway";
+import { REDACTED_PAYLOAD } from "../../src/retention";
 import { GatewayRPC } from "../../src/rpc";
 import { bootstrapAccount, gatewayStub, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 

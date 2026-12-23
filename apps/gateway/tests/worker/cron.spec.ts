@@ -2,11 +2,13 @@ import { env } from "cloudflare:workers";
 import { createExecutionContext, createScheduledController, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EccosControlPlane } from "../../src/control-plane";
-import type { EccosGateway } from "../../src/gateway";
+import { EccosGateway } from "../../src/gateway";
+import { RETENTION_PASS_EVERY_MS, runRetentionPasses } from "../../src/retention-pass";
+import { SYNC_APPLIED_MAX_AGE_MS } from "../../src/sync-expiry";
 import worker from "../../src/worker";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
-import { bootstrapAccount, TEST_ACCOUNT_ID } from "./helpers";
+import { bootstrapAccount, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 const CALLBACK_URL = "https://gateway.example/webhooks/meta";
 
@@ -145,6 +147,87 @@ describe("scheduled handler", () => {
       for (const wabaId of wabas) {
         expect((await instance.getWabaRecord(TEST_ACCOUNT_ID, wabaId))?.status).toBe("active");
       }
+    });
+  });
+
+  it("arms each idle WABA's sync expiry once a day, in any status or removed, retrying the ones that fail", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    metaOkMock();
+    const statuses = ["active", "failed", "disconnected", "removed"];
+    const wabaOf = (status: string) => `WABA_CRON_IDLE_${status}`;
+    const inWaba = <T>(status: string, fn: (i: EccosGateway, state: DurableObjectState) => T | Promise<T>) =>
+      runInDurableObject(getGatewayStubForWaba(env, wabaOf(status)), fn);
+    const armedAt = () => Promise.all(statuses.map((status) => inWaba(status, (_, state) => state.storage.getAlarm())));
+    const processedAt = Date.now();
+    for (const status of statuses) {
+      await registerPending(wabaOf(status), `PN_CRON_IDLE_${status}`);
+      await runInDurableObject(getControlPlaneStub(env), async (instance: EccosControlPlane) => {
+        if (status === "removed") await instance.removeWaba(TEST_ACCOUNT_ID, wabaOf(status));
+        else instance.sql.exec("UPDATE wabas SET status = ? WHERE waba_id = ?", status, wabaOf(status));
+      });
+      // As an object left idle before payloads expired: one applied, no alarm.
+      await inWaba(status, async (i, state) => {
+        i.sql.exec(
+          "INSERT INTO sync_payloads (fields, sha256, byte_size, part_count, received_at, processed_at) VALUES ('history', 'x', 1, 1, ?, ?)",
+          processedAt,
+          processedAt,
+        );
+        await state.storage.deleteAlarm();
+      });
+    }
+    // An object still running the previous version: the call is refused.
+    await inWaba("failed", (i) => {
+      Object.assign(i, { armRetention: undefined });
+    });
+    const due = processedAt + SYNC_APPLIED_MAX_AGE_MS;
+
+    await runScheduled();
+    expect(await armedAt()).toEqual([due, null, due, due]);
+
+    await inWaba("failed", (i) => {
+      delete (i as { armRetention?: unknown }).armRetention;
+    });
+    await inWaba("active", (_, state) => state.storage.deleteAlarm());
+    await runScheduled();
+    // The failed one is retried; the active one was marked, so it is not visited again yet.
+    expect(await armedAt()).toEqual([null, due, due, due]);
+
+    // An alarm lost later, as while a rollback ran the previous version, comes back the next day.
+    await runInDurableObject(getControlPlaneStub(env), (instance: EccosControlPlane) =>
+      instance.sql.exec("UPDATE retention_passes SET next_at = next_at - ?", RETENTION_PASS_EVERY_MS),
+    );
+    await runScheduled();
+    expect(await armedAt()).toEqual([due, due, due, due]);
+  });
+
+  it("visits every WABA for retention although as many as fit in a run keep failing", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const armed: string[] = [];
+    vi.spyOn(EccosGateway.prototype, "armRetention").mockImplementation(async function (this: EccosGateway) {
+      const wabaId = this.wabaIdForOps();
+      if (["WABA_ARM_1", "WABA_ARM_2"].includes(wabaId)) throw new Error("down");
+      armed.push(wabaId);
+    });
+    for (const n of [1, 2, 3, 4]) await registerPending(`WABA_ARM_${n}`, `PN_ARM_${n}`);
+    let now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    for (let run = 0; run < 4; run++) {
+      await runRetentionPasses(env, 2);
+      now += 5 * 60_000;
+    }
+    expect(armed.sort()).toEqual(["WABA_ARM_3", "WABA_ARM_4", TEST_WABA_ID]);
+  });
+
+  it("forgets a purged WABA's retention visit, even when the pass ends after the purge", async () => {
+    await registerPending("WABA_ARM_GONE", "PN_ARM_GONE");
+    await runInDurableObject(getControlPlaneStub(env), async (instance: EccosControlPlane) => {
+      const listed = () => instance.sql.exec("SELECT waba_id FROM retention_passes WHERE waba_id = 'WABA_ARM_GONE'").toArray();
+      await instance.removeWaba(TEST_ACCOUNT_ID, "WABA_ARM_GONE");
+      expect(instance.claimRetentionPasses(20)).toContainEqual({ wabaId: "WABA_ARM_GONE", conversationDays: null });
+      expect(listed()).toEqual([{ waba_id: "WABA_ARM_GONE" }]);
+      instance.clearWabaRemoval("WABA_ARM_GONE");
+      instance.endRetentionPasses(["WABA_ARM_GONE"]);
+      expect(listed()).toEqual([]);
     });
   });
 });

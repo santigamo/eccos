@@ -5,7 +5,7 @@ import { signPayload } from "@eccos/core/signature";
 import type { EccosGateway } from "../../src/gateway";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
-import { bootstrapAccount, gatewayStub, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 /**
  * Coexistence `history` and `smb_app_state_sync` webhooks arrive once per
@@ -290,5 +290,24 @@ describe("coexistence sync capture", () => {
 
     expect((await postWebhook(body)).status).toBe(200);
     await expectEachWabaHoldsItsOwn();
+  });
+
+  it("stores nothing when Meta retries a callback naming two WABAs after an erasure in one", async () => {
+    await bootstrapTwoWabas();
+    await holdAlarms();
+    await holdAlarms(getGatewayStubForWaba(env, OTHER_WABA_ID));
+    const body = JSON.stringify(TWO_WABAS);
+    expect((await postWebhook(body)).status).toBe(200);
+    await runAlarm();
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => instance.eraseByPhone("34600000002"));
+    expect(await storedIn(TEST_WABA_ID)).toEqual([]);
+
+    expect((await postWebhook(body)).status).toBe(200);
+    await runAlarm();
+    expect(await storedIn(TEST_WABA_ID)).toEqual([]);
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      expect(instance.sql.exec("SELECT wa_id FROM contacts").toArray()).toEqual([]);
+    });
+    expect(await storedIn(OTHER_WABA_ID)).toEqual([{ fields: "smb_app_state_sync", body: OTHER_CONTACTS }]);
   });
 });
