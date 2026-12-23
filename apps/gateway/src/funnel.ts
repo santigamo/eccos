@@ -125,7 +125,11 @@ export const FUNNEL_MAIL_MAX_AGE_MS: Record<FunnelMailKind, number> = {
   paused: 3 * DAY_MS,
   // A proactive alert names a state: a day late, it is better left to the banner.
   proactive_alert: DAY_MS,
+  cancelled: 3 * DAY_MS,
 };
+
+/** The note that asks why waits this long after the cancellation, so one undone at once gets none. */
+export const CANCELLED_MAIL_DELAY_MS = 2 * HOUR_MS;
 
 /** The console's `FUNNEL_MAIL` binding (Eccos Cloud only); absent on self-host and in tests, so no email. */
 export function funnelMailer(env: Env): FunnelMailApi | null {

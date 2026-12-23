@@ -3,6 +3,9 @@ import type { FunnelMailInput, FunnelMailResult } from "@eccos/gateway-contract/
 import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts";
 import { alertLink, alertOwner } from "../lib/proactive-alerts";
 import { LOCAL_ORIGIN } from "../auth/config";
+import { billingFor } from "../billing/context";
+import type { Creem } from "../billing/creem";
+import { statusForSubscription } from "../billing/plan";
 import { ConsoleMailSender, deriveIdempotencyKey, mailLocale, MailProviderError, type MailSender, type MailTemplate } from "../auth/mail";
 import { ReccadoMailSender } from "../auth/mail-reccado";
 import { dateLocale } from "../i18n/format";
@@ -12,9 +15,14 @@ import { mail as mailCopy } from "../messages/mail";
 
 /**
  * A ledger row's kind: the gateway's, plus the console's own recovery email. A proactive alert
- * is one row per raise (`alertLedgerKind`), so the same category may mail again a week later.
+ * is one row per raise (`alertLedgerKind`), so the same category may mail again a week later,
+ * and a cancellation one per subscription.
  */
-export type FunnelKind = Exclude<FunnelMailInput["kind"], "proactive_alert"> | "recovery" | `alert:${string}`;
+export type FunnelKind =
+  | Exclude<FunnelMailInput["kind"], "proactive_alert" | "cancelled">
+  | "recovery"
+  | `alert:${string}`
+  | `cancelled:${string}`;
 
 /** `alert:<category>:<waba or account>:<raisedAt>`, the gateway's raise. */
 export function alertLedgerKind(alert: ProactiveAlert): `alert:${string}` {
@@ -25,6 +33,8 @@ export interface FunnelDeps {
   db: D1Database;
   mail: MailSender;
   gateway: Pick<GatewayApi, "getOrganizationAccountLink" | "listAccountResources" | "getAccountBilling">;
+  /** Null while billing is off. Read only for a cancellation: a half-set billing config throws. */
+  creem: () => Pick<Creem, "subscription"> | null;
   /** The console origin every link points at. */
   origin: string;
   now?: () => number;
@@ -53,6 +63,7 @@ export function funnelDeps(env: Cloudflare.Env): FunnelDeps {
     db: env.DB,
     mail: funnelMailSender(env),
     gateway: env.GATEWAY,
+    creem: () => billingFor(env)?.creem ?? null,
     origin: env.BETTER_AUTH_URL?.trim() || LOCAL_ORIGIN,
   };
 }
@@ -171,6 +182,8 @@ function compose(input: FunnelMailInput, phone: string | undefined, origin: stri
         },
       };
     }
+    case "cancelled":
+      return { template: "funnel-cancelled", variables: () => ({}) };
     case "never_activated_warning":
       return {
         template: "funnel-never-activated",
@@ -184,8 +197,14 @@ function compose(input: FunnelMailInput, phone: string | undefined, origin: stri
   }
 }
 
+function ledgerKind(input: FunnelMailInput): FunnelKind {
+  if (input.kind === "proactive_alert") return alertLedgerKind(input.alert);
+  if (input.kind === "cancelled") return `cancelled:${input.subscriptionId}`;
+  return input.kind;
+}
+
 /** The status each email is still true in: once the account subscribes it is stale. `activated` already happened. */
-const ONLY_UNSUBSCRIBED: Partial<Record<FunnelKind, BillingStatus>> = {
+const ONLY_WHILE: Partial<Record<FunnelMailInput["kind"], BillingStatus>> = {
   window_ending: "setup",
   activation_nudge: "setup",
   never_activated_warning: "setup",
@@ -198,16 +217,20 @@ export async function sendFunnelEmail(deps: FunnelDeps, input: FunnelMailInput):
   if (!link || link.status !== "active" || link.accountId !== input.accountId) {
     return { status: "skipped", reason: "not_linked" };
   }
-  const stillIn = input.kind === "proactive_alert" ? undefined : ONLY_UNSUBSCRIBED[input.kind];
+  const stillIn = ONLY_WHILE[input.kind];
   if (stillIn) {
     const billing = await deps.gateway.getAccountBilling(input.accountId);
     if (billing && billing.billingStatus !== stillIn) return { status: "skipped", reason: "subscribed" };
   }
-  // An alert carries its own number.
-  const phone = input.kind === "proactive_alert" ? undefined : (await deps.gateway.listAccountResources(input.accountId)).phones[0]?.displayPhoneNumber;
+  if (input.kind === "cancelled") {
+    // Creem's word, not the stored status: a late webhook or reconcile may have written over an undo.
+    const subscription = await deps.creem()?.subscription(input.subscriptionId);
+    if (!subscription || statusForSubscription(subscription.status) !== "cancelled") return { status: "skipped", reason: "subscribed" };
+  }
+  // An alert carries its own number, and the cancellation note names none.
+  const phone = input.kind === "proactive_alert" || input.kind === "cancelled" ? undefined : (await deps.gateway.listAccountResources(input.accountId)).phones[0]?.displayPhoneNumber;
   const { template, variables } = compose(input, phone, deps.origin);
-  const kind = input.kind === "proactive_alert" ? alertLedgerKind(input.alert) : input.kind;
-  return deliver(deps, { accountId: input.accountId, organizationId: input.organizationId, kind }, template, variables);
+  return deliver(deps, { accountId: input.accountId, organizationId: input.organizationId, kind: ledgerKind(input) }, template, variables);
 }
 
 /**
@@ -247,8 +270,8 @@ export async function deliver(
         locale: to.locale,
         to: to.email,
         variables: { name: to.name, ...variables(to.locale, to.timeZone) },
-        // A recurring kind keys on its row too, or the provider would dedupe next week's alert into this one.
-        idempotencyKey: await deriveIdempotencyKey(template, to.email, row.kind.startsWith("alert:") ? `${row.accountId}:${row.kind}` : row.accountId),
+        // A recurring kind (`<name>:<which>`) keys on its row too, or the provider would dedupe next week's alert into this one.
+        idempotencyKey: await deriveIdempotencyKey(template, to.email, row.kind.includes(":") ? `${row.accountId}:${row.kind}` : row.accountId),
       });
     } catch (err) {
       if (!(err instanceof MailProviderError && err.kind === "idempotency_conflict")) throw err;
