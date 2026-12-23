@@ -200,7 +200,8 @@ so each token's expiry is read at connect rather than assumed.
   number reads) are not watched. A bare 401 on a media download does not count. Nothing is
   claimed while ops alerts are off. The post is one attempt, never retried: if it failed, only the
   `area = ops-alert` warning in the logs says so. An alerted token stays quiet until the WABA is
-  reconnected through Embedded Signup.
+  reconnected through Embedded Signup. The alert names no WABA: see
+  [From an ops alert to the customer](#from-an-ops-alert-to-the-customer).
 
 To renew an expiring token, reconnect the number through Embedded Signup under the current config.
 
@@ -218,6 +219,26 @@ wrangler tail --format=json | jq 'select(.correlationId=="<id>")'
 Or: Cloudflare dashboard → Workers & Pages → `eccos` → Logs (Real-time Logs / Workers Logs).
 `head_sampling_rate: 1` in `wrangler.jsonc` means 100% of invocations are captured — appropriate
 for the current early volume; revisit if traffic grows enough to make log volume/cost a concern.
+
+### From an ops alert to the customer
+
+An ops alert on Telegram never names the customer: it carries the kind of problem, codes, counts and,
+when it is about one WABA, a last line `Ref <8 hex characters>`. The reference is random and means
+nothing outside the logs, where `sendOpsAlert` (`apps/gateway/src/ops-alert.ts`) writes it beside the
+ids just before it posts:
+
+1. In Workers & Pages → `eccos` → Observability, filter `ref = <reference>` over the time of the
+   alert. One line answers, `event = alert-reference`, with the ids that alert has: `wabaId`, and
+   `accountId`, `phoneNumberId` or `entityId` (Meta's business portfolio or phone number id).
+2. Filter on that `wabaId` for what happened around it (events in
+   [observability.md](observability.md#alerts-telegram-hq-eccos-ops)).
+3. For the customer, find that `wabaId` in `bun run ops:usage` ([Usage](#usage)): it lists each
+   active WABA with its organization's name, or its account id when no organization is linked. It
+   leaves out a WABA that is not active: for one, go by the `accountId` in its log lines.
+
+The line lives only as long as Workers Logs keeps it, so look the reference up while the alert is
+recent: nothing else stores it. An alert about the platform rather than one WABA (the daily Meta
+check's) has no reference; its text names the log event to look for.
 
 ## Incident + rollback runbook
 
@@ -494,7 +515,8 @@ to its reputation (`bulk-pause.ts`); messages to one person still go out:
 
 New broadcasts and scheduled sends answer `409 bulk_paused`; running ones wait instead of ending.
 A delivered status never lifts a pause. Each change logs `bulk_paused` or `bulk_pause_lifted` (ids,
-`reason`, `source`) and posts to the Telegram ops topic. To lift either reason over the remote
+`reason`, `source`) and posts the change, without the ids, to the Telegram ops topic
+([find the customer](#from-an-ops-alert-to-the-customer)). To lift either reason over the remote
 binding, once the customer has dealt with the cause:
 
 - `GatewayRPC.liftBulkPause(wabaId)`: returns `{ lifted, sendState }`, `lifted` being the reason
@@ -508,8 +530,9 @@ A newer `368` pauses again, even after `quality_red` was lifted meanwhile; one o
 
 Meta's `account_alerts` webhook (messaging limit eligibility, identity verification, official
 business account, profile photo) is logged as `webhook_account_alert` with ids and enums only; a
-`CRITICAL` or `WARNING` one also posts to the Telegram ops topic. Meta's free-text description,
-which can name the business portfolio, is never logged.
+`CRITICAL` or `WARNING` one also posts its enums, without the ids, to the Telegram ops topic
+([find the customer](#from-an-ops-alert-to-the-customer)). Meta's free-text description, which can
+name the business portfolio, is never logged or sent.
 
 ## Coexistence sync failures (eccos-vss)
 
@@ -786,9 +809,9 @@ while `mayAddNumber` allows one more (a `setup`, `paused`, `closed` or `cancelle
 none), never one another WABA has, and queues `waba_connected` with the new phones. The held batches
 of adopted numbers are then ingested and the rest discarded; until the next window, an unknown
 number's batches are ignored as `phone_not_registered`. A read that failed or found nothing to adopt
-alerts ops at most once a day per WABA. A WABA that left `active` meanwhile, or one with a reconnect
-waiting in `wabas.reprovision` (Graph is not asked with the token it may replace), keeps what is held
-and lets the next batch start another read: the reconnect's completion releases with its phones.
+alerts ops at most once a day per WABA ([find it](#from-an-ops-alert-to-the-customer)). A WABA that
+left `active` meanwhile, or one with a reconnect waiting in `wabas.reprovision` (Graph is not asked
+with the token it may replace), keeps what is held and lets the next batch start another read: the reconnect's completion releases with its phones.
 Only the run that started a reconcile ends it. The daily billing reconcile bills the new number. A
 `disconnected` WABA's unknown numbers are ignored, as before.
 

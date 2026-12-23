@@ -57,6 +57,7 @@ async function readQuality(env: Env, accountId: string, wabaId: string, token: s
         await sendOpsAlert(
           env,
           "Eccos: Meta reports numbers of several WABAs as dropped off the Cloud API within a few hours. None is stopped until it has lasted 6 hours. Check Meta's status. Logs: waba_phone_drop_held.",
+          null,
         );
       }
     }
@@ -113,6 +114,7 @@ export async function checkActiveWabas(env: Env, limit = 20): Promise<void> {
     await sendOpsAlert(
       env,
       `Eccos: the daily Meta check got ${refused.length} definitive refusals out of ${checked.length} WABAs in one run (${verdicts}). Nothing was marked disconnected. Check the Meta app and its tokens. Logs: waba_meta_check_suspended.`,
+      null,
     );
   }
 }

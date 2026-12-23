@@ -62,6 +62,7 @@ export interface Ui {
   privacy: string;
   terms: string;
   dataDeletion: string;
+  legalNotice: string;
   migration: string;
   connect: string;
   /** The "frequently asked" band on the landing. */

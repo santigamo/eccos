@@ -110,8 +110,16 @@ The console's removal also writes an audit line, `area = audit`, `action = waba_
 Alerts are for platform problems, not one customer's own systems. A customer's failing or
 paused endpoint (`delivery-failed`, `circuit_open`) and held webhooks that expired
 (`held_expired`) raise no alert: they appear only in the logs (see the queries below).
-Both alerts are off unless the `OPS_TELEGRAM_*` secrets are set; a post that failed is not retried
-and logs an `area = ops-alert` warning.
+All of them are off unless the `OPS_TELEGRAM_*` secrets are set; a post that failed is not retried
+and logs an `area = ops-alert` warning (`send-rejected` or `send-error`).
+
+No alert carries an account, WABA, phone number or portfolio id, a name or a number. One about a
+WABA ends in `Ref <reference>`, random and new each time, and this line pairs it with the ids (see
+[operations.md](operations.md#from-an-ops-alert-to-the-customer)):
+
+| `event` | `area` | Fields |
+|---|---|---|
+| `alert-reference` | `ops-alert` | `ref`, plus the ids the alert has: `accountId`, `wabaId`, `phoneNumberId`, `entityId`. Written just before the post, so it is there even if the post failed. None while alerts are off |
 
 - **Inbound messages are being dropped:** an active WABA's messages lack a field the parser needs,
   so Meta changed a shape and that customer's messages are neither stored nor forwarded. Fires at
@@ -119,9 +127,15 @@ and logs an `area = ops-alert` warning.
   Matching logs: `webhook_dropped`.
 - **WhatsApp token rejected:** Meta answered a Graph call with error 190, so it revoked our access
   to that WABA (see [operations.md](operations.md#meta-token-expiry)).
+- **Bulk sends paused or lifted:** a WABA's broadcasts and scheduled sends stopped or may go on (see
+  [operations.md](operations.md#bulk-pause)). Matching logs: `bulk_paused`, `bulk_pause_lifted`.
+- **Meta account alert:** Meta sent a `CRITICAL` or `WARNING` `account_alerts` change. Matching logs:
+  `webhook_account_alert`.
 - **Daily Meta check refused several WABAs at once:** two or more definitive refusals in one cron
   run, so nothing was marked disconnected. At most once a day. Matching logs:
-  `waba_meta_check_suspended`. A single WABA disconnected raises no alert.
+  `waba_meta_check_suspended`. A single WABA disconnected raises no alert. It shares that daily
+  limit with the alert for several WABAs' numbers dropping within hours (`waba_phone_drop_held`).
+  Neither is about one WABA, so neither carries a reference.
 - **A number could not be adopted:** an active WABA gets messages for a number Eccos could not
   adopt (`waba_phone_reconcile` outcome `subscription_required`, `registered_elsewhere`, `not_listed`
   or `failed`), so they are discarded. At most once a
@@ -147,6 +161,7 @@ and logs an `area = ops-alert` warning.
    `reason = budget` for slow ones); group by `wabaId`; calculate `count`, `max(failures)`.
 8. **Held webhooks lost.** Filter `event = held_expired`; group by `wabaId`; calculate
    `sum(eventCount)`.
+9. **Whom an ops alert is about.** Filter `ref = <reference>`, the last line of the Telegram message.
 
 To follow one webhook end to end, filter on its `correlationId` (the `cf-ray`) for the worker
 lines. Then use `wabaId` and `deliveryId` for the Durable Object lines that follow.

@@ -243,6 +243,11 @@ export const PAGES: { url: string; title: string; answers: string }[] = [
     answers: "How a business or an end user requests deletion of their data, and what gets deleted.",
   },
   {
+    url: "https://eccos.chat/legal",
+    title: "Legal notice",
+    answers: "Who owns Eccos and eccos.chat, with the identification and contact details Spanish law requires.",
+  },
+  {
     url: "https://github.com/santigamo/eccos",
     title: "Source repository (GitHub, MIT)",
     answers:

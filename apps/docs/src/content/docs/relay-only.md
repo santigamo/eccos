@@ -76,8 +76,8 @@ Business app number connected while it was on cannot be imported later: Meta sen
 - **Message ids can reveal the customer.** Meta's message ids (`wamid...`) can contain the customer's
   phone number in encoded form, and Eccos keeps those ids with its events and sends for 30 days.
 - **Erasing one customer.** The [erasure endpoint](/data-endpoints#data-endpoints) removes what still waits for
-  your webhook. The records of messages already delivered do not name the customer, so it cannot find them, and
-  their message ids stay until the 30 days pass.
+  your webhook, and the records of messages already delivered whose id contains the customer's phone number. Erase
+  by phone number: with only a BSUID, or when Meta's id has no number, those records stay until the 30 days pass.
 - **Recovery copies.** Eccos's infrastructure can restore its database to any point in the last 30 days, so
   what was deleted stays recoverable there until those days pass.
 - **Meta's own copy.** Meta keeps messages on its side for up to 30 days

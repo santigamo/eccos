@@ -6,7 +6,7 @@ import { SITE } from "../data/product";
 import { CONTENT, LOCALES } from "../data/locales";
 import type { Locale } from "../data/types";
 
-type ActivePage = "privacy" | "terms" | "data-deletion" | "migrate" | "pricing" | "coexistence" | "faq";
+type ActivePage = "privacy" | "terms" | "data-deletion" | "legal" | "migrate" | "pricing" | "coexistence" | "faq";
 
 interface Props {
   title: string;
@@ -193,7 +193,7 @@ const ogUrl = canonical ?? getAbsoluteLocaleUrl(pageLocale);
           <a href="/terms">{ui.terms}</a>
           <a href="/data-deletion">{ui.dataDeletion}</a>
           {hasMigrationLink && <a href="/migrate">{ui.migration}</a>}
-          <a href="https://www.imsanti.dev/aviso-legal" rel="noreferrer">Aviso legal</a>
+          <a href="/legal">{ui.legalNotice}</a>
         </nav>
         <nav class="foot-col" aria-label={ui.connect}>
           <p class="label">{ui.connect}</p>

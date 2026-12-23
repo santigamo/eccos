@@ -1,0 +1,12 @@
+---
+import SiteLayout from "../layouts/SiteLayout.astro";
+import content from "../page-content/legal.html?raw";
+---
+<SiteLayout
+  title="Legal Notice (Aviso legal) — Eccos"
+  description="Who owns eccos.chat and Eccos Cloud, with the identification and contact details Spanish law (LSSI) requires. In Spanish and English."
+  canonical="https://eccos.chat/legal"
+  active="legal"
+>
+  <Fragment set:html={content} />
+</SiteLayout>

@@ -153,9 +153,10 @@ Third parties that see this data, and why:
   strings, cookies and user identity are turned off (`dataCollection` in `apps/gateway/src/sentry.ts`
   and `apps/dashboard/src/lib/sentry.ts`). Nothing is sent unless a DSN is set; Eccos Cloud sets both.
 - **Telegram** (gateway, opt-in): operator alerts (every caller of `sendOpsAlert`,
-  `apps/gateway/src/ops-alert.ts`): opaque account ids, WABA, phone number and business portfolio
-  ids, counts, status and reason codes, and the event types and missing field names of dropped
-  inbound messages. No workspace names, free-text errors, message content or end-user numbers. Off
+  `apps/gateway/src/ops-alert.ts`): the kind of problem, counts, status and reason codes, the event
+  types and missing field names of dropped inbound messages, and a random reference. No account,
+  WABA, phone number or business portfolio ids, workspace names, free-text errors, message content
+  or phone numbers. The reference is paired with the ids only in the gateway's own logs. Off
   unless the three `OPS_TELEGRAM_*` secrets are set; Eccos Cloud sets them. Telegram has no EU
   adequacy decision, SCCs or EU–U.S. DPF certification, so nothing more may be added to an alert.
 - **Mail provider** (console): verification, password reset and invitation emails go through the
@@ -264,6 +265,8 @@ operator account).
     matched on the `from`/`to` inside the normalized event JSON (replies/echoes) and deleted;
   - status events (`delivered`/`read`/`failed`) carry only a Meta message id, no phone — they are
     linked through the message ids of the deleted outbound/echo rows and deleted too;
+  - Meta's message ids encode the customer's number (`apps/gateway/src/message-id.ts`), so an event or a
+    send that names nobody, as a delivered one in a relay-only account, is matched on its id and deleted;
   - `deliveries` batches (which can mix several numbers' events) are rewritten without the
     erased number's events; a batch left empty is redacted in place when terminal (the
     metadata row remains as erasure evidence) or deleted when still pending;
@@ -279,9 +282,9 @@ operator account).
     pairs with it, so history and app-state sync data that is still held raw is not written back into
     the store when it is applied.
 
-  Known limitations: (a) status events whose outbound/echo row already aged out of retention
-  can no longer be linked to the number — by then they contain no phone number or content,
-  only a Meta message id; (b) a phone number quoted inside the free text of *another*
+  Known limitations: (a) a row that keeps only a Meta message id is matched on the number
+  that id encodes, a format Meta does not document: an id without it, or an erasure by BSUID with no
+  known phone pair, does not find that row, which expires with its retention window; (b) a phone number quoted inside the free text of *another*
   contact's message is not matched (that row is the other data subject's content); (c) erasure
   covers this gateway's storage only — events already forwarded to your
   `SUBSCRIBER_WEBHOOK_URL` live in your downstream system and must be erased there separately;
