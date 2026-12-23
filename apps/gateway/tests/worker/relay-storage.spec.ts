@@ -371,72 +371,165 @@ describe("content that comes back or goes while it waits", () => {
   });
 });
 
-describe("a WABA's object with no mode stamped, as every one is before this release", () => {
-  /** What a control plane deployed before the modes answers. */
-  function withoutStorage(method: "getWabaById" | "getWabaForSend" | "forwardingRoute"): void {
-    const original = EccosControlPlane.prototype[method] as (...args: unknown[]) => Promise<unknown>;
-    vi.spyOn(EccosControlPlane.prototype, method).mockImplementation(async function (this: EccosControlPlane, ...args: unknown[]) {
-      const { storage: _, ...rest } = (await original.apply(this, args)) as Record<string, unknown>;
-      return rest as never;
-    });
-  }
-  const stamps = () => rows("SELECT value FROM ops_state WHERE key = 'storage'");
+describe("a WABA's object with no mode stamped", () => {
   const reply = { type: "reply" as const, from: PHONE, messageId: "wamid.R", text: TEXT, at: Date.now() };
+  const routeDown = () => vi.spyOn(EccosControlPlane.prototype, "forwardingRoute").mockRejectedValue(new Error("control plane down"));
+  const alarmAt = () => data((_, state) => state.storage.getAlarm());
+  const due = (key: string, sendAt: number) =>
+    data((i) => void i.sql.exec(
+      `INSERT INTO scheduled_sends (account_id, key, phone_number_id, recipient, template_name, language, status, send_at, expires_at, next_attempt_at, created_at, updated_at)
+       VALUES (?, ?, 'PNID1', ?, 'promo', 'es', 'pending', ?, 9e12, ?, 1, 1)`, TEST_ACCOUNT_ID, key, PHONE, sendAt, sendAt));
 
-  beforeEach(() => setMode("full"));
-
-  it("ingests, logs a send and runs its alarm in full when neither side names a mode", async () => {
-    withoutStorage("forwardingRoute");
-    await gatewayStub().ingest([reply]);
-    await gatewayStub().logOutbound("wamid.O", PHONE, JSON.stringify({ type: "text", text: { body: TEXT } }), "sent", null, "api", "PNID1");
-    await runAlarm();
-
-    expect(forwarded).toHaveLength(1);
-    expect((await rows("SELECT id FROM messages ORDER BY id")).map((row) => row.id)).toEqual(["wamid.O", "wamid.R"]);
-    expect((await rows("SELECT payload FROM deliveries"))[0]!.payload).toContain(TEXT);
-    expect(await stamps()).toEqual([]);
+  beforeEach(async () => {
+    await setMode("full");
+    await data((i) => void i.sql.exec("DELETE FROM ops_state WHERE key = 'storage'"));
   });
 
-  it("sends and records it in full", async () => {
-    expect((await sendText()).status).toBe(200);
+  it("refuses what would store content, and claims no send key, when the call carries no mode", async () => {
+    await data(async (i) => {
+      expect(() => i.ingest([reply])).toThrow("storage mode unresolved");
+      expect(() => i.claimSendKey(TEST_ACCOUNT_ID, "k", "hash")).toThrow("storage mode unresolved");
+      await expect(i.hold("PNID1", [reply])).rejects.toThrow("storage mode unresolved");
+      await expect(i.captureSyncPayload(["history"], TEXT)).rejects.toThrow("storage mode unresolved");
+    });
+    expect(await traces()).toEqual([]);
+    expect(await rows("SELECT key FROM send_keys")).toEqual([]);
+  });
+
+  it("records a send Meta has already accepted, without its content, rather than fail", async () => {
+    await gatewayStub().logOutbound("wamid.O", PHONE, JSON.stringify({ type: "text", text: { body: TEXT } }), "sent", null, "api", "PNID1");
+    await gatewayStub().settleSendKey(TEST_ACCOUNT_ID, "k", JSON.stringify({ status: 200, body: { ok: true } }));
+
+    expect(await rows("SELECT transport_message_id AS id, status, recipient FROM outbound_messages")).toEqual([{ id: "wamid.O", status: "sent", recipient: "" }]);
+    expect(await traces()).toEqual([]);
+  });
+
+  it("sends from the API with the mode the request read, stored in full", async () => {
+    expect((await sendText({ "idempotency-key": "k" })).status).toBe(200);
     expect(await rows("SELECT id, text FROM messages")).toEqual([{ id: "wamid.SENT1", text: TEXT }]);
   });
 
-  it("sends, from the API and the console, when the control plane names no mode", async () => {
-    withoutStorage("getWabaForSend");
-    expect((await sendText({ "idempotency-key": "k" })).status).toBe(200);
-    const console = { wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", to: PHONE, text: TEXT, idempotencyKey: "c" };
-    expect(await rpc().sendText(console, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+  it("an alarm that cannot learn the mode sends nothing and comes back, then sends once", async () => {
+    await due("due", 1);
+    await due("next", Date.now() + HOUR);
+    const down = routeDown();
+    await runAlarm();
+    expect(await rows("SELECT status FROM scheduled_sends")).toEqual([{ status: "pending" }, { status: "pending" }]);
+    expect(await alarmAt()).toBeLessThanOrEqual(Date.now() + 60_000);
 
-    expect(await rows("SELECT id FROM messages")).toHaveLength(2);
-    expect(await stamps()).toEqual([]);
-  });
-
-  it("runs a due scheduled send, and comes back for the next one, when its route names no mode", async () => {
-    withoutStorage("forwardingRoute");
-    const next = Date.now() + HOUR;
-    await data((i) => {
-      for (const [key, sendAt] of [["due", 1], ["next", next]] as const) {
-        i.sql.exec(
-          `INSERT INTO scheduled_sends (account_id, key, phone_number_id, recipient, template_name, language, status, send_at, expires_at, next_attempt_at, created_at, updated_at)
-           VALUES (?, ?, 'PNID1', ?, 'promo', 'es', 'pending', ?, 9e12, ?, 1, 1)`, TEST_ACCOUNT_ID, key, PHONE, sendAt, sendAt);
-      }
-      i.ingest([reply]);
-    });
+    down.mockRestore();
+    await runAlarm();
     await runAlarm();
 
     expect(await rows("SELECT key, status FROM scheduled_sends ORDER BY key")).toEqual([{ key: "due", status: "sent" }, { key: "next", status: "pending" }]);
-    expect(await data((_, state) => state.storage.getAlarm())).toBeLessThanOrEqual(next);
+    expect(await rows("SELECT recipient FROM outbound_messages")).toEqual([{ recipient: PHONE }]);
   });
 
-  it("answers the reads, the webhook and an erasure when the control plane names no mode", async () => {
-    withoutStorage("getWabaById");
-    expect((await post(change("messages", text("wamid.IN")))).status).toBe(200);
-    expect(await rows("SELECT id FROM messages")).toEqual([{ id: "wamid.IN" }]);
-    for (const path of ["/events", "/broadcasts", "/scheduled", "/export"]) expect((await api(path)).status, path).toBe(200);
-    expect((await api("/media/9001")).status).toBe(404);
-    expect((await api("/privacy/erasure", { method: "POST", body: { phone: PHONE } })).status).toBe(200);
-    expect(await rpc().eraseByPhone(PHONE, TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+  it("an alarm goes on sweeping, and wakes with the sweep, for a WABA nobody owns", async () => {
+    await due("later", 1);
+    await cp((i) => void i.sql.exec("DELETE FROM wabas"));
+    await data((i) => {
+      const old = Date.now() - 400 * 24 * HOUR;
+      i.sql.exec("INSERT INTO inbound_events (type, message_id, payload, received_at) VALUES ('reply', 'wamid.OLD', '{}', ?)", old);
+    });
+
+    await runAlarm();
+
+    expect(await rows("SELECT id FROM inbound_events")).toEqual([]);
+    const next = (await alarmAt())!;
+    expect(next).toBeGreaterThan(Date.now() + 60_000);
+    expect(next).toBeLessThanOrEqual(Date.now() + HOUR);
+  });
+
+  it("takes a broadcast and a scheduled send from a Worker that does not pass the mode it read", async () => {
+    for (const method of ["createBroadcast", "putScheduled"] as const) {
+      const original = EccosGateway.prototype[method] as (input: object) => Promise<never>;
+      vi.spyOn(EccosGateway.prototype, method).mockImplementation(function (this: EccosGateway, input: object) {
+        return original.call(this, { ...input, storage: undefined });
+      });
+    }
+    const template = { name: "promo", language: { code: "es" } };
+    expect((await api("/broadcasts", { method: "POST", body: { template, recipients: [{ to: PHONE }] } })).status).toBe(202);
+    expect((await api("/scheduled/k", { method: "PUT", body: { to: PHONE, template, sendAt: Date.now() + HOUR } })).status).toBe(201);
+  });
+});
+
+describe("content received in relay-only once the account is back to full", () => {
+  const state = () => rows("SELECT status, payload LIKE '%sentinel%' AS content FROM deliveries ORDER BY id");
+
+  it("is emptied on the 2xx, unlike what arrived since", async () => {
+    await post(change("messages", text("wamid.RELAY")));
+    await setMode("full");
+    await post(change("messages", text("wamid.FULL")));
+    await runAlarm();
+
+    expect(forwarded.join()).toContain("wamid.RELAY");
+    expect(await state()).toEqual([{ status: "delivered", content: 0 }, { status: "delivered", content: 1 }]);
+    expect(await rows("SELECT id FROM messages")).toEqual([{ id: "wamid.FULL" }]);
+  });
+
+  it.each(["failed", "held"])("is emptied when a %s batch is retried or replayed, and stays out of the conversations", async (status) => {
+    await post(change("messages", text("wamid.RELAY")));
+    await data((i) => void i.sql.exec("UPDATE deliveries SET status = ?", status));
+    await setMode("full");
+    if (status === "held") expect(await rpc().replayHeldEvents(TEST_ACCOUNT_ID)).toEqual({ ok: true, replayed: 1 });
+    else expect(await rpc().retryFailedDeliveries({ from: 0, to: Date.now() }, TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ requeued: 1 });
+    await runAlarm();
+
+    expect(forwarded.join()).toContain(TEXT);
+    expect(await state()).toEqual([{ status: "delivered", content: 0 }]);
+    expect(await rows("SELECT id FROM messages")).toEqual([]);
+    expect(await traces()).toEqual([]);
+  });
+
+  it("is released from the hold with the date it arrived, stored nowhere else", async () => {
+    const start = Date.now();
+    at(start);
+    await setStatus("pending");
+    await post(change("messages", text("wamid.HELD")));
+    await setStatus("active");
+    await setMode("full");
+    at(start + HOUR);
+    await releaseHeldBatches(env, TEST_WABA_ID, ["PNID1"], await storage());
+
+    expect(await rows("SELECT created_at, relay FROM deliveries")).toEqual([{ created_at: start, relay: 1 }]);
+    await runAlarm();
+    expect(forwarded.join()).toContain(TEXT);
+    expect(await traces()).toEqual([]);
+  });
+
+  it("is gone at 72 hours, with an alarm set for it, and what arrived in full is not", async () => {
+    const start = Date.now();
+    at(start);
+    for (const id of ["wamid.R1", "wamid.R2", "wamid.R3"]) await post(change("messages", text(id)));
+    await data((i) => void i.sql.exec("UPDATE deliveries SET status = CASE id WHEN 1 THEN 'failed' WHEN 2 THEN 'held' ELSE status END, next_attempt_at = 9e15"));
+    await setStatus("pending");
+    await post(change("messages", text("wamid.R4")));
+    await setStatus("active");
+    await setMode("full");
+    at(start + 1);
+    // Not a webhook, which would release the held batch.
+    await gatewayStub().ingest([{ type: "reply", from: PHONE, messageId: "wamid.FULL", text: TEXT, at: 1 }], await storage());
+    await data((i) => void i.sql.exec("UPDATE deliveries SET status = 'failed' WHERE relay = 0"));
+    await runAlarm();
+    at(start + RELAY_CONTENT_MAX_AGE_MS - 1);
+    await runAlarm();
+    expect(await data((_, alarm) => alarm.storage.getAlarm())).toBeLessThanOrEqual(start + RELAY_CONTENT_MAX_AGE_MS + 1);
+
+    at(start + RELAY_CONTENT_MAX_AGE_MS + 1);
+    await runAlarm();
+
+    expect(await state()).toEqual([{ status: "failed", content: 0 }, { status: "failed", content: 1 }]);
+    expect(await rows("SELECT id FROM held_webhooks")).toEqual([]);
+  });
+
+  it("is marked too when an earlier release stored it, once the object starts again", async () => {
+    await post(change("messages", text("wamid.RELAY")));
+    await data((i) => {
+      i.sql.exec("UPDATE deliveries SET relay = 0");
+      (i as unknown as { initSchema: () => void }).initSchema();
+    });
+    expect(await rows("SELECT relay FROM deliveries")).toEqual([{ relay: 1 }]);
   });
 });
 
@@ -454,7 +547,7 @@ describe("the mode a write runs in", () => {
     expect(await traces()).toEqual([]);
   });
 
-  it("does not go back for a request in flight when the mode changed, and follows a later change both ways", async () => {
+  it("does not go back for a request in flight when the mode changed, and follows a later change for what arrives after it", async () => {
     const before = { ...(await storage()), mode: "full" as const, revision: 0 };
     await post(change("messages", text("wamid.RELAY")));
     await gatewayStub().ingest([{ type: "reply", from: PHONE, messageId: "wamid.STALE", text: TEXT, at: 1 }], before);
@@ -465,7 +558,7 @@ describe("the mode a write runs in", () => {
     await post(change("messages", text("wamid.FULL")));
     expect(await rows("SELECT id FROM messages")).toEqual([{ id: "wamid.FULL" }]);
     await runAlarm();
-    expect((await rows("SELECT payload FROM deliveries")).every((row) => row.payload !== "")).toBe(true);
+    expect(await rows("SELECT payload != '' AS kept FROM deliveries ORDER BY id")).toEqual([{ kept: 0 }, { kept: 0 }, { kept: 1 }]);
   });
 
   it("runs another account's write in the stricter mode without stamping it, and takes that account's once it claims the object", async () => {
@@ -672,7 +765,7 @@ describe("removing a relay-only WABA", () => {
     });
     const removal = rpc().removeAccountWaba(TEST_WABA_ID, TEST_ACCOUNT_ID);
     await vi.waitFor(() => expect(reached).toHaveBeenCalledTimes(1));
-    const first = (await cp((i) => i.wabaPurgeAttempt(TEST_WABA_ID)))!;
+    const first = (await cp((i) => i.wabaPurge(TEST_WABA_ID)))!.attempt;
 
     at(Date.now() + PURGE_LEASE_MS + 1);
     const [second] = await cp((i) => i.claimWabaPurges(1));
@@ -681,7 +774,7 @@ describe("removing a relay-only WABA", () => {
     await gatewayStub().purge(second!.attempt);
     await cp((i) => i.clearWabaRemoval(TEST_WABA_ID, second!.attempt));
     expect((await register("next-account")).status).toBe(202);
-    await gatewayStub().claimOwner("next-account", null);
+    await gatewayStub().claimOwner("next-account", null, { accountId: "next-account", mode: "full", revision: 0 });
     await gatewayStub().ingest([{ type: "reply", from: PHONE, messageId: "wamid.NEXT", text: TEXT, at: 1 }]);
     await env.MEDIA.put(`waba/${TEST_WABA_ID}/media/2`, "new");
 

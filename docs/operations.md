@@ -428,12 +428,14 @@ covers the Durable Objects' last 30 days, so for 30 days the deletion is not fin
 
 `storage_mode_changed` logs the change, and `storage_purge` each batch of each WABA with its counts. If `purge` stays
 `pending`, look for the WABA's last line: `storage_purge_failed` (the call failed), or `storage_purge` with
-`state: waiting` (a media download in flight, or R2 refused a delete, which also logs `purge-failed`). The cron tries
+`state: waiting` (a media download in flight, R2 refused a delete, which also logs `purge-failed`, or the WABA's
+connection has not yet wiped a previous owner's data: finish it or remove the WABA). The cron tries
 again every five to ten minutes, so nothing needs doing unless it repeats. A WABA removed earlier is purged as a
 removal, and logs `waba_purged` or `waba_purge_failed`.
 
 Before rolling the gateway back to a release without `setStorageMode`, let every `pending` purge finish: the older
-release has no cron step to go on with it.
+release has no cron step to go on with it. That release also goes by the account's mode alone, so in an account turned
+back to `full` it keeps what relay-only received and had not delivered yet.
 
 ## Suspending one WABA
 

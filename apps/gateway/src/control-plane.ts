@@ -112,7 +112,7 @@ import {
   cancelOwnRemoval,
   claimPurges,
   clearRemoval,
-  purgeAttemptOf,
+  currentPurge,
   recordRemoval,
   removedOwnerOf,
 } from "./waba-removals";
@@ -2305,7 +2305,7 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /** Whichever account asks, and without naming the one that removed it. */
   private assertNotPurging(prepared: PreparedWaba[]): void {
-    if (prepared.some((item) => purgeAttemptOf(this.sql, item.wabaId) !== null)) throw new Error(WABA_PURGING_ERROR);
+    if (prepared.some((item) => currentPurge(this.sql, item.wabaId) !== null)) throw new Error(WABA_PURGING_ERROR);
   }
 
   private assertWabaOwnership(prepared: PreparedWaba[]): void {
@@ -3169,8 +3169,8 @@ export class EccosControlPlane extends DurableObject<Env> {
     clearRemoval(this.sql, validateWabaId(wabaId, "wabaId"), attempt);
   }
 
-  wabaPurgeAttempt(wabaId: string): number | null {
-    return purgeAttemptOf(this.sql, validateWabaId(wabaId, "wabaId"));
+  wabaPurge(wabaId: string): WabaPurge | null {
+    return currentPurge(this.sql, validateWabaId(wabaId, "wabaId"));
   }
 
   claimWabaPurges(limit: number, accountId: string | null = null): WabaPurge[] {

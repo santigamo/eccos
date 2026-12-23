@@ -286,8 +286,15 @@ The mode lives on the account's control-plane row (`accounts.storage_mode`) with
 with each change. Calls from the Worker that store content carry both, and the WABA's Durable Object keeps
 the newest it has seen (`ops_state.storage`) for its alarm. A request in flight with an older revision
 runs in the newer mode. When the mode cannot be read, nothing is stored: the webhook answers 5xx, so Meta
-retries. While nothing can turn `relay` on, a call that names no mode to an object that has none stamped is
-`full`, so that a deploy can mix versions; the release that adds the switch makes that an error.
+retries. A call that names no mode to an object that has none stamped is an error too, before anything is stored or
+sent. There are three exceptions:
+
+- The alarm asks the control plane. If it cannot learn the mode it only forwards and prunes, and asks again a minute
+  later at most; scheduled sends, broadcasts, history and media wait.
+- A send that Meta has already answered is recorded as in `relay`, without content: an error would make the client send
+  it again.
+- What reads, or only checks that the account is not relay-only, goes on as `full`. An object with no mode was only ever
+  written in full, and turning `relay` on stamps it before deleting anything.
 
 In `relay`:
 
@@ -300,6 +307,10 @@ In `relay`:
 | `inbound_events` | Type, time, message id, phone number id, message type and error code |
 | `outbound_messages` | No recipient and no body; Meta's error cut to its code, subcode and trace id |
 | `send_keys` | The client's key hashed, and the stored answer with its error cut the same way |
+
+These rules go with the row (`deliveries.relay`, `held_webhooks.relay`), not with the account's current mode: what was
+received or waiting in `relay` keeps them after the account goes back to `full`. It is emptied on the 2xx, gone at 72
+hours, and never written to a conversation when it is released, retried or replayed.
 
 A callback that repeats an event queues only its new ones, so delivered content does not come back.
 
@@ -332,11 +343,12 @@ A WABA the account removed earlier loses what is left of its 30 days: it is purg
 
 The purge runs in batches of up to 1,000 rows and can be repeated. `setStorageMode` makes the first attempt, and the
 five-minute cron goes on until every WABA has confirmed (`storage_purges` in the control plane);
-`getStorageMode` answers `purge: "pending"` until then. A WABA does not confirm while a media download is in flight.
+`getStorageMode` answers `purge: "pending"` until then. A WABA does not confirm while a media download is in flight, nor
+while its object still holds a previous owner's data, which the connection in progress wipes.
 
 ### Turning it off
 
-Content is stored again from that moment. What was deleted does not come back, events received in `relay` stay as
+What arrives from that moment is stored again; what arrived before keeps the rules above. What was deleted does not come back, events received in `relay` stay as
 metadata, and the coexistence history is not requested again: Meta sends it only once. If a purge had not finished, it is
 abandoned: what it had not deleted yet stays, and `purge` is `done`. WABAs removed earlier go on being purged. Turning it
 on again purges everything, what was stored in between included.

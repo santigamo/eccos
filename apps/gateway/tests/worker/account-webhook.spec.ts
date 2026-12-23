@@ -12,7 +12,7 @@ import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
 import { runClaim } from "../../src/provisioning";
 import { GatewayRPC } from "../../src/rpc";
-import { alarmOf, holdAlarms } from "./helpers";
+import { alarmOf, FULL_STORAGE, holdAlarms } from "./helpers";
 
 const WABA = "WABA_ACCOUNT_HOOK";
 const A = "acc-hook-a";
@@ -93,7 +93,7 @@ async function ingest(id: string): Promise<void> {
       messageType: "text",
       text: "hola",
     },
-  ]);
+  ], { ...FULL_STORAGE, accountId: A });
 }
 
 beforeEach(async () => {
