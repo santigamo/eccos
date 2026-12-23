@@ -13,6 +13,7 @@ import type { ConnectSession } from "../control-plane";
 import { kickWabaProvisioning } from "../provisioning";
 import { isSubscriptionRequired } from "../connect-policy";
 import { ACCOUNT_SUSPENDED, isAccountSuspended } from "../account-suspension";
+import { isWabaPurging } from "../waba-removals";
 import { constantTimeEqual } from "@eccos/core/signature";
 import type {
   ConnectFailureCode,
@@ -637,7 +638,7 @@ export async function registerWabasForToken(
     // The policy refusal is thrown inside the registration transaction, so it wrote nothing.
     if (isSubscriptionRequired(e)) return { ok: false, error: message, code: "subscription_required" };
     // Refused before anything was written, like the billing refusal.
-    if (isAccountSuspended(e)) return { ok: false, error: message, code: "failed" };
+    if (isAccountSuspended(e) || isWabaPurging(e)) return { ok: false, error: message, code: "failed" };
     return { ok: false, error: message, code: "failed", ...(wrote ? { partial: true as const } : {}) };
   }
 }

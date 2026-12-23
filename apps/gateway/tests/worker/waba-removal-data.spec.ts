@@ -7,7 +7,7 @@ import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
 import { runClaim } from "../../src/provisioning";
 import { GatewayRPC } from "../../src/rpc";
-import { purgeRemovedWabas } from "../../src/waba-purge";
+import { purgeRemovedWabas, purgeWaba } from "../../src/waba-purge";
 import { REMOVAL_GRACE_MS } from "../../src/waba-removals";
 import { holdAlarms } from "./helpers";
 
@@ -122,5 +122,32 @@ describe("a removed WABA's data", () => {
     expect(await count("messages")).toBe(0);
     expect((await getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: OLD, operational: true })).url).toBeNull();
     expect(await cp((i) => i.removedOwnerOfWaba(WABA))).toBeNull();
+  });
+
+  it("does not wait behind purges that keep failing", async () => {
+    const removed = Date.now() - REMOVAL_GRACE_MS;
+    await cp((i) => {
+      const add = (wabaId: string, removedAt: number, purgeAt: number | null) =>
+        i.sql.exec("INSERT INTO waba_removals (waba_id, account_id, removed_at, purge_at) VALUES (?, ?, ?, ?)", wabaId, OLD, removedAt, purgeAt);
+      add("WABA_FAILING", removed - 60_000, Date.now() - 1);
+      add("WABA_WAITING", removed - 1_000, null);
+    });
+
+    expect((await cp((i) => i.claimWabaPurges(1))).map((purge) => purge.wabaId)).toEqual(["WABA_WAITING"]);
+  });
+
+  it("cannot be registered while the cron purges it, and a late attempt spares what came after", async () => {
+    await provision(OLD);
+    await rpc().removeAccountWaba(WABA, OLD);
+    await cp((i) => i.sql.exec("UPDATE waba_removals SET removed_at = 0"));
+    const [purge] = await cp((i) => i.claimWabaPurges(1));
+
+    await cp((i) => expect(i.beginWabaProvisioning({ accountId: OLD, wabaId: WABA, metaAccessToken: "t", callbackUrl: "https://gateway.example/webhooks/meta", phones: [PHONE] })).rejects.toThrow(/still being deleted/));
+    await purgeWaba(env, purge!);
+    await provision(OLD);
+    await useIt(OLD);
+    await purgeWaba(env, purge!);
+
+    expect(await count("messages")).toBe(1);
   });
 });
