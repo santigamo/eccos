@@ -115,8 +115,9 @@ function Ask({
       if (result.ok && result.data.recorded) onAccepted();
       else if (result.ok) setError(m.changed);
       else setError(result.kind === "unreachable" ? m.retry : failureCopy(result, e.failure).detail);
-      // Whatever the server refused (a new version, a lost role), the root now reads what is true.
-      if (result.ok || result.kind === "forbidden") await refresh();
+      // Whatever the server refused (a new version, a lost role), the root now reads what is true. Not after a
+      // workspace switch in another tab: the page would keep the old workspace's data under the new one's header.
+      if (result.ok || (result.kind === "forbidden" && result.reason !== "workspace-changed")) await refresh();
     } catch (err) {
       if (!followSignIn(err)) setError(m.retry);
     } finally {

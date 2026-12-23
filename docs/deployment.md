@@ -286,7 +286,8 @@ To release it, in this order:
 3. Deploy the console. Nothing changes on screen.
 4. Once both URLs are public, set the four vars and deploy the console again.
 
-A console from before this feature ignores the vars and the table, so rolling back loses nothing. Keep
+A console from before this feature ignores the vars and the table, so rolling back loses nothing; a tab
+left open on a workspace creation form has to be reloaded, since the older console refuses its version field. Keep
 the table: it is the record of who accepted. Reading it: [operations.md](./operations.md#contract-acceptance).
 
 ### Billing

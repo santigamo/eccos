@@ -939,8 +939,8 @@ wrangler d1 execute eccos-auth --remote -c wrangler.production.jsonc --command \
    WHERE NOT EXISTS (SELECT 1 FROM "contractAcceptance" a WHERE a."organizationId" = o."id" AND a."version" = '"'<VERSION>'"')'
 ```
 
-`locale` is the console's language at that moment: `es` read the Spanish contract, the others the
-English one. The joins are `LEFT`: a row outlives the user or the workspace it names. The output holds
+`locale` is the browser's console language at that moment: `es` is offered the Spanish contract, the
+others the English one. A tab left open while another one changed the language can differ. The joins are `LEFT`: a row outlives the user or the workspace it names. The output holds
 emails and names: keep it off shared disks.
 
 A workspace has no row when it was created while the contract was off or under an older version, when

@@ -462,7 +462,7 @@ A workspace, not a user, accepts the contract, through one of its owners. Off wh
 - **The record.** `contractAcceptance` (D1, `0012`): one row per workspace and version, the first
   one kept, never updated. No foreign keys, so deleting a user or a workspace leaves it.
 - **Console only.** From its date the dialog covers the console for an owner who has not accepted, except
-  `/api-keys`, `/billing` and `/agents/approve`. A failed read asks nobody. Nothing else reads it: not
+  `/api-keys`, `/billing`, `/agents/approve` and `/invitations`. A failed read asks nobody. Nothing else reads it: not
   the gateway, the API, the MCP, forwarding or billing.
 
 ## Support copilot (`/copilot-mcp`)

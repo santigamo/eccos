@@ -208,7 +208,7 @@ describe("who is asked", () => {
     expect(dialog()?.querySelector(`a[href='${href}']`)?.textContent).toBe(label);
   });
 
-  test.each(["/api-keys", "/billing", "/agents/approve"])("not on %s, even in force", async (pathname) => {
+  test.each(["/api-keys", "/billing", "/agents/approve", "/invitations"])("not on %s, even in force", async (pathname) => {
     await render({ contract: view({}, true), pathname });
     expect(dialog()).toBeNull();
     await render({ contract: view({}, true), pathname: "/numbers" });
@@ -333,6 +333,15 @@ describe("accepting", () => {
     await press("Accept the contract");
     expect(dialog()?.textContent).toContain("The contract changed while this page was open");
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  test("after a workspace switch in another tab it asks for a reload and leaves the root alone", async () => {
+    const refresh = mock(async () => {});
+    const accept = accepting({ ok: false, kind: "forbidden", reason: "workspace-changed", error: "moved" });
+    await render({ contract: view({}, true), accept, refresh });
+    await press("Accept the contract");
+    expect(dialog()?.textContent).toContain("Reload this page");
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   test("a failure stays open with a retry, without the server's own words", async () => {

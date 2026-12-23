@@ -45,8 +45,8 @@ export function contractTerms(vars: ContractVars): ContractTerms | null {
 /** The contract is published in English and Spanish; the other languages read the English one. */
 export const contractUrl = (terms: ContractTerms, locale: Locale): string => (locale === "es" ? terms.urls.es : terms.urls.en);
 
-/** Pages the dialog never covers: its own ways out, and the approval page agents use. */
-export const CONTRACT_FREE_PATHS: ReadonlySet<string> = new Set(["/api-keys", "/billing", "/agents/approve"]);
+/** Pages the dialog never covers: its own ways out, the approval page agents use, and joining another workspace. */
+export const CONTRACT_FREE_PATHS: ReadonlySet<string> = new Set(["/api-keys", "/billing", "/agents/approve", "/invitations"]);
 
 const closedKey = (organizationId: string, version: string) => `eccos:contract-closed:${organizationId}:${version}`;
 
