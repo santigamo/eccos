@@ -75,7 +75,8 @@ credentials that rotate.
 | Incoming images, video, audio, documents, stickers, locations | Yes |
 | Outgoing media | By public `https` URL. Eccos has no file upload, so `files` are refused |
 | Templates | `adapter.sendTemplate(threadId, { name, language, components })` |
-| Typing indicator, read receipts | Not yet |
+| Typing indicator | Yes. It also marks the customer's last message as read |
+| Read receipts | `adapter.markAsRead(threadId, messageId)` |
 | Editing or deleting a sent message, message history | No |
 | Incoming contacts, orders, Flow responses, edits and deletions | Ignored |
 

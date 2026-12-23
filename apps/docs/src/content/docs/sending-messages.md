@@ -102,6 +102,23 @@ Eccos holds the Meta credentials, so you cannot upload to Meta yourself. Send me
 authentication. Incoming media arrives as a Meta media id; download the file with
 [`GET /v1/wabas/{wabaId}/media/{mediaId}`](/data-endpoints#media-files).
 
+## Read receipts and typing
+
+To mark an incoming message as read, post Meta's read body to the same endpoint, with the
+`messageId` of its [event](/event-reference). Add `typing_indicator` to show "typing..." too, until
+you reply or 25 seconds pass; use it only when you are going to reply:
+
+```bash
+curl -X POST https://api.eccos.chat/v1/wabas/$WABA_ID/messages \
+  -H "Authorization: Bearer $ECCOS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"read","message_id":"wamid.HBgM...","typing_indicator":{"type":"text"}}'
+```
+
+The answer is `{"ok":true,"success":true}`. It has no recipient and is not a message: Eccos stores
+nothing, returns no `X-Eccos-Send-State` and ignores `Idempotency-Key`. These calls have their own
+[rate limit](/errors-and-rate-limits#rate-limit).
+
 ## Audio and voice notes
 
 WhatsApp shows audio in two ways, and the file and `"voice": true` decide which:
