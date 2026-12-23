@@ -275,7 +275,7 @@ function DeliveriesPage() {
         setRetryError(retry.error);
         return;
       }
-      if (relay && !retry.data.ok) setRetryError(m.retry.notKept);
+      if (!retry.data.ok && retry.data.previousStatus !== "held") setRetryError(m.retry.notKept);
       await invalidatePage(router);
     } catch (error) {
       if (followSignIn(error)) return;

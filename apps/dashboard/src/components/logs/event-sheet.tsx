@@ -60,9 +60,11 @@ export interface EventDetailProps {
    * so the section renders no dead control (data rule 5). */
   onRetry?: () => void;
   retrying?: boolean;
+  /** Why the last retry of this batch did not go through: the page's own line is behind the sheet. */
+  retryError?: string | null;
 }
 
-export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retrying }: EventDetailProps) {
+export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retrying, retryError }: EventDetailProps) {
   const messages = useMessages(logs);
   const m = messages.eventSheet;
   const kind = eventKindNoun(row.type, 1, messages.kinds);
@@ -184,6 +186,11 @@ export function EventDetail({ row, hasForwardingTarget, wabaId, onRetry, retryin
           ) : null
         }
       >
+        {retryError ? (
+          <p className="m-0 border-l-2 border-destructive px-3 py-2 text-destructive-foreground text-sm" role="alert">
+            {retryError}
+          </p>
+        ) : null}
         {forward === null ? (
           // No batch to describe. Never invent one: an event ingested before
           // the event→batch link existed, or one whose batch has aged out of

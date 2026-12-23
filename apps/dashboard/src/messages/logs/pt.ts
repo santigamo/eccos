@@ -212,8 +212,8 @@ export const pt: LogsCopy = {
     queuedAgain: (n: number) => plural("pt", n, { one: `${n} reenvio colocado na fila de novo`, other: `${n} reenvios colocados na fila de novo` }),
     skipped: (n: number) =>
       plural("pt", n, {
-        one: `${n} não pôde ser reenviado: o conteúdo passou do prazo de retenção.`,
-        other: `${n} não puderam ser reenviados: o conteúdo passou do prazo de retenção.`,
+        one: `${n} não pôde ser reenviado: o conteúdo não está mais guardado.`,
+        other: `${n} não puderam ser reenviados: o conteúdo não está mais guardado.`,
       }),
     nothingInWindow: "Não havia reenvios com falha na fila nesta janela.",
   },

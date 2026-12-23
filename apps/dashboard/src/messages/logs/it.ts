@@ -212,8 +212,8 @@ export const it: LogsCopy = {
     queuedAgain: (n: number) => plural("it", n, { one: `${n} inoltro rimesso in coda`, other: `${n} inoltri rimessi in coda` }),
     skipped: (n: number) =>
       plural("it", n, {
-        one: `${n} non si è potuto reinviare: il suo contenuto ha superato il periodo di conservazione.`,
-        other: `${n} non si sono potuti reinviare: il loro contenuto ha superato il periodo di conservazione.`,
+        one: `${n} non si è potuto reinviare: il suo contenuto non è più conservato.`,
+        other: `${n} non si sono potuti reinviare: il loro contenuto non è più conservato.`,
       }),
     nothingInWindow: "In questa finestra non c'erano inoltri falliti in coda.",
   },

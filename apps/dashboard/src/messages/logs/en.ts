@@ -219,8 +219,8 @@ export const en = {
     queuedAgain: (n: number) => plural("en", n, { one: `${n} delivery queued again`, other: `${n} deliveries queued again` }),
     skipped: (n: number) =>
       plural("en", n, {
-        one: `${n} could not be replayed: its content is past the retention window.`,
-        other: `${n} could not be replayed: their content is past the retention window.`,
+        one: `${n} could not be replayed: its content is no longer kept.`,
+        other: `${n} could not be replayed: their content is no longer kept.`,
       }),
     nothingInWindow: "No failed deliveries were enqueued in this window.",
   },
