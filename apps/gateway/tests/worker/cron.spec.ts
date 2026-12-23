@@ -3,8 +3,8 @@ import { createExecutionContext, createScheduledController, reset, runInDurableO
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EccosControlPlane } from "../../src/control-plane";
 import { EccosGateway } from "../../src/gateway";
-import { SYNC_APPLIED_MAX_AGE_MS, SYNC_EXPIRY_REARM_MS } from "../../src/sync-expiry";
-import { armSyncExpiries } from "../../src/sync-expiry-arm";
+import { RETENTION_PASS_EVERY_MS, runRetentionPasses } from "../../src/retention-pass";
+import { SYNC_APPLIED_MAX_AGE_MS } from "../../src/sync-expiry";
 import worker from "../../src/worker";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
@@ -177,7 +177,7 @@ describe("scheduled handler", () => {
     }
     // An object still running the previous version: the call is refused.
     await inWaba("failed", (i) => {
-      Object.assign(i, { armSyncExpiry: undefined });
+      Object.assign(i, { armRetention: undefined });
     });
     const due = processedAt + SYNC_APPLIED_MAX_AGE_MS;
 
@@ -185,7 +185,7 @@ describe("scheduled handler", () => {
     expect(await armedAt()).toEqual([due, null, due, due]);
 
     await inWaba("failed", (i) => {
-      delete (i as { armSyncExpiry?: unknown }).armSyncExpiry;
+      delete (i as { armRetention?: unknown }).armRetention;
     });
     await inWaba("active", (_, state) => state.storage.deleteAlarm());
     await runScheduled();
@@ -194,16 +194,16 @@ describe("scheduled handler", () => {
 
     // An alarm lost later, as while a rollback ran the previous version, comes back the next day.
     await runInDurableObject(getControlPlaneStub(env), (instance: EccosControlPlane) =>
-      instance.sql.exec("UPDATE sync_expiry_armed SET next_at = next_at - ?", SYNC_EXPIRY_REARM_MS),
+      instance.sql.exec("UPDATE retention_passes SET next_at = next_at - ?", RETENTION_PASS_EVERY_MS),
     );
     await runScheduled();
     expect(await armedAt()).toEqual([due, due, due, due]);
   });
 
-  it("reaches every WABA's sync expiry although as many as fit in a run keep failing", async () => {
+  it("visits every WABA for retention although as many as fit in a run keep failing", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     const armed: string[] = [];
-    vi.spyOn(EccosGateway.prototype, "armSyncExpiry").mockImplementation(async function (this: EccosGateway) {
+    vi.spyOn(EccosGateway.prototype, "armRetention").mockImplementation(async function (this: EccosGateway) {
       const wabaId = this.wabaIdForOps();
       if (["WABA_ARM_1", "WABA_ARM_2"].includes(wabaId)) throw new Error("down");
       armed.push(wabaId);
@@ -212,21 +212,21 @@ describe("scheduled handler", () => {
     let now = Date.now();
     vi.spyOn(Date, "now").mockImplementation(() => now);
     for (let run = 0; run < 4; run++) {
-      await armSyncExpiries(env, 2);
+      await runRetentionPasses(env, 2);
       now += 5 * 60_000;
     }
     expect(armed.sort()).toEqual(["WABA_ARM_3", "WABA_ARM_4", TEST_WABA_ID]);
   });
 
-  it("forgets a purged WABA's sync expiry, even when the pass ends after the purge", async () => {
+  it("forgets a purged WABA's retention visit, even when the pass ends after the purge", async () => {
     await registerPending("WABA_ARM_GONE", "PN_ARM_GONE");
     await runInDurableObject(getControlPlaneStub(env), async (instance: EccosControlPlane) => {
-      const listed = () => instance.sql.exec("SELECT waba_id FROM sync_expiry_armed WHERE waba_id = 'WABA_ARM_GONE'").toArray();
+      const listed = () => instance.sql.exec("SELECT waba_id FROM retention_passes WHERE waba_id = 'WABA_ARM_GONE'").toArray();
       await instance.removeWaba(TEST_ACCOUNT_ID, "WABA_ARM_GONE");
-      expect(instance.claimSyncExpiries(20)).toContain("WABA_ARM_GONE");
+      expect(instance.claimRetentionPasses(20)).toContainEqual({ wabaId: "WABA_ARM_GONE", conversationDays: null });
       expect(listed()).toEqual([{ waba_id: "WABA_ARM_GONE" }]);
       instance.clearWabaRemoval("WABA_ARM_GONE");
-      instance.markSyncExpiriesArmed(["WABA_ARM_GONE"]);
+      instance.endRetentionPasses(["WABA_ARM_GONE"]);
       expect(listed()).toEqual([]);
     });
   });

@@ -104,7 +104,7 @@ import {
 import { opsAlertsEnabled, sendOpsAlert } from "./ops-alert";
 import { type TokenHealth, tokenFingerprint } from "./token-health";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
-import { claimSyncExpiries, markSyncExpiriesArmed, SYNC_EXPIRY_ARMED_SCHEMA } from "./sync-expiry";
+import { claimRetentionPasses, endRetentionPasses, RETENTION_PASSES_SCHEMA, type RetentionPass } from "./retention-pass";
 import {
   WABA_PURGING_ERROR,
   WABA_REMOVALS_SCHEMA,
@@ -1068,7 +1068,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       for (const statement of PROACTIVE_ALERTS_SCHEMA) this.sql.exec(statement);
       this.sql.exec(SECRET_CLAIMS_SCHEMA);
       this.sql.exec(WABA_REMOVALS_SCHEMA);
-      this.sql.exec(SYNC_EXPIRY_ARMED_SCHEMA);
+      this.sql.exec(RETENTION_PASSES_SCHEMA);
       this.sql.exec(STORAGE_PURGES_SCHEMA);
       this.sql.exec(WABA_SUSPENSIONS_SCHEMA);
       this.sql.exec(META_CHECK_STATE_SCHEMA);
@@ -1325,13 +1325,16 @@ export class EccosControlPlane extends DurableObject<Env> {
   }
 
   /** The retention of the account that owns a WABA, asked by the WABA's gateway on
-   * its retention tick. Null for an unknown WABA, so the caller deletes nothing. */
-  getConversationRetentionDaysForWaba(wabaId: string): { days: number | null } | null {
+   * its retention tick. Null for an unknown WABA, so the caller deletes nothing, and for one that is now another
+   * account's than `dataOwner`, whose data the object still holds: one workspace's window never prunes another's. */
+  getConversationRetentionDaysForWaba(wabaId: string, dataOwner: string | null = null): { days: number | null } | null {
     const id = validateWabaId(wabaId, "wabaId");
+    const owner = dataOwner ?? removedOwnerOf(this.sql, id);
     const row = this.sql
       .exec(
-        "SELECT a.conversation_retention_days AS days FROM wabas w JOIN accounts a ON a.account_id = w.account_id WHERE w.waba_id = ?",
+        "SELECT a.conversation_retention_days AS days FROM wabas w JOIN accounts a ON a.account_id = w.account_id WHERE w.waba_id = ? AND w.account_id = COALESCE(?, w.account_id)",
         id,
+        owner,
       )
       .toArray()[0];
     return row ? { days: (row.days as number | null) ?? null } : null;
@@ -3170,7 +3173,7 @@ export class EccosControlPlane extends DurableObject<Env> {
   clearWabaRemoval(wabaId: string, attempt: number | null = null): void {
     const id = validateWabaId(wabaId, "wabaId");
     clearRemoval(this.sql, id, attempt);
-    this.sql.exec("DELETE FROM sync_expiry_armed WHERE waba_id = ?", id);
+    this.sql.exec("DELETE FROM retention_passes WHERE waba_id = ?", id);
   }
 
   wabaPurge(wabaId: string): WabaPurge | null {
@@ -3186,13 +3189,13 @@ export class EccosControlPlane extends DurableObject<Env> {
     return claimPurges(this.sql, limit, accountId);
   }
 
-  /** WABAs whose stored sync payloads may have no expiry alarm (`sync-expiry.ts`). */
-  claimSyncExpiries(limit: number): string[] {
-    return claimSyncExpiries(this.sql, limit);
+  /** WABAs due their daily retention visit (`retention-pass.ts`). */
+  claimRetentionPasses(limit: number): RetentionPass[] {
+    return claimRetentionPasses(this.sql, limit);
   }
 
-  markSyncExpiriesArmed(wabaIds: string[]): void {
-    markSyncExpiriesArmed(this.sql, wabaIds);
+  endRetentionPasses(wabaIds: string[]): void {
+    endRetentionPasses(this.sql, wabaIds);
   }
 
   /** True at most once a day: the daily check's mass-failure alert (`meta-check.ts`). */

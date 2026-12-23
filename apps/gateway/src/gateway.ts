@@ -109,6 +109,15 @@ import {
   SYNC_PAYLOADS_DELETED_SCHEMA,
   wasSyncPayloadDeleted,
 } from "./sync-expiry";
+import {
+  applyRules,
+  bufferRules,
+  conversationCutoff,
+  conversationRules,
+  haveWork,
+  REDACTED_PAYLOAD,
+  SEND_KEY_TTL_MS,
+} from "./retention";
 import { PHONE_ALERT_EVERY_MS, PHONE_RECONCILE_EVERY_MS, PHONE_RECONCILE_LEASE_MS } from "./phone-reconcile";
 import { deriveHealth, readHealthEvidence } from "./health";
 import { EXPORT_SECTIONS, type ExportCursor, type ExportPage, type ExportSection, readExportPage, readExportSection } from "./export-pages";
@@ -313,8 +322,6 @@ const ACTIVATION_KEY = "__activation__";
 type NotedActivation = { at: number; trigger: ActivationTrigger; connectedAt: string | null; reported?: true };
 /** Bumped on every write of SUBSCRIBER_SECRET, so a secret claim made before it goes stale. */
 const SUBSCRIBER_SECRET_REVISION_KEY = "__SUBSCRIBER_SECRET_REVISION";
-/** How long a send's idempotency key dedupes a retry. */
-export const SEND_KEY_TTL_MS = DAY_MS;
 
 /** An `Idempotency-Key`: printable ASCII, no spaces. A UUID fits, and so does any sane client key. */
 export function isIdempotencyKey(key: unknown): key is string {
@@ -459,14 +466,6 @@ export function validateSubscriberUrl(rawUrl: string): string {
  * filter). Anything else in the `config` table is considered safe connection
  * metadata (WABA/phone ids, callback URL, display phone, connected-at).
  */
-/**
- * Sentinel written to `deliveries.payload` when message content is redacted
- * (content retention expiry, or GDPR erasure of a batch whose events were all
- * removed). The column stays `TEXT NOT NULL`; a real payload is always a
- * non-empty JSON object string, so the empty string is unambiguous.
- */
-export const REDACTED_PAYLOAD = "";
-
 /**
  * Split retention windows, resolved from env with destructive-operation guards:
  * a non-numeric or non-positive value falls back to the default instead of
@@ -1191,9 +1190,17 @@ export class EccosGateway extends DurableObject<Env> {
     await this.armBy(Date.now() + SWEEP_INTERVAL_MS);
   }
 
-  /** For payloads captured before they expired (`armSyncExpiries`): alarm() keeps it armed from then on. */
-  async armSyncExpiry(): Promise<void> {
-    const at = nextSyncExpiry(this.sql);
+  /**
+   * The cron's daily pass (`retention-pass.ts`). With no traffic nothing else wakes this object to prune, so this arms
+   * the alarm when a row is overdue, and for the sync payloads' next expiry; with neither it arms nothing.
+   * `conversationDays` only decides whether to wake: the sweep asks for the window again.
+   */
+  async armRetention(conversationDays: number | null): Promise<void> {
+    const now = Date.now();
+    const { contentDays, deliveryDays } = resolveRetentionDays(this.env);
+    const rules = bufferRules(now, contentDays, deliveryDays);
+    if (conversationDays !== null) rules.push(...conversationRules(conversationCutoff(now, conversationDays)));
+    const at = haveWork(this.sql, rules) ? now : nextSyncExpiry(this.sql);
     if (at !== null) await this.armBy(Math.max(at, this.nextSweepAt()));
   }
 
@@ -3969,11 +3976,11 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** The workspace's retention window in days (null keeps everything). "missing" when the
-   * control plane does not know the WABA; "unavailable" when it cannot say, which is logged:
+   * control plane does not know the WABA, or knows it as another account's than this data; "unavailable" when it cannot say, which is logged:
    * an unknown window is never guessed. */
   private async conversationRetention(): Promise<{ days: number | null } | "missing" | "unavailable"> {
     try {
-      return (await getControlPlaneStub(this.env).getConversationRetentionDaysForWaba(this.wabaIdForOps())) ?? "missing";
+      return (await getControlPlaneStub(this.env).getConversationRetentionDaysForWaba(this.wabaIdForOps(), this.ownerAccount())) ?? "missing";
     } catch (error) {
       console.warn(
         JSON.stringify({ level: "warn", area: "retention", event: "lookup-failed", wabaId: this.wabaIdForOps(), error: String(error).slice(0, 200) }),
@@ -4484,16 +4491,10 @@ export class EccosGateway extends DurableObject<Env> {
   async pruneConversations(now: number): Promise<void> {
     const retention = await this.conversationRetention();
     if (typeof retention === "string" || retention.days === null) return;
-    const cutoff = now - retention.days * DAY_MS;
+    const cutoff = conversationCutoff(now, retention.days);
     this.ctx.storage.transactionSync(() => {
       const mediaIds = this.mediaIdsOf(`at < ?`, cutoff);
-      this.sql.exec(`DELETE FROM messages WHERE at < ?`, cutoff);
-      this.sql.exec(`DELETE FROM conversation_reads WHERE wa_id NOT IN (SELECT wa_id FROM messages)`);
-      this.sql.exec(`DELETE FROM history_media WHERE at < ?`, cutoff);
-      this.sql.exec(
-        `DELETE FROM contacts WHERE source != 'app_state' AND wa_id NOT IN (SELECT wa_id FROM messages)`,
-      );
-      this.sql.exec(`DELETE FROM customer_ids WHERE wa_id NOT IN (SELECT wa_id FROM contacts)`);
+      applyRules(this.sql, conversationRules(cutoff));
       this.tombstoneUnreferencedMedia(mediaIds);
     });
   }
@@ -4572,53 +4573,7 @@ export class EccosGateway extends DurableObject<Env> {
    * delivery-audit. Called at most once an hour from alarm(); exposed so tests
    * can drive it directly instead of racing the throttle. */
   pruneExpired(now: number, contentDays: number, deliveryDays: number): void {
-    const contentCutoff = now - contentDays * DAY_MS;
-    const deliveryCutoff = now - deliveryDays * DAY_MS;
-    this.sql.exec(
-      `UPDATE deliveries SET payload = ? WHERE status IN ('delivered','failed') AND created_at < ? AND payload != ?`,
-      REDACTED_PAYLOAD,
-      contentCutoff,
-      REDACTED_PAYLOAD,
-    );
-    // A `pending` row past the content window is DELETED, not redacted.
-    //
-    // Redaction is right for a terminal row: the forward already happened, so
-    // what survives is audit evidence about a delivery that took place. A
-    // pending row has not been forwarded yet, and the drain does not consult
-    // retention — so a redacted pending row would still go out the moment a
-    // target is configured, and would arrive at the subscriber as a batch with
-    // an empty body. The receiver cannot tell that from a real event, so it
-    // would be worse than never sending it: the content is gone either way, and
-    // one of the two options also injects a lie into the customer's system.
-    //
-    // This rule is new because `pending` is new as a long-lived state. Before
-    // alarm() started HOLDING the drain while no forwarding target exists,
-    // every row reached `delivered` or `failed` within about an hour, so
-    // "pending rows are never touched by age" cost nothing. With the hold, a
-    // target-less WABA would otherwise keep full event payloads — message
-    // bodies and contact phone numbers — indefinitely, breaking the retention
-    // promise in docs/privacy.md for exactly the customer the hold was built
-    // for. The window is the CONTENT window, deliberately: this is a content
-    // deletion, not an audit-trail expiry.
-    // A row held for billing is unsent content too, so it goes the same way.
-    this.sql.exec(`DELETE FROM deliveries WHERE status IN ('pending', 'held') AND created_at < ?`, contentCutoff);
-    this.sql.exec(`DELETE FROM inbound_events  WHERE received_at < ?`, contentCutoff);
-    this.sql.exec(`DELETE FROM outbound_messages WHERE created_at < ?`, contentCutoff);
-    this.sql.exec(`DELETE FROM deliveries WHERE status IN ('delivered','failed') AND created_at < ?`, deliveryCutoff);
-    this.sql.exec(`DELETE FROM platform_notices WHERE received_at < ?`, deliveryCutoff);
-    this.sql.exec(`DELETE FROM send_keys WHERE created_at < ?`, now - SEND_KEY_TTL_MS);
-    // Recipients are phone numbers and message values: content, gone with the content window.
-    this.sql.exec(
-      `DELETE FROM broadcast_recipients WHERE broadcast_id IN
-        (SELECT id FROM broadcasts WHERE created_at < ? AND status != 'running')`,
-      contentCutoff,
-    );
-    this.sql.exec(`DELETE FROM broadcasts WHERE created_at < ? AND status != 'running'`, contentCutoff);
-    // A scheduled send that has not ended is kept: the client asked for it.
-    this.sql.exec(
-      `DELETE FROM scheduled_sends WHERE updated_at < ? AND status NOT IN ('pending', 'sending')`,
-      contentCutoff,
-    );
+    applyRules(this.sql, bufferRules(now, contentDays, deliveryDays));
   }
 
   /**

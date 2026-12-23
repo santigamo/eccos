@@ -49,7 +49,7 @@ import { ACCOUNT_SUSPENDED, SUSPENDED_SEND_ERROR, isAccountSuspended } from "./a
 import { WABA_SUSPENDED, WABA_SUSPENDED_SEND_ERROR } from "./waba-suspension";
 import { sendOpsAlert } from "./ops-alert";
 import { checkActiveWabas, checkWaba } from "./meta-check";
-import { armSyncExpiries } from "./sync-expiry-arm";
+import { runRetentionPasses } from "./retention-pass";
 import { runStoragePurges } from "./storage-mode";
 import { purgeRemovedWabas } from "./waba-purge";
 import { isWabaPurging } from "./waba-removals";
@@ -1674,8 +1674,8 @@ const worker = {
     await runStoragePurges(env).catch(() =>
       console.warn(JSON.stringify({ level: "warn", area: "purge", event: "storage-purge-error" })),
     );
-    await armSyncExpiries(env).catch(() =>
-      console.warn(JSON.stringify({ level: "warn", area: "history", event: "expiry-arm-error" })),
+    await runRetentionPasses(env).catch(() =>
+      console.warn(JSON.stringify({ level: "warn", area: "retention", event: "pass-error" })),
     );
   },
 };

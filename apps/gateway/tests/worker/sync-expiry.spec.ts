@@ -226,7 +226,7 @@ describe("an idle WABA", () => {
 
     // The cron's call does not bring it forward to a time when no sweep would run.
     await data((_, state) => state.storage.deleteAlarm());
-    await data((i) => i.armSyncExpiry());
+    await data((i) => i.armRetention(null));
     expect(await armedAt()).toBeGreaterThan(before + HOUR_MS / 2);
   });
 

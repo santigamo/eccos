@@ -206,12 +206,7 @@ applied again, so a rebuild has 90 days to finish before the sweep can delete wh
 The retention sweep deletes them, after that alarm has applied what it can, so up to an hour after the term. The payloads in the 90-day rows
 leave one `payloads-expired-unapplied` log line per sweep, with their ids and count and no content.
 The messages and contacts already applied stay. The terms hold on a WABA with no traffic: the alarm
-stays armed for the oldest due payload. The five-minute cron makes sure of that alarm about once a day per
-WABA, 20 per run, longest due first, in any status and in the 30 days after a removal. That gives the first alarm to WABAs
-that were idle when the terms were introduced, and restores one lost while a rollback ran a version without
-them. The control plane keeps the next time in `sync_expiry_armed` until the WABA is purged, and one that fails is
-tried again on a later run, behind the others due. A WABA removed before removals were recorded (`waba_removals`) is in neither list, so the cron
-does not reach it: its storage has to be found and deleted by hand.
+stays armed for the oldest due payload, and the [daily pass](#a-waba-with-no-traffic) gives it that alarm if it has none.
 
 The raw copy only serves to apply it again if it was read wrongly, and Meta sends it once per number,
 so a deleted one cannot be fetched again. Reprocessing
@@ -260,12 +255,26 @@ re-armed by `setAlarm()` while there is delivery work, so the sweep runs at leas
 there's pending work — and when the drain is **held** for want of a forwarding target, `alarm()`
 re-arms itself on that same hourly cadence for as long as any row is held, so a target-less
 WABA that stopped receiving traffic still ages its held content out on time. Nothing is
-re-armed once the queue is empty, except for the sync payloads' next expiry. The same hourly sweep applies the workspace's conversation window
+re-armed once the queue is empty, except for the sync payloads' next expiry: from then on the daily pass below wakes it. The same hourly sweep applies the workspace's conversation window
 (`pruneConversations()`): it asks the control plane once per sweep, and deletes nothing when the
-window is forever or the lookup fails. The Bun target prunes once per delivery-loop tick
+window is forever, the lookup fails, or the WABA is now another account's than the data. The Bun target prunes once per delivery-loop tick
 (`processPending()`, every 5s via `startDeliveryLoop()`). Both are simple `DELETE`/`UPDATE
 ... WHERE <timestamp> < cutoff` statements. Workers scans stay inside one WABA's object, and
 the Bun scan stays inside one self-hosted instance.
+
+### A WABA with no traffic
+
+The five-minute cron visits each WABA about once a day (`src/retention-pass.ts`), 20 per run, longest due first, in
+any status and storage mode, and in the 30 days after a removal. The object looks for a row that a window above would delete or
+redact, with the same rules the sweep applies (`src/retention.ts`), and arms its alarm only if there is one, never
+sooner than an hour after the last sweep. With nothing overdue it arms nothing, except for the sync payloads' next
+expiry. So on a WABA with no traffic a row goes up to about a day after its term.
+
+The control plane keeps each WABA's next visit in `retention_passes` until the WABA is purged. One that fails is tried
+again on a later run, behind the others due. When the control plane cannot answer the cron, no object is visited. When
+it cannot answer the alarm, conversations stay until a later pass and the forwarding buffer is still pruned, as its
+windows do not depend on the workspace. A WABA removed before removals were recorded (`waba_removals`) is in
+neither list, so the cron does not reach it: its storage has to be found and deleted by hand.
 
 ## Media objects (R2, Workers target)
 

@@ -60,36 +60,3 @@ export function assertSyncPayloadsComplete(sql: SqlStorage): void {
     throw new Error("cannot reprocess: raw sync payloads are gone (expired, erased or never captured), so the history was left as it is");
   }
 }
-
-// Control plane: when the cron next makes sure each WABA has its expiry alarm. Repeated, because a
-// version without these terms (before them, or after a rollback) drops the alarm without re-arming it.
-
-export const SYNC_EXPIRY_ARMED_SCHEMA =
-  "CREATE TABLE IF NOT EXISTS sync_expiry_armed (waba_id TEXT PRIMARY KEY, next_at INTEGER NOT NULL);";
-export const SYNC_EXPIRY_REARM_MS = DAY_MS;
-
-/** WABAs in any status, and removed ones in their grace period, longest due first. Claiming one sends
- * it behind the rest, so those that keep failing are tried again without blocking the others. */
-export function claimSyncExpiries(sql: SqlStorage, limit: number, now = Date.now()): string[] {
-  const wabaIds = sql
-    .exec(
-      `SELECT w.waba_id FROM (SELECT waba_id FROM wabas UNION SELECT waba_id FROM waba_removals) w
-       LEFT JOIN sync_expiry_armed a ON a.waba_id = w.waba_id
-       WHERE COALESCE(a.next_at, 0) <= ? ORDER BY COALESCE(a.next_at, 0), w.waba_id LIMIT ?`,
-      now,
-      limit,
-    )
-    .toArray()
-    .map((row) => row.waba_id as string);
-  sql.exec("INSERT OR REPLACE INTO sync_expiry_armed (waba_id, next_at) SELECT value, ? FROM json_each(?)", now, JSON.stringify(wabaIds));
-  return wabaIds;
-}
-
-/** Only rows still there: a WABA purged since its claim must not get one back. */
-export function markSyncExpiriesArmed(sql: SqlStorage, wabaIds: string[], now = Date.now()): void {
-  sql.exec(
-    "UPDATE sync_expiry_armed SET next_at = ? WHERE waba_id IN (SELECT value FROM json_each(?))",
-    now + SYNC_EXPIRY_REARM_MS,
-    JSON.stringify(wabaIds),
-  );
-}

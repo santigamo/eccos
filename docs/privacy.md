@@ -60,7 +60,8 @@ user id (first 16 hex chars of SHA-256 of `eccos:` + the account id). Every quer
 made of) is kept until a number is erased or the workspace's window passes. The default is
 **forever**. A workspace can choose to delete conversations after a window of 30 to 3650 days
 in Settings. The window is stored once, on the account in the control plane
-(`conversation_retention_days`), and each WABA's gateway applies it on its hourly sweep. The
+(`conversation_retention_days`), and each WABA's gateway applies it on its hourly sweep, or about once
+a day on a WABA with no traffic. The
 windows below apply only to the short relay buffer. A media file has the life of its message: when
 the sweep deletes the last message that references a media id, the gateway deletes that R2 object
 on the same alarm.
@@ -97,7 +98,7 @@ retention model so message content ages out before the operational audit trail d
     its webhook, with no content, so a retry from Meta is not stored again. The raw
     copy is never forwarded to the subscriber nor included in the export. Per-number erasure
     deletes the applied ones at once (§6). The terms hold on a WABA with no traffic: its alarm stays
-    armed for the next one due, and a cron checks it about once a day.
+    armed for the next one due.
 
   Both are plain (non-secret) `vars` entries in `apps/gateway/wrangler.jsonc`; the Workers target
   uses only the split vars and has no tenant-wide retention setting. All values are guard-railed
@@ -105,8 +106,9 @@ retention model so message content ages out before the operational audit trail d
   destructive window. The sweep runs from the alarm that also drains the delivery queue,
   throttled to at most once an hour; while the drain is held for want of a forwarding target the
   alarm re-arms itself on that same hourly cadence so held content still ages out on a WABA with
-  no traffic. A Durable Object with nothing pending and no sync payload stored arms nothing, so stale
-  rows there can persist slightly past the configured window until the next alarm.
+  no traffic. A Durable Object with nothing pending and no sync payload stored arms nothing by itself:
+  a cron visits each WABA about once a day and wakes the ones with something overdue, so rows there can
+  outlive their window by about a day ([data-lifecycle.md](./data-lifecycle.md#a-waba-with-no-traffic)).
 - **Bun target (`src/`):** `pruneOldRows()` (`src/delivery/forward.ts`) runs the equivalent three
   `DELETE`s using `cfg.RETENTION_DAYS` (validated by the Zod config schema in `src/config.ts`,
   `z.coerce.number().int().positive().default(30)` — set via the `RETENTION_DAYS` env var / `.env`

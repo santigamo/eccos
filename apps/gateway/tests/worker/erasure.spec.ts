@@ -1,7 +1,8 @@
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject, reset } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { REDACTED_PAYLOAD, SYNC_MAX_ATTEMPTS, normalizePhoneNumber, type EccosGateway } from "../../src/gateway";
+import { SYNC_MAX_ATTEMPTS, normalizePhoneNumber, type EccosGateway } from "../../src/gateway";
+import { REDACTED_PAYLOAD } from "../../src/retention";
 import { bootstrapAccount, FULL_STORAGE, gatewayStub, holdAlarms, runAlarm, TEST_WABA_ID } from "./helpers";
 
 afterEach(async () => {
