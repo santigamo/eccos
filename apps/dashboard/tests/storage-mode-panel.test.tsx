@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import type { ComponentType, ReactNode } from "react";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
@@ -85,7 +85,8 @@ afterEach(() => {
   act(() => unmount?.());
   unmount = null;
   document.body.innerHTML = "";
-  jest.useRealTimers();
+  clock?.restore();
+  clock = null;
 });
 
 afterAll(async () => {
@@ -296,18 +297,54 @@ test("turning it off says what does not come back, and reads no preview", async 
   expect(text()).toContain("Keeps conversations");
 });
 
-/** Moves the fake clock in one go: on Linux, Bun can stall in a long run of `act` calls while timers are fake. */
+/** The panel's timers, moved by hand. Bun's fake timers can put the event loop to sleep inside `act` on Linux. */
+let clock: { now: number; timers: { at: number; run: () => void }[]; restore: () => void } | null = null;
+
+function holdTimers(): void {
+  const { setTimeout, clearTimeout } = globalThis;
+  const held: NonNullable<typeof clock> = {
+    now: 0,
+    timers: [],
+    restore: () => void Object.assign(globalThis, { setTimeout, clearTimeout }),
+  };
+  clock = held;
+  Object.assign(globalThis, {
+    setTimeout: (run: () => void, ms = 0) => {
+      // Shorter ones are the test tools' own.
+      if (ms < 1_000) return setTimeout(run, ms);
+      const timer = { at: held.now + ms, run };
+      held.timers.push(timer);
+      return timer;
+    },
+    clearTimeout: (timer: never) => {
+      const at = held.timers.indexOf(timer);
+      if (at >= 0) held.timers.splice(at, 1);
+      else clearTimeout(timer);
+    },
+  });
+}
+
+/** Runs what falls due within `ms`, in order, letting each read settle before the next. */
 async function wait(ms = 10_000) {
   await act(async () => {
-    jest.advanceTimersByTime(ms);
-    for (let i = 0; i < 10; i++) await Promise.resolve();
+    const held = clock!;
+    const until = held.now + ms;
+    for (;;) {
+      const next = held.timers.filter(({ at }) => at <= until).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      held.timers.splice(held.timers.indexOf(next), 1);
+      held.now = next.at;
+      next.run();
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    }
+    held.now = until;
   });
 }
 
 const PENDING: View = { ...RELAY, purge: "pending" };
 
 test("a deletion that outlasts the wait is said to go on in the background, and can be checked again", async () => {
-  jest.useFakeTimers();
+  holdTimers();
   let stored = PENDING;
   stubs.getStorageMode = async () => ({ ok: true, data: stored });
   await panel(PENDING, () => stored);
@@ -331,7 +368,7 @@ test.each([
   ["a refused read", async () => ({ ok: false, kind: "unreachable", error: "down" })],
   ["a dropped one", async () => Promise.reject(new Error("offline"))],
 ])("%s of the deletion says so, and can be tried again", async (_name, answer) => {
-  jest.useFakeTimers();
+  holdTimers();
   stubs.getStorageMode = answer;
   await panel(PENDING, () => RELAY);
   await wait();
@@ -343,7 +380,7 @@ test.each([
 });
 
 test("a deletion under way is re-read until it is done, with no reload", async () => {
-  jest.useFakeTimers();
+  holdTimers();
   let stored = PENDING;
   stubs.getStorageMode = async () => ({ ok: true, data: stored });
   const { changes } = await panel(PENDING, () => stored);
