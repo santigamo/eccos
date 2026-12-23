@@ -350,6 +350,22 @@ describe("content that comes back or goes while it waits", () => {
     expect(left[0]).toContain("wamid.F3");
   });
 
+  it("erases by Meta's error text only the customer it names, from the event log too", async () => {
+    await setMode("full");
+    const spaced = PHONE.replace(/^(...)(...)/, "$1-$2-");
+    const texts = [`could not send to +${spaced}`, `could not send to +1 ${spaced}`, `1-${spaced} is not on WhatsApp`, "(#131026) Message undeliverable"];
+    for (const [n, details] of texts.entries()) {
+      await post(change("messages", status(`wamid.F${n}`, "failed", { errors: [{ code: 131026, title: "x", error_data: { details } }] })));
+    }
+    const left = async (table: string) => (await rows(`SELECT payload FROM ${table} WHERE payload != ''`)).map((row) => /wamid\.F\d/.exec(String(row.payload))?.[0]);
+
+    for (const key of [`+${PHONE}`, "131026"]) {
+      expect(await rpc().eraseByPhone(key, TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+    }
+
+    for (const table of ["inbound_events", "deliveries"]) expect(await left(table)).toEqual(["wamid.F1", "wamid.F2", "wamid.F3"]);
+  });
+
   it("brings an alarm set for later forward when it holds a batch, during an alarm too", async () => {
     const later = Date.now() + 30 * 24 * HOUR;
     const hold = (i: EccosGateway, id: string) => i.hold("PNID1", [{ type: "reply", from: PHONE, messageId: id, text: TEXT, at: 1 }]);

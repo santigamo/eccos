@@ -79,8 +79,8 @@ export interface WabaPurge {
   storage: StorageStamp;
 }
 
-/** Starts an attempt at each purge whose last one did not finish, then at the tombstones past the
- * grace period, unless somebody registered the WABA since. Of one account when given. */
+/** Starts an attempt at each purge whose last one did not finish and at each tombstone past the grace period, unless
+ * somebody registered the WABA since. Of one account when given. Longest due first, so failing ones do not hold up the rest. */
 export function claimPurges(sql: SqlStorage, limit: number, accountId: string | null = null, now = Date.now()): WabaPurge[] {
   const attempt = now + PURGE_LEASE_MS;
   return sql
@@ -89,11 +89,12 @@ export function claimPurges(sql: SqlStorage, limit: number, accountId: string | 
        WHERE (r.purge_at <= ? OR (r.purge_at IS NULL AND r.removed_at <= ?))
          AND (? IS NULL OR r.account_id = ?)
          AND NOT EXISTS (SELECT 1 FROM wabas w WHERE w.waba_id = r.waba_id)
-       ORDER BY r.purge_at IS NULL, r.removed_at LIMIT ?`,
+       ORDER BY COALESCE(r.purge_at, r.removed_at + ?) LIMIT ?`,
       now,
       now - REMOVAL_GRACE_MS,
       accountId,
       accountId,
+      REMOVAL_GRACE_MS,
       limit,
     )
     .toArray()
