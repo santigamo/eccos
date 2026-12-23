@@ -63,6 +63,7 @@ Object.assign(LASTMOD, {
   "/migrate": lastModified("src/page-content/migrate.html", "src/pages/migrate.astro", ...SHELL),
   "/privacy": lastModified("src/page-content/privacy.html", "src/pages/privacy.astro", ...SHELL),
   "/terms": lastModified("src/page-content/terms.html", "src/pages/terms.astro", ...SHELL),
+  "/legal": lastModified("src/page-content/legal.html", "src/pages/legal.astro", ...SHELL),
   "/data-deletion": lastModified(
     "src/page-content/data-deletion.html",
     "src/pages/data-deletion.astro",

@@ -231,6 +231,7 @@ export const pt: FullLocaleContent = {
     privacy: "Privacidade",
     terms: "Termos",
     dataDeletion: "Exclusão de dados",
+    legalNotice: "Aviso legal",
     migration: "Migração",
     connect: "Contato",
     faqBand: {
