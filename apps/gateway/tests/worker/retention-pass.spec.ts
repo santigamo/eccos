@@ -11,6 +11,7 @@ import type { EccosGateway } from "../../src/gateway";
 import { runRetentionPasses } from "../../src/retention-pass";
 import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
+const CUSTOMER = "34600000001";
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const WINDOW = 60;
@@ -67,6 +68,7 @@ describe("the daily retention pass over an idle WABA", () => {
     ["send_keys", 1],
     ["messages", WINDOW],
     ["history_media", WINDOW],
+    ["contacts", WINDOW],
   ] as const)("prunes %s past %i days, and does not wake it before nor after", async (table, days) => {
     await setWindow(WINDOW);
     await store(table, days * DAY_MS - HOUR_MS);
@@ -160,5 +162,21 @@ describe("conversations the daily retention pass must keep", () => {
     await storeOld();
     expect(await passes()).toBe(true);
     await expectOnlyTheEventGone();
+  });
+
+  it("keeps an address-book contact that still has a conversation, or was updated within the window", async () => {
+    await setWindow(WINDOW);
+    await store("contacts", 4000 * DAY_MS);
+    await store("messages", DAY_MS);
+    expect(await passes()).toBe(false);
+    await data((i) => i.pruneConversations(Date.now()));
+    expect(await count("contacts")).toBe(1);
+
+    await data((i) => {
+      i.sql.exec("DELETE FROM messages");
+      i.sql.exec("UPDATE contacts SET updated_at = ? WHERE wa_id = ?", Date.now() - DAY_MS, CUSTOMER);
+    });
+    await data((i) => i.pruneConversations(Date.now()));
+    expect(await count("contacts")).toBe(1);
   });
 });

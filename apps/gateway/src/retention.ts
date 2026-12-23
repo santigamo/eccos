@@ -82,7 +82,12 @@ export function conversationRules(cutoff: number): Rule[] {
     { table: "messages", where: "at < ?", params: [cutoff] },
     { table: "conversation_reads", where: "wa_id NOT IN (SELECT wa_id FROM messages)", params: [] },
     { table: "history_media", where: "at < ?", params: [cutoff] },
-    { table: "contacts", where: "source != 'app_state' AND wa_id NOT IN (SELECT wa_id FROM messages)", params: [] },
+    // The phone's address book also holds people nobody wrote to: those count from their last update.
+    {
+      table: "contacts",
+      where: "(source != 'app_state' OR updated_at < ?) AND wa_id NOT IN (SELECT wa_id FROM messages)",
+      params: [cutoff],
+    },
     { table: "customer_ids", where: "wa_id NOT IN (SELECT wa_id FROM contacts)", params: [] },
   ];
 }

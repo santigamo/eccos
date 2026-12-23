@@ -61,7 +61,8 @@ made of) is kept until a number is erased or the workspace's window passes. The 
 **forever**. A workspace can choose to delete conversations after a window of 30 to 3650 days
 in Settings. The window is stored once, on the account in the control plane
 (`conversation_retention_days`), and each WABA's gateway applies it on its hourly sweep, or about once
-a day on a WABA with no traffic. The
+a day on a WABA with no traffic. A contact from the phone's address book with no conversation goes when
+the window has passed since its last update. The
 windows below apply only to the short relay buffer. A media file has the life of its message: when
 the sweep deletes the last message that references a media id, the gateway deletes that R2 object
 on the same alarm.

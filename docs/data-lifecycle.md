@@ -219,9 +219,9 @@ neither a payload applied after the erasure nor a reprocess brings them back.
 The conversation store (`messages` + `contacts`, written from the same events and sends) is **outside both
 windows**: it is the conversation record itself, not a relay buffer. Its retention is the workspace's
 own window described above, not `CONTENT_RETENTION_DAYS`. The window is applied when history is stored
-too, so an older history message is never kept. A contact synced from the phone's address book
-(`smb_app_state_sync`) is kept whether or not it still has a message; a history or live contact left
-with no message is deleted.
+too, so an older history message is never kept. With a window set, a history or live contact left with no message is
+deleted. One synced from the phone's address book (`smb_app_state_sync`) may never have had a message: with none, it is
+deleted once the window has passed since its last update in Eccos (`contacts.updated_at`). With no window, nothing is.
 
 So after ~30 days no relay-buffer content (bodies, phone numbers) exists outside the sync payloads
 and conversation history, and the metadata-only delivery rows remain another ~60 days as
