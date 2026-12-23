@@ -286,7 +286,7 @@ These outrank aesthetics. Before shipping any site change, verify:
    Creem as merchant of record; the data guarantees (never cross-referenced / sold to
    brokers / used for ads or training; "30 days by default, configurable
    7–90"; Cloudflare EU jurisdiction); links to /privacy, /terms,
-   /data-deletion, aviso legal; the Meta non-affiliation disclaimer.
+   /data-deletion, /legal; the Meta non-affiliation disclaimer.
 2. **Legal page bodies are published documents** — restyle the shell freely,
    never touch their text.
 3. **Zero third-party requests** except the Umami snippet, verbatim, exactly

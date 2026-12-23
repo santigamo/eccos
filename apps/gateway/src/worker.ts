@@ -407,7 +407,7 @@ function logAccountAlerts(c: AppContext, cid: string, payload: unknown): number 
     logEvent("webhook_account_alert", cid, 200, { wabaId, entityType, entityId, severity, alertStatus: status, alertType: type });
     if (!ALERTED_SEVERITIES.has(severity)) continue;
     c.executionCtx.waitUntil(
-      sendOpsAlert(c.env, `Eccos: Meta account alert ${severity} ${type} (${status})\nWABA ${wabaId ?? "?"} · ${entityType} ${entityId ?? "?"}`),
+      sendOpsAlert(c.env, `Eccos: Meta account alert ${severity} ${type} (${status}) on ${entityType}`, { wabaId, entityId }),
     );
   }
   return alerts.length;

@@ -1534,10 +1534,10 @@ export class EccosControlPlane extends DurableObject<Env> {
       )
       .toArray()[0];
     if (!row) return "already";
-    const sent = await sendOpsAlert(
-      this.env,
-      `Eccos: Meta rejected a WABA token (Graph error 190)\nWABA ${id} · account ${row.account_id}`,
-    );
+    const sent = await sendOpsAlert(this.env, "Eccos: Meta rejected a WABA token (Graph error 190)", {
+      accountId: row.account_id as string,
+      wabaId: id,
+    });
     return sent === "sent" ? "sent" : "failed";
   }
 
@@ -1618,7 +1618,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     return { bulkPause: row ? bulkPauseOf(row) : null, quality: qualityOf(this.sql, id) };
   }
 
-  /** Logs a bulk pause change and alerts the operator: ids and enums only. */
+  /** Logs a bulk pause change (ids and enums only) and alerts the operator. */
   private async reportBulkPause(
     wabaId: string,
     accountId: string,
@@ -1628,7 +1628,7 @@ export class EccosControlPlane extends DurableObject<Env> {
   ): Promise<void> {
     const event = change === "paused" ? "bulk_paused" : "bulk_pause_lifted";
     console.log(JSON.stringify({ level: change === "paused" ? "warn" : "info", area: "bulk-pause", event, accountId, wabaId, reason, source }));
-    await sendOpsAlert(this.env, `Eccos: bulk sends ${change} (${reason}, by ${source})\nWABA ${wabaId} · account ${accountId}`);
+    await sendOpsAlert(this.env, `Eccos: bulk sends ${change} (${reason}, by ${source})`, { accountId, wabaId });
   }
 
   /**

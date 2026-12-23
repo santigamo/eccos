@@ -69,7 +69,8 @@ export async function reconcileWabaPhones(
     if (!unasked && outcome !== "adopted" && (await gateway.claimPhoneAlert())) {
       await sendOpsAlert(
         env,
-        `Eccos: WABA ${wabaId} (account ${accountId}) gets messages for phone number id ${phoneNumberId}, which Eccos could not adopt: ${outcome}. Its messages are discarded. Logs: waba_phone_reconcile.`,
+        `Eccos: an active WABA gets messages for a number Eccos could not adopt: ${outcome}. Its messages are discarded. Logs: waba_phone_reconcile.`,
+        { accountId, wabaId, phoneNumberId },
       );
     }
   } catch {
