@@ -38,6 +38,7 @@ import { bulkRefusal, type CapabilityEvidence, type KnownCapabilities } from "./
 import type { CapabilityReview } from "./capability-backfill";
 import type { UsageReview } from "./usage-facts";
 import { RELAY_ONLY, type StorageStamp, isRelayOnly } from "./relay-storage";
+import { setStorageMode } from "./storage-mode";
 import { purgeWaba } from "./waba-purge";
 import type {
   AccountKeyResource,
@@ -119,6 +120,9 @@ import type {
   SendTextInput,
   SendTextResult,
   SetSubscriberConfigInput,
+  StorageMode,
+  StorageModePreview,
+  StorageModeState,
   SubscriberConfig,
   AccountWebhook,
   TemplatesResult,
@@ -569,6 +573,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       key: input.key,
       phoneNumberId: input.phoneNumberId,
       request: parsed.request,
+      storage: waba.storage,
     });
     if (state === RELAY_ONLY) return { ok: false, code: RELAY_ONLY, detail: null };
     if (state === "exists" && scheduled) return { ok: false, code: "key_exists", detail: null, existing: scheduled };
@@ -1091,8 +1096,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
         .catch(() => null);
       const phoneNumberIds = removed.map((phone) => phone.phoneNumberId);
       log("waba_removed", { changed: true, phoneNumberIds, unsubscribed, stopped });
-      const attempt = await controlPlane.wabaPurgeAttempt(id).catch(() => null);
-      if (attempt !== null) await purgeWaba(this.env, { wabaId: id, attempt });
+      const purge = await controlPlane.wabaPurge(id).catch(() => null);
+      if (purge) await purgeWaba(this.env, purge);
       return { ok: true, phoneNumberIds, unsubscribed };
     } catch (err) {
       log("waba_remove_refused", { changed: false, error: err instanceof Error ? err.message : String(err) });
@@ -1548,6 +1553,25 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   async setConversationRetention(accountId: string, days: number | null): Promise<number | null> {
     const account = requireAccountId(accountId, "accountId is required");
     return getControlPlaneStub(this.env).setConversationRetentionDays(account, days);
+  }
+
+  async getStorageMode(accountId: string): Promise<StorageModeState> {
+    return getControlPlaneStub(this.env).storageMode(requireAccountId(accountId, "accountId is required"));
+  }
+
+  async previewStorageMode(accountId: string): Promise<StorageModePreview> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const { wabaIds } = await getControlPlaneStub(this.env).forwardingScope(account);
+    const open = await Promise.all(wabaIds.map((wabaId) => this.stubFor(wabaId).openOutbound(account)));
+    return {
+      scheduledSends: open.reduce((sum, waba) => sum + waba.scheduled, 0),
+      runningBroadcasts: open.reduce((sum, waba) => sum + waba.broadcasts, 0),
+    };
+  }
+
+  /** No billing check: what an account keeps is its own choice, paused or not. */
+  async setStorageMode(accountId: string, mode: StorageMode): Promise<StorageModeState> {
+    return setStorageMode(this.env, requireAccountId(accountId, "accountId is required"), mode);
   }
 
   async getAccountBilling(accountId: string): Promise<AccountBilling | null> {

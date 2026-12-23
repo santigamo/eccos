@@ -58,6 +58,7 @@
   "send-test.spec.ts": 900,
   "send-text.spec.ts": 700,
   "sharding.spec.ts": 0,
+  "storage-mode.spec.ts": 1900,
   "subscriber.spec.ts": 1100,
   "sync-capture.spec.ts": 800,
   "thread-view.spec.ts": 500,

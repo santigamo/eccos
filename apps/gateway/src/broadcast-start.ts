@@ -3,6 +3,7 @@ import type { MetaAppConfig } from "@eccos/core/config-schema";
 import type { BulkSendRefusal, CreateBroadcastResult } from "@eccos/gateway-contract";
 import type { BroadcastRequest } from "./broadcasts";
 import type { EccosGateway } from "./gateway";
+import type { StorageStamp } from "./relay-storage";
 
 type Refusal = Extract<CreateBroadcastResult, { ok: false }>;
 
@@ -26,6 +27,7 @@ export async function startBroadcast(opts: {
   accountId: string;
   phoneNumberId: string;
   ratePerMinute: number;
+  storage: StorageStamp;
   templateName: string;
   language: string;
   key?: string;
@@ -67,6 +69,7 @@ export async function startBroadcast(opts: {
     request: built.request,
     duplicates: built.duplicates,
     ratePerMinute: opts.ratePerMinute,
+    storage: opts.storage,
     ...(key !== undefined ? { idempotencyKey: key } : {}),
     ...(opts.createdVia ? { createdVia: opts.createdVia } : {}),
     bodyHash,

@@ -19,6 +19,8 @@ import type {
   SecretClaimRefusal,
   SecretClaimRequest,
   SetSubscriberConfigInput,
+  StorageMode,
+  StorageModeState,
   AccountWebhook,
 } from "@eccos/gateway-contract";
 import {
@@ -111,11 +113,21 @@ import {
   cancelOwnRemoval,
   claimPurges,
   clearRemoval,
-  purgeAttemptOf,
+  currentPurge,
   recordRemoval,
   removedOwnerOf,
 } from "./waba-removals";
 import { STORAGE_COLUMNS, type StorageStamp, storageOf } from "./relay-storage";
+import {
+  STORAGE_PURGES_SCHEMA,
+  changeStorageMode,
+  claimStoragePurges,
+  dropPurge,
+  settlePurge,
+  type StorageModeChange,
+  type StoragePurge,
+  storageModeState,
+} from "./storage-mode";
 import { parseWabaReference } from "./waba-reference";
 import {
   WABA_NOTICE_HANDOFFS_SCHEMA,
@@ -1057,6 +1069,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       this.sql.exec(SECRET_CLAIMS_SCHEMA);
       this.sql.exec(WABA_REMOVALS_SCHEMA);
       this.sql.exec(SYNC_EXPIRY_ARMED_SCHEMA);
+      this.sql.exec(STORAGE_PURGES_SCHEMA);
       this.sql.exec(WABA_SUSPENSIONS_SCHEMA);
       this.sql.exec(META_CHECK_STATE_SCHEMA);
       const secretClaimColumns = this.sql.exec("PRAGMA table_info(secret_claims)").toArray();
@@ -1672,6 +1685,24 @@ export class EccosControlPlane extends DurableObject<Env> {
     return value;
   }
 
+  storageMode(accountId: string): StorageModeState {
+    return storageModeState(this.sql, this.requireAccount(accountId));
+  }
+
+  /** Changes the mode and notes what is to be purged (`storage-mode.ts`); null when it already was `mode`. */
+  changeStorageMode(accountId: string, mode: StorageMode): StorageModeChange | null {
+    const id = this.requireAccount(accountId);
+    return this.ctx.storage.transactionSync(() => changeStorageMode(this.sql, id, mode));
+  }
+
+  claimStoragePurges(limit: number, accountId: string | null): StoragePurge[] {
+    return claimStoragePurges(this.sql, limit, accountId);
+  }
+
+  settleStoragePurge(wabaId: string, storage: StorageStamp, done: boolean): void {
+    settlePurge(this.sql, validateWabaId(wabaId, "wabaId"), storage, done);
+  }
+
   private conversationRetentionOf(accountId: string): number | null {
     const row = this.sql
       .exec("SELECT conversation_retention_days AS days FROM accounts WHERE account_id = ?", accountId)
@@ -2276,7 +2307,7 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /** Whichever account asks, and without naming the one that removed it. */
   private assertNotPurging(prepared: PreparedWaba[]): void {
-    if (prepared.some((item) => purgeAttemptOf(this.sql, item.wabaId) !== null)) throw new Error(WABA_PURGING_ERROR);
+    if (prepared.some((item) => currentPurge(this.sql, item.wabaId) !== null)) throw new Error(WABA_PURGING_ERROR);
   }
 
   private assertWabaOwnership(prepared: PreparedWaba[]): void {
@@ -3063,7 +3094,8 @@ export class EccosControlPlane extends DurableObject<Env> {
       this.sql.exec("DELETE FROM wabas WHERE account_id = ? AND waba_id = ?", account, id);
       cancelSubscriberSecretClaims(this.sql, account, id);
       cancelNotices(this.sql, id);
-      recordRemoval(this.sql, account, id, storageOf(this.sql, account).mode === "relay");
+      dropPurge(this.sql, id);
+      recordRemoval(this.sql, account, id);
       return phones;
     });
   }
@@ -3141,12 +3173,17 @@ export class EccosControlPlane extends DurableObject<Env> {
     this.sql.exec("DELETE FROM sync_expiry_armed WHERE waba_id = ?", id);
   }
 
-  wabaPurgeAttempt(wabaId: string): number | null {
-    return purgeAttemptOf(this.sql, validateWabaId(wabaId, "wabaId"));
+  wabaPurge(wabaId: string): WabaPurge | null {
+    return currentPurge(this.sql, validateWabaId(wabaId, "wabaId"));
   }
 
-  claimWabaPurges(limit: number): WabaPurge[] {
-    return claimPurges(this.sql, limit);
+  /** What a Worker of the release before `wabaPurge` calls, while a deploy or a rollback mixes them. */
+  wabaPurgeAttempt(wabaId: string): number | null {
+    return this.wabaPurge(wabaId)?.attempt ?? null;
+  }
+
+  claimWabaPurges(limit: number, accountId: string | null = null): WabaPurge[] {
+    return claimPurges(this.sql, limit, accountId);
   }
 
   /** WABAs whose stored sync payloads may have no expiry alarm (`sync-expiry.ts`). */

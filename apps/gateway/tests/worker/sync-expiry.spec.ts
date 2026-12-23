@@ -5,7 +5,7 @@
 import { env } from "cloudflare:workers";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { EccosControlPlane } from "../../src/control-plane";
+import { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { type EccosGateway, SYNC_MAX_BYTES } from "../../src/gateway";
 import { SYNC_APPLIED_MAX_AGE_MS, SYNC_UNAPPLIED_MAX_AGE_MS } from "../../src/sync-expiry";
@@ -166,6 +166,25 @@ describe("a payload past 90 days that was not applied yet", () => {
     });
     await runAlarm();
     expect(await counts()).toEqual({ payloads: 1, parts: 1 });
+  });
+
+  it("is kept while the alarm cannot learn the account's storage mode, with no hourly wake for it", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await capture(chat("wamid.NO_MODE"));
+    await age(YEAR_MS);
+    await query("DELETE FROM ops_state WHERE key IN ('storage', 'owner_account')");
+    const route = vi.spyOn(EccosControlPlane.prototype, "forwardingRoute").mockRejectedValueOnce(new Error("down"));
+    await runAlarm();
+    expect(route).toHaveBeenCalledOnce();
+    expect(await counts()).toEqual({ payloads: 1, parts: 1 });
+    expect(await armedAt()).toBeLessThanOrEqual(Date.now() + 60_000);
+
+    // The registry answers, but the WABA is not connected yet: its claim comes later.
+    await runInDurableObject(getControlPlaneStub(env), (cp: EccosControlPlane) => cp.sql.exec("UPDATE wabas SET status = 'pending'"));
+    await age(0);
+    await runAlarm();
+    expect(await counts()).toEqual({ payloads: 1, parts: 1 });
+    expect(await armedAt()).toBeNull();
   });
 
   it("has 90 days from being parked", async () => {

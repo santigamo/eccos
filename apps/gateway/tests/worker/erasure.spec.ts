@@ -2,7 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { runInDurableObject, reset } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REDACTED_PAYLOAD, SYNC_MAX_ATTEMPTS, normalizePhoneNumber, type EccosGateway } from "../../src/gateway";
-import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, TEST_WABA_ID } from "./helpers";
+import { bootstrapAccount, FULL_STORAGE, gatewayStub, holdAlarms, runAlarm, TEST_WABA_ID } from "./helpers";
 
 afterEach(async () => {
   await reset();
@@ -67,6 +67,10 @@ function seed(i: EccosGateway) {
 }
 
 describe("EccosGateway.eraseByPhone", () => {
+  beforeEach(async () => {
+    await gatewayStub().claimOwner(FULL_STORAGE.accountId, null, FULL_STORAGE);
+  });
+
   it("erases every trace of the phone across the three tables and reports counts", async () => {
     await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
       const ids = seed(i);

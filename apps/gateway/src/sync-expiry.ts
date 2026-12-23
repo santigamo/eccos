@@ -22,13 +22,15 @@ export function wasSyncPayloadDeleted(sql: SqlStorage, sha256: string): boolean 
   return sql.exec("SELECT 1 FROM sync_payloads_deleted WHERE sha256 = ?", sha256).toArray().length > 0;
 }
 
+export function rememberDeletedPayloads(sql: SqlStorage, hashes: string[]): void {
+  sql.exec("INSERT OR IGNORE INTO sync_payloads_deleted (sha256) SELECT value FROM json_each(?)", JSON.stringify(hashes));
+}
+
 function deletePayloads(sql: SqlStorage, now: number, where: string, ...params: unknown[]): number[] {
-  sql.exec(`INSERT OR IGNORE INTO sync_payloads_deleted (sha256) SELECT sha256 FROM sync_payloads WHERE ${where}`, ...params);
-  const ids = sql
-    .exec(`DELETE FROM sync_payloads WHERE ${where} RETURNING id`, ...params)
-    .toArray()
-    .map((row) => Number(row.id));
+  const deleted = sql.exec(`DELETE FROM sync_payloads WHERE ${where} RETURNING id, sha256`, ...params).toArray();
+  const ids = deleted.map((row) => Number(row.id));
   if (ids.length === 0) return ids;
+  rememberDeletedPayloads(sql, deleted.map((row) => String(row.sha256)));
   sql.exec("DELETE FROM sync_payload_parts WHERE payload_id IN (SELECT value FROM json_each(?))", JSON.stringify(ids));
   sql.exec("INSERT OR IGNORE INTO ops_state (key, value) VALUES (?, ?)", DELETED_KEY, String(now));
   return ids;

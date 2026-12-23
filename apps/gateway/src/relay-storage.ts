@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import { metaErrorCodes } from "@eccos/core/send";
+import type { StorageMode } from "@eccos/gateway-contract";
 import { SMB_APP_DATA_HISTORY_SHARING_OFF_CODE } from "./meta/smb-app-data";
 import { syncItems } from "./history";
 
@@ -14,7 +15,7 @@ export const RELAY_ONLY = "relay_only";
 /** Undelivered, failed and held content is dropped this long after Eccos received it. */
 export const RELAY_CONTENT_MAX_AGE_MS = 72 * 60 * 60 * 1000;
 
-export type StorageMode = "full" | "relay";
+export type { StorageMode };
 
 /** An account's mode. `revision` grows with every change, so a request already in flight cannot bring an older one back. */
 export interface StorageStamp {
@@ -38,37 +39,55 @@ export function storageOf(sql: SqlStorage, accountId: string): StorageStamp {
 
 const STAMP_KEY = "storage";
 
+/** As its partial index has it, so an account that never was relay-only reads no rows. */
+const MARKED = "relay = 1 AND payload != ''";
+export const RELAY_CONTENT_INDEX = `CREATE INDEX IF NOT EXISTS idx_deliveries_relay ON deliveries (created_at) WHERE ${MARKED};`;
+
 /** The mode stamped in a WABA's object; null until the first write that carries one. */
-function stampedStorage(sql: SqlStorage): StorageStamp | null {
+export function stampedStorage(sql: SqlStorage): StorageStamp | null {
   const row = sql.exec("SELECT value FROM ops_state WHERE key = ?", STAMP_KEY).toArray()[0];
   return row ? (JSON.parse(String(row.value)) as StorageStamp) : null;
 }
 
-/** Whether a mode the control plane sent is relay-only. One deployed before the modes existed sends none: full. */
+/** Whether a mode the control plane sent is relay-only. With none the call goes on, and the WABA's object decides. */
 export function isRelayOnly(storage: StorageStamp | null | undefined): boolean {
   return storage?.mode === "relay";
 }
 
 /**
- * The mode a write runs in. The owner's newer revision replaces the stamp. A mode from an account
- * that is not the object's `owner` (a handover in progress) is never stamped, and that write runs
- * in the stricter of the two.
+ * The mode a write runs in. The `owner`'s newer revision replaces the stamp; an older one leaves it, and
+ * the write runs in the stricter of the two, as it began under one and ends under the other. A write from
+ * an account that is not the owner (a handover in progress) stamps nothing and is relay-only: no account's
+ * content goes in another's object. With no owner known yet the write runs in its own mode and stamps
+ * nothing either, as what the object holds may be another account's. Throws when there is neither a mode nor a stamp: storing in full is never a guess.
  */
 export function resolveStorage(sql: SqlStorage, owner: string | null, incoming?: StorageStamp): StorageMode {
   const stamped = stampedStorage(sql);
-  // Neither given nor stamped is full, unstamped: nothing can turn relay-only on yet, and a deploy mixes versions
-  // for some seconds. The release that adds the switch makes a missing mode an error again.
-  if (!incoming) return stamped?.mode ?? "full";
-  if (owner !== null && owner !== incoming.accountId) {
-    return stamped?.mode === "relay" ? "relay" : incoming.mode;
+  if (!incoming) {
+    if (!stamped) throw new Error("storage mode unresolved");
+    return stamped.mode;
   }
-  if (stamped?.accountId === incoming.accountId && stamped.revision >= incoming.revision) return stamped.mode;
+  if (owner !== null && owner !== incoming.accountId) return "relay";
+  if (stamped?.accountId === incoming.accountId && stamped.revision >= incoming.revision) {
+    return incoming.mode === "relay" ? "relay" : stamped.mode;
+  }
+  if (owner !== null) stampStorage(sql, incoming);
+  return incoming.mode;
+}
+
+export function stampStorage(sql: SqlStorage, storage: StorageStamp): void {
   sql.exec(
     "INSERT INTO ops_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
     STAMP_KEY,
-    JSON.stringify(incoming),
+    JSON.stringify(storage),
   );
-  return incoming.mode;
+  if (storage.mode === "relay") markRelayContent(sql);
+}
+
+/** Puts what waits to be forwarded or released under relay-only's rules. The mark stays with the row, so turning the mode off does not lift them. */
+export function markRelayContent(sql: SqlStorage): void {
+  sql.exec("UPDATE deliveries SET relay = 1 WHERE relay = 0 AND status IN ('pending', 'held', 'failed')");
+  sql.exec("UPDATE held_webhooks SET relay = 1 WHERE relay = 0");
 }
 
 /** What `inbound_events` keeps of an event: no number, name or text. */
@@ -111,24 +130,23 @@ export function cutSendResult(result: string): string {
   return JSON.stringify(stored);
 }
 
-/** Drops the content past `RELAY_CONTENT_MAX_AGE_MS`; returns how many batches lost theirs. A failed row stays, emptied, as evidence of the delivery. */
+/** Drops the marked content past `RELAY_CONTENT_MAX_AGE_MS`; returns how many batches lost theirs. A failed row stays, emptied, as evidence of the delivery. */
 export function expireRelayContent(sql: SqlStorage, now: number): number {
   const cutoff = now - RELAY_CONTENT_MAX_AGE_MS;
   return (
-    sql.exec("DELETE FROM deliveries WHERE status IN ('pending', 'held') AND created_at < ? RETURNING id", cutoff).toArray().length +
-    sql.exec("UPDATE deliveries SET payload = '' WHERE status = 'failed' AND payload != '' AND created_at < ? RETURNING id", cutoff).toArray().length +
-    sql.exec("DELETE FROM held_webhooks WHERE held_at < ? RETURNING id", cutoff).toArray().length
+    sql.exec(`DELETE FROM deliveries WHERE ${MARKED} AND status IN ('pending', 'held') AND created_at < ? RETURNING id`, cutoff).toArray().length +
+    sql.exec(`UPDATE deliveries SET payload = '' WHERE ${MARKED} AND created_at < ? RETURNING id`, cutoff).toArray().length +
+    sql.exec("DELETE FROM held_webhooks WHERE relay = 1 AND held_at < ? RETURNING id", cutoff).toArray().length
   );
 }
 
-/** When the oldest content still stored expires; null when there is none. */
+/** When the oldest marked content still stored expires; null when there is none. */
 export function nextRelayExpiry(sql: SqlStorage): number | null {
   const { at } = sql
     .exec(
       `SELECT MIN(at) AS at FROM (
-         SELECT MIN(created_at) AS at FROM deliveries WHERE status = 'failed' AND payload != ''
-         UNION ALL SELECT MIN(created_at) FROM deliveries WHERE status IN ('pending', 'held')
-         UNION ALL SELECT MIN(held_at) FROM held_webhooks)`,
+         SELECT MIN(created_at) AS at FROM deliveries WHERE ${MARKED}
+         UNION ALL SELECT MIN(held_at) FROM held_webhooks WHERE relay = 1)`,
     )
     .one();
   return at === null ? null : Number(at) + RELAY_CONTENT_MAX_AGE_MS + 1;
