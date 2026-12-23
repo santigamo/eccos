@@ -38,6 +38,7 @@ export const en: LocaleContent = {
     privacy: "Privacy",
     terms: "Terms",
     dataDeletion: "Data deletion",
+    legalNotice: "Legal notice",
     migration: "Migration",
     connect: "Connect",
     faqBand: {

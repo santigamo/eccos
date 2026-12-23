@@ -59,6 +59,7 @@ import {
   MediaTokenError,
 } from "./media-download";
 import { deleteMediaForWaba, deleteMediaObjects } from "./media-store";
+import { numberInMessageId } from "./message-id";
 import {
   BROADCAST_SCHEMA,
   type BroadcastRecipientRow,
@@ -3138,7 +3139,8 @@ export class EccosGateway extends DurableObject<Env> {
    *  - `inbound_events` rows are matched on `from`/`to`/`fromUserId`/`toUserId`
    *    inside the event JSON and deleted; their `messageId`s join the wamid set,
    *    and status rows (`delivered`/`read`/`failed` — which carry only a wamid)
-   *    are deleted via that set; the phone/BSUID pairs they carry widen the
+   *    are deleted via that set, and so is a row that names nobody when its wamid
+   *    encodes the number (`numberInMessageId`); the phone/BSUID pairs they carry widen the
    *    customer's keys, since content outlives the `customer_ids` pair. A relay-only
    *    account's rows name nobody, so its undelivered batches are read the same way.
    *    A `failed` status is matched too when Meta's error text holds the number;
@@ -3239,9 +3241,19 @@ export class EccosGateway extends DurableObject<Env> {
       for (const row of this.sql
         .exec(`SELECT id, recipient, transport_message_id FROM outbound_messages`)
         .toArray()) {
+        const wamid = row.transport_message_id as string | null;
+        // A relay-only account's send keeps no recipient, only the id.
+        if (!row.recipient && keys.has(numberInMessageId(wamid) ?? "")) outboundIds.push(row.id as number);
         if (!keys.has(customerKeyOf(row.recipient as string) ?? "")) continue;
         outboundIds.push(row.id as number);
-        if (row.transport_message_id) wamids.add(row.transport_message_id as string);
+        if (wamid) wamids.add(wamid);
+      }
+
+      // Events that keep only Meta's id: a relay-only account's delivered ones, and statuses whose
+      // message is gone. They stay out of `wamids`, which reaches whole conversations in step 5.
+      for (const row of this.sql.exec(`SELECT id, transport_message_id, message_id, payload FROM inbound_events WHERE json_valid(payload)`)) {
+        const wamid = (row.transport_message_id ?? row.message_id) as string | null;
+        if (keys.has(numberInMessageId(wamid) ?? "") && namesNobody(JSON.parse(row.payload as string))) inboundIds.add(row.id as number);
       }
 
       for (const row of this.sql
@@ -4955,10 +4967,16 @@ function batchEvents(payload: string): WhatsAppCallbackEvent[] {
   }
 }
 
+/** Where a normalized event names its customer. */
+const CUSTOMER_FIELDS = ["from", "to", "fromUserId", "toUserId"] as const;
+
+/** Whether an event has no customer field, so only its message id can tell whose it is. */
+const namesNobody = (e: Record<string, unknown>): boolean => CUSTOMER_FIELDS.every((field) => !e[field]);
+
 /** True when a normalized event names one of the erased customer's keys, Meta's error text included. */
 function eventNamesCustomer(e: Record<string, unknown>, keys: Set<string>): boolean {
   if (typeof e.errorMessage === "string" && textNamesCustomer(e.errorMessage, keys)) return true;
-  return (["from", "to", "fromUserId", "toUserId"] as const).some(
+  return CUSTOMER_FIELDS.some(
     (field) => typeof e[field] === "string" && keys.has(customerKeyOf(e[field] as string) ?? ""),
   );
 }
@@ -4974,14 +4992,14 @@ function textNamesCustomer(text: string, keys: Set<string>): boolean {
     .some((digits) => digits.length >= 8 && keys.has(digits));
 }
 
-/** True when a normalized event in a delivery batch belongs to the erased customer,
- * either directly or through a collected message id (statuses). */
+/** True when a normalized event in a delivery batch belongs to the erased customer: directly,
+ * through a collected message id (statuses) or, when it names nobody, by the number in its id. */
 function erasureTargetsEvent(ev: unknown, keys: Set<string>, wamids: Set<string>): boolean {
   if (!ev || typeof ev !== "object") return false;
   const e = ev as Record<string, unknown>;
   if (eventNamesCustomer(e, keys)) return true;
-  return (["transportMessageId", "messageId"] as const).some(
-    (field) => typeof e[field] === "string" && wamids.has(e[field] as string),
+  return [e.transportMessageId, e.messageId].some(
+    (id) => typeof id === "string" && (wamids.has(id) || (namesNobody(e) && keys.has(numberInMessageId(id) ?? ""))),
   );
 }
 

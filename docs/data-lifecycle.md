@@ -433,7 +433,7 @@ number on demand (GDPR Art. 17): `EccosGateway.eraseByPhone(phone)`, exposed to 
 or deleting batches left empty), deletes the WABA's applied raw sync payloads, and returns per-table
 counts as erasure evidence (the raw payloads are not counted). Details and
 limitations in [docs/privacy.md](./privacy.md#erasure). In a relay-only account the rows name nobody, so the
-customer is found in what still waits to be delivered, Meta's error text included, and the number is not noted in `erased_numbers` unless
+customer is found by the number in Meta's message ids and in what still waits to be delivered, Meta's error text included, and the number is not noted in `erased_numbers` unless
 sync payloads from an earlier `full` period remain. Erasing a person does not revoke a media id: while Meta still
 serves it, `GET /media/{id}` in a relay-only account returns the file to whoever holds the id and the account's key.
 
