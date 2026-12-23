@@ -267,7 +267,7 @@ It is a decision dialog, and before that day it closes like any other, for the v
 has no X and refuses Escape and the backdrop, because the workspace needs its owner's answer. It
 is still left, through exits it names itself: the export guide and API keys (to take the data out),
 Billing, the person's other workspaces, and Sign out. It never covers `/api-keys`, `/billing`,
-`/agents/approve` or `/invitations` (joining another workspace), and `ActivationDialog` waits behind it instead of stacking. No other surface may
+`/agents/approve`, `/invitations` or `/reset-password`, and `ActivationDialog` waits behind it instead of stacking. No other surface may
 copy this without the same exits.
 
 ## Waiting (what the console owes an operator mid-navigation)

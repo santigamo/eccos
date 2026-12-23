@@ -208,7 +208,7 @@ describe("who is asked", () => {
     expect(dialog()?.querySelector(`a[href='${href}']`)?.textContent).toBe(label);
   });
 
-  test.each(["/api-keys", "/billing", "/agents/approve", "/invitations"])("not on %s, even in force", async (pathname) => {
+  test.each(["/api-keys", "/billing", "/agents/approve", "/invitations", "/reset-password"])("not on %s, even in force", async (pathname) => {
     await render({ contract: view({}, true), pathname });
     expect(dialog()).toBeNull();
     await render({ contract: view({}, true), pathname: "/numbers" });
