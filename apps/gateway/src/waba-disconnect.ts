@@ -52,7 +52,7 @@ export function disconnectionOf(row: Record<string, unknown>): WabaDisconnection
 }
 
 /**
- * Marks an active WABA disconnected. An event older than the WABA's last provisioning,
+ * Marks an active WABA disconnected, or gives a lapsed one the cause Meta names. An event older than the WABA's last provisioning,
  * or than a ban Meta lifted since, changes nothing. Returns the owning account.
  */
 export function markDisconnected(
@@ -65,7 +65,7 @@ export function markDisconnected(
   const row = sql
     .exec(
       `UPDATE wabas SET status = 'disconnected', disconnected_at = ?, disconnect_reason = ?, ${DROP_REPROVISION}
-       WHERE waba_id = ? AND status = 'active'
+       WHERE waba_id = ? AND ${reason === "coexistence_lapsed" ? "status = 'active'" : CHECKED}
          AND (? IS NULL OR ((provisioned_at IS NULL OR provisioned_at <= ?) AND (reinstated_at IS NULL OR reinstated_at < ?)))
        RETURNING account_id`,
       at ?? now,
@@ -158,7 +158,7 @@ export function claimMassAlert(sql: SqlStorage, now = Date.now()): boolean {
  * provisioning just proved the same access. So is one being reconnected: the read would use
  * the token the reconnect replaces.
  */
-export function claimMetaChecks(sql: SqlStorage, limit: number, now = Date.now()): { accountId: string; wabaId: string }[] {
+export function claimMetaChecks(sql: SqlStorage, limit: number, now = Date.now()): { accountId: string; wabaId: string; active: boolean }[] {
   return sql
     .exec(
       `UPDATE wabas SET meta_check_next_at = ?
@@ -171,7 +171,7 @@ export function claimMetaChecks(sql: SqlStorage, limit: number, now = Date.now()
              OR (status = 'disconnected' AND disconnect_reason = 'coexistence_lapsed' AND disconnected_at > ?)
            )
          ORDER BY meta_check_next_at, waba_id LIMIT ?)
-       RETURNING account_id, waba_id`,
+       RETURNING account_id, waba_id, status`,
       now + CHECK_LEASE_MS,
       now,
       now - CHECK_EVERY_MS,
@@ -179,7 +179,7 @@ export function claimMetaChecks(sql: SqlStorage, limit: number, now = Date.now()
       limit,
     )
     .toArray()
-    .map((row) => ({ accountId: row.account_id as string, wabaId: row.waba_id as string }));
+    .map((row) => ({ accountId: row.account_id as string, wabaId: row.waba_id as string, active: row.status === "active" }));
 }
 
 /**
@@ -203,7 +203,7 @@ export function recordMetaCheck(
            meta_check_failures = CASE WHEN ? THEN 0 ELSE meta_check_failures END
          WHERE account_id = ? AND waba_id = ? AND ${CHECKED}
          RETURNING meta_check_failures`,
-        verdict === "ok" && !hasPendingPhoneDisconnect(sql, wabaId) ? nextDailyCheck(now) : soon,
+        verdict === "ok" && !hasPendingPhoneDisconnect(sql, wabaId, now) ? nextDailyCheck(now) : soon,
         soon,
         verdict === "ok" ? 1 : 0,
         accountId,

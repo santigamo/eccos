@@ -112,6 +112,7 @@ export const en = {
     } satisfies Record<"contacts" | "history", Record<SyncRefusal, string>>,
     someNotImported: "Some WhatsApp Business app data was not imported. Contact Eccos support.",
     recheckFailed: "This number could not be connected. See Connection failed above.",
+    recheckDisconnected: "Meta still reports this number as disconnected. Open the WhatsApp Business app, or reconnect the number.",
     recheckPending: "Meta has not confirmed the subscription yet. Eccos will keep retrying.",
     expired: (hasNumber: boolean) =>
       `${subject(hasNumber)} not connected: the 24-hour window to import your WhatsApp Business app chat history ran out. Your app keeps working on your phone. Contact Eccos support.`,

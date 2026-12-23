@@ -1515,7 +1515,7 @@ export class EccosControlPlane extends DurableObject<Env> {
    * Cloud API phone status, pauses or lifts `quality_red`, disconnects as `coexistence_lapsed`
    * when every registered phone dropped twice in a row, and reactivates when one returns.
    */
-  async recordWabaQuality(accountId: string, wabaId: string, read: PhoneQualityRead[]): Promise<"disconnected" | "reinstated" | null> {
+  async recordWabaQuality(accountId: string, wabaId: string, read: PhoneQualityRead[]): Promise<"disconnected" | "reinstated" | "held" | null> {
     const id = validateWabaId(wabaId, "wabaId");
     if (!this.ownsWaba(accountId, id)) return null;
     const now = Date.now();
@@ -1524,8 +1524,8 @@ export class EccosControlPlane extends DurableObject<Env> {
       const current = this.sql.exec("SELECT status FROM wabas WHERE waba_id = ?", id).toArray()[0]?.status as string | undefined;
       const ratings = storeQuality(this.sql, id, read, now);
       const statusOutcome = storePhoneStatus(this.sql, id, read, now);
-      let statusChange: "disconnected" | "reinstated" | null = null;
-      if (statusOutcome === "all_disconnected") {
+      let statusChange: "disconnected" | "reinstated" | "held" | null = statusOutcome === "held" ? "held" : null;
+      if (statusOutcome === "all_dropped") {
         const owner = markDisconnected(this.sql, id, "coexistence_lapsed", null, now);
         if (owner) {
           queued = queueNotice(this.sql, owner, id, { type: "waba_disconnected", at: now, reason: "coexistence_lapsed" });
@@ -2378,6 +2378,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           }
           this.recordSession(item.wabaId, item.session);
           // Already provisioned on exactly this: nothing to redo, only the platform to tell.
+          if (live) resetPhoneStatus(this.sql, item.wabaId);
           if (live && queueConnected(this.sql, item.wabaId, now, true)) notify.push(item.wabaId);
           continue;
         }
@@ -2601,6 +2602,11 @@ export class EccosControlPlane extends DurableObject<Env> {
       .toArray()[0];
     if (!row) return null;
     return wabaAccessOf(row, phonesOf(wabaIdN, this.sql));
+  }
+
+  /** Whether the plan lets a disconnected WABA's numbers come back. */
+  mayReviveWaba(accountId: string, wabaId: string): boolean {
+    return this.mayRevive(this.requireAccount(accountId), phonesOf(validateWabaId(wabaId, "wabaId"), this.sql).length);
   }
 
   async retryWabaProvisioning(accountId: string, wabaId: string): Promise<AccountWaba | null> {
@@ -3043,7 +3049,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     return claimMassAlert(this.sql);
   }
 
-  claimWabaMetaChecks(limit: number): { accountId: string; wabaId: string }[] {
+  claimWabaMetaChecks(limit: number): { accountId: string; wabaId: string; active: boolean }[] {
     if (!Number.isInteger(limit) || limit <= 0 || limit > 100) throw new Error("limit must be an integer between 1 and 100");
     return claimMetaChecks(this.sql, limit);
   }
@@ -3312,6 +3318,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     );
     if (!reprovision) return null;
     this.recordSession(wabaId, reprovision.session);
+    resetPhoneStatus(this.sql, wabaId);
     this.sql.exec(
       `UPDATE wabas SET meta_access_token = ?, callback_url = COALESCE(?, callback_url), token_expires_at = ?,
          token_data_access_expires_at = ?, token_rejected_at = NULL, last_connected_at = ? WHERE waba_id = ?`,

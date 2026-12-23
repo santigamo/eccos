@@ -101,6 +101,7 @@ export const es: NumbersCopy = {
     },
     someNotImported: "No se importaron algunos datos de la app WhatsApp Business. Contacta con el soporte de Eccos.",
     recheckFailed: "No se pudo conectar este número. Mira «La conexión falló» más arriba.",
+    recheckDisconnected: "Meta sigue dando este número por desconectado. Abre la app WhatsApp Business o vuelve a conectar el número.",
     recheckPending: "Meta aún no ha confirmado la suscripción. Eccos lo seguirá intentando.",
     expired: (hasNumber: boolean) =>
       `${not(hasNumber)}: se acabó el plazo de 24 horas para importar tu historial de chats de la app WhatsApp Business. La app sigue funcionando en tu móvil. Contacta con el soporte de Eccos.`,

@@ -337,7 +337,7 @@ async function applyAccountUpdates(c: AppContext, cid: string, payload: unknown)
         if (accountId) console.log(JSON.stringify({ event: "waba_disconnected", accountId, wabaId, reason: update.action.reason, source: "webhook" }));
       } else if (wabaId && action === "check") {
         const waba = await cp.getWabaById(wabaId);
-        if (waba?.status === "active") c.executionCtx.waitUntil(checkWaba(c.env, waba.accountId, wabaId).catch(() => undefined));
+        if (waba?.status === "active" || waba?.disconnection?.reason === "coexistence_lapsed") c.executionCtx.waitUntil(checkWaba(c.env, waba.accountId, wabaId).catch(() => undefined));
       } else if (wabaId && update.action?.kind === "reinstate") {
         accountId = await cp.reinstateDisabledWaba(wabaId, update.at);
       }

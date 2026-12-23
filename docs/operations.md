@@ -660,18 +660,20 @@ mark it, both only on an `active` row:
 - **Phone status (`coexistence_lapsed`).** After `GET /<wabaId>?fields=id` returns 200, the same
   `GET /<wabaId>/phone_numbers?fields=id,quality_rating,whatsapp_business_manager_messaging_limit,status,platform_type,is_on_biz_app`
   read stores each registered number's Cloud API status (`apps/gateway/src/phone-status.ts`, no extra
-  Graph call). Missing or `null` values are ignored. A reading of `status: DISCONNECTED`,
-  `platform_type: ON_PREMISE` and `is_on_biz_app: true` together increments `phone_disconnected_streak`; the first schedules a re-check
-  in an hour, and the second in a row confirms the number dropped off the Cloud API. A WABA is
-  marked `disconnected` with `disconnect_reason = 'coexistence_lapsed'` only when every registered
-  number is confirmed dropped; on a multi-phone WABA where another number stays connected, the WABA
-  stays `active` while proactive alerts raise `waba_disconnected` (`coexistence_lapsed`) naming the
-  dropped number. A reading of `CONNECTED` and `CLOUD_API` together resets the streak to `0`. For
-  7 days after a `coexistence_lapsed` disconnect, the cron keeps checking the WABA every hour and reactivates
-  it (`waba_reinstated`, queuing `waba_connected` for platform accounts) once any registered number
-  returns to `CONNECTED`/`CLOUD_API` (if the plan allows reviving it); after 7 days it stays
-  `disconnected` until a manual **Re-check** or **Reconnect**.
-- **Mass-failure guard.** When two or more WABAs of one run are refused definitively, that is a
+  Graph call). `DISCONNECTED`, `ON_PREMISE` and `is_on_biz_app: true` together are a drop; the first
+  schedules a re-check in an hour and the second in a row (under 6 hours apart) confirms it. Any
+  other whole reading ends the drop, and one with a field missing changes nothing. The WABA becomes
+  `disconnected` (`coexistence_lapsed`) only when every registered number is confirmed dropped; with
+  another one connected it stays `active` and the proactive alert names the dropped number. For
+  7 days the cron reads a lapsed WABA every hour and reactivates it (`waba_reinstated`, and
+  `waba_connected` for platform accounts) once a number answers `CONNECTED`/`CLOUD_API`, if the plan
+  allows it. After that only **Re-check**, which reads Meta and never revives a number still
+  dropped, or **Reconnect** brings it back. A ban, a removal or a refusal from Meta replaces the
+  lapse as its reason.
+- **Several drops at once.** When numbers of two or more WABAs start dropping within 6 hours, that
+  is more likely Meta than the customers: none is confirmed, nor emailed, until its drop has lasted
+  6 hours. Logged as `waba_phone_drop_held`, with one Telegram ops alert a day (shared with the next).
+- **Mass-failure guard.** When two or more active WABAs of one run are refused definitively, that is a
   platform problem (the app, its secret, a Meta incident), not customers leaving: none of them is
   counted, all are read again in an hour, the run logs `waba_meta_check_suspended`, and one Telegram
   ops alert goes out at most once a day. A single disconnect raises no alert; its log line is the

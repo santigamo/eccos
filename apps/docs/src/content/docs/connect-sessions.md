@@ -107,3 +107,4 @@ Sent when Meta removes Eccos's access to the WABA, or when every registered numb
 Cloud API twice in a row. `reason` is `account_deleted`,
 `partner_removed`, `app_uninstalled`, `account_disabled`, `not_found`, `token_invalid`,
 `no_permission` or `coexistence_lapsed`. Removing a WABA yourself, from the console, sends nothing.
+It is sent again, with a new `at`, when Meta names another cause for a `coexistence_lapsed` WABA: act on the latest `reason`.

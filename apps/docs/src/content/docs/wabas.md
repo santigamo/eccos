@@ -96,7 +96,7 @@ One WABA's health, from what Eccos already holds: it makes no call to Meta, so y
 | `sendState` | `verified` once Meta delivered one of its sends, `unverified` before, `blocked` after an account or billing refusal |
 | `blockCode` | Meta's error code that blocked sending, else null |
 | `bulkPause` | `{ "reason", "at" }` while broadcasts and scheduled sends are [paused for reputation](/bulk-sending#paused-for-reputation), else null. `reason` is `quality_red` or `meta_368` |
-| `quality` | Each number as Eccos last read it from Meta, once a day: `rating` is Meta's quality rating (`GREEN`, `YELLOW`, `RED` or `UNKNOWN`), `limit` the business portfolio's messaging limit tier as Meta names it (`TIER_250`...), either null when Meta gave none, `updatedAt` the read in Unix ms. Null until the first read |
+| `quality` | Each number as Eccos last read it from Meta, once a day: `rating` is Meta's quality rating (`GREEN`, `YELLOW`, `RED` or `UNKNOWN`), `limit` the business portfolio's messaging limit tier as Meta names it (`TIER_250`...), either null when Meta gave none, `updatedAt` the read in Unix ms. `status` (`CONNECTED`, `DISCONNECTED`...), `platformType` (`CLOUD_API`, `ON_PREMISE`...) and `isOnBizApp` are Meta's own values for the number, absent until Meta gives them. Null until the first read |
 
 `lastForward.status` is `pending` (queued or between retries), `delivered`, `failed` (retries
 spent) or `held`; `ok` is true only when `delivered`. `queuedAt` is when the batch arrived and

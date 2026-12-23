@@ -51,6 +51,14 @@ async function readQuality(env: Env, accountId: string, wabaId: string, token: s
       console.log(JSON.stringify({ event: "waba_disconnected", accountId, wabaId, reason: "coexistence_lapsed", source: "meta_check" }));
     } else if (outcome === "reinstated") {
       console.log(JSON.stringify({ event: "waba_reinstated", accountId, wabaId, reason: "coexistence_lapsed", source: "meta_check" }));
+    } else if (outcome === "held") {
+      console.warn(JSON.stringify({ level: "warn", event: "waba_phone_drop_held", accountId, wabaId }));
+      if (await getControlPlaneStub(env).claimMetaCheckAlert()) {
+        await sendOpsAlert(
+          env,
+          "Eccos: Meta reports numbers of several WABAs as dropped off the Cloud API within a few hours. None is stopped until it has lasted 6 hours. Check Meta's status. Logs: waba_phone_drop_held.",
+        );
+      }
     }
   } catch (error) {
     const code = error instanceof MetaGraphError ? error.code : null;
@@ -87,15 +95,16 @@ export async function checkWaba(env: Env, accountId: string, wabaId: string): Pr
  */
 export async function checkActiveWabas(env: Env, limit = 20): Promise<void> {
   const controlPlane = getControlPlaneStub(env);
-  const checked: { accountId: string; wabaId: string; verdict: MetaCheckVerdict }[] = [];
-  for (const { accountId, wabaId } of await controlPlane.claimWabaMetaChecks(limit)) {
+  const checked: { accountId: string; wabaId: string; active: boolean; verdict: MetaCheckVerdict }[] = [];
+  for (const { accountId, wabaId, active } of await controlPlane.claimWabaMetaChecks(limit)) {
     const verdict = await readVerdict(env, accountId, wabaId);
-    if (verdict) checked.push({ accountId, wabaId, verdict });
+    if (verdict) checked.push({ accountId, wabaId, active, verdict });
   }
-  const refused = checked.filter(({ verdict }) => definitive(verdict));
+  // A lapsed WABA is already stopped: its refusal says nothing about the platform.
+  const refused = checked.filter(({ active, verdict }) => active && definitive(verdict));
   const mass = refused.length >= MASS_FAILURES;
-  for (const { accountId, wabaId, verdict } of checked) {
-    await record(env, accountId, wabaId, mass && definitive(verdict) ? "transient" : verdict);
+  for (const { accountId, wabaId, active, verdict } of checked) {
+    await record(env, accountId, wabaId, mass && active && definitive(verdict) ? "transient" : verdict);
   }
   if (!mass) return;
   const verdicts = [...new Set(refused.map(({ verdict }) => verdict))].sort().join(",");
