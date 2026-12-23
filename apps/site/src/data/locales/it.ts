@@ -230,6 +230,7 @@ export const it: FullLocaleContent = {
     privacy: "Privacy",
     terms: "Termini",
     dataDeletion: "Cancellazione dei dati",
+    legalNotice: "Note legali",
     migration: "Migrazione",
     connect: "Contatti",
     faqBand: {
