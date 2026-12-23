@@ -2988,7 +2988,8 @@ export class EccosGateway extends DurableObject<Env> {
       // 1. Inbound events whose event JSON names the customer. Meta emits phone
       //    numbers digits-only and BSUIDs whole, so LIKE on the key is a safe
       //    prefilter; the exact comparison in JS then rules out substring false
-      //    positives. Their message ids join the wamid set so related status
+      //    positives. A `failed` status is read whatever it holds, as Meta's error
+      //    text may space the number. Their message ids join the wamid set so related status
       //    events are erased too. Content outlives the customer_ids pair (the
       //    retention sweep drops it with the contact), so the phone/BSUID pairs
       //    these events carry join the key set until it stops growing.
@@ -3000,7 +3001,7 @@ export class EccosGateway extends DurableObject<Env> {
         const patterns = [...keys].map((k) => `%${k}%`);
         const likes = patterns.map(() => "payload LIKE ?").join(" OR ");
         for (const row of this.sql
-          .exec(`SELECT id, payload FROM inbound_events WHERE ${likes}`, ...patterns)
+          .exec(`SELECT id, payload FROM inbound_events WHERE type = 'failed' OR ${likes}`, ...patterns)
           .toArray()) {
           if (inboundIds.has(row.id as number)) continue;
           let ev: Record<string, unknown>;
@@ -4727,11 +4728,15 @@ function eventNamesCustomer(e: Record<string, unknown>, keys: Set<string>): bool
   );
 }
 
-/** Whether free text holds a BSUID, or a whole number however it is spaced. */
+/** Whether free text names one of the keys: a whole BSUID, or a whole phone number however it is spaced. */
 function textNamesCustomer(text: string, keys: Set<string>): boolean {
-  return [...keys].some((key) =>
-    isBsuid(key) ? text.includes(key) : new RegExp(`(?<!\\d)${[...key].join("[\\s().-]*")}(?!\\d)`).test(text),
-  );
+  if (text.match(/[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]+/g)?.some((id) => keys.has(id))) return true;
+  return (text.match(/\+?\d(?:[\s().-]*\d)*/g) ?? [])
+    // After a "+" the digits are one number. Without it, an error code may stand before the number.
+    .flatMap((run) => (run.startsWith("+") ? [run] : [run, ...run.split(/\s+/)]))
+    .map((number) => number.replace(/\D/g, ""))
+    // Shorter ones are Meta's error codes, which every customer's failures share.
+    .some((digits) => digits.length >= 8 && keys.has(digits));
 }
 
 /** True when a normalized event in a delivery batch belongs to the erased customer,
