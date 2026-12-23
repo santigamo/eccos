@@ -1,7 +1,7 @@
 import { NetworkError, ValidationError, verifyMetaSignature } from "@chat-adapter/shared";
 import { WhatsAppAdapter, WhatsAppApiError, type WhatsAppAdapterConfig, type WhatsAppThreadId } from "@chat-adapter/whatsapp";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
-import { ConsoleLogger, type Logger, type ThreadInfo, type WebhookOptions } from "chat";
+import { ConsoleLogger, type Logger, NotImplementedError, type ThreadInfo, type WebhookOptions } from "chat";
 import { type StatusEvent, toInbound, toStatus } from "./events";
 
 /** A secret, or a function that returns it, called every time it is needed. */
@@ -28,6 +28,8 @@ type ResolvedConfig = EccosAdapterConfig &
   Required<Pick<EccosAdapterConfig, "apiKey" | "wabaId" | "phoneNumberId" | "webhookSecret" | "apiUrl">>;
 
 const PREFIX = "eccos:";
+/** How long a customer's message can be answered: Meta's 24-hour window. */
+const WINDOW_MS = 24 * 3_600_000;
 /** Eccos fetches a file from Meta in the background, usually within seconds of its event. */
 const MEDIA_RETRY_MS = [1_000, 2_000, 4_000, 8_000, 15_000];
 
@@ -82,11 +84,40 @@ export class EccosAdapter extends WhatsAppAdapter {
       }
       const { message, contact } = inbound;
       const identity = await this.resolve(message, contact, this.phoneNumberId);
+      if (identity && message.type !== "reaction") {
+        await this.rememberLatest({ phoneNumberId: this.phoneNumberId, userWaId: identity.userId }, event.messageId);
+      }
       this.handleInboundMessage(message, contact, this.phoneNumberId, options, identity ?? undefined);
     } catch (error) {
       // The rest of the batch still counts, and a retry would fail on this event again.
       this.logger.error("Failed to handle inbound message", { messageId: event.messageId, error });
     }
+  }
+
+  /** The message typing shows on. Chat SDK's own history leaves out button taps. */
+  private async rememberLatest(thread: WhatsAppThreadId, messageId: string): Promise<void> {
+    try {
+      await this.chat?.getState().set(latestKey(this.encodeThreadId(thread)), messageId, WINDOW_MS);
+    } catch (error) {
+      this.logger.warn("Failed to remember the latest message", { messageId, error });
+    }
+  }
+
+  /** Shows typing until the bot answers or 25 seconds pass, and marks the customer's latest message as read. */
+  override async startTyping(threadId: string): Promise<void> {
+    const { phoneNumberId } = this.decodeOutboundThreadId(threadId);
+    const messageId = await this.chat?.getState().get<string>(latestKey(threadId));
+    if (!messageId) return;
+    await this.graphApiRequest(`/${phoneNumberId}/messages`, {
+      messaging_product: "whatsapp",
+      status: "read",
+      message_id: messageId,
+      typing_indicator: { type: "text" },
+    });
+  }
+
+  override async editMessage(): Promise<never> {
+    throw new NotImplementedError("WhatsApp cannot edit a sent message", "editMessage");
   }
 
   private async reportStatuses(statuses: StatusEvent[]): Promise<void> {
@@ -165,6 +196,8 @@ export function createEccosAdapter(config: EccosAdapterConfig = {}): EccosAdapte
     apiUrl: config.apiUrl ?? process.env.ECCOS_API_URL ?? "https://api.eccos.chat",
   });
 }
+
+const latestKey = (threadId: string) => `${threadId}:latest`;
 
 function required<T>(field: string, value: T | undefined, variable: string): T | string {
   const found = value || process.env[variable];

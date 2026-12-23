@@ -261,6 +261,26 @@ test("typing shows on the customer's last message, which it marks as read", asyn
   ]);
 });
 
+test("typing after a tapped button shows on the tap, not on the text before it", async () => {
+  const { bot, deliver } = setup();
+  await deliver(batch({ ...text("Refund"), id: "wamid.text" }));
+  await deliver(batch({ type: "button", id: "wamid.tap", context: { id: "wamid.card" }, button: { payload: "yes", text: "Yes" } }));
+  await deliver(batch({ type: "reaction", id: "wamid.reaction", reaction: { message_id: "wamid.card", emoji: "👍" } }));
+  await bot.thread(THREAD).startTyping();
+  expect(sent.map((s) => s.body.message_id)).toEqual(["wamid.tap"]);
+});
+
+test("typing on a conversation nobody wrote in calls nothing", async () => {
+  const { bot } = setup();
+  await bot.initialize();
+  await bot.thread(THREAD).startTyping();
+  expect(sent).toHaveLength(0);
+});
+
+test("editing says it is not implemented, which eve skips instead of logging an error", async () => {
+  await expect(setup().adapter.editMessage()).rejects.toMatchObject({ code: "NOT_IMPLEMENTED" });
+});
+
 test("a missing setting names its environment variable", () => {
   expect(() => createEccosAdapter({ apiKey: "key", wabaId: WABA, phoneNumberId: PHONE })).toThrow("ECCOS_WEBHOOK_SECRET");
 });

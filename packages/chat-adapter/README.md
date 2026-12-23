@@ -32,6 +32,11 @@ export const { bot, channel, send } = chatSdkChannel({
   concurrency: "concurrent",
   // WhatsApp can't edit sent messages, so send each reply whole.
   streaming: false,
+  // eve shows typing when a turn starts; these also show it after someone taps an approval button.
+  events: {
+    "call.started": (_event, ctx) => ctx.channel.thread?.startTyping(),
+    "model.started": (_event, ctx) => ctx.channel.thread?.startTyping(),
+  },
 });
 
 bot.onNewMention(async (thread: Thread, message: Message) => {
