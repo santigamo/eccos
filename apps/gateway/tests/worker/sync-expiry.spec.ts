@@ -1,6 +1,6 @@
 /**
- * Raw coexistence sync payloads expire: 30 days after being applied, 90 after arriving otherwise,
- * on an idle WABA too. What was applied stays. Every number and id here is made up.
+ * Raw coexistence sync payloads expire: 30 days after being applied, 90 after being parked or, when
+ * nothing can apply them, after arriving; on an idle WABA too. What was applied stays. Every number and id here is made up.
  */
 import { env } from "cloudflare:workers";
 import { reset, runInDurableObject } from "cloudflare:test";
@@ -135,10 +135,56 @@ describe("sync payload terms", () => {
   });
 });
 
+describe("a payload past 90 days that was not applied yet", () => {
+  const YEAR_MS = 365 * DAY_MS;
+
+  it("is applied by the first alarm, not deleted", async () => {
+    await capture(chat("wamid.OLD"));
+    await age(YEAR_MS);
+    await runAlarm();
+    expect(await query("SELECT id FROM messages")).toEqual([{ id: "wamid.OLD" }]);
+    expect(await counts()).toEqual({ payloads: 1, parts: 1 });
+  });
+
+  it("is kept while it takes several alarms, each with a sweep", async () => {
+    const messages = Array.from({ length: 450 }, (_, n) => ({ from: CUSTOMER, id: `wamid.${n}`, timestamp: "1700000000", type: "text", text: { body: "x" } }));
+    await capture({ history: [{ threads: [{ id: CUSTOMER, messages }] }] });
+    for (let run = 0; run < 3; run++) {
+      await age(YEAR_MS);
+      await runAlarm();
+    }
+    expect(await query("SELECT COUNT(*) AS n FROM messages")).toEqual([{ n: 450 }]);
+    expect(await counts()).toEqual({ payloads: 1, parts: 1 });
+  });
+
+  it("is kept while the control plane cannot be read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await capture(chat("wamid.WAITS"));
+    await age(YEAR_MS);
+    await data((i) => {
+      vi.spyOn(i as unknown as { conversationRetention(): Promise<string> }, "conversationRetention").mockResolvedValue("unavailable");
+    });
+    await runAlarm();
+    expect(await counts()).toEqual({ payloads: 1, parts: 1 });
+  });
+
+  it("has 90 days from being parked", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    await capture(chat("wamid.TOO_BIG"));
+    await query("UPDATE sync_payloads SET byte_size = ?", SYNC_MAX_BYTES + 1);
+    await age(YEAR_MS);
+    await runAlarm();
+    expect(await counts()).toEqual({ payloads: 1, parts: 1 });
+    await age(SYNC_UNAPPLIED_MAX_AGE_MS);
+    await runAlarm();
+    expect(await counts()).toEqual({ payloads: 0, parts: 0 });
+  });
+});
+
 describe("an idle WABA", () => {
   it.each([
     ["applied", "processed_at", SYNC_APPLIED_MAX_AGE_MS],
-    ["parked", "received_at", SYNC_UNAPPLIED_MAX_AGE_MS],
+    ["parked", "processed_at", SYNC_UNAPPLIED_MAX_AGE_MS],
   ] as const)("stays armed for the term of a payload %s, then for nothing", async (state, column, term) => {
     await STATES[state]();
     const [row] = await query(`SELECT ${column} AS since FROM sync_payloads`);
@@ -158,6 +204,34 @@ describe("an idle WABA", () => {
     expect(await counts()).toEqual({ payloads: 1, parts: 1 });
     expect(await armedAt()).toBeGreaterThan(before + HOUR_MS / 2);
     expect(await armedAt()).toBeLessThanOrEqual(Date.now() + HOUR_MS);
+
+    // The cron's call does not bring it forward to a time when no sweep would run.
+    await data((_, state) => state.storage.deleteAlarm());
+    await data((i) => i.armSyncExpiry());
+    expect(await armedAt()).toBeGreaterThan(before + HOUR_MS / 2);
+  });
+
+  it.each([
+    ["a payload", 1, STATES.applied],
+    // Its hourly wake would replace the alarm.
+    ["no payload but a held batch", 0, () => data((i) => i.hold("PNID1", [{ type: "reply", from: CUSTOMER, messageId: "wamid.HELD", text: "x", at: 1 }]))],
+  ])("keeps an alarm set while alarm() ran, with %s stored", async (_name, payloads, store) => {
+    await store();
+    await runAlarm();
+    const retryAt = Date.now() + 60_000;
+    await data((i, state) => {
+      const steps = i as unknown as { mediaStep(...args: unknown[]): Promise<unknown> };
+      const mediaStep = steps.mediaStep;
+      // As an erasure whose R2 delete failed sets it, after the step that would look at it.
+      steps.mediaStep = async (...args) => {
+        const result = await mediaStep.apply(i, args);
+        await state.storage.setAlarm(retryAt);
+        return result;
+      };
+    });
+    await runAlarm();
+    expect(await counts()).toEqual({ payloads, parts: payloads });
+    expect(await armedAt()).toBe(retryAt);
   });
 });
 

@@ -1078,7 +1078,11 @@ export class EccosGateway extends DurableObject<Env> {
   /** For payloads captured before they expired (`armSyncExpiries`): alarm() keeps it armed from then on. */
   async armSyncExpiry(): Promise<void> {
     const at = nextSyncExpiry(this.sql);
-    if (at !== null) await this.armBy(at);
+    if (at !== null) await this.armBy(Math.max(at, this.nextSweepAt()));
+  }
+
+  private nextSweepAt(): number {
+    return Number(this.getConfigValue(LAST_SWEEP_KEY) ?? 0) + SWEEP_INTERVAL_MS;
   }
 
   /** Sets the alarm for `at` unless one comes earlier. */
@@ -3578,8 +3582,9 @@ export class EccosGateway extends DurableObject<Env> {
     //    (payload redacted in place; id/status/attempts/last_error/timestamps survive),
     //    and rows still `pending` are deleted outright (see pruneExpired).
     //  - delivery window: the redacted audit rows themselves are deleted.
-    let nextSweepAt = Number(this.getConfigValue(LAST_SWEEP_KEY) ?? 0) + SWEEP_INTERVAL_MS;
-    if (now >= nextSweepAt) {
+    let nextSweepAt = this.nextSweepAt();
+    const sweeps = now >= nextSweepAt;
+    if (sweeps) {
       this.pruneExpired(now, contentDays, deliveryDays);
       const expired = expireHeld(this.sql, now);
       if (expired > 0) {
@@ -3587,7 +3592,6 @@ export class EccosGateway extends DurableObject<Env> {
           JSON.stringify({ level: "warn", area: "ingest", event: "held_expired", wabaId: this.wabaIdForOps(), eventCount: expired }),
         );
       }
-      this.expireSync(now);
       await this.pruneConversations(now);
       this.saveConfig({ [LAST_SWEEP_KEY]: String(now) });
       nextSweepAt = now + SWEEP_INTERVAL_MS;
@@ -3643,6 +3647,8 @@ export class EccosGateway extends DurableObject<Env> {
     const syncWake = await this.runSyncBatch(now);
     lap("sync");
     if (syncWake !== null) wakes.push(Date.now() + syncWake);
+    // After the batch, and pending ones only when it asked for no wake: then nothing will apply them.
+    if (sweeps) this.expireSync(now, syncWake === null);
     const scheduled = await this.runScheduledStep();
     lap("scheduled");
     if (scheduled.retryAt !== null) wakes.push(scheduled.retryAt);
@@ -3654,12 +3660,10 @@ export class EccosGateway extends DurableObject<Env> {
     lap("media");
     if (media.wakeAt !== null) wakes.push(media.wakeAt);
     const syncExpiry = nextSyncExpiry(this.sql);
-    if (syncExpiry !== null) {
-      wakes.push(Math.max(syncExpiry, nextSweepAt));
-      // An alarm set during this run (a hold, an erasure's retry) must not be pushed back weeks.
-      const armed = await this.ctx.storage.getAlarm();
-      if (armed !== null) wakes.push(armed);
-    }
+    if (syncExpiry !== null) wakes.push(Math.max(syncExpiry, nextSweepAt));
+    // An alarm set during this run (a hold, an erasure's retry) must not be pushed back.
+    const armed = await this.ctx.storage.getAlarm();
+    if (armed !== null) wakes.push(armed);
     // After the last await, so what is held or scheduled during the run is not overwritten.
     if (hasHeld(this.sql) || this.hasBillingHeld()) wakes.push(nextSweepAt);
     // Failed rows too: nothing else would wake an idle WABA for the content they still hold.
@@ -3785,8 +3789,8 @@ export class EccosGateway extends DurableObject<Env> {
     return null;
   }
 
-  private expireSync(now: number): void {
-    const unapplied = this.ctx.storage.transactionSync(() => expireSyncPayloads(this.sql, now));
+  private expireSync(now: number, pendingStuck: boolean): void {
+    const unapplied = this.ctx.storage.transactionSync(() => expireSyncPayloads(this.sql, now, pendingStuck));
     if (unapplied.length === 0) return;
     this.syncCache = null;
     console.warn(
@@ -4004,7 +4008,7 @@ export class EccosGateway extends DurableObject<Env> {
       );
       payloads = Number(this.sql.exec(`SELECT COUNT(*) AS n FROM sync_payloads`).one().n);
     });
-    this.ctx.storage.setAlarm(Date.now());
+    this.wakeNow();
     return { payloads };
   }
 

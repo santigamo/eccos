@@ -196,20 +196,21 @@ wakes keep failing or aborting is parked after 5 attempts, with the reason in `e
 | Payload | Deleted, parts included |
 |---|---|
 | Applied with no `error` | **30 days** after it was applied (`processed_at`), or at once by any `eraseByPhone` on the WABA |
-| Read to its end, but Meta reported an error in it (`Meta error …`) | **90 days** after it arrived (`received_at`), or at once by any `eraseByPhone` on the WABA |
-| Pending or parked | **90 days** after it arrived. An erasure keeps it, so it can still hold the erased person until then, or, once applied, until 30 days later |
+| Read to its end, but Meta reported an error in it (`Meta error …`) | **90 days** after it was read (`processed_at`), or at once by any `eraseByPhone` on the WABA |
+| Parked | **90 days** after it was parked (`processed_at`). An erasure keeps it, so it can still hold the erased person until then |
+| Pending | Kept while the alarm can still apply it, however old. When nothing will (the control plane no longer knows the WABA, or its account is relay-only), **90 days** after it arrived (`received_at`). An erasure keeps it, so it can still hold the erased person until then, or, once applied, until 30 days later |
 
 Reprocessing restarts the 90 days, counted from then (`reprocessed_at`), and the 30 days once the payload is
 applied again, so a rebuild has 90 days to finish before the sweep can delete what it still needs.
 
-The retention sweep deletes them, so up to an hour after the term. The payloads in the 90-day rows
+The retention sweep deletes them, after that alarm has applied what it can, so up to an hour after the term. The payloads in the 90-day rows
 leave one `payloads-expired-unapplied` log line per sweep, with their ids and count and no content.
 The messages and contacts already applied stay. The terms hold on a WABA with no traffic: the alarm
 stays armed for the oldest due payload. The five-minute cron makes sure of that alarm about once a day per
-WABA, 20 per run, in any status and in the 30 days after a removal. That gives the first alarm to WABAs
+WABA, 20 per run, longest due first, in any status and in the 30 days after a removal. That gives the first alarm to WABAs
 that were idle when the terms were introduced, and restores one lost while a rollback ran a version without
-them. The control plane keeps the last time in `sync_expiry_armed`, and one that fails is tried again on a
-later run. A WABA removed before removals were recorded (`waba_removals`) is in neither list, so the cron
+them. The control plane keeps the next time in `sync_expiry_armed` until the WABA is purged, and one that fails is
+tried again on a later run, behind the others due. A WABA removed before removals were recorded (`waba_removals`) is in neither list, so the cron
 does not reach it: its storage has to be found and deleted by hand.
 
 The raw copy only serves to apply it again if it was read wrongly, and Meta sends it once per number,
@@ -217,7 +218,8 @@ so a deleted one cannot be fetched again. Reprocessing
 (`reprocessSyncPayloads`, a method with no route) drops the history rows and rebuilds them from these
 payloads, so it refuses, changing nothing, once any payload of the WABA was deleted
 (`sync_payloads_deleted_at` in `ops_state`) or when there is none. Numbers erased with `eraseByPhone` are listed in
-`erased_numbers`: neither a payload applied after the erasure nor a reprocess brings them back.
+`erased_numbers`, with every BSUID or number that `customer_ids`, a retained event or a payload pairs with them:
+neither a payload applied after the erasure nor a reprocess brings them back.
 
 The conversation store (`messages` + `contacts`, written from the same events and sends) is **outside both
 windows**: it is the conversation record itself, not a relay buffer. Its retention is the workspace's

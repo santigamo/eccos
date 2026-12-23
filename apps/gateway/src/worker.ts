@@ -49,7 +49,7 @@ import { ACCOUNT_SUSPENDED, SUSPENDED_SEND_ERROR, isAccountSuspended } from "./a
 import { WABA_SUSPENDED, WABA_SUSPENDED_SEND_ERROR } from "./waba-suspension";
 import { sendOpsAlert } from "./ops-alert";
 import { checkActiveWabas, checkWaba } from "./meta-check";
-import { armSyncExpiries } from "./sync-expiry";
+import { armSyncExpiries } from "./sync-expiry-arm";
 import { purgeRemovedWabas } from "./waba-purge";
 import { isWabaPurging } from "./waba-removals";
 import { EccosGateway as Gateway } from "./gateway";

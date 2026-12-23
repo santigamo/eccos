@@ -1,6 +1,3 @@
-import { getControlPlaneStub } from "./control-plane-stub";
-import { getGatewayStubForWaba } from "./gateway-stub";
-
 // How long the raw coexistence sync payloads live (docs/data-lifecycle.md). Their content is in
 // the conversation store once applied; the raw copy only serves to apply it again.
 
@@ -13,7 +10,8 @@ export const SYNC_UNAPPLIED_MAX_AGE_MS = 90 * DAY_MS;
 export const SYNC_META_ERROR = "Meta error";
 
 const APPLIED = "processed_at IS NOT NULL AND error IS NULL";
-const DUE_AT = `CASE WHEN ${APPLIED} THEN processed_at + ${SYNC_APPLIED_MAX_AGE_MS} ELSE COALESCE(reprocessed_at, received_at) + ${SYNC_UNAPPLIED_MAX_AGE_MS} END`;
+const DUE_AT = `CASE WHEN ${APPLIED} THEN processed_at + ${SYNC_APPLIED_MAX_AGE_MS}
+  ELSE COALESCE(processed_at, reprocessed_at, received_at) + ${SYNC_UNAPPLIED_MAX_AGE_MS} END`;
 /** In `ops_state` once any raw payload is deleted: what is left can no longer rebuild the history. */
 const DELETED_KEY = "sync_payloads_deleted_at";
 
@@ -36,10 +34,11 @@ function deletePayloads(sql: SqlStorage, now: number, where: string, ...params: 
   return ids;
 }
 
-/** Deletes the payloads past their term; returns the ids of those not applied cleanly. Run in a transaction. */
-export function expireSyncPayloads(sql: SqlStorage, now: number): number[] {
+/** Deletes the payloads past their term, pending ones only when `pendingStuck` (nothing will apply them);
+ * returns the ids of those not applied cleanly. Run in a transaction. */
+export function expireSyncPayloads(sql: SqlStorage, now: number, pendingStuck: boolean): number[] {
   deletePayloads(sql, now, `${APPLIED} AND ${DUE_AT} <= ?`, now);
-  return deletePayloads(sql, now, `${DUE_AT} <= ?`, now);
+  return deletePayloads(sql, now, `${DUE_AT} <= ? AND (processed_at IS NOT NULL OR ?)`, now, pendingStuck ? 1 : 0);
 }
 
 /** For an erasure: every payload read to its end. Pending and parked ones stay until their term. Run in a transaction. */
@@ -60,35 +59,35 @@ export function assertSyncPayloadsComplete(sql: SqlStorage): void {
   }
 }
 
-// Control plane: when the cron last made sure each WABA has its expiry alarm. Repeated, because a
+// Control plane: when the cron next makes sure each WABA has its expiry alarm. Repeated, because a
 // version without these terms (before them, or after a rollback) drops the alarm without re-arming it.
 
 export const SYNC_EXPIRY_ARMED_SCHEMA =
-  "CREATE TABLE IF NOT EXISTS sync_expiry_armed (waba_id TEXT PRIMARY KEY, armed_at INTEGER NOT NULL);";
+  "CREATE TABLE IF NOT EXISTS sync_expiry_armed (waba_id TEXT PRIMARY KEY, next_at INTEGER NOT NULL);";
 export const SYNC_EXPIRY_REARM_MS = DAY_MS;
 
-/** WABAs in any status, and removed ones in their grace period. Random, so ones that keep failing cannot block the rest. */
-export function unarmedSyncExpiries(sql: SqlStorage, limit: number, now = Date.now()): string[] {
-  return sql
+/** WABAs in any status, and removed ones in their grace period, longest due first. Claiming one sends
+ * it behind the rest, so those that keep failing are tried again without blocking the others. */
+export function claimSyncExpiries(sql: SqlStorage, limit: number, now = Date.now()): string[] {
+  const wabaIds = sql
     .exec(
-      `SELECT waba_id FROM (SELECT waba_id FROM wabas UNION SELECT waba_id FROM waba_removals)
-       WHERE waba_id NOT IN (SELECT waba_id FROM sync_expiry_armed WHERE armed_at > ?) ORDER BY RANDOM() LIMIT ?`,
-      now - SYNC_EXPIRY_REARM_MS,
+      `SELECT w.waba_id FROM (SELECT waba_id FROM wabas UNION SELECT waba_id FROM waba_removals) w
+       LEFT JOIN sync_expiry_armed a ON a.waba_id = w.waba_id
+       WHERE COALESCE(a.next_at, 0) <= ? ORDER BY COALESCE(a.next_at, 0), w.waba_id LIMIT ?`,
+      now,
       limit,
     )
     .toArray()
     .map((row) => row.waba_id as string);
+  sql.exec("INSERT OR REPLACE INTO sync_expiry_armed (waba_id, next_at) SELECT value, ? FROM json_each(?)", now, JSON.stringify(wabaIds));
+  return wabaIds;
 }
 
-/** The cron's pass: an idle object runs no code until something calls it. */
-export async function armSyncExpiries(env: Env, limit = 20): Promise<void> {
-  const controlPlane = getControlPlaneStub(env);
-  for (const wabaId of await controlPlane.unarmedSyncExpiries(limit)) {
-    try {
-      await getGatewayStubForWaba(env, wabaId).armSyncExpiry();
-      await controlPlane.markSyncExpiryArmed(wabaId);
-    } catch (error) {
-      console.warn(JSON.stringify({ level: "warn", area: "history", event: "expiry-arm-failed", wabaId, errorType: error instanceof Error ? error.name : "unknown" }));
-    }
-  }
+/** Only rows still there: a WABA purged since its claim must not get one back. */
+export function markSyncExpiriesArmed(sql: SqlStorage, wabaIds: string[], now = Date.now()): void {
+  sql.exec(
+    "UPDATE sync_expiry_armed SET next_at = ? WHERE waba_id IN (SELECT value FROM json_each(?))",
+    now + SYNC_EXPIRY_REARM_MS,
+    JSON.stringify(wabaIds),
+  );
 }

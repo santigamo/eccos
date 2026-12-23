@@ -102,7 +102,7 @@ import {
 import { opsAlertsEnabled, sendOpsAlert } from "./ops-alert";
 import { type TokenHealth, tokenFingerprint } from "./token-health";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
-import { SYNC_EXPIRY_ARMED_SCHEMA, unarmedSyncExpiries } from "./sync-expiry";
+import { claimSyncExpiries, markSyncExpiriesArmed, SYNC_EXPIRY_ARMED_SCHEMA } from "./sync-expiry";
 import {
   WABA_PURGING_ERROR,
   WABA_REMOVALS_SCHEMA,
@@ -3136,7 +3136,9 @@ export class EccosControlPlane extends DurableObject<Env> {
   }
 
   clearWabaRemoval(wabaId: string, attempt: number | null = null): void {
-    clearRemoval(this.sql, validateWabaId(wabaId, "wabaId"), attempt);
+    const id = validateWabaId(wabaId, "wabaId");
+    clearRemoval(this.sql, id, attempt);
+    this.sql.exec("DELETE FROM sync_expiry_armed WHERE waba_id = ?", id);
   }
 
   wabaPurgeAttempt(wabaId: string): number | null {
@@ -3148,12 +3150,12 @@ export class EccosControlPlane extends DurableObject<Env> {
   }
 
   /** WABAs whose stored sync payloads may have no expiry alarm (`sync-expiry.ts`). */
-  unarmedSyncExpiries(limit: number): string[] {
-    return unarmedSyncExpiries(this.sql, limit);
+  claimSyncExpiries(limit: number): string[] {
+    return claimSyncExpiries(this.sql, limit);
   }
 
-  markSyncExpiryArmed(wabaId: string): void {
-    this.sql.exec("INSERT OR REPLACE INTO sync_expiry_armed (waba_id, armed_at) VALUES (?, ?)", validateWabaId(wabaId, "wabaId"), Date.now());
+  markSyncExpiriesArmed(wabaIds: string[]): void {
+    markSyncExpiriesArmed(this.sql, wabaIds);
   }
 
   /** True at most once a day: the daily check's mass-failure alert (`meta-check.ts`). */
