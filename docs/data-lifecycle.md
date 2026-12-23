@@ -300,6 +300,8 @@ In `relay`:
 | `outbound_messages` | No recipient and no body; Meta's error cut to its code, subcode and trace id |
 | `send_keys` | The client's key hashed, and the stored answer with its error cut the same way |
 
+A callback that repeats an event queues only its new ones, so delivered content does not come back.
+
 The 72 hours do not depend on the hourly sweep. Expired content is dropped before a drain, a retry, a replay
 or a release, and the alarm is armed for the oldest content still stored, a `failed` row's included.
 
@@ -334,7 +336,7 @@ number on demand (GDPR Art. 17): `EccosGateway.eraseByPhone(phone)`, exposed to 
 `outbound_messages` rows, rewrites `deliveries` batches to drop the number's events (redacting
 or deleting batches left empty), and returns per-table counts as erasure evidence. Details and
 limitations in [docs/privacy.md](./privacy.md#erasure). In a relay-only account the rows name nobody, so the
-customer is found in what still waits to be delivered, and the number is not noted in `erased_numbers` unless
+customer is found in what still waits to be delivered, Meta's error text included, and the number is not noted in `erased_numbers` unless
 sync payloads from an earlier `full` period remain.
 
 Retention only controls **application data pruning**. It does not shrink the file

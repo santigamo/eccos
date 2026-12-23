@@ -97,9 +97,10 @@ export function cutSendError(error: unknown): { error: Record<string, unknown> }
   };
 }
 
-/** A client's send key as stored: it is free text and may name the recipient. Synchronous, so a claim stays one turn. */
+/** A client's send key as stored: it is free text and may name the recipient. The space, which no client key can hold
+ * (`isIdempotencyKey`), keeps it apart from a key that is itself a hash. Synchronous, so a claim stays one turn. */
 export function sendKeyHash(key: string): string {
-  return createHash("sha256").update(key).digest("hex");
+  return `sha256 ${createHash("sha256").update(key).digest("hex")}`;
 }
 
 /** A send key's stored answer without Meta's text, in both its shapes: the API's `{status, body}` and the console's `{ok, code, detail}`. */

@@ -959,6 +959,7 @@ export class EccosGateway extends DurableObject<Env> {
     const relay = this.adoptStorage(storage) === "relay";
     const now = Date.now();
     const insertedIds: number[] = [];
+    const fresh: WhatsAppCallbackEvent[] = [];
     let noted = false;
     this.ctx.storage.transactionSync(() => {
       const stored = events.map((ev) => this.withOrigin(ev));
@@ -981,7 +982,10 @@ export class EccosGateway extends DurableObject<Env> {
           )
           .toArray();
         const row = insertedRows[0];
-        if (row) insertedIds.push(Number(row.id));
+        if (row) {
+          insertedIds.push(Number(row.id));
+          fresh.push(ev);
+        }
         if (!relay) this.writeConversation(ev, now);
       }
       if (stored.some((ev) => this.deliversOwnSend(ev.type, "transportMessageId" in ev ? ev.transportMessageId : null))) {
@@ -989,7 +993,9 @@ export class EccosGateway extends DurableObject<Env> {
       }
       noted = noteEventCapabilities(this.sql, this.getConfigValue("CONNECTED_AT"), stored, now);
       if (insertedIds.length > 0) {
-        const phoneIds = new Set(stored.map((event) => event.phoneNumberId?.trim() || null));
+        // Relay-only: a repeated event may be delivered, and its content gone, already.
+        const queued = relay ? fresh : stored;
+        const phoneIds = new Set(queued.map((event) => event.phoneNumberId?.trim() || null));
         const phoneNumberId = phoneIds.size === 1 ? [...phoneIds][0] ?? null : null;
         const batch = this.sql
           .exec(
@@ -997,7 +1003,7 @@ export class EccosGateway extends DurableObject<Env> {
              VALUES (?, ?, 'pending', 0, ?, ?)
              RETURNING id`,
             phoneNumberId,
-            JSON.stringify({ events: stored }),
+            JSON.stringify({ events: queued }),
             now,
             receivedAt ?? now,
           )
@@ -2942,7 +2948,8 @@ export class EccosGateway extends DurableObject<Env> {
    *    and status rows (`delivered`/`read`/`failed` — which carry only a wamid)
    *    are deleted via that set; the phone/BSUID pairs they carry widen the
    *    customer's keys, since content outlives the `customer_ids` pair. A relay-only
-   *    account's rows name nobody, so its undelivered batches are read the same way;
+   *    account's rows name nobody, so its undelivered batches are read the same way.
+   *    A `failed` status is matched too when Meta's error text holds the number;
    *  - `deliveries` batches are rewritten without the matching events; a batch
    *    left empty is redacted in place when terminal (metadata survives as
    *    erasure/audit evidence) or deleted when still pending (nothing left to
@@ -4366,8 +4373,9 @@ export class EccosGateway extends DurableObject<Env> {
    * the reason on failure rather than a bare boolean: an invalid target and
    * "subscriber returned 502" are opposite diagnoses (config vs a destination
    * that rejects), and the delivery queue must tell an operator which one happened.
+   * Null, sending nothing, when the row changed since the drain read it.
    */
-  private async forwardOne(payload: string, target: ForwardTarget): Promise<ForwardOutcome> {
+  private async forwardOne({ id, payload }: DeliveryRow, target: ForwardTarget): Promise<ForwardOutcome | null> {
     const { url: rawUrl, secret } = target;
     let url: string;
     try {
@@ -4390,6 +4398,9 @@ export class EccosGateway extends DurableObject<Env> {
     }
     headers["x-webhook-event"] = batch.events?.[0]?.type ?? "events";
     headers["x-idempotency-key"] = await sha256Hex(payload);
+    // An erasure or expiry during the drain took content out of the row: what is left, if anything, goes on the next wake.
+    const current = this.sql.exec("SELECT payload FROM deliveries WHERE id = ? AND status = 'pending'", id).toArray()[0];
+    if (current?.payload !== payload) return null;
     // "manual", never "follow": validateSubscriberUrl vetted THIS url only, and
     // following a Location would let the subscriber point the gateway anywhere.
     // Not "error" either: workerd rejects it outright ("Invalid redirect
@@ -4422,7 +4433,8 @@ export class EccosGateway extends DurableObject<Env> {
     const wipes = this.wipes;
     const startedAt = Date.now();
     try {
-      const outcome = await this.forwardOne(row.payload, target);
+      const outcome = await this.forwardOne(row, target);
+      if (!outcome) return;
       ok = outcome.ok;
       httpStatus = outcome.httpStatus ?? null;
       if (!outcome.ok) error = outcome.reason;
@@ -4707,10 +4719,18 @@ function batchEvents(payload: string): WhatsAppCallbackEvent[] {
   }
 }
 
-/** True when a normalized event names one of the erased customer's keys. */
+/** True when a normalized event names one of the erased customer's keys, Meta's error text included. */
 function eventNamesCustomer(e: Record<string, unknown>, keys: Set<string>): boolean {
+  if (typeof e.errorMessage === "string" && textNamesCustomer(e.errorMessage, keys)) return true;
   return (["from", "to", "fromUserId", "toUserId"] as const).some(
     (field) => typeof e[field] === "string" && keys.has(customerKeyOf(e[field] as string) ?? ""),
+  );
+}
+
+/** Whether free text holds a BSUID, or a whole number however it is spaced. */
+function textNamesCustomer(text: string, keys: Set<string>): boolean {
+  return [...keys].some((key) =>
+    isBsuid(key) ? text.includes(key) : new RegExp(`(?<!\\d)${[...key].join("[\\s().-]*")}(?!\\d)`).test(text),
   );
 }
 
