@@ -31,6 +31,10 @@ declare global {
       AVISSO_WEBSITE_TOKEN?: string;
       /** Avisso's identify HMAC key (secret); never leaves the console. */
       AVISSO_HMAC_SECRET?: string;
+      /** The contract workspaces accept (docs/deployment.md#contract); off while CONTRACT_VERSION is "". */
+      CONTRACT_URL_EN?: string;
+      CONTRACT_URL_ES?: string;
+      CONTRACT_APPLIES_FROM?: string;
       GATEWAY: Service<GatewayApi & Rpc.WorkerEntrypointBranded>;
     }
   }

@@ -1,9 +1,10 @@
 import { followSignIn } from "../lib/follow-sign-in";
 import { leaveScope } from "../hooks/client-state";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 
 import { createOrganization } from "../organizations";
+import { ContractContext } from "../components/dashboard/contract-notice";
 import { useMessages } from "../i18n/context";
 import { auth } from "../messages/auth";
 import type { CreateWorkspaceCode } from "../lib/auth-codes";
@@ -46,6 +47,7 @@ export const Route = createFileRoute("/workspaces/new")({
 
 function NewWorkspacePage() {
   const { workspace } = useMessages(auth);
+  const contract = useContext(ContractContext);
   const [name, setName] = useState("");
   const [error, setError] = useState<CreateWorkspaceCode | null>(null);
   const [pending, setPending] = useState(false);
@@ -56,7 +58,7 @@ function NewWorkspacePage() {
     setError(null);
     let result: Awaited<ReturnType<typeof createOrganization>>;
     try {
-      result = await createOrganization({ data: { name: name.trim() } });
+      result = await createOrganization({ data: { name: name.trim(), contractVersion: contract?.version } });
     } catch (error) {
       if (followSignIn(error)) return;
       // Thrown client failure (network, non-JSON 5xx): reset pending and show

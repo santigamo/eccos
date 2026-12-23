@@ -25,7 +25,7 @@ The root `bun run deploy` and dashboard `bun run deploy` / `scripts/deploy-dashb
 a gitignored `wrangler.production.jsonc` and first run `scripts/check-production-config.ts`, which
 stops the deploy if either production file is missing, `GATEWAY_PUBLIC_URL` is not an HTTPS
 origin, the gateway's `CONSOLE_PUBLIC_URL` is not the dashboard's `BETTER_AUTH_URL`, the
-dashboard D1 id is still the placeholder, the gateway and dashboard `META_GRAPH_VERSION` differ, the dashboard lacks the hourly `"0 * * * *"` cron trigger, or the
+dashboard D1 id is still the placeholder, the gateway and dashboard `META_GRAPH_VERSION` differ, the dashboard lacks the hourly `"0 * * * *"` cron trigger, the dashboard does not state `CONTRACT_VERSION` or states one without its URLs and date ([Contract](#contract)), or the
 gateway's Durable Object bindings, migrations or R2 buckets drift from the template. It only reads
 local files.
 
@@ -258,6 +258,37 @@ Secrets the console shows (a new API key, on /api-keys or /setup, and the send s
 it, backup codes, the TOTP QR and secret, a revealed signing secret, a connection link, a claimed
 secret) carry `data-avisso-mask`, which the widget's screenshot covers; password inputs are
 covered by default.
+
+### Contract
+
+Off by default (`CONTRACT_VERSION: ""`). With a version set, creating a workspace accepts it, and the
+owners of the workspaces that have not accepted it are asked in a dialog. These are plain vars of
+the dashboard:
+
+| Var | Purpose |
+|---|---|
+| `CONTRACT_VERSION` | The current version, any text up to 128 characters, e.g. `2027-01`. `""` turns it off. A new value asks every owner again |
+| `CONTRACT_URL_EN` / `CONTRACT_URL_ES` | Public https URLs of that version. The console in Italian or Portuguese links to the English one |
+| `CONTRACT_APPLIES_FROM` | `YYYY-MM-DD`, from 00:00 UTC. Before it an owner can close the dialog until their next visit; from then on they can only accept it or leave |
+
+All four are needed: with an invalid or missing URL or date the console behaves as if it were off,
+so a mistake never blocks anyone, and the preflight refuses that config. The preflight also
+refuses a config that does not state `CONTRACT_VERSION`: with `keep_vars`, deleting the line leaves the
+last deployed version on. **Turn it off with `""`, never by removing the line.**
+
+To release it, in this order:
+
+1. Add `"CONTRACT_VERSION": ""` to `apps/dashboard/wrangler.production.jsonc`; the preflight of every
+   deploy helper, the gateway's too, stops without it.
+2. Apply the D1 migrations (`0012_contract_acceptance.sql`) **before deploying the console**:
+   `cd apps/dashboard && wrangler d1 migrations apply eccos-auth --remote -c wrangler.production.jsonc`.
+   Without the table nobody is asked and nothing is recorded; workspaces are still created.
+3. Deploy the console. Nothing changes on screen.
+4. Once both URLs are public, set the four vars and deploy the console again.
+
+A console from before this feature ignores the vars and the table, so rolling back loses nothing; a tab
+left open on a workspace creation form has to be reloaded, since the older console refuses its version field. Keep
+the table: it is the record of who accepted. Reading it: [operations.md](./operations.md#contract-acceptance).
 
 ### Billing
 

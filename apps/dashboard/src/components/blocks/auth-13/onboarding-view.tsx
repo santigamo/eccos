@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { createOrganization } from "@/organizations";
 import { AuthSplitShell } from "./components/auth";
 import { WorkspaceForm } from "./components/workspace-form";
+import { ContractContext } from "@/components/dashboard/contract-notice";
 import { useMessages } from "@/i18n/context";
 import { auth } from "@/messages/auth";
 import type { CreateWorkspaceCode } from "@/lib/auth-codes";
@@ -15,6 +16,7 @@ import type { CreateWorkspaceCode } from "@/lib/auth-codes";
  */
 export function OnboardingView() {
   const m = useMessages(auth);
+  const contract = useContext(ContractContext);
   const [name, setName] = useState("");
   const [error, setError] = useState<CreateWorkspaceCode | null>(null);
   const [pending, setPending] = useState(false);
@@ -29,7 +31,7 @@ export function OnboardingView() {
     setError(null);
     let result: Awaited<ReturnType<typeof createOrganization>>;
     try {
-      result = await createOrganization({ data: { name: name.trim() } });
+      result = await createOrganization({ data: { name: name.trim(), contractVersion: contract?.version } });
     } catch {
       // Thrown client failure (network, non-JSON 5xx): reset pending and show
       // a generic error instead of a stuck button.

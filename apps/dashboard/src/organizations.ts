@@ -26,6 +26,8 @@ import {
 } from "./auth/tenant";
 import { activeWorkspace } from "./lib/workspaces";
 import { isReseller } from "./billing/reseller";
+import { MAX_VERSION_LENGTH, contractTerms } from "./lib/contract";
+import { recordAcceptance } from "./server/contract";
 import {
   CREATE_WORKSPACE_CODES,
   INVITATION_CODES,
@@ -71,6 +73,20 @@ async function openForReseller(userId: string, accountId: string): Promise<void>
     await withGateway((gateway) => gateway.setAccountBilling(accountId, { billingStatus: "open" }));
   } catch (err) {
     Sentry.captureException(err, { tags: { area: "billing", event: "reseller-open-failed" }, extra: { accountId } });
+  }
+}
+
+/**
+ * Creating a workspace accepts the contract its form showed (`shown`). Nothing is recorded when that
+ * is not the current version, or when the write fails: the owner is then asked on the next visit.
+ */
+async function acceptOnCreation(headers: Headers, organizationId: string, userId: string, shown: string | undefined): Promise<void> {
+  const terms = contractTerms(env);
+  if (!terms || shown !== terms.version) return;
+  try {
+    await recordAcceptance(env.DB, headers, { organizationId, userId, version: terms.version });
+  } catch (err) {
+    Sentry.captureException(err, { tags: { area: "contract", event: "accept-on-creation-failed" }, extra: { organizationId } });
   }
 }
 
@@ -126,10 +142,13 @@ export const listMyOrganizations = createServerFn({ method: "GET" }).handler(
  *
  * The consequence is the correct multi-tenant semantics: workspace NAMES may
  * now repeat freely, both across customers and inside one user's own list.
+ *
+ * `contractVersion` is the contract the form showed, only ever compared with the current one.
  */
 export const createOrgInput = z
   .object({
     name: z.string().trim().min(1).max(200),
+    contractVersion: z.string().trim().max(MAX_VERSION_LENGTH).optional(),
   })
   .strict();
 
@@ -223,6 +242,7 @@ export const createOrganization = createServerFn({ method: "POST" })
         if (!org?.id || typeof org.id !== "string") {
           throw new Error("organization creation failed");
         }
+        await acceptOnCreation(request.headers, org.id, session.userId, data.contractVersion);
         // Idempotent saga: exactly one account + one active link, no API key.
         const link = await withGateway((gateway) =>
           gateway.ensureOrganizationAccount(org.id as string, data.name),
