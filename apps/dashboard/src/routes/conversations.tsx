@@ -101,7 +101,8 @@ function ConversationsPage() {
   const loaded = Route.useLoaderData();
   const { wabaId, waId, q } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
-  useAlwaysLive();
+  const relay = useRelay();
+  useAlwaysLive(!relay);
   const ready = root.ok && root.data.stage === "ready" ? root.data : null;
   const selectedWabaId = wabaId ?? ready?.scope.selectedWabaId;
   const conversations = useLastGood(loaded.conversations, selectedWabaId ?? "");
@@ -111,7 +112,6 @@ function ConversationsPage() {
     `${selectedWabaId ?? ""}:${waId ?? ""}`,
   );
   const m = useMessages(conversationsMessages).page;
-  const relay = useRelay();
   const patchRow = useRef<RowPatch | null>(null);
   const now = Date.now();
   const phones = ready?.scope.resources.wabas.find((waba) => waba.wabaId === selectedWabaId)?.phones ?? [];
