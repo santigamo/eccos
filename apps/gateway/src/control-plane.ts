@@ -2038,15 +2038,15 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /**
    * The accounts proactive alerts are for (eccos-vocc.14): the flag is on, billing is on,
-   * and the account has a funnel clock (`connected_at > 0`, so neither legacy nor never
-   * connected), an organization to tell, sends its billing allows and no suspension.
+   * and the account has connected a number (before the funnel too: `connected_at = 0`), an
+   * organization to tell, sends its billing allows and no suspension.
    */
   private alertAccounts(): Set<string> {
     const accounts = new Set<string>();
     if (!proactiveAlertsOn(this.env) || !this.billingOn()) return accounts;
-    // `connected_at > 0` leaves out legacy accounts (0) and never-connected ones (NULL) on purpose:
-    // a first-time connector already gets `funnel-recovery`, and alerting it too would mail twice.
-    const rows = this.sql.exec("SELECT account_id, connect_policy FROM accounts WHERE connected_at > 0").toArray();
+    // Never-connected accounts (NULL) are left out on purpose: a first-time connector already
+    // gets `funnel-recovery`, and alerting it too would mail twice.
+    const rows = this.sql.exec("SELECT account_id, connect_policy FROM accounts WHERE connected_at IS NOT NULL").toArray();
     for (const row of rows) {
       const id = String(row.account_id);
       if (blocksSends(effectiveBillingStatus(row.connect_policy, this.env.CONNECT_POLICY_DEFAULT))) continue;

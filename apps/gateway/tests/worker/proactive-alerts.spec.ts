@@ -510,7 +510,7 @@ describe("two failed connect attempts", () => {
 describe("accounts alerts make no sense for", () => {
   it.each([
     ["billing off", () => void delete flags.CONNECT_POLICY_DEFAULT],
-    ["a legacy account", () => cp((i) => void i.sql.exec("UPDATE accounts SET connected_at = 0"))],
+    ["a never-connected account", () => cp((i) => void i.sql.exec("UPDATE accounts SET connected_at = NULL"))],
     ["a paused account", () => cp((i) => void i.sql.exec("UPDATE accounts SET connect_policy = 'paused'"))],
     ["a closed account", () => cp((i) => void i.sql.exec("UPDATE accounts SET connect_policy = 'closed'"))],
     ["an account with no organization", () => cp((i) => void i.sql.exec("DELETE FROM organization_accounts"))],
@@ -521,6 +521,13 @@ describe("accounts alerts make no sense for", () => {
     await scan();
     expect(await cp((i) => i.sql.exec("SELECT COUNT(*) AS n FROM proactive_alerts").one().n)).toBe(0);
     expect(alertMails()).toEqual([]);
+  });
+
+  it("an account that connected before the funnel is alerted like any other", async () => {
+    await cp((i) => i.sql.exec("UPDATE accounts SET connected_at = 0"));
+    await setSendState("blocked", "10");
+    await scan();
+    expect(alertMails()).toMatchObject([{ alert: { category: "send_blocked" } }]);
   });
 
   it("an account that pauses has its alert cleared", async () => {
