@@ -48,6 +48,9 @@ export const it: SettingsCopy = {
         "I messaggi vengono inoltrati al tuo webhook ed Eccos non conserva conversazioni, contatti o file. Conserva però ID, tipo, stato, orari e codici di errore di ogni messaggio.",
     },
     purging: "Eliminazione in corso: Eccos sta eliminando ciò che conservava prima. Questa pagina si aggiorna quando ha finito.",
+    purgeBackground: "Eccos sta ancora eliminando ciò che conservava prima. Può volerci un po', ma continua in background: non serve restare su questa pagina.",
+    purgeUnread: "Non è stato possibile verificare se l'eliminazione è terminata. Se non lo è, continua in background.",
+    checkAgain: "Verifica di nuovo",
     purged: "Ciò che Eccos conservava prima è stato eliminato.",
     ownerOnly: "Solo un proprietario di questo spazio di lavoro può cambiarla.",
     turnOn: "Attiva solo inoltro",
@@ -93,6 +96,7 @@ export const it: SettingsCopy = {
       scheduled: "Questo spazio di lavoro non conserva il contenuto dei messaggi, quindi non si può programmare nulla.",
       broadcasts: "Questo spazio di lavoro non conserva il contenuto dei messaggi, quindi non può fare invii di massa.",
       test: "Questo spazio di lavoro non conserva il contenuto dei messaggi, quindi questa prova non può sapere quando arriva il tuo.",
+      send: "Questo spazio di lavoro non conserva il contenuto dei messaggi, quindi questo test può seguire solo il messaggio che invii da qui.",
     },
   },
 };

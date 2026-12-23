@@ -2211,10 +2211,21 @@ export const getStorageMode = createServerFn({ method: "GET" }).handler(
     }),
 );
 
+/** The page's workspace: a check against the session's, never the tenant's source. */
+function validateShownWorkspace(input: unknown): { organizationId: string } {
+  const { organizationId } = inputRecord(input);
+  if (typeof organizationId !== "string" || !organizationId) throw new Error("organizationId is required");
+  return { organizationId };
+}
+
+const workspaceChanged = () => new ForbiddenError("session moved to another workspace", "workspace-changed");
+
 /** What turning relay-only storage on would stop now, and whether messages would then be kept nowhere. */
-export const previewStorageMode = createServerFn({ method: "GET" }).handler(
-  (): Promise<Result<StorageModeWarning>> =>
-    withGateway(async (gateway) => {
+export const previewStorageMode = createServerFn({ method: "GET" })
+  .validator(validateShownWorkspace)
+  .handler(({ data }): Promise<Result<StorageModeWarning>> =>
+    withGateway(async (gateway, organizationId) => {
+      if (organizationId !== data.organizationId) throw workspaceChanged();
       const { accountId, resources } = await resolveOrganizationAccount(gateway);
       const [preview, account] = await Promise.all([
         gateway.previewStorageMode(accountId),
@@ -2226,10 +2237,10 @@ export const previewStorageMode = createServerFn({ method: "GET" }).handler(
     }, "erase"),
 );
 
-export function validateStorageModeInput(input: unknown): { mode: StorageMode } {
+export function validateStorageModeInput(input: unknown): { mode: StorageMode; organizationId: string } {
   const { mode } = inputRecord(input);
   if (mode !== "full" && mode !== "relay") throw new Error("mode must be full or relay");
-  return { mode };
+  return { mode, ...validateShownWorkspace(input) };
 }
 
 export const setStorageMode = createServerFn({ method: "POST" })
@@ -2238,7 +2249,7 @@ export const setStorageMode = createServerFn({ method: "POST" })
     ({ data }): Promise<Result<StorageModeState>> =>
       withGateway(async (gateway) => {
         const { actor, accountId } = await adminActorAccount(gateway, "storage-mode");
-        const audit = (outcome: "success" | "failed") =>
+        const audit = (outcome: "success" | "denied" | "failed", detail?: string) =>
           auditEvent({
             action: "storage_mode_set",
             actorUserId: actor.session.userId,
@@ -2246,7 +2257,12 @@ export const setStorageMode = createServerFn({ method: "POST" })
             accountId,
             resource: { mode: data.mode },
             outcome,
+            detail,
           });
+        if (actor.organizationId !== data.organizationId) {
+          audit("denied", "workspace-changed");
+          throw workspaceChanged();
+        }
         try {
           const state = await gateway.setStorageMode(accountId, data.mode);
           audit("success");

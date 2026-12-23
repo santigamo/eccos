@@ -2908,7 +2908,7 @@ describe("step-up rows of the capability matrix", () => {
   const steppedUp: Array<[string, () => Promise<{ ok: boolean }>]> = [
     ["openConnectLink", () => openConnectLink({ data: { fresh: true } })],
     ["setConversationRetention", () => setConversationRetention({ data: { days: 90 } })],
-    ["setStorageMode", () => setStorageMode({ data: { mode: "relay" } })],
+    ["setStorageMode", () => setStorageMode({ data: { mode: "relay", organizationId: ORG_ID } })],
     ["resubscribe", () => resubscribe()],
     ["removeNumber", () => removeNumber({ data: { wabaId: "waba-a" } })],
   ];
@@ -3359,11 +3359,11 @@ describe("getStorageMode / previewStorageMode / setStorageMode (Settings, messag
       emitted.push(String(line));
     };
     try {
-      expect(await setStorageMode({ data: { mode: "relay", accountId: "account-b" } })).toEqual({
+      expect(await setStorageMode({ data: { mode: "relay", organizationId: ORG_ID, accountId: "account-b" } })).toEqual({
         ok: true,
         data: { mode: "relay", purge: "done" },
       });
-      expect(await setStorageMode({ data: { mode: "full" } })).toEqual({ ok: true, data: { mode: "full", purge: "done" } });
+      expect(await setStorageMode({ data: { mode: "full", organizationId: ORG_ID } })).toEqual({ ok: true, data: { mode: "full", purge: "done" } });
     } finally {
       console.info = original;
     }
@@ -3383,9 +3383,9 @@ describe("getStorageMode / previewStorageMode / setStorageMode (Settings, messag
     storageBinding(calls);
     actAs(role);
     for (const call of [
-      () => setStorageMode({ data: { mode: "relay" } }),
-      () => setStorageMode({ data: { mode: "full" } }),
-      () => previewStorageMode(),
+      () => setStorageMode({ data: { mode: "relay", organizationId: ORG_ID } }),
+      () => setStorageMode({ data: { mode: "full", organizationId: ORG_ID } }),
+      () => previewStorageMode({ data: { organizationId: ORG_ID } }),
     ]) {
       expect(await call()).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
     }
@@ -3413,7 +3413,7 @@ describe("getStorageMode / previewStorageMode / setStorageMode (Settings, messag
     ["one number without any", { own: ["https://a.example", null] }, true],
   ])("the preview counts what would stop and warns when messages would be kept nowhere: %s", async (_name, opts, noWebhook) => {
     storageBinding([], opts);
-    expect(await previewStorageMode()).toEqual({ ok: true, data: { scheduledSends: 3, runningBroadcasts: 1, noWebhook } });
+    expect(await previewStorageMode({ data: { organizationId: ORG_ID } })).toEqual({ ok: true, data: { scheduledSends: 3, runningBroadcasts: 1, noWebhook } });
   });
 
   test("a webhook that cannot be read fails the preview rather than say there is one", async () => {
@@ -3421,7 +3421,30 @@ describe("getStorageMode / previewStorageMode / setStorageMode (Settings, messag
     (gatewayBinding as Binding).getSubscriberConfig = async () => {
       throw new Error("down");
     };
-    expect(await previewStorageMode()).toMatchObject({ ok: false, kind: "unreachable" });
+    expect(await previewStorageMode({ data: { organizationId: ORG_ID } })).toMatchObject({ ok: false, kind: "unreachable" });
+  });
+
+  test("a page of another workspace is refused its preview and its change, and the refusal is audited", async () => {
+    const calls: unknown[][] = [];
+    storageBinding(calls);
+    actAs("owner");
+    const refusal = { ok: false, kind: "forbidden", reason: "workspace-changed" };
+    const emitted: string[] = [];
+    const original = console.info;
+    console.info = (line: string) => {
+      emitted.push(String(line));
+    };
+    try {
+      expect(await previewStorageMode({ data: { organizationId: "org-other-tab" } })).toMatchObject(refusal);
+      expect(await setStorageMode({ data: { mode: "relay", organizationId: "org-other-tab" } })).toMatchObject(refusal);
+    } finally {
+      console.info = original;
+    }
+    expect(calls).toEqual([]);
+    const audits = emitted.map((line) => JSON.parse(line)).filter((line) => line.area === "audit");
+    expect(audits).toMatchObject([
+      { action: "storage_mode_set", organizationId: ORG_ID, resource: { mode: "relay" }, outcome: "denied", detail: "workspace-changed" },
+    ]);
   });
 
   test("a change that fails is audited as failed", async () => {
@@ -3435,16 +3458,18 @@ describe("getStorageMode / previewStorageMode / setStorageMode (Settings, messag
       emitted.push(String(line));
     };
     try {
-      expect(await setStorageMode({ data: { mode: "relay" } })).toMatchObject({ ok: false, kind: "unreachable" });
+      expect(await setStorageMode({ data: { mode: "relay", organizationId: ORG_ID } })).toMatchObject({ ok: false, kind: "unreachable" });
     } finally {
       console.info = original;
     }
     expect(emitted.join()).toContain('"outcome":"failed"');
   });
 
-  test("the validator takes only the two modes", () => {
-    expect(validateStorageModeInput({ mode: "full" })).toEqual({ mode: "full" });
-    for (const mode of [undefined, null, "", "none", true]) expect(() => validateStorageModeInput({ mode })).toThrow();
+  test("the validator takes only the two modes, and the workspace on screen", () => {
+    const organizationId = ORG_ID;
+    expect(validateStorageModeInput({ mode: "full", organizationId })).toEqual({ mode: "full", organizationId });
+    for (const mode of [undefined, null, "", "none", true]) expect(() => validateStorageModeInput({ mode, organizationId })).toThrow();
+    for (const shown of [undefined, null, ""]) expect(() => validateStorageModeInput({ mode: "full", organizationId: shown })).toThrow();
   });
 });
 

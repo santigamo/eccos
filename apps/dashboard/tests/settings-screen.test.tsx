@@ -201,7 +201,7 @@ describe("message storage (Settings)", () => {
   test("every role that sees Settings sees which mode is on", () => {
     for (const canAdminister of [true, false]) {
       const html = renderToStaticMarkup(
-        <SettingsView accountId="account-a" canAdminister={canAdminister} retention={{ ok: true, data: 90 }} storageMode={relay} />,
+        <SettingsView accountId="account-a" workspace={workspace} canAdminister={canAdminister} retention={{ ok: true, data: 90 }} storageMode={relay} />,
       );
       expect(html).toContain('id="message-storage"');
       expect(html).toContain("Relay only");

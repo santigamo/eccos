@@ -48,6 +48,9 @@ export const en = {
         "Messages are forwarded to your webhook, and Eccos keeps no conversations, contacts or files. It does keep each message's ID, type, status, times and error codes.",
     },
     purging: "Deletion under way: Eccos is deleting what it kept before. This page updates when it is done.",
+    purgeBackground: "Eccos is still deleting what it kept before. It can take a while, but it goes on in the background: you do not have to stay on this page.",
+    purgeUnread: "Could not check whether the deletion has finished. If it has not, it goes on in the background.",
+    checkAgain: "Check again",
     purged: "What Eccos kept before is deleted.",
     ownerOnly: "Only an owner of this workspace can change this.",
     turnOn: "Turn on relay only",
@@ -94,6 +97,7 @@ export const en = {
       scheduled: "This workspace keeps no message content, so nothing can be scheduled.",
       broadcasts: "This workspace keeps no message content, so it cannot send broadcasts.",
       test: "This workspace keeps no message content, so this test cannot tell when your message arrives.",
+      send: "This workspace keeps no message content, so this test can only follow the message you send from here.",
     },
   },
 };

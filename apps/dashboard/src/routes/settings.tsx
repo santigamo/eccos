@@ -139,7 +139,9 @@ export function SettingsView({
               ) : (
                 <RoleNote copy={{ title: m.adminOnly.title, detail: m.adminOnly.detail(billingOn) }} />
               )}
-              {storageMode === undefined ? null : <StorageModePanel state={storageMode} onChanged={onStorageChanged} />}
+              {storageMode === undefined || !workspace ? null : (
+                <StorageModePanel state={storageMode} organizationId={workspace.id} onChanged={onStorageChanged} />
+              )}
             </>
           ) : null}
           {twoFactorEnabled === undefined ? null : <TwoFactorPanel enabled={twoFactorEnabled} />}

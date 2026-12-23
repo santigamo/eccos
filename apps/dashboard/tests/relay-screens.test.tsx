@@ -324,6 +324,11 @@ describe("deadlines and neighbours", () => {
   });
 });
 
+test("the confirmation's counts agree in number, zero included", () => {
+  expect(settings.pt.storage.on.stops(0, 0)).toBe("0 envios agendados pendentes são cancelados e 0 transmissões em andamento param.");
+  expect(settings.pt.storage.on.stops(1, 1)).toBe("1 envio agendado pendente é cancelado e 1 transmissão em andamento para.");
+});
+
 test.each(["en", "es", "it", "pt"] as const)("no %s text claims that Eccos stores nothing at all", (locale) => {
   const { storage, relay } = settings[locale];
   const words = JSON.stringify([storage, relay, settings[locale].retention, storage.on.stops(2, 1)]);

@@ -48,6 +48,9 @@ export const pt: SettingsCopy = {
         "As mensagens são reenviadas para o seu webhook e o Eccos não guarda conversas, contatos nem arquivos. Ele guarda, sim, o ID, o tipo, o status, os horários e os códigos de erro de cada mensagem.",
     },
     purging: "Exclusão em andamento: o Eccos está apagando o que guardava antes. Esta página é atualizada quando terminar.",
+    purgeBackground: "O Eccos ainda está apagando o que guardava antes. Pode demorar um pouco, mas continua em segundo plano: você não precisa ficar nesta página.",
+    purgeUnread: "Não foi possível verificar se a exclusão terminou. Se ainda não terminou, ela continua em segundo plano.",
+    checkAgain: "Verificar de novo",
     purged: "O que o Eccos guardava antes foi apagado.",
     ownerOnly: "Só um proprietário deste espaço de trabalho pode mudar isso.",
     turnOn: "Ativar somente reenvio",
@@ -60,7 +63,7 @@ export const pt: SettingsCopy = {
       title: "Ativar somente reenvio?",
       deleted: "As conversas, os contatos, as fotos, as mensagens de voz e os arquivos guardados no Eccos são apagados para sempre.",
       stops: (scheduled: number, running: number) =>
-        `${plural("pt", scheduled, { one: `${scheduled} envio agendado pendente é cancelado`, other: `${scheduled} envios agendados pendentes são cancelados` })} e ${plural("pt", running, { one: `${running} transmissão em andamento para`, other: `${running} transmissões em andamento param` })}.`,
+        `${plural("pt", scheduled, { zero: "0 envios agendados pendentes são cancelados", one: `${scheduled} envio agendado pendente é cancelado`, other: `${scheduled} envios agendados pendentes são cancelados` })} e ${plural("pt", running, { zero: "0 transmissões em andamento param", one: `${running} transmissão em andamento para`, other: `${running} transmissões em andamento param` })}.`,
       meanwhile: "Enquanto estiver ativo, não há conversas, envios agendados nem transmissões no Eccos.",
       still: "As mensagens continuam chegando ao seu webhook e você pode continuar enviando.",
       stillSends: "Você pode continuar enviando.",
@@ -93,6 +96,7 @@ export const pt: SettingsCopy = {
       scheduled: "Este espaço de trabalho não guarda o conteúdo das mensagens, então nada pode ser agendado.",
       broadcasts: "Este espaço de trabalho não guarda o conteúdo das mensagens, então não pode enviar transmissões.",
       test: "Este espaço de trabalho não guarda o conteúdo das mensagens, então este teste não consegue saber quando a sua chega.",
+      send: "Este espaço de trabalho não guarda o conteúdo das mensagens, então este teste só consegue acompanhar a mensagem que você enviar daqui.",
     },
   },
 };
