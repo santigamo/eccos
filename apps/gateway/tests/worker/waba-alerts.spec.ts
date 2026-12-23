@@ -135,7 +135,9 @@ describe("account_alerts", () => {
       alertType: "INCREASED_CAPABILITIES_ELIGIBILITY_DEFERRED",
     });
     expect(telegram()).toEqual([
-      `Eccos: Meta account alert WARNING INCREASED_CAPABILITIES_ELIGIBILITY_DEFERRED (ACTIVE)\nWABA ${WABA} · BUSINESS 506914307656634`,
+      expect.stringMatching(
+        /^Eccos: Meta account alert WARNING INCREASED_CAPABILITIES_ELIGIBILITY_DEFERRED \(ACTIVE\) on BUSINESS\nRef [0-9a-f]{8}$/,
+      ),
     ]);
     expect([...lines, ...telegram()].join("\n")).not.toMatch(/BUSINESS_PORTFOLIO_NAME|Limits cannot/);
   });
