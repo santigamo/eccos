@@ -75,7 +75,8 @@ credentials that rotate.
 
 | | |
 | --- | --- |
-| Text, cards with buttons, links | Yes |
+| Text, links | Yes |
+| Cards with buttons | Up to three buttons. WhatsApp shows no more, and the rest are left out without an error |
 | Button taps, list choices, reactions | Yes |
 | Incoming images, video, audio, documents, stickers, locations | Yes |
 | Outgoing media | By public `https` URL. Eccos has no file upload, so `files` are refused |
@@ -87,8 +88,9 @@ credentials that rotate.
 
 ## Good to know
 
-- **One webhook per workspace.** Eccos forwards every number of a workspace to one URL. The adapter
-  ignores events for any other number, so if another system needs them, use a separate workspace.
+- **The forwarding URL is the workspace's.** The one you save under **Webhooks** receives the events of
+  every number in the workspace. The adapter ignores the numbers that are not its own, so if another
+  system already uses that URL, connect the agent's number in a separate workspace.
 - **The 24-hour window.** Free-form text only reaches customers who wrote in the last 24 hours. Meta
   accepts a later one and then fails it with `131047`, which only `onStatus` reports. Start those
   conversations with a template.
