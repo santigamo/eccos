@@ -20,6 +20,9 @@ import {
   WorkspaceForm,
   WorkspaceFormFields,
 } from "../src/components/blocks/auth-13/components/workspace-form";
+import { ContractContext } from "../src/components/dashboard/contract-notice";
+import { LocaleProvider } from "../src/i18n/context";
+import type { Locale } from "../src/i18n/locales";
 
 const noop = () => {};
 
@@ -88,5 +91,39 @@ describe("WorkspaceFormFields: the same field inside the console", () => {
     expect(html).toContain('id="new-workspace-error"');
     expect(html).toContain('aria-describedby="new-workspace-error"');
     expect(html).toContain("Could not create the workspace right now.");
+  });
+});
+
+describe("the contract beside the button", () => {
+  const terms = {
+    version: "2026-12",
+    urls: { en: "https://example.com/contract", es: "https://example.com/es/contrato" },
+    appliesFrom: 0,
+  };
+  const renderWith = (locale: Locale) =>
+    renderToStaticMarkup(
+      <LocaleProvider initial={locale}>
+        <ContractContext.Provider value={terms}>
+          <WorkspaceForm name="Citta" onNameChange={noop} error={null} pending={false} onSubmit={noop} />
+        </ContractContext.Provider>
+      </LocaleProvider>,
+    );
+
+  test("is not there while the contract is off", () => {
+    expect(renderForm()).not.toContain("contract");
+  });
+
+  test.each([
+    ["en", "By creating the workspace you accept the", terms.urls.en],
+    ["es", "Al crear el espacio de trabajo aceptas el", terms.urls.es],
+    ["it", "Creando lo spazio di lavoro accetti il", terms.urls.en],
+    ["pt", "Ao criar o espaço de trabalho, você aceita o", terms.urls.en],
+  ] as const)("in %s says what the button accepts, with the link and no checkbox", (locale, line, href) => {
+    const html = renderWith(locale);
+    expect(html).toContain(line);
+    expect(html).toContain(`href="${href}"`);
+    expect(html).toContain('aria-describedby="onboarding-contract"');
+    expect(html).toContain('id="onboarding-contract"');
+    expect(html.match(/<input/g)?.length).toBe(1);
   });
 });

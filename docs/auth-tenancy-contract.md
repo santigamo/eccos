@@ -446,6 +446,25 @@ Control-plane tables: `dashboard_installations` is dropped; `organization_accoun
 provisioning saga (`beginWabaProvisioning`, claims, retries) and Embedded Signup state binding
 continue to work per account, now reached from an organization-scoped dashboard.
 
+## Contract acceptance
+
+A workspace, not a user, accepts the contract, through one of its owners. Off while `CONTRACT_VERSION` is
+`""` ([deployment.md](./deployment.md#contract)).
+
+- **The server decides.** The version comes from the configuration, the user from the session, the
+  workspace from §5's resolution and the role from the membership. The browser sends back the
+  workspace and version it showed only so the server can refuse a stale page: another workspace is
+  refused (`workspace-changed`), another version records nothing and is asked again.
+- **Owners only.** `acceptContract` refuses every other role (`missing-permission`), and
+  `getContract` never reports anything pending to them, so they are never asked nor blocked. No step-up.
+- **Creation accepts.** `createOrganization` records it right after the workspace exists. A failed
+  write goes to Sentry and does not fail the creation; the owner is asked on the next visit.
+- **The record.** `contractAcceptance` (D1, `0012`): one row per workspace and version, the first
+  one kept, never updated. No foreign keys, so deleting a user or a workspace leaves it.
+- **Console only.** From its date the dialog covers the console for an owner who has not accepted, except
+  `/api-keys`, `/billing` and `/agents/approve`. A failed read asks nobody. Nothing else reads it: not
+  the gateway, the API, the MCP, forwarding or billing.
+
 ## Support copilot (`/copilot-mcp`)
 
 The support copilot's host (Avisso) calls the MCP Worker server to server, on its own route

@@ -61,6 +61,11 @@ per request in `src/auth/` (no module-global state). The schema lives in
 (Better Auth CLI, config in `scripts/auth-schema.config.ts`) and applied explicitly by deploy —
 never at Worker startup.
 
+`0012_contract_acceptance.sql` is the console's own: which contract version each workspace accepted. It
+stays empty while `CONTRACT_VERSION` is `""`, the default. To see the line on workspace creation and the dialog
+locally, set `CONTRACT_VERSION`, `CONTRACT_URL_EN`, `CONTRACT_URL_ES` and `CONTRACT_APPLIES_FROM` in
+`.dev.vars` ([`docs/deployment.md`](../../docs/deployment.md#contract)).
+
 The empty `DO_JURISDICTION` override is needed because local workerd does not implement
 Cloudflare Durable Object jurisdiction restrictions. `.dev.vars` is local-only and ignored by Git.
 

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Workspaces accept the contract
+
+- With `CONTRACT_VERSION`, its URLs and its date set on the console, creating a workspace accepts that
+  version (a line beside the button says so), and an owner of a workspace that has not accepted it is
+  asked in a dialog: it can be closed until the date, and from then on it leaves only the ways to
+  export data, open billing, switch workspace and sign out. One row per workspace and version in the auth
+  D1. Off by default. On an existing install: state `"CONTRACT_VERSION": ""` in the console's
+  production config, which the preflight now requires, and apply `0012_contract_acceptance.sql` before
+  deploying the console (docs/deployment.md#contract).
+
 ### A note that asks why a customer cancelled
 
 - Two hours after a customer cancels their subscription, and only if it is still cancelled, the

@@ -916,6 +916,40 @@ the error's name and scrubbed message. The next steps still run.
 entry for each alert, for when the copilot entry beside each banner (`CopilotEntry`, shown once the
 widget is ready) can open on a specific entry; today it opens the copilot generically.
 
+## Contract acceptance
+
+The console records which contract version each workspace accepted, and who did it, in the auth D1
+table `contractAcceptance` (configuration: [deployment.md](./deployment.md#contract)). One row per
+workspace and version, written by the server; the first one stays and none is ever updated. Read it from
+`apps/dashboard`:
+
+```bash
+# Who accepted, newest first
+wrangler d1 execute eccos-auth --remote -c wrangler.production.jsonc --command \
+  'SELECT a."organizationId", o."name" AS workspace, a."version", u."email", a."userId", a."locale",
+     datetime(a."acceptedAt" / 1000, '"'unixepoch'"') AS accepted_utc
+   FROM "contractAcceptance" a
+   LEFT JOIN "organization" o ON o."id" = a."organizationId"
+   LEFT JOIN "user" u ON u."id" = a."userId"
+   ORDER BY a."acceptedAt" DESC'
+
+# Workspaces that have not accepted a version
+wrangler d1 execute eccos-auth --remote -c wrangler.production.jsonc --command \
+  'SELECT o."id", o."name" FROM "organization" o
+   WHERE NOT EXISTS (SELECT 1 FROM "contractAcceptance" a WHERE a."organizationId" = o."id" AND a."version" = '"'<VERSION>'"')'
+```
+
+`locale` is the console's language at that moment: `es` read the Spanish contract, the others the
+English one. The joins are `LEFT`: a row outlives the user or the workspace it names. The output holds
+emails and names: keep it off shared disks.
+
+A workspace has no row when it was created while the contract was off or under an older version, when
+its form showed another version than the current one, or when the write failed (Sentry: `area: contract`,
+`event: accept-on-creation-failed`). In every case its owner gets the dialog. Each new row also
+writes one `contract_accept` audit line, with ids, version and locale only.
+
+Messages, the API, the MCP, forwarding and billing never read this table.
+
 ## Usage
 
 Each outbound row stores where the send came from in `source`: `api` (`POST /v1/.../messages`),

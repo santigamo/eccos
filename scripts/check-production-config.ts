@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { unstable_readConfig as readConfig } from "wrangler";
 import { OAUTH_CLIENT_CLEANUP_CRON } from "../apps/dashboard/src/auth/oauth-client-cleanup";
+import { contractTerms } from "../apps/dashboard/src/lib/contract";
 
 const root = join(import.meta.dir, "..");
 const errors: string[] = [];
@@ -52,6 +53,14 @@ if (dashboard) {
     const avisso = String(dashboard.vars.AVISSO_ORIGIN ?? "");
     if (!avisso.startsWith("https://")) errors.push(`dashboard AVISSO_ORIGIN must be an https origin while COPILOT_ENABLED is "true", got "${avisso}"`);
     if (!String(dashboard.vars.AVISSO_WEBSITE_TOKEN ?? "").trim()) errors.push('dashboard AVISSO_WEBSITE_TOKEN must be set while COPILOT_ENABLED is "true"');
+  }
+  // The same for the contract: a removed version would go on being asked for and recorded.
+  if (dashboard.vars.CONTRACT_VERSION === undefined) {
+    errors.push('dashboard vars has no CONTRACT_VERSION: set "" (off) or the current version, since keep_vars keeps a deleted value live');
+  } else if (dashboard.vars.CONTRACT_VERSION !== "" && !contractTerms(dashboard.vars)) {
+    errors.push(
+      "dashboard CONTRACT_VERSION is set but the contract is incomplete, so the console would keep it off: it needs a text version (up to 128 characters), https CONTRACT_URL_EN and CONTRACT_URL_ES, and CONTRACT_APPLIES_FROM as YYYY-MM-DD",
+    );
   }
   const id = dashboard.d1_databases.find((db) => db.binding === "DB")?.database_id ?? "";
   if (!id || /^[0-]+$/.test(id)) errors.push("dashboard DB database_id is missing or the template placeholder");

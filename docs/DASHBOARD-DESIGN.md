@@ -262,6 +262,14 @@ means Cancel**. Deliberate abandonment always stays possible. A surface an opera
 cannot leave is not careful, it is broken: a decision shipped as a non-dismissible
 inline panel with no close is exactly the bug that produced this rule.
 
+**The one exception: the contract, from the day it applies** (`components/dashboard/contract-dialog.tsx`).
+It is a decision dialog, and before that day it closes like any other, for the visit. From that day it
+has no X and refuses Escape and the backdrop, because the workspace needs its owner's answer. It
+is still left, through exits it names itself: the export guide and API keys (to take the data out),
+Billing, the person's other workspaces, and Sign out. It never covers `/api-keys`, `/billing` or
+`/agents/approve`, and `ActivationDialog` waits behind it instead of stacking. No other surface may
+copy this without the same exits.
+
 ## Waiting (what the console owes an operator mid-navigation)
 
 Every log route crosses an RPC service binding to the gateway on entry, and TanStack
@@ -575,7 +583,7 @@ rail and icon.
   a hover state, or an evidence link, it regressed.
 - A surface that covers the page names its register out loud — confirm, decision,
   task, or inspection — and proves it can be left: an explicit close, plus Escape
-  whenever nothing irreversible is in flight and nothing is unsaved.
+  whenever nothing irreversible is in flight and nothing is unsaved (one named exception: the contract).
 - Anything that waits answers the click before it answers the wait: the rail lights
   immediately, the route's own skeleton takes over past `defaultPendingMs`, and neither
   invents a number. A new route with a loader ships with a `pendingComponent`.

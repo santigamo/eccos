@@ -22,6 +22,10 @@ import { sendingPaused } from "../lib/sends-paused"
 import { BackupCodesSheet } from "../components/dashboard/backup-codes-sheet"
 import { StepUpSheet } from "../components/dashboard/step-up-sheet"
 import { ActivationDialog } from "../components/setup-paths/activation-dialog"
+import { ContractDialog } from "../components/dashboard/contract-dialog"
+import { ContractContext } from "../components/dashboard/contract-notice"
+import { getContract } from "../server/contract"
+import { invalidateRoutes } from "../lib/invalidate"
 import { Toaster } from "../components/ui/sonner"
 import { AnalyticsScripts, LinkVerifiedVisit, VERIFIED_PARAM } from "../components/analytics"
 import { getAnalyticsConfig } from "../server/analytics"
@@ -123,7 +127,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // The checklist read is deliberately NOT folded into `getDashboardState`:
     // that shape drives the root redirect and the stage machine, and display
     // data has no business deciding where an operator lands.
-    const [user, forwardingTarget, analytics, deployment, heldMessages, storageMode, locale, timeZone, copilot] = await Promise.all([
+    const [user, forwardingTarget, analytics, deployment, heldMessages, storageMode, locale, timeZone, copilot, contract] = await Promise.all([
       getSessionUser(),
       // Without a workspace there is no target, without asking the gateway; before the
       // first number it is the account's. `null` is a read that failed: unknown, never "no target".
@@ -147,8 +151,10 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
       typeof window === "undefined" ? getRequestTimeZone().catch(() => null) : (cookieTimeZone(document.cookie) ?? null),
       // The support widget, behind COPILOT_ENABLED, only where it mounts: the workspace chrome.
       rootChrome(state, location.pathname) === "tenant" ? loadCopilotWidget() : Promise.resolve(null),
+      // A failed read asks nobody to accept, and never blocks the console.
+      getContract().catch(() => null),
     ])
-    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, storageMode, locale, timeZone, copilot }
+    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, storageMode, locale, timeZone, copilot, contract }
   },
   head: () => ({
     meta: [
@@ -343,6 +349,7 @@ function RootComponent() {
     <TimeZoneProvider initial={state.timeZone} onDetect={detectZone}>
     <SupportEmail.Provider value={state.deployment.supportEmail}>
     <StorageModeContext.Provider value={state.storageMode}>
+    <ContractContext.Provider value={state.contract}>
     <RootDocument
       lanternExempt={LANTERN_EXEMPT_PATHS.has(pathname)}
       analytics={analyticsFor(pathname, state.analytics)}
@@ -357,7 +364,14 @@ function RootComponent() {
           </PageNotice.Provider>
           <StepUpSheet />
           <BackupCodesSheet />
-          <ActivationDialog />
+          <ContractDialog
+            contract={state.contract}
+            pathname={pathname}
+            workspaces={state.user?.workspaces ?? []}
+            refresh={() => invalidateRoutes(router, rootRouteId)}
+          >
+            <ActivationDialog />
+          </ContractDialog>
           {state.copilot ? <CopilotWidget widget={state.copilot} /> : null}
         </>
       ) : (
@@ -374,6 +388,7 @@ function RootComponent() {
         </>
       )}
     </RootDocument>
+    </ContractContext.Provider>
     </StorageModeContext.Provider>
     </SupportEmail.Provider>
     </TimeZoneProvider>

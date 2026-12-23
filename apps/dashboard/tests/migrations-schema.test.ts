@@ -12,8 +12,8 @@ const MIGRATIONS = new URL("../migrations/", import.meta.url);
 
 function columns(db: Database): string[] {
   const tables = db
-    // funnelMail (0007), agentElevation (0009) and copilotSession (0010) are the console's own tables, not Better Auth's.
-    .query("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name not in ('funnelMail', 'agentElevation', 'copilotSession')")
+    // funnelMail (0007), agentElevation (0009), copilotSession (0010) and contractAcceptance (0012) are the console's own tables, not Better Auth's.
+    .query("select name from sqlite_master where type = 'table' and name not like 'sqlite_%' and name not in ('funnelMail', 'agentElevation', 'copilotSession', 'contractAcceptance')")
     .all() as { name: string }[];
   return tables.flatMap(({ name }) =>
     (db.query(`pragma table_info("${name}")`).all() as { name: string; notnull: number }[]).map(

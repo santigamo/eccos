@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 import { createOrganization, selectOrganization } from "@/organizations";
 import type { Membership } from "@/auth/tenant";
 import { Logo } from "@/components/blocks/app-shell-7/components/logo";
 import { AUTH_ERROR_BANNER_CLASS } from "@/components/auth/auth-page";
+import { ContractContext } from "@/components/dashboard/contract-notice";
 import { MACHINE_CLASS } from "@/components/dashboard/plain-table";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -26,6 +27,7 @@ export function OAuthWorkspaceView({ workspaces }: { workspaces: Membership[] })
   const copy = useMessages(agents);
   const workspaceErrors = useMessages(auth).workspace.errors;
   const m = copy.workspace;
+  const contract = useContext(ContractContext);
   const [name, setName] = useState("");
   const sole = workspaces.length === 1 ? workspaces[0] : undefined;
   const [pending, setPending] = useState<string | null>(sole?.id ?? null);
@@ -81,7 +83,7 @@ export function OAuthWorkspaceView({ workspaces }: { workspaces: Membership[] })
             event.preventDefault();
             void proceed(
               async () => {
-                const created = await createOrganization({ data: { name: name.trim() } });
+                const created = await createOrganization({ data: { name: name.trim(), contractVersion: contract?.version } });
                 return created.ok ? { ok: true } : { ok: false, error: workspaceErrors[created.code] };
               },
               "create",
