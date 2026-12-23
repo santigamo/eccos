@@ -61,6 +61,18 @@ test("an SDK that finished loading after a failure is initialised and used", asy
   expect(inits).toBe(1);
 });
 
+test("every window.FB is initialised with automatic app events and xfbml off", async () => {
+  const options: unknown[] = [];
+  const fresh = () => ({ init: (given: unknown) => options.push(given), login: () => {} });
+  (window as unknown as { FB: unknown }).FB = fresh();
+  await loadFacebookSdk("1", "v25.0");
+  // Meta's loader replaces the global; the click initialises the new one.
+  (window as unknown as { FB: unknown }).FB = fresh();
+  currentFacebookSdk();
+  const expected = { appId: "1", autoLogAppEvents: false, xfbml: false, version: "v25.0" };
+  expect(options).toEqual([expected, expected]);
+});
+
 test("the click uses the current window.FB, initialised, after Meta's loader replaced it", async () => {
   const calls: string[] = [];
   const stub = { init: () => calls.push("stub.init"), login: () => calls.push("stub.login") };

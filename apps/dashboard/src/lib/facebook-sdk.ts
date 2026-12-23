@@ -27,8 +27,8 @@
 export interface FacebookSdk {
   init(options: {
     appId: string;
-    autoLogAppEvents: boolean;
-    xfbml: boolean;
+    autoLogAppEvents: false;
+    xfbml: false;
     version: string;
   }): void;
   login(
@@ -63,7 +63,9 @@ let loads = 0;
 
 function initOnce(sdk: FacebookSdk): FacebookSdk {
   if (settings && !initialised.has(sdk)) {
-    sdk.init({ appId: settings.appId, autoLogAppEvents: true, xfbml: true, version: settings.graphVersion });
+    // Both off on purpose: opening a connect page must not send Meta automatic app
+    // events before any click, and there is no social plugin to parse.
+    sdk.init({ appId: settings.appId, autoLogAppEvents: false, xfbml: false, version: settings.graphVersion });
     initialised.add(sdk);
   }
   return sdk;
@@ -85,9 +87,6 @@ export function loadFacebookSdk(appId: string, graphVersion: string): Promise<Fa
   if (typeof window === "undefined") {
     return Promise.reject(new Error("the Facebook SDK needs a browser"));
   }
-  // `autoLogAppEvents` is Meta's documented default for this flow; `xfbml`
-  // parses their social plugins, of which this page renders none, but the
-  // sample sets it and deviating buys nothing.
   settings = { appId, graphVersion };
   const init = initOnce;
   // Also covers a script that finished after an earlier call gave up.
