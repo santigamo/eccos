@@ -140,7 +140,6 @@ import {
   relayDeliveredSendAt,
   resolveStorage,
   sendKeyHash,
-  stampedStorage,
   type StorageMode,
   type StorageStamp,
 } from "./relay-storage";
@@ -793,22 +792,22 @@ export class EccosGateway extends DurableObject<Env> {
     const wiped = previous !== null && previous !== accountId;
     if (wiped) await this.wipe();
     this.stampOwner(accountId);
-    if (storage) this.adoptStorage(storage);
+    this.adoptStorage(storage);
     return { wiped };
   }
 
-  /** The mode the current write runs in, stamping the one it carries when it is newer (`resolveStorage`). Throws when there is none. */
+  /** The mode the current write runs in, stamping the one it carries when it is newer (`resolveStorage`). */
   adoptStorage(storage?: StorageStamp): StorageMode {
     return resolveStorage(this.sql, this.ownerAccount(), storage);
   }
 
   private isRelay(): boolean {
-    return stampedStorage(this.sql)?.mode === "relay";
+    return this.adoptStorage() === "relay";
   }
 
   /** Relay-only: drops the content past its 72 hours. Runs before anything that could send it or queue it again. */
-  private expireContent(): void {
-    if (!this.isRelay()) return;
+  private expireContent(mode: StorageMode): void {
+    if (mode !== "relay") return;
     const batches = expireRelayContent(this.sql, Date.now());
     if (batches === 0) return;
     console.warn(JSON.stringify({ level: "warn", area: "storage", event: "relay_content_expired", wabaId: this.wabaIdForOps(), batches }));
@@ -1043,7 +1042,7 @@ export class EccosGateway extends DurableObject<Env> {
     return result;
   }
 
-  /** The sweep expires held batches; make sure an alarm comes even if nothing else arms one. */
+  /** The sweep expires held batches; make sure an alarm comes for it. */
   private async armSweep(): Promise<void> {
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
   }
@@ -1115,8 +1114,8 @@ export class EccosGateway extends DurableObject<Env> {
    * discards the rest; while a phone reconcile runs or a reconnect may bring it, an unknown
    * number's wait. */
   releaseHeld(phoneNumberIds: string[], storage?: StorageStamp): { released: number; discarded: number } {
-    const relay = this.adoptStorage(storage) === "relay";
-    this.expireContent();
+    const mode = this.adoptStorage(storage);
+    this.expireContent(mode);
     const registered = new Set(phoneNumberIds);
     const now = Date.now();
     const reconciling = this.phoneReconcileRunning(now) || now < Number(this.getConfigValue(PHONE_RECONNECT_WAIT_KEY) ?? 0);
@@ -1124,7 +1123,7 @@ export class EccosGateway extends DurableObject<Env> {
     let discarded = 0;
     for (const batch of heldBatches(this.sql)) {
       if (batch.phoneNumberId === null || registered.has(batch.phoneNumberId)) {
-        this.ingest(batch.events, undefined, relay ? batch.heldAt : undefined);
+        this.ingest(batch.events, storage, mode === "relay" ? batch.heldAt : undefined);
         released += batch.events.length;
       } else if (reconciling) {
         continue;
@@ -2086,8 +2085,7 @@ export class EccosGateway extends DurableObject<Env> {
    * and cannot be replayed. A held row is refused: only replayHeldEvents, an owner's or
    * admin's act, releases what a paused account held. */
   retryDelivery(id: number, storage?: StorageStamp): RetryDeliveryResult {
-    if (storage) this.adoptStorage(storage);
-    this.expireContent();
+    this.expireContent(this.adoptStorage(storage));
     const row = this.sql.exec("SELECT status, payload FROM deliveries WHERE id = ?", id).toArray()[0];
     if (!row) return { ok: false, previousStatus: null };
     if (row.status === "held") return { ok: false, previousStatus: "held", code: "held" };
@@ -2127,8 +2125,7 @@ export class EccosGateway extends DurableObject<Env> {
     if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) {
       throw new Error("invalid retry window: from and to must be epoch ms with from <= to");
     }
-    if (storage) this.adoptStorage(storage);
-    this.expireContent();
+    this.expireContent(this.adoptStorage(storage));
     const count = (redacted: boolean): number =>
       Number(
         this.sql
@@ -2186,8 +2183,7 @@ export class EccosGateway extends DurableObject<Env> {
    * Returns the events queued; a second call finds nothing left.
    */
   replayHeld(storage?: StorageStamp): number {
-    if (storage) this.adoptStorage(storage);
-    this.expireContent();
+    this.expireContent(this.adoptStorage(storage));
     const { events } = this.heldEvents();
     if (events === 0) return 0;
     const now = Date.now();
@@ -2224,7 +2220,7 @@ export class EccosGateway extends DurableObject<Env> {
       this.logWarn("forward", "owner-mismatch");
       return null;
     }
-    if (route.storage) this.adoptStorage(route.storage);
+    this.adoptStorage(route.storage ?? undefined);
     if (route.held) {
       this.sql.exec(`UPDATE deliveries SET status = 'held' WHERE status = 'pending'`);
       return null;
@@ -3475,12 +3471,9 @@ export class EccosGateway extends DurableObject<Env> {
      * Nothing else is held. A configured target that refuses keeps failing
      * and turns the gateway `unhealthy`, because that is a real fault.
      */
-    const modeUnavailable = await this.stampMissingStorage();
     const target = await this.drainTarget();
     const forwardTo = target === "retry" ? null : target;
-    // Without a mode nothing that could store content runs: those steps wait for one.
-    const hasMode = stampedStorage(this.sql) !== null;
-    this.expireContent();
+    this.expireContent(this.adoptStorage());
     lap("route");
 
     // While the circuit is open nothing is sent and no attempt is spent; once its pause
@@ -3593,11 +3586,6 @@ export class EccosGateway extends DurableObject<Env> {
       wakes.push(nextSweepAt);
     }
 
-    if (hasHeld(this.sql) || this.hasBillingHeld()) wakes.push(nextSweepAt);
-    // Failed rows too: nothing else would wake an idle WABA for the content they still hold.
-    const relayExpiry = this.isRelay() ? nextRelayExpiry(this.sql) : null;
-    if (relayExpiry !== null) wakes.push(Math.max(relayExpiry, Date.now()));
-    if (modeUnavailable) wakes.push(Date.now() + ROUTE_RETRY_MS);
     await this.reportActivation();
     lap("activation");
     // Before the scheduled and broadcast steps, so a number this run verified sends in it.
@@ -3606,22 +3594,26 @@ export class EccosGateway extends DurableObject<Env> {
     lap("capabilities");
 
     // After the delivery wake is known: a slow control-plane call in sync must not hold it back.
-    const syncWake = hasMode ? await this.runSyncBatch(now) : null;
+    const syncWake = await this.runSyncBatch(now);
     lap("sync");
     if (syncWake !== null) wakes.push(Date.now() + syncWake);
-    const scheduled = hasMode ? await this.runScheduledStep() : { claimed: 0, retryAt: null };
+    const scheduled = await this.runScheduledStep();
     lap("scheduled");
     if (scheduled.retryAt !== null) wakes.push(scheduled.retryAt);
-    const broadcastWakeAt = hasMode ? await this.runBroadcastStep(scheduled.claimed) : null;
+    const broadcastWakeAt = await this.runBroadcastStep(scheduled.claimed);
     lap("broadcast");
     if (broadcastWakeAt !== null) wakes.push(broadcastWakeAt);
     // Last, after the sweep, so the media of the messages it just pruned is purged in this same alarm.
-    const media = await this.mediaStep(now, hasMode && !this.isRelay());
+    const media = await this.mediaStep(now, !this.isRelay());
     lap("media");
     if (media.wakeAt !== null) wakes.push(media.wakeAt);
-    // After the last await, so a send scheduled during the run is not overwritten.
+    // After the last await, so what is held or scheduled during the run is not overwritten.
+    if (hasHeld(this.sql) || this.hasBillingHeld()) wakes.push(nextSweepAt);
+    // Failed rows too: nothing else would wake an idle WABA for the content they still hold.
+    const relayExpiry = this.isRelay() ? nextRelayExpiry(this.sql) : null;
+    if (relayExpiry !== null) wakes.push(Math.max(relayExpiry, Date.now()));
     // Not after a failed step: its rows stay due, and a wake in the past would spin past the retry.
-    const scheduledWakeAt = hasMode && scheduled.retryAt === null ? this.scheduledWakeAt() : null;
+    const scheduledWakeAt = scheduled.retryAt === null ? this.scheduledWakeAt() : null;
     if (scheduledWakeAt !== null) wakes.push(scheduledWakeAt);
     // Work that arrived during this run was armed for now, and the earlier wakes above would overwrite it.
     if (this.wakeArrived) wakes.push(Date.now());
@@ -3644,19 +3636,6 @@ export class EccosGateway extends DurableObject<Env> {
       );
     }
     if (hasWorkerError) throw workerError;
-  }
-
-  /** An object no write has stamped yet asks the control plane for its owner's mode. True when it could not say. */
-  private async stampMissingStorage(): Promise<boolean> {
-    if (stampedStorage(this.sql)) return false;
-    try {
-      const { storage } = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
-      if (storage) this.adoptStorage(storage);
-      return false;
-    } catch (error) {
-      this.logWarn("storage", "mode-lookup-failed", error);
-      return true;
-    }
   }
 
   /** processSyncBatch, but never thrown: the delivery re-arm in alarm() must run whatever

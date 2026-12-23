@@ -3,7 +3,6 @@ import { runInDurableObject, reset } from "cloudflare:test";
 import { afterEach, describe, expect, it } from "vitest";
 import type { EccosGateway } from "../../src/gateway";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
-import { FULL_STORAGE } from "./helpers";
 
 afterEach(async () => {
   await reset();
@@ -22,11 +21,11 @@ describe("WABA Durable Object routing", () => {
     };
 
     await runInDurableObject(a, async (gateway: EccosGateway) => {
-      expect(gateway.ingest([event], FULL_STORAGE).received).toBe(1);
+      expect(gateway.ingest([event]).received).toBe(1);
       expect(gateway.getCounts().inbound).toBe(1);
     });
     await runInDurableObject(b, async (gateway: EccosGateway) => {
-      expect(gateway.ingest([event], FULL_STORAGE).received).toBe(1);
+      expect(gateway.ingest([event]).received).toBe(1);
       expect(gateway.getCounts().inbound).toBe(1);
     });
   });

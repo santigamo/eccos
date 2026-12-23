@@ -7,7 +7,6 @@ import type { EccosControlPlane } from "../../src/control-plane";
 import { GatewayRPC } from "../../src/rpc";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
-import { FULL_STORAGE } from "./helpers";
 
 function controlPlane(): EccosControlPlane {
   return getControlPlaneStub(env);
@@ -240,7 +239,7 @@ describe("account-scoped control plane", () => {
           at: 1_700_000_000_000,
           phoneNumberId: "PN_MIGRATE",
         },
-      ], { ...FULL_STORAGE, accountId: "acc-migrate" });
+      ]);
     });
     const account = await createAccountHttp("acc-migrate");
     const graph = mockGraph();
@@ -335,7 +334,7 @@ describe("account-scoped control plane", () => {
           at: 1_700_000_000_000,
           phoneNumberId: "PN_RPC_A1",
         },
-      ], { ...FULL_STORAGE, accountId: accA.accountId });
+      ]);
       gateway.sql.exec("UPDATE deliveries SET status='failed' WHERE id = 1");
     });
     await runInDurableObject(getGatewayStubForWaba(env, "WABA_RPC_B"), async (gateway: EccosGateway) => {
@@ -349,7 +348,7 @@ describe("account-scoped control plane", () => {
           at: 1_700_000_000_000,
           phoneNumberId: "PN_RPC_B1",
         },
-      ], { ...FULL_STORAGE, accountId: accB.accountId });
+      ]);
     });
 
     const rpc = new GatewayRPC(createExecutionContext(), env);
@@ -429,7 +428,7 @@ describe("account-scoped control plane", () => {
           at: 1_700_000_000_000,
           phoneNumberId: "PN_NEG_B",
         },
-      ], { ...FULL_STORAGE, accountId: accB.accountId });
+      ]);
       gateway.sql.exec("UPDATE deliveries SET status='failed' WHERE id = 1");
     });
     const wabaB = () => cp((i) => i.getWabaRecord(accB.accountId, "WABA_NEG_B"));

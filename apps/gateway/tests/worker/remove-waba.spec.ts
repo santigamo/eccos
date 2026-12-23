@@ -6,7 +6,7 @@ import type { EccosControlPlane } from "../../src/control-plane";
 import type { EccosGateway } from "../../src/gateway";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
-import { alarmOf, FULL_STORAGE, holdAlarms } from "./helpers";
+import { alarmOf, holdAlarms } from "./helpers";
 
 const ACCOUNT = "acc-remove";
 const PHONE = { phoneNumberId: "PN_REMOVE_1", displayPhoneNumber: "+34 600 000 101" };
@@ -216,7 +216,7 @@ describe("the data plane of a WABA the control plane does not know", () => {
     vi.spyOn(console, "warn").mockImplementation(() => undefined);
     await stub().ingest([
       { type: "message", from: "34600000001", messageId: "wamid.M1", at: Date.now(), phoneNumberId: "PN", messageType: "image", media: { id: "9001", mimeType: "image/jpeg" } },
-    ], FULL_STORAGE);
+    ]);
     await runInDurableObject(stub(), (i: EccosGateway) => {
       i.sql.exec(
         "INSERT INTO media (media_id, state, attempts, next_attempt_at, updated_at) VALUES ('9001', 'failed', 1, ?, ?)",
@@ -230,7 +230,7 @@ describe("the data plane of a WABA the control plane does not know", () => {
 
   it("does not retry an unprocessed sync payload every minute", async () => {
     await holdAlarms(stub());
-    await runInDurableObject(stub(), (i: EccosGateway) => i.captureSyncPayload(["history"], JSON.stringify({ history: [] }), undefined, FULL_STORAGE));
+    await runInDurableObject(stub(), (i: EccosGateway) => i.captureSyncPayload(["history"], JSON.stringify({ history: [] })));
 
     expect((await alarmAfterRun()) ?? Number.POSITIVE_INFINITY).toBeGreaterThan(Date.now() + 60_000);
   });

@@ -285,7 +285,8 @@ The mode lives on the account's control-plane row (`accounts.storage_mode`) with
 with each change. Calls from the Worker that store content carry both, and the WABA's Durable Object keeps
 the newest it has seen (`ops_state.storage`) for its alarm. A request in flight with an older revision
 runs in the newer mode. When the mode cannot be read, nothing is stored: the webhook answers 5xx, so Meta
-retries, and the alarm asks again a minute later. It never falls back to `full`.
+retries. While nothing can turn `relay` on, a call that names no mode to an object that has none stamped is
+`full`, so that a deploy can mix versions; the release that adds the switch makes that an error.
 
 In `relay`:
 

@@ -37,7 +37,7 @@ import type { BulkPauseLift } from "./bulk-pause";
 import { bulkRefusal, type CapabilityEvidence, type KnownCapabilities } from "./capabilities";
 import type { CapabilityReview } from "./capability-backfill";
 import type { UsageReview } from "./usage-facts";
-import { RELAY_ONLY, type StorageStamp } from "./relay-storage";
+import { RELAY_ONLY, type StorageStamp, isRelayOnly } from "./relay-storage";
 import { purgeWaba } from "./waba-purge";
 import type {
   AccountKeyResource,
@@ -483,7 +483,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     accountId: string,
   ): Promise<BroadcastSummary | null> {
     // Ownership only, whatever the WABA's status: stopping sends is always safe.
-    const stub = await this.ownedStub(input.wabaId, accountId);
+    const { stub } = await this.ownedStub(input.wabaId, accountId);
     return stub.cancelBroadcast(accountId, input.broadcastId);
   }
 
@@ -514,7 +514,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   async cancelScheduled(input: { wabaId: string; key: string }, accountId: string): Promise<ScheduledCancelResult> {
     // Ownership only, whatever the WABA's status: stopping a send is always safe.
     if (!SCHEDULE_KEY.test(input?.key ?? "")) throw new Error("invalid key");
-    const stub = await this.ownedStub(input.wabaId, accountId);
+    const { stub } = await this.ownedStub(input.wabaId, accountId);
     const { state, scheduled } = await stub.cancelScheduled(accountId, input.key);
     return { state, scheduled };
   }
@@ -530,7 +530,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
     if (typeof waba === "string") return { ok: false, code: waba, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
-    if (waba.storage.mode === "relay") return { ok: false, code: RELAY_ONLY, detail: null };
+    if (isRelayOnly(waba.storage)) return { ok: false, code: RELAY_ONLY, detail: null };
     if (waba.bulkPause) return { ok: false, code: "bulk_paused", detail: waba.bulkPause };
     const notVerified = bulkRefusal(waba.sendState);
     if (notVerified) return { ok: false, code: notVerified, detail: null };
@@ -906,24 +906,22 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   /** Right-to-erasure (GDPR Art. 17): delete/redact every stored trace of a customer,
    * named by phone number or by BSUID. Returns per-table counts as erasure evidence. */
   async eraseByPhone(phone: string, wabaId: string, accountId: string): Promise<EraseByPhoneResult> {
-    const stub = await this.ownedStub(wabaId, accountId);
-    const storage = await getControlPlaneStub(this.env).ownedWabaStorage(accountId, wabaId);
-    return stub.eraseByPhone(phone, storage ?? undefined);
+    const { stub, storage } = await this.ownedStub(wabaId, accountId);
+    return stub.eraseByPhone(phone, storage);
   }
 
   async exportData(wabaId: string, accountId: string): Promise<GatewayExport> {
-    return (await this.ownedStub(wabaId, accountId)).exportData();
+    return (await this.ownedStub(wabaId, accountId)).stub.exportData();
   }
 
   /** Ownership only, whatever the WABA's status: erasure and export must reach the content
    * held while it is not active (held-webhooks.ts). */
   private async ownedStub(wabaId: string, accountId: string) {
     const account = requireAccountId(accountId, "accountId is required");
-    if (!(await getControlPlaneStub(this.env).ownsWaba(account, wabaId))) {
-      throw new Error(`WABA "${wabaId}" is not owned by account "${account}"`);
-    }
+    const waba = await getControlPlaneStub(this.env).getWabaById(wabaId);
+    if (waba?.accountId !== account) throw new Error(`WABA "${wabaId}" is not owned by account "${account}"`);
     logScope(account, wabaId);
-    return this.stubFor(wabaId);
+    return { stub: this.stubFor(wabaId), storage: waba.storage };
   }
 
   /** A stored WhatsApp media object, streamed from R2. Account-scoped like every data-plane

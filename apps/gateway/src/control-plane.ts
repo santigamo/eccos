@@ -2625,11 +2625,6 @@ export class EccosControlPlane extends DurableObject<Env> {
     return waba;
   }
 
-  /** The storage mode of a WABA the account owns, whatever its status; null when it does not own it. */
-  ownedWabaStorage(accountId: string, wabaId: string): StorageStamp | null {
-    return this.readWabaRow(accountId, wabaId) ? storageOf(this.sql, accountId.trim()) : null;
-  }
-
   /** Whether the account owns the WABA, whatever its status; credentials stay sealed. */
   ownsWaba(accountId: string, wabaId: string): boolean {
     return this.readWabaRow(accountId, wabaId) !== null;

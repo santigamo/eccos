@@ -22,6 +22,7 @@ import {
   PHONE_NUMBER_ID_PATTERN,
   WABA_ID_PATTERN,
   type AccountWaba,
+  type WabaAccess,
 } from "./control-plane";
 import { parseWabaReference } from "./waba-reference";
 import { openConnectSession, platformWaba, setReference } from "./platform-api";
@@ -37,7 +38,7 @@ import { exportCooldownMs } from "./export-usage";
 import { isSubscriptionRequired, SEND_REFUSED_ERROR, SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { reconcileWabaPhones } from "./phone-reconcile";
 import { reconcilePendingWabas, reconcileWaba } from "./provisioning";
-import { RELAY_ONLY, refusesHistorySharing, type StorageStamp } from "./relay-storage";
+import { RELAY_ONLY, isRelayOnly, refusesHistorySharing, type StorageStamp } from "./relay-storage";
 import { sha256Hex } from "./encoding";
 import { syncCapturesByWaba } from "./sync-capture";
 import { parseAccountUpdates } from "@eccos/core/account-update";
@@ -96,9 +97,15 @@ function accountIdParam(c: { req: { param(name: string): string } }): string {
 }
 
 /** Ownership only, whatever the WABA's status: erasure and export must reach the content
- * held while it is not active. The account's storage mode, or null when the WABA is not its own. */
-async function ownedStorage(env: Bindings, account: RequestAccount, wabaId: string): Promise<StorageStamp | null> {
-  return getControlPlane(env).ownedWabaStorage(account.accountId, wabaId);
+ * held while it is not active. */
+async function ownsWaba(env: Bindings, account: RequestAccount, wabaId: string): Promise<boolean> {
+  return getControlPlane(env).ownsWaba(account.accountId, wabaId);
+}
+
+/** As {@link ownsWaba}, for what depends on the storage mode; null when the WABA is not the account's. */
+async function ownedAccess(env: Bindings, account: RequestAccount, wabaId: string): Promise<WabaAccess | null> {
+  const waba = await getControlPlane(env).getWabaById(wabaId);
+  return waba?.accountId === account.accountId ? waba : null;
 }
 
 async function ownedWaba(
@@ -125,7 +132,7 @@ function bulkPaused(c: AppContext, waba: AccountWaba): Response | null {
 
 /** What needs stored content, in an account that keeps none (`relay-storage.ts`). */
 function relayOnly(c: AppContext, cid: string, event: string, wabaId: string, storage: StorageStamp): Response | null {
-  if (storage.mode !== "relay") return null;
+  if (!isRelayOnly(storage)) return null;
   logEvent(event, cid, 409, { wabaId, reason: RELAY_ONLY });
   return c.json({ ok: false, error: RELAY_ONLY }, 409);
 }
@@ -441,7 +448,7 @@ app.post("/webhooks/meta", async (c) => {
       captures.map(async ([wabaId, { fields, body }]) => {
         const waba = await cp.getWabaById(wabaId);
         if (!waba) return;
-        if (waba.storage.mode === "relay") {
+        if (isRelayOnly(waba.storage)) {
           // Dropped before it reaches the WABA's object, but for the one answer its status needs.
           if (refusesHistorySharing(payload, wabaId)) await cp.markHistorySharingOff(wabaId);
           syncCaptured = true;
@@ -522,7 +529,7 @@ app.post("/webhooks/meta", async (c) => {
         const waba = hold.endedAt >= routedAt ? await cp.getWabaById(batch.wabaId) : null;
         const operational = waba?.status === "active" || waba?.status === "disconnected";
         const phoneNumberIds = operational ? waba.phones.map((p) => p.phoneNumberId) : [];
-        if (phoneNumberIds.includes(phoneNumberId)) known.push({ batch, phoneNumberIds, storage });
+        if (waba && phoneNumberIds.includes(phoneNumberId)) known.push({ batch, phoneNumberIds, storage: waba.storage });
         else ignoreBatch(cid, batch, "phone_not_registered");
         continue;
       }
@@ -1168,11 +1175,11 @@ async function erasureRoute(c: AppContext) {
     return c.json({ ok: false, error: "invalid body: expected { phone: string } (a phone number or a BSUID)" }, 400);
   }
   if (!account) return c.json({ ok: false, error: "unauthorized" }, 401);
-  const storage = await ownedStorage(c.env, account, wabaId);
-  if (!storage) return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  const waba = await ownedAccess(c.env, account, wabaId);
+  if (!waba) return c.json({ ok: false, error: "WABA is not configured" }, 404);
   let result: EraseByPhoneResult;
   try {
-    result = await getGatewayStubForWaba(c.env, wabaId).eraseByPhone(phone, storage);
+    result = await getGatewayStubForWaba(c.env, wabaId).eraseByPhone(phone, waba.storage);
   } catch {
     // Safe to repeat: the erasure is idempotent, and the work it left is queued.
     logEvent("privacy_erasure", cid, 503, { reason: "unavailable" });
@@ -1343,7 +1350,7 @@ async function broadcastStub(c: AppContext) {
   const account = c.get("account") ?? null;
   if (!account) return { error: c.json({ ok: false, error: "unauthorized" }, 401) } as const;
   const wabaId = requestedWabaId(c);
-  if (!(await ownedStorage(c.env, account, wabaId))) {
+  if (!(await ownsWaba(c.env, account, wabaId))) {
     return { error: c.json({ ok: false, error: "WABA is not configured" }, 404) } as const;
   }
   return { account, stub: getGatewayStubForWaba(c.env, wabaId) } as const;
@@ -1511,12 +1518,12 @@ app.get("/v1/wabas/:wabaId/events", async (c) => {
     logEvent("events_list", cid, 400, { wabaId });
     return c.json({ ok: false, error: parsed.error }, 400);
   }
-  const storage = await ownedStorage(c.env, account, wabaId);
-  if (!storage) {
+  const waba = await ownedAccess(c.env, account, wabaId);
+  if (!waba) {
     logEvent("events_list", cid, 404, { wabaId });
     return c.json({ ok: false, error: "WABA is not configured" }, 404);
   }
-  const relay = relayOnly(c, cid, "events_list", wabaId, storage);
+  const relay = relayOnly(c, cid, "events_list", wabaId, waba.storage);
   if (relay) return relay;
   const limiter = c.env.READ_RATE_LIMITER;
   if (limiter && !(await limiter.limit({ key: `${account.accountId}:${wabaId}` })).success) {
@@ -1538,7 +1545,7 @@ app.get("/v1/wabas/:wabaId/export", async (c) => {
   const account = c.get("account") ?? null;
   const wabaId = requestedWabaId(c);
   if (!account) return c.json({ ok: false, error: "unauthorized" }, 401);
-  if (!(await ownedStorage(c.env, account, wabaId))) return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  if (!(await ownsWaba(c.env, account, wabaId))) return c.json({ ok: false, error: "WABA is not configured" }, 404);
   const stub = getGatewayStubForWaba(c.env, wabaId);
   const claimStarted = Date.now();
   const claim = await stub.claimExport(exportCooldownMs(c.env));
@@ -1573,9 +1580,9 @@ app.get("/v1/wabas/:wabaId/media/:mediaId", async (c) => {
   const wabaId = requestedWabaId(c);
   const mediaId = c.req.param("mediaId");
   if (!account) return c.json({ ok: false, error: "unauthorized" }, 401);
-  const storage = await ownedStorage(c.env, account, wabaId);
-  if (!storage) return c.json({ ok: false, error: "WABA is not configured" }, 404);
-  const relay = relayOnly(c, cid, "media_get", wabaId, storage);
+  const waba = await ownedAccess(c.env, account, wabaId);
+  if (!waba) return c.json({ ok: false, error: "WABA is not configured" }, 404);
+  const relay = relayOnly(c, cid, "media_get", wabaId, waba.storage);
   if (relay) return relay;
   if (!MEDIA_ID_PATTERN.test(mediaId)) return c.json({ ok: false, error: "media not found" }, 404);
   const state = await getGatewayStubForWaba(c.env, wabaId).mediaState(mediaId);

@@ -39,22 +39,26 @@ export function storageOf(sql: SqlStorage, accountId: string): StorageStamp {
 const STAMP_KEY = "storage";
 
 /** The mode stamped in a WABA's object; null until the first write that carries one. */
-export function stampedStorage(sql: SqlStorage): StorageStamp | null {
+function stampedStorage(sql: SqlStorage): StorageStamp | null {
   const row = sql.exec("SELECT value FROM ops_state WHERE key = ?", STAMP_KEY).toArray()[0];
   return row ? (JSON.parse(String(row.value)) as StorageStamp) : null;
+}
+
+/** Whether a mode the control plane sent is relay-only. One deployed before the modes existed sends none: full. */
+export function isRelayOnly(storage: StorageStamp | null | undefined): boolean {
+  return storage?.mode === "relay";
 }
 
 /**
  * The mode a write runs in. The owner's newer revision replaces the stamp. A mode from an account
  * that is not the object's `owner` (a handover in progress) is never stamped, and that write runs
- * in the stricter of the two. Throws when there is neither a mode nor a stamp.
+ * in the stricter of the two.
  */
 export function resolveStorage(sql: SqlStorage, owner: string | null, incoming?: StorageStamp): StorageMode {
   const stamped = stampedStorage(sql);
-  if (!incoming) {
-    if (!stamped) throw new Error("storage mode unresolved");
-    return stamped.mode;
-  }
+  // Neither given nor stamped is full, unstamped: nothing can turn relay-only on yet, and a deploy mixes versions
+  // for some seconds. The release that adds the switch makes a missing mode an error again.
+  if (!incoming) return stamped?.mode ?? "full";
   if (owner !== null && owner !== incoming.accountId) {
     return stamped?.mode === "relay" ? "relay" : incoming.mode;
   }

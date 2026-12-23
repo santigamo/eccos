@@ -31,7 +31,7 @@ const cp = <T>(fn: (instance: EccosControlPlane) => T | Promise<T>) => runInDura
 const data = <T>(fn: (instance: EccosGateway, state: DurableObjectState) => T | Promise<T>) => runInDurableObject(gatewayStub(), fn);
 const rows = (sql: string) => data((i) => i.sql.exec(sql).toArray());
 const rpc = () => new GatewayRPC(createExecutionContext(), env);
-const storage = () => cp((i) => i.ownedWabaStorage(TEST_ACCOUNT_ID, TEST_WABA_ID) as StorageStamp);
+const storage = () => cp(async (i) => (await i.getWabaById(TEST_WABA_ID))!.storage);
 
 const setMode = (mode: string) =>
   cp((i) => {
@@ -311,21 +311,6 @@ describe("the mode a write runs in", () => {
 
     expect(await rows("SELECT id FROM inbound_events")).toEqual([]);
     expect(await traces()).toEqual([]);
-  });
-
-  it("refuses a write to an object that has no mode, and its alarm asks for one", async () => {
-    await data((i) => i.sql.exec("DELETE FROM ops_state WHERE key = 'storage'").toArray());
-    const event = { type: "delivered", transportMessageId: "wamid.D", at: 1 } as const;
-    await data((i) => expect(() => i.ingest([event])).toThrow(/storage mode unresolved/));
-
-    vi.spyOn(EccosControlPlane.prototype, "forwardingRoute").mockRejectedValueOnce(new Error("control plane down"));
-    await runAlarm();
-    expect(await data((_, state) => state.storage.getAlarm())).toBeGreaterThan(Date.now() + FORWARD_BUDGET_MS);
-    await data((i) => expect(() => i.ingest([event])).toThrow(/storage mode unresolved/));
-
-    await runAlarm();
-    await data((i) => i.ingest([{ type: "reply", from: PHONE, messageId: "wamid.R", text: TEXT, at: 1 }]));
-    expect(await rows("SELECT id FROM messages")).toEqual([]);
   });
 
   it("does not go back for a request in flight when the mode changed, and follows a later change both ways", async () => {
