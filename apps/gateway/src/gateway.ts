@@ -635,9 +635,9 @@ export class EccosGateway extends DurableObject<Env> {
       // shape, additive migrations are the only way a column arrives).
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_inbound_delivery
         ON inbound_events (delivery_id);`);
-      // Raw coexistence sync webhooks (history, contacts). Meta sends them once
-      // per number, so they are kept verbatim for reprocessing and are outside
-      // the retention sweep.
+      // Raw coexistence sync webhooks (history, contacts), cut down to this WABA's
+      // sync changes. Meta sends them once per number, so they are kept for
+      // reprocessing and are outside the retention sweep.
       this.sql.exec(HELD_WEBHOOKS_TABLE);
       // Older held rows stay NULL: SQLite's unique index lets NULLs repeat.
       ensureColumn("held_webhooks", "batch_hash");
@@ -826,15 +826,15 @@ export class EccosGateway extends DurableObject<Env> {
     });
   }
 
-  /** Stores a raw sync webhook body once, keyed by its SHA-256 (a Meta retry
-   * of the same body is a duplicate). */
+  /** Stores a sync webhook body once. The key is the SHA-256 of the webhook as Meta sent it,
+   * so a retry is a duplicate even though `body` holds only this WABA's part. */
   async captureSyncPayload(
     fields: string[],
-    rawBody: string,
+    body: string,
+    webhookSha256?: string,
   ): Promise<{ duplicate: boolean; bytes: number; parts: number }> {
-    const bytes = new TextEncoder().encode(rawBody);
-    const digest = await crypto.subtle.digest("SHA-256", bytes);
-    const sha256 = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    const bytes = new TextEncoder().encode(body);
+    const sha256 = webhookSha256 ?? (await sha256Hex(bytes));
     const parts = Math.max(1, Math.ceil(bytes.length / SYNC_PART_BYTES));
     let duplicate = true;
     this.ctx.storage.transactionSync(() => {
