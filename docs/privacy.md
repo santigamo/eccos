@@ -264,8 +264,8 @@ operator account).
     matched on the `from`/`to` inside the normalized event JSON (replies/echoes) and deleted;
   - status events (`delivered`/`read`/`failed`) carry only a Meta message id, no phone — they are
     linked through the message ids of the deleted outbound/echo rows and deleted too;
-  - Meta's message ids encode the customer's number (`src/message-id.ts`), so an event or a send that
-    keeps nothing else, as a delivered one in a relay-only account, is matched on its id and deleted;
+  - Meta's message ids encode the customer's number (`apps/gateway/src/message-id.ts`), so an event or a
+    send that names nobody, as a delivered one in a relay-only account, is matched on its id and deleted;
   - `deliveries` batches (which can mix several numbers' events) are rewritten without the
     erased number's events; a batch left empty is redacted in place when terminal (the
     metadata row remains as erasure evidence) or deleted when still pending;

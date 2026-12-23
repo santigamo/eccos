@@ -332,6 +332,29 @@ describe("a relay-only account keeps no content", () => {
     expect(await rows("SELECT message_id FROM inbound_events")).toEqual([{ message_id: other }]);
     expect(await rows("SELECT id FROM outbound_messages")).toEqual([]);
   });
+
+  it("never erases someone else's conversation by the number in an id", async () => {
+    const [id, queued] = [messageId(PHONE, "THEIRS"), messageId(PHONE, "QUEUED")];
+    const other = "34600000099";
+    const event = JSON.stringify({ type: "reply", from: other, messageId: id });
+    await data((i) => {
+      i.sql.exec("INSERT INTO inbound_events (type, message_id, payload, received_at) VALUES ('reply', ?, ?, 1)", id, event);
+      i.sql.exec("INSERT INTO messages (id, wa_id, direction, origin, type, at, created_at) VALUES (?, ?, 'in', 'live', 'text', 1, 1)", id, other);
+      i.sql.exec(
+        "INSERT INTO deliveries (payload, status, attempts, next_attempt_at, created_at) VALUES (?, 'pending', 0, ?, ?)",
+        JSON.stringify({ events: [JSON.parse(event), { type: "read", transportMessageId: queued }] }),
+        Date.now() + HOUR,
+        Date.now(),
+      );
+    });
+
+    expect((await api("/privacy/erasure", { method: "POST", body: { phone: PHONE } })).status).toBe(200);
+
+    expect(await rows("SELECT message_id FROM inbound_events")).toEqual([{ message_id: id }]);
+    expect(await rows("SELECT wa_id FROM messages")).toEqual([{ wa_id: other }]);
+    // Of the waiting batch, only the status that names nobody goes.
+    expect((await rows("SELECT payload FROM deliveries")).map((row) => JSON.parse(row.payload as string).events)).toEqual([[JSON.parse(event)]]);
+  });
 });
 
 describe("an erasure with raw sync payloads left from a full period", () => {
