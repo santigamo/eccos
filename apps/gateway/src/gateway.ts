@@ -819,10 +819,13 @@ export class EccosGateway extends DurableObject<Env> {
 
   /**
    * Whether this is a relay-only account's object, for what reads or refuses. With no mode at all it is not: what it
-   * holds was stored in full, and turning relay-only on stamps it before anything is deleted.
+   * holds was stored in full, and turning relay-only on stamps it before anything is deleted. The stamp a removal's
+   * purge leaves is its past owner's, and says nothing of what the next one receives before its claim.
    */
   private isRelay(storage?: StorageStamp): boolean {
-    return (storage ? this.adoptStorage(storage) : stampedStorage(this.sql)?.mode) === "relay";
+    if (storage) return this.adoptStorage(storage) === "relay";
+    const stamped = stampedStorage(this.sql);
+    return stamped?.mode === "relay" && stamped.accountId === this.ownerAccount();
   }
 
   /**
