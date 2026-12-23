@@ -539,6 +539,22 @@ describe("content received in relay-only once the account is back to full", () =
     expect(await traces()).toEqual([]);
   });
 
+  it("a release or a retry that read the mode before the switch leaves what arrived since in full", async () => {
+    const before = await storage();
+    const hold = async (messageId: string) =>
+      gatewayStub().hold("PNID1", [{ type: "reply", from: PHONE, messageId, text: TEXT, at: 1 }], await storage());
+    await hold("wamid.RELAY");
+    await setMode("full");
+    await hold("wamid.FULL");
+
+    expect(await gatewayStub().releaseHeld(["PNID1"], before)).toEqual({ released: 2, discarded: 0 });
+
+    expect(await rows("SELECT id, text FROM messages")).toEqual([{ id: "wamid.FULL", text: TEXT }]);
+    expect(await rows("SELECT relay FROM deliveries ORDER BY id")).toEqual([{ relay: 1 }, { relay: 0 }]);
+    expect(await gatewayStub().retryDelivery(2, before)).toMatchObject({ ok: true });
+    expect(await rows("SELECT relay FROM deliveries ORDER BY id")).toEqual([{ relay: 1 }, { relay: 0 }]);
+  });
+
   it("is gone at 72 hours, with an alarm set for it, and what arrived in full is not", async () => {
     const start = Date.now();
     at(start);
