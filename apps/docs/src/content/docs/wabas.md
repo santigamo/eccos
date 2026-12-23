@@ -44,6 +44,11 @@ that reference, and `phoneNumberId` keeps the WABA that holds that number.
 
 New codes may be added; treat an unknown one as `setup_failed`.
 
+`suspended` is `true` while Eccos suspends the WABA for a policy reason, and absent otherwise. It is
+apart from `status`: an `active` WABA that is suspended still receives, but its sends answer
+[`403 waba_suspended`](/errors-and-rate-limits#errors). Only Eccos lifts it: it stays through a
+removal and a new connection.
+
 `sessionId` names the [connect session](/connect-sessions) of the WABA's last connection, when it
 came through one: use it to find what became of a session whose notice you did not get.
 
@@ -113,6 +118,7 @@ failed attempt `error` says why: `http_error` (your endpoint answered `httpStatu
 | `forwarding_delayed` | `degraded` | Batches are waiting on retries |
 | `sends_failing` | `degraded` | Several sends failed in the last hour for a transport or Meta-side reason |
 | `account_suspended` | `unhealthy` | Eccos suspended the account: nothing is sent, and events are kept, not pushed |
+| `waba_suspended` | `unhealthy` | Eccos suspended this WABA: nothing is sent from it, but it still receives and its events are pushed |
 | `forwarding_held` | `unhealthy` | The account is paused or closed for billing: events are kept, not pushed, until it is resumed |
 | `bulk_paused` | `degraded` | Broadcasts and scheduled sends are paused (`bulkPause`); messages to one person still go out |
 | `no_target` | `degraded` | No webhook: events are stored and readable through the [events read](/data-endpoints), but none are pushed |

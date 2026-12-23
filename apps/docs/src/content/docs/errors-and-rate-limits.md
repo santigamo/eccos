@@ -18,6 +18,7 @@ Every error body has `"ok": false` and an `error` field.
 | 401 | Missing, unknown or revoked key | `"unauthorized"` |
 | 402 | Workspace whose sending is paused | `"this workspace has no active subscription, so it cannot send messages"`, with `"code": "subscription_required"` |
 | 403 | Workspace suspended by Eccos | `"this account is suspended, so it cannot send messages"`, with `"code": "account_suspended"` |
+| 403 | WABA suspended by Eccos | `"this WABA is suspended, so it cannot send messages"`, with `"code": "waba_suspended"` |
 | 404 | WABA unknown, malformed, not yours, or not active | `"WABA is not configured"` |
 | 404 | Number not in this WABA | `"phone number is not registered to this WABA"` |
 | 409 | Idempotency key in progress or unknown outcome | see [Idempotency](/idempotency) |
@@ -48,6 +49,11 @@ messages are still received, and sending works again as soon as the subscription
 A `403` with `account_suspended` answers every send of a workspace Eccos suspended for a policy
 reason, whatever its subscription: messages, broadcasts and scheduled sends. Nothing reaches Meta,
 events are kept but not pushed to your webhook, and no number can be connected. Contact support.
+
+A `403` with `waba_suspended` answers every send of one WABA that Eccos suspended for a policy reason:
+messages, read receipts, broadcasts and scheduled sends. Nothing reaches Meta. The WABA still
+receives, its events still reach your webhook, and your other WABAs keep sending. Removing it or
+connecting it again does not lift the suspension. Contact support.
 
 Eccos does not validate the message itself (template name, parameters, media). Meta does, and
 its verdict comes back as a `502`.

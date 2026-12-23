@@ -110,6 +110,7 @@ import { watchGraph } from "./token-health";
 import { isPublicConfigKey } from "./private-config-keys";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { ACCOUNT_SUSPENDED } from "./account-suspension";
+import { WABA_SUSPENDED } from "./waba-suspension";
 import type { ActivationTrigger } from "./funnel";
 import { type BulkHold, storedErrorBlockCode } from "./capabilities";
 import { sendErrorOf } from "./copilot-diagnosis";
@@ -174,7 +175,7 @@ interface ForwardCircuit {
 export type TargetCaller = { accountId: string; operational: boolean };
 
 /** What the control plane answers while running broadcasts and scheduled sends must wait, not end. */
-const BULK_WAITS: ReadonlySet<string> = new Set([SUBSCRIPTION_REQUIRED, ACCOUNT_SUSPENDED, "bulk_paused"]);
+const BULK_WAITS: ReadonlySet<string> = new Set([SUBSCRIPTION_REQUIRED, ACCOUNT_SUSPENDED, WABA_SUSPENDED, "bulk_paused"]);
 
 const NOT_OWNED_YET = "this WABA is not connected to the account yet: set the workspace target instead";
 
@@ -2610,7 +2611,6 @@ export class EccosGateway extends DurableObject<Env> {
         now - STALE_SENDING_MS,
       );
     }
-    let token: string | BulkHold | null = null;
     for (const broadcast of running) {
       const id = String(broadcast.id);
       if (Number(broadcast.next_send_at) > now) continue;
@@ -2618,6 +2618,25 @@ export class EccosGateway extends DurableObject<Env> {
       const perTick = tickShare - reserved;
       if (perTick <= 0) {
         this.sql.exec(`UPDATE broadcasts SET next_send_at = ? WHERE id = ?`, now + tickMs, id);
+        continue;
+      }
+      const queued = this.sql.exec(`SELECT 1 FROM broadcast_recipients WHERE broadcast_id = ? AND status = 'queued' LIMIT 1`, id);
+      if (queued.toArray().length === 0) {
+        this.finishBroadcastIfDone(id, now);
+        continue;
+      }
+      // Asked again for each broadcast, as a block may have landed while the previous one waited for Meta, and
+      // before any recipient is claimed: a claim cut short by a restart ends as unknown, never sent.
+      const token = await this.sendToken("broadcast");
+      if (this.sql.exec(`SELECT status FROM broadcasts WHERE id = ?`, id).toArray()[0]?.status !== "running") continue;
+      if (typeof token !== "string" || token === "missing" || token === "unavailable" || BULK_WAITS.has(token)) {
+        if (token === "missing") this.endBroadcast(id, "halted", "the WhatsApp Business Account is no longer connected", Date.now());
+        // A 368 block is temporary: the broadcast waits for it like for a bulk pause.
+        else if (typeof token !== "string" && token.refused === "send_blocked" && token.blockCode !== META_368) {
+          this.endBroadcast(id, "halted", `Meta blocked sending from this number (error ${token.blockCode ?? "unknown"})`, Date.now());
+        }
+        // Blocked sends wait too: the broadcast goes on once the account may send again.
+        else this.sql.exec(`UPDATE broadcasts SET next_send_at = ? WHERE id = ?`, Date.now() + 30_000, id);
         continue;
       }
       const due = this.sql
@@ -2634,18 +2653,6 @@ export class EccosGateway extends DurableObject<Env> {
         .toArray();
       if (due.length === 0) {
         this.finishBroadcastIfDone(id, now);
-        continue;
-      }
-      token ??= await this.sendToken("broadcast");
-      if (typeof token !== "string" || token === "missing" || token === "unavailable" || BULK_WAITS.has(token)) {
-        this.requeue(id, due.map((row) => Number(row.seq)), Date.now());
-        if (token === "missing") this.endBroadcast(id, "halted", "the WhatsApp Business Account is no longer connected", Date.now());
-        // A 368 block is temporary: the broadcast waits for it like for a bulk pause.
-        else if (typeof token !== "string" && token.refused === "send_blocked" && token.blockCode !== META_368) {
-          this.endBroadcast(id, "halted", `Meta blocked sending from this number (error ${token.blockCode ?? "unknown"})`, Date.now());
-        }
-        // Blocked sends wait too: the broadcast goes on once the account may send again.
-        else this.sql.exec(`UPDATE broadcasts SET next_send_at = ? WHERE id = ?`, Date.now() + 30_000, id);
         continue;
       }
       // The next tick is set before sending: an early wake must not send faster than the pace.
