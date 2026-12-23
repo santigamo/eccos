@@ -499,7 +499,7 @@ export class EccosGateway extends DurableObject<Env> {
   private mediaEnded = 0;
   /** Wipes deleting files now: no download starts meanwhile. */
   private wiping = 0;
-  /** Bumped by every claim, so a wipe that a later claim overtook stops before it reaches the new owner's data. */
+  /** Bumped by every claim and purge, so a wipe that a later one overtook stops before it touches what came after. */
   private claims = 0;
   private templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
 
@@ -887,6 +887,9 @@ export class EccosGateway extends DurableObject<Env> {
    * been registered again since. Leaves the mode stamped, so a write that was in flight stores no content.
    */
   async purge(attempt: number, storage?: StorageStamp): Promise<void> {
+    // Before the bump: an obsolete attempt must not stop a later claim.
+    if (attempt <= this.lastPurge()) throw new Error("this WABA was already purged");
+    this.claims++;
     await this.wipe(attempt);
     if (storage) stampStorage(this.sql, storage);
     // Its object may land after the wipe: the next attempt deletes it.
@@ -901,7 +904,7 @@ export class EccosGateway extends DurableObject<Env> {
     const { claims } = this;
     const assertCurrent = () => {
       if (purge !== undefined && purge <= this.lastPurge()) throw new Error("this WABA was already purged");
-      if (this.claims !== claims) throw new Error("a later claim overtook this wipe");
+      if (this.claims !== claims) throw new Error("a later claim or purge overtook this wipe");
     };
     this.wiping++;
     try {
@@ -2448,7 +2451,7 @@ export class EccosGateway extends DurableObject<Env> {
     }
     if ((await this.runningBroadcasts()) >= MAX_RUNNING_BROADCASTS) return { state: "busy", broadcast: null };
     // Again after the awaits: the mode may have changed during them.
-    if (this.isRelay()) return { state: RELAY_ONLY, broadcast: null };
+    if (this.isRelay(input.storage)) return { state: RELAY_ONLY, broadcast: null };
     const id = `bc_${crypto.randomUUID().replaceAll("-", "")}`;
     const { request } = input;
     this.ctx.storage.transactionSync(() => {

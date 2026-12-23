@@ -490,6 +490,24 @@ describe("what was in flight at the change", () => {
     expect(await rows(TEST_WABA_ID, "SELECT value FROM ops_state WHERE key = 'owner_account'")).toEqual([{ value: OTHER_ACCOUNT }]);
   });
 
+  it("a claim overtaken by the purge of the WABA's removal does not claim what was purged", async () => {
+    const gate = new Gate();
+    const list = env.MEDIA.list.bind(env.MEDIA);
+    vi.spyOn(env.MEDIA, "list").mockImplementationOnce(async (options) => {
+      await gate.pass();
+      return list(options);
+    });
+    const theirs = { accountId: OTHER_ACCOUNT, mode: "full" as const, revision: 0 };
+    const stalled = stub(TEST_WABA_ID).claimOwner(OTHER_ACCOUNT, TEST_ACCOUNT_ID, theirs).then(() => "claimed", () => "refused");
+    await gate.whenReached();
+    await stub(TEST_WABA_ID).purge(1, { ...theirs, mode: "relay", revision: 1 });
+    gate.opened = true;
+
+    expect(await stalled).toBe("refused");
+    await data(TEST_WABA_ID, (i) => i.ingest([{ type: "reply", from: PHONE, messageId: "wamid.LATE", text: TEXT, at: 1 }], theirs));
+    expect(await rows(TEST_WABA_ID, "SELECT id FROM messages")).toEqual([]);
+  });
+
   it("no media download starts while a claim wipes the files", async () => {
     await post(TEST_WABA_ID, image("wamid.IMG", "9001"));
     const gate = new Gate();
