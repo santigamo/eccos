@@ -181,17 +181,36 @@ of a number it does not register while Graph is asked for its numbers (operation
 added after onboarding"): adopted, they are ingested; otherwise deleted.
 
 Coexistence sync payloads (`sync_payloads` + `sync_payload_parts`: the raw `history` and
-`smb_app_state_sync` webhooks, split into parts under 1 MB) are **outside both windows** and are
-not expired for now — Meta sends them once per number and they cannot be fetched again. Each WABA
+`smb_app_state_sync` webhooks, split into parts under 1 MB) are **outside both windows** and have
+their own fixed terms (`src/sync-expiry.ts`). Each WABA
 stores only its own entries of a webhook and, within them, only the changes of those two fields, so
 another WABA's data or a live message in the same callback never lands here. Rows captured before
 this filter existed are not rewritten and hold the whole webhook. A repeat is recognised by the
-SHA-256 of the webhook as Meta sent it, for those older rows too. Each payload is
+SHA-256 of the webhook as Meta sent it, for those older rows too, while the row is still stored. Each payload is
 applied to the conversation store once by the alarm, a bounded batch per wake, and keeps its
 progress (`cursor`, `processed_at`, `error`). A payload above 20 MB is parked unread, and one whose
-wakes keep failing or aborting is parked after 5 attempts, with the reason in `error`. Reprocessing
-rebuilds the history rows from these raw payloads; numbers erased with `eraseByPhone` are listed in
-`erased_numbers` and never come back that way.
+wakes keep failing or aborting is parked after 5 attempts, with the reason in `error`.
+
+| Payload | Deleted, parts included |
+|---|---|
+| Applied with no `error` | **30 days** after it was applied (`processed_at`), or at once by any `eraseByPhone` on the WABA |
+| Read to its end, but Meta reported an error in it (`Meta error …`) | **90 days** after it arrived (`received_at`), or at once by any `eraseByPhone` on the WABA |
+| Pending or parked | **90 days** after it arrived. An erasure keeps it, so it can still hold the erased person until then, or, once applied, until 30 days later |
+
+The retention sweep deletes them, so up to an hour after the term. The payloads in the 90-day rows
+leave one `payloads-expired-unapplied` log line per sweep, with their ids and count and no content.
+The messages and contacts already applied stay. The terms hold on a WABA with no traffic: the alarm
+stays armed for the oldest due payload. WABAs that were idle when the terms were introduced get
+their first alarm from the five-minute cron, 20 per run, in any status and in the 30 days after a
+removal; the control plane lists the ones done in `sync_expiry_armed`, and one that fails is
+tried again on a later run.
+
+The raw copy only serves to apply it again if it was read wrongly, and Meta sends it once per number,
+so a deleted one cannot be fetched again. Reprocessing
+(`reprocessSyncPayloads`, a method with no route) drops the history rows and rebuilds them from these
+payloads, so it refuses, changing nothing, once any payload of the WABA was deleted
+(`sync_payloads_deleted_at` in `ops_state`) or when there is none. Numbers erased with `eraseByPhone` are listed in
+`erased_numbers`: neither a payload applied after the erasure nor a reprocess brings them back.
 
 The conversation store (`messages` + `contacts`, written from the same events and sends) is **outside both
 windows**: it is the conversation record itself, not a relay buffer. Its retention is the workspace's
@@ -232,7 +251,7 @@ re-armed by `setAlarm()` while there is delivery work, so the sweep runs at leas
 there's pending work — and when the drain is **held** for want of a forwarding target, `alarm()`
 re-arms itself on that same hourly cadence for as long as any row is held, so a target-less
 WABA that stopped receiving traffic still ages its held content out on time. Nothing is
-re-armed once the queue is empty. The same hourly sweep applies the workspace's conversation window
+re-armed once the queue is empty, except for the sync payloads' next expiry. The same hourly sweep applies the workspace's conversation window
 (`pruneConversations()`): it asks the control plane once per sweep, and deletes nothing when the
 window is forever or the lookup fails. The Bun target prunes once per delivery-loop tick
 (`processPending()`, every 5s via `startDeliveryLoop()`). Both are simple `DELETE`/`UPDATE
@@ -282,8 +301,9 @@ Removing a WABA unlinks it from the control plane and keeps its Durable Object a
 contacts, media and forwarding config back. After them, the five-minute cron deletes the Durable
 Object's storage and the media (`waba_purged`). A different account provisioning the same WABA, at
 any time, deletes all of it before its first configuration (`waba_data_reset`), forwarding target
-and secret included. Retention does not run on a removed WABA (its window lives in the control
-plane), so the 30 days are the bound on what a removal keeps. Pending scheduled sends are cancelled
+and secret included. The workspace's conversation window does not run on a removed WABA (it lives in
+the control plane), so the 30 days are the bound on what a removal keeps; raw sync payloads that fall
+due within them are still deleted. Pending scheduled sends are cancelled
 and running broadcasts stopped at the removal.
 
 ## Right to erasure (`eraseByPhone`)
@@ -293,7 +313,8 @@ number on demand (GDPR Art. 17): `EccosGateway.eraseByPhone(phone)`, exposed to 
 `GatewayRPC.eraseByPhone()` (service binding) and as `POST /v1/wabas/<WABA_ID>/privacy/erasure`
 (`{"phone": "+34..."}`, Bearer account key). It deletes matching `inbound_events` and
 `outbound_messages` rows, rewrites `deliveries` batches to drop the number's events (redacting
-or deleting batches left empty), and returns per-table counts as erasure evidence. Details and
+or deleting batches left empty), deletes the WABA's applied raw sync payloads, and returns per-table
+counts as erasure evidence (the raw payloads are not counted). Details and
 limitations in [docs/privacy.md](./privacy.md#erasure).
 
 Retention only controls **application data pruning**. It does not shrink the file

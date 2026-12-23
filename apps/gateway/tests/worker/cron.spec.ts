@@ -3,6 +3,7 @@ import { createExecutionContext, createScheduledController, reset, runInDurableO
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EccosControlPlane } from "../../src/control-plane";
 import type { EccosGateway } from "../../src/gateway";
+import { SYNC_APPLIED_MAX_AGE_MS } from "../../src/sync-expiry";
 import worker from "../../src/worker";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
@@ -146,5 +147,48 @@ describe("scheduled handler", () => {
         expect((await instance.getWabaRecord(TEST_ACCOUNT_ID, wabaId))?.status).toBe("active");
       }
     });
+  });
+
+  it("arms each idle WABA's sync expiry once, in any status or removed, retrying the ones that fail", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    metaOkMock();
+    const statuses = ["active", "failed", "disconnected", "removed"];
+    const wabaOf = (status: string) => `WABA_CRON_IDLE_${status}`;
+    const inWaba = <T>(status: string, fn: (i: EccosGateway, state: DurableObjectState) => T | Promise<T>) =>
+      runInDurableObject(getGatewayStubForWaba(env, wabaOf(status)), fn);
+    const armedAt = () => Promise.all(statuses.map((status) => inWaba(status, (_, state) => state.storage.getAlarm())));
+    const processedAt = Date.now();
+    for (const status of statuses) {
+      await registerPending(wabaOf(status), `PN_CRON_IDLE_${status}`);
+      await runInDurableObject(getControlPlaneStub(env), async (instance: EccosControlPlane) => {
+        if (status === "removed") await instance.removeWaba(TEST_ACCOUNT_ID, wabaOf(status));
+        else instance.sql.exec("UPDATE wabas SET status = ? WHERE waba_id = ?", status, wabaOf(status));
+      });
+      // As an object left idle before payloads expired: one applied, no alarm.
+      await inWaba(status, async (i, state) => {
+        i.sql.exec(
+          "INSERT INTO sync_payloads (fields, sha256, byte_size, part_count, received_at, processed_at) VALUES ('history', 'x', 1, 1, ?, ?)",
+          processedAt,
+          processedAt,
+        );
+        await state.storage.deleteAlarm();
+      });
+    }
+    // An object still running the previous version: the call is refused.
+    await inWaba("failed", (i) => {
+      Object.assign(i, { armSyncExpiry: undefined });
+    });
+    const due = processedAt + SYNC_APPLIED_MAX_AGE_MS;
+
+    await runScheduled();
+    expect(await armedAt()).toEqual([due, null, due, due]);
+
+    await inWaba("failed", (i) => {
+      delete (i as { armSyncExpiry?: unknown }).armSyncExpiry;
+    });
+    await inWaba("active", (_, state) => state.storage.deleteAlarm());
+    await runScheduled();
+    // The failed one is retried; the active one was marked, so it is not visited again.
+    expect(await armedAt()).toEqual([null, due, due, due]);
   });
 });

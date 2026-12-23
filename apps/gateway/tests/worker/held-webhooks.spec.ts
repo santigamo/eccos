@@ -13,7 +13,7 @@ import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { HELD_MAX_AGE_MS, HELD_MAX_EVENTS } from "../../src/held-webhooks";
 import { provisionWaba, reconcileWaba } from "../../src/provisioning";
 import { GatewayRPC } from "../../src/rpc";
-import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, runAlarm, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 let log: ReturnType<typeof vi.spyOn>;
 let warn: ReturnType<typeof vi.spyOn>;
@@ -318,6 +318,34 @@ describe("held webhooks", () => {
     });
     expect(await heldRows()).toBe(0);
     expect(lines("held_expired")).toEqual([expect.objectContaining({ wabaId: TEST_WABA_ID, eventCount: 1 })]);
+  });
+
+  it("brings a far alarm forward for a hold, and keeps one a hold armed while the alarm ran", async () => {
+    const hour = 60 * 60 * 1000;
+    const armedAt = () => runInDurableObject(gatewayStub(), (_: EccosGateway, state) => state.storage.getAlarm());
+    // An applied sync payload keeps the alarm armed weeks ahead.
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => instance.captureSyncPayload(["history"], "{}"));
+    await runAlarm();
+    expect(await armedAt()).toBeGreaterThan(Date.now() + 29 * 24 * hour);
+
+    await reprovision();
+    await post(TEST_WABA_ID, "wamid.FAR_ALARM");
+    expect(await armedAt()).toBeLessThanOrEqual(Date.now() + hour);
+
+    await runInDurableObject(gatewayStub(), async (instance: EccosGateway, state) => {
+      instance.sql.exec("DELETE FROM held_webhooks");
+      await state.storage.deleteAlarm();
+      // Lands after alarm() looked for held batches.
+      const steps = instance as unknown as { mediaStep(now: number): Promise<unknown> };
+      const mediaStep = steps.mediaStep;
+      steps.mediaStep = async (now) => {
+        steps.mediaStep = mediaStep;
+        await instance.hold("PNID1", [{ type: "reply", from: "34600000000", messageId: "wamid.MID_ALARM", text: "x", at: 1 }]);
+        return mediaStep.call(instance, now);
+      };
+      await alarmOf(instance);
+    });
+    expect(await armedAt()).toBeLessThanOrEqual(Date.now() + hour);
   });
 
   it("releases a hold that activation's own release missed, with no later webhook", async () => {

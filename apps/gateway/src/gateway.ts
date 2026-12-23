@@ -100,6 +100,7 @@ import {
 } from "./scheduled";
 import { checkSendRate, sendRatePerMinute, type SendRateLimitEnv } from "./send-rate-limit";
 import { expireHeld, hasHeld, HELD_WEBHOOKS_TABLE, heldBatches, heldBatchKey, holdBatch, replaceHeld } from "./held-webhooks";
+import { assertSyncPayloadsComplete, deleteAppliedSyncPayloads, expireSyncPayloads, nextSyncExpiry, SYNC_META_ERROR } from "./sync-expiry";
 import { PHONE_ALERT_EVERY_MS, PHONE_RECONCILE_EVERY_MS, PHONE_RECONCILE_LEASE_MS } from "./phone-reconcile";
 import { deriveHealth, readHealthEvidence } from "./health";
 import { EXPORT_SECTIONS, type ExportCursor, type ExportPage, type ExportSection, readExportPage, readExportSection } from "./export-pages";
@@ -668,8 +669,8 @@ export class EccosGateway extends DurableObject<Env> {
       ensureColumn("sync_payloads", "error", "TEXT");
       // Failed or aborted wakes on this payload since it last made progress (processSyncBatch).
       ensureColumn("sync_payloads", "attempts", "INTEGER NOT NULL DEFAULT 0");
-      // Numbers erased by eraseByPhone. Raw payloads keep them, so processing consults
-      // this table to keep an erased number from coming back on reprocess.
+      // Numbers erased by eraseByPhone. Raw payloads not applied yet keep them, so processing
+      // consults this table to keep an erased number from coming back.
       this.sql.exec(`CREATE TABLE IF NOT EXISTS erased_numbers (
         digits    TEXT PRIMARY KEY,
         erased_at INTEGER NOT NULL
@@ -996,7 +997,19 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** The sweep expires held batches; make sure an alarm comes even if nothing else arms one. */
   private async armSweep(): Promise<void> {
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+    await this.armBy(Date.now() + SWEEP_INTERVAL_MS);
+  }
+
+  /** For payloads captured before they expired (`armSyncExpiries`): alarm() keeps it armed from then on. */
+  async armSyncExpiry(): Promise<void> {
+    const at = nextSyncExpiry(this.sql);
+    if (at !== null) await this.armBy(at);
+  }
+
+  /** An alarm no later than `at`: an earlier one already armed stays. */
+  private async armBy(at: number): Promise<void> {
+    const armed = await this.ctx.storage.getAlarm();
+    if (armed === null || armed > at) await this.ctx.storage.setAlarm(at);
   }
 
   /**
@@ -2341,8 +2354,7 @@ export class EccosGateway extends DurableObject<Env> {
 
   private async armScheduled(at: number, now: number): Promise<void> {
     if (at <= now) return this.wakeNow();
-    const armed = await this.ctx.storage.getAlarm();
-    if (armed === null || armed > at) this.ctx.storage.setAlarm(at);
+    await this.armBy(at);
   }
 
   async getScheduled(accountId: string, key: string): Promise<ScheduledSend | null> {
@@ -3041,6 +3053,9 @@ export class EccosGateway extends DurableObject<Env> {
         .toArray().length;
       this.sql.exec(`DELETE FROM conversation_reads WHERE wa_id IN ${JSON_IDS}`, waIdList);
       this.tombstoneUnreferencedMedia(mediaIds);
+
+      // 6. The raw sync payloads already applied: their content is in the store erased above.
+      deleteAppliedSyncPayloads(this.sql, Date.now());
     });
     // The R2 objects go in the same request, so a successful erasure has deleted
     // its media. If R2 refuses, the tombstones keep the work queued: the alarm
@@ -3455,6 +3470,7 @@ export class EccosGateway extends DurableObject<Env> {
           JSON.stringify({ level: "warn", area: "ingest", event: "held_expired", wabaId: this.wabaIdForOps(), eventCount: expired }),
         );
       }
+      this.expireSync(now);
       await this.pruneConversations(now);
       this.saveConfig({ [LAST_SWEEP_KEY]: String(now) });
       nextSweepAt = now + SWEEP_INTERVAL_MS;
@@ -3521,6 +3537,13 @@ export class EccosGateway extends DurableObject<Env> {
     const media = await this.mediaStep(now);
     lap("media");
     if (media.wakeAt !== null) wakes.push(media.wakeAt);
+    const syncExpiry = nextSyncExpiry(this.sql);
+    if (syncExpiry !== null) {
+      wakes.push(Math.max(syncExpiry, nextSweepAt));
+      // An alarm set during this run (a hold, an erasure's retry) must not be pushed back weeks.
+      const armed = await this.ctx.storage.getAlarm();
+      if (armed !== null) wakes.push(armed);
+    }
     // After the last await, so a send scheduled during the run is not overwritten.
     // Not after a failed step: its rows stay due, and a wake in the past would spin past the retry.
     const scheduledWakeAt = scheduled.retryAt === null ? this.scheduledWakeAt() : null;
@@ -3641,6 +3664,15 @@ export class EccosGateway extends DurableObject<Env> {
     return null;
   }
 
+  private expireSync(now: number): void {
+    const unapplied = this.ctx.storage.transactionSync(() => expireSyncPayloads(this.sql, now));
+    if (unapplied.length === 0) return;
+    this.syncCache = null;
+    console.warn(
+      JSON.stringify({ level: "warn", area: "history", event: "payloads-expired-unapplied", wabaId: this.wabaIdForOps(), count: unapplied.length, payloads: unapplied }),
+    );
+  }
+
   private hasPendingSyncPayloads(): boolean {
     return this.sql.exec(`SELECT 1 FROM sync_payloads WHERE processed_at IS NULL LIMIT 1`).toArray().length > 0;
   }
@@ -3702,7 +3734,7 @@ export class EccosGateway extends DurableObject<Env> {
     const unit = mapSyncItem(item, waba);
     if (!unit) return false;
     if (unit.kind === "error") {
-      this.sql.exec(`UPDATE sync_payloads SET error = ? WHERE id = ?`, `Meta error ${unit.code}`, payloadId);
+      this.sql.exec(`UPDATE sync_payloads SET error = ? WHERE id = ?`, `${SYNC_META_ERROR} ${unit.code}`, payloadId);
       console.warn(
         JSON.stringify({
           level: "warn",
@@ -3832,11 +3864,13 @@ export class EccosGateway extends DurableObject<Env> {
    * Rebuilds the history and contact rows from the raw payloads: drops the history
    * messages and app-state names processing wrote, and clears every payload's progress,
    * so the alarm applies them all again. Live rows are untouched, and the rebuild yields
-   * what the first pass did. Exposed as a method only; there is no public route.
+   * what the first pass did. Throws, changing nothing, once any raw payload is gone.
+   * Exposed as a method only; there is no public route.
    */
   reprocessSyncPayloads(): { payloads: number } {
     let payloads = 0;
     this.ctx.storage.transactionSync(() => {
+      assertSyncPayloadsComplete(this.sql);
       this.sql.exec(`DELETE FROM messages WHERE origin = 'history'`);
       this.sql.exec(`DELETE FROM conversation_reads WHERE wa_id NOT IN (SELECT wa_id FROM messages)`);
       this.sql.exec(`DELETE FROM history_media`);

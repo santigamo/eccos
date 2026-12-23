@@ -45,6 +45,7 @@ import { parseTemplateStatusUpdates } from "@eccos/core/template-status";
 import { ACCOUNT_SUSPENDED, SUSPENDED_SEND_ERROR, isAccountSuspended } from "./account-suspension";
 import { sendOpsAlert } from "./ops-alert";
 import { checkActiveWabas, checkWaba } from "./meta-check";
+import { armSyncExpiries } from "./sync-expiry";
 import { purgeRemovedWabas } from "./waba-purge";
 import { EccosGateway as Gateway } from "./gateway";
 import { EccosControlPlane as ControlPlane } from "./control-plane";
@@ -1583,6 +1584,9 @@ const worker = {
     );
     await purgeRemovedWabas(env).catch(() =>
       console.warn(JSON.stringify({ level: "warn", area: "purge", event: "purge-error" })),
+    );
+    await armSyncExpiries(env).catch(() =>
+      console.warn(JSON.stringify({ level: "warn", area: "history", event: "expiry-arm-error" })),
     );
   },
 };

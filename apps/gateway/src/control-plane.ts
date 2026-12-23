@@ -102,6 +102,7 @@ import {
 import { opsAlertsEnabled, sendOpsAlert } from "./ops-alert";
 import { type TokenHealth, tokenFingerprint } from "./token-health";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
+import { SYNC_EXPIRY_ARMED_SCHEMA, unarmedSyncExpiries } from "./sync-expiry";
 import { WABA_REMOVALS_SCHEMA, cancelOwnRemoval, clearRemoval, duePurges, recordRemoval, removedOwnerOf } from "./waba-removals";
 import { parseWabaReference } from "./waba-reference";
 import {
@@ -1034,6 +1035,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       for (const statement of PROACTIVE_ALERTS_SCHEMA) this.sql.exec(statement);
       this.sql.exec(SECRET_CLAIMS_SCHEMA);
       this.sql.exec(WABA_REMOVALS_SCHEMA);
+      this.sql.exec(SYNC_EXPIRY_ARMED_SCHEMA);
       this.sql.exec(META_CHECK_STATE_SCHEMA);
       const secretClaimColumns = this.sql.exec("PRAGMA table_info(secret_claims)").toArray();
       for (const column of SECRET_CLAIMS_ADDED_COLUMNS) {
@@ -3066,6 +3068,15 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   dueWabaPurges(limit: number): string[] {
     return duePurges(this.sql, limit);
+  }
+
+  /** WABAs whose stored sync payloads may have no expiry alarm yet (`sync-expiry.ts`). */
+  unarmedSyncExpiries(limit: number): string[] {
+    return unarmedSyncExpiries(this.sql, limit);
+  }
+
+  markSyncExpiryArmed(wabaId: string): void {
+    this.sql.exec("INSERT OR IGNORE INTO sync_expiry_armed (waba_id) VALUES (?)", validateWabaId(wabaId, "wabaId"));
   }
 
   /** True at most once a day: the daily check's mass-failure alert (`meta-check.ts`). */

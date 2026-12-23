@@ -410,15 +410,19 @@ describe("reprocessing", () => {
       "history",
     );
     await capture(appState("add", CUSTOMER, "Erased Contact"), "smb_app_state_sync");
-    await drain();
 
+    // Erased while both payloads are pending, so they stay and are applied afterwards.
     await runInDurableObject(gatewayStub(), (i: EccosGateway) => i.eraseByPhone(`+${CUSTOMER}`));
+    const expectErased = async () => {
+      expect((await query(`SELECT id FROM messages`)).map((row) => row.id)).toEqual(["wamid.E2"]);
+      expect((await query(`SELECT wa_id FROM contacts`)).map((row) => row.wa_id)).toEqual([OTHER]);
+    };
+    await drain();
+    await expectErased();
+
     await runInDurableObject(gatewayStub(), (i: EccosGateway) => i.reprocessSyncPayloads());
     await drain();
-
-    expect(await query(`SELECT id FROM messages WHERE wa_id = ?`, CUSTOMER)).toEqual([]);
-    expect(await query(`SELECT wa_id FROM contacts WHERE wa_id = ?`, CUSTOMER)).toEqual([]);
-    expect((await query(`SELECT id FROM messages`)).map((row) => row.id)).toEqual(["wamid.E2"]);
+    await expectErased();
   });
 
   it("applies a payload larger than one batch in bounded passes", async () => {

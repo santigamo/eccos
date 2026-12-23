@@ -10,8 +10,8 @@ and `SECURITY.md` (vulnerability reporting).
 ## 1. What data Eccos stores
 
 Eccos is a message *gateway*, not a CRM. It stores a short relay buffer to normalize, forward, and
-retry delivery of WhatsApp events. The Workers target also keeps the conversation history, its media
-files and the coexistence sync payloads, by default with no time limit (§2).
+retry delivery of WhatsApp events. The Workers target also keeps the conversation history and its media
+files, by default with no time limit, and the raw coexistence sync payloads for a fixed term (§2).
 
 | Data | Contains | Table / store | Where |
 |---|---|---|---|
@@ -87,12 +87,13 @@ retention model so message content ages out before the operational audit trail d
     retention is the workspace's own window, not `CONTENT_RETENTION_DAYS`.
   - **`DELIVERY_RETENTION_DAYS`** (default **90**): past it, the metadata-only terminal
     `deliveries` rows are deleted entirely.
-  - **Coexistence sync payloads are not expired for now.** Meta sends them only once and they
-    cannot be requested again, so `sync_payloads`/`sync_payload_parts` are outside the sweep and
-    kept indefinitely. They are not forwarded to the subscriber and not included
-    in the export. Per-number erasure removes the messages and contacts built from them, and
-    records the number in `erased_numbers` so a reprocess does not bring them back; the raw
-    payloads still contain the number until the whole object is reset.
+  - **Coexistence sync payloads have fixed terms.** The raw copy (`sync_payloads` and
+    `sync_payload_parts`) is deleted **30 days after it was applied** to the conversation store. One
+    that was not applied, or in which Meta reported an error, is deleted **90 days after it
+    arrived**. The messages and contacts built from it stay, under the workspace's window. The raw
+    copy is never forwarded to the subscriber nor included in the export. Per-number erasure
+    deletes the applied ones at once (§6). The terms hold on a WABA with no traffic: its alarm stays
+    armed for the next one due.
 
   Both are plain (non-secret) `vars` entries in `apps/gateway/wrangler.jsonc`; the Workers target
   uses only the split vars and has no tenant-wide retention setting. All values are guard-railed
@@ -100,8 +101,8 @@ retention model so message content ages out before the operational audit trail d
   destructive window. The sweep runs from the alarm that also drains the delivery queue,
   throttled to at most once an hour; while the drain is held for want of a forwarding target the
   alarm re-arms itself on that same hourly cadence so held content still ages out on a WABA with
-  no traffic. A Durable Object with nothing pending arms nothing, so stale rows there can persist
-  slightly past the configured window until the next alarm.
+  no traffic. A Durable Object with nothing pending and no sync payload stored arms nothing, so stale
+  rows there can persist slightly past the configured window until the next alarm.
 - **Bun target (`src/`):** `pruneOldRows()` (`src/delivery/forward.ts`) runs the equivalent three
   `DELETE`s using `cfg.RETENTION_DAYS` (validated by the Zod config schema in `src/config.ts`,
   `z.coerce.number().int().positive().default(30)` — set via the `RETENTION_DAYS` env var / `.env`
@@ -261,8 +262,11 @@ operator account).
     metadata row remains as erasure evidence) or deleted when still pending;
   - the conversation store's `messages` and `contacts` rows are keyed on the same normalized
     number and deleted outright (reported as `messagesDeleted` / `contactsDeleted`);
+  - every raw coexistence sync payload of the WABA that was already read to its end is deleted, whoever it
+    names: its content is in the conversation store, where other people's conversations stay as
+    they were. The per-table counts do not include them;
   - the number is recorded in `erased_numbers`, so history and app-state sync data that is
-    still held raw is not written back into the store on reprocess.
+    still held raw is not written back into the store when it is applied.
 
   Known limitations: (a) status events whose outbound/echo row already aged out of retention
   can no longer be linked to the number — by then they contain no phone number or content,
@@ -272,7 +276,9 @@ operator account).
   `SUBSCRIBER_WEBHOOK_URL` live in your downstream system and must be erased there separately;
   (d) the media files of the erased messages are deleted from R2 in the same request, and a
   media object that cannot be deleted stays queued for the alarm, which retries it, and the
-  erasure call reports the failure so it can be repeated.
+  erasure call reports the failure so it can be repeated; (e) a raw sync payload not applied yet, or
+  parked because it could not be, is kept and can still contain the erased person until its own term
+  (§2).
 - Beyond that there is **no full "purge everything now" action** in `GatewayApi`. To wipe the
   entire store immediately, an operator must either wait for the alarm-driven prune, or
   delete/reset the Durable Object (e.g. via a new `wrangler.jsonc` migration that deletes the
