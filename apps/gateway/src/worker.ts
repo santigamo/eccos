@@ -5,6 +5,7 @@ import { FILE_HEADERS, getMedia } from "./media-store";
 import { releaseHeldBatches } from "./held-webhooks";
 import { connectRoutes } from "./routes/connect";
 import { constantTimeEqual, verifyMetaSignature } from "@eccos/core/signature";
+import { scrubReport } from "@eccos/core/scrub";
 import {
   parseMetaEchoesBatches,
   parseMetaWebhookBatches,
@@ -1646,37 +1647,33 @@ app.get("/v1/wabas/:wabaId/media/:mediaId", async (c) => {
   });
 });
 
+/** A cron step that fails must not stop the next ones, but it must say why. Sentry already gets what a Durable Object throws. */
+const cronFailed = (area: string, event: string) => (error: unknown) => {
+  const { name, message } = error instanceof Error ? error : { name: typeof error, message: "" };
+  console.warn(JSON.stringify(scrubReport({ level: "warn", area, event, error: name, message })));
+};
+
 const worker = {
   fetch: app.fetch,
   scheduled: async (_controller: ScheduledController, env: Bindings): Promise<void> => {
-    await reconcilePendingWabas(env);
+    await reconcilePendingWabas(env).catch(cronFailed("provisioning", "reconcile-error"));
     // Platform notices whose handoff right after the change failed.
     await getControlPlane(env)
       .deliverWabaNotices()
-      .catch(() => console.warn(JSON.stringify({ level: "warn", area: "notices", event: "handoff-error" })));
+      .catch(cronFailed("notices", "handoff-error"));
     await getControlPlane(env)
       .runFunnelTimers()
-      .catch(() => console.warn(JSON.stringify({ level: "warn", area: "funnel", event: "timers-error" })));
+      .catch(cronFailed("funnel", "timers-error"));
     // Before the mail below, so a fresh alert's email goes out on the same tick.
-    await scanProactiveAlerts(env).catch(() =>
-      console.warn(JSON.stringify({ level: "warn", area: "alerts", event: "scan-error" })),
-    );
+    await scanProactiveAlerts(env).catch(cronFailed("alerts", "scan-error"));
     await getControlPlane(env)
       .sendFunnelMail()
-      .catch(() => console.warn(JSON.stringify({ level: "warn", area: "funnel", event: "mail-error" })));
+      .catch(cronFailed("funnel", "mail-error"));
     // Last: up to 20 Graph reads must not delay the funnel's timers and mail.
-    await checkActiveWabas(env).catch(() =>
-      console.warn(JSON.stringify({ level: "warn", area: "meta_check", event: "meta-check-error" })),
-    );
-    await purgeRemovedWabas(env).catch(() =>
-      console.warn(JSON.stringify({ level: "warn", area: "purge", event: "purge-error" })),
-    );
-    await runStoragePurges(env).catch(() =>
-      console.warn(JSON.stringify({ level: "warn", area: "purge", event: "storage-purge-error" })),
-    );
-    await runRetentionPasses(env).catch(() =>
-      console.warn(JSON.stringify({ level: "warn", area: "retention", event: "pass-error" })),
-    );
+    await checkActiveWabas(env).catch(cronFailed("meta_check", "meta-check-error"));
+    await purgeRemovedWabas(env).catch(cronFailed("purge", "purge-error"));
+    await runStoragePurges(env).catch(cronFailed("purge", "storage-purge-error"));
+    await runRetentionPasses(env).catch(cronFailed("retention", "pass-error"));
   },
 };
 

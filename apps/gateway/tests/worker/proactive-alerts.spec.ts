@@ -3,7 +3,7 @@ import { createExecutionContext, createScheduledController, reset, runInDurableO
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FunnelMailInput } from "@eccos/gateway-contract/funnel-mail";
 import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts";
-import type { EccosControlPlane } from "../../src/control-plane";
+import { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { addRetryCycle, type EccosGateway } from "../../src/gateway";
 import { scanProactiveAlerts } from "../../src/proactive-alert-scan";
@@ -544,6 +544,21 @@ describe("the email", () => {
     expect(alertMails()).toEqual([]);
   });
 
+  it("clears an alert of a WABA id as long as Meta's, dropping only that WABA's email", async () => {
+    const [gone, other] = ["28196069916754770", "28196069916754771"];
+    const queued = (wabaId: string) => `proactive_alert:waba_disconnected:${wabaId}:${T0}`;
+    await cp((i) => {
+      i.sql.exec("INSERT INTO proactive_alerts (account_id, waba_id, category, raised_at) VALUES (?, ?, 'waba_disconnected', ?)", TEST_ACCOUNT_ID, gone, T0);
+      for (const kind of [queued(gone), queued(other)]) {
+        i.sql.exec("INSERT INTO funnel_mail (account_id, kind, input, queued_at) VALUES (?, ?, '{}', ?)", TEST_ACCOUNT_ID, kind, T0);
+      }
+    });
+    at(T0 + HOUR);
+    await scanProactiveAlerts(env);
+    expect(await cp((i) => i.sql.exec("SELECT cleared_at FROM proactive_alerts").one().cleared_at)).toBe(T0 + HOUR);
+    expect(await cp((i) => i.sql.exec("SELECT kind FROM funnel_mail WHERE sent_at IS NULL").toArray())).toEqual([{ kind: queued(other) }]);
+  });
+
   it("is retried by later ticks, and dropped after a day", async () => {
     mail.mockRejectedValue(new Error("console down"));
     await setSendState("blocked", "10");
@@ -595,6 +610,24 @@ describe("the email", () => {
     await worker.scheduled!(createScheduledController({ scheduledTime: new Date(T0) }), env, createExecutionContext());
     expect(alertMails()).toMatchObject([{ alert: { category: "send_blocked", code: "368" } }]);
   });
+});
+
+it("cron steps that fail say why, and the rest still run", async () => {
+  vi.spyOn(EccosControlPlane.prototype, "claimPendingWabaProvisioning").mockImplementation(() => {
+    throw new Error("claim failed");
+  });
+  vi.spyOn(EccosControlPlane.prototype, "runProactiveAlerts").mockImplementation(() => {
+    throw new Error("pattern too complex for +34600000001");
+  });
+  const mailed = vi.spyOn(EccosControlPlane.prototype, "sendFunnelMail");
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  await worker.scheduled!(createScheduledController({ scheduledTime: new Date(T0) }), env, createExecutionContext());
+  const logged = warn.mock.calls.map(([line]) => JSON.parse(String(line))).filter((line) => /^(?:provisioning|alerts)$/.test(line.area));
+  expect(logged).toEqual([
+    { level: "warn", area: "provisioning", event: "reconcile-error", error: "Error", message: "claim failed" },
+    { level: "warn", area: "alerts", event: "scan-error", error: "Error", message: "pattern too complex for +[redacted]" },
+  ]);
+  expect(mailed).toHaveBeenCalled();
 });
 
 describe("the console's read", () => {

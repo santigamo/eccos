@@ -909,6 +909,9 @@ off, queued ones wait unsent (the flag is the email's kill switch too). The cron
 each eligible active WABA's data plane for the two data-plane categories; a WABA whose read fails
 keeps them as they were. Logs carry ids, the category and the code only.
 
+A cron step that fails, this scan included, logs its `area` and `event` (`alerts`, `scan-error`) with
+the error's name and scrubbed message. The next steps still run.
+
 **Copilot.** `alertPlaybook()` (`apps/dashboard/src/lib/proactive-alerts.ts`) names the playbook
 entry for each alert, for when the copilot entry beside each banner (`CopilotEntry`, shown once the
 widget is ready) can open on a specific entry; today it opens the copilot generically.
