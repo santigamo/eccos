@@ -421,19 +421,15 @@ app.post("/webhooks/meta", async (c) => {
   // Meta retries: these payloads are never sent again.
   let syncCaptured = false;
   try {
+    const captures = [...syncCapturesByWaba(payload, rawBody)].filter(([wabaId]) => WABA_ID_PATTERN.test(wabaId));
+    const webhookSha256 = captures.some(([, { body }]) => body !== rawBody) ? await sha256Hex(rawBody) : undefined;
     await Promise.all(
-      [...syncCapturesByWaba(payload)]
-        .filter(([wabaId]) => WABA_ID_PATTERN.test(wabaId))
-        .map(async ([wabaId, { fields, body }]) => {
-          if (!(await cp.getWabaById(wabaId))) return;
-          const stored = await getGatewayStubForWaba(c.env, wabaId).captureSyncPayload(
-            fields,
-            body,
-            await sha256Hex(rawBody),
-          );
-          syncCaptured = true;
-          logEvent("webhook_sync_captured", cid, 200, { wabaId, fields: fields.join(","), ...stored });
-        }),
+      captures.map(async ([wabaId, { fields, body }]) => {
+        if (!(await cp.getWabaById(wabaId))) return;
+        const stored = await getGatewayStubForWaba(c.env, wabaId).captureSyncPayload(fields, body, webhookSha256);
+        syncCaptured = true;
+        logEvent("webhook_sync_captured", cid, 200, { wabaId, fields: fields.join(","), ...stored });
+      }),
     );
   } catch (error) {
     logEvent("webhook_sync_capture_failed", cid, 503, {

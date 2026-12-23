@@ -833,7 +833,7 @@ export class EccosGateway extends DurableObject<Env> {
     webhookSha256?: string,
   ): Promise<{ duplicate: boolean; bytes: number; parts: number }> {
     const bytes = new TextEncoder().encode(body);
-    const sha256 = webhookSha256 ?? (await sha256Hex(body));
+    const sha256 = webhookSha256 ?? (await sha256Hex(bytes));
     const parts = Math.max(1, Math.ceil(bytes.length / SYNC_PART_BYTES));
     let duplicate = true;
     this.ctx.storage.transactionSync(() => {

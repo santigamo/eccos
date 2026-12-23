@@ -183,6 +183,28 @@ describe("coexistence sync capture", () => {
     );
     expect((await postWebhook(body)).status).toBe(200);
     expect(await storedIn(TEST_WABA_ID)).toEqual([{ fields: "history,smb_app_state_sync", body: TWO_WABAS }]);
+    expect(await storedIn(OTHER_WABA_ID)).toEqual([{ fields: "smb_app_state_sync", body: OTHER_CONTACTS }]);
+  });
+
+  it("stores the body exactly as Meta sent it when there is nothing to cut", async () => {
+    await bootstrapAccount();
+    const body = JSON.stringify(HISTORY, null, 2);
+    expect((await postWebhook(body)).status).toBe(200);
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      expect(storedPayloads(instance).map((stored) => stored.body)).toEqual([body]);
+    });
+  });
+
+  it("stores two different webhooks whose part for this WABA is the same", async () => {
+    await bootstrapTwoWabas();
+    for (const time of [1, 2]) {
+      const body = JSON.stringify({ ...HISTORY, entry: [HISTORY.entry[0], { ...OTHER_CONTACTS.entry[0], time }] });
+      expect((await postWebhook(body)).status).toBe(200);
+    }
+    expect(await storedIn(TEST_WABA_ID)).toEqual([
+      { fields: "history", body: HISTORY },
+      { fields: "history", body: HISTORY },
+    ]);
   });
 
   it("splits a payload over 2 MB into parts that reassemble byte-identical", async () => {
