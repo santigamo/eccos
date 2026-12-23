@@ -32,6 +32,8 @@ import {
 import { getAppConfig } from "./tenant-config";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
+import { SUBSCRIPTION_REQUIRED_ERROR } from "./connect-policy";
+import { checkWaba } from "./meta-check";
 import type { SyncUnavailableReason, WabaOnboardingType } from "./coexistence";
 import type {
   AccountWaba,
@@ -565,6 +567,13 @@ export async function reconcileWaba(
   const controlPlane = getControlPlaneStub(env);
   let waba = await controlPlane.getWabaRecord(accountId, wabaId);
   if (!waba) return { waba: null, attempted: false, error: null };
+  const lapsed = waba.status === "disconnected" && (await controlPlane.getWabaById(wabaId))?.disconnection?.reason === "coexistence_lapsed";
+  if (lapsed) {
+    // Subscribing would succeed with the number still dropped: only Meta's reading brings it back.
+    if (!(await controlPlane.mayReviveWaba(accountId, wabaId))) throw new Error(SUBSCRIPTION_REQUIRED_ERROR);
+    await checkWaba(env, accountId, wabaId);
+    return { waba: await controlPlane.getWabaRecord(accountId, wabaId), attempted: true, error: null };
+  }
   if (waba.status === "failed" || waba.status === "disconnected") {
     waba = await controlPlane.retryWabaProvisioning(accountId, wabaId);
   }

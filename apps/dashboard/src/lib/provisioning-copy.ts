@@ -27,6 +27,7 @@ export function syncUnavailableCopy(coexistence: CoexistenceResource, m: Numbers
 
 /** The notice after a Re-check that left the WABA not active. */
 export function recheckNotice(status: string, m: NumbersCopy = en): string {
+  if (status === "disconnected") return m.provisioning.recheckDisconnected;
   return status === "failed" ? m.provisioning.recheckFailed : m.provisioning.recheckPending;
 }
 

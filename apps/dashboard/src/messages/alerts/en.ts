@@ -20,6 +20,8 @@ export const en = {
   waba_disconnected: {
     title: (phone: string) => `${phone} is disconnected`,
     line: "Eccos no longer sends or receives for this number. Reconnect it to resume.",
+    coexistenceLine:
+      "This number dropped off the WhatsApp Cloud API, likely because the WhatsApp Business app went unopened. Open the WhatsApp Business app or reconnect the number to resume.",
     action: "Open Numbers",
   },
   connect_failed: {

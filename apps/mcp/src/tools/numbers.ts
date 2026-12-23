@@ -350,7 +350,17 @@ export const numberHealthGet = defineTool({
     blockCode: z.string().nullable(),
     bulkPause: z.object({ reason: z.enum(["quality_red", "meta_368"]), at: z.string() }).nullable(),
     quality: z
-      .array(z.object({ phoneNumberId: z.string(), rating: z.string().nullable(), limit: z.string().nullable(), updatedAt: z.string() }))
+      .array(
+        z.object({
+          phoneNumberId: z.string(),
+          rating: z.string().nullable(),
+          limit: z.string().nullable(),
+          updatedAt: z.string(),
+          status: z.string().nullish(),
+          platformType: z.string().nullish(),
+          isOnBizApp: z.boolean().nullish(),
+        }),
+      )
       .nullable(),
     phoneNumberId: z.string().nullable(),
     displayPhoneNumber: z.string().nullable(),
