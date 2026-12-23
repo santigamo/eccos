@@ -66,7 +66,7 @@ describe("Sentry in the console's browser", () => {
     Sentry.captureException(new Error(`GET /conversations?waId=${PHONE} failed for ${PHONE}`), (scope) =>
       scope.addEventProcessor((event) => ({
         ...event,
-        request: { url: `https://app.test/conversations?waId=${PHONE}`, query_string: `waId=${PHONE}` },
+        request: { ...event.request, url: `https://app.test/conversations?waId=${PHONE}`, query_string: `waId=${PHONE}` },
       })),
     );
     await Sentry.flush();
@@ -75,13 +75,19 @@ describe("Sentry in the console's browser", () => {
     const { payload, raw } = events[0]!;
     expect(raw).not.toContain(PHONE);
     for (const text of ["waId", "Ana", "ana@example.com", navigator.userAgent]) expect(raw).not.toContain(text);
-    expect(payload.request).toEqual({ url: "https://app.test/conversations" });
+    expect(payload.request.url).toBe("https://app.test/conversations");
     expect(payload.breadcrumbs).toMatchObject([{ category: "navigation", data: { from: "/", to: "/conversations" } }]);
     expect(payload.user).toBeUndefined();
     expect(payload.sdk.settings.infer_ip).toBe("never");
     const [exception] = payload.exception.values;
     expect(exception.value).toBe("GET /conversations failed for [redacted]");
     expect(exception.stacktrace.frames.at(-1).filename).toEndWith("tests/sentry.test.ts");
+  });
+
+  test("uncaught errors are reported, without the arguments of the listener or timer that failed", () => {
+    const client = start({ dsn: DSN });
+    expect(client?.getIntegrationByName("GlobalHandlers")).toBeDefined();
+    expect(client?.getIntegrationByName("BrowserApiErrors")).toBeUndefined();
   });
 
   test("a transaction is cleaned too if tracing is ever turned on", async () => {

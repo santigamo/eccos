@@ -30,7 +30,7 @@ test("an error in the console's Worker leaves without the request's content or a
   const request = new Request(`https://app.test/conversations?waId=${PHONE}`, {
     method: "POST",
     body: "Hello from Ana",
-    headers: { "cf-connecting-ip": "203.0.113.7", "user-agent": "test-agent", cookie: "session=abc" },
+    headers: { "cf-connecting-ip": "203.0.113.7", "user-agent": "test-agent", cookie: "eccos-locale=es" },
   });
   await (worker.fetch as any)(request, {}, ctx).catch(() => {});
   for (let i = 0; i < pending.length; i++) await pending[i];
@@ -39,5 +39,5 @@ test("an error in the console's Worker leaves without the request's content or a
   expect(sent).toHaveLength(1);
   expect(sent[0]).toContain("No chat with [redacted]");
   expect(sent[0]).toContain('"url":"https://app.test/conversations"');
-  for (const text of [PHONE, "waId", "Ana", "session=abc", "test-agent", "203.0.113.7"]) expect(sent[0]).not.toContain(text);
+  for (const text of [PHONE, "waId", "Ana", "eccos-locale", "test-agent", '"user":']) expect(sent[0]).not.toContain(text);
 });

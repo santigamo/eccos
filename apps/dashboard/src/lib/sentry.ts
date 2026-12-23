@@ -9,6 +9,8 @@ export const sentryOptions = {
   dsn: import.meta.env.VITE_SENTRY_DSN as string | undefined,
   // The SDK ignores `beforeSendTransaction` in its default "stream" mode.
   traceLifecycle: "static" as const,
+  // It attaches what a failed listener or timer was called with: the clicked element, names, message text.
+  integrations: <T extends { name: string }>(defaults: T[]) => defaults.filter(({ name }) => name !== "BrowserApiErrors"),
   beforeBreadcrumb: dropContentBreadcrumb,
   beforeSend: scrubReport,
   beforeSendTransaction: scrubReport,

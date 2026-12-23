@@ -33,7 +33,7 @@ async function sentBy(handler: Handler, env: object, extra: Partial<Sentry.Cloud
   const pending: Promise<unknown>[] = [];
   const ctx = { waitUntil: (promise: Promise<unknown>) => pending.push(promise), passThroughOnException() {}, props: {} };
   const request = new Request(`https://gw.test/v1/x/${PHONE}?waId=${PHONE}`, {
-    headers: { "cf-connecting-ip": "203.0.113.7", "user-agent": "test-agent", cookie: "session=abc" },
+    headers: { "cf-connecting-ip": "203.0.113.7", "user-agent": "test-agent", cookie: "eccos-locale=es" },
   });
   await (worker.fetch as any)(request, env, ctx).catch(() => {});
   for (let i = 0; i < pending.length; i++) await pending[i];
@@ -87,7 +87,7 @@ describe("Sentry in the gateway", () => {
     expect(events).toHaveLength(1);
     const { payload, raw } = events[0]!;
     expect(raw).not.toContain(PHONE);
-    for (const text of ["waId", "frag.secret", "600 000 000", "Message from Ana", "session=abc", "test-agent", "203.0.113.7"]) {
+    for (const text of ["waId", "frag.secret", "600 000 000", "Message from Ana", "eccos-locale", "test-agent", "203.0.113.7"]) {
       expect(raw).not.toContain(text);
     }
     expect(payload.user).toBeUndefined();
@@ -108,7 +108,7 @@ describe("Sentry in the gateway", () => {
     const transactions = sent.filter((item) => item.type === "transaction");
     expect(transactions).toHaveLength(1);
     expect(transactions[0]!.payload.transaction).toBe("GET /v1/x/[redacted]");
-    expect(transactions[0]!.raw).not.toContain(PHONE);
+    for (const text of [PHONE, "eccos-locale", "test-agent", "203.0.113.7"]) expect(transactions[0]!.raw).not.toContain(text);
   });
 
   test("without a DSN nothing is sent", async () => {

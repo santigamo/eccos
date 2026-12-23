@@ -1,7 +1,7 @@
 /** A URL or a path wherever it sits in a string ("GET /connect#…" included), or a query string on its own. */
 const URL_LIKE = /\/[^\s?#]*(?:[?#]\S*)?|\?[\w.%[\]-]+=\S*/g;
-/** Fields that hold a query string or a fragment without its URL. */
-const BARE_KEYS = new Set(["query_string", "http.query", "url.query", "http.fragment", "url.fragment"]);
+/** Fields that hold a query string or a fragment without its URL, or the user agent, which the SDK adds to traces on its own. */
+const BARE_KEYS = new Set(["query_string", "http.query", "url.query", "http.fragment", "url.fragment", "user_agent.original"]);
 
 const ISO_DATE = String.raw`(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)(?:[T ]\d\d:\d\d(?::\d\d(?:\.\d+)?)?)?`;
 const UUID = String.raw`[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}`;
@@ -9,7 +9,8 @@ const UUID = String.raw`[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}`;
 const META_ID = String.raw`\/(?:wabas|phones|media)\/[1-9]\d{14}(?!\d)`;
 /** A digit that does not open a date or a UUID. */
 const DIGIT = String.raw`(?!${ISO_DATE}|${UUID})\d`;
-const SEPARATOR = String.raw`(?:[-.\s()]|%(?:25)*20){0,3}`;
+/** Unicode dashes too, which phones and chats put in a copied number. Never a line break. */
+const SEPARATOR = String.raw`(?:[-.()\u2010-\u2014\u2212]|[^\S\r\n]|%(?:25)*(?:20|28|29|2d|2e)){0,3}`;
 /** 8 to 15 digits, however they are separated, on their own or after an encoded character ("%2B34600000000"). */
 const PHONE = String.raw`(^|%(?:25)*[\da-f]{2}|[^\da-z%])${DIGIT}(?:${SEPARATOR}${DIGIT}){7,14}(?![\da-z])`;
 /** Meta's message ids are base64 that contains the customer's number. */

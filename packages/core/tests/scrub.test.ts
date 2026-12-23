@@ -28,6 +28,8 @@ describe("scrubReport", () => {
     ["34.600.000.000", "[redacted]"],
     ["+1 (555) 010-0000", "+[redacted]"],
     ["/chats/34%20600%20000%20000/media", "/chats/[redacted]/media"],
+    ["/chats/%2B1%20%28555%29%20010%2D0000", "/chats/%2B[redacted]"],
+    ["+34\u2011600\u2011000\u2011000", "+[redacted]"],
     // Phones next to what is kept, or where a Meta id belongs.
     [`2026-12-23 ${PHONE}`, "2026-12-23 [redacted]"],
     [`cita-2026-12-23-${PHONE}`, "cita-2026-12-23-[redacted]"],
@@ -41,6 +43,7 @@ describe("scrubReport", () => {
   });
 
   test.each([
+    "line 1234\n5678",
     "HTTP 500 at 2026-12-23T10:11:12.345Z",
     "from 2026-12-23 10:11:12 to 2026-12-24",
     `/broadcasts/${UUID}`,
