@@ -1,7 +1,6 @@
 import type { AccountWaba } from "./control-plane";
 import { getControlPlaneStub } from "./control-plane-stub";
 import { MetaGraphError, readPhoneQuality, registerPhone } from "./meta/connect-api";
-import { classifyGraphError } from "./meta/graph-error";
 import { sendOpsAlert } from "./ops-alert";
 import { getAppConfig } from "./tenant-config";
 
@@ -38,7 +37,8 @@ export async function registerNewNumbers(env: Env, waba: AccountWaba): Promise<v
       return await registerPending(env, waba);
     } catch (error) {
       failure = error;
-      if (classifyGraphError(error) !== "transient") break;
+      // Meta refused: the same PIN again would only spend another of the number's registrations.
+      if (error instanceof MetaGraphError && error.status < 500) break;
     }
   }
   const { accountId, wabaId } = waba;

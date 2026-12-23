@@ -354,8 +354,8 @@ reason (Meta refusing the subscription, say) appears under **"Connection failed"
 instead, and that one does need reconnecting.
 
 An **unverified** number is different: it registers and provisions normally, and only fails when
-something tries to send. Eccos does not call `POST /<PHONE_NUMBER_ID>/register` yet, so a number the
-customer never verified surfaces as an error on the outbound message.
+something tries to send. Eccos registers only a verified number, so one the customer never verified
+surfaces as an error on the outbound message.
 
 ## Registering a new number
 

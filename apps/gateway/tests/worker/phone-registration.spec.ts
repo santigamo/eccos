@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { MAX_REGISTRATIONS } from "../../src/phone-pins";
+import { registerNewNumbers } from "../../src/phone-registration";
 import { reconcileWaba } from "../../src/provisioning";
 
 const ACCOUNT = "acc-register";
@@ -33,7 +34,7 @@ function graph(numbers: object[], answers: Response[] = [Response.json({ success
     return url.includes("/phone_numbers") ? Response.json({ data: numbers }) : Response.json({ success: true });
   });
 }
-const refusal = (code: number, status = 400) => Response.json({ error: { code, message: "no" } }, { status });
+const refusal = (code: number, status: number) => Response.json({ error: { code, message: "no" } }, { status });
 const connect = () => reconcileWaba(env, ACCOUNT, WABA);
 const events = (event: string) => logged.filter((line) => line.includes(`"${event}"`)).map((line) => JSON.parse(line));
 
@@ -92,10 +93,10 @@ describe("a new number at the end of a connection", () => {
   });
 
   it("stays connected when Meta refuses it, and a recheck of the active WABA registers it with the same PIN", async () => {
-    graph([PENDING], [refusal(200, 403)]);
+    graph([PENDING], [refusal(133005, 400)]);
     expect((await connect()).waba?.status).toBe("active");
     expect(pins).toHaveLength(1);
-    expect(events("phone_registration_failed")).toMatchObject([{ accountId: ACCOUNT, wabaId: WABA, code: 200 }]);
+    expect(events("phone_registration_failed")).toMatchObject([{ accountId: ACCOUNT, wabaId: WABA, code: 133005 }]);
 
     graph([PENDING]);
     expect(await connect()).toMatchObject({ attempted: false, waba: { status: "active" } });
@@ -104,12 +105,39 @@ describe("a new number at the end of a connection", () => {
   });
 
   it("stops before Meta's limit of registrations, and starts over once the window has passed", async () => {
-    graph([PENDING], [refusal(200, 403)]);
+    graph([PENDING], [refusal(133005, 400)]);
     for (let i = 0; i < MAX_REGISTRATIONS + 2; i++) await connect();
     expect(pins).toHaveLength(MAX_REGISTRATIONS);
 
     await cp((i) => i.sql.exec("UPDATE phone_pins SET window_started_at = window_started_at - ?", 72 * 3600_000));
     await connect();
     expect(pins).toHaveLength(MAX_REGISTRATIONS + 1);
+    expect(new Set(pins).size).toBe(1);
+  });
+
+  it("waits for a reconnect in flight instead of asking Meta with the token it replaces", async () => {
+    graph([]);
+    await connect();
+    await cp(async (i) => {
+      await i.beginWabaProvisioning({
+        accountId: ACCOUNT,
+        wabaId: WABA,
+        metaAccessToken: "token-v2",
+        callbackUrl: "https://gateway.example/webhooks/meta",
+        phones: [{ phoneNumberId: PHONE, displayPhoneNumber: "+34 600 000 001" }],
+      });
+      await i.claimWabaProvisioning(ACCOUNT, WABA);
+    });
+    vi.mocked(fetch).mockClear();
+    expect(await connect()).toMatchObject({ attempted: false, waba: { status: "active" } });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("is not looked for on a WABA Meta verified as coexistence", async () => {
+    graph([PENDING]);
+    const waba = await getControlPlaneStub(env).getWabaRecord(ACCOUNT, WABA);
+    if (!waba) throw new Error("no WABA");
+    await registerNewNumbers(env, { ...waba, coexistence: { ...waba.coexistence, verifiedOnboardingType: "coexistence" } });
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

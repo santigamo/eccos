@@ -582,7 +582,11 @@ export async function reconcileWaba(
   if (!waba) return { waba: null, attempted: false, error: null };
   const run = await provisionWaba(env, accountId, wabaId);
   // Already connected: what is left to retry is a number Meta still holds unregistered.
-  if (!run.attempted && run.waba?.status === "active") await registerNewNumbers(env, run.waba);
+  if (!run.attempted && run.waba?.status === "active") {
+    // A reconnect in flight registers with its own token when it completes; the stored one may be dead.
+    const access = await controlPlane.phoneReconcileAccess(accountId, wabaId);
+    if (access && !access.reconnecting) await registerNewNumbers(env, run.waba);
+  }
   return run;
 }
 
