@@ -570,6 +570,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       phoneNumberId: input.phoneNumberId,
       request: parsed.request,
     });
+    if (state === RELAY_ONLY) return { ok: false, code: RELAY_ONLY, detail: null };
     if (state === "exists" && scheduled) return { ok: false, code: "key_exists", detail: null, existing: scheduled };
     if (state === "created" && scheduled) return { ok: true, scheduled };
     return { ok: false, code: "too_many_pending", detail: null };

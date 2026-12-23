@@ -813,11 +813,6 @@ export class EccosGateway extends DurableObject<Env> {
     console.warn(JSON.stringify({ level: "warn", area: "storage", event: "relay_content_expired", wabaId: this.wabaIdForOps(), batches }));
   }
 
-  /** The routes refuse these first; this holds for a request that read the account's mode before it changed. */
-  private refuseInRelay(): void {
-    if (this.isRelay()) throw new Error(RELAY_ONLY);
-  }
-
   private ownerAccount(): string | null {
     const stamped = this.sql.exec(`SELECT value FROM ops_state WHERE key = 'owner_account'`).toArray()[0]?.value;
     return typeof stamped === "string" ? stamped : null;
@@ -1059,7 +1054,13 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** The sweep expires held batches; make sure an alarm comes for it. */
   private async armSweep(): Promise<void> {
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + SWEEP_INTERVAL_MS);
+    await this.armBy(Date.now() + SWEEP_INTERVAL_MS);
+  }
+
+  /** Sets the alarm for `at` unless one comes earlier. */
+  private async armBy(at: number): Promise<void> {
+    const armed = await this.ctx.storage.getAlarm();
+    if (armed === null || armed > at) await this.ctx.storage.setAlarm(at);
   }
 
   /**
@@ -2286,8 +2287,9 @@ export class EccosGateway extends DurableObject<Env> {
     idempotencyKey?: string;
     bodyHash: string;
     createdVia?: "api";
-  }): Promise<{ state: "created" | "existing" | "reused" | "busy"; broadcast: BroadcastSummary | null }> {
-    this.refuseInRelay();
+  }): Promise<{ state: "created" | "existing" | "reused" | "busy" | typeof RELAY_ONLY; broadcast: BroadcastSummary | null }> {
+    // The routes refuse it first, as with scheduled sends: this is for a request that read the mode before it changed.
+    if (this.isRelay()) return { state: RELAY_ONLY, broadcast: null };
     const now = Date.now();
     if (input.idempotencyKey !== undefined) {
       const replay = await this.replayBroadcast(input.accountId, input.idempotencyKey, input.bodyHash);
@@ -2403,8 +2405,8 @@ export class EccosGateway extends DurableObject<Env> {
 
   // --- Scheduled sends (src/scheduled.ts) ---------------------------------
 
-  async putScheduled(input: ScheduledPut): Promise<{ state: "created" | "replaced" | "not_pending" | "full"; scheduled: ScheduledSend | null }> {
-    this.refuseInRelay();
+  async putScheduled(input: ScheduledPut): Promise<{ state: "created" | "replaced" | "not_pending" | "full" | typeof RELAY_ONLY; scheduled: ScheduledSend | null }> {
+    if (this.isRelay()) return { state: RELAY_ONLY, scheduled: null };
     const now = Date.now();
     const { state, row } = this.ctx.storage.transactionSync(() => {
       const put = upsertScheduled(this.sql, input, now);
@@ -2418,8 +2420,8 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** The console's put: create-only, so an existing key in any status comes back untouched. */
-  async createScheduled(input: ScheduledPut): Promise<{ state: "created" | "exists" | "full"; scheduled: ScheduledSend | null }> {
-    this.refuseInRelay();
+  async createScheduled(input: ScheduledPut): Promise<{ state: "created" | "exists" | "full" | typeof RELAY_ONLY; scheduled: ScheduledSend | null }> {
+    if (this.isRelay()) return { state: RELAY_ONLY, scheduled: null };
     const now = Date.now();
     const { state, row } = this.ctx.storage.transactionSync(() => insertScheduled(this.sql, input, now));
     if (state === "created") await this.armScheduled(input.request.sendAt, now);
@@ -2428,8 +2430,7 @@ export class EccosGateway extends DurableObject<Env> {
 
   private async armScheduled(at: number, now: number): Promise<void> {
     if (at <= now) return this.wakeNow();
-    const armed = await this.ctx.storage.getAlarm();
-    if (armed === null || armed > at) this.ctx.storage.setAlarm(at);
+    await this.armBy(at);
   }
 
   async getScheduled(accountId: string, key: string): Promise<ScheduledSend | null> {

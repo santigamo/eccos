@@ -1329,6 +1329,8 @@ async function createBroadcastRoute(c: AppContext) {
 /** The HTTP answer for a broadcast the shared path refused. */
 function broadcastRefusal(c: AppContext, started: Extract<BroadcastStart, { ok: false }>, waba: AccountWaba): Response {
   switch (started.code) {
+    case RELAY_ONLY:
+      return c.json({ ok: false, error: RELAY_ONLY }, 409);
     case "send_not_verified":
     case "send_blocked":
       return bulkRefused(c, waba) ?? c.json({ ok: false, error: started.code }, 409);
@@ -1456,6 +1458,7 @@ async function putScheduledRoute(c: AppContext) {
   });
   const status = put.state === "created" ? 201 : put.state === "replaced" ? 200 : 409;
   logEvent("scheduled_put", cid, status, { wabaId: waba.wabaId, state: put.state });
+  if (put.state === RELAY_ONLY) return c.json({ ok: false, error: RELAY_ONLY }, 409);
   if (put.state === "full") return c.json({ ok: false, error: "too_many_scheduled_sends" }, 409);
   if (put.state === "not_pending") {
     return c.json({ ok: false, error: "scheduled_send_not_pending", status: put.scheduled?.status }, 409);
