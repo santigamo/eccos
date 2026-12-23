@@ -269,11 +269,11 @@ export function reconcileAlerts(
       wabaId,
       category,
     );
-    // An email not sent yet is no longer true.
+    // An email not sent yet is no longer true. Not LIKE: SQLite in a Durable Object refuses a pattern over 50 bytes.
     sql.exec(
-      "UPDATE funnel_mail SET sent_at = 0 WHERE account_id = ? AND sent_at IS NULL AND kind LIKE ?",
+      "UPDATE funnel_mail SET sent_at = 0 WHERE account_id = ? AND sent_at IS NULL AND instr(kind, ?) = 1",
       accountId,
-      `${alertMailKind({ wabaId, category })}:%`,
+      `${alertMailKind({ wabaId, category })}:`,
     );
   }
   return raised;
