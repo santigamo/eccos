@@ -259,14 +259,14 @@ describe("the result's wording", () => {
     });
     expect(retryResultLines({ requeued: 790, skippedRedacted: 12 })).toEqual({
       headline: "790 deliveries queued again",
-      notes: ["12 could not be replayed: their content is past the retention window."],
+      notes: ["12 could not be replayed: their content is no longer kept."],
     });
   });
 
   test("one is singular, in both lines", () => {
     expect(retryResultLines({ requeued: 1, skippedRedacted: 1 })).toEqual({
       headline: "1 delivery queued again",
-      notes: ["1 could not be replayed: its content is past the retention window."],
+      notes: ["1 could not be replayed: its content is no longer kept."],
     });
   });
 
@@ -277,7 +277,7 @@ describe("the result's wording", () => {
     });
     // Nothing queued but some skipped is a different fact, and keeps its own line.
     expect(retryResultLines({ requeued: 0, skippedRedacted: 4 }).notes).toEqual([
-      "4 could not be replayed: their content is past the retention window.",
+      "4 could not be replayed: their content is no longer kept.",
     ]);
   });
 
@@ -287,7 +287,7 @@ describe("the result's wording", () => {
     );
     expect(withSkips).toContain("790 deliveries queued again");
     expect(withSkips).toContain(
-      "12 could not be replayed: their content is past the retention window.",
+      "12 could not be replayed: their content is no longer kept.",
     );
     const clean = renderToStaticMarkup(
       <NoticeBody notice={{ ok: true, requeued: 790, skippedRedacted: 0 }} />,

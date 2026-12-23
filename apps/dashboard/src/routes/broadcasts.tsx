@@ -12,6 +12,7 @@ import { normalizeSearchTrail, type PageTrail } from "../lib/page-trail";
 import { RefreshControls } from "../components/logs/refresh-controls";
 import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { FailureView } from "../components/dashboard/failure";
+import { RelayEmpty, RelayNotice } from "../components/dashboard/relay-notice";
 import { FirstRun } from "../components/sending/first-run";
 import { useLiveRefresh } from "../hooks/use-live-refresh";
 import { formatNumber } from "../i18n/format";
@@ -23,6 +24,7 @@ import { rootRole } from "../lib/root-role";
 import { LIVE_STALE_MS } from "../lib/route-stale";
 import { normalizeSearchWabaId } from "../lib/search";
 import { broadcastBlock, rootSendsPaused, scopedWaba } from "../lib/sends-paused";
+import { useRelay } from "../lib/storage-mode";
 import { BulkGateBanner } from "../components/numbers/bulk-gate-banner";
 import { broadcasts, type BroadcastsCopy } from "../messages/broadcasts";
 import { capabilities } from "../messages/capabilities";
@@ -223,7 +225,8 @@ function BroadcastsPage() {
   const caps = useMessages(capabilities);
   const liveRefresh = useLiveRefresh("broadcasts");
   const refreshControls = <RefreshControls {...liveRefresh} />;
-  const canOperate = rootRole(root)?.canOperate ?? false;
+  const relay = useRelay();
+  const canOperate = !relay && (rootRole(root)?.canOperate ?? false);
   const newSearch = wabaId ? { wabaId } : {};
   const blocked = broadcastBlock(root, wabaId, m, caps.bulkRefusal);
   const newBroadcast = !canOperate ? null : blocked ? (
@@ -252,6 +255,14 @@ function BroadcastsPage() {
     ready?.scope.resources.wabas.find((waba) => waba.wabaId === selectedWabaId)?.phones ?? [];
   const backSearch = selectedWabaId ? { wabaId: selectedWabaId } : {};
   const guide = { href: GUIDE_HREF, label: m.guide };
+
+  if (relay && broadcastsFirstRun(rows, cursor)) {
+    return (
+      <Page title={m.title} kicker={m.kicker} actions={refreshControls}>
+        <RelayEmpty screen="broadcasts" />
+      </Page>
+    );
+  }
 
   if (broadcastsFirstRun(rows, cursor)) {
     return (
@@ -303,6 +314,7 @@ function BroadcastsPage() {
         </>
       }
     >
+      <RelayNotice screen="broadcasts" />
       {gate}
       <LogGrid
         busy={turning}

@@ -40,6 +40,7 @@ mock.module("@tanstack/react-router", () => ({
 const { NumbersTable } = await import("../src/components/dashboard/numbers-table");
 const { recheckNotice } = await import("../src/lib/provisioning-copy");
 const { LocaleProvider } = await import("../src/i18n/context");
+const { StorageModeContext } = await import("../src/lib/storage-mode");
 
 type Status = "pending" | "active" | "failed" | "disconnected";
 
@@ -130,6 +131,14 @@ describe("NumbersTable", () => {
     for (const to of ["/conversations", "/webhooks", "/api-keys"]) expect(html).toContain(`href="${to}?wabaId=waba-a"`);
     // A note, never a success banner.
     expect(html).not.toContain("border-l-");
+
+    const relay = renderToStaticMarkup(
+      <StorageModeContext.Provider value={{ mode: "relay", purge: "done", canChange: true }}>
+        <NumbersTable resources={state} nextWabaId="waba-a" />
+      </StorageModeContext.Provider>,
+    );
+    expect(text(relay)).toContain("This number is live. To receive events in your own system, set a forwarding target");
+    expect(relay).not.toContain("/conversations");
 
     const quiet = (status: Status, nextWabaId?: string) =>
       text(

@@ -145,6 +145,7 @@ the session.
 |---|---|
 | Making a connection link | `STEP_UP_ROWS["connect-link"]`: `openConnectLink` when it makes or replaces a link (reading its status needs none) |
 | Conversation retention write (it purges history) | `STEP_UP_ROWS["conversation-retention"]`: `setConversationRetention` |
+| Relay-only storage on or off (turning it on deletes the history) | `STEP_UP_ROWS["storage-mode"]`, owner only: `setStorageMode` |
 | Resubscribe (the Meta webhook handshake) | `STEP_UP_ROWS.resubscribe`: `resubscribe` |
 | Changing or removing a forwarding target | `STEP_UP_ROWS["forwarding-target"]`: `setAccountWebhook` when the workspace has a target, `setSubscriberConfig` when the number already forwards somewhere (its own target or the workspace's); the first one needs only `configure` |
 | Changing or removing a platform's return origin | `STEP_UP_ROWS["return-origin"]`: `setPlatformReturnOrigin` when the account has an origin; the first one needs only `configure` |

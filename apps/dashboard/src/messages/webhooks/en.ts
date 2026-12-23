@@ -95,6 +95,8 @@ export const en = {
     noTarget: "No forwarding target",
     noTargetBody: (retention: string) =>
       `The URL on your server where Eccos sends every message and status as it arrives. You only need one if your own system should receive them; Conversations works without it. Until you set one, events are held: saving a target sends everything still held, and each event is deleted ${retention}.`,
+    noTargetBodyRelay: (retention: string) =>
+      `The URL on your server where Eccos sends every message and status as it arrives. This workspace keeps no message content, so without a target messages are kept nowhere else: events are held, saving a target sends everything still held, and each event is deleted ${retention}.`,
     url: "Forwarding URL",
     secret: "Signing secret",
     keepSecret: "leave blank to keep the stored secret",

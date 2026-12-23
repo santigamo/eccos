@@ -109,6 +109,9 @@ import type {
   SubscriberConfig,
   AccountWebhook,
   PlatformSettings,
+  StorageMode,
+  StorageModePreview,
+  StorageModeState,
 } from "@eccos/gateway-contract";
 
 type DashboardListOpts = Omit<DeliveryListOpts, "wabaId">;
@@ -2183,6 +2186,91 @@ export const setConversationRetention = createServerFn({ method: "POST" })
           outcome: "success",
         });
         return stored;
+      }),
+  );
+
+/** `canChange`: the role may turn relay-only storage on or off; the server refuses either way. */
+export interface StorageModeView extends StorageModeState {
+  canChange: boolean;
+}
+
+/** `noWebhook`: messages to at least one number, or to the first one connected, would reach no webhook. */
+export interface StorageModeWarning extends StorageModePreview {
+  noWebhook: boolean;
+}
+
+export const getStorageMode = createServerFn({ method: "GET" }).handler(
+  (): Promise<Result<StorageModeView>> =>
+    withGateway(async (gateway) => {
+      const { actor, accountId } = await adminActorAccount(gateway, "view");
+      const [state, role] = await Promise.all([
+        gateway.getStorageMode(accountId),
+        memberRole(requestAuth(), getRequest().headers, actor.organizationId),
+      ]);
+      return { ...state, canChange: roleAllows(role, "erase") };
+    }),
+);
+
+/** The page's workspace: a check against the session's, never the tenant's source. */
+function validateShownWorkspace(input: unknown): { organizationId: string } {
+  const { organizationId } = inputRecord(input);
+  if (typeof organizationId !== "string" || !organizationId) throw new Error("organizationId is required");
+  return { organizationId };
+}
+
+const workspaceChanged = () => new ForbiddenError("session moved to another workspace", "workspace-changed");
+
+/** What turning relay-only storage on would stop now, and whether messages would then be kept nowhere. */
+export const previewStorageMode = createServerFn({ method: "GET" })
+  .validator(validateShownWorkspace)
+  .handler(({ data }): Promise<Result<StorageModeWarning>> =>
+    withGateway(async (gateway, organizationId) => {
+      if (organizationId !== data.organizationId) throw workspaceChanged();
+      const { accountId, resources } = await resolveOrganizationAccount(gateway);
+      const [preview, account] = await Promise.all([
+        gateway.previewStorageMode(accountId),
+        gateway.getAccountWebhook(accountId),
+      ]);
+      if (account.url !== null) return { ...preview, noWebhook: false };
+      const own = await Promise.all(resources.wabas.map((waba) => gateway.getSubscriberConfig(waba.wabaId, accountId)));
+      return { ...preview, noWebhook: own.length === 0 || own.some((config) => config.url === null) };
+    }, "erase"),
+);
+
+export function validateStorageModeInput(input: unknown): { mode: StorageMode; organizationId: string } {
+  const { mode } = inputRecord(input);
+  if (mode !== "full" && mode !== "relay") throw new Error("mode must be full or relay");
+  return { mode, ...validateShownWorkspace(input) };
+}
+
+export const setStorageMode = createServerFn({ method: "POST" })
+  .validator(validateStorageModeInput)
+  .handler(
+    ({ data }): Promise<Result<StorageModeState>> =>
+      withGateway(async (gateway) => {
+        const { actor, accountId } = await adminActorAccount(gateway, "storage-mode");
+        const audit = (outcome: "success" | "denied" | "failed", detail?: string) =>
+          auditEvent({
+            action: "storage_mode_set",
+            actorUserId: actor.session.userId,
+            organizationId: actor.organizationId,
+            accountId,
+            resource: { mode: data.mode },
+            outcome,
+            detail,
+          });
+        if (actor.organizationId !== data.organizationId) {
+          audit("denied", "workspace-changed");
+          throw workspaceChanged();
+        }
+        try {
+          const state = await gateway.setStorageMode(accountId, data.mode);
+          audit("success");
+          return state;
+        } catch (err) {
+          audit("failed");
+          throw err;
+        }
       }),
   );
 

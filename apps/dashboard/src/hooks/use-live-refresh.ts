@@ -109,11 +109,14 @@ export function useLiveRefresh(page: string, auto = false): LiveRefresh {
 /**
  * Always live, for a page that is an inbox: re-reads the page every
  * `LIVE_INTERVAL_MS` while the tab is visible. No button and no stored choice.
+ * `active` false reads nothing: there is no inbox to follow.
  */
-export function useAlwaysLive(): void {
+export function useAlwaysLive(active = true): void {
   const router = useRouter()
   const refresh = useMemo(() => singleFlight(() => invalidatePage(router), () => {}), [router])
-  useEffect(() => pollWhileVisible(refresh, LIVE_INTERVAL_MS, document), [refresh])
+  useEffect(() => {
+    if (active) return pollWhileVisible(refresh, LIVE_INTERVAL_MS, document)
+  }, [active, refresh])
 }
 
 const liveKey = (page: string) => `eccos.live.${page}`

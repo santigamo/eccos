@@ -27,7 +27,7 @@ import { AnalyticsScripts, LinkVerifiedVisit, VERIFIED_PARAM } from "../componen
 import { getAnalyticsConfig } from "../server/analytics"
 import { CopilotWidget } from "../components/copilot"
 import { loadCopilotWidget } from "../lib/copilot"
-import { type Deployment, type getDashboardState, dismissProactiveAlert, getDeployment, getHeldEvents, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
+import { type Deployment, type getDashboardState, dismissProactiveAlert, getDeployment, getHeldEvents, getStorageMode, hasAccountWebhook, hasForwardingTarget, type DashboardState } from "../server/gateway"
 import { getSessionUser } from "../organizations"
 import { useRootRefresh } from "../hooks/use-root-refresh"
 import { watchUnhandledSignIn } from "../lib/follow-sign-in"
@@ -37,6 +37,8 @@ import { type AnalyticsConfig, analyticsFor } from "../lib/analytics"
 import { normalizeSearchWabaId } from "../lib/search"
 import { PRE_WORKSPACE_ROUTES, hasWabaScope, requirementSatisfied } from "../lib/scope-requirements"
 import type { Bootstrap } from "../lib/bootstrap"
+import { rootRole } from "../lib/root-role"
+import { StorageModeContext } from "../lib/storage-mode"
 import { THEME_STORAGE_KEY, syncThemeColor } from "../lib/theme"
 import { SupportEmail } from "../components/dashboard/failure-action"
 import { LocaleProvider, TimeZoneProvider, useLocale, useMessages } from "../i18n/context"
@@ -121,7 +123,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // The checklist read is deliberately NOT folded into `getDashboardState`:
     // that shape drives the root redirect and the stage machine, and display
     // data has no business deciding where an operator lands.
-    const [user, forwardingTarget, analytics, deployment, heldMessages, locale, timeZone, copilot] = await Promise.all([
+    const [user, forwardingTarget, analytics, deployment, heldMessages, storageMode, locale, timeZone, copilot] = await Promise.all([
       getSessionUser(),
       // Without a workspace there is no target, without asking the gateway; before the
       // first number it is the account's. `null` is a read that failed: unknown, never "no target".
@@ -136,13 +138,17 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
       state.ok && sendingPaused(state.data)
         ? getHeldEvents().then((held) => (held.ok ? held.data.messages : null), () => null)
         : Promise.resolve(null),
+      // Once an account exists; null is a read that failed.
+      rootRole(state)
+        ? getStorageMode().then((mode) => (mode.ok ? mode.data : null), () => null)
+        : Promise.resolve(null),
       // Read from the request on the server so the first paint is in it; the browser has the same cookie.
       typeof window === "undefined" ? getRequestLocale().catch(() => "en" as const) : browserLocale(),
       typeof window === "undefined" ? getRequestTimeZone().catch(() => null) : (cookieTimeZone(document.cookie) ?? null),
       // The support widget, behind COPILOT_ENABLED, only where it mounts: the workspace chrome.
       rootChrome(state, location.pathname) === "tenant" ? loadCopilotWidget() : Promise.resolve(null),
     ])
-    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, locale, timeZone, copilot }
+    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, storageMode, locale, timeZone, copilot }
   },
   head: () => ({
     meta: [
@@ -336,6 +342,7 @@ function RootComponent() {
     <LocaleProvider initial={state.locale} onChange={state.user ? rememberLocale : undefined}>
     <TimeZoneProvider initial={state.timeZone} onDetect={detectZone}>
     <SupportEmail.Provider value={state.deployment.supportEmail}>
+    <StorageModeContext.Provider value={state.storageMode}>
     <RootDocument
       lanternExempt={LANTERN_EXEMPT_PATHS.has(pathname)}
       analytics={analyticsFor(pathname, state.analytics)}
@@ -367,6 +374,7 @@ function RootComponent() {
         </>
       )}
     </RootDocument>
+    </StorageModeContext.Provider>
     </SupportEmail.Provider>
     </TimeZoneProvider>
     </LocaleProvider>

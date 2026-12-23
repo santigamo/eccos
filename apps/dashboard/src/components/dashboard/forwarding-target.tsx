@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { setAccountWebhook, setSubscriberConfig, type AccountWebhook, type Result } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
 import { withStepUp } from "../../lib/step-up";
+import { useRelay } from "../../lib/storage-mode";
 import { useMessages } from "../../i18n/context";
 import { errors } from "../../messages/errors";
 import { webhooks } from "../../messages/webhooks";
@@ -85,6 +86,7 @@ export function ForwardingTargetPanel({
 }) {
   const m = useMessages(webhooks);
   const e = useMessages(errors);
+  const relay = useRelay();
   const [url, setUrl] = useState(config.url ?? "");
   const [secret, setSecret] = useState("");
   const [reveal, setReveal] = useState(false);
@@ -131,6 +133,7 @@ export function ForwardingTargetPanel({
   }
 
   const hasTarget = config.url !== null;
+  const noTargetBody = relay ? m.target.noTargetBodyRelay : m.target.noTargetBody;
 
   return (
     <Frame variant="default" spacing="lg">
@@ -146,7 +149,7 @@ export function ForwardingTargetPanel({
             <FrameDescription className="max-w-prose text-pretty">
               <span className={`block ${MACHINE_CLASS}`}>{m.target.noTarget}</span>
               <span className="mt-1.5 block">
-                {m.target.noTargetBody(retentionDays ? m.notices.retentionDays(retentionDays) : m.notices.retentionEnds)}
+                {noTargetBody(retentionDays ? m.notices.retentionDays(retentionDays) : m.notices.retentionEnds)}
               </span>
             </FrameDescription>
           )}

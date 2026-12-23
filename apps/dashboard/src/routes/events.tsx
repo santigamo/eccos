@@ -23,6 +23,7 @@ import { RefreshControls } from "../components/logs/refresh-controls";
 import { useLiveRefresh } from "../hooks/use-live-refresh";
 import type { DataGridFeatures } from "../components/reui/data-grid/data-grid";
 import { FailureView } from "../components/dashboard/failure";
+import { RelayNotice } from "../components/dashboard/relay-notice";
 import { loaderFailure, metaReason } from "../lib/failure";
 import { listInbound, retryDelivery } from "../server/gateway";
 import { useAddressedRow } from "../lib/addressed-row";
@@ -44,6 +45,7 @@ import { normalizeSearchRowId, normalizeSearchStatus, normalizeSearchWabaId } fr
 import { COUNT_LINK, FILTER_BAR, Page, StatusTag, Time } from "../ui";
 import { cn } from "@/lib/utils";
 import { LIVE_STALE_MS } from "../lib/route-stale";
+import { useRelay, waitingDays } from "../lib/storage-mode";
 import { useMessages } from "../i18n/context";
 import { errors } from "../messages/errors";
 import { type LogsCopy, logs } from "../messages/logs";
@@ -338,6 +340,7 @@ function eventColumns(m: LogsCopy, options?: {
 function EventsPage() {
   const result = Route.useLoaderData();
   const m = useMessages(logs);
+  const relay = useRelay();
   const { kind, forward, before, trail, event, wabaId, to } = Route.useSearch();
   const root = useLoaderData({ from: "__root__" });
   const navigate = Route.useNavigate();
@@ -345,7 +348,7 @@ function EventsPage() {
   const liveRefresh = useLiveRefresh("events");
   const refreshControls = <RefreshControls {...liveRefresh} />;
   const [retrying, setRetrying] = useState<number | null>(null);
-  const [retryError, setRetryError] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<{ deliveryId: number; message: string } | null>(null);
   const searched = useSearchedRows(to, JSON.stringify([kind, forward, before, wabaId]), result, (needle) =>
     readEvents({ kind, forward, before, wabaId, to: needle }),
   );
@@ -378,6 +381,7 @@ function EventsPage() {
     navigate({ search: (prev) => ({ ...prev, event: row.id }) });
 
   async function onRetry(deliveryId: number) {
+    const fail = (message: string) => setRetryError({ deliveryId, message });
     setRetrying(deliveryId);
     setRetryError(null);
     try {
@@ -385,9 +389,10 @@ function EventsPage() {
         data: { id: deliveryId, wabaId: selectedWabaId ?? "" },
       });
       if (!retry.ok) {
-        setRetryError(retry.error);
+        fail(retry.error);
         return;
       }
+      if (!retry.data.ok && retry.data.previousStatus !== "held") fail(m.retry.notKept);
       await liveRefresh.refresh();
     } catch (error) {
       if (followSignIn(error)) return;
@@ -395,7 +400,7 @@ function EventsPage() {
       // the network are the two things that raise here, and without this the
       // spinner would reset with nothing said and the rejection would go
       // unhandled. Data rule 7 — name what is known, which is the message.
-      setRetryError(error instanceof Error ? error.message : String(error));
+      fail(error instanceof Error ? error.message : String(error));
     } finally {
       setRetrying(null);
     }
@@ -460,7 +465,8 @@ function EventsPage() {
   const filterBar = (
     <div className={FILTER_BAR}>
       <div className="flex items-center gap-2">
-        <NumberSearch to={to} onSearch={(number) => searchNumber(number, true)} />
+        {/* No number is stored to search by. */}
+        {relay ? null : <NumberSearch to={to} onSearch={(number) => searchNumber(number, true)} />}
         <label className="sr-only" htmlFor="event-forward-filter">
           {m.events.filterLabel}
         </label>
@@ -520,6 +526,7 @@ function EventsPage() {
 
   return (
     <Page title={m.events.title} kicker={m.kicker} actions={refreshControls}>
+      <RelayNotice screen="events" />
       <EventCounts
         byType={counts?.inboundByType ?? {}}
         total={counts?.inbound ?? 0}
@@ -533,14 +540,14 @@ function EventsPage() {
         pending={pending}
         hasForwardingTarget={target}
         wabaId={selectedWabaId}
-        retentionDays={root.ok ? root.deployment.contentRetentionDays : null}
+        retentionDays={waitingDays(relay, root.ok ? root.deployment.contentRetentionDays : null)}
       />
-      {retryError ? (
+      {retryError && event === undefined ? (
         <p
           className="mb-4 border-l-2 border-destructive px-3 py-2 text-destructive-foreground text-sm"
           role="alert"
         >
-          {retryError}
+          {retryError.message}
         </p>
       ) : null}
       {filterBar}
@@ -567,6 +574,7 @@ function EventsPage() {
           addressed={addressed}
           hasForwardingTarget={hasForwardingTarget}
           wabaId={selectedWabaId}
+          retryError={retryError && retryError.deliveryId === addressedRow?.delivery_id ? retryError.message : null}
           // Passed only when there is something to retry, so the sheet renders
           // no control at all otherwise (data rule 5).
           {...(retryableBatch == null

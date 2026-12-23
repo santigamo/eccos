@@ -420,8 +420,10 @@ export function errorReading(raw: string): ErrorReading {
     };
     const details = typeof error_data?.details === "string" ? error_data.details.trim() : "";
     const text = details || (typeof message === "string" ? message.trim() : "");
+    const codeText = typeof code === "number" ? String(code) : null;
+    // Relay-only keeps Meta's code and cuts its sentence.
+    if (!text && codeText) return { code: codeText, text: codeText, label: codeText, read: true };
     if (text) {
-      const codeText = typeof code === "number" ? String(code) : null;
       return { code: codeText, text, label: codeText ? `${codeText} · ${text}` : text, read: true };
     }
   }

@@ -95,6 +95,7 @@ export const it: LogsCopy = {
     },
     moment: { finished: "terminato", next: "prossimo", held: "trattenuto" },
     contentExpired: "contenuto scaduto",
+    contentNotKept: "contenuto non conservato",
     filterLabel: "Filtra i lotti per stato di inoltro",
     allStates: "tutti gli stati",
     retryFailed: "Riprova i falliti…",
@@ -103,7 +104,11 @@ export const it: LogsCopy = {
     empty: "Qui compariranno i lotti inoltrati al tuo server.",
   },
 
-  retry: { action: "Riprova", batch: (id: number | string) => `Riprova il lotto ${id}` },
+  retry: {
+    action: "Riprova",
+    batch: (id: number | string) => `Riprova il lotto ${id}`,
+    notKept: "Il suo contenuto non è più conservato, quindi non si può inviare di nuovo.",
+  },
 
   slots: {
     header: (placeholder: string | number) => `Intestazione {{${placeholder}}}`,
@@ -133,7 +138,9 @@ export const it: LogsCopy = {
     metaSays: "Meta dice",
     noTextAbout: (kind: string) => `Un evento ${kind} non contiene testo: riferisce sul messaggio a cui si riferisce.`,
     noText: "Questo evento non contiene testo. Qui sotto c'è ciò che ha ricevuto il tuo server.",
+    notKept: "Eccos non ha conservato ciò che diceva questo evento. Questi sono i dati che ha.",
     rawSummary: "JSON dell'evento, esattamente ciò che ha ricevuto il tuo server",
+    keptSummary: "Ciò che Eccos conserva di questo evento",
     rawNote: (others: number) =>
       others > 0
         ? plural("it", others, {
@@ -170,6 +177,7 @@ export const it: LogsCopy = {
     rawErrorSummary: "L'errore di Meta, esattamente come salvato",
     whatWasSent: "Cosa è stato inviato",
     expired: "Il corpo della richiesta ha superato il periodo di conservazione ed è stato rimosso.",
+    notKept: "Eccos non ha conservato il destinatario né il contenuto di questo messaggio.",
     notJson: "La richiesta salvata non è JSON, quindi non c'è nulla da leggere. Qui sotto c'è esattamente com'è stata salvata.",
     rawRequestSummary: "Corpo della richiesta, esattamente come inviato a Meta",
     template: "Modello",
@@ -188,6 +196,7 @@ export const it: LogsCopy = {
     title: "Riprova gli inoltri falliti",
     introBefore: "Reinvia ogni inoltro fallito messo in coda in questa finestra. Ognuno mantiene il suo",
     introAfter: ", così il tuo server può scartare i duplicati. Gli eventi più vecchi arrivano in ritardo.",
+    relayWindow: "Questo spazio di lavoro conserva il contenuto non consegnato per circa 72 ore, quindi gli inoltri più vecchi non si possono ripetere.",
     from: "Da",
     to: "A",
     windowBefore: "Entrambe sono nel tuo orario locale e il minuto scelto è incluso, quindi questa finestra copre",
@@ -203,8 +212,8 @@ export const it: LogsCopy = {
     queuedAgain: (n: number) => plural("it", n, { one: `${n} inoltro rimesso in coda`, other: `${n} inoltri rimessi in coda` }),
     skipped: (n: number) =>
       plural("it", n, {
-        one: `${n} non si è potuto reinviare: il suo contenuto ha superato il periodo di conservazione.`,
-        other: `${n} non si sono potuti reinviare: il loro contenuto ha superato il periodo di conservazione.`,
+        one: `${n} non si è potuto reinviare: il suo contenuto non è più conservato.`,
+        other: `${n} non si sono potuti reinviare: il loro contenuto non è più conservato.`,
       }),
     nothingInWindow: "In questa finestra non c'erano inoltri falliti in coda.",
   },
