@@ -45,6 +45,7 @@ export function HealthDataPanel({
   // Already as asked: an answer whose reply was lost, or one another owner gave.
   useEffect(() => {
     if (handles) setAsking(false);
+    setError(null);
   }, [handles]);
 
   // The session moved between the root's read and the page's: neither list nor answer stands until both are read again.

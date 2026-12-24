@@ -28,7 +28,7 @@ export const en = {
 
   dialog: {
     title: "This workspace handles health data regularly",
-    limit: "Eccos will keep its conversations for 90 days at most.",
+    limit: "Eccos will keep conversations for 90 days at most.",
     twoFactor: "Ask every member to turn on two-factor authentication. Settings lists who has not.",
     disclaimer: "Eccos isn't designed or certified for health data; check with your adviser.",
     recommended: (window: string) => `${window} (recommended)`,

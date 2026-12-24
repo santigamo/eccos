@@ -29,7 +29,7 @@ export const pt: HealthDataCopy = {
 
   dialog: {
     title: "Este espaço de trabalho trata dados de saúde com regularidade",
-    limit: "O Eccos vai guardar as conversas dele por no máximo 90 dias.",
+    limit: "O Eccos vai guardar as conversas por no máximo 90 dias.",
     twoFactor: "Peça a todos os membros que ativem a verificação em duas etapas. Em Configurações você vê quem ainda não ativou.",
     disclaimer: "O Eccos não foi projetado nem certificado para dados de saúde; consulte o seu assessor.",
     recommended: (window: string) => `${window} (recomendado)`,

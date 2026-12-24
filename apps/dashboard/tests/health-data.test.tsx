@@ -253,6 +253,15 @@ describe("answering yes", () => {
     expect(text()).toContain(en.panel.failed);
     expect(text()).not.toContain("7f3a");
   });
+
+  test("a lost reply whose answer was saved closes the dialog without an error", async () => {
+    reply = async () => Promise.reject(new Error("lost"));
+    await panel(UNANSWERED, () => answered(true));
+    await press(en.panel.answerYes);
+    await press(en.dialog.confirmDelete);
+    expect(open()).toBe(false);
+    expect(text()).not.toContain(en.panel.failed);
+  });
 });
 
 describe("answering no", () => {
