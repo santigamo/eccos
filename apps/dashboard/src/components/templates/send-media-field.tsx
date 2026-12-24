@@ -1,9 +1,9 @@
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { Input } from "@/components/ui/input";
-import { analyzeHeaderSample, HEADER_SAMPLES, type TemplateHeaderMediaFormat } from "@eccos/core/template-rules";
+import { HEADER_SAMPLES, type TemplateHeaderMediaFormat } from "@eccos/core/template-rules";
 import { useMessages } from "../../i18n/context";
 import { type HeaderPatch, type HeaderValue, NO_HEADER } from "../../lib/header-media";
-import { HEADER_FILE_TYPES, ruleMessage } from "../../lib/template-rule-copy";
+import { HEADER_FILE_TYPES } from "../../lib/template-rule-copy";
 import { errors } from "../../messages/errors";
 import { templates } from "../../messages/templates";
 import { FileButton } from "./file-button";
@@ -27,25 +27,28 @@ export function SendMediaField({
   note?: string;
 }) {
   const m = useMessages(templates);
-  const { failure } = useMessages(errors);
+  const e = useMessages(errors);
+  const field = useRef<HTMLFieldSetElement>(null);
+  // On a phone the button that found the error can be a screen below it.
+  useEffect(() => {
+    if (value.error) field.current?.scrollIntoView?.({ block: "nearest" });
+  }, [value.error]);
   const id = useId();
   const uploading = Boolean(value.uploading);
 
   async function take(file: File) {
-    const analysis = analyzeHeaderSample(format, file);
-    if (!analysis.ok) {
-      const error = ruleMessage(analysis.rule, m.rules);
-      onChange((current) => ({ ...current, error }));
-      return;
-    }
     const upload = crypto.randomUUID();
     onChange(({ link, file: kept }) => ({ link, file: kept, uploading: upload }));
-    const outcome = await uploadHeaderFile(from, format, file, { fields: m.fields, failure });
-    onChange((current) => (current.uploading === upload ? { link: current.link, file: current.file, ...outcome } : current));
+    const outcome = await uploadHeaderFile(from, format, file, { templates: m, errors: e });
+    onChange((current) => {
+      if (current.uploading !== upload) return current;
+      // The link goes with the file that replaces it, or it would be sent once the file is dropped.
+      return "file" in outcome ? { link: "", file: outcome.file } : { link: current.link, file: current.file, error: outcome.error };
+    });
   }
 
   return (
-    <fieldset aria-label={label} className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0 font-normal">
+    <fieldset ref={field} aria-label={label} className="m-0 flex min-w-0 flex-col gap-1.5 border-0 p-0 font-normal">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5">
         <FileButton format={format} uploading={uploading} chosen={value.file !== null} describedBy={`${id}-hint`} onFile={take} />
         <output aria-live="polite" className="max-w-full truncate text-sm text-muted-foreground empty:hidden">

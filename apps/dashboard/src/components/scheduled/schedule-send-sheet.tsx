@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import type { ScheduledSend, ScheduleSendInput } from "@eccos/gateway-contract";
-import { HEADER_MEDIA_DAYS, analyzeTemplate } from "@eccos/core/template-rules";
+import { HEADER_MEDIA_DAYS, headerMediaExpires, analyzeTemplate } from "@eccos/core/template-rules";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useMessages, useTimeZone } from "../../i18n/context";
 import { failureCopy } from "../../lib/failure";
@@ -113,8 +113,7 @@ export function ScheduleSendSheet({
     const at = instantOf(draft.when);
     const refused = recipientProblem(payload.to, m) ?? whenProblem(at, Date.now(), m, timeZone);
     if (refused !== null || at === null) return { title: m.sheet.notScheduled, detail: refused ?? "" };
-    const { headerMedia } = payload;
-    if (headerMedia && "id" in headerMedia && at + draft.delayMs > Date.now() + HEADER_MEDIA_DAYS * 86_400_000) {
+    if (headerMediaExpires(payload.headerMedia, at + draft.delayMs, Date.now())) {
       return { title: m.sheet.notScheduled, detail: m.sheet.fileTooEarly(HEADER_MEDIA_DAYS) };
     }
     setBusy(true);

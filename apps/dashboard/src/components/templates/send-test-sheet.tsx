@@ -265,7 +265,6 @@ export function SendTestForm({
     setTypedRecipient("");
     setParams(examples());
     setButtonParams((current) => current.map((entry) => ({ ...entry, text: "" })));
-    setHeader(NO_HEADER);
   }
 
   if (sendability.kind === "unsupported") {
@@ -304,7 +303,9 @@ export function SendTestForm({
                 setHeader((current) => forAnotherNumber(current, m.fileOtherNumber));
               }}>
               <SelectTrigger id="send-test-from" size="sm" className="w-full rounded-none">
-                <SelectValue />
+                <SelectValue>
+                  {(id: string) => phones.find((phone) => phone.phoneNumberId === id)?.displayPhoneNumber || id}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent align="start">
                 {phones.map((phone) => (

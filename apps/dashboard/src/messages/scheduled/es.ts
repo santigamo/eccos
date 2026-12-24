@@ -112,7 +112,7 @@ export const es: ScheduledCopy = {
     submitFor: (when: string) => `Programar para el ${when}`,
     notScheduled: "No programado",
     fileTooEarly: (days: number) =>
-      `Meta guarda ${days} días los archivos subidos y este envío podría salir más tarde. Elige una fecha anterior o pega un enlace público.`,
+      `Meta guarda ${days} días los archivos subidos y este envío podría salir más tarde. Elige una fecha anterior, o quita el archivo y pega un enlace público.`,
     couldNotComplete: "La consola no pudo completar la petición. Revisa la lista antes de intentarlo de nuevo.",
   },
 

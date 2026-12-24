@@ -25,8 +25,17 @@ const HTTPS_LINK = /^https:\/\/\S+$/;
 /** The request's header, or null when the template has none or nothing usable was given. */
 export function headerMediaOf(format: TemplateHeaderMediaFormat | null, { link, file, uploading }: HeaderValue): TemplateHeaderMedia | null {
   if (!format || uploading) return null;
-  if (file) return { format, id: file.id, ...(format === "document" ? { filename: file.fileName.slice(-MAX_FILE_NAME_LENGTH) } : {}) };
+  if (file) {
+    const filename = format === "document" ? documentName(file.fileName) : "";
+    return { format, id: file.id, ...(filename ? { filename } : {}) };
+  }
   return HTTPS_LINK.test(link.trim()) ? { format, link: link.trim() } : null;
+}
+
+/** The name the customer sees, without the line breaks a file on disk may carry. */
+function documentName(fileName: string): string {
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: removed on purpose
+  return fileName.replace(/[\u0000-\u001f]+/g, " ").trim().slice(-MAX_FILE_NAME_LENGTH).trim();
 }
 
 /** The image the preview draws, when there is one. */
@@ -37,5 +46,5 @@ export function headerImageOf(format: TemplateHeaderMediaFormat | null, { link, 
 
 /** Meta keeps an uploaded file for the number it was uploaded for, so another number needs it again. */
 export function forAnotherNumber(value: HeaderValue, notice: string): HeaderValue {
-  return { link: value.link, file: null, ...(value.file || value.uploading ? { error: notice } : {}) };
+  return value.file || value.uploading ? { link: "", file: null, error: notice } : value;
 }

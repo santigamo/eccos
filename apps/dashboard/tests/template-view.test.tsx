@@ -148,6 +148,15 @@ describe("WhatsAppPreview", () => {
     expect(html).toContain("See all options");
   });
 
+  test("a send with no image yet shows none, not the template's sample", () => {
+    const header = { format: "IMAGE" as const, exampleUrl: "https://cdn.test/a.jpg" };
+    const image = (url?: string | null) =>
+      renderToStaticMarkup(<WhatsAppPreview businessName="Biz" header={header} body="Hi" headerImageUrl={url} />);
+    expect(image()).toContain("https://cdn.test/a.jpg");
+    expect(image(null)).not.toContain("<img");
+    expect(image("blob:1")).toContain('src="blob:1"');
+  });
+
   test("an unfilled placeholder shows as itself; a media header without an example is a placeholder", () => {
     const html = renderToStaticMarkup(
       <WhatsAppPreview businessName="Biz" header={{ format: "VIDEO", exampleUrl: null }} body="Hi {{1}}" />,

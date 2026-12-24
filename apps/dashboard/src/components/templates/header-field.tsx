@@ -1,8 +1,8 @@
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { analyzeHeaderSample, HEADER_SAMPLES, type TemplateHeaderMediaFormat } from "@eccos/core/template-rules";
+import { HEADER_SAMPLES, type TemplateHeaderMediaFormat } from "@eccos/core/template-rules";
 import { useMessages } from "../../i18n/context";
 import type { HeaderDraft } from "../../lib/template-draft";
-import { HEADER_FILE_TYPES, ruleMessage } from "../../lib/template-rule-copy";
+import { HEADER_FILE_TYPES } from "../../lib/template-rule-copy";
 import { templates } from "../../messages/templates";
 import { MACHINE_CLASS } from "../dashboard/plain-table";
 import { FileButton } from "./file-button";
@@ -17,19 +17,12 @@ export function HeaderField({
 }: {
   header: HeaderDraft | null;
   onChange: (header: HeaderDraft | null) => void;
-  /** A file the header can take. */
   onFile: (file: File) => void;
 }) {
   const m = useMessages(templates);
   const f = m.fields;
   const uploading = Boolean(header?.uploading);
   const sample = header?.sample;
-
-  function take(current: HeaderDraft, file: File) {
-    const analysis = analyzeHeaderSample(current.format, file);
-    if (analysis.ok) onFile(file);
-    else onChange({ ...current, error: ruleMessage(analysis.rule, m.rules) });
-  }
 
   return (
     <div>
@@ -62,7 +55,7 @@ export function HeaderField({
               uploading={uploading}
               chosen={Boolean(sample)}
               describedBy="template-header-hint"
-              onFile={(file) => take(header, file)}
+              onFile={onFile}
             />
             <output aria-live="polite" className="min-w-0 truncate text-sm text-muted-foreground">
               {sample && !uploading ? ("handle" in sample ? sample.fileName : f.currentSample) : null}

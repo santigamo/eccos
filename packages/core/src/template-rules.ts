@@ -468,6 +468,11 @@ export const HEADER_SAMPLES: Record<TemplateHeaderMediaFormat, { types: readonly
 /** How long Meta keeps a file uploaded to send. */
 export const HEADER_MEDIA_DAYS = 30;
 
+/** Whether a send that may go out as late as `until` could find its uploaded file gone. A day's margin covers the file's age. */
+export function headerMediaExpires(media: TemplateHeaderMedia | null | undefined, until: number, now: number): boolean {
+  return Boolean(media && "id" in media) && until > now + (HEADER_MEDIA_DAYS - 1) * 86_400_000;
+}
+
 /** Can this file go in a media header? */
 export function analyzeHeaderSample(format: TemplateHeaderMediaFormat, file: { type: string; size: number }): DraftAnalysis {
   const { types, maxMb } = HEADER_SAMPLES[format];

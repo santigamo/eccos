@@ -9,6 +9,7 @@
 - Sending such a template from the console (a test, a conversation, a scheduled send or a broadcast) takes a file as well
   as a public link. The file goes to Meta, which keeps it 30 days for that number; Eccos does not store it. The API
   still takes a link.
+- A photo over 5 MB is made smaller in the browser instead of refused.
 - The MCP server's `template_create` and `template_edit` take a `header` that copies the sample of an existing template.
 - On an existing install: deploy the gateway, with `META_APP_ID` set, before the console and the MCP server, and roll
   back in the reverse order: an older gateway ignores the header, so an edit from the new console would remove it.

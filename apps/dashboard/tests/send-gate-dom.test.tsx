@@ -49,6 +49,8 @@ const { SendTestForm } = await import("../src/components/templates/send-test-she
 const { ConversationComposer } = await import("../src/components/conversations/conversation-composer");
 const { analyzeTemplate } = await import("@eccos/core/template-rules");
 
+const { errors } = await import("../src/messages/errors");
+
 const PHONES = [{ phoneNumberId: "PNID1", displayPhoneNumber: "+34600000000" }];
 const SENT = { ok: true, data: { ok: true, messageId: "wamid.sent-1" } };
 
@@ -152,6 +154,22 @@ describe("a file in the header of a send", () => {
     expect(send.mock.calls[0]?.[0]).toMatchObject({
       data: { phoneNumberId: "PNID2", headerMedia: { format: "document", id: "900", filename: "menu.pdf" } },
     });
+  });
+
+  test("a file replaces the link typed before it, for good", async () => {
+    upload = async () => ({ ok: true, data: { ok: true, id: "900" } });
+    const host = await form();
+    await act(async () => type(host.querySelector<HTMLInputElement>('input[type="url"]')!, "https://cdn.test/old.pdf"));
+    await pick(host, pdf());
+    await act(async () => button(host, "Remove").click());
+    expect(host.querySelector<HTMLInputElement>('input[type="url"]')?.value).toBe("");
+  });
+
+  test("an account that may not send hears that, not that the file failed", async () => {
+    upload = async () => ({ ok: true, data: { ok: false, code: "account_suspended", detail: null } });
+    const host = await form();
+    await pick(host, pdf());
+    expect(host.textContent).toContain(errors.en.send.account_suspended.detail);
   });
 
   test("a refused file says why and leaves the link to use", async () => {

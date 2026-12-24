@@ -177,7 +177,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
     const { format, sample } = draft.header;
     const uploading = crypto.randomUUID();
     patchLanguage(language, { draft: { ...draft, header: { format, sample, uploading } } });
-    const outcome = await uploadHeaderSample(wabaId, format, file, { fields: m.fields, failure: e.failure });
+    const outcome = await uploadHeaderSample(wabaId, format, file, { templates: m, errors: e });
     setLanguages((languages) => settleUpload(languages, uploading, outcome));
   }
 

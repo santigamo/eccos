@@ -1529,8 +1529,11 @@ export interface UploadHeaderMediaInput extends UploadTemplateSampleInput {
   phoneNumberId: string;
 }
 
-/** Meta keeps the file 30 days (`HEADER_MEDIA_DAYS`). `detail` is null when Meta did not answer. */
-export type UploadHeaderMediaResult = { ok: true; id: string } | { ok: false; detail: string | null };
+/** Meta keeps the file 30 days (`HEADER_MEDIA_DAYS`). `detail` is null when Meta did not answer;
+ * `code` says why this account may not send, and nothing was uploaded. */
+export type UploadHeaderMediaResult =
+  | { ok: true; id: string }
+  | { ok: false; detail: string | null; code?: "account_suspended" | "waba_suspended" | "subscription_required" };
 
 export interface CreateTemplateInput {
   wabaId: string;

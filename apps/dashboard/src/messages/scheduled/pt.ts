@@ -112,7 +112,7 @@ export const pt: ScheduledCopy = {
     submitFor: (when: string) => `Agendar para ${when}`,
     notScheduled: "Não agendado",
     fileTooEarly: (days: number) =>
-      `A Meta guarda por ${days} dias os arquivos carregados e este envio pode sair depois disso. Escolha uma data anterior ou cole um link público.`,
+      `A Meta guarda por ${days} dias os arquivos carregados e este envio pode sair depois disso. Escolha uma data anterior, ou remova o arquivo e cole um link público.`,
     couldNotComplete: "O console não conseguiu concluir a requisição. Confira a lista antes de tentar de novo.",
   },
 

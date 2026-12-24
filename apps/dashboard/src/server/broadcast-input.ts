@@ -87,6 +87,7 @@ export function validateCreateBroadcastInput(
     throw new Error("invalid columns");
   const columns = record.columns.map(column);
   const media = record.headerMedia as Record<string, unknown> | undefined;
+  if (media?.id !== undefined && media.link !== undefined) throw new Error("invalid header");
   const headerMedia =
     media === undefined
       ? undefined

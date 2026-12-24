@@ -35,6 +35,15 @@ const input = (patch: Partial<CreateBroadcastInput> = {}): CreateBroadcastInput 
 });
 
 describe("broadcastBody", () => {
+  test("everyone gets the uploaded file, by its id", () => {
+    const template = { components: [{ type: "HEADER", format: "DOCUMENT" }, { type: "BODY", text: "Menu" }] };
+    const headerMedia = { format: "document", id: "900", filename: "menu.pdf" } as const;
+    const built = broadcastBody(input({ columns: [], recipients: [{ to: "34600111222", values: [] }], headerMedia }), template);
+    expect(built.ok && built.body.template).toMatchObject({
+      components: [{ type: "header", parameters: [{ type: "document", document: { id: "900", filename: "menu.pdf" } }] }],
+    });
+  });
+
   test("builds each recipient's components in the template's order, whatever the column order", () => {
     const built = broadcastBody(input({ label: "Friday pickups" }), positional);
     expect(built.ok).toBe(true);

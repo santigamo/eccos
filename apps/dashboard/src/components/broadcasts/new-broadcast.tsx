@@ -666,6 +666,7 @@ function FrozenReview({
   notes: ReactNode;
 }) {
   const m = useMessages(broadcasts).compose;
+  const media = frozen.payload.headerMedia ?? null;
   const marketing = frozen.template.category?.toUpperCase() === "MARKETING";
   const rows = frozen.check.rows.filter((row) => row.state === "send");
   return (
@@ -684,6 +685,9 @@ function FrozenReview({
             language={frozen.payload.languageCode}
             category={frozen.template.category}
             sender={frozen.sender}
+            header={
+              media && { label: m.header[media.format].label, asset: frozen.header.file?.fileName ?? frozen.header.link.trim() }
+            }
             running={{ now: preflight.running, max: preflight.maxRunning }}
             consent={marketing ? consent : null}
             onConsent={onConsent}
@@ -724,7 +728,7 @@ function FrozenReview({
             slots={frozen.slots}
             view={frozen.view}
             businessName={frozen.sender || m.business}
-            headerImageUrl={headerImageOf(frozen.payload.headerMedia?.format ?? null, frozen.header)}
+            headerImageUrl={headerImageOf(media?.format ?? null, frozen.header)}
           />
         </aside>
       </div>

@@ -41,7 +41,7 @@ export interface WhatsAppPreviewProps {
   buttons?: PreviewButton[];
   /** Tint filled placeholders, so example values read apart from the copy. */
   markValues?: boolean;
-  /** Replaces the header's stored example image (a link typed for a send). */
+  /** Replaces the header's stored example image; null for a send that has none yet. */
   headerImageUrl?: string | null;
 }
 
@@ -136,7 +136,7 @@ function MediaHeader({ header, imageUrl }: { header: TemplateHeader; imageUrl?: 
   const m = useMessages(templates).preview;
   const [broken, setBroken] = useState(false);
   if (header.format === "TEXT") return null;
-  const src = imageUrl ?? header.exampleUrl;
+  const src = imageUrl === undefined ? header.exampleUrl : imageUrl;
   if (header.format === "IMAGE" && src && !broken) {
     return (
       <img

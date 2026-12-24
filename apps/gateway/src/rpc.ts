@@ -29,7 +29,7 @@ import {
 } from "@eccos/core/templates";
 import { uploadMessageMedia, uploadTemplateSample } from "@eccos/core/uploads";
 import { isBsuid } from "@eccos/core/bsuid";
-import { HEADER_MEDIA_DAYS, TEMPLATE_ID_PATTERN, TEMPLATE_NAME_PATTERN, buildSendComponents } from "@eccos/core/template-rules";
+import { HEADER_MEDIA_DAYS, TEMPLATE_ID_PATTERN, TEMPLATE_NAME_PATTERN, buildSendComponents, headerMediaExpires } from "@eccos/core/template-rules";
 import { templateDraftRequest, templateEditRequest, templateSendRequest } from "./template-requests";
 import { type HeaderSample, headerFile, resolveHeader } from "./template-samples";
 import { metaErrorCodes, sendMessage, sendOutcomeUnknown, type SendResult } from "@eccos/core/send";
@@ -576,7 +576,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       Date.now(),
     );
     if (!parsed.ok) return { ok: false, code: parsed.time ? "invalid_time" : "invalid_request", detail: parsed.error };
-    if (headerMedia && "id" in headerMedia && parsed.request.expiresAt > Date.now() + HEADER_MEDIA_DAYS * 86_400_000) {
+    if (headerMediaExpires(headerMedia, parsed.request.expiresAt, Date.now())) {
       return { ok: false, code: "invalid_time", detail: `an uploaded file lasts ${HEADER_MEDIA_DAYS} days; send a link for a later time` };
     }
 
@@ -855,7 +855,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
 
   async uploadHeaderMedia(input: UploadHeaderMediaInput, accountId: string): Promise<UploadHeaderMediaResult> {
     const account = requireAccountId(accountId, "accountId is required");
-    const waba = await getControlPlaneStub(this.env).getWaba(account, input.wabaId);
+    const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
+    if (typeof waba === "string") return { ok: false, code: waba, detail: null };
     if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
     if (!waba.phones.some((phone) => phone.phoneNumberId === input.phoneNumberId)) {
       throw new Error(`phone "${input.phoneNumberId}" is not registered on this WhatsApp Business account`);

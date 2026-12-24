@@ -25,6 +25,7 @@ const review = (consent: boolean | null, running = { now: 1, max: 5 }) =>
         language="es"
         category="MARKETING"
         sender="+34 911 000 111"
+        header={{ label: "document header", asset: "menu.pdf" }}
         running={running}
         consent={consent}
         onConsent={() => {}}
@@ -38,6 +39,7 @@ describe("BroadcastReview", () => {
     expect(html).toContain("of the 4 rows in your list");
     expect(html).toContain("1 duplicate · 1 invalid number · 1 missing value");
     expect(html).toContain("at 48 a minute");
+    expect(html).toContain("menu.pdf");
     expect(html).toContain("Sent messages cannot be recalled");
     expect(html).toContain("Eccos charges nothing per message");
     expect(html).not.toContain("Meta caps how many people");

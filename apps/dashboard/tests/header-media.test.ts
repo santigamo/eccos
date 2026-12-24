@@ -25,9 +25,17 @@ describe("the media header of a send", () => {
     expect(headerImageOf("document", { link: "", file })).toBeNull();
   });
 
-  test("another number keeps a link and asks for the file again", () => {
+  test("a document's name loses what the gateway refuses, and goes without one when nothing is left", () => {
+    const named = (fileName: string) => headerMediaOf("document", { link: "", file: { ...file, fileName } });
+    expect(named("menu\n2026\t.pdf ")).toEqual({ format: "document", id: "900", filename: "menu 2026 .pdf" });
+    expect(named("\n")).toEqual({ format: "document", id: "900" });
+    expect(named(`${"x".repeat(300)}.pdf`)).toMatchObject({ filename: `${"x".repeat(236)}.pdf` });
+  });
+
+  test("another number keeps a link, and asks for the file again without falling back to an older link", () => {
     expect(forAnotherNumber({ link, file: null }, "again")).toEqual({ link, file: null });
     expect(forAnotherNumber({ link: "", file }, "again")).toEqual({ link: "", file: null, error: "again" });
+    expect(forAnotherNumber({ link, file: null, uploading: "u1" }, "again")).toEqual({ link: "", file: null, error: "again" });
     expect(forAnotherNumber({ ...NO_HEADER, uploading: "u1" }, "again")).toEqual({ link: "", file: null, error: "again" });
   });
 });
