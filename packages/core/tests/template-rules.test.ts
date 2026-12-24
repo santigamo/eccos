@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { fillTemplate } from "@eccos/core/template-copy";
 import {
   analyzeDraftBody,
   analyzeDraftButtons,
@@ -304,6 +305,28 @@ describe("previewBody", () => {
     // {{n}} so what the operator sees is what Meta would receive.
     expect(previewBody("Hi {{1}}, order {{2}}", { "1": "Ada", "2": "" })).toBe("Hi Ada, order {{2}}");
     expect(previewBody("Hi {{ customer_name }}", { customer_name: "Ana" })).toBe("Hi Ana");
+  });
+
+  test("reads a numbered placeholder by its number, and keeps it as written when unfilled", () => {
+    expect(previewBody("Hi {{01}}", { "1": "Ana" })).toBe("Hi Ana");
+    expect(previewBody("Hi {{ 01 }}", { "1": "Ana" })).toBe("Hi Ana");
+    expect(previewBody("Hi {{01}}, bye {{ 01 }}", {})).toBe("Hi {{01}}, bye {{ 01 }}");
+  });
+
+  test("shows the body the send fills in", () => {
+    const sends: [string, string[] | Record<string, string>][] = [
+      ["Hi {{1}}", ["Ana"]],
+      ["Hi {{ 1 }}", ["Ana"]],
+      ["Hi {{01}}", ["Ana"]],
+      ["Hi {{1}}, order {{ 02 }} is ready, {{01}}.", ["Ana", "A-1"]],
+      ["Hi {{customer_name}}, order {{ order_id }} is ready, {{customer_name}}.", { customer_name: "Ana", order_id: "A-1" }],
+    ];
+    for (const [body, sent] of sends) {
+      const values = Array.isArray(sent) ? Object.fromEntries(sent.map((value, i) => [String(i + 1), value])) : sent;
+      const preview = previewBody(body, values);
+      expect(preview, body).toBe(fillTemplate([bodyComponent(body)], buildSendComponents({ body: sent }))?.body ?? "");
+      expect(preview, body).not.toContain("{{");
+    }
   });
 });
 
