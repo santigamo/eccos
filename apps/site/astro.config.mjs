@@ -62,10 +62,10 @@ for (const locale of LOCALES) {
 }
 Object.assign(LASTMOD, {
   "/migrate": lastModified("src/page-content/migrate.html", "src/pages/migrate.astro", ...SHELL),
-  "/privacy": lastModified("src/legal/privacy.en.md", ...LEGAL_SHELL),
-  "/privacy/es": lastModified("src/legal/privacy.es.md", ...LEGAL_SHELL),
-  "/terms": lastModified("src/legal/terms-1.1.en.md", ...LEGAL_SHELL),
-  "/terms/es": lastModified("src/legal/terms-1.1.es.md", ...LEGAL_SHELL),
+  "/privacy": lastModified("src/legal/privacy.en.md", "src/pages/privacy.astro", ...LEGAL_SHELL),
+  "/privacy/es": lastModified("src/legal/privacy.es.md", "src/pages/privacy/es.astro", ...LEGAL_SHELL),
+  "/terms": lastModified("src/legal/terms-1.1.en.md", "src/pages/terms.astro", ...LEGAL_SHELL),
+  "/terms/es": lastModified("src/legal/terms-1.1.es.md", "src/pages/terms/es.astro", ...LEGAL_SHELL),
   "/legal": lastModified("src/page-content/legal.html", "src/pages/legal.astro", ...SHELL),
   "/data-deletion": lastModified(
     "src/page-content/data-deletion.html",
@@ -95,7 +95,7 @@ export default defineConfig({
         defaultLocale: DEFAULT_LOCALE,
         locales: { es: "es-ES", en: "en-US", it: "it-IT", pt: "pt-BR" },
       },
-      // /llms.txt is a brief for answer engines, and /terms/<version> repeats /terms at a fixed address.
+      // /llms.txt is a brief for answer engines, and /terms/<version> is a fixed address: the current text again, or an old one.
       filter: (page) => !page.endsWith("/llms.txt") && !/\/terms\/\d/.test(page),
       serialize(item) {
         const path = new URL(item.url).pathname.replace(/\/$/, "") || "/";

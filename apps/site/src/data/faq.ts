@@ -247,7 +247,7 @@ export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
         },
         {
           q: "¿Dónde se guardan mis datos y quién más los trata?",
-          a: "Eccos Cloud guarda los datos en la jurisdicción de la Unión Europea de Cloudflare. Los proveedores que los tratan por nuestra cuenta son Cloudflare (alojamiento), Sentry (informes de errores, sin contenido de mensajes) y Hetzner (un servidor de respaldo en Alemania que solo retransmite tráfico y no guarda nada). Todos los mensajes pasan además por la API de WhatsApp de Meta, que los procesa en sus propios centros de datos, en Estados Unidos por defecto; tu empresa tiene su propia cuenta y su propio contrato con Meta, así que Meta es tu proveedor y no un subencargado de Eccos. La lista completa está en la política de privacidad, en https://eccos.chat/privacy.",
+          a: "Eccos Cloud guarda los datos en la jurisdicción de la Unión Europea de Cloudflare. Los proveedores que los tratan por nuestra cuenta son Cloudflare (alojamiento), Sentry (informes de errores, sin contenido de mensajes) y Hetzner (un servidor de respaldo en Alemania que solo retransmite tráfico y no guarda nada). Todos los mensajes pasan además por la API de WhatsApp de Meta, que los procesa en sus propios centros de datos, en Estados Unidos por defecto; tu empresa tiene su propia cuenta y su propio contrato con Meta, así que Meta es tu proveedor y no un subencargado de Eccos. La lista completa está en la política de privacidad, en https://eccos.chat/privacy/es.",
         },
         {
           q: "¿Cuánto tiempo guardáis mis datos? ¿Puedo desactivar el almacenamiento?",
