@@ -2,6 +2,7 @@ import type { ProactiveAlert, ProactiveAlertRef } from "./proactive-alerts";
 import type { BillingStatus } from "./billing-status";
 import type { BroadcastPreflight, CreateBroadcastInput, CreateBroadcastResult } from "./broadcast-create";
 import type { CopilotDiagnosis } from "./copilot-diagnosis";
+import type { HealthDataAnswer, HealthDataState } from "./health-data";
 
 export type * from "./broadcast-create";
 export type * from "./copilot-diagnosis";
@@ -2005,7 +2006,8 @@ export interface GatewayApi {
   getConversationRetention(accountId: string): Promise<number | null>;
   /** Sets the account's conversation retention (null = keep forever, otherwise
    * 30 to 3650 days). Returns the stored value. Only the conversation history
-   * follows this setting; the short relay buffer keeps its own windows. */
+   * follows this setting; the short relay buffer keeps its own windows.
+   * Throws `HEALTH_DATA_LIMIT` (`./health-data`) over 90 days while the account handles health data. */
   setConversationRetention(accountId: string, days: number | null): Promise<number | null>;
 
   getStorageMode(accountId: string): Promise<StorageModeState>;
@@ -2014,9 +2016,17 @@ export interface GatewayApi {
   /**
    * Turns relay-only storage on or off, whatever the billing status. On, everything stored that the
    * mode does not keep is deleted and nothing brings it back; off, content is stored again from
-   * then on. Setting the mode the account already has changes nothing.
+   * then on. Setting the mode the account already has changes nothing. Turning it off throws
+   * `HEALTH_DATA_LIMIT` when the account handles health data and its window is over 90 days.
    */
   setStorageMode(accountId: string, mode: StorageMode): Promise<StorageModeState>;
+
+  getHealthData(accountId: string): Promise<HealthDataState>;
+  /**
+   * Stores the answer and, for a yes that needs one, the window, both or neither. Throws `HEALTH_DATA_LIMIT` for a
+   * yes that would leave a longer window. A no leaves the window as it is. Returns the stored window.
+   */
+  setHealthData(accountId: string, answer: HealthDataAnswer): Promise<{ retentionDays: number | null }>;
 
   /** Null for an account that does not exist. */
   getAccountBilling(accountId: string): Promise<AccountBilling | null>;

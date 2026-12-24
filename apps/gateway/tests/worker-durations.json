@@ -28,6 +28,7 @@
   "funnel.spec.ts": 2900,
   "gateway.spec.ts": 100,
   "has-subscriber.spec.ts": 100,
+  "health-data.spec.ts": 900,
   "held-webhooks.spec.ts": 1300,
   "history-sync.spec.ts": 2400,
   "log-joins.spec.ts": 1000,

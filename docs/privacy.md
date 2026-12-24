@@ -23,6 +23,7 @@ files, by default with no time limit, and the raw coexistence sync payloads for 
 | Media files | The bytes of images, audio, video, documents and stickers sent or received, as Meta serves them | `MEDIA` R2 bucket (`eccos-media`, EU), under `waba/<wabaId>/media/` | Cloudflare R2 (Workers target only) |
 | Coexistence sync payloads | The raw, unparsed `history` (past chats, incl. media message metadata) and `smb_app_state_sync` (contacts: names and phone numbers) webhooks Meta sends once when a WhatsApp Business app number is onboarded. Each WABA stores only its own entries and, within them, only those two fields (rows captured before this filter existed hold the whole webhook), with the SHA-256 of the webhook as Meta sent it, the stored size, and arrival time | `sync_payloads` + `sync_payload_parts` | DO SQLite (Workers target only) |
 | Onboarding/config metadata | Account/WABA/phone ownership, WABA callback URL, and Meta access token (AES-256-GCM sealed on the Workers target, `apps/gateway/src/token-crypto.ts`); plus `META_WABA_ID`, `META_PHONE_NUMBER_ID`, `DISPLAY_PHONE_NUMBER`, `CONNECTED_AT`, and (Workers target) an operator-rotatable subscriber URL/secret | Control-plane `accounts`/`wabas`/`phones` tables plus the WABA `config` table | DO SQLite (`apps/gateway/src/control-plane.ts`, `apps/gateway/src/gateway.ts`) |
+| Health data answer | Whether the workspace handles health data regularly, as its owner answered, with that owner's user id and the time; and, per number, only whether its WhatsApp business category is health. Nothing else of the business profile is stored | Control-plane `accounts` (`health_data`, `health_data_by`, `health_data_at`) and `phones` (`health_category`) | DO SQLite (Workers target only) |
 | Console identity (dashboard) | Name, email, password hash, sessions with IP address and user agent (7-day expiry), invitations, verification tokens, TOTP secret when enrolled, per-IP rate-limit counters | Better Auth tables (`apps/dashboard/migrations/`) | Auth D1 (`eccos-auth`, EU), separate from message data |
 | Contract acceptance (dashboard) | Which contract version a workspace accepted: organization id, user id, version, console language, time. Kept when the user or the workspace is deleted | `contractAcceptance` (`apps/dashboard/migrations/`) | Auth D1 (`eccos-auth`, EU) |
 | Console audit events | User id and email, organization and account ids, resource ids, outcome. No message content, customer numbers or secrets (`apps/dashboard/src/server/audit.ts`) | Worker structured log | Cloudflare Workers Logs |
@@ -60,10 +61,11 @@ user id (first 16 hex chars of SHA-256 of `eccos:` + the account id). Every quer
 **Conversation history** (the messages and contacts a workspace's WhatsApp conversations are
 made of) is kept until a number is erased or the workspace's window passes. The default is
 **forever**. A workspace can choose to delete conversations after a window of 30 to 3650 days
-in Settings. The window is stored once, on the account in the control plane
+in Settings; one whose owner says it handles health data keeps 90 days at most, or nothing in
+relay-only storage. The window is stored once, on the account in the control plane
 (`conversation_retention_days`), and each WABA's gateway applies it on its hourly sweep, or about once
-a day on a WABA with no traffic. A contact from the phone's address book with no conversation goes when
-the window has passed since its last update. The
+a day on a WABA with no traffic, also in the 30 days after the workspace removes that WABA. A contact
+from the phone's address book with no conversation goes when the window has passed since its last update. The
 windows below apply only to the short relay buffer. A media file has the life of its message: when
 the sweep deletes the last message that references a media id, the gateway deletes that R2 object
 on the same alarm.

@@ -1,9 +1,13 @@
 import { isRedirect } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { HEALTH_DATA_MAX_DAYS } from "@eccos/gateway-contract/health-data";
 import { setConversationRetention, type Result } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
+import { isHealthLimit } from "../../lib/health-data";
 import { useMessages } from "../../i18n/context";
 import { errors, type ErrorCopy } from "../../messages/errors";
+import { healthData } from "../../messages/health-data";
+import { en as healthDataEn } from "../../messages/health-data/en";
 import { settings } from "../../messages/settings";
 import type { SettingsCopy } from "../../messages/settings/en";
 import { en as errorsEn } from "../../messages/errors/en";
@@ -26,17 +30,60 @@ const KEEP_FOREVER = "forever";
 export const RETENTION_CHOICES: ReadonlyArray<{ value: string; days: number | null }> = [
   { value: KEEP_FOREVER, days: null },
   { value: "30", days: 30 },
+  { value: "60", days: 60 },
   { value: "90", days: 90 },
   { value: "365", days: 365 },
 ];
+
+/** What a workspace that handles health data may choose. */
+export const LIMITED_CHOICES = RETENTION_CHOICES.filter(({ days }) => days !== null && days <= HEALTH_DATA_MAX_DAYS);
 
 function choiceOf(days: number | null): string {
   return days === null ? KEEP_FOREVER : String(days);
 }
 
-function labelOf(value: string, m: SettingsCopy["retention"]): string {
+export function labelOf(value: string, m: SettingsCopy["retention"]): string {
   const days = RETENTION_CHOICES.find((item) => item.value === value)?.days;
   return days === undefined ? value : days === null ? m.forever : m.afterDays(days);
+}
+
+/** The window picker, shared with the health data dialog. */
+export function RetentionSelect({
+  id,
+  label,
+  value,
+  choices,
+  wording,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  choices: ReadonlyArray<{ value: string }>;
+  wording: (value: string) => string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <>
+      <label htmlFor={id} className={`mb-1 block ${MACHINE_CLASS}`}>
+        {label}
+      </label>
+      <Select value={value} disabled={disabled} onValueChange={(next) => next && onChange(next)}>
+        <SelectTrigger id={id} size="sm" className="w-full max-w-xs rounded-none">
+          <SelectValue>{wording(value)}</SelectValue>
+        </SelectTrigger>
+        <SelectContent align="start">
+          {choices.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {wording(item.value)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </>
+  );
 }
 
 export type SaveOutcome = { ok: true } | { ok: false; error: string };
@@ -51,10 +98,12 @@ export async function saveRetentionChoice(
   choice: string,
   save: (days: number | null) => Promise<Result<number | null>>,
   failure: ErrorCopy["failure"] = errorsEn.failure,
+  limit: string = healthDataEn.limit.window,
 ): Promise<SaveOutcome> {
   try {
     const res = await save(choice === KEEP_FOREVER ? null : Number(choice));
-    return res.ok ? { ok: true } : { ok: false, error: failureCopy(res, failure).detail };
+    if (res.ok) return { ok: true };
+    return { ok: false, error: isHealthLimit(res) ? limit : failureCopy(res, failure).detail };
   } catch (error) {
     if (isRedirect(error)) throw error;
     return {
@@ -73,20 +122,29 @@ export async function saveRetentionChoice(
  */
 export function ConversationRetentionPanel({
   retention,
+  organizationId,
   relay = false,
+  limited = false,
   onChanged,
 }: {
   retention: Result<number | null>;
+  /** The workspace on screen: the server refuses the window once the session has moved to another. */
+  organizationId: string;
   /** The workspace is relay-only: the window has nothing to act on. */
   relay?: boolean;
+  /** The workspace handles health data: only the windows its limit allows. */
+  limited?: boolean;
   onChanged?: () => void;
 }) {
   const m = useMessages(settings).retention;
+  const limit = useMessages(healthData).limit.window;
   const e = useMessages(errors);
   const saved = retention.ok ? choiceOf(retention.data) : KEEP_FOREVER;
   const [choice, setChoice] = useState(saved);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The health data answer changes the window too.
+  useEffect(() => setChoice(saved), [saved]);
 
   async function onSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -95,8 +153,9 @@ export function ConversationRetentionPanel({
     try {
       const outcome = await saveRetentionChoice(
         choice,
-        (days) => withStepUp(() => setConversationRetention({ data: { days } })),
+        (days) => withStepUp(() => setConversationRetention({ data: { days, organizationId } })),
         e.failure,
+        limit,
       );
       if (!outcome.ok) {
         setError(outcome.error);
@@ -116,24 +175,18 @@ export function ConversationRetentionPanel({
     >
       <SectionFrame>
         {relay ? <p className="mt-0 mb-3 text-sm text-pretty text-muted-foreground">{m.inactive}</p> : null}
+        {limited ? <p className="mt-0 mb-3 text-sm text-pretty text-muted-foreground">{limit}</p> : null}
         {retention.ok ? (
           <form onSubmit={onSave} aria-busy={saving} className="flex flex-col gap-3">
             <div>
-              <label htmlFor="conversation-retention" className={`mb-1 block ${MACHINE_CLASS}`}>
-                {m.label}
-              </label>
-              <Select value={choice} onValueChange={(value) => setChoice(value ?? KEEP_FOREVER)}>
-                <SelectTrigger id="conversation-retention" size="sm" className="w-full max-w-xs rounded-none">
-                  <SelectValue>{labelOf(choice, m)}</SelectValue>
-                </SelectTrigger>
-                <SelectContent align="start">
-                  {RETENTION_CHOICES.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {labelOf(item.value, m)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <RetentionSelect
+                id="conversation-retention"
+                label={m.label}
+                value={choice}
+                choices={limited ? LIMITED_CHOICES : RETENTION_CHOICES}
+                wording={(value) => labelOf(value, m)}
+                onChange={setChoice}
+              />
               {choice !== KEEP_FOREVER ? (
                 <p className="mt-1.5 mb-0 text-xs text-muted-foreground">
                   {m.olderDeleted}

@@ -10,6 +10,7 @@
     "./funnel-mail": "./src/funnel-mail.ts",
     "./broadcast-create": "./src/broadcast-create.ts",
     "./forward-failure": "./src/forward-failure.ts",
-    "./proactive-alerts": "./src/proactive-alerts.ts"
+    "./proactive-alerts": "./src/proactive-alerts.ts",
+    "./health-data": "./src/health-data.ts"
   }
 }

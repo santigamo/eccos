@@ -1,6 +1,6 @@
 # Step-up
 
-Two-factor authentication (TOTP) is optional. For a user who set it up, sensitive console actions need a step-up from the last 15 minutes. The table below lists every one of them: attaching a number, connection links, API keys, conversation retention, the forwarding target, resubscribing, and member changes. A user without TOTP passes; with a step-up older than 15 minutes the console asks for a code again. Reads are not gated.
+Two-factor authentication (TOTP) is optional. For a user who set it up, sensitive console actions need a step-up from the last 15 minutes. The table below lists every one of them: attaching a number, connection links, API keys, conversation retention, the health data answer, the forwarding target, resubscribing, and member changes. A user without TOTP passes; with a step-up older than 15 minutes the console asks for a code again. Reads are not gated.
 
 ## Sub-features
 
@@ -41,7 +41,8 @@ Protected server functions, with the input each recipe step sends. `<org>` is `$
 | `src/server/gateway.ts` | `openConnectLink` | `{"fresh":true}` |
 | `src/server/gateway.ts` | `resubscribe` | `{}` |
 | `src/server/gateway.ts` | `revokeApiKey` | `{"keyId":"key_00000000000000000000000000000000"}` |
-| `src/server/gateway.ts` | `setConversationRetention` | `{"days":30}` |
+| `src/server/gateway.ts` | `setConversationRetention` | `{"days":30,"organizationId":"<org>"}` |
+| `src/server/gateway.ts` | `setHealthData` | `{"handles":false,"days":null,"organizationId":"<org>"}` |
 | `src/server/gateway.ts` | `setSubscriberConfig` | `{"url":"https://subscriber.eccos-verify.example/hook","secret":"verify-subscriber-secret"}` |
 | `src/server/gateway.ts` | `startConnect` | `none` |
 

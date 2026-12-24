@@ -1,4 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
+import type { HealthDataAnswer, HealthDataState } from "@eccos/gateway-contract/health-data";
 import type { ProactiveAlertRef } from "@eccos/gateway-contract/proactive-alerts";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { effectiveSubscriberConfig } from "./effective-target";
@@ -1572,6 +1573,15 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   /** No billing check: what an account keeps is its own choice, paused or not. */
   async setStorageMode(accountId: string, mode: StorageMode): Promise<StorageModeState> {
     return setStorageMode(this.env, requireAccountId(accountId, "accountId is required"), mode);
+  }
+
+  async getHealthData(accountId: string): Promise<HealthDataState> {
+    return getControlPlaneStub(this.env).healthData(requireAccountId(accountId, "accountId is required"));
+  }
+
+  async setHealthData(accountId: string, answer: HealthDataAnswer): Promise<{ retentionDays: number | null }> {
+    const account = requireAccountId(accountId, "accountId is required");
+    return { retentionDays: await getControlPlaneStub(this.env).setHealthData(account, answer) };
   }
 
   async getAccountBilling(accountId: string): Promise<AccountBilling | null> {

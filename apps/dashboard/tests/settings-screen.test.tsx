@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { HEALTH_DATA_LIMIT } from "@eccos/gateway-contract/health-data";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -15,7 +16,8 @@ installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 const { SettingsView } = await import("../src/routes/settings");
 const { rolesLabel } = await import("../src/lib/member-roles");
 const { en: settingsCopy } = await import("../src/messages/settings/en");
-const { ConversationRetentionPanel, RETENTION_CHOICES, saveRetentionChoice } = await import(
+const { en: healthDataCopy } = await import("../src/messages/health-data/en");
+const { ConversationRetentionPanel, LIMITED_CHOICES, RETENTION_CHOICES, saveRetentionChoice } = await import(
   "../src/components/dashboard/conversation-retention"
 );
 
@@ -146,9 +148,9 @@ test("rolesLabel reads a comma-separated role string", () => {
 });
 
 describe("Conversation history control (Settings)", () => {
-  test("renders the control with keep-forever as the default and the three windows", () => {
+  test("renders the control with keep-forever as the default and the four windows", () => {
     const html = renderToStaticMarkup(
-      <SettingsView accountId="account-a" canAdminister retention={{ ok: true, data: null }} />,
+      <SettingsView accountId="account-a" workspace={workspace} canAdminister retention={{ ok: true, data: null }} />,
     );
     expect(html).toContain("Conversation history");
     expect(html).toContain("The short buffer used for forwarding is separate");
@@ -157,20 +159,37 @@ describe("Conversation history control (Settings)", () => {
     expect(RETENTION_CHOICES.map((choice) => (choice.days === null ? settingsCopy.retention.forever : settingsCopy.retention.afterDays(choice.days)))).toEqual([
       "Keep forever",
       "Delete after 30 days",
+      "Delete after 60 days",
       "Delete after 90 days",
       "Delete after 365 days",
     ]);
   });
 
+  test("a workspace that handles health data is offered only the windows its limit allows, and told why", () => {
+    expect(LIMITED_CHOICES.map((choice) => choice.days)).toEqual([30, 60, 90]);
+    const view = (handles: boolean) =>
+      renderToStaticMarkup(
+        <SettingsView
+          accountId="account-a"
+          workspace={workspace}
+          canAdminister
+          retention={{ ok: true, data: 90 }}
+          healthData={{ healthNumber: false, answer: { handles, at: 1 }, needsWindow: false, canAnswer: false, viewer: "user-1" }}
+        />,
+      );
+    expect(view(true)).toContain(healthDataCopy.limit.window);
+    expect(view(false)).not.toContain(healthDataCopy.limit.window);
+  });
+
   test("the control is quiet until a window is chosen, then says what it deletes", () => {
     const forever = renderToStaticMarkup(
-      <ConversationRetentionPanel retention={{ ok: true, data: null }} />,
+      <ConversationRetentionPanel organizationId="org-a" retention={{ ok: true, data: null }} />,
     );
     expect(forever).not.toContain("Older conversations and contacts are deleted");
     expect(forever).toContain("disabled");
 
     const windowed = renderToStaticMarkup(
-      <ConversationRetentionPanel retention={{ ok: true, data: 90 }} />,
+      <ConversationRetentionPanel organizationId="org-a" retention={{ ok: true, data: 90 }} />,
     );
     expect(windowed).toContain("Delete after 90 days");
     expect(windowed).toContain("Older conversations and contacts are deleted");
@@ -179,6 +198,7 @@ describe("Conversation history control (Settings)", () => {
   test("a refusal from the server on a stale root flag still reads as a refusal, not a control", () => {
     const html = renderToStaticMarkup(
       <ConversationRetentionPanel
+        organizationId="org-a"
         retention={{ ok: false, kind: "forbidden", reason: "missing-permission", error: "missing" }}
       />,
     );
@@ -188,7 +208,7 @@ describe("Conversation history control (Settings)", () => {
 
   test("the copy keeps to plain sentences and no em dash", () => {
     const html = renderToStaticMarkup(
-      <ConversationRetentionPanel retention={{ ok: true, data: 30 }} />,
+      <ConversationRetentionPanel organizationId="org-a" retention={{ ok: true, data: 30 }} />,
     );
     expect(html).not.toContain("—");
     expect(html).not.toContain("–");
@@ -211,10 +231,44 @@ describe("message storage (Settings)", () => {
   test("the conversation window says it has no effect in relay-only, and nothing otherwise", () => {
     const view = (mode: "relay" | "full") =>
       renderToStaticMarkup(
-        <SettingsView accountId="account-a" canAdminister retention={{ ok: true, data: 90 }} storageMode={{ ...relay, mode }} />,
+        <SettingsView accountId="account-a" workspace={workspace} canAdminister retention={{ ok: true, data: 90 }} storageMode={{ ...relay, mode }} />,
       );
     expect(view("relay")).toContain(settingsCopy.retention.inactive);
     expect(view("full")).not.toContain(settingsCopy.retention.inactive);
+  });
+});
+
+describe("health data (Settings)", () => {
+  const answered = (handles: boolean, canAnswer = false) => ({ healthNumber: false, answer: { handles, at: Date.UTC(2026, 11, 12, 12) }, needsWindow: false, canAnswer, viewer: "user-1" });
+  const members = { ok: true as const, data: { organizationId: "org-a", members: [{ id: "m-1", name: "Ada", email: "ada@example.com" }] } };
+  const view = (props: Partial<Parameters<typeof SettingsView>[0]>) =>
+    renderToStaticMarkup(<SettingsView accountId="account-a" workspace={workspace} membersWithoutTwoFactor={members} {...props} />);
+
+  test("an owner is asked without a health number too", () => {
+    const html = view({ canAdminister: true, healthData: { ...answered(false, true), answer: null } });
+    for (const line of [healthDataCopy.question, healthDataCopy.notRegular, healthDataCopy.panel.unanswered, healthDataCopy.panel.answerYes]) expect(html).toContain(line);
+  });
+
+  test.each([true, false])("any other role reads the answer and gets no control (administers: %s)", (canAdminister) => {
+    const html = view({ canAdminister, healthData: answered(true) });
+    expect(html).toContain('id="health-data"');
+    expect(html).toContain("Answered on 12 Dec 2026.");
+    expect(html).toContain(healthDataCopy.panel.ownerOnly);
+    expect(html).not.toContain(healthDataCopy.panel.changeToNo);
+  });
+
+  test("owners and admins see who has no two-factor while the answer is yes, and nobody else does", () => {
+    expect(view({ canAdminister: true, healthData: answered(true) })).toContain("ada@example.com");
+    expect(view({ canAdminister: true, healthData: answered(false) })).not.toContain("ada@example.com");
+    expect(view({ canAdminister: false, healthData: answered(true) })).not.toContain("ada@example.com");
+    expect(view({ canAdminister: true, healthData: answered(true), membersWithoutTwoFactor: { ok: true, data: { organizationId: "org-a", members: [] } } })).toContain(healthDataCopy.members.none);
+    expect(
+      view({ canAdminister: true, healthData: answered(true), membersWithoutTwoFactor: { ok: false, kind: "unreachable", error: "down" } }),
+    ).toContain(healthDataCopy.members.unreadable);
+  });
+
+  test("a gateway without the question leaves the row out", () => {
+    expect(view({ canAdminister: true, healthData: null })).not.toContain('id="health-data"');
   });
 });
 
@@ -237,6 +291,11 @@ describe("saveRetentionChoice (the Save outcome)", () => {
       error: "fetch failed: ECONNREFUSED",
     }));
     expect(outcome).toEqual({ ok: false, error: "fetch failed: ECONNREFUSED" });
+  });
+
+  test("a window refused for health data says so, never the gateway's code", async () => {
+    const refusal = { ok: false, kind: "forbidden", code: HEALTH_DATA_LIMIT, error: HEALTH_DATA_LIMIT } as const;
+    expect(await saveRetentionChoice("365", async () => refusal)).toEqual({ ok: false, error: healthDataCopy.limit.window });
   });
 
   test("a save that never reaches the server is reported, not left unhandled, and a retry can succeed", async () => {

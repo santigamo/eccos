@@ -4,8 +4,11 @@ import { Page } from "../ui";
 import {
   getBilling,
   getConversationRetention,
+  getMembersWithoutTwoFactor,
   type BillingState,
   type Failure,
+  type HealthDataView,
+  type MembersWithoutTwoFactor,
   type Result,
   type StorageModeView,
 } from "../server/gateway";
@@ -17,6 +20,7 @@ import { settings } from "../messages/settings";
 import { rootRole } from "../lib/root-role";
 import { BillingPanel } from "../components/dashboard/billing-panel";
 import { ConversationRetentionPanel } from "../components/dashboard/conversation-retention";
+import { HealthDataPanel } from "../components/dashboard/health-data";
 import { StorageModePanel } from "../components/dashboard/storage-mode";
 import { TwoFactorPanel } from "../components/dashboard/two-factor";
 import { WorkspacePanel, type WorkspaceView } from "../components/dashboard/workspace-panel";
@@ -27,15 +31,15 @@ import { ConnectedAgentsPanel } from "../components/dashboard/connected-agents";
 
 /**
  * Settings: the workspace itself, then billing and conversation history for a
- * role that may administer them, then message storage and the signed-in user's
- * own two-factor authentication, for every role. `requires: "none"`, because nothing here
+ * role that may administer them, then message storage, health data and the signed-in
+ * user's own two-factor authentication, for every role. `requires: "none"`, because nothing here
  * waits on a number.
  */
 export const Route = createFileRoute("/settings")({
   staleTime: CONFIG_STALE_MS,
   // Not gated on the role: the root may still be loading or stale. A role the
   // page refuses gets cheap refusals here, and the view does not render them.
-  loader: () => Promise.all([getConversationRetention(), getBilling(), listConnectedAgents().catch(() => null)]),
+  loader: () => Promise.all([getConversationRetention(), getBilling(), listConnectedAgents().catch(() => null), getMembersWithoutTwoFactor()]),
   component: SettingsPage,
   pendingComponent: SettingsPending,
 });
@@ -51,7 +55,7 @@ function SettingsPending() {
 
 function SettingsPage() {
   const root = useLoaderData({ from: "__root__" });
-  const [retention, billing, connectedAgents] = Route.useLoaderData();
+  const [retention, billing, connectedAgents, membersWithoutTwoFactor] = Route.useLoaderData();
   const router = useRouter();
   const state = root.ok ? root.data : null;
   const accountId =
@@ -71,14 +75,16 @@ function SettingsPage() {
       billingOn={role?.billing}
       retention={retention}
       storageMode={root.storageMode}
+      healthData={root.healthData}
+      membersWithoutTwoFactor={membersWithoutTwoFactor}
       twoFactorEnabled={root.user?.twoFactorEnabled}
       connectedAgents={connectedAgents}
       billing={billing.ok ? billing.data : null}
       onChanged={() => void invalidatePage(router)}
       // The root holds the name the workspace switcher shows.
       onRenamed={() => void invalidateRoutes(router, rootRouteId)}
-      // The root holds the mode every screen reads.
-      onStorageChanged={() => invalidateRoutes(router, "/settings", rootRouteId)}
+      // The root holds the mode every screen reads, and whether the health data answer needs another window.
+      onHistoryChanged={() => invalidateRoutes(router, "/settings", rootRouteId)}
     />
   );
 }
@@ -92,12 +98,14 @@ export function SettingsView({
   billingOn = false,
   retention,
   storageMode,
+  healthData,
+  membersWithoutTwoFactor,
   twoFactorEnabled,
   connectedAgents,
   billing,
   onChanged,
   onRenamed,
-  onStorageChanged,
+  onHistoryChanged,
 }: {
   /** The root read failed: its failure is the page, not a role refusal. */
   rootFailure?: Failure | null;
@@ -109,6 +117,9 @@ export function SettingsView({
   retention?: Result<number | null>;
   /** Null when it could not be read. */
   storageMode?: StorageModeView | null;
+  /** Null when it could not be read, or the gateway does not have it yet: no row. */
+  healthData?: HealthDataView | null;
+  membersWithoutTwoFactor?: Result<MembersWithoutTwoFactor>;
   /** The signed-in user's own; undefined while the root has no user. */
   twoFactorEnabled?: boolean;
   /** The agents the user connected to this workspace; null when they could not be read. */
@@ -117,7 +128,8 @@ export function SettingsView({
   billing?: BillingState | null;
   onChanged?: () => void;
   onRenamed?: () => void;
-  onStorageChanged?: () => unknown;
+  /** What Eccos keeps changed: the history window, the storage mode or the health data answer. */
+  onHistoryChanged?: () => unknown;
 }) {
   const m = useMessages(settings);
   return (
@@ -132,16 +144,32 @@ export function SettingsView({
               {canAdminister ? (
                 <>
                   {billing ? <BillingPanel billing={billing} /> : null}
-                  {retention ? (
-                    <ConversationRetentionPanel retention={retention} relay={storageMode?.mode === "relay"} onChanged={onChanged} />
+                  {retention && workspace ? (
+                    <ConversationRetentionPanel
+                      key={workspace.id}
+                      retention={retention}
+                      organizationId={workspace.id}
+                      relay={storageMode?.mode === "relay"}
+                      limited={healthData?.answer?.handles}
+                      onChanged={onHistoryChanged}
+                    />
                   ) : null}
                 </>
               ) : (
                 <RoleNote copy={{ title: m.adminOnly.title, detail: m.adminOnly.detail(billingOn) }} />
               )}
               {storageMode === undefined || !workspace ? null : (
-                <StorageModePanel state={storageMode} organizationId={workspace.id} onChanged={onStorageChanged} />
+                <StorageModePanel state={storageMode} organizationId={workspace.id} onChanged={onHistoryChanged} />
               )}
+              {healthData && workspace ? (
+                <HealthDataPanel
+                  key={workspace.id}
+                  view={healthData}
+                  organizationId={workspace.id}
+                  members={canAdminister ? membersWithoutTwoFactor : undefined}
+                  onChanged={onHistoryChanged}
+                />
+              ) : null}
             </>
           ) : null}
           {twoFactorEnabled === undefined ? null : <TwoFactorPanel enabled={twoFactorEnabled} />}

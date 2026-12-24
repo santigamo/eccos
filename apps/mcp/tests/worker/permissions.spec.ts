@@ -18,6 +18,11 @@ const clients = {
     listAccountResources,
     issueApiKey: vi.fn(),
     eraseByPhone: vi.fn(),
+    setStorageMode: vi.fn(),
+    previewStorageMode: vi.fn(),
+    setConversationRetention: vi.fn(),
+    getHealthData: vi.fn(),
+    setHealthData: vi.fn(),
     createSecretClaim,
     resolveSecretClaim: vi.fn(),
     redeemSecretClaim: vi.fn(),
@@ -60,8 +65,8 @@ describe("capabilities", () => {
       for (const method of ["setSubscriberConfig", "setAccountWebhook", "setPlatformReturnOrigin", "removeAccountWaba"]) {
         expect(method in gateway).toBe(false);
       }
-      // So does what a workspace keeps (relay-only).
-      for (const method of ["setStorageMode", "previewStorageMode"]) {
+      // So does what a workspace keeps (relay-only, the conversation window and the health data answer).
+      for (const method of ["setStorageMode", "previewStorageMode", "setConversationRetention", "getHealthData", "setHealthData"]) {
         expect(method in gateway).toBe(false);
       }
       expect("requestElevation" in console).toBe(false);

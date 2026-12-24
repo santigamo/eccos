@@ -12,7 +12,7 @@ describe("removeNumberCopy", () => {
     const lines = removeNumberCopy({ phones: [phone("1")] });
     expect(lines).toEqual([
       "Eccos stops receiving and sending messages for it, including scheduled sends and broadcasts.",
-      "Conversations and media are kept for 30 days, then deleted. They come back only if this workspace connects this same account again within those 30 days.",
+      "Conversations and media are kept for 30 days, or less if your history window ends sooner, then deleted. They come back only if this workspace connects this same account again within those 30 days.",
       "The number is not deleted in Meta: it stays in your WhatsApp Business account.",
       "To use it with Eccos again, connect it with Add number.",
     ]);

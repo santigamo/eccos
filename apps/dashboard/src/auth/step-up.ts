@@ -26,6 +26,8 @@ export const STEP_UP_ROWS = {
   "conversation-retention": "administer",
   /** Relay-only storage on or off: turning it on deletes every conversation, so only the owner may. */
   "storage-mode": "erase",
+  /** Whether the workspace handles health data: a yes can delete history and a no lifts its limit, so only the owner may. */
+  "health-data": "erase",
   resubscribe: "configure",
   "remove-number": "administer",
   /** Changing or removing the account's forwarding target; setting the first one is plain `configure`. */

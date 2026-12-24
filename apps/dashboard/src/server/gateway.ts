@@ -13,9 +13,11 @@ import { billingEnabled } from "../billing/config";
 import { billingFor, type Billing } from "../billing/context";
 import { selectWaba, type ScopeMode } from "@eccos/gateway-contract/select-waba";
 import { blocksSends } from "@eccos/gateway-contract/billing-status";
+import { HEALTH_DATA_LIMIT, HEALTH_DATA_WINDOWS } from "@eccos/gateway-contract/health-data";
 import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts";
 import { validateAlertRef } from "../lib/proactive-alerts";
 import { linkPeople } from "./connect-link-people";
+import { type MemberWithoutTwoFactor, membersWithoutTwoFactor } from "./two-factor-members";
 import { timedProxy } from "./timing";
 import { classifyFailure } from "./classify-failure";
 import { type BrowserExchangeResult, connectAudit, forBrowser } from "../lib/connect-result";
@@ -195,6 +197,8 @@ export interface Failure {
   error: string;
   /** Which authorization dead end this is. Present for `kind: "forbidden"`. */
   reason?: ForbiddenReason;
+  /** The gateway's own refusal, for the screens that word it (`lib/health-data.ts`). */
+  code?: typeof HEALTH_DATA_LIMIT;
   /**
    * The organizations to choose between. Populated only for
    * `reason: "select-organization"`, where the choice IS the remedy.
@@ -912,9 +916,13 @@ async function withGateway<T>(
       : undefined;
     return { ok: true, data: await fn(timedProxy(getRequest().headers, gateway, "rpc-"), organizationId) };
   } catch (err) {
+    if (isHealthLimitError(err)) return { ok: false, kind: "forbidden", code: HEALTH_DATA_LIMIT, error: HEALTH_DATA_LIMIT };
     return classifyFailure(err);
   }
 }
+
+/** The gateway's refusal crosses the service binding as an error with only its message. */
+const isHealthLimitError = (err: unknown) => err instanceof Error && err.message === HEALTH_DATA_LIMIT;
 
 type ResolvedScope = {
   wabaId: string;
@@ -2161,13 +2169,12 @@ export const getConversationRetention = createServerFn({ method: "GET" }).handle
  * Sets the window for conversation history. `days` is null (keep forever) or a
  * whole number of days within the bounds the control plane enforces too.
  */
-export function validateRetentionInput(input: unknown): { days: number | null } {
-  const days = inputRecord(input).days;
-  if (days === null) return { days: null };
-  if (typeof days !== "number" || !Number.isInteger(days) || days < 30 || days > 3650) {
+export function validateRetentionInput(input: unknown): { days: number | null; organizationId: string } {
+  const { days } = inputRecord(input);
+  if (days !== null && (typeof days !== "number" || !Number.isInteger(days) || days < 30 || days > 3650)) {
     throw new Error("days must be null (keep forever) or a whole number from 30 to 3650");
   }
-  return { days };
+  return { days, ...validateShownWorkspace(input) };
 }
 
 export const setConversationRetention = createServerFn({ method: "POST" })
@@ -2176,15 +2183,22 @@ export const setConversationRetention = createServerFn({ method: "POST" })
     ({ data }): Promise<Result<number | null>> =>
       withGateway(async (gateway) => {
         const { actor, accountId } = await adminActorAccount(gateway, "conversation-retention");
+        const audit = (outcome: "success" | "denied", days: number | null, detail?: string) =>
+          auditEvent({
+            action: "conversation_retention_set",
+            actorUserId: actor.session.userId,
+            organizationId: actor.organizationId,
+            accountId,
+            resource: { days },
+            outcome,
+            detail,
+          });
+        if (actor.organizationId !== data.organizationId) {
+          audit("denied", data.days, "workspace-changed");
+          throw workspaceChanged();
+        }
         const stored = await gateway.setConversationRetention(accountId, data.days);
-        auditEvent({
-          action: "conversation_retention_set",
-          actorUserId: actor.session.userId,
-          organizationId: actor.organizationId,
-          accountId,
-          resource: { days: stored },
-          outcome: "success",
-        });
+        audit("success", stored);
         return stored;
       }),
   );
@@ -2268,11 +2282,94 @@ export const setStorageMode = createServerFn({ method: "POST" })
           audit("success");
           return state;
         } catch (err) {
-          audit("failed");
+          if (isHealthLimitError(err)) audit("denied", HEALTH_DATA_LIMIT);
+          else audit("failed");
           throw err;
         }
       }),
   );
+
+/** `canAnswer`: only an owner may; the server refuses either way. `viewer` is the signed-in user, who dismisses the notice for themselves. */
+export interface HealthDataView {
+  healthNumber: boolean;
+  answer: { handles: boolean; at: number } | null;
+  needsWindow: boolean;
+  canAnswer: boolean;
+  viewer: string;
+}
+
+export const getHealthData = createServerFn({ method: "GET" }).handler(
+  (): Promise<Result<HealthDataView>> =>
+    withGateway(async (gateway) => {
+      const { actor, accountId } = await adminActorAccount(gateway, "view");
+      const [{ healthNumber, answer, needsWindow }, role] = await Promise.all([
+        gateway.getHealthData(accountId),
+        memberRole(requestAuth(), getRequest().headers, actor.organizationId),
+      ]);
+      return {
+        healthNumber,
+        answer: answer && { handles: answer.handles, at: answer.at },
+        needsWindow,
+        canAnswer: roleAllows(role, "erase"),
+        viewer: actor.session.userId,
+      };
+    }),
+);
+
+export function validateHealthDataInput(input: unknown): { handles: boolean; days: number | null; organizationId: string } {
+  const { handles, days } = inputRecord(input);
+  if (typeof handles !== "boolean") throw new Error("handles must be true or false");
+  if (days !== null && !(HEALTH_DATA_WINDOWS as readonly unknown[]).includes(days)) throw new Error("days must be null, 30, 60 or 90");
+  return { handles, days: days as number | null, ...validateShownWorkspace(input) };
+}
+
+/** Whether the workspace handles health data regularly. `days` is the window a yes sets when history is kept for longer than the limit. */
+export const setHealthData = createServerFn({ method: "POST" })
+  .validator(validateHealthDataInput)
+  .handler(
+    ({ data }): Promise<Result<{ retentionDays: number | null }>> =>
+      withGateway(async (gateway) => {
+        const { actor, accountId } = await adminActorAccount(gateway, "health-data");
+        const audit = (outcome: "success" | "denied" | "failed", days: number | null, detail?: string) =>
+          auditEvent({
+            action: "health_data_set",
+            actorUserId: actor.session.userId,
+            organizationId: actor.organizationId,
+            accountId,
+            resource: { handles: data.handles, days },
+            outcome,
+            detail,
+          });
+        if (actor.organizationId !== data.organizationId) {
+          audit("denied", data.days, "workspace-changed");
+          throw workspaceChanged();
+        }
+        try {
+          const saved = await gateway.setHealthData(accountId, { handles: data.handles, userId: actor.session.userId, retentionDays: data.days });
+          audit("success", saved.retentionDays);
+          return saved;
+        } catch (err) {
+          if (isHealthLimitError(err)) audit("denied", data.days, HEALTH_DATA_LIMIT);
+          else audit("failed", data.days);
+          throw err;
+        }
+      }),
+  );
+
+/** The workspace the list is of, which may no longer be the page's. */
+export interface MembersWithoutTwoFactor {
+  organizationId: string;
+  members: MemberWithoutTwoFactor[];
+}
+
+/** For owners and admins of a workspace that handles health data. */
+export const getMembersWithoutTwoFactor = createServerFn({ method: "GET" }).handler(
+  (): Promise<Result<MembersWithoutTwoFactor>> =>
+    withGateway(async () => {
+      const { organizationId } = await requireActor("administer");
+      return { organizationId, members: await membersWithoutTwoFactor(env.DB, organizationId) };
+    }),
+);
 
 function requireBilling(): Billing {
   const billing = billingFor(env);

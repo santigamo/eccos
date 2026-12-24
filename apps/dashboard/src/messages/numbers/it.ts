@@ -132,7 +132,7 @@ export const it: NumbersCopy = {
       "Eccos smette di ricevere e inviare messaggi per questo account, inclusi invii programmati e invii di massa.",
       relay
         ? "Ciò che Eccos conserva di questo account viene eliminato subito, senza aspettare 30 giorni, compresi gli eventi non ancora inoltrati. Non torna nemmeno se ricolleghi l'account."
-        : "Conversazioni e file restano per 30 giorni, poi vengono eliminati. Tornano solo se questo spazio di lavoro ricollega lo stesso account entro quei 30 giorni.",
+        : "Conversazioni e file restano per 30 giorni, o meno se prima scade il periodo della tua cronologia, poi vengono eliminati. Tornano solo se questo spazio di lavoro ricollega lo stesso account entro quei 30 giorni.",
       "Il numero non viene eliminato in Meta: resta nel tuo account WhatsApp Business.",
       "Per usarlo di nuovo con Eccos, collegalo con Aggiungi numero.",
     ],

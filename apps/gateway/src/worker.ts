@@ -454,7 +454,7 @@ app.post("/webhooks/meta", async (c) => {
         if (!waba) return;
         if (isRelayOnly(waba.storage)) {
           // Dropped before it reaches the WABA's object, but for the one answer its status needs.
-          if (refusesHistorySharing(payload, wabaId)) await cp.markHistorySharingOff(wabaId);
+          if (refusesHistorySharing(payload, wabaId)) await cp.markHistorySharingOff(wabaId, waba.accountId);
           syncCaptured = true;
           logEvent("webhook_sync_dropped", cid, 200, { wabaId, fields: fields.join(","), reason: RELAY_ONLY });
           return;

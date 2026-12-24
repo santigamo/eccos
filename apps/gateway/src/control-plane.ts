@@ -67,6 +67,7 @@ import {
   warningAt,
 } from "./funnel";
 import { withTimeout } from "./with-timeout";
+import type { HealthDataAnswer, HealthDataState } from "@eccos/gateway-contract/health-data";
 import type { ProactiveAlert, ProactiveAlertRef } from "@eccos/gateway-contract/proactive-alerts";
 import {
   type AlertFacts,
@@ -144,6 +145,15 @@ import { getGatewayStubForWaba } from "./gateway-stub";
 import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR, SUSPENSION_COLUMNS, suspensionOf, validateSuspensionReason } from "./account-suspension";
 import { WABA_SUSPENDED, WABA_SUSPENSIONS_SCHEMA, storeWabaSuspension, wabaSuspensionOf } from "./waba-suspension";
 import { BULK_PAUSE_COLUMNS, type BulkPauseLift, applyQualityPause, bulkPauseOf, isBulkPauseReason, liftPause, pauseFor368 } from "./bulk-pause";
+import {
+  HEALTH_CATEGORY_COLUMNS,
+  HEALTH_DATA_COLUMNS,
+  type HealthCategoryRead,
+  healthDataOf,
+  requireHealthWindow,
+  storeHealthCategories,
+  storeHealthData,
+} from "./health-data";
 import { PHONE_QUALITY_COLUMNS, type PhoneQualityRead, qualityOf, storeQuality } from "./phone-quality";
 import { PHONE_PINS_SCHEMA, claimPin } from "./phone-pins";
 import { PHONE_STATUS_COLUMNS, resetPhoneStatus, storePhoneStatus } from "./phone-status";
@@ -1050,7 +1060,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_phones_waba
         ON phones (waba_id);`);
       const phoneColumns = this.sql.exec("PRAGMA table_info(phones)").toArray();
-      for (const [column, type] of Object.entries({ ...PHONE_QUALITY_COLUMNS, ...PHONE_STATUS_COLUMNS })) {
+      for (const [column, type] of Object.entries({ ...PHONE_QUALITY_COLUMNS, ...PHONE_STATUS_COLUMNS, ...HEALTH_CATEGORY_COLUMNS })) {
         if (!phoneColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE phones ADD COLUMN ${column} ${type}`);
       }
       this.sql.exec(`CREATE TABLE IF NOT EXISTS connect_states (
@@ -1113,7 +1123,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       for (const [column, type] of Object.entries(SUSPENSION_COLUMNS)) {
         if (!accountColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
       }
-      for (const [column, type] of Object.entries(STORAGE_COLUMNS)) {
+      for (const [column, type] of Object.entries({ ...STORAGE_COLUMNS, ...HEALTH_DATA_COLUMNS })) {
         if (!accountColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
       }
       addImmediatePurge(this.sql);
@@ -1326,17 +1336,19 @@ export class EccosControlPlane extends DurableObject<Env> {
     return this.conversationRetentionOf(this.requireAccount(accountId));
   }
 
-  /** The retention of the account that owns a WABA, asked by the WABA's gateway on
-   * its retention tick. Null for an unknown WABA, so the caller deletes nothing, and for one that is now another
-   * account's than `dataOwner`, whose data the object still holds: one workspace's window never prunes another's. */
+  /** The retention of the account whose data a WABA's gateway holds, asked on its retention tick: `dataOwner`, else
+   * the one that removed it, else the registered one. Null, so the caller deletes nothing, unless the registry or the
+   * removal names that account: one workspace's window never prunes another's. */
   getConversationRetentionDaysForWaba(wabaId: string, dataOwner: string | null = null): { days: number | null } | null {
     const id = validateWabaId(wabaId, "wabaId");
-    const owner = dataOwner ?? removedOwnerOf(this.sql, id);
+    const registered = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", id).toArray()[0]?.account_id ?? null;
+    const removed = removedOwnerOf(this.sql, id);
     const row = this.sql
       .exec(
-        "SELECT a.conversation_retention_days AS days FROM wabas w JOIN accounts a ON a.account_id = w.account_id WHERE w.waba_id = ? AND w.account_id = COALESCE(?, w.account_id)",
-        id,
-        owner,
+        "SELECT conversation_retention_days AS days FROM accounts WHERE account_id = ? AND account_id IN (?, ?)",
+        dataOwner ?? removed ?? registered,
+        removed,
+        registered,
       )
       .toArray()[0];
     return row ? { days: (row.days as number | null) ?? null } : null;
@@ -1597,6 +1609,12 @@ export class EccosControlPlane extends DurableObject<Env> {
     return statusChange;
   }
 
+  /** Keeps, for the WABA's numbers, whether Meta's business category is health (`health-data.ts`). */
+  recordHealthCategories(accountId: string, wabaId: string, read: HealthCategoryRead[]): void {
+    const id = validateWabaId(wabaId, "wabaId");
+    if (this.ownsWaba(accountId, id)) storeHealthCategories(this.sql, id, read);
+  }
+
   /** Keeps the portfolio Meta says owns the WABA; null (an unanswered read) keeps what was known. */
   recordWabaOwner(accountId: string, wabaId: string, owner: OwnerBusiness | null): void {
     const id = validateWabaId(wabaId, "wabaId");
@@ -1682,12 +1700,24 @@ export class EccosControlPlane extends DurableObject<Env> {
   setConversationRetentionDays(accountId: string, days: number | null): number | null {
     const id = this.requireAccount(accountId);
     const value = validateConversationRetentionDays(days);
+    requireHealthWindow(this.sql, id, value);
     this.sql.exec(
       "UPDATE accounts SET conversation_retention_days = ? WHERE account_id = ?",
       value,
       id,
     );
     return value;
+  }
+
+  healthData(accountId: string): HealthDataState {
+    return healthDataOf(this.sql, this.requireAccount(accountId));
+  }
+
+  /** Stores the answer and the window it sets, both or neither; returns the stored window. */
+  setHealthData(accountId: string, answer: HealthDataAnswer): number | null {
+    const id = this.requireAccount(accountId);
+    const retentionDays = validateConversationRetentionDays(answer.retentionDays);
+    return this.ctx.storage.transactionSync(() => storeHealthData(this.sql, id, { ...answer, retentionDays }));
   }
 
   storageMode(accountId: string): StorageModeState {
@@ -4101,14 +4131,17 @@ export class EccosControlPlane extends DurableObject<Env> {
    * off (`2593109`), as the history webhook reports it after the handoff. Only a
    * coexistence onboarding owes that sync, so any other WABA is left untouched.
    * Idempotent: applying the same refusal again writes the same row.
+   * `dataOwner` is the account whose data the WABA's gateway holds, else the one that removed it: a refusal
+   * left from the previous owner never marks the next one's sync.
    */
-  markHistorySharingOff(wabaId: string): void {
+  markHistorySharingOff(wabaId: string, dataOwner: string | null = null): void {
     const id = validateWabaId(wabaId, "wabaId");
     const historyRequestId = syncUnavailableMarker("history_sharing_off");
     const row = this.sql
       .exec(
-        `SELECT ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ? AND onboarding_type = 'coexistence'`,
+        `SELECT ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ? AND onboarding_type = 'coexistence' AND account_id = COALESCE(?, account_id)`,
         id,
+        dataOwner ?? removedOwnerOf(this.sql, id),
       )
       .toArray()[0];
     if (!row) return;

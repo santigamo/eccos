@@ -132,7 +132,7 @@ export const pt: NumbersCopy = {
       "O Eccos deixa de receber e enviar mensagens por ela, incluindo envios agendados e transmissões.",
       relay
         ? "O que o Eccos guarda desta conta é excluído na hora, sem esperar 30 dias, incluindo os eventos ainda não reenviados. Isso não volta nem se você conectar a conta de novo."
-        : "Conversas e mídias ficam guardadas por 30 dias e depois são excluídas. Elas só voltam se este espaço de trabalho conectar a mesma conta de novo dentro desses 30 dias.",
+        : "Conversas e mídias ficam guardadas por 30 dias, ou menos se o prazo do seu histórico vencer antes, e depois são excluídas. Elas só voltam se este espaço de trabalho conectar a mesma conta de novo dentro desses 30 dias.",
       "O número não é excluído na Meta: ele continua na sua conta do WhatsApp Business.",
       "Para usá-lo com o Eccos de novo, conecte-o com Adicionar número.",
     ],

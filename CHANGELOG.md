@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+### Workspaces that handle health data
+
+- When a connected number is in WhatsApp's health category, an owner is asked whether the workspace handles
+  health data regularly, in a notice they can dismiss. Any owner can answer or change it in Settings, with or
+  without such a number; the other roles see the answer.
+- While the answer is yes, conversations are kept for 90 days at most: answering yes with a longer window asks
+  for 30, 60 or 90 days, and the gateway refuses a longer one, or leaving relay-only with one
+  (`health_data_retention_limit`). Settings lists for owners and admins which members have no two-factor.
+  Messages, the API and forwarding are not affected.
+- Conversation history can also be kept for 60 days, in any workspace.
+- In every workspace with a conversation window, a removed WhatsApp account's conversations keep following it during
+  the 30 days they are kept. This applies to accounts already removed when the gateway is deployed.
+- Changing the conversation window is refused when the session has moved to another workspace in another tab.
+- On an existing install: deploy the gateway before the console.
+
 ### Workspaces accept the contract
 
 - With `CONTRACT_VERSION`, its URLs and its date set on the console, creating a workspace accepts that

@@ -71,6 +71,9 @@ Eccos stores conversations again from that moment. Nothing that was deleted come
 that arrived while it was on do not appear in the console's conversations. The chat history of a WhatsApp
 Business app number connected while it was on cannot be imported later: Meta sends it only once.
 
+A workspace whose owner said in **Settings** that it handles health data keeps conversations for 90 days at
+most. If its **Conversation history** window is longer, choose 90 days or less before you turn relay-only off.
+
 ## Limits
 
 - **Message ids can reveal the customer.** Meta's message ids (`wamid...`) can contain the customer's

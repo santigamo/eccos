@@ -4025,7 +4025,7 @@ export class EccosGateway extends DurableObject<Env> {
    * call succeeds, so a failed call is retried by the next wake. Returns true once recorded. */
   private async recordHistorySharingOff(waba: string): Promise<boolean> {
     try {
-      await getControlPlaneStub(this.env).markHistorySharingOff(waba);
+      await getControlPlaneStub(this.env).markHistorySharingOff(waba, this.ownerAccount());
     } catch (error) {
       console.warn(
         JSON.stringify({ level: "warn", area: "history", event: "sharing-off-not-recorded", wabaId: waba, error: String(error).slice(0, 200) }),
