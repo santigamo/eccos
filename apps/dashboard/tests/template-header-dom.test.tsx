@@ -41,7 +41,7 @@ mock.module("../src/server/gateway", () => ({
   },
 }));
 
-const { act } = await import("react");
+const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { TemplateEditor } = await import("../src/components/templates/template-editor");
 const { LocaleProvider } = await import("../src/i18n/context");
@@ -143,4 +143,21 @@ test("a refused edit reads in the console's language", async () => {
   await act(async () => button("Enviar Español")?.click());
   expect(host.textContent).toContain("Vuelve a subir el archivo del encabezado");
   close();
+});
+
+test("a language added from one that is not the first copies that one's header", async () => {
+  const plain = { ...row, id: "76", language: "en_US", components: [{ type: "BODY", text: "Merry Christmas" }] };
+  function Page() {
+    const [language, setLanguage] = useState("es");
+    return (
+      <TemplateEditor mode="edit" add wabaId="W" businessName="Biz" phones={[]} rows={[plain, row]} name="promo" language={language} onLanguage={setLanguage} />
+    );
+  }
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<LocaleProvider initial="en"><Page /></LocaleProvider>));
+  expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain("en_GB");
+  expect(host.textContent).toContain("The sample Meta already has");
+  act(() => root.unmount());
 });
