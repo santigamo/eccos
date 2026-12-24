@@ -9,9 +9,6 @@ import type { Answer, Check } from "./connect-checklist";
 import type { PickedBlocker } from "./connect-trouble";
 import { isFinishEvent, type ConnectPath, type SessionEvent } from "./embedded-signup";
 
-/** Where the email verification link lands (signup's `callbackURL`): the first signed-in page. */
-export const VERIFIED_PARAM = "verified";
-
 /** What the document needs to load the tracker. Null config ⇒ analytics off. */
 export interface AnalyticsConfig {
   scriptUrl: string;
@@ -106,51 +103,6 @@ export function trackSessionEvent(
   if (isFinishEvent(event.event)) track("es_finish");
   else if (event.event === "CANCEL") track("es_cancel", event.currentStep ? { step: event.currentStep } : {});
   else if (event.event === "ERROR") track("es_error", event.errorCode ? { code: event.errorCode } : {});
-}
-
-/**
- * Ties the anonymous visit that led to signing in (the landing, sign-up and sign-in pages) to the
- * user: one `signed_in` event sent without the distinct id, so Umami keeps it in that visit's
- * IP+UA session, carrying the hashed id as data. Analysis joins the two sessions on it. Only where
- * the tracker would send (loaded, not opted out, no Do Not Track, an allowed hostname); `keepalive`
- * lets it outlive the navigation that follows.
- */
-export function linkVisit(analytics: AnalyticsConfig | null): void {
-  if (!analytics?.userId || !mayLinkVisit() || !allowedHostname(analytics)) return;
-  try {
-    void fetch(new URL("api/send", analytics.scriptUrl), {
-      method: "POST",
-      keepalive: true,
-      credentials: "omit",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "event",
-        payload: {
-          website: analytics.websiteId,
-          hostname: window.location.hostname,
-          url: window.location.pathname,
-          name: "signed_in",
-          data: { user: analytics.userId },
-        },
-      }),
-    }).catch(() => {});
-  } catch {}
-}
-
-/** The tracker loaded and its own opt-outs (`?nostats`, Do Not Track) are off. */
-export function mayLinkVisit(): boolean {
-  if (typeof window === "undefined" || !window.umami) return false;
-  try {
-    if (window.localStorage.getItem("umami.disabled")) return false;
-  } catch {}
-  const dnt = (navigator as { doNotTrack?: string | null }).doNotTrack ?? (window as { doNotTrack?: string }).doNotTrack;
-  return dnt !== "1" && dnt !== "yes";
-}
-
-/** The tracker's `data-domains` gate. */
-function allowedHostname(analytics: AnalyticsConfig): boolean {
-  const domains = analytics.domains?.split(",").map((domain) => domain.trim()).filter(Boolean) ?? [];
-  return domains.length === 0 || domains.includes(window.location.hostname);
 }
 
 export interface UmamiTracker {

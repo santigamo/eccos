@@ -1,0 +1,38 @@
+---
+import type { MarkdownInstance } from "astro";
+import SiteLayout from "../layouts/SiteLayout.astro";
+
+/** A legal text written in Markdown (src/legal/), published in Spanish and English. */
+interface Props {
+  document: MarkdownInstance<Record<string, unknown>>;
+  title: string;
+  description: string;
+  /** The page search engines index; the fixed address of a version points at the current one. */
+  canonical: string;
+  active: "terms" | "privacy";
+  locale: "en" | "es";
+  otherLanguage: string;
+  pdf?: string;
+}
+
+const { document, title, description, canonical, active, locale, otherLanguage, pdf } = Astro.props;
+const { Content } = document;
+const other = locale === "es" ? "en" : "es";
+/** Only the current text declares its twin: a version's fixed address already names it as canonical. */
+const current = new URL(canonical).pathname === Astro.url.pathname.replace(/\/$/, "");
+const urls = { [locale]: canonical, [other]: new URL(otherLanguage, canonical).href };
+---
+<SiteLayout title={title} description={description} canonical={canonical} active={active} locale={locale}>
+  <Fragment slot="head">
+    {current && <link rel="alternate" hreflang="en" href={urls.en}>}
+    {current && <link rel="alternate" hreflang="es" href={urls.es}>}
+    {current && <link rel="alternate" hreflang="x-default" href={urls.en}>}
+  </Fragment>
+  <main class="shell doc legal-doc" id="main">
+    <p class="legal-links">
+      <a href={otherLanguage} lang={other} hreflang={other}>{other === "es" ? "Español" : "English"}</a>
+      {pdf && <a href={pdf} download>{locale === "es" ? "Descargar en PDF" : "Download as PDF"}</a>}
+    </p>
+    <Content />
+  </main>
+</SiteLayout>

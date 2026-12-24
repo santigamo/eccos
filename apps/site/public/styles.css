@@ -1392,12 +1392,48 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .doc ul { margin: 0 0 15px; padding-left: 20px; color: var(--muted); }
 .doc li { margin-bottom: 11px; }
 .doc li:last-child { margin-bottom: 0; }
+.doc code { overflow-wrap: anywhere; }
 
 .doc .identity { margin: 26px 0 0; }
 
 .doc h3 { margin: 28px 0 8px; font-size: 1.0625rem; font-weight: 600; }
 .doc h2 + h3 { margin-top: 0; }
 .faq-topics { margin-top: 26px; }
+
+/* The contract and the privacy policy, written in Markdown. */
+.legal-doc > * { max-width: var(--measure); }
+.legal-doc h1:not(:first-of-type) { margin-top: 72px; font-size: clamp(1.625rem, 4vw, 2.25rem); }
+.legal-doc h2 { margin-top: 46px; }
+.legal-doc p,
+.legal-doc li { overflow-wrap: anywhere; }
+.legal-links { display: flex; flex-wrap: wrap; gap: 20px; font-size: 0.9375rem; }
+.legal-doc table { display: block; max-width: 100%; margin: 0 0 22px; overflow-x: auto; border-collapse: collapse; font-size: 0.9375rem; }
+.legal-doc th,
+.legal-doc td { min-width: 150px; padding: 12px 14px 12px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; color: var(--muted); }
+.legal-doc th { color: var(--text); font-weight: 500; }
+
+@media print {
+  /* Ink on paper, whatever theme the visitor reads in. */
+  :root,
+  :root[data-theme="dark"] {
+    --text: #0b141a;
+    --muted: rgba(11, 20, 26, 0.78);
+    --faint: rgba(11, 20, 26, 0.6);
+    --line: rgba(11, 20, 26, 0.18);
+    --ink-green: #0b7a4b;
+    --ink-teal: #0a6b5c;
+  }
+  body { background: none; }
+  body::after { display: none; }
+  .masthead, .foot, .skip, .legal-links { display: none; }
+  .legal-doc { padding: 0; border: 0; }
+  .legal-doc > * { max-width: none; }
+  .legal-doc table { display: table; }
+  .legal-doc th,
+  .legal-doc td { min-width: 0; }
+  .legal-doc h1,
+  .legal-doc h2 { break-after: avoid; }
+}
 
 .note {
   padding: 18px 20px;
@@ -1519,6 +1555,7 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
   /* The legal/404 mastheads have no drawer; when their bar wraps at narrow
      widths the toggle would sit orphaned at the left of its own row. */
   .masthead:not(.has-menu) .bar-end { margin-left: auto; }
+  .masthead:not(.has-menu) .nav { flex-wrap: wrap; gap: 8px 20px; }
 
   /* without JS the bar simply wraps, so every link stays reachable */
   html:not(.js) .masthead.has-menu .shell { flex-wrap: wrap; padding-block: 10px; }

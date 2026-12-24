@@ -29,7 +29,7 @@ import { ContractContext } from "../components/dashboard/contract-notice"
 import { getContract } from "../server/contract"
 import { invalidateRoutes } from "../lib/invalidate"
 import { Toaster } from "../components/ui/sonner"
-import { AnalyticsScripts, LinkVerifiedVisit, VERIFIED_PARAM } from "../components/analytics"
+import { AnalyticsScripts } from "../components/analytics"
 import { getAnalyticsConfig } from "../server/analytics"
 import { CopilotWidget } from "../components/copilot"
 import { loadCopilotWidget } from "../lib/copilot"
@@ -281,11 +281,9 @@ export function rootRedirect(pathname: string, state: RootState): "/onboarding" 
   return undefined
 }
 
-/** A verified sign-up's first page is often redirected (to /onboarding): its marker goes along. */
-function redirectFor(location: { pathname: string; search: Record<string, unknown> }, state: RootState): void {
+function redirectFor(location: { pathname: string }, state: RootState): void {
   const to = rootRedirect(location.pathname, state)
-  if (!to) return
-  throw String(location.search[VERIFIED_PARAM]) === "1" ? redirect({ href: `${to}?${VERIFIED_PARAM}=1` }) : redirect({ to })
+  if (to) throw redirect({ to })
 }
 
 /** The setup window's timers while billing is on and the workspace has not subscribed; null otherwise. */
@@ -445,7 +443,6 @@ function RootDocument({
             event, and the pre-auth screens navigate too. */}
         <RouteProgress />
         {lanternExempt ? null : <CursorLight />}
-        <LinkVerifiedVisit analytics={analytics} />
         {children}
         <Toaster closeButton />
         <Scripts />

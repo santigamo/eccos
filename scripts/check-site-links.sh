@@ -73,7 +73,7 @@ PY
 done
 
 # Language wiring: every page that has alternates declares the full set
-# (es, en, it, pt, x-default), each pointing at a page that exists; the page
+# (es, en, it, pt, x-default; the legal texts, en, es and x-default), each pointing at a page that exists; the page
 # itself is one of them, its canonical is its own alternate, <html lang> is its
 # language, and every JSON-LD block parses.
 if ! python3 - <<'PY'
@@ -88,6 +88,8 @@ def route(url):
 
 def lang_of(path):
     m = re.match(r"^/(en|it|pt)(/|$)", path)
+    if re.match(r"^/(terms|privacy)(/|$)", path):
+        return "es" if path.endswith("/es") else "en"
     return m.group(1) if m else "es"
 
 for file in glob.glob("**/*.html", recursive=True):
@@ -101,11 +103,12 @@ for file in glob.glob("**/*.html", recursive=True):
     if not alts:
         continue
     found = dict(alts)
-    if sorted(found) != sorted(LANGS + ["x-default"]):
+    legal = file.startswith(("terms/", "privacy/"))
+    if sorted(found) != sorted((["en", "es"] if legal else LANGS) + ["x-default"]):
         bad.append(f"{file}: hreflang set is {sorted(found)}")
         continue
-    if found["x-default"] != found["es"]:
-        bad.append(f"{file}: x-default is not the Spanish page")
+    if found["x-default"] != found["en" if legal else "es"]:
+        bad.append(f"{file}: x-default is not the {'English' if legal else 'Spanish'} page")
     sets[("/" + os.path.dirname(file)).rstrip("/") or "/"] = found
     for lang, url in found.items():
         target = route(url)

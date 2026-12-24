@@ -17,7 +17,6 @@ import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { deleteSessionCookie } from "better-auth/cookies";
 import { generateRandomString } from "better-auth/crypto";
-import { VERIFIED_PARAM } from "../lib/analytics";
 import { TWO_FACTOR_PARAM } from "./redirect-target";
 
 /** The two-factor plugin's cookie name and default challenge lifetime. */
@@ -27,8 +26,6 @@ const CHALLENGE_SECONDS = 600;
 /** Where the challenge lands: /signin, keeping the page (or the agent authorization) the sign-in was for. */
 export function challengeURL(destination: string | null | undefined, baseURL: string): string {
   const target = new URL(destination || "/", baseURL);
-  // The code step links the visit itself (`finishSignIn`), so the landing must not link it again.
-  target.searchParams.delete(VERIFIED_PARAM);
   const query = new URLSearchParams({ [TWO_FACTOR_PARAM]: "1" });
   if (target.pathname === "/api/auth/oauth2/authorize") {
     for (const [key, value] of target.searchParams) query.append(key, value);

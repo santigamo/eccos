@@ -193,7 +193,7 @@ describe("who is asked", () => {
 
   test("an owner, with the workspace, the date and the link; the other dialog waits", async () => {
     await render();
-    expect(dialog()?.textContent).toContain("A new contract applies from 1 Feb 2027");
+    expect(dialog()?.textContent).toContain("New contract from 1 Feb 2027");
     expect(dialog()?.textContent).toContain("Shop");
     expect(dialog()?.querySelector("a[href='https://example.com/contract']")?.textContent).toBe("Read the contract");
     expect(waiting()).toBe(true);

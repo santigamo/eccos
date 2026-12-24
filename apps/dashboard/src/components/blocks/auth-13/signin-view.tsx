@@ -9,8 +9,7 @@ import { authErrorMessage, authSearchError } from "@/components/auth/auth-page";
 import { useMessages } from "@/i18n/context";
 import { auth } from "@/messages/auth";
 import { validateEmail } from "./components/validation";
-import { linkVisit, mayLinkVisit, track } from "@/lib/analytics";
-import { getAnalyticsConfig } from "@/server/analytics";
+import { track } from "@/lib/analytics";
 import { signInHref } from "@/auth/redirect-target";
 import { pendingAuthorizationURL, withPendingAuthorization } from "@/auth/pending-authorization";
 
@@ -97,14 +96,14 @@ export function SignInView({
     }
     // Inside an OAuth authorization, Better Auth answers with the next step.
     const next = (result.data as { url?: string } | null)?.url;
-    if (next) return finishSignIn(next);
+    if (next) return window.location.assign(next);
     enter();
   }
 
   // Full navigation so the root loader re-resolves the fresh session; a full
   // URL assignment preserves query-string targets like /inbound?wabaId=.
   function enter() {
-    void finishSignIn(pendingAuthorizationURL(window.location.search) ?? (redirectTo || "/"));
+    window.location.assign(pendingAuthorizationURL(window.location.search) ?? (redirectTo || "/"));
   }
 
   if (challenged) {
@@ -130,13 +129,4 @@ export function SignInView({
       />
     </AuthSplitShell>
   );
-}
-
-/** Links this anonymous visit to the user, waiting at most 400 ms and only when the tracker loaded, then leaves. */
-async function finishSignIn(destination: string): Promise<void> {
-  if (mayLinkVisit()) {
-    const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 400));
-    linkVisit(await Promise.race([getAnalyticsConfig().catch(() => null), timeout]));
-  }
-  window.location.assign(destination);
 }

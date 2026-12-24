@@ -3,7 +3,6 @@ import { authClient } from "@/auth/auth-client";
 import { pendingAuthorizationURL } from "@/auth/pending-authorization";
 import { signInHref } from "@/auth/redirect-target";
 import { AUTH_ERROR_BANNER_CLASS } from "@/components/auth/auth-page";
-import { markVerified } from "@/components/analytics";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useMessages } from "@/i18n/context";
@@ -12,9 +11,7 @@ import { auth } from "@/messages/auth";
 
 /**
  * "Continue with Google", for sign-in and sign-up alike: Better Auth creates
- * the account or joins the one with the same address. The callback signs in
- * on the server, so the landing page links the visit (`markVerified`), as a
- * verification link's does.
+ * the account or joins the one with the same address.
  */
 export function GoogleSignIn({ event, redirectTo }: { event: "signin_submit" | "signup_submit"; redirectTo: string }) {
   const m = useMessages(auth);
@@ -28,7 +25,7 @@ export function GoogleSignIn({ event, redirectTo }: { event: "signin_submit" | "
     const result = await authClient.signIn
       .social({
         provider: "google",
-        callbackURL: pendingAuthorizationURL(window.location.search) ?? markVerified(redirectTo),
+        callbackURL: pendingAuthorizationURL(window.location.search) ?? redirectTo,
         errorCallbackURL: signInHref(redirectTo),
       })
       .catch(() => null);

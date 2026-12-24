@@ -36,6 +36,8 @@ const chrome = (l: "en") => {
   const { ui, landing, faqPageText, pricingPage, coexistencePage } = CONTENT[l];
   return { ui, landing, faqPageText, pricingPage, coexistencePage };
 };
+/** The same page whatever its language: /en/faq is /faq, and the Spanish legal texts live at /terms/es and /privacy/es. */
+const unprefixed = (href: string) => href.replace(/^\/(?:en|it|pt)(?=\/|$)/, "").replace(/^(\/(?:terms|privacy))\/es$/, "$1");
 const strip = (html: string) => html.replace(/<[^>]*>/g, " ");
 
 describe("site languages", () => {
@@ -81,7 +83,7 @@ describe("site languages", () => {
 
       it("links the same destinations as English from every page", () => {
         const hrefs = (html: string) =>
-          [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/^\/(?:en|it|pt)(?=\/|$)/, "")).sort();
+          [...html.matchAll(/href="([^"]+)"/g)].map((m) => unprefixed(m[1])).sort();
         const pages = (l: "en") => [
           CONTENT[l].pricingPage.lede,
           CONTENT[l].pricingPage.meta.html,
@@ -102,7 +104,6 @@ describe("site languages", () => {
       return counts;
     };
     const attrs = (html: string, name: string) => [...html.matchAll(new RegExp(`${name}="([^"]*)"`, "g"))].map((m) => m[1]);
-    const unprefixed = (href: string) => href.replace(/^\/(?:en|it|pt)(?=\/|$)/, "");
 
     for (const locale of others) {
       it(`${locale} keeps the English landing's structure, ids and links`, () => {
