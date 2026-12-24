@@ -176,7 +176,7 @@ export function settleUpload(
     Object.entries(languages).map(([code, own]) => {
       const header = own.draft?.header;
       if (!own.draft || header?.uploading !== id) return [code, own];
-      return [code, { ...own, draft: { ...own.draft, header: { format: header.format, sample: header.sample, ...outcome } } }];
+      return [code, { ...own, draft: { ...own.draft, header: { ...header, uploading: undefined, ...outcome } } }];
     }),
   );
 }
@@ -184,7 +184,7 @@ export function settleUpload(
 /** A new language starts with the header of the one beside it: a missing image is easy to overlook. */
 export function draftBeside(language: string, beside: LanguageDraft | null | undefined): LanguageDraft {
   const header = beside?.header ?? null;
-  return { ...blankDraft(language), header: header && { ...header, error: undefined } };
+  return { ...blankDraft(language), header: header && { ...header, error: undefined, inherited: true } };
 }
 
 function withoutShared({ language, header, body, examples, footer, buttons }: LanguageDraft): LanguageDraft {

@@ -117,9 +117,10 @@ function initialState({ mode, rows, name, language, from, add }: TemplateEditorP
   if (handoff) return start(handoff.category, handoff.languages, name);
   const group = rows.filter((row) => row.name === name);
   const extra = add ? nextFreeLanguage(group.flatMap((row) => (row.language ? [row.language] : []))) : null;
-  const beside = group[0] ? authoringReading(group[0]) : null;
-  const draft = extra ? draftBeside(extra, beside?.ok ? beside.draft : null) : null;
-  return start(groupCategory(group), extra && draft ? { [extra]: { added: true, draft, seed: draft } } : {}, name);
+  const besideRow = group.find((row) => row.language === language) ?? group[0];
+  const beside = besideRow ? authoringReading(besideRow) : null;
+  const added = extra ? { [extra]: { added: true, draft: draftBeside(extra, beside?.ok ? beside.draft : null) } } : {};
+  return start(groupCategory(group), added, name);
 }
 
 /**
@@ -182,8 +183,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
 
   function addLanguage() {
     if (!freeLanguage) return;
-    const draft = draftBeside(freeLanguage, active?.draft);
-    patchLanguage(freeLanguage, { added: true, draft, seed: draft });
+    patchLanguage(freeLanguage, { added: true, draft: draftBeside(freeLanguage, active?.draft) });
     onLanguage(freeLanguage);
   }
 

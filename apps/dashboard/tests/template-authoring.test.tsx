@@ -338,6 +338,23 @@ describe("a media header", () => {
     expect(G.draftBeside("it", ready("es")).header).toBeNull();
   });
 
+  test("an inherited header alone is nothing to lose, through an upload and a rename; anything typed is", () => {
+    const sample = { handle: "4::aW", fileName: "a.png", previewUrl: null };
+    const dirty = (own: ReturnType<typeof G.draftBeside>) => tabs({ rows: [], languages: { it: { added: true, draft: own } } })[0]?.dirty;
+    const beside = (header: object) => G.draftBeside("it", { ...ready("es"), header: { format: "image", sample: null, ...header } });
+    expect(dirty(beside({}))).toBe(false);
+    expect(dirty(beside({ sample }))).toBe(false);
+    expect(dirty({ ...beside({ sample }), language: "pt_BR" })).toBe(false);
+
+    const waiting = { it: { added: true, draft: beside({ uploading: "u1" }) } };
+    expect(dirty(G.settleUpload(waiting, "u1", { sample }).it!.draft!)).toBe(false);
+    expect(dirty(G.settleUpload(waiting, "u1", { error: "no" }).it!.draft!)).toBe(false);
+
+    expect(dirty({ ...beside({ sample }), body: "  " })).toBe(false);
+    expect(dirty({ ...beside({ sample }), buttons: [{ text: "Track", url: "", example: "" }] })).toBe(true);
+    expect(dirty({ ...ready("it"), body: "", header: { format: "image", sample } })).toBe(true);
+  });
+
   test("in review, it still reads as a header", () => {
     const [pending] = tabs({ rows: [row("es", "PENDING", { components: header })] });
     expect(G.readOnlyContent(pending!).header).toBe("Image");

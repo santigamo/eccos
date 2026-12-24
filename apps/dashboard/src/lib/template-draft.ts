@@ -43,6 +43,8 @@ export interface HeaderDraft {
   uploading?: string;
   /** Why the last file was not taken. */
   error?: string;
+  /** Copied from another language, so on its own it is nothing the operator would lose. */
+  inherited?: boolean;
 }
 
 export interface LanguageDraft {
@@ -115,7 +117,7 @@ export function isDraftDirty(draft: LanguageDraft, initial: LanguageDraft | null
   if (initial && draft.header && !draft.header.sample) return true;
   if (initial) return JSON.stringify(draftContent(draft)) !== JSON.stringify(draftContent(initial));
   return (
-    Boolean(draft.header?.sample) ||
+    Boolean(draft.header?.sample && !draft.header.inherited) ||
     draft.body.trim() !== "" ||
     draft.footer.trim() !== "" ||
     draft.examples.some((value) => value.trim() !== "") ||
