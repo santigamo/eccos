@@ -12,7 +12,7 @@ import type { UploadTemplateSampleInput } from "@eccos/gateway-contract";
 export type HeaderSample =
   | { ok: true; header?: { format: TemplateHeaderMediaFormat; handle: string } }
   | { ok: false; code: "sample_unavailable" }
-  | { ok: false; code: "upload_refused"; status: number; error: unknown };
+  | { ok: false; code: "graph"; status: number; error: unknown };
 
 /** Larger samples exist at Meta (a 100 MB document), but not in a Worker's memory. */
 const MAX_COPY_BYTES = 32 * 1024 * 1024;
@@ -32,36 +32,49 @@ export async function resolveHeader(cfg: MetaAppConfig, appId: () => string, hea
   const { format } = header;
   if ("handle" in header) return { ok: true, header };
 
-  const file = await storedSample(cfg, format, header.sampleOf);
+  const { name, language } = header.sampleOf;
+  const found = await findTemplate(cfg, name, language, ["name", "language", "components"]);
+  if (!found.ok) return { ok: false, code: "graph", status: found.status, error: found.error };
+  const file = await storedSample(found.template, format);
   if (!file) return { ok: false, code: "sample_unavailable" };
   const uploaded = await uploadTemplateSample(cfg, appId(), file);
-  if (!uploaded.ok) return { ok: false, code: "upload_refused", status: uploaded.status, error: uploaded.error };
+  if (!uploaded.ok) return { ok: false, code: "graph", status: uploaded.status, error: uploaded.error };
   return { ok: true, header: { format, handle: uploaded.handle } };
 }
 
 /** The link comes from Meta's own answer for this WABA, never from the caller. */
 async function storedSample(
-  cfg: MetaAppConfig,
+  template: Record<string, unknown> | null,
   format: TemplateHeaderMediaFormat,
-  { name, language }: { name: string; language: string },
 ): Promise<{ mimeType: string; bytes: ArrayBuffer } | null> {
-  const found = await findTemplate(cfg, name, language, ["name", "language", "components"]);
-  if (!found.ok || !Array.isArray(found.template?.components)) return null;
-  const header = (found.template.components as { type?: string; format?: string; example?: { header_handle?: unknown[] } }[]).find(
+  if (!Array.isArray(template?.components)) return null;
+  const header = (template.components as { type?: string; format?: string; example?: { header_handle?: unknown[] } }[]).find(
     (part) => part?.type === "HEADER" && part.format === format.toUpperCase(),
   );
   const link = header?.example?.header_handle?.[0];
   if (typeof link !== "string" || !link.startsWith("https://")) return null;
   try {
-    const res = await fetch(link, { signal: AbortSignal.timeout(30_000) });
-    const mimeType = res.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
-    if (!res.ok || !HEADER_SAMPLES[format].types.includes(mimeType) || Number(res.headers.get("content-length") ?? 0) > MAX_COPY_BYTES) {
+    const res = await fetch(link, { redirect: "manual", signal: AbortSignal.timeout(30_000) });
+    const mimeType = res.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
+    if (!res.ok || !res.body || !HEADER_SAMPLES[format].types.includes(mimeType)) {
       await res.body?.cancel();
       return null;
     }
-    const bytes = await res.arrayBuffer();
+    const bytes = await new Response(res.body.pipeThrough(capped(MAX_COPY_BYTES))).arrayBuffer();
     return bytes.byteLength > 0 ? { mimeType, bytes } : null;
   } catch {
     return null;
   }
+}
+
+/** Counts the bytes: a CDN answer may declare no length. */
+function capped(max: number): TransformStream<Uint8Array, Uint8Array> {
+  let seen = 0;
+  return new TransformStream({
+    transform(chunk, controller) {
+      seen += chunk.byteLength;
+      if (seen > max) controller.error(new Error("the sample is too large"));
+      else controller.enqueue(chunk);
+    },
+  });
 }

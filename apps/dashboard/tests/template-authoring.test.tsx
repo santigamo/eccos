@@ -313,9 +313,34 @@ describe("a media header", () => {
     expect(G.barBlocker("create", "order_update", [pending!])).toBe("Español: The header needs a file.");
   });
 
+  test("on a language Meta has without one, it is a change from the start: it blocks the submit and guards leaving", () => {
+    const base = row("es", "APPROVED");
+    const [clean] = tabs({ rows: [base] });
+    const [open] = tabs({ rows: [base], languages: { es: { draft: { ...clean!.draft, header: { format: "image", sample: null } } } } });
+    expect(open?.dirty).toBe(true);
+    expect(G.barBlocker("edit", "order_update", G.submission([open!]))).toBe("Español: The header needs a file.");
+  });
+
+  test("an upload settles in the draft that holds it, by id", () => {
+    const sample = { handle: "4::aW", fileName: "a.png", previewUrl: null };
+    const holding = (language: string, id: string) => ({ added: true, draft: { ...ready(language), header: { format: "image" as const, sample: null, uploading: id } } });
+    // `en_US` was renamed to `it` while u1 was in flight; `es` waits for another file.
+    const next = G.settleUpload({ it: holding("it", "u1"), es: holding("es", "u2") }, "u1", { sample });
+    expect(next.it?.draft?.header).toEqual({ format: "image", sample });
+    expect(next.es?.draft?.header?.uploading).toBe("u2");
+    // The language was removed: nothing comes back.
+    expect(G.settleUpload({ es: holding("es", "u2") }, "u1", { sample })).toEqual({ es: holding("es", "u2") });
+  });
+
+  test("a new language starts with the header of the one beside it", () => {
+    const header = { format: "image" as const, sample: { handle: "4::aW", fileName: "a.png", previewUrl: null } };
+    expect(G.draftBeside("it", { ...ready("es"), header })).toMatchObject({ language: "it", body: "", header });
+    expect(G.draftBeside("it", ready("es")).header).toBeNull();
+  });
+
   test("in review, it still reads as a header", () => {
     const [pending] = tabs({ rows: [row("es", "PENDING", { components: header })] });
-    expect(G.readOnlyContent(pending!).header).toBe("Image header");
+    expect(G.readOnlyContent(pending!).header).toBe("Image");
   });
 });
 

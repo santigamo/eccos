@@ -1,69 +1,38 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { analyzeHeaderSample, HEADER_SAMPLES, type TemplateHeaderMediaFormat } from "@eccos/core/template-rules";
 import { useMessages } from "../../i18n/context";
-import { failureCopy } from "../../lib/failure";
 import type { HeaderDraft } from "../../lib/template-draft";
 import { HEADER_FILE_TYPES, ruleMessage } from "../../lib/template-rule-copy";
-import { errors } from "../../messages/errors";
 import { templates } from "../../messages/templates";
-import { uploadTemplateSample } from "../../server/gateway";
 import { MACHINE_CLASS } from "../dashboard/plain-table";
 
 const NONE = "none";
 const FORMATS = Object.keys(HEADER_SAMPLES) as TemplateHeaderMediaFormat[];
 
-/** Patches the latest header, since an upload outlives the render that started it. */
-export type HeaderPatch = (current: HeaderDraft | null) => HeaderDraft | null;
-
 export function HeaderField({
   header,
-  wabaId,
   onChange,
+  onFile,
 }: {
   header: HeaderDraft | null;
-  wabaId: string;
-  onChange: (patch: HeaderPatch) => void;
+  onChange: (header: HeaderDraft | null) => void;
+  /** A file the header can take. */
+  onFile: (file: File) => void;
 }) {
   const m = useMessages(templates);
-  const e = useMessages(errors);
   const f = m.fields;
   const fileInput = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const uploading = Boolean(header?.uploading);
+  const sample = header?.sample;
 
-  async function upload(format: TemplateHeaderMediaFormat, file: File) {
-    const analysis = analyzeHeaderSample(format, file);
-    if (!analysis.ok) {
-      setRefusal(ruleMessage(analysis.rule, m.rules));
-      return;
-    }
-    setRefusal(null);
-    setUploading(true);
-    onChange(() => ({ format, sample: null }));
-    const data = new FormData();
-    data.set("wabaId", wabaId);
-    data.set("format", format);
-    data.set("file", file);
-    const result = await uploadTemplateSample({ data }).catch(() => null);
-    setUploading(false);
-    if (!result?.ok) {
-      setRefusal(result ? failureCopy(result, e.failure).detail : f.uploadFailed);
-      return;
-    }
-    if (!result.data.ok) {
-      setRefusal([f.uploadRefused, result.data.detail].filter(Boolean).join(" "));
-      return;
-    }
-    const { handle } = result.data;
-    const previewUrl = format === "image" ? URL.createObjectURL(file) : null;
-    onChange((current) =>
-      current?.format === format && !current.sample ? { format, sample: { handle, fileName: file.name, previewUrl } } : current,
-    );
+  function take(current: HeaderDraft, file: File) {
+    const analysis = analyzeHeaderSample(current.format, file);
+    if (analysis.ok) onFile(file);
+    else onChange({ ...current, error: ruleMessage(analysis.rule, m.rules) });
   }
 
-  const sample = header?.sample;
   return (
     <div>
       <label htmlFor="template-header" className={`mb-1 block ${MACHINE_CLASS}`}>
@@ -72,10 +41,9 @@ export function HeaderField({
       <Select
         value={header?.format ?? NONE}
         disabled={uploading}
-        onValueChange={(value) => {
-          setRefusal(null);
-          onChange(() => (value && value !== NONE ? { format: value as TemplateHeaderMediaFormat, sample: null } : null));
-        }}
+        onValueChange={(value) =>
+          onChange(value && value !== NONE ? { format: value as TemplateHeaderMediaFormat, sample: null } : null)
+        }
       >
         <SelectTrigger id="template-header" className="w-full max-w-xs rounded-none">
           <SelectValue>{(value: string) => f.headerFormats[value]}</SelectValue>
@@ -102,11 +70,9 @@ export function HeaderField({
             >
               {uploading ? f.uploading : sample ? f.replaceFile : f.chooseFile}
             </Button>
-            {sample ? (
-              <span className="min-w-0 truncate text-sm text-muted-foreground">
-                {"handle" in sample ? sample.fileName : f.currentSample}
-              </span>
-            ) : null}
+            <output aria-live="polite" className="min-w-0 truncate text-sm text-muted-foreground">
+              {sample && !uploading ? ("handle" in sample ? sample.fileName : f.currentSample) : null}
+            </output>
             <input
               ref={fileInput}
               type="file"
@@ -117,18 +83,20 @@ export function HeaderField({
               onChange={(event) => {
                 const file = event.target.files?.[0];
                 event.target.value = "";
-                if (file) void upload(header.format, file);
+                if (file) take(header, file);
               }}
             />
           </div>
           <p id="template-header-hint" className="m-0 mt-1 max-w-prose text-xs text-pretty text-muted-foreground">
             {f.headerFileHint(HEADER_FILE_TYPES[header.format], HEADER_SAMPLES[header.format].maxMb)}
           </p>
+          <output aria-live="polite">
+            {header.error ? (
+              <p className="m-0 mt-1 max-w-prose text-xs text-pretty text-destructive-foreground">{header.error}</p>
+            ) : null}
+          </output>
         </>
       ) : null}
-      <output aria-live="polite">
-        {refusal ? <p className="m-0 mt-1 max-w-prose text-xs text-pretty text-destructive-foreground">{refusal}</p> : null}
-      </output>
     </div>
   );
 }

@@ -1506,6 +1506,7 @@ export interface UploadTemplateSampleInput {
   bytes: ArrayBuffer;
 }
 
+/** `detail` is null when Meta did not answer. */
 export type UploadTemplateSampleResult = { ok: true; handle: string } | { ok: false; detail: string | null };
 
 /**

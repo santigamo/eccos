@@ -166,10 +166,10 @@ export const it: TemplatesCopy = {
     withLanguage: (language: string, reason: string) => `${language}: ${reason}`,
     headerKinds: {
       TEXT: "Intestazione di testo",
-      IMAGE: "Intestazione con immagine",
-      VIDEO: "Intestazione con video",
-      DOCUMENT: "Intestazione con documento",
-      LOCATION: "Intestazione con posizione",
+      IMAGE: "Immagine",
+      VIDEO: "Video",
+      DOCUMENT: "Documento",
+      LOCATION: "Posizione",
     },
     buttonKinds: {
       quick_reply: "Risposta rapida",
@@ -208,13 +208,14 @@ export const it: TemplatesCopy = {
   },
 
   fields: {
-    headerOptional: "Intestazione · facoltativa",
+    headerOptional: "Intestazione (immagine, video o documento) · facoltativa",
     headerFormats: { none: "Nessuna intestazione", image: "Immagine", video: "Video", document: "Documento" },
     headerFileHint: (types: string, maxMb: number) =>
-      `${types}, fino a ${maxMb} MB. È un campione per i revisori di Meta: quando invii il modello, indichi un link pubblico al file.`,
+      `${types}, fino a ${maxMb} MB. È un campione per i revisori di Meta e non viene inviato a nessuno. Ogni messaggio che mandi con questo modello chiederà il link pubblico del file che riceve il cliente.`,
     chooseFile: "Scegli file",
     replaceFile: "Sostituisci file",
     uploading: "Caricamento…",
+    headerUploading: "Il file dell'intestazione è ancora in caricamento.",
     currentSample: "Il campione che Meta ha già",
     uploadRefused: "Meta non ha accettato il file.",
     uploadFailed: "Il file non è stato caricato. Riprova.",

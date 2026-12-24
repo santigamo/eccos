@@ -294,8 +294,12 @@ function createTemplateFailure(code: number | null, subcode: number | null): Cre
 
 function sampleFailure(sample: Extract<HeaderSample, { ok: false }>) {
   if (sample.code === "sample_unavailable") return { ok: false as const, code: sample.code, detail: null };
-  return { ok: false as const, code: "graph" as const, detail: graphError(sample.error).message ?? `HTTP ${sample.status}` };
+  const { code, message } = graphError(sample.error);
+  return { ok: false as const, code: code === 80008 ? ("rate_limited" as const) : ("graph" as const), detail: message ?? httpStatus(sample.status) };
 }
+
+/** `null` when there was no answer at all. */
+const httpStatus = (status: number) => (status ? `HTTP ${status}` : null);
 
 /**
  * Operator API for the Eccos dashboard.
@@ -841,7 +845,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const { config: cfg } = await this.scoped(input.wabaId, accountId, { anyStatus: true });
     const result = await uploadTemplateSample(cfg, this.metaAppId(), sampleUploadRequest(input));
     if (result.ok) return result;
-    return { ok: false, detail: graphError(result.error).message ?? `HTTP ${result.status}` };
+    return { ok: false, detail: graphError(result.error).message ?? httpStatus(result.status) };
   }
 
   private metaAppId(): string {

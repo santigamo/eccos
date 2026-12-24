@@ -1,8 +1,10 @@
 import { env } from "cloudflare:workers";
-import { createExecutionContext, reset } from "cloudflare:test";
+import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CreateTemplateInput, UploadTemplateSampleInput } from "@eccos/gateway-contract";
+import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { GatewayRPC } from "../../src/rpc";
+import { forgetTokenReports } from "../../src/token-health";
 import { bootstrapAccount, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 beforeEach(async () => {
@@ -23,16 +25,18 @@ interface Meta {
   components?: unknown[];
   sample?: () => Response;
   session?: () => Response;
+  bytes?: () => Response;
+  list?: () => Response;
 }
 
-function mockMeta({ components = [IMAGE], sample, session }: Meta = {}) {
+function mockMeta({ components = [IMAGE], sample, session, bytes, list }: Meta = {}) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
     if (url === SAMPLE) return sample?.() ?? new Response(PNG, { headers: { "content-type": "image/png" } });
     if (url.includes("/uploads?")) return session?.() ?? Response.json({ id: "upload:S1?sig=abc" });
-    if (url.includes("/upload:S1")) return Response.json({ h: "4::aW" });
+    if (url.includes("/upload:S1")) return bytes?.() ?? Response.json({ h: "4::aW" });
     if ((init?.method ?? "GET") === "GET") {
-      return Response.json({ data: [{ id: "77", name: "promo", language: "es", components }] });
+      return list?.() ?? Response.json({ data: [{ id: "77", name: "promo", language: "es", components }] });
     }
     return Response.json({ id: "99", status: "PENDING", category: "MARKETING", success: true });
   });
@@ -78,6 +82,33 @@ describe("uploadTemplateSample", () => {
     expect(await rpc().uploadTemplateSample(upload(), TEST_ACCOUNT_ID)).toEqual({ ok: false, detail: "bad file" });
   });
 
+  it("says nothing of Meta's when it did not answer, or answered without a session or a handle", async () => {
+    for (const meta of [
+      { session: () => { throw new Error("timed out"); } },
+      { session: () => Response.json({ id: "" }) },
+      { bytes: () => Response.json({}) },
+    ] satisfies Meta[]) {
+      mockMeta(meta);
+      expect(await rpc().uploadTemplateSample(upload(), TEST_ACCOUNT_ID)).toEqual({ ok: false, detail: null });
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("a token Meta rejects on the bytes, sent as OAuth, is reported like any other", async () => {
+    forgetTokenReports();
+    await runInDurableObject(getControlPlaneStub(env), (i) => {
+      const own = i as unknown as { env: object };
+      own.env = { ...own.env, OPS_TELEGRAM_BOT_TOKEN: "bot", OPS_TELEGRAM_CHAT_ID: "chat", OPS_TELEGRAM_THREAD_ID: "7" };
+    });
+    mockMeta({ bytes: () => Response.json({ error: { code: 190, message: "expired" } }, { status: 401 }) });
+    await rpc().uploadTemplateSample(upload(), TEST_ACCOUNT_ID);
+    const rejectedAt = () =>
+      runInDurableObject(getControlPlaneStub(env), (i) =>
+        i.sql.exec("SELECT token_rejected_at FROM wabas WHERE waba_id = ?", TEST_WABA_ID).one().token_rejected_at,
+      );
+    await vi.waitFor(async () => expect(await rejectedAt()).toEqual(expect.any(Number)));
+  });
+
   it("refuses a wrong type, an empty or oversized file and another account, without calling Meta", async () => {
     const spy = mockMeta();
     for (const [bad, message] of [
@@ -118,11 +149,20 @@ describe("a template with a media header", () => {
     ["the header is of another format", { components: [{ ...IMAGE, format: "VIDEO" }] }],
     ["the link has expired", { sample: () => new Response("gone", { status: 403 }) }],
     ["the link answers something else", { sample: () => new Response("<html>", { headers: { "content-type": "text/html" } }) }],
-    ["the file does not fit in memory", { sample: () => new Response(PNG, { headers: { "content-type": "image/png", "content-length": "99000000" } }) }],
+    ["the link redirects", { sample: () => new Response(null, { status: 302, headers: { location: "http://elsewhere.test" } }) }],
+    ["the file does not fit in memory", { sample: () => new Response(new Uint8Array(33 * 1024 * 1024), { headers: { "content-type": "image/png" } }) }],
   ])("submits nothing when %s", async (_case, meta) => {
     const { calls } = mockMeta(meta).mock;
     const result = await rpc().createTemplate(draft({ format: "image", sampleOf }), TEST_ACCOUNT_ID);
     expect(result).toEqual({ ok: false, code: "sample_unavailable", detail: null });
     expect(calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+  });
+
+  it.each<[string, Meta, object]>([
+    ["the list fails", { list: () => Response.json({ error: { code: 2, message: "try later" } }, { status: 500 }) }, { code: "graph", detail: "try later" }],
+    ["Meta limits the upload", { session: () => Response.json({ error: { code: 80008, message: "slow down" } }, { status: 400 }) }, { code: "rate_limited", detail: "slow down" }],
+  ])("keeps Meta's reason when %s", async (_case, meta, refusal) => {
+    mockMeta(meta);
+    expect(await rpc().createTemplate(draft({ format: "image", sampleOf }), TEST_ACCOUNT_ID)).toEqual({ ok: false, ...refusal });
   });
 });

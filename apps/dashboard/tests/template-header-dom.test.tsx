@@ -24,6 +24,7 @@ type Uploaded = Awaited<ReturnType<typeof gateway.uploadTemplateSample>>;
 let answer: (result: Uploaded) => void = () => {};
 let uploads: FormData[] = [];
 const edits: unknown[] = [];
+let editAnswer: Awaited<ReturnType<typeof gateway.editTemplate>> = { ok: true, data: { ok: true } };
 mock.module("../src/server/gateway", () => ({
   ...gateway,
   uploadTemplateSample: (input: { data: FormData }) => {
@@ -36,13 +37,14 @@ mock.module("../src/server/gateway", () => ({
   editTemplate: (input: { data: never }) => {
     if (!fakesActive) return gateway.editTemplate(input);
     edits.push(input.data);
-    return Promise.resolve({ ok: true, data: { ok: true } });
+    return Promise.resolve(editAnswer);
   },
 }));
 
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { TemplateEditor } = await import("../src/components/templates/template-editor");
+const { LocaleProvider } = await import("../src/i18n/context");
 
 afterAll(async () => {
   fakesActive = false;
@@ -62,14 +64,16 @@ const row = {
   ],
 };
 
-async function open() {
+async function open(locale: "en" | "es" = "en") {
   uploads = [];
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
   await act(async () =>
     root.render(
-      <TemplateEditor mode="edit" wabaId="W" businessName="Biz" phones={[]} rows={[row]} name="promo" language="es" onLanguage={() => {}} />,
+      <LocaleProvider initial={locale}>
+        <TemplateEditor mode="edit" wabaId="W" businessName="Biz" phones={[]} rows={[row]} name="promo" language="es" onLanguage={() => {}} />
+      </LocaleProvider>,
     ),
   );
   const button = (label: string) => [...host.querySelectorAll("button")].find((node) => node.textContent?.includes(label));
@@ -107,16 +111,36 @@ test("the upload blocks the submit, keeps what is typed meanwhile, and is what t
   close();
 });
 
-test("a file of the wrong type keeps the current sample; one Meta refuses says why", async () => {
-  const { host, button, pick, close } = await open();
+test("a file that is not taken keeps the sample there was, and says why", async () => {
+  const { host, pick, close } = await open();
   await pick(new File(["gif"], "a.gif", { type: "image/gif" }));
   expect(uploads).toHaveLength(0);
   expect(host.textContent).toContain("The header takes JPG, PNG.");
-  expect(host.textContent).toContain("The sample Meta already has");
 
-  await pick(new File(["png"], "a.png", { type: "image/png" }));
-  await act(async () => answer({ ok: true, data: { ok: false, detail: "Unsupported file" } }));
-  expect(host.textContent).toContain("Meta did not accept the file. Unsupported file");
-  expect(button("Submit")?.disabled).toBe(true);
+  for (const [result, message] of [
+    [{ ok: true, data: { ok: false, detail: "Unsupported file" } }, "Meta did not accept the file. Unsupported file"],
+    [{ ok: true, data: { ok: false, detail: null } }, "The file was not uploaded. Try again."],
+    [{ ok: false, kind: "unreachable", error: "Internal error in Durable Object storage" }, "The file was not uploaded. Try again."],
+  ] as [Uploaded, string][]) {
+    await pick(new File(["png"], "a.png", { type: "image/png" }));
+    expect(host.textContent).toContain("The header file is still uploading.");
+    await act(async () => answer(result));
+    expect(host.textContent).toContain(message);
+    expect(host.textContent).toContain("The sample Meta already has");
+    expect(host.textContent).toContain("No unsent changes.");
+  }
+  close();
+});
+
+test("a refused edit reads in the console's language", async () => {
+  editAnswer = { ok: true, data: { ok: false, code: "sample_unavailable", detail: null } };
+  const { host, button, close } = await open("es");
+  const body = host.querySelector("#template-body") as HTMLTextAreaElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(body, "Felices fiestas");
+    body.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => button("Enviar Español")?.click());
+  expect(host.textContent).toContain("Vuelve a subir el archivo del encabezado");
   close();
 });

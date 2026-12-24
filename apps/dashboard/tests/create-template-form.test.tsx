@@ -29,7 +29,7 @@ const EMPTY = blankDraft("en_US");
 const noop = () => {};
 
 function render(draft: Partial<Draft> = {}): string {
-  return renderToStaticMarkup(<LanguageFields wabaId="WABA_A" draft={{ ...EMPTY, ...draft }} onChange={noop} onHeader={noop} />);
+  return renderToStaticMarkup(<LanguageFields wabaId="WABA_A" draft={{ ...EMPTY, ...draft }} onChange={noop} onHeaderFile={noop} />);
 }
 
 describe("LanguageFields", () => {

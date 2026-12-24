@@ -39,6 +39,10 @@ export interface HeaderDraft {
     | { handle: string; fileName: string; previewUrl: string | null }
     | { sampleOf: { name: string; language: string }; previewUrl: string | null }
     | null;
+  /** The upload in flight, by id: it settles wherever the header is by then. `sample` stays until it does. */
+  uploading?: string;
+  /** Why the last file was not taken. */
+  error?: string;
 }
 
 export interface LanguageDraft {
@@ -107,6 +111,8 @@ export function exampleValues(draft: LanguageDraft): string[] {
  * recreate, and whitespace alone is not content.
  */
 export function isDraftDirty(draft: LanguageDraft, initial: LanguageDraft | null = null): boolean {
+  if (draft.header?.uploading) return true;
+  if (initial && draft.header && !draft.header.sample) return true;
   if (initial) return JSON.stringify(draftContent(draft)) !== JSON.stringify(draftContent(initial));
   return (
     Boolean(draft.header?.sample) ||
@@ -125,6 +131,7 @@ export function languageBlocker(
 ): string | null {
   const label = m.languageName(draft.language);
   const g = m.group;
+  if (draft.header?.uploading) return g.withLanguage(label, m.fields.headerUploading);
   if (draft.header && !draft.header.sample) {
     return g.withLanguage(label, ruleMessage({ code: "header-file-missing", kind: draft.header.format }, m.rules));
   }

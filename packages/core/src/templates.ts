@@ -274,7 +274,7 @@ export async function uploadTemplateSample(
   const session = await postGraph(cfg, `${appId}/uploads?${query}`, { authorization: `Bearer ${cfg.META_ACCESS_TOKEN}` });
   if (!session.ok) return session;
   const id = (session.data as { id?: unknown } | null)?.id;
-  if (typeof id !== "string") return { ok: false, status: 0, error: "Meta opened no upload session" };
+  if (typeof id !== "string" || !id.startsWith("upload:")) return { ok: false, status: 0, error: "Meta opened no upload session" };
 
   // This step alone takes the token as `OAuth`, not `Bearer`.
   const upload = await postGraph(cfg, id, { authorization: `OAuth ${cfg.META_ACCESS_TOKEN}`, file_offset: "0" }, file.bytes);

@@ -8,7 +8,8 @@
   The file is a sample for Meta's reviewers; each send still takes a public link. Editing or duplicating a template keeps
   the sample Meta already has.
 - The MCP server's `template_create` and `template_edit` take a `header` that copies the sample of an existing template.
-- On an existing install: deploy the gateway, with `META_APP_ID` set, before the console and the MCP server.
+- On an existing install: deploy the gateway, with `META_APP_ID` set, before the console and the MCP server, and roll
+  back in the reverse order: an older gateway ignores the header, so an edit from the new console would remove it.
 
 ### Terms, privacy and analytics
 

@@ -166,10 +166,10 @@ export const pt: TemplatesCopy = {
     withLanguage: (language: string, reason: string) => `${language}: ${reason}`,
     headerKinds: {
       TEXT: "Cabeçalho de texto",
-      IMAGE: "Cabeçalho de imagem",
-      VIDEO: "Cabeçalho de vídeo",
-      DOCUMENT: "Cabeçalho de documento",
-      LOCATION: "Cabeçalho de localização",
+      IMAGE: "Imagem",
+      VIDEO: "Vídeo",
+      DOCUMENT: "Documento",
+      LOCATION: "Localização",
     },
     buttonKinds: {
       quick_reply: "Resposta rápida",
@@ -208,16 +208,17 @@ export const pt: TemplatesCopy = {
   },
 
   fields: {
-    headerOptional: "Cabeçalho · opcional",
+    headerOptional: "Cabeçalho (imagem, vídeo ou documento) · opcional",
     headerFormats: { none: "Sem cabeçalho", image: "Imagem", video: "Vídeo", document: "Documento" },
     headerFileHint: (types: string, maxMb: number) =>
-      `${types}, até ${maxMb} MB. É uma amostra para os revisores da Meta: ao enviar o modelo, você informa um link público do arquivo.`,
+      `${types}, até ${maxMb} MB. É uma amostra para os analistas da Meta e nunca é enviada a ninguém. Cada mensagem que você mandar com este modelo vai pedir o link público do arquivo que o cliente recebe.`,
     chooseFile: "Escolher arquivo",
     replaceFile: "Trocar arquivo",
-    uploading: "Enviando…",
+    uploading: "Carregando…",
+    headerUploading: "O arquivo do cabeçalho ainda está sendo carregado.",
     currentSample: "A amostra que a Meta já tem",
     uploadRefused: "A Meta não aceitou o arquivo.",
-    uploadFailed: "O arquivo não foi enviado. Tente de novo.",
+    uploadFailed: "O arquivo não foi carregado. Tente de novo.",
     body: "Corpo",
     insertVariable: (n: number) => `Inserir variável {{${n}}}`,
     bodyPlaceholder: "Olá {{1}}, seu pedido está a caminho.",

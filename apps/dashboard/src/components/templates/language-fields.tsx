@@ -15,7 +15,7 @@ import { useMessages } from "../../i18n/context";
 import { draftWarningMessages, ruleMessage } from "../../lib/template-rule-copy";
 import { templates } from "../../messages/templates";
 import { MACHINE_CLASS } from "../dashboard/plain-table";
-import { HeaderField, type HeaderPatch } from "./header-field";
+import { HeaderField } from "./header-field";
 import { coreButtons, exampleValues, type ButtonDraft, type LanguageDraft } from "../../lib/template-draft";
 import type { ReadOnlyContent } from "../../lib/template-group";
 import { managerUrl } from "../../lib/template-view";
@@ -42,12 +42,12 @@ function nextVariable(body: string): number {
 export function LanguageFields({
   draft,
   onChange,
-  onHeader,
+  onHeaderFile,
   wabaId,
 }: {
   draft: LanguageDraft;
   onChange: (draft: LanguageDraft) => void;
-  onHeader: (patch: HeaderPatch) => void;
+  onHeaderFile: (file: File) => void;
   wabaId: string;
 }) {
   const m = useMessages(templates);
@@ -84,7 +84,7 @@ export function LanguageFields({
 
   return (
     <div className="flex flex-col gap-6">
-      <HeaderField header={draft.header} wabaId={wabaId} onChange={onHeader} />
+      <HeaderField header={draft.header} onChange={(header) => onChange({ ...draft, header })} onFile={onHeaderFile} />
 
       <div>
         <div className="flex items-end justify-between gap-4">

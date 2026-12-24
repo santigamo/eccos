@@ -9,6 +9,7 @@ import {
   exampleValues,
   isDraftDirty,
   languageBlocker,
+  type HeaderDraft,
   type LanguageDraft,
   type TemplateCategory,
 } from "./template-draft";
@@ -163,6 +164,27 @@ export function applySend(
   for (const draft of sent) next[draft.language] = { ...next[draft.language], sent: draft, error: undefined };
   if (failed) next[failed.language] = { ...next[failed.language], error: failed.notice };
   return next;
+}
+
+/** Ends the upload `id` in every language that holds it: a tab renamed or added meanwhile, or none if it was removed. */
+export function settleUpload(
+  languages: Record<string, LanguageState>,
+  id: string,
+  outcome: Pick<HeaderDraft, "sample"> | { error: string },
+): Record<string, LanguageState> {
+  return Object.fromEntries(
+    Object.entries(languages).map(([code, own]) => {
+      const header = own.draft?.header;
+      if (!own.draft || header?.uploading !== id) return [code, own];
+      return [code, { ...own, draft: { ...own.draft, header: { format: header.format, sample: header.sample, ...outcome } } }];
+    }),
+  );
+}
+
+/** A new language starts with the header of the one beside it: a missing image is easy to overlook. */
+export function draftBeside(language: string, beside: LanguageDraft | null | undefined): LanguageDraft {
+  const header = beside?.header ?? null;
+  return { ...blankDraft(language), header: header && { ...header, error: undefined } };
 }
 
 function withoutShared({ language, header, body, examples, footer, buttons }: LanguageDraft): LanguageDraft {

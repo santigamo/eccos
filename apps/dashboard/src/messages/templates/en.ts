@@ -171,10 +171,10 @@ export const en = {
     withLanguage: (language: string, reason: string) => `${language}: ${reason}`,
     headerKinds: {
       TEXT: "Text header",
-      IMAGE: "Image header",
-      VIDEO: "Video header",
-      DOCUMENT: "Document header",
-      LOCATION: "Location header",
+      IMAGE: "Image",
+      VIDEO: "Video",
+      DOCUMENT: "Document",
+      LOCATION: "Location",
     } as Record<string, string>,
     buttonKinds: {
       quick_reply: "Quick reply",
@@ -214,13 +214,14 @@ export const en = {
   },
 
   fields: {
-    headerOptional: "Header · optional",
+    headerOptional: "Header (image, video or document) · optional",
     headerFormats: { none: "No header", image: "Image", video: "Video", document: "Document" } as Record<string, string>,
     headerFileHint: (types: string, maxMb: number) =>
-      `${types}, up to ${maxMb} MB. A sample for Meta's reviewers: when you send the template, you give a public link to the file.`,
+      `${types}, up to ${maxMb} MB. A sample for Meta's reviewers, never sent to anyone. Each message sent with this template takes a public link to the file the customer gets.`,
     chooseFile: "Choose file",
     replaceFile: "Replace file",
     uploading: "Uploading…",
+    headerUploading: "The header file is still uploading.",
     currentSample: "The sample Meta already has",
     uploadRefused: "Meta did not accept the file.",
     uploadFailed: "The file was not uploaded. Try again.",

@@ -24,10 +24,12 @@ import {
   buildTabs,
   categoryLock,
   categoryMovable,
+  draftBeside,
   groupCategory,
   listLanguages,
   primaryLabel,
   refusalLine,
+  settleUpload,
   submission,
   tabState,
   type AuthoringMode,
@@ -46,7 +48,7 @@ import { authoringReading, categoryLabel, previewHeader, statusTag, templateView
 import { DeleteTemplateDialog, type DeleteTarget } from "./delete-template-dialog";
 import { leaveBlocker } from "../../lib/leave-blocker";
 import { DiscardDraftDialog } from "./discard-draft-dialog";
-import type { HeaderPatch } from "./header-field";
+import { uploadHeaderFile } from "./header-upload";
 import { LanguagePanel } from "./language-panel";
 import { SendTestSheet, type SendTestPhone } from "./send-test-sheet";
 import { WhatsAppPreview } from "./whatsapp-preview";
@@ -115,7 +117,9 @@ function initialState({ mode, rows, name, language, from, add }: TemplateEditorP
   if (handoff) return start(handoff.category, handoff.languages, name);
   const group = rows.filter((row) => row.name === name);
   const extra = add ? nextFreeLanguage(group.flatMap((row) => (row.language ? [row.language] : []))) : null;
-  return start(groupCategory(group), extra ? { [extra]: { added: true } } : {}, name);
+  const beside = group[0] ? authoringReading(group[0]) : null;
+  const draft = extra ? draftBeside(extra, beside?.ok ? beside.draft : null) : null;
+  return start(groupCategory(group), extra && draft ? { [extra]: { added: true, draft, seed: draft } } : {}, name);
 }
 
 /**
@@ -167,17 +171,19 @@ export function TemplateEditor(props: TemplateEditorProps) {
     setLanguages((languages) => ({ ...languages, [code]: { ...languages[code], ...patch } }));
   }
 
-  function patchHeader(tab: LanguageTab, patch: HeaderPatch) {
-    setLanguages((languages) => {
-      const own = languages[tab.language];
-      const draft = own?.draft ?? tab.draft;
-      return { ...languages, [tab.language]: { ...own, draft: { ...draft, header: patch(draft.header) } } };
-    });
+  async function uploadHeader({ language, draft }: LanguageTab, file: File) {
+    if (!draft.header) return;
+    const { format, sample } = draft.header;
+    const uploading = crypto.randomUUID();
+    patchLanguage(language, { draft: { ...draft, header: { format, sample, uploading } } });
+    const outcome = await uploadHeaderFile(wabaId, format, file, m.fields, e.failure);
+    setLanguages((languages) => settleUpload(languages, uploading, outcome));
   }
 
   function addLanguage() {
     if (!freeLanguage) return;
-    patchLanguage(freeLanguage, { added: true });
+    const draft = draftBeside(freeLanguage, active?.draft);
+    patchLanguage(freeLanguage, { added: true, draft, seed: draft });
     onLanguage(freeLanguage);
   }
 
@@ -198,13 +204,16 @@ export function TemplateEditor(props: TemplateEditorProps) {
 
   async function send(tab: LanguageTab, moved: string[]): Promise<Notice | null> {
     const request = requestFor(tab, { wabaId, name, category: state.category });
-    if (request.kind === "edit") return refusal(await editTemplate({ data: request.data }), editTemplateFailureCopy, e.failure);
+    if (request.kind === "edit") {
+      const result = await editTemplate({ data: request.data });
+      return refusal(result, (code, detail) => editTemplateFailureCopy(code, detail, e.editTemplate), e.failure);
+    }
     const result = await createTemplate({ data: request.data });
     const category = movedCategory(result, state.category);
     if (category) {
       moved.push(m.editor.categorized(m.languageName(tab.language), (m.categories[category.toLowerCase()] ?? category).toUpperCase()));
     }
-    return refusal(result, createTemplateFailureCopy, e.failure);
+    return refusal(result, (code, detail) => createTemplateFailureCopy(code, detail, e.createTemplate), e.failure);
   }
 
   async function submit() {
@@ -367,7 +376,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
                         takenLanguages={taken.filter((code) => code !== active.language)}
                         canRemove={tabs.length > 1}
                         onChange={(draft: LanguageDraft) => patchLanguage(active.language, { draft })}
-                        onHeader={(patch) => patchHeader(active, patch)}
+                        onHeaderFile={(file) => uploadHeader(active, file)}
                         onLanguageChange={(code) => renameDraft(active.language, code)}
                         onRemove={() => {
                           forget(active.language);

@@ -166,10 +166,10 @@ export const es: TemplatesCopy = {
     withLanguage: (language: string, reason: string) => `${language}: ${reason}`,
     headerKinds: {
       TEXT: "Encabezado de texto",
-      IMAGE: "Encabezado de imagen",
-      VIDEO: "Encabezado de vídeo",
-      DOCUMENT: "Encabezado de documento",
-      LOCATION: "Encabezado de ubicación",
+      IMAGE: "Imagen",
+      VIDEO: "Vídeo",
+      DOCUMENT: "Documento",
+      LOCATION: "Ubicación",
     },
     buttonKinds: {
       quick_reply: "Respuesta rápida",
@@ -208,16 +208,17 @@ export const es: TemplatesCopy = {
   },
 
   fields: {
-    headerOptional: "Encabezado · opcional",
+    headerOptional: "Encabezado (imagen, vídeo o documento) · opcional",
     headerFormats: { none: "Sin encabezado", image: "Imagen", video: "Vídeo", document: "Documento" },
     headerFileHint: (types: string, maxMb: number) =>
-      `${types}, hasta ${maxMb} MB. Es una muestra para los revisores de Meta: al enviar la plantilla, indicas un enlace público al archivo.`,
+      `${types}, hasta ${maxMb} MB. Es una muestra para los revisores de Meta y no se envía a nadie. Cada mensaje que mandes con esta plantilla pedirá el enlace público del archivo que recibe el cliente.`,
     chooseFile: "Elegir archivo",
     replaceFile: "Cambiar archivo",
     uploading: "Subiendo…",
+    headerUploading: "El archivo del encabezado aún se está subiendo.",
     currentSample: "La muestra que ya tiene Meta",
-    uploadRefused: "Meta no aceptó el archivo.",
-    uploadFailed: "El archivo no se subió. Vuelve a intentarlo.",
+    uploadRefused: "Meta no ha aceptado el archivo.",
+    uploadFailed: "El archivo no se ha subido. Vuelve a intentarlo.",
     body: "Cuerpo",
     insertVariable: (n: number) => `Insertar variable {{${n}}}`,
     bodyPlaceholder: "Hola {{1}}, tu pedido está en camino.",

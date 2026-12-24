@@ -407,6 +407,7 @@ describe("template_edit", () => {
     [{ ok: false, code: "not_found", detail: null }, 'WABA "waba-a" has no template with id "900100" named "order_update" in en_US. Call templates_list and pass the id, name and language of one row.'],
     [{ ok: false, code: "invalid", detail: null }, expect.stringContaining("the template's status changed and it can no longer be edited")],
     [{ ok: false, code: "graph", detail: "Edit limit reached" }, expect.stringContaining('Meta said: "Edit limit reached"')],
+    [{ ok: false, code: "sample_unavailable", detail: null }, expect.stringContaining("Could not read the header sample")],
   ] as const)("explains the gateway's %j", async (refusal, message) => {
     await seedRejected({ results: { editTemplate: refusal } });
     const client = await as();
