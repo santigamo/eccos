@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Terms, privacy and analytics
+
+- The site publishes the Eccos Cloud terms 1.1, with the data processing terms as their annex, and the privacy policy,
+  in Spanish and English. Each version of the terms keeps a fixed address (`/terms/1.0`, `/terms/1.1`) and a PDF.
+- The console no longer links the anonymous visit that led to a sign-up or sign-in to the user.
+
 ### Workspaces that handle health data
 
 - When a connected number is in WhatsApp's health category, an owner is asked whether the workspace handles

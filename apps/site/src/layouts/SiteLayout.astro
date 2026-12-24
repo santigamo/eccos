@@ -46,6 +46,8 @@ const coexistenceUrl = getRelativeLocaleUrl(pageLocale, "coexistence");
 const faqUrl = getRelativeLocaleUrl(pageLocale, "faq");
 const hasPixelPreload = landing || notFound;
 const hasMigrationLink = landing || active === "migrate";
+/** The legal texts exist in Spanish and English; the other languages read the English one. */
+const legalSuffix = pageLocale === "es" ? "/es" : "";
 const ogUrl = canonical ?? getAbsoluteLocaleUrl(pageLocale);
 ---
 <!doctype html>
@@ -144,10 +146,10 @@ const ogUrl = canonical ?? getAbsoluteLocaleUrl(pageLocale);
       <a href={faqUrl} aria-current={active === "faq" ? "page" : undefined}>{ui.faq}</a>
       <a href="https://docs.eccos.chat">Docs</a>
       <a href="https://github.com/santigamo/eccos" rel="noreferrer">GitHub</a>
-    </nav> : <nav class="nav" aria-label="Primary">
-      <a href="/privacy" aria-current={active === "privacy" ? "page" : undefined}>Privacy</a>
-      <a href="/terms" aria-current={active === "terms" ? "page" : undefined}>Terms</a>
-      <a href="/data-deletion" aria-current={active === "data-deletion" ? "page" : undefined}>Data deletion</a>
+    </nav> : <nav class="nav" aria-label={ui.primaryNav}>
+      <a href={`/privacy${legalSuffix}`} aria-current={active === "privacy" ? "page" : undefined}>{ui.privacy}</a>
+      <a href={`/terms${legalSuffix}`} aria-current={active === "terms" ? "page" : undefined}>{ui.terms}</a>
+      <a href="/data-deletion" aria-current={active === "data-deletion" ? "page" : undefined}>{ui.dataDeletion}</a>
       {active === "migrate" && <a href="/migrate" aria-current="page">Migration</a>}
       <a href="https://github.com/santigamo/eccos" rel="noreferrer">GitHub</a>
     </nav>}
@@ -189,8 +191,8 @@ const ogUrl = canonical ?? getAbsoluteLocaleUrl(pageLocale);
         </nav>
         <nav class="foot-col" aria-label="Legal">
           <p class="label">Legal</p>
-          <a href="/privacy">{ui.privacy}</a>
-          <a href="/terms">{ui.terms}</a>
+          <a href={`/privacy${legalSuffix}`}>{ui.privacy}</a>
+          <a href={`/terms${legalSuffix}`}>{ui.terms}</a>
           <a href="/data-deletion">{ui.dataDeletion}</a>
           {hasMigrationLink && <a href="/migrate">{ui.migration}</a>}
           <a href="/legal">{ui.legalNotice}</a>

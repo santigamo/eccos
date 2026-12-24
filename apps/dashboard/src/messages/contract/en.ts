@@ -3,15 +3,15 @@ export const en = {
   notice: {
     before: "By creating the workspace you accept the",
     link: "Eccos contract",
-    after: "and confirm that you use Eccos for a business or professional activity.",
+    after: "with its data protection annex, and confirm that you use Eccos for a business or professional activity and can accept on its behalf.",
   },
   dialog: {
-    title: (date: string) => `A new contract applies from ${date}`,
+    title: (date: string) => `New contract from ${date}`,
     titleInForce: "Accept the contract to continue",
     body: (workspace: string, date: string) =>
-      `As an owner, you accept it for the whole ${workspace} workspace. You can close this and decide later, until ${date}.`,
+      `As an owner, you accept it for the whole ${workspace} workspace, with its data protection annex, and it applies from that moment. You can close this and decide later, until ${date}.`,
     bodyInForce: (workspace: string, date: string) =>
-      `It applies from ${date}, and an owner has to accept it for the ${workspace} workspace. Your messages, the API and forwarding keep working in the meantime.`,
+      `To keep using Eccos from ${date}, an owner has to accept it, with its data protection annex, for the ${workspace} workspace. Your messages, the API and forwarding keep working in the meantime.`,
     read: "Read the contract",
     accept: "Accept the contract",
     accepting: "Accepting…",

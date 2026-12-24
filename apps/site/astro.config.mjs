@@ -30,6 +30,7 @@ function lastModified(...paths) {
 // out of the product data — so a change to those changes the document a crawler
 // fetches, not just the source tree.
 const SHELL = ["src/layouts/SiteLayout.astro"];
+const LEGAL_SHELL = [...SHELL, "src/components/LegalDocument.astro"];
 const LANDING_SHELL = [
   ...SHELL,
   "src/components/Faq.astro",
@@ -61,8 +62,10 @@ for (const locale of LOCALES) {
 }
 Object.assign(LASTMOD, {
   "/migrate": lastModified("src/page-content/migrate.html", "src/pages/migrate.astro", ...SHELL),
-  "/privacy": lastModified("src/page-content/privacy.html", "src/pages/privacy.astro", ...SHELL),
-  "/terms": lastModified("src/page-content/terms.html", "src/pages/terms.astro", ...SHELL),
+  "/privacy": lastModified("src/legal/privacy.en.md", ...LEGAL_SHELL),
+  "/privacy/es": lastModified("src/legal/privacy.es.md", ...LEGAL_SHELL),
+  "/terms": lastModified("src/legal/terms-1.1.en.md", ...LEGAL_SHELL),
+  "/terms/es": lastModified("src/legal/terms-1.1.es.md", ...LEGAL_SHELL),
   "/legal": lastModified("src/page-content/legal.html", "src/pages/legal.astro", ...SHELL),
   "/data-deletion": lastModified(
     "src/page-content/data-deletion.html",
@@ -92,8 +95,8 @@ export default defineConfig({
         defaultLocale: DEFAULT_LOCALE,
         locales: { es: "es-ES", en: "en-US", it: "it-IT", pt: "pt-BR" },
       },
-      // /llms.txt is a brief for answer engines, not a page for the index.
-      filter: (page) => !page.endsWith("/llms.txt"),
+      // /llms.txt is a brief for answer engines, and /terms/<version> repeats /terms at a fixed address.
+      filter: (page) => !page.endsWith("/llms.txt") && !/\/terms\/\d/.test(page),
       serialize(item) {
         const path = new URL(item.url).pathname.replace(/\/$/, "") || "/";
         const lastmod = LASTMOD[path];

@@ -22,7 +22,6 @@ import {
 } from "@/components/auth/auth-page";
 import { PasswordField } from "@/components/auth/password-field";
 import { track } from "@/lib/analytics";
-import { markVerified } from "@/components/analytics";
 import { useMessages } from "@/i18n/context";
 import { auth } from "@/messages/auth";
 import type { FormSubmitEvent } from "./components/login-form";
@@ -37,9 +36,7 @@ export function SignUpView({ redirectTo, google }: { redirectTo?: string; google
   // Where the verification link lands: an invitee who signs up must end on the
   // invitation, not on /onboarding, and an agent's pending authorization resumes.
   const m = useMessages(auth);
-  // A console landing is marked, so its first page can link the visit (LinkVerifiedVisit); an
-  // authorization's signed URL is left as it is.
-  const callbackURL = () => pendingAuthorizationURL(window.location.search) ?? markVerified(redirectTo ?? "/");
+  const callbackURL = () => pendingAuthorizationURL(window.location.search) ?? redirectTo ?? "/";
   // Read after mount: the server render has no query of its own to carry.
   const [search, setSearch] = useState("");
   const signIn = withPendingAuthorization(signInHref(redirectTo), search);

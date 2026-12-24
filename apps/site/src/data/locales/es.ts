@@ -116,7 +116,7 @@ export const es: LocaleContent = {
     },
     pay: {
       h2: "Cuándo pagas y cómo cancelar",
-      html: `Conecta tu número primero y paga solo cuando funcione. Te registras y conectas tu primer número sin tarjeta. Funciona cuando se entrega su primer mensaje o tu software recibe el primero desde Eccos, y desde ese momento tienes ${PRICING.setupWindowHours} horas para terminar la configuración y suscribirte; si no, el número queda en pausa hasta que te suscribas. Si nunca llega a funcionar, no pagas nada. Un segundo número necesita la suscripción. Puedes cancelar cuando quieras, con efecto al final del periodo pagado. El pago y las facturas los gestiona Creem como vendedor oficial (merchant of record). Las condiciones completas están en los <a href="/terms">términos</a>.`,
+      html: `Conecta tu número primero y paga solo cuando funcione. Te registras y conectas tu primer número sin tarjeta. Funciona cuando se entrega su primer mensaje o tu software recibe el primero desde Eccos, y desde ese momento tienes ${PRICING.setupWindowHours} horas para terminar la configuración y suscribirte; si no, el número queda en pausa hasta que te suscribas. Si nunca llega a funcionar, no pagas nada. Un segundo número necesita la suscripción. Puedes cancelar cuando quieras, con efecto al final del periodo pagado. El pago y las facturas los gestiona Creem como vendedor oficial (merchant of record). Las condiciones completas están en los <a href="/terms/es">términos</a>.`,
       cta: "Crear tu cuenta",
     },
   },

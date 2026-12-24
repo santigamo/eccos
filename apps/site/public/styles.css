@@ -1399,6 +1399,27 @@ a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .doc h2 + h3 { margin-top: 0; }
 .faq-topics { margin-top: 26px; }
 
+/* The contract and the privacy policy, written in Markdown. */
+.legal-doc > * { max-width: var(--measure); }
+.legal-doc h1:not(:first-of-type) { margin-top: 72px; font-size: clamp(1.625rem, 4vw, 2.25rem); }
+.legal-doc h2 { margin-top: 46px; }
+.legal-doc p { overflow-wrap: anywhere; }
+.legal-links { display: flex; flex-wrap: wrap; gap: 20px; font-size: 0.9375rem; }
+.legal-doc table { display: block; max-width: 100%; margin: 0 0 22px; overflow-x: auto; border-collapse: collapse; font-size: 0.9375rem; }
+.legal-doc th,
+.legal-doc td { min-width: 150px; padding: 12px 14px 12px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; color: var(--muted); }
+.legal-doc th { color: var(--text); font-weight: 500; }
+
+@media print {
+  body { background: none; }
+  body::after { display: none; }
+  .masthead, .foot, .skip, .legal-links { display: none; }
+  .legal-doc { padding: 0; }
+  .legal-doc > * { max-width: none; }
+  .legal-doc table { display: table; }
+  .legal-doc h2 { break-after: avoid; }
+}
+
 .note {
   padding: 18px 20px;
   border: 1px solid var(--line);

@@ -61,7 +61,7 @@ afterEach(() => fetchSpy?.mockRestore());
 async function googleSignIn(
   ctx: Awaited<ReturnType<typeof testAuth>>,
   claims: Record<string, unknown>,
-  callbackURL = "/?verified=1",
+  callbackURL = "/",
 ): Promise<Response> {
   fetchSpy = spyOn(globalThis, "fetch").mockImplementation((async () =>
     Response.json({ access_token: "at", id_token: idToken(claims), expires_in: 3600, token_type: "Bearer" })) as never);
@@ -101,7 +101,7 @@ describe("Continue with Google", () => {
     const ctx = await testAuth();
     const callback = await googleSignIn(ctx, { email: EMAIL, email_verified: true });
     expect(callback.status).toBe(302);
-    expect(callback.headers.get("location")).toBe("/?verified=1");
+    expect(callback.headers.get("location")).toBe("/");
     expect(cookiesOf(callback)).toContain("session_token");
     expect(ctx.db.query("SELECT emailVerified, locale FROM user").get()).toEqual({ emailVerified: 1, locale: "es" });
     expect(providers(ctx.db)).toEqual(["google"]);
@@ -148,7 +148,7 @@ describe("Continue with Google", () => {
     const ctx = await testAuth();
     await passwordUser(ctx, true);
     ctx.db.query('UPDATE user SET "twoFactorEnabled" = 1').run();
-    const callback = await googleSignIn(ctx, { email: EMAIL, email_verified: true }, "/members?verified=1");
+    const callback = await googleSignIn(ctx, { email: EMAIL, email_verified: true }, "/members");
     expect(callback.status).toBe(302);
     expect(callback.headers.get("location")).toBe("/signin?two_factor=1&redirect=%2Fmembers");
     expect(cookiesOf(callback)).not.toContain("session_token");
