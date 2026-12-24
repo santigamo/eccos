@@ -1,7 +1,15 @@
-import { draftWarningCodes, type TemplateRule, type TemplateSendability } from "@eccos/core/template-rules";
+import {
+  draftWarningCodes,
+  type TemplateHeaderMediaFormat,
+  type TemplateRule,
+  type TemplateSendability,
+} from "@eccos/core/template-rules";
 import { en } from "../messages/templates/en";
 
 type RuleCopy = typeof en.rules;
+
+/** `HEADER_SAMPLES`' types, as people name them. */
+export const HEADER_FILE_TYPES: Record<TemplateHeaderMediaFormat, string> = { image: "JPG, PNG", video: "MP4", document: "PDF" };
 
 /**
  * A refusal from `@eccos/core`'s template rules in the console's words. The gateway keeps the
@@ -62,6 +70,12 @@ export function ruleMessage(rule: TemplateRule, m: RuleCopy = en.rules): string 
       return m.buttonUrlUnclosed(rule.n);
     case "button-example-missing":
       return m.buttonExampleMissing(rule.n);
+    case "header-file-missing":
+      return m.headerFileMissing;
+    case "header-file-type":
+      return m.headerFileType(HEADER_FILE_TYPES[rule.kind]);
+    case "header-file-size":
+      return m.headerFileSize(rule.maxMb);
   }
 }
 

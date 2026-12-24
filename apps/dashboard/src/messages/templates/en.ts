@@ -93,7 +93,7 @@ export const en = {
     submittingCreate:
       "This template is still being submitted. Leaving now abandons Meta's answer to a creation that may already have succeeded.",
     editBody: "Nothing has been changed at Meta yet. The edits typed here are lost.",
-    createBody: "Nothing has been created yet. The name, body, examples, footer and buttons typed here are lost.",
+    createBody: "Nothing has been created yet. The name, header, body, examples, footer and buttons typed here are lost.",
     keep: "Keep editing",
     discard: "Discard draft",
   },
@@ -194,9 +194,6 @@ export const en = {
     header: (kind: string) => `It has ${kind}, which the console does not author yet.`,
     headerKinds: {
       TEXT: "a text header",
-      IMAGE: "an image header",
-      VIDEO: "a video header",
-      DOCUMENT: "a document header",
       LOCATION: "a location header",
     } as Record<string, string>,
     buttons: "Its buttons are not all links, and the console authors link buttons only.",
@@ -217,6 +214,16 @@ export const en = {
   },
 
   fields: {
+    headerOptional: "Header · optional",
+    headerFormats: { none: "No header", image: "Image", video: "Video", document: "Document" } as Record<string, string>,
+    headerFileHint: (types: string, maxMb: number) =>
+      `${types}, up to ${maxMb} MB. A sample for Meta's reviewers: when you send the template, you give a public link to the file.`,
+    chooseFile: "Choose file",
+    replaceFile: "Replace file",
+    uploading: "Uploading…",
+    currentSample: "The sample Meta already has",
+    uploadRefused: "Meta did not accept the file.",
+    uploadFailed: "The file was not uploaded. Try again.",
     body: "Body",
     insertVariable: (n: number) => `Insert variable {{${n}}}`,
     bodyPlaceholder: "Hi {{1}}, your order is on its way.",
@@ -236,7 +243,7 @@ export const en = {
     addButton: "+ Add button",
     scope: {
       before:
-        "The console creates text templates: a body with positional variables ({{1}}, {{2}}…), an optional footer, and up to three URL buttons. For media headers, carousels, authentication templates, or quick-reply buttons, use",
+        "The console creates templates with an optional image, video or document header, a body with positional variables ({{1}}, {{2}}…), an optional footer, and up to three URL buttons. For text or location headers, carousels, authentication templates, or quick-reply buttons, use",
       link: "WhatsApp Manager",
       after: ".",
     },
@@ -322,6 +329,9 @@ export const en = {
     buttonUrlLength: (n: number, max: number) => `Button ${n}'s URL is over ${max} characters.`,
     buttonUrlUnclosed: (n: number) => `Button ${n}'s URL has a {{ that is not closed.`,
     buttonExampleMissing: (n: number) => `Button ${n} has a dynamic URL and needs an example URL.`,
+    headerFileMissing: "The header needs a file.",
+    headerFileType: (types: string) => `The header takes ${types}.`,
+    headerFileSize: (maxMb: number) => `The file is over ${maxMb} MB.`,
     warnings: {
       "edge-variable":
         "Templates that start or end with a variable are a common rejection reason. Consider surrounding it with text.",

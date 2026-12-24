@@ -38,6 +38,9 @@ import { normalizeScheduledStatus, normalizeScheduleKey } from "../lib/scheduled
 import {
   TEMPLATE_ID_PATTERN,
   TEMPLATE_NAME_PATTERN,
+  type TemplateHeaderMediaFormat,
+  analyzeHeaderSample,
+  isHeaderMediaFormat,
   validateTemplateDraft,
   validateTemplateEdit,
   validateTemplateSend,
@@ -114,6 +117,7 @@ import type {
   StorageMode,
   StorageModePreview,
   StorageModeState,
+  UploadTemplateSampleResult,
 } from "@eccos/gateway-contract";
 
 type DashboardListOpts = Omit<DeliveryListOpts, "wabaId">;
@@ -851,6 +855,20 @@ export function validateCreateTemplateInput(input: unknown): CreateTemplateInput
   const wabaId = optionalWabaId(record.wabaId);
   if (!wabaId) throw new Error("wabaId is required");
   return { wabaId, ...validateTemplateDraft(record) };
+}
+
+/** A media header's sample file, as the authoring page posts it. */
+export function validateUploadSampleInput(input: unknown): { wabaId: string; format: TemplateHeaderMediaFormat; file: File } {
+  if (!(input instanceof FormData)) throw new Error("invalid dashboard request");
+  const wabaId = optionalWabaId(input.get("wabaId"));
+  if (!wabaId) throw new Error("wabaId is required");
+  const format = input.get("format");
+  if (!isHeaderMediaFormat(format)) throw new Error("header format must be image, video or document");
+  const file = input.get("file");
+  if (!(file instanceof File)) throw new Error("the sample must be a file");
+  const analysis = analyzeHeaderSample(format, file);
+  if (!analysis.ok) throw new Error(analysis.reason);
+  return { wabaId, format, file };
 }
 
 /**
@@ -2085,6 +2103,21 @@ export const createTemplate = createServerFn({ method: "POST" })
           ...(result.ok ? {} : { detail: result.code }),
         });
         return result;
+      }),
+  );
+
+/** Upload a media header's sample to Meta: nothing is created until the template that names its handle is. */
+export const uploadTemplateSample = createServerFn({ method: "POST" })
+  .validator(validateUploadSampleInput)
+  .handler(
+    ({ data }): Promise<Result<UploadTemplateSampleResult>> =>
+      withGateway(async (gateway) => {
+        await requireActor("configure");
+        const scope = await resolveScope(gateway, data.wabaId, true, "any");
+        return gateway.uploadTemplateSample(
+          { wabaId: scope.wabaId, format: data.format, mimeType: data.file.type, bytes: await data.file.arrayBuffer() },
+          scope.accountId,
+        );
       }),
   );
 

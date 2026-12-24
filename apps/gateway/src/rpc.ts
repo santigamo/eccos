@@ -20,10 +20,18 @@ import { diagnoseWaba } from "./meta/waba-diagnostics";
 import { copilotDiagnosis } from "./copilot-diagnosis";
 import { getAppConfig, tenantConfig, type TenantConfig } from "./tenant-config";
 import { type TokenHealth, watchGraph } from "./token-health";
-import { createTemplate, deleteTemplate, editTemplate, findTemplate, listTemplates } from "@eccos/core/templates";
+import {
+  createTemplate,
+  deleteTemplate,
+  editTemplate,
+  findTemplate,
+  listTemplates,
+  uploadTemplateSample,
+} from "@eccos/core/templates";
 import { isBsuid } from "@eccos/core/bsuid";
 import { TEMPLATE_ID_PATTERN, TEMPLATE_NAME_PATTERN, buildSendComponents } from "@eccos/core/template-rules";
 import { templateDraftRequest, templateEditRequest, templateSendRequest } from "./template-requests";
+import { type HeaderSample, resolveHeader, sampleUploadRequest } from "./template-samples";
 import { metaErrorCodes, sendMessage, sendOutcomeUnknown, type SendResult } from "@eccos/core/send";
 import { isPublicConfigKey } from "./private-config-keys";
 import { reconcileWaba, resubscribeWaba } from "./provisioning";
@@ -127,6 +135,8 @@ import type {
   SubscriberConfig,
   AccountWebhook,
   TemplatesResult,
+  UploadTemplateSampleInput,
+  UploadTemplateSampleResult,
   OrganizationAccountContext,
   ScheduledCancelResult,
   ScheduleSendInput,
@@ -280,6 +290,11 @@ function createTemplateFailure(code: number | null, subcode: number | null): Cre
   if (code === 80008) return "rate_limited";
   if (code === 100) return "invalid";
   return "graph";
+}
+
+function sampleFailure(sample: Extract<HeaderSample, { ok: false }>) {
+  if (sample.code === "sample_unavailable") return { ok: false as const, code: sample.code, detail: null };
+  return { ok: false as const, code: "graph" as const, detail: graphError(sample.error).message ?? `HTTP ${sample.status}` };
 }
 
 /**
@@ -786,8 +801,11 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     // same core rules first, so its messages are unchanged. Only the
     // normalized values reach Meta.
     const draft = templateDraftRequest(input);
+    const sample = await resolveHeader(cfg, () => this.metaAppId(), draft.header);
+    if (!sample.ok) return sampleFailure(sample);
 
     const result = await createTemplate(cfg, {
+      ...(sample.header ? { header: sample.header } : {}),
       name: draft.name,
       language: draft.language,
       category: draft.category,
@@ -818,6 +836,20 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     };
   }
 
+  /** Upload a media header's sample. The handle it returns is what `createTemplate` and `editTemplate` take. */
+  async uploadTemplateSample(input: UploadTemplateSampleInput, accountId: string): Promise<UploadTemplateSampleResult> {
+    const { config: cfg } = await this.scoped(input.wabaId, accountId, { anyStatus: true });
+    const result = await uploadTemplateSample(cfg, this.metaAppId(), sampleUploadRequest(input));
+    if (result.ok) return result;
+    return { ok: false, detail: graphError(result.error).message ?? `HTTP ${result.status}` };
+  }
+
+  private metaAppId(): string {
+    const appId = getAppConfig(this.env).META_APP_ID;
+    if (!appId) throw new Error("META_APP_ID is not configured");
+    return appId;
+  }
+
   /**
    * Replace one translation's content ("Edit"). Same reachability, role and
    * limiter stance as {@link GatewayRPC.createTemplate}.
@@ -839,7 +871,11 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       return { ok: false, code: "not_found", detail: null };
     }
 
+    const sample = await resolveHeader(cfg, () => this.metaAppId(), edit.header);
+    if (!sample.ok) return sampleFailure(sample);
+
     const result = await editTemplate(cfg, edit.templateId, {
+      ...(sample.header ? { header: sample.header } : {}),
       bodyText: edit.bodyText,
       ...(edit.bodyExamples ? { examples: edit.bodyExamples } : {}),
       ...(edit.footerText !== undefined ? { footerText: edit.footerText } : {}),

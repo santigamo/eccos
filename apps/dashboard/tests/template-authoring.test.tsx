@@ -39,7 +39,7 @@ const { TemplateEditor } = await import("../src/components/templates/template-ed
 const { leaveBlocker } = await import("../src/lib/leave-blocker");
 const { dropHandoff, putHandoff } = await import("../src/lib/template-handoff");
 
-const draft = (language: string, body = "") => ({ language, body, examples: [], footer: "", buttons: [] });
+const draft = (language: string, body = "") => ({ language, header: null, body, examples: [], footer: "", buttons: [] });
 const ready = (language: string) => draft(language, "Your order is on its way and arrives tomorrow.");
 const row = (language: string, status: string, extra: Record<string, unknown> = {}) => ({
   id: `id-${language}`,
@@ -281,6 +281,41 @@ describe("the requests", () => {
     const answer = { ok: true as const, data: { ok: true as const, id: "1", status: "PENDING", category: "MARKETING" } };
     expect(movedCategory(answer, "UTILITY")).toBe("MARKETING");
     expect(movedCategory(answer, "MARKETING")).toBeNull();
+  });
+});
+
+describe("a media header", () => {
+  const header = [{ type: "HEADER", format: "IMAGE", example: { header_handle: ["https://cdn.test/a.jpg"] } }, { type: "BODY", text: "Hi there" }];
+  const shared = { wabaId: "W", name: "order_update", category: "UTILITY" as const };
+  const own = { format: "image", sampleOf: { name: "order_update", language: "es" } };
+
+  test("an edit of the body keeps the sample Meta has", () => {
+    const base = row("es", "APPROVED", { components: header });
+    const [clean] = tabs({ rows: [base] });
+    expect(clean?.dirty).toBe(false);
+    const [edited] = tabs({ rows: [base], languages: { es: { draft: { ...clean!.draft, body: "Hi again" } } } });
+    expect(requestFor(edited!, shared).data).toMatchObject({ header: own, bodyText: "Hi again" });
+  });
+
+  test("a new file is sent by its handle; a removed header is left out", () => {
+    const base = row("es", "APPROVED", { components: header });
+    const [clean] = tabs({ rows: [base] });
+    const sample = { handle: "4::aW", fileName: "a.png", previewUrl: null };
+    const [replaced] = tabs({ rows: [base], languages: { es: { draft: { ...clean!.draft, header: { format: "image", sample } } } } });
+    expect(requestFor(replaced!, shared).data.header).toEqual({ format: "image", handle: "4::aW" });
+    const [removed] = tabs({ rows: [base], languages: { es: { draft: { ...clean!.draft, header: null } } } });
+    expect(removed?.dirty).toBe(true);
+    expect(requestFor(removed!, shared).data).not.toHaveProperty("header");
+  });
+
+  test("a header without its file blocks the submit", () => {
+    const [pending] = tabs({ rows: [], languages: { es: { added: true, draft: { ...ready("es"), header: { format: "video", sample: null } } } } });
+    expect(G.barBlocker("create", "order_update", [pending!])).toBe("Español: The header needs a file.");
+  });
+
+  test("in review, it still reads as a header", () => {
+    const [pending] = tabs({ rows: [row("es", "PENDING", { components: header })] });
+    expect(G.readOnlyContent(pending!).header).toBe("Image header");
   });
 });
 

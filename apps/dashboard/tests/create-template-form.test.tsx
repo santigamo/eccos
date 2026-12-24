@@ -29,7 +29,7 @@ const EMPTY = blankDraft("en_US");
 const noop = () => {};
 
 function render(draft: Partial<Draft> = {}): string {
-  return renderToStaticMarkup(<LanguageFields wabaId="WABA_A" draft={{ ...EMPTY, ...draft }} onChange={noop} />);
+  return renderToStaticMarkup(<LanguageFields wabaId="WABA_A" draft={{ ...EMPTY, ...draft }} onChange={noop} onHeader={noop} />);
 }
 
 describe("LanguageFields", () => {
@@ -101,8 +101,19 @@ describe("LanguageFields", () => {
 
   test("states the scope wall once, with the way out", () => {
     const html = render();
-    expect(html).toContain("The console creates text templates");
+    expect(html).toContain("optional image, video or document header");
     expect(html).toContain("waba_id=WABA_A");
+  });
+
+  test("a media header asks for a file of its format, with Meta's limits", () => {
+    expect(render()).not.toContain('type="file"');
+    const video = render({ header: { format: "video", sample: null } });
+    expect(video).toContain('accept="video/mp4"');
+    expect(video).toContain("MP4, up to 16 MB");
+    expect(video).toContain("Choose file");
+    const kept = render({ header: { format: "image", sample: { sampleOf: { name: "a", language: "es" }, previewUrl: null } } });
+    expect(kept).toContain("The sample Meta already has");
+    expect(kept).toContain("Replace file");
   });
 
   test("labels wear the functional register (Inter uppercase 11px, tracking-wider)", () => {

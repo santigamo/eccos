@@ -165,8 +165,8 @@ export function applySend(
   return next;
 }
 
-function withoutShared({ language, body, examples, footer, buttons }: LanguageDraft): LanguageDraft {
-  return { language, body, examples, footer, buttons };
+function withoutShared({ language, header, body, examples, footer, buttons }: LanguageDraft): LanguageDraft {
+  return { language, header, body, examples, footer, buttons };
 }
 
 /** The tabs the primary action sends: every language not at Meta, and every edited one. */
@@ -248,7 +248,7 @@ export function readOnlyContent(tab: LanguageTab, m: TemplatesCopy = en): ReadOn
   const view = storedView(tab, m);
   if (!view) {
     return {
-      header: null,
+      header: tab.draft.header ? (m.group.headerKinds[tab.draft.header.format.toUpperCase()] ?? null) : null,
       body: tab.draft.body,
       examples: exampleValues(tab.draft).map((value, index) => [`{{${index + 1}}}`, value]),
       footer: tab.draft.footer,

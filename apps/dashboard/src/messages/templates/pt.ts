@@ -89,7 +89,7 @@ export const pt: TemplatesCopy = {
     submittingCreate:
       "Este modelo ainda está sendo enviado. Se sair agora, você perde a resposta da Meta a uma criação que pode já ter dado certo.",
     editBody: "Nada mudou na Meta ainda. As edições digitadas aqui serão perdidas.",
-    createBody: "Nada foi criado ainda. O nome, o corpo, os exemplos, o rodapé e os botões digitados aqui serão perdidos.",
+    createBody: "Nada foi criado ainda. O nome, o cabeçalho, o corpo, os exemplos, o rodapé e os botões digitados aqui serão perdidos.",
     keep: "Continuar editando",
     discard: "Descartar rascunho",
   },
@@ -188,9 +188,6 @@ export const pt: TemplatesCopy = {
     header: (kind: string) => `Tem ${kind}, que o console ainda não permite criar.`,
     headerKinds: {
       TEXT: "um cabeçalho de texto",
-      IMAGE: "um cabeçalho de imagem",
-      VIDEO: "um cabeçalho de vídeo",
-      DOCUMENT: "um cabeçalho de documento",
       LOCATION: "um cabeçalho de localização",
     },
     buttons: "Nem todos os botões dele são links, e o console só permite criar botões de link.",
@@ -211,6 +208,16 @@ export const pt: TemplatesCopy = {
   },
 
   fields: {
+    headerOptional: "Cabeçalho · opcional",
+    headerFormats: { none: "Sem cabeçalho", image: "Imagem", video: "Vídeo", document: "Documento" },
+    headerFileHint: (types: string, maxMb: number) =>
+      `${types}, até ${maxMb} MB. É uma amostra para os revisores da Meta: ao enviar o modelo, você informa um link público do arquivo.`,
+    chooseFile: "Escolher arquivo",
+    replaceFile: "Trocar arquivo",
+    uploading: "Enviando…",
+    currentSample: "A amostra que a Meta já tem",
+    uploadRefused: "A Meta não aceitou o arquivo.",
+    uploadFailed: "O arquivo não foi enviado. Tente de novo.",
     body: "Corpo",
     insertVariable: (n: number) => `Inserir variável {{${n}}}`,
     bodyPlaceholder: "Olá {{1}}, seu pedido está a caminho.",
@@ -230,7 +237,7 @@ export const pt: TemplatesCopy = {
     addButton: "+ Adicionar botão",
     scope: {
       before:
-        "O console cria modelos de texto: um corpo com variáveis numeradas ({{1}}, {{2}}…), um rodapé opcional e até três botões de URL. Para cabeçalhos de mídia, carrosséis, modelos de autenticação ou botões de resposta rápida, use o",
+        "O console cria modelos com um cabeçalho opcional de imagem, vídeo ou documento, um corpo com variáveis numeradas ({{1}}, {{2}}…), um rodapé opcional e até três botões de URL. Para cabeçalhos de texto ou localização, carrosséis, modelos de autenticação ou botões de resposta rápida, use o",
       link: "Gerenciador do WhatsApp",
       after: ".",
     },
@@ -323,6 +330,9 @@ export const pt: TemplatesCopy = {
     buttonUrlLength: (n: number, max: number) => `A URL do botão ${n} passa de ${max} caracteres.`,
     buttonUrlUnclosed: (n: number) => `A URL do botão ${n} tem um {{ sem fechar.`,
     buttonExampleMissing: (n: number) => `O botão ${n} tem uma URL dinâmica e precisa de uma URL de exemplo.`,
+    headerFileMissing: "O cabeçalho precisa de um arquivo.",
+    headerFileType: (types: string) => `O cabeçalho aceita ${types}.`,
+    headerFileSize: (maxMb: number) => `O arquivo passa de ${maxMb} MB.`,
     warnings: {
       "edge-variable":
         "Modelos que começam ou terminam com uma variável costumam ser rejeitados. Tente cercá-la de texto.",

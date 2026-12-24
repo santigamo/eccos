@@ -12,6 +12,7 @@ import type { LanguageDraft } from "../../lib/template-draft";
 import { readOnlyContent, refusalLine, type LanguageTab } from "../../lib/template-group";
 import { languageOptions } from "../../lib/template-languages";
 import { authoringReading, lastUpdated, managerUrl, qualityReading, rejectionReason, statusTag } from "../../lib/template-view";
+import type { HeaderPatch } from "./header-field";
 import { LanguageFields, LanguageReadOnly } from "./language-fields";
 
 /** The line beside an existing language's status tag. */
@@ -34,6 +35,7 @@ export function LanguagePanel({
   takenLanguages,
   canRemove,
   onChange,
+  onHeader,
   onLanguageChange,
   onRemove,
   onSend,
@@ -46,6 +48,7 @@ export function LanguagePanel({
   takenLanguages: string[];
   canRemove: boolean;
   onChange: (draft: LanguageDraft) => void;
+  onHeader: (patch: HeaderPatch) => void;
   onLanguageChange: (code: string) => void;
   onRemove: () => void;
   onSend?: () => void;
@@ -154,7 +157,7 @@ export function LanguagePanel({
           <LanguageReadOnly content={readOnlyContent(tab, m)} />
         </>
       ) : (
-        <LanguageFields draft={tab.draft} onChange={onChange} wabaId={wabaId} />
+        <LanguageFields draft={tab.draft} onChange={onChange} onHeader={onHeader} wabaId={wabaId} />
       )}
     </div>
   );

@@ -1,0 +1,128 @@
+import { env } from "cloudflare:workers";
+import { createExecutionContext, reset } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { CreateTemplateInput, UploadTemplateSampleInput } from "@eccos/gateway-contract";
+import { GatewayRPC } from "../../src/rpc";
+import { bootstrapAccount, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+
+beforeEach(async () => {
+  await bootstrapAccount();
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await reset();
+});
+
+const rpc = () => new GatewayRPC(createExecutionContext(), env);
+const PNG = new Uint8Array([137, 80, 78, 71]).buffer;
+const SAMPLE = "https://scontent.whatsapp.net/v/sample.png?x=1";
+const IMAGE = { type: "HEADER", format: "IMAGE", example: { header_handle: [SAMPLE] } };
+
+interface Meta {
+  components?: unknown[];
+  sample?: () => Response;
+  session?: () => Response;
+}
+
+function mockMeta({ components = [IMAGE], sample, session }: Meta = {}) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url === SAMPLE) return sample?.() ?? new Response(PNG, { headers: { "content-type": "image/png" } });
+    if (url.includes("/uploads?")) return session?.() ?? Response.json({ id: "upload:S1?sig=abc" });
+    if (url.includes("/upload:S1")) return Response.json({ h: "4::aW" });
+    if ((init?.method ?? "GET") === "GET") {
+      return Response.json({ data: [{ id: "77", name: "promo", language: "es", components }] });
+    }
+    return Response.json({ id: "99", status: "PENDING", category: "MARKETING", success: true });
+  });
+}
+
+type Calls = ReturnType<typeof mockMeta>["mock"]["calls"];
+const urls = (calls: Calls) => calls.map(([input]) => String(input));
+const submitted = (calls: Calls) => JSON.parse(String(calls.at(-1)?.[1]?.body)) as { components: unknown[] };
+
+const upload = (over: Partial<UploadTemplateSampleInput> = {}): UploadTemplateSampleInput => ({
+  wabaId: TEST_WABA_ID,
+  format: "image",
+  mimeType: "image/png",
+  bytes: PNG,
+  ...over,
+});
+const draft = (header: CreateTemplateInput["header"]): CreateTemplateInput => ({
+  wabaId: TEST_WABA_ID,
+  name: "promo_new",
+  language: "es",
+  category: "MARKETING",
+  header,
+  bodyText: "Feliz Navidad",
+});
+const sampleOf = { name: "promo", language: "es" };
+
+describe("uploadTemplateSample", () => {
+  it("opens a session on the app, sends the bytes and returns the handle", async () => {
+    const { calls } = mockMeta().mock;
+    expect(await rpc().uploadTemplateSample(upload(), TEST_ACCOUNT_ID)).toEqual({ ok: true, handle: "4::aW" });
+    const session = new URL(urls(calls)[0]!);
+    expect(session.pathname).toMatch(/\/test-app-id\/uploads$/);
+    expect(Object.fromEntries(session.searchParams)).toEqual({ file_name: "sample.png", file_length: "4", file_type: "image/png" });
+    expect(urls(calls)[1]).toMatch(/\/upload:S1\?sig=abc$/);
+    const headers = new Headers(calls[1]![1]?.headers);
+    expect(headers.get("authorization")).toMatch(/^OAuth /);
+    expect(headers.get("file_offset")).toBe("0");
+    expect(calls[1]![1]?.body).toEqual(PNG);
+  });
+
+  it("answers Meta's refusal in its words", async () => {
+    mockMeta({ session: () => Response.json({ error: { code: 100, message: "bad file" } }, { status: 400 }) });
+    expect(await rpc().uploadTemplateSample(upload(), TEST_ACCOUNT_ID)).toEqual({ ok: false, detail: "bad file" });
+  });
+
+  it("refuses a wrong type, an empty or oversized file and another account, without calling Meta", async () => {
+    const spy = mockMeta();
+    for (const [bad, message] of [
+      [{ mimeType: "image/gif" }, "image/jpeg or image/png"],
+      [{ format: "document" as const }, "application/pdf"],
+      [{ bytes: new ArrayBuffer(0) }, "needs a file"],
+      [{ bytes: new ArrayBuffer(5 * 1024 * 1024 + 1) }, "over 5 MB"],
+    ] as const) {
+      await expect(rpc().uploadTemplateSample(upload(bad), TEST_ACCOUNT_ID)).rejects.toThrow(message);
+    }
+    await expect(rpc().uploadTemplateSample(upload(), "other-account")).rejects.toThrow(/not owned|does not exist/);
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("a template with a media header", () => {
+  it.each(["image", "video", "document"] as const)("creates a %s header from an uploaded handle, first in the components", async (format) => {
+    const { calls } = mockMeta().mock;
+    expect(await rpc().createTemplate(draft({ format, handle: "4::up" }), TEST_ACCOUNT_ID)).toMatchObject({ ok: true, id: "99" });
+    expect(calls).toHaveLength(1);
+    expect(submitted(calls).components).toEqual([
+      { type: "HEADER", format: format.toUpperCase(), example: { header_handle: ["4::up"] } },
+      { type: "BODY", text: "Feliz Navidad" },
+    ]);
+  });
+
+  it("an edit that keeps the sample uploads Meta's own copy again: a link is not a handle", async () => {
+    const { calls } = mockMeta().mock;
+    const { category: _category, ...content } = draft({ format: "image", sampleOf });
+    const result = await rpc().editTemplate({ ...content, name: "promo", templateId: "77" }, TEST_ACCOUNT_ID);
+    expect(result).toEqual({ ok: true });
+    expect(urls(calls)).toContain(SAMPLE);
+    expect(submitted(calls).components[0]).toEqual({ type: "HEADER", format: "IMAGE", example: { header_handle: ["4::aW"] } });
+  });
+
+  it.each<[string, Meta]>([
+    ["the template has no such header", { components: [{ type: "BODY", text: "Hi" }] }],
+    ["the header is of another format", { components: [{ ...IMAGE, format: "VIDEO" }] }],
+    ["the link has expired", { sample: () => new Response("gone", { status: 403 }) }],
+    ["the link answers something else", { sample: () => new Response("<html>", { headers: { "content-type": "text/html" } }) }],
+    ["the file does not fit in memory", { sample: () => new Response(PNG, { headers: { "content-type": "image/png", "content-length": "99000000" } }) }],
+  ])("submits nothing when %s", async (_case, meta) => {
+    const { calls } = mockMeta(meta).mock;
+    const result = await rpc().createTemplate(draft({ format: "image", sampleOf }), TEST_ACCOUNT_ID);
+    expect(result).toEqual({ ok: false, code: "sample_unavailable", detail: null });
+    expect(calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+  });
+});

@@ -417,6 +417,17 @@ describe("template_edit", () => {
     expect(result.text).toEqual(message);
   });
 
+  it("keeps a media header by naming the template whose sample it copies", async () => {
+    await seedRejected();
+    const client = await as();
+    const header = { format: "image", sampleOf: { name: "order_update", language: "en_US" } };
+    const result = await call(client, "template_edit", { ...EDIT, header });
+    await client.close();
+
+    expect(result.isError).toBeFalsy();
+    expect((await writes("editTemplate")).map((entry) => entry.input)).toEqual([{ wabaId: "waba-a", ...EDIT, header }]);
+  });
+
   it("edits a PAUSED template and refuses a PENDING one", async () => {
     await seedA({ templates: { "waba-a": templatesOf({ ...ORDER_UPDATE, status: "PAUSED" }) } });
     let client = await as();

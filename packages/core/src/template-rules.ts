@@ -81,7 +81,10 @@ export type TemplateRule =
   | { code: "button-url-scheme"; n: number }
   | { code: "button-url-length"; n: number; max: number }
   | { code: "button-url-unclosed"; n: number }
-  | { code: "button-example-missing"; n: number };
+  | { code: "button-example-missing"; n: number }
+  | { code: "header-file-missing"; kind: TemplateHeaderMediaFormat }
+  | { code: "header-file-type"; kind: TemplateHeaderMediaFormat }
+  | { code: "header-file-size"; kind: TemplateHeaderMediaFormat; maxMb: number };
 
 export type TemplateSendability =
   | ({ kind: "ready"; bodyText: string | null } & TemplateVariables)
@@ -458,6 +461,37 @@ function unclosedVariable(url: string): boolean {
   return url.includes("{{") && !isDynamicUrl(url);
 }
 
+/** What a media header's sample may be: Meta's types, and its size limits except the document's,
+ * which is Eccos's own (Meta takes 100 MB) so an upload stays within one Workers RPC message. */
+export const HEADER_SAMPLES: Record<TemplateHeaderMediaFormat, { types: readonly string[]; maxMb: number }> = {
+  image: { types: ["image/jpeg", "image/png"], maxMb: 5 },
+  video: { types: ["video/mp4"], maxMb: 16 },
+  document: { types: ["application/pdf"], maxMb: 16 },
+};
+
+/** Can this file be a media header's sample? */
+export function analyzeHeaderSample(format: TemplateHeaderMediaFormat, file: { type: string; size: number }): DraftAnalysis {
+  const { types, maxMb } = HEADER_SAMPLES[format];
+  if (file.size === 0) {
+    return { ok: false, reason: `The ${format} header needs a file.`, rule: { code: "header-file-missing", kind: format } };
+  }
+  if (!types.includes(file.type)) {
+    return {
+      ok: false,
+      reason: `The ${format} header takes ${types.join(" or ")}.`,
+      rule: { code: "header-file-type", kind: format },
+    };
+  }
+  if (file.size > maxMb * 1024 * 1024) {
+    return {
+      ok: false,
+      reason: `The ${format} header's file is over ${maxMb} MB.`,
+      rule: { code: "header-file-size", kind: format, maxMb },
+    };
+  }
+  return { ok: true, paramCount: 0 };
+}
+
 /** One URL button as the create sheet collects it. A dynamic URL (a `{{n}}`
  * placeholder) REQUIRES `exampleUrl`; a static URL carries none. */
 export interface DraftButton {
@@ -653,8 +687,18 @@ const MAX_BUTTON_URL_INDEX = 9;
 
 export type TemplateCategory = "MARKETING" | "UTILITY";
 
+/**
+ * A media header and the sample Meta reviews: a file just uploaded (`handle`), or the one a template
+ * of the same WABA already carries (`sampleOf`). Meta takes a handle once uploaded but only gives
+ * back a link, so keeping a sample means naming where it is.
+ */
+export type TemplateHeaderInput =
+  | { format: TemplateHeaderMediaFormat; handle: string }
+  | { format: TemplateHeaderMediaFormat; sampleOf: { name: string; language: string } };
+
 /** The content half of a console-authored template, shared by create and edit. */
 export interface TemplateContent {
+  header?: TemplateHeaderInput;
   bodyText: string;
   bodyExamples?: string[];
   footerText?: string;
@@ -797,7 +841,7 @@ function validateHeaderMedia(value: unknown): TemplateHeaderMedia | null {
   }
   const media = value as Record<string, unknown>;
   const format = media.format;
-  if (typeof format !== "string" || !HEADER_MEDIA_FORMATS.includes(format as TemplateHeaderMediaFormat)) {
+  if (!isHeaderMediaFormat(format)) {
     throw new Error("headerMedia format must be image, video or document");
   }
   if (typeof media.link !== "string") throw new Error("the header needs a media link");
@@ -817,7 +861,7 @@ function validateHeaderMedia(value: unknown): TemplateHeaderMedia | null {
   if (url.username || url.password) {
     throw new Error("header media link must not carry credentials");
   }
-  return { format: format as TemplateHeaderMediaFormat, link };
+  return { format, link };
 }
 
 const HEADER_MEDIA_FORMATS: TemplateHeaderMediaFormat[] = ["image", "video", "document"];
@@ -830,8 +874,8 @@ const MAX_HEADER_LINK_LENGTH = 2048;
  * It runs the very `analyzeDraftBody` the create form runs, so a request that
  * skipped the UI cannot author a body the "Send test" sheet would later refuse.
  *
- * The refused set: AUTHENTICATION, media headers, quick-replies, carousels and
- * OTP/copy-code/flow buttons are not authored here.
+ * The refused set: AUTHENTICATION, text and location headers, quick-replies,
+ * carousels and OTP/copy-code/flow buttons are not authored here.
  */
 export function validateTemplateDraft(record: Record<string, unknown>): TemplateDraft {
   if (typeof record.name !== "string" || !TEMPLATE_NAME_PATTERN.test(record.name.trim())) {
@@ -879,6 +923,34 @@ export function validateTemplateEdit(record: Record<string, unknown>): TemplateE
     ...(category ? { category } : {}),
     ...validateTemplateContent(record),
   };
+}
+
+/** Meta's handles are opaque, and long for a large file. */
+const MAX_HANDLE_LENGTH = 16_384;
+
+export function isHeaderMediaFormat(value: unknown): value is TemplateHeaderMediaFormat {
+  return HEADER_MEDIA_FORMATS.includes(value as TemplateHeaderMediaFormat);
+}
+
+function validateHeaderInput(value: unknown): TemplateHeaderInput | null {
+  if (value === undefined) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("header must be an object");
+  const { format, handle, sampleOf } = value as Record<string, unknown>;
+  if (!isHeaderMediaFormat(format)) throw new Error("header format must be image, video or document");
+  if ((handle === undefined) === (sampleOf === undefined)) throw new Error("the header needs a handle or a sampleOf, not both");
+  if (handle !== undefined) {
+    if (typeof handle !== "string" || !handle.trim()) throw new Error("the header handle must be text");
+    if (handle.length > MAX_HANDLE_LENGTH) throw new Error("the header handle is too long");
+    return { format, handle: handle.trim() };
+  }
+  const { name, language } = (sampleOf ?? {}) as Record<string, unknown>;
+  if (typeof name !== "string" || !TEMPLATE_NAME_PATTERN.test(name.trim())) {
+    throw new Error("the header sampleOf needs a template name");
+  }
+  if (typeof language !== "string" || !LANGUAGE_PATTERN.test(language.trim())) {
+    throw new Error("the header sampleOf needs a template language");
+  }
+  return { format, sampleOf: { name: name.trim(), language: language.trim() } };
 }
 
 /**
@@ -973,7 +1045,9 @@ function validateTemplateContent(record: Record<string, unknown>): TemplateConte
     };
   });
 
+  const header = validateHeaderInput(record.header);
   return {
+    ...(header ? { header } : {}),
     bodyText,
     ...(values.length > 0 ? { bodyExamples: values } : {}),
     ...(footerRaw !== undefined ? { footerText: String(footerRaw).trim() } : {}),

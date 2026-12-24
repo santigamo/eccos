@@ -273,6 +273,7 @@ const {
   createTemplate,
   editTemplate,
   deleteTemplate,
+  uploadTemplateSample,
   validateCreateTemplateInput,
   validateDeleteTemplateInput,
   validateEditTemplateInput,
@@ -1769,6 +1770,46 @@ describe("scheduled", () => {
  * the header, and `helpers/server-fn-mocks`). A second file re-registering them
  * would be a fresh instance of exactly the hazard that helper exists to close.
  */
+describe("uploadTemplateSample (a media header's file)", () => {
+  const form = (file: File, format = "image") => {
+    const data = new FormData();
+    data.set("wabaId", "waba-a");
+    data.set("format", format);
+    data.set("file", file);
+    return data;
+  };
+  const png = new File([new Uint8Array([1, 2, 3])], "promo-ana.png", { type: "image/png" });
+
+  test("forwards the bytes to the resolved account, without the file's name", async () => {
+    const calls: unknown[][] = [];
+    withResources({
+      uploadTemplateSample: async (...args: unknown[]) => {
+        calls.push(args);
+        return { ok: true, handle: "4::aW" };
+      },
+    });
+    expect(await uploadTemplateSample({ data: form(png) })).toEqual({ ok: true, data: { ok: true, handle: "4::aW" } });
+    expect(calls).toEqual([
+      [{ wabaId: "waba-a", format: "image", mimeType: "image/png", bytes: new Uint8Array([1, 2, 3]).buffer }, "account-a"],
+    ]);
+  });
+
+  test("refuses a file the header cannot take, and a member who cannot configure", async () => {
+    let called = false;
+    withResources({
+      uploadTemplateSample: async () => {
+        called = true;
+        return { ok: true, handle: "4::aW" };
+      },
+    });
+    expect(() => uploadTemplateSample({ data: form(png, "video") })).toThrow("video/mp4");
+    expect(() => uploadTemplateSample({ data: form(png, "audio") })).toThrow("header format must be");
+    fakeDeniedActions = new Set(["configure"]);
+    expect(await uploadTemplateSample({ data: form(png) })).toMatchObject({ ok: false, kind: "forbidden" });
+    expect(called).toBe(false);
+  });
+});
+
 describe("createTemplate (New template page)", () => {
   const DRAFT = {
     wabaId: "waba-a",

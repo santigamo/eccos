@@ -197,7 +197,7 @@ for good, or forwards many stored events at once. A host asks you every time.
 | Tool | Scopes | Approval | Kind | What it does |
 | --- | --- | --- | --- | --- |
 | `templates_list` | view | No | Read | Templates with Meta's status and why one was rejected, paged and filtered by name |
-| `template_create` | configure + view | No | Write | Submits a new text template to Meta for review |
+| `template_create` | configure + view | No | Write | Submits a new template to Meta for review; a media header copies the sample of an existing template |
 | `template_edit` | configure + view | No | Write | Replaces the content of one REJECTED or PAUSED translation and sends it back to review; an APPROVED one is edited in the console |
 | `template_delete` | configure + view | No | Sensitive write | Deletes one translation of a template at Meta |
 | `template_send_test` | send + view | No | Sensitive write | Sends an approved template to one phone |

@@ -157,6 +157,19 @@ function button(): unknown {
     exampleUrl: opt(() => val(() => good(VU, urls)), 0.5),
   });
 }
+const sampleOf = { name: "promo", language: "es" };
+const headers: unknown[] = [
+  { format: "image", handle: "4::aW" },
+  { format: "video", handle: " 4::aW " },
+  { format: "document", sampleOf },
+  { format: "image", handle: "4::aW", sampleOf },
+  { format: "image" },
+  { format: "text", handle: "4::aW" },
+  { format: "image", handle: " " },
+  { format: "image", handle: "x".repeat(16_385) },
+  { format: "image", sampleOf: { name: "Promo", language: "es" } },
+  { format: "image", sampleOf: { name: "promo" } },
+];
 function content(): Record<string, unknown> {
   const bodyText = chance(0.05) ? pick(junk) : body();
   const count = typeof bodyText === "string" ? (bodyText.match(/\{\{/g) ?? []).length : 0;
@@ -165,6 +178,7 @@ function content(): Record<string, unknown> {
     bodyExamples: chance(0.15)
       ? ABSENT
       : Array.from({ length: Math.max(0, count + pick([0, 0, 0, -1, 1])) }, () => val(() => good(VP, params))),
+    header: chance(0.7) ? ABSENT : val(() => pick(headers), 0.1),
     footerText: opt(() => val(() => pick(["Powered by Eccos", " ok ", "", " ", "x".repeat(60), "x".repeat(61), "a {{1}}", "a\nb"]), 0.1), 0.5),
     buttons: arr(button, 4),
   };
@@ -277,6 +291,7 @@ const createFields: Record<string, unknown[]> = {
   name: [...J, ...names],
   language: [...J, ...langs],
   category: [...J, "MARKETING", "UTILITY", "AUTHENTICATION", "marketing"],
+  header: [...J, ...headers],
   bodyText: [...J, "", " ", "Hi {{1}}", "Hi {{1}} {{2}} {{3}}", "{{name}}", "{{0}} {{1}}", "{{1}} {{3}}", "x".repeat(1025), " Hi {{1}}, order {{2}} "],
   bodyExamples: [...J, ["a"], ["a", "b", "c"], Array.from({ length: 31 }, () => "v"), holed(2), holed(2, { 0: "Ada" }), arrayLike("Ada", "42")],
   "bodyExamples.0": [...J, ...params],
@@ -360,6 +375,13 @@ const CONTENT_REFUSALS = [
   "example values must be strings",
   "buttons must be objects",
   "bodyExamples must be an array",
+  "header must be an object",
+  "header format must be image, video or document",
+  "the header needs a handle or a sampleOf, not both",
+  "the header handle must be text",
+  "the header handle is too long",
+  "the header sampleOf needs a template name",
+  "the header sampleOf needs a template language",
 ];
 
 describe("the console and the gateway agree on template requests", () => {

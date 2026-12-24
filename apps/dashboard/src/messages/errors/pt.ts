@@ -194,6 +194,10 @@ export const pt: ErrorCopy = {
       detail:
         "A Meta está limitando a criação de modelos desta conta. Aguarde alguns minutos e tente de novo.",
     },
+    sample_unavailable: {
+      title: "Envie de novo o arquivo do cabeçalho",
+      detail: "A Meta não devolveu a amostra que este modelo usa. Escolha o arquivo de novo no cabeçalho e envie.",
+    },
     graph: {
       title: "A Meta recusou o modelo",
       detail: "A Meta recusou o modelo sem dizer por quê.",
@@ -215,6 +219,10 @@ export const pt: ErrorCopy = {
       title: "Muitas solicitações",
       detail:
         "A Meta está limitando as alterações de modelos desta conta. Aguarde alguns minutos e tente de novo.",
+    },
+    sample_unavailable: {
+      title: "Envie de novo o arquivo do cabeçalho",
+      detail: "A Meta não devolveu a amostra que este modelo usa. Escolha o arquivo de novo no cabeçalho e envie.",
     },
     graph: {
       title: "A Meta recusou a edição",

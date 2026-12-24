@@ -1,4 +1,5 @@
 import { graphBaseUrl, type MetaAppConfig } from "./config-schema";
+import type { TemplateHeaderMediaFormat } from "./template-rules";
 
 export type TemplatesResult =
   | { ok: true; data: unknown }
@@ -72,15 +73,17 @@ export async function findTemplate(
   return { ok: true, template: null };
 }
 
-/** A text message template as the console authors it: an optional static
- * footer and URL buttons, everything the Graph request needs beyond the WABA
- * id and its token. The scope stays the inverse of what "Send test" can
- * build — this layer cannot express a header, a quick-reply, an OTP or an
+/** A message template as the console authors it: an optional media header,
+ * static footer and URL buttons, everything the Graph request needs beyond the
+ * WABA id and its token. The scope stays the inverse of what "Send test" can
+ * build — this layer cannot express a quick-reply, an OTP or an
  * authentication shape. */
 export interface CreateTemplateBody {
   name: string;
   language: string;
   category: string;
+  /** `handle` is what {@link uploadTemplateSample} returned; Meta refuses a link here. */
+  header?: { format: TemplateHeaderMediaFormat; handle: string };
   bodyText: string;
   /** One example value per positional placeholder, in order. */
   examples?: string[];
@@ -146,12 +149,15 @@ export async function createTemplate(
   return { ok: true, data: json };
 }
 
-export type TemplateComponentsInput = Pick<CreateTemplateBody, "bodyText" | "examples" | "footerText" | "buttons">;
+export type TemplateComponentsInput = Pick<CreateTemplateBody, "header" | "bodyText" | "examples" | "footerText" | "buttons">;
 
 /** The Graph `components[]` for a console-authored template, shared by create and edit. */
 export function templateComponents(input: TemplateComponentsInput): Record<string, unknown>[] {
   const examples = input.examples ?? [];
   const components: Record<string, unknown>[] = [
+    ...(input.header
+      ? [{ type: "HEADER", format: input.header.format.toUpperCase(), example: { header_handle: [input.header.handle] } }]
+      : []),
     {
       type: "BODY",
       text: input.bodyText,
@@ -160,7 +166,7 @@ export function templateComponents(input: TemplateComponentsInput): Record<strin
       ...(examples.length > 0 ? { example: { body_text: [examples] } } : {}),
     },
   ];
-  // Graph component order: BODY, then FOOTER, then BUTTONS. The FOOTER and
+  // Graph component order: HEADER, BODY, then FOOTER, then BUTTONS. The FOOTER and
   // BUTTONS components only exist when asked for — a body-only template must
   // look exactly as it always did.
   if (input.footerText) {
@@ -250,4 +256,49 @@ export async function deleteTemplate(
   const json = await res.json().catch(() => null);
   if (!res.ok) return { ok: false, status: res.status, error: json };
   return { ok: true, data: json };
+}
+
+export type UploadSampleResult = { ok: true; handle: string } | { ok: false; status: number; error: unknown };
+
+/** Upload a media header's sample through Meta's Resumable Upload API, which is addressed to the app. */
+export async function uploadTemplateSample(
+  cfg: MetaAppConfig,
+  appId: string,
+  file: { mimeType: string; bytes: ArrayBuffer },
+): Promise<UploadSampleResult> {
+  const query = new URLSearchParams({
+    file_name: `sample.${file.mimeType.split("/")[1]}`,
+    file_length: String(file.bytes.byteLength),
+    file_type: file.mimeType,
+  });
+  const session = await postGraph(cfg, `${appId}/uploads?${query}`, { authorization: `Bearer ${cfg.META_ACCESS_TOKEN}` });
+  if (!session.ok) return session;
+  const id = (session.data as { id?: unknown } | null)?.id;
+  if (typeof id !== "string") return { ok: false, status: 0, error: "Meta opened no upload session" };
+
+  // This step alone takes the token as `OAuth`, not `Bearer`.
+  const upload = await postGraph(cfg, id, { authorization: `OAuth ${cfg.META_ACCESS_TOKEN}`, file_offset: "0" }, file.bytes);
+  if (!upload.ok) return upload;
+  const handle = (upload.data as { h?: unknown } | null)?.h;
+  return typeof handle === "string" && handle ? { ok: true, handle } : { ok: false, status: 0, error: "Meta returned no file handle" };
+}
+
+async function postGraph(
+  cfg: MetaAppConfig,
+  path: string,
+  headers: Record<string, string>,
+  body?: ArrayBuffer,
+): Promise<TemplatesResult> {
+  try {
+    const res = await (cfg.fetch ?? fetch)(`${graphBaseUrl(cfg)}/${path}`, {
+      method: "POST",
+      headers,
+      body,
+      signal: AbortSignal.timeout(60_000),
+    });
+    const json = await res.json().catch(() => null);
+    return res.ok ? { ok: true, data: json } : { ok: false, status: res.status, error: json };
+  } catch (error) {
+    return { ok: false, status: 0, error: error instanceof Error ? error.message : String(error) };
+  }
 }

@@ -194,6 +194,10 @@ export const it: ErrorCopy = {
       detail:
         "Meta sta limitando la creazione di modelli per questo account. Aspetta qualche minuto e riprova.",
     },
+    sample_unavailable: {
+      title: "Carica di nuovo il file dell'intestazione",
+      detail: "Meta non ha restituito il campione usato da questo modello. Scegli di nuovo il file nell'intestazione e invialo.",
+    },
     graph: {
       title: "Meta ha rifiutato il modello",
       detail: "Meta ha rifiutato il modello senza dire perché.",
@@ -215,6 +219,10 @@ export const it: ErrorCopy = {
       title: "Troppe richieste",
       detail:
         "Meta sta limitando le modifiche ai modelli per questo account. Aspetta qualche minuto e riprova.",
+    },
+    sample_unavailable: {
+      title: "Carica di nuovo il file dell'intestazione",
+      detail: "Meta non ha restituito il campione usato da questo modello. Scegli di nuovo il file nell'intestazione e invialo.",
     },
     graph: {
       title: "Meta ha rifiutato la modifica",

@@ -76,6 +76,7 @@ describe("authoringReading", () => {
         name: "order_update",
         language: "en_US",
         category: "UTILITY",
+        header: null,
         body: "Hi {{1}}, order {{2}} shipped.",
         examples: ["Ada", "A-1029"],
         footer: "Powered by Eccos",
@@ -85,13 +86,23 @@ describe("authoringReading", () => {
     });
   });
 
+  test("a media header keeps the sample Meta stores, named by its template", () => {
+    const reading = authoringReading(withImage);
+    expect(reading.ok && reading.draft.header).toEqual({
+      format: "image",
+      sample: { sampleOf: { name: "order_update", language: "en_US" }, previewUrl: "https://cdn.test/a.jpg" },
+    });
+  });
+
   test("anything the form cannot carry is refused with the reason, never dropped", () => {
     // Meta's edit replaces every component, so a part the form cannot hold
     // would be deleted by the save.
-    expect(authoringReading(withImage)).toEqual({
-      ok: false,
-      reason: "It has an image header, which the console does not author yet.",
-    });
+    for (const [part, kind] of [[{ type: "HEADER", format: "TEXT", text: "Hi" }, "text"], [{ type: "HEADER", format: "LOCATION" }, "location"]] as const) {
+      expect(authoringReading({ ...simple, components: [part, { type: "BODY", text: "Hi" }] })).toEqual({
+        ok: false,
+        reason: `It has a ${kind} header, which the console does not author yet.`,
+      });
+    }
     expect(
       authoringReading({ ...simple, components: [{ type: "BODY", text: "Hi" }, { type: "CAROUSEL", cards: [] }] }),
     ).toEqual({ ok: false, reason: "It has a carousel component, which the console does not author." });

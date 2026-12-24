@@ -30,7 +30,7 @@ export const templateTypesMatchContract: [
   Same<TemplateHeaderMediaFormat, Contract.TemplateHeaderMediaFormat>,
   Same<TemplateHeaderMedia, Contract.TemplateHeaderMedia>,
   Same<TemplateCategory, Contract.CreateTemplateInput["category"]>,
-  Same<TemplateContent, Pick<Contract.CreateTemplateInput, "bodyText" | "bodyExamples" | "footerText" | "buttons">>,
+  Same<TemplateContent, Pick<Contract.CreateTemplateInput, "header" | "bodyText" | "bodyExamples" | "footerText" | "buttons">>,
   Same<TemplateDraft, Omit<Contract.CreateTemplateInput, "wabaId">>,
   Same<TemplateEdit, Omit<Contract.EditTemplateInput, "wabaId">>,
   Same<

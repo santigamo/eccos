@@ -1,0 +1,122 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, expect, mock, test } from "bun:test";
+import { installServerFnMocks } from "./helpers/server-fn-mocks";
+
+/** Uploading a media header's sample on the authoring page: what is typed meanwhile, and what is submitted. */
+
+GlobalRegistrator.register();
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
+
+const routerModule = await import("@tanstack/react-router");
+mock.module("@tanstack/react-router", () => ({
+  ...routerModule,
+  useBlocker: () => ({ status: "idle" }),
+  useNavigate: () => () => {},
+  useRouter: () => ({ invalidate: async () => {} }),
+  Link: (props: { to: string; children: React.ReactNode }) => <a href={props.to}>{props.children}</a>,
+}));
+
+const gateway = { ...(await import("../src/server/gateway")) };
+let fakesActive = true;
+type Uploaded = Awaited<ReturnType<typeof gateway.uploadTemplateSample>>;
+let answer: (result: Uploaded) => void = () => {};
+let uploads: FormData[] = [];
+const edits: unknown[] = [];
+mock.module("../src/server/gateway", () => ({
+  ...gateway,
+  uploadTemplateSample: (input: { data: FormData }) => {
+    if (!fakesActive) return gateway.uploadTemplateSample(input);
+    uploads.push(input.data);
+    return new Promise<Uploaded>((resolve) => {
+      answer = resolve;
+    });
+  },
+  editTemplate: (input: { data: never }) => {
+    if (!fakesActive) return gateway.editTemplate(input);
+    edits.push(input.data);
+    return Promise.resolve({ ok: true, data: { ok: true } });
+  },
+}));
+
+const { act } = await import("react");
+const { createRoot } = await import("react-dom/client");
+const { TemplateEditor } = await import("../src/components/templates/template-editor");
+
+afterAll(async () => {
+  fakesActive = false;
+  delete (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT;
+  await GlobalRegistrator.unregister();
+});
+
+const row = {
+  id: "77",
+  name: "promo",
+  language: "es",
+  status: "APPROVED",
+  category: "MARKETING",
+  components: [
+    { type: "HEADER", format: "IMAGE", example: { header_handle: ["https://cdn.test/a.jpg"] } },
+    { type: "BODY", text: "Feliz Navidad" },
+  ],
+};
+
+async function open() {
+  uploads = [];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () =>
+    root.render(
+      <TemplateEditor mode="edit" wabaId="W" businessName="Biz" phones={[]} rows={[row]} name="promo" language="es" onLanguage={() => {}} />,
+    ),
+  );
+  const button = (label: string) => [...host.querySelectorAll("button")].find((node) => node.textContent?.includes(label));
+  const pick = async (file: File) => {
+    const input = host.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    await act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+  return { host, button, pick, close: () => act(() => root.unmount()) };
+}
+
+test("the upload blocks the submit, keeps what is typed meanwhile, and is what the edit sends", async () => {
+  const { host, button, pick, close } = await open();
+  expect(host.textContent).toContain("The sample Meta already has");
+
+  await pick(new File(["png"], "navidad.png", { type: "image/png" }));
+  expect(uploads[0]?.get("format")).toBe("image");
+  expect(button("Submit")?.disabled).toBe(true);
+
+  const body = host.querySelector("#template-body") as HTMLTextAreaElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(body, "Felices fiestas");
+    body.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => answer({ ok: true, data: { ok: true, handle: "4::aW" } }));
+  expect(host.textContent).toContain("navidad.png");
+  expect(host.querySelector("figure img")?.getAttribute("src")).toMatch(/^blob:/);
+
+  await act(async () => button("Submit")?.click());
+  expect(edits).toEqual([
+    { wabaId: "W", name: "promo", language: "es", templateId: "77", header: { format: "image", handle: "4::aW" }, bodyText: "Felices fiestas" },
+  ]);
+  close();
+});
+
+test("a file of the wrong type keeps the current sample; one Meta refuses says why", async () => {
+  const { host, button, pick, close } = await open();
+  await pick(new File(["gif"], "a.gif", { type: "image/gif" }));
+  expect(uploads).toHaveLength(0);
+  expect(host.textContent).toContain("The header takes JPG, PNG.");
+  expect(host.textContent).toContain("The sample Meta already has");
+
+  await pick(new File(["png"], "a.png", { type: "image/png" }));
+  await act(async () => answer({ ok: true, data: { ok: false, detail: "Unsupported file" } }));
+  expect(host.textContent).toContain("Meta did not accept the file. Unsupported file");
+  expect(button("Submit")?.disabled).toBe(true);
+  close();
+});

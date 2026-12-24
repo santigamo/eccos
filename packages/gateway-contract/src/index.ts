@@ -1493,15 +1493,30 @@ export type SendTextResult =
   | { ok: true; messageId: string; sendState?: SendState }
   | { ok: false; code: SendTextFailureCode; detail: string | null };
 
+/** A media header with its review sample: a handle from {@link GatewayApi.uploadTemplateSample}, or
+ * the sample a template of the same WABA already has, which the gateway copies. */
+export type TemplateHeaderInput =
+  | { format: TemplateHeaderMediaFormat; handle: string }
+  | { format: TemplateHeaderMediaFormat; sampleOf: { name: string; language: string } };
+
+export interface UploadTemplateSampleInput {
+  wabaId: string;
+  format: TemplateHeaderMediaFormat;
+  mimeType: string;
+  bytes: ArrayBuffer;
+}
+
+export type UploadTemplateSampleResult = { ok: true; handle: string } | { ok: false; detail: string | null };
+
 /**
  * One console-authored message template (the "New template" sheet).
  *
  * Narrow for the same reason as {@link SendTemplateTestInput}: the gateway
  * builds the Graph `components[]` itself from these validated fields, so a
- * compromised console session can only ever author a **text template** — a
+ * compromised console session can only ever author an optional media header, a
  * body, an optional static footer, and up to three URL buttons with their
- * example URLs — never a media header, a quick-reply, an OTP, a carousel or
- * an authentication template. Widening this shape is a security decision,
+ * example URLs — never a quick-reply, an OTP, a carousel or an authentication
+ * template. Widening this shape is a security decision,
  * not a convenience one.
  *
  * The scope is also the intersection with what the console can SEND: every
@@ -1518,6 +1533,7 @@ export interface CreateTemplateInput {
   /** AUTHENTICATION is deliberately absent: it is preset content plus OTP
    * buttons, a different creation shape entirely. */
   category: "MARKETING" | "UTILITY";
+  header?: TemplateHeaderInput;
   /** 1..1024 characters, positional `{{1}}..{{n}}` placeholders only. */
   bodyText: string;
   /** One example value per `{{n}}`, in order. Meta requires an example for
@@ -1544,6 +1560,8 @@ export type CreateTemplateFailureCode =
   | "invalid"
   /** Graph 80008 — Meta is rate-limiting template creation for this account. */
   | "rate_limited"
+  /** The header's `sampleOf` sample could not be read back from Meta: it needs a new file. */
+  | "sample_unavailable"
   /** Anything else; `detail` carries Meta's own message text. */
   | "graph";
 
@@ -1581,6 +1599,8 @@ export type EditTemplateFailureCode =
   | "invalid"
   /** Graph 80008 — Meta is rate-limiting template management for this account. */
   | "rate_limited"
+  /** See {@link CreateTemplateFailureCode}. */
+  | "sample_unavailable"
   /** Anything else, including Meta's edit allowance; `detail` carries Meta's own message text. */
   | "graph";
 
@@ -1761,6 +1781,8 @@ export interface GatewayApi {
    * Ownership is enforced either way.
    */
   createTemplate(input: CreateTemplateInput, accountId: string): Promise<CreateTemplateResult>;
+  /** Upload the sample of a media header to Meta. Same reachability as {@link GatewayApi.createTemplate}. */
+  uploadTemplateSample(input: UploadTemplateSampleInput, accountId: string): Promise<UploadTemplateSampleResult>;
   /** Replace one template translation's content. Same reachability and role as
    * {@link GatewayApi.createTemplate}. */
   editTemplate(input: EditTemplateInput, accountId: string): Promise<EditTemplateResult>;

@@ -42,10 +42,11 @@ import { mostUsedLanguage, nextFreeLanguage } from "../../lib/template-languages
 import { errors } from "../../messages/errors";
 import { templates } from "../../messages/templates";
 import { afterCreate, movedCategory, refusal, requestFor, submitSerially } from "../../lib/template-submit";
-import { authoringReading, categoryLabel, statusTag, templateView, type TemplateRecord } from "../../lib/template-view";
+import { authoringReading, categoryLabel, previewHeader, statusTag, templateView, type TemplateRecord } from "../../lib/template-view";
 import { DeleteTemplateDialog, type DeleteTarget } from "./delete-template-dialog";
 import { leaveBlocker } from "../../lib/leave-blocker";
 import { DiscardDraftDialog } from "./discard-draft-dialog";
+import type { HeaderPatch } from "./header-field";
 import { LanguagePanel } from "./language-panel";
 import { SendTestSheet, type SendTestPhone } from "./send-test-sheet";
 import { WhatsAppPreview } from "./whatsapp-preview";
@@ -164,6 +165,14 @@ export function TemplateEditor(props: TemplateEditorProps) {
 
   function patchLanguage(code: string, patch: Partial<LanguageState>) {
     setLanguages((languages) => ({ ...languages, [code]: { ...languages[code], ...patch } }));
+  }
+
+  function patchHeader(tab: LanguageTab, patch: HeaderPatch) {
+    setLanguages((languages) => {
+      const own = languages[tab.language];
+      const draft = own?.draft ?? tab.draft;
+      return { ...languages, [tab.language]: { ...own, draft: { ...draft, header: patch(draft.header) } } };
+    });
   }
 
   function addLanguage() {
@@ -358,6 +367,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
                         takenLanguages={taken.filter((code) => code !== active.language)}
                         canRemove={tabs.length > 1}
                         onChange={(draft: LanguageDraft) => patchLanguage(active.language, { draft })}
+                        onHeader={(patch) => patchHeader(active, patch)}
                         onLanguageChange={(code) => renameDraft(active.language, code)}
                         onRemove={() => {
                           forget(active.language);
@@ -435,7 +445,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
               ) : (
                 <WhatsAppPreview
                   businessName={businessName}
-                  header={null}
+                  header={previewHeader(active.draft.header)}
                   body={active.draft.body}
                   bodyValues={previewValues}
                   footer={active.draft.footer.trim()}

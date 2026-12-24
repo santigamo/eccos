@@ -89,7 +89,7 @@ export const es: TemplatesCopy = {
     submittingCreate:
       "Esta plantilla aún se está enviando. Si sales ahora, perderás la respuesta de Meta a una creación que quizá ya se haya completado.",
     editBody: "Todavía no se ha cambiado nada en Meta. Se pierden las ediciones escritas aquí.",
-    createBody: "Todavía no se ha creado nada. Se pierden el nombre, el cuerpo, los ejemplos, el pie y los botones escritos aquí.",
+    createBody: "Todavía no se ha creado nada. Se pierden el nombre, el encabezado, el cuerpo, los ejemplos, el pie y los botones escritos aquí.",
     keep: "Seguir editando",
     discard: "Descartar borrador",
   },
@@ -188,9 +188,6 @@ export const es: TemplatesCopy = {
     header: (kind: string) => `Tiene ${kind}, que la consola aún no permite crear.`,
     headerKinds: {
       TEXT: "un encabezado de texto",
-      IMAGE: "un encabezado de imagen",
-      VIDEO: "un encabezado de vídeo",
-      DOCUMENT: "un encabezado de documento",
       LOCATION: "un encabezado de ubicación",
     },
     buttons: "No todos sus botones son enlaces, y la consola solo permite crear botones de enlace.",
@@ -211,6 +208,16 @@ export const es: TemplatesCopy = {
   },
 
   fields: {
+    headerOptional: "Encabezado · opcional",
+    headerFormats: { none: "Sin encabezado", image: "Imagen", video: "Vídeo", document: "Documento" },
+    headerFileHint: (types: string, maxMb: number) =>
+      `${types}, hasta ${maxMb} MB. Es una muestra para los revisores de Meta: al enviar la plantilla, indicas un enlace público al archivo.`,
+    chooseFile: "Elegir archivo",
+    replaceFile: "Cambiar archivo",
+    uploading: "Subiendo…",
+    currentSample: "La muestra que ya tiene Meta",
+    uploadRefused: "Meta no aceptó el archivo.",
+    uploadFailed: "El archivo no se subió. Vuelve a intentarlo.",
     body: "Cuerpo",
     insertVariable: (n: number) => `Insertar variable {{${n}}}`,
     bodyPlaceholder: "Hola {{1}}, tu pedido está en camino.",
@@ -230,7 +237,7 @@ export const es: TemplatesCopy = {
     addButton: "+ Añadir botón",
     scope: {
       before:
-        "La consola crea plantillas de texto: un cuerpo con variables numeradas ({{1}}, {{2}}…), un pie opcional y hasta tres botones de URL. Para encabezados multimedia, carruseles, plantillas de autenticación o botones de respuesta rápida, usa el",
+        "La consola crea plantillas con un encabezado opcional de imagen, vídeo o documento, un cuerpo con variables numeradas ({{1}}, {{2}}…), un pie opcional y hasta tres botones de URL. Para encabezados de texto o ubicación, carruseles, plantillas de autenticación o botones de respuesta rápida, usa el",
       link: "Administrador de WhatsApp",
       after: ".",
     },
@@ -323,6 +330,9 @@ export const es: TemplatesCopy = {
     buttonUrlLength: (n: number, max: number) => `La URL del botón ${n} supera los ${max} caracteres.`,
     buttonUrlUnclosed: (n: number) => `La URL del botón ${n} tiene un {{ sin cerrar.`,
     buttonExampleMissing: (n: number) => `El botón ${n} tiene una URL dinámica y necesita una URL de ejemplo.`,
+    headerFileMissing: "El encabezado necesita un archivo.",
+    headerFileType: (types: string) => `El encabezado admite ${types}.`,
+    headerFileSize: (maxMb: number) => `El archivo supera los ${maxMb} MB.`,
     warnings: {
       "edge-variable":
         "Las plantillas que empiezan o terminan con una variable suelen ser rechazadas. Prueba a rodearla de texto.",
