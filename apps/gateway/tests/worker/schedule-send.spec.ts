@@ -105,6 +105,15 @@ describe("GatewayRPC.scheduleSend", () => {
     expect(result).toMatchObject({ ok: false, code: "key_exists", existing: { status: "cancelled" } });
   });
 
+  it("refuses an uploaded file for a time Meta may no longer have it; a link is fine", async () => {
+    const at = (days: number) => ({ sendAt: Date.now() + days * DAY, expiresAt: Date.now() + days * DAY + HOUR });
+    const file = { format: "image", id: "900" } as const;
+    expect(await rpc().scheduleSend(input({ ...at(30), headerMedia: file }), TEST_ACCOUNT_ID)).toMatchObject({ ok: false, code: "invalid_time" });
+    expect(await rpc().scheduleSend(input({ key: "soon", ...at(29), headerMedia: file }), TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+    const link = { format: "image", link: "https://cdn.e.cc/a.png" } as const;
+    expect(await rpc().scheduleSend(input({ key: "link", ...at(60), headerMedia: link }), TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+  });
+
   it("applies the PUT's time rules", async () => {
     const now = Date.now();
     const cases: Partial<ScheduleSendInput>[] = [

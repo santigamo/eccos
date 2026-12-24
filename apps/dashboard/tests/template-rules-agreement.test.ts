@@ -270,9 +270,19 @@ const sendFields: Record<string, unknown[]> = {
   "buttonParams.0.index": [...J, 0, 9, 10, -1, 1.5, "1", 2 ** 53],
   "buttonParams.0.text": [...J, ...params],
   "buttonParams.0.parameterName": [...J, "order_id", "1", "order id"],
-  headerMedia: [...J, "https://x.com"],
+  headerMedia: [
+    ...J,
+    "https://x.com",
+    { format: "image", id: "900" },
+    { format: "document", id: "900", filename: " menu.pdf " },
+    { format: "image", id: "900", filename: "a.png" },
+    { format: "document", id: "900", filename: "a\nb" },
+    { format: "document", id: "900", filename: "x".repeat(241) },
+    { format: "image", id: 900 },
+  ],
   "headerMedia.format": [...J, "image", "video", "document", "IMAGE", "audio", "sticker"],
   "headerMedia.link": [...J, ...urls],
+  "headerMedia.id": [...J, "900", "9a", "1".repeat(33)],
 };
 const createBase = {
   wabaId: "waba_1",
@@ -405,6 +415,10 @@ describe("the console and the gateway agree on template requests", () => {
         "bodyValues keys must be distinct",
         "button parameterName must be a parameter name",
         "header media link must start with https://",
+        "the header takes a media link or an uploaded file, not both",
+        "invalid header media id",
+        "only a document header takes a file name",
+        "invalid header file name",
       ],
     );
   });

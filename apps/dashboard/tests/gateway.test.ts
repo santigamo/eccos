@@ -273,6 +273,7 @@ const {
   createTemplate,
   editTemplate,
   deleteTemplate,
+  uploadHeaderMedia,
   uploadTemplateSample,
   validateCreateTemplateInput,
   validateDeleteTemplateInput,
@@ -1807,6 +1808,36 @@ describe("uploadTemplateSample (a media header's file)", () => {
     fakeDeniedActions = new Set(["configure"]);
     expect(await uploadTemplateSample({ data: form(png) })).toMatchObject({ ok: false, kind: "forbidden" });
     expect(called).toBe(false);
+  });
+});
+
+describe("uploadHeaderMedia (a file to send)", () => {
+  const form = (phoneNumberId?: string) => {
+    const data = new FormData();
+    data.set("wabaId", "waba-a");
+    data.set("format", "document");
+    data.set("file", new File([new Uint8Array([1])], "menu.pdf", { type: "application/pdf" }));
+    if (phoneNumberId) data.set("phoneNumberId", phoneNumberId);
+    return data;
+  };
+
+  test("takes the send's permission, not the authoring one", async () => {
+    const calls: unknown[][] = [];
+    withResources({
+      uploadHeaderMedia: async (...args: unknown[]) => {
+        calls.push(args);
+        return { ok: true, id: "900" };
+      },
+    });
+    fakeDeniedActions = new Set(["configure"]);
+    expect(await uploadHeaderMedia({ data: form("phone-a") })).toEqual({ ok: true, data: { ok: true, id: "900" } });
+    expect(calls).toEqual([
+      [{ wabaId: "waba-a", phoneNumberId: "phone-a", format: "document", mimeType: "application/pdf", bytes: new Uint8Array([1]).buffer }, "account-a"],
+    ]);
+    fakeDeniedActions = new Set(["operate"]);
+    expect(await uploadHeaderMedia({ data: form("phone-a") })).toMatchObject({ ok: false, kind: "forbidden" });
+    expect(calls).toHaveLength(1);
+    expect(() => uploadHeaderMedia({ data: form() })).toThrow("phoneNumberId is required");
   });
 });
 

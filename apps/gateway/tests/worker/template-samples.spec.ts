@@ -69,7 +69,7 @@ describe("uploadTemplateSample", () => {
     expect(await rpc().uploadTemplateSample(upload(), TEST_ACCOUNT_ID)).toEqual({ ok: true, handle: "4::aW" });
     const session = new URL(urls(calls)[0]!);
     expect(session.pathname).toMatch(/\/test-app-id\/uploads$/);
-    expect(Object.fromEntries(session.searchParams)).toEqual({ file_name: "sample.png", file_length: "4", file_type: "image/png" });
+    expect(Object.fromEntries(session.searchParams)).toEqual({ file_name: "file.png", file_length: "4", file_type: "image/png" });
     expect(urls(calls)[1]).toMatch(/\/upload:S1\?sig=abc$/);
     const headers = new Headers(calls[1]![1]?.headers);
     expect(headers.get("authorization")).toMatch(/^OAuth /);
@@ -164,5 +164,36 @@ describe("a template with a media header", () => {
   ])("keeps Meta's reason when %s", async (_case, meta, refusal) => {
     mockMeta(meta);
     expect(await rpc().createTemplate(draft({ format: "image", sampleOf }), TEST_ACCOUNT_ID)).toEqual({ ok: false, ...refusal });
+  });
+});
+
+describe("uploadHeaderMedia", () => {
+  const file = (over: object = {}) => ({ ...upload(), phoneNumberId: "PNID1", ...over });
+
+  it("uploads for the sending number, without the operator's file name, and returns the id", async () => {
+    const { calls } = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ id: "900" })).mock;
+    expect(await rpc().uploadHeaderMedia(file(), TEST_ACCOUNT_ID)).toEqual({ ok: true, id: "900" });
+    expect(urls(calls as Calls)).toEqual([expect.stringMatching(/\/PNID1\/media$/)]);
+    const form = calls[0]![1]?.body as FormData;
+    expect(form.get("messaging_product")).toBe("whatsapp");
+    expect(form.get("type")).toBe("image/png");
+    const sent = form.get("file") as unknown as File;
+    expect([sent.name, sent.type, sent.size]).toEqual(["file.png", "image/png", 4]);
+  });
+
+  it("answers Meta's refusal, and nothing when Meta did not answer", async () => {
+    const spy = vi.spyOn(globalThis, "fetch");
+    spy.mockResolvedValueOnce(Response.json({ error: { code: 131053, message: "bad type" } }, { status: 400 }));
+    expect(await rpc().uploadHeaderMedia(file(), TEST_ACCOUNT_ID)).toEqual({ ok: false, detail: "bad type" });
+    spy.mockRejectedValueOnce(new Error("timed out"));
+    expect(await rpc().uploadHeaderMedia(file(), TEST_ACCOUNT_ID)).toEqual({ ok: false, detail: null });
+  });
+
+  it("refuses another account, another number and a wrong file without calling Meta", async () => {
+    const spy = mockMeta();
+    await expect(rpc().uploadHeaderMedia(file(), "other-account")).rejects.toThrow(/not owned|does not exist/);
+    await expect(rpc().uploadHeaderMedia(file({ phoneNumberId: "PNID9" }), TEST_ACCOUNT_ID)).rejects.toThrow("not registered");
+    await expect(rpc().uploadHeaderMedia(file({ mimeType: "image/gif" }), TEST_ACCOUNT_ID)).rejects.toThrow("image/jpeg or image/png");
+    expect(spy).not.toHaveBeenCalled();
   });
 });

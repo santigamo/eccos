@@ -194,9 +194,7 @@ describe("GatewayRPC.sendTemplateTest", () => {
     // Graph shape. Header first, matching both Meta's documented order and the
     // order the message renders in.
     //
-    // NOTE WHAT IS ABSENT: no upload, no media id, no fetch. Meta dereferences
-    // the URL from its own network, so this send capability added no fetcher to
-    // the gateway.
+    // NOTE WHAT IS ABSENT: no fetch. Meta dereferences the URL from its own network.
     const fetchSpy = mockSendOk();
     await makeRpc().sendTemplateTest(
       input({
@@ -212,6 +210,18 @@ describe("GatewayRPC.sendTemplateTest", () => {
         parameters: [{ type: "image", image: { link: "https://cdn.e.cc/a.png" } }],
       },
       { type: "body", parameters: [{ type: "text", text: "Ada" }] },
+    ]);
+  });
+
+  it("carries an uploaded file by its id, a document with its name", async () => {
+    const fetchSpy = mockSendOk();
+    await makeRpc().sendTemplateTest(
+      input({ headerMedia: { format: "document", id: "900", filename: "menu.pdf" } }),
+      TEST_ACCOUNT_ID,
+    );
+    const body = JSON.parse(String(fetchSpy.mock.calls[0]![1]?.body));
+    expect(body.template.components).toEqual([
+      { type: "header", parameters: [{ type: "document", document: { id: "900", filename: "menu.pdf" } }] },
     ]);
   });
 

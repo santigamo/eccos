@@ -11,10 +11,8 @@
  * cannot build gets an honest sentence and no send button rather than a button
  * that fails at Meta.
  *
- * A MEDIA HEADER IS A LINK, NOT AN UPLOAD. Meta accepts either a media id or a
- * public `https://` URL it fetches itself; the console asks for the URL, so
- * this gained a send capability without gaining a file-upload path, a storage
- * decision, or a fetcher of its own.
+ * A MEDIA HEADER IS A LINK OR AN UPLOADED FILE. Meta accepts a public `https://`
+ * URL it fetches itself, or the id of a file uploaded to it. Eccos stores neither.
  *
  * Lives in `@eccos/core` so every surface that authors or sends a template
  * (the console, the MCP server, the gateway) applies one set of rules. Pure: no
@@ -25,11 +23,11 @@
  * them: it carries latitude/longitude/name/address rather than an asset. */
 export type TemplateHeaderMediaFormat = "image" | "video" | "document";
 
-export interface TemplateHeaderMedia {
-  format: TemplateHeaderMediaFormat;
+export type TemplateHeaderMedia =
   /** Public `https://` URL. Fetched by Meta, never by Eccos. */
-  link: string;
-}
+  | { format: TemplateHeaderMediaFormat; link: string }
+  /** A file uploaded to Meta for the sending number. `filename` is what a document shows in the chat. */
+  | { format: TemplateHeaderMediaFormat; id: string; filename?: string };
 
 /** What a send of one template must fill. */
 export interface TemplateVariables {
@@ -318,10 +316,8 @@ export function buildSendComponents(values: TemplateValues): Record<string, unkn
   const { headerMedia, body, buttons = [] } = values;
   const result: Record<string, unknown>[] = [];
   if (headerMedia) {
-    result.push({
-      type: "header",
-      parameters: [{ type: headerMedia.format, [headerMedia.format]: { link: headerMedia.link } }],
-    });
+    const { format, ...asset } = headerMedia;
+    result.push({ type: "header", parameters: [{ type: format, [format]: asset }] });
   }
   const parameters = Array.isArray(body)
     ? body.map((text) => ({ type: "text", text }))
@@ -461,7 +457,7 @@ function unclosedVariable(url: string): boolean {
   return url.includes("{{") && !isDynamicUrl(url);
 }
 
-/** What a media header's sample may be: Meta's types, and its size limits except the document's,
+/** What a file for a media header may be, as a review sample or to send: Meta's types, and its size limits except the document's,
  * which is Eccos's own (Meta takes 100 MB) so an upload stays within one Workers RPC message. */
 export const HEADER_SAMPLES: Record<TemplateHeaderMediaFormat, { types: readonly string[]; maxMb: number }> = {
   image: { types: ["image/jpeg", "image/png"], maxMb: 5 },
@@ -469,7 +465,10 @@ export const HEADER_SAMPLES: Record<TemplateHeaderMediaFormat, { types: readonly
   document: { types: ["application/pdf"], maxMb: 16 },
 };
 
-/** Can this file be a media header's sample? */
+/** How long Meta keeps a file uploaded to send. */
+export const HEADER_MEDIA_DAYS = 30;
+
+/** Can this file go in a media header? */
 export function analyzeHeaderSample(format: TemplateHeaderMediaFormat, file: { type: string; size: number }): DraftAnalysis {
   const { types, maxMb } = HEADER_SAMPLES[format];
   if (file.size === 0) {
@@ -822,7 +821,7 @@ function namedBodyValues(value: unknown): [string, string][] {
 }
 
 /**
- * The media header's one field: a link Meta will fetch.
+ * The media header's asset: the id of an uploaded file, or a link Meta will fetch.
  *
  * `https` ONLY, and that is not decoration. Meta dereferences this URL from its
  * own network, so an `http` link leaks the asset in transit and a `data:` or
@@ -843,6 +842,18 @@ function validateHeaderMedia(value: unknown): TemplateHeaderMedia | null {
   const format = media.format;
   if (!isHeaderMediaFormat(format)) {
     throw new Error("headerMedia format must be image, video or document");
+  }
+  if (media.id !== undefined) {
+    if (media.link !== undefined) throw new Error("the header takes a media link or an uploaded file, not both");
+    if (typeof media.id !== "string" || !/^\d{1,32}$/.test(media.id)) throw new Error("invalid header media id");
+    const { filename } = media;
+    if (filename === undefined) return { format, id: media.id };
+    if (format !== "document") throw new Error("only a document header takes a file name");
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: refused on purpose
+    if (typeof filename !== "string" || !filename.trim() || filename.length > MAX_FILE_NAME_LENGTH || /[\u0000-\u001f]/.test(filename)) {
+      throw new Error("invalid header file name");
+    }
+    return { format, id: media.id, filename: filename.trim() };
   }
   if (typeof media.link !== "string") throw new Error("the header needs a media link");
   const link = media.link.trim();
@@ -867,6 +878,7 @@ function validateHeaderMedia(value: unknown): TemplateHeaderMedia | null {
 const HEADER_MEDIA_FORMATS: TemplateHeaderMediaFormat[] = ["image", "video", "document"];
 /** Meta's own cap is far higher; this is a sanity bound on operator input. */
 const MAX_HEADER_LINK_LENGTH = 2048;
+export const MAX_FILE_NAME_LENGTH = 240;
 
 /**
  * The authoring rules: name, language, category, then the content.

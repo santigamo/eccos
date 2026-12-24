@@ -80,6 +80,7 @@ describe("composeNote", () => {
     maxRecipients: 10_000,
     phoneMapped: true,
     unmapped: null,
+    headerUploading: false,
     headerMissing: null,
     sendable: 2431,
     total: 2440,
@@ -95,7 +96,8 @@ describe("composeNote", () => {
     expect(composeNote({ ...ready, hasTemplate: false, hasList: false }).blocker).toBe("Choose a template and add your list.");
     expect(composeNote({ ...ready, hasList: false }).blocker).toBe("Add your list to continue.");
     expect(composeNote({ ...ready, unmapped: slots[1] ?? null }).blocker).toBe("Choose a column for {{2}}.");
-    expect(composeNote({ ...ready, headerMissing: "image" }).blocker).toBe("Add the link to the image for the header.");
+    expect(composeNote({ ...ready, headerMissing: "image" }).blocker).toBe("Add the image for the header.");
+    expect(composeNote({ ...ready, headerUploading: true, headerMissing: "image" }).blocker).toBe("The header's file is still uploading.");
     expect(composeNote({ ...ready, sendable: 0 }).blocker).toBe("No row in this list can be sent. Check the phone column.");
     expect(composeNote({ ...ready, bytes: MAX_BROADCAST_BYTES + 1 }).blocker).toContain("too large");
     expect(composeNote({ ...ready, blocked: "Sending is paused." }).blocker).toBe("Sending is paused.");

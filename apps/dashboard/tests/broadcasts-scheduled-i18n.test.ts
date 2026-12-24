@@ -53,6 +53,7 @@ describe("broadcast readings follow the language", () => {
       maxRecipients: 10_000,
       phoneMapped: true,
       unmapped: null,
+      headerUploading: false,
       headerMissing: null,
       sendable: 1,
       total: 1,

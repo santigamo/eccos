@@ -165,18 +165,15 @@ export const it: BroadcastsCopy = {
     header: {
       image: {
         label: "intestazione immagine",
-        aria: "link dell'intestazione immagine",
-        note: "Un link pubblico all'immagine. Meta la scarica quando invia ogni messaggio. Tutti ricevono la stessa.",
+        note: "Tutti ricevono la stessa immagine.",
       },
       video: {
         label: "intestazione video",
-        aria: "link dell'intestazione video",
-        note: "Un link pubblico al video. Meta lo scarica quando invia ogni messaggio. Tutti ricevono lo stesso.",
+        note: "Tutti ricevono lo stesso video.",
       },
       document: {
         label: "intestazione documento",
-        aria: "link dell'intestazione documento",
-        note: "Un link pubblico al documento. Meta lo scarica quando invia ogni messaggio. Tutti ricevono lo stesso.",
+        note: "Tutti ricevono lo stesso documento.",
       },
     },
     note: {
@@ -188,10 +185,11 @@ export const it: BroadcastsCopy = {
         `Questa lista ha ${n(rows)} righe. Un invio di massa ne ammette fino a ${n(max)}: dividila in due.`,
       choosePhoneColumn: "Scegli la colonna che contiene i numeri di telefono.",
       chooseColumn: (label: string) => `Scegli una colonna per ${label}.`,
-      addHeaderLink: {
-        image: "Aggiungi il link dell'immagine per l'intestazione.",
-        video: "Aggiungi il link del video per l'intestazione.",
-        document: "Aggiungi il link del documento per l'intestazione.",
+      headerUploading: "Il file dell'intestazione è ancora in caricamento.",
+      addHeader: {
+        image: "Aggiungi l'immagine per l'intestazione.",
+        video: "Aggiungi il video per l'intestazione.",
+        document: "Aggiungi il documento per l'intestazione.",
       },
       nothingSendable: "Nessuna riga di questa lista si può inviare. Controlla la colonna del telefono.",
       tooLarge: "Questa lista è troppo grande per essere inviata come un solo invio di massa. Dividila in due.",

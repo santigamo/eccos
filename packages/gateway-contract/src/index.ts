@@ -1364,11 +1364,10 @@ export interface SendTemplateTestInput {
    * 132000 either way round.
    *
    * Typed like {@link buttonParams} and for the same reason — a closed set of
-   * formats and one https link, never a passthrough component. What it does
-   * NOT do is upload anything: `link` is a public URL that **Meta** fetches at
-   * send time. Eccos never dereferences it, so this adds a send capability
-   * without adding a fetcher, and there is no request Eccos can be talked into
-   * making on someone's behalf. */
+   * formats and one https link or uploaded file, never a passthrough component.
+   * `link` is a public URL that **Meta** fetches at send time. Eccos never
+   * dereferences it, so there is no request Eccos can be talked into making on
+   * someone's behalf. */
   headerMedia?: TemplateHeaderMedia;
   /** One per send intent: a retry with the same key never sends twice (24 h). */
   idempotencyKey?: string;
@@ -1380,11 +1379,11 @@ export interface SendTemplateTestInput {
  * them: it carries latitude/longitude/name/address rather than an asset. */
 export type TemplateHeaderMediaFormat = "image" | "video" | "document";
 
-export interface TemplateHeaderMedia {
-  format: TemplateHeaderMediaFormat;
+export type TemplateHeaderMedia =
   /** Public `https://` URL. Fetched by Meta, never by Eccos. */
-  link: string;
-}
+  | { format: TemplateHeaderMediaFormat; link: string }
+  /** From {@link GatewayApi.uploadHeaderMedia}, for the same number. `filename` is what a document shows in the chat. */
+  | { format: TemplateHeaderMediaFormat; id: string; filename?: string };
 
 /**
  * Closed failure vocabulary for a test send — the console owns the wording per
@@ -1525,6 +1524,14 @@ export type UploadTemplateSampleResult = { ok: true; handle: string } | { ok: fa
  * classifies `ready`, or the console would author templates its own "Send test"
  * sheet refuses.
  */
+export interface UploadHeaderMediaInput extends UploadTemplateSampleInput {
+  /** The number that will send it. */
+  phoneNumberId: string;
+}
+
+/** Meta keeps the file 30 days (`HEADER_MEDIA_DAYS`). `detail` is null when Meta did not answer. */
+export type UploadHeaderMediaResult = { ok: true; id: string } | { ok: false; detail: string | null };
+
 export interface CreateTemplateInput {
   wabaId: string;
   /** Meta's charset: `^[a-z0-9_]{1,512}$`. Names are unique per name+language. */
@@ -1784,6 +1791,8 @@ export interface GatewayApi {
   createTemplate(input: CreateTemplateInput, accountId: string): Promise<CreateTemplateResult>;
   /** Upload the sample of a media header to Meta. Same reachability as {@link GatewayApi.createTemplate}. */
   uploadTemplateSample(input: UploadTemplateSampleInput, accountId: string): Promise<UploadTemplateSampleResult>;
+  /** Upload a file to send in a media header. It goes to Meta and is not kept here. */
+  uploadHeaderMedia(input: UploadHeaderMediaInput, accountId: string): Promise<UploadHeaderMediaResult>;
   /** Replace one template translation's content. Same reachability and role as
    * {@link GatewayApi.createTemplate}. */
   editTemplate(input: EditTemplateInput, accountId: string): Promise<EditTemplateResult>;

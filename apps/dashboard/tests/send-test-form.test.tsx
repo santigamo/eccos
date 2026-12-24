@@ -155,27 +155,21 @@ describe("SendTestForm", () => {
     expect(html).not.toContain("Send test message");
   });
 
-  test("a media header asks for one link, and says who fetches it", () => {
-    // The unblock for the App Review clip: Citta's approved templates all carry
-    // an IMAGE header, and the sheet refused every one of them until this
-    // field existed. It asks for a link rather than a file because Meta
-    // dereferences the URL itself — so the console gained the send without
-    // gaining an upload flow.
+  test("a media header takes a file or a public link", () => {
     const html = render(
       analyzeTemplate({
         components: [{ type: "HEADER", format: "IMAGE" }, { type: "BODY", text: "hi" }],
       }),
     );
-    expect(html).toContain('id="send-test-header-media"');
     expect(html).toContain("image header");
-    expect(html).toContain("Meta fetches it");
+    expect(html).toContain('type="file"');
+    expect(html).toContain("JPG, PNG, up to 5 MB.");
+    expect(html).toContain('type="url"');
     expect(html).toContain("Send test message");
   });
 
   test("a body-only template grows no media field", () => {
-    expect(render(ready("Welcome and congratulations!"))).not.toContain(
-      "send-test-header-media",
-    );
+    expect(render(ready("Welcome and congratulations!"))).not.toContain('type="file"');
   });
 
   test("states the test-number allowlist rule where the recipient is typed", () => {
@@ -306,7 +300,6 @@ describe("assembleSendTestPayload", () => {
     languageCode: "es",
     format: "positional" as const,
     headerMedia: null,
-    headerLink: "",
   };
 
   test("a named template sends its values by name; a positional one in order", () => {
@@ -364,7 +357,6 @@ describe("assembleSendTestPayload", () => {
     const {
       recipient: _recipient,
       headerMedia: _headerMedia,
-      headerLink: _headerLink,
       format: _format,
       ...baseTo
     } = BASE;
@@ -372,48 +364,12 @@ describe("assembleSendTestPayload", () => {
     expect("buttonParams" in bodyOnly).toBe(false);
   });
 
-  test("TRIPWIRE: a collected media link actually rides the request", () => {
-    // Same regression class as the button params above, and the reason this
-    // whole assembly is exported: the field is required in the UI, so dropping
-    // it on submit would show the operator a filled form and hand Meta a
-    // template with no header parameter — 132000, and a console that looks
-    // broken while the form looks complete.
-    const payload = assembleSendTestPayload({
-      ...BASE,
-      params: {},
-      buttonParams: [],
-      headerMedia: "image",
-      headerLink: "  https://cdn.example.com/a.png  ",
-    });
-    expect(payload.headerMedia).toEqual({
-      format: "image",
-      // Trimmed here, not at the gateway: a pasted URL carries whitespace and
-      // Meta would refuse it.
-      link: "https://cdn.example.com/a.png",
-    });
-  });
-
-  test("the format is the gate, not the typed value", () => {
-    // A template with no media header must never grow a header component, even
-    // if something left a link in state; and a media template with an empty
-    // field sends nothing rather than an empty link, so Meta's own error names
-    // the missing parameter.
-    const noHeader = assembleSendTestPayload({
-      ...BASE,
-      params: {},
-      buttonParams: [],
-      headerMedia: null,
-      headerLink: "https://cdn.example.com/stale.png",
-    });
-    expect("headerMedia" in noHeader).toBe(false);
-    const emptyLink = assembleSendTestPayload({
-      ...BASE,
-      params: {},
-      buttonParams: [],
-      headerMedia: "video",
-      headerLink: "   ",
-    });
-    expect("headerMedia" in emptyLink).toBe(false);
+  test("TRIPWIRE: a collected media header actually rides the request", () => {
+    // Same regression class as the button params above: dropping it would show
+    // the operator a filled form and hand Meta a template with no header.
+    const headerMedia = { format: "image" as const, id: "900" };
+    expect(assembleSendTestPayload({ ...BASE, params: {}, buttonParams: [], headerMedia }).headerMedia).toEqual(headerMedia);
+    expect("headerMedia" in assembleSendTestPayload({ ...BASE, params: {}, buttonParams: [] })).toBe(false);
   });
 
   test("a mixed send carries both positional groups", () => {

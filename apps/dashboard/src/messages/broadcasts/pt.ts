@@ -165,18 +165,15 @@ export const pt: BroadcastsCopy = {
     header: {
       image: {
         label: "cabeçalho de imagem",
-        aria: "link do cabeçalho de imagem",
-        note: "Um link público para a imagem. A Meta a baixa ao enviar cada mensagem. Todos recebem a mesma.",
+        note: "Todos recebem a mesma imagem.",
       },
       video: {
         label: "cabeçalho de vídeo",
-        aria: "link do cabeçalho de vídeo",
-        note: "Um link público para o vídeo. A Meta o baixa ao enviar cada mensagem. Todos recebem o mesmo.",
+        note: "Todos recebem o mesmo vídeo.",
       },
       document: {
         label: "cabeçalho de documento",
-        aria: "link do cabeçalho de documento",
-        note: "Um link público para o documento. A Meta o baixa ao enviar cada mensagem. Todos recebem o mesmo.",
+        note: "Todos recebem o mesmo documento.",
       },
     },
     note: {
@@ -188,10 +185,11 @@ export const pt: BroadcastsCopy = {
         `Esta lista tem ${n(rows)} linhas. Uma transmissão comporta até ${n(max)}: divida em duas.`,
       choosePhoneColumn: "Escolha a coluna que contém os números de telefone.",
       chooseColumn: (label: string) => `Escolha uma coluna para ${label}.`,
-      addHeaderLink: {
-        image: "Adicione o link da imagem do cabeçalho.",
-        video: "Adicione o link do vídeo do cabeçalho.",
-        document: "Adicione o link do documento do cabeçalho.",
+      headerUploading: "O arquivo do cabeçalho ainda está sendo carregado.",
+      addHeader: {
+        image: "Adicione a imagem do cabeçalho.",
+        video: "Adicione o vídeo do cabeçalho.",
+        document: "Adicione o documento do cabeçalho.",
       },
       nothingSendable: "Nenhuma linha desta lista pode ser enviada. Confira a coluna do telefone.",
       tooLarge: "Esta lista é grande demais para ser enviada como uma única transmissão. Divida em duas.",

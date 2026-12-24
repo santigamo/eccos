@@ -165,18 +165,15 @@ export const es: BroadcastsCopy = {
     header: {
       image: {
         label: "cabecera de imagen",
-        aria: "enlace de la cabecera de imagen",
-        note: "Un enlace público a la imagen. Meta la descarga al enviar cada mensaje. Todos reciben la misma.",
+        note: "Todos reciben la misma imagen.",
       },
       video: {
         label: "cabecera de vídeo",
-        aria: "enlace de la cabecera de vídeo",
-        note: "Un enlace público al vídeo. Meta lo descarga al enviar cada mensaje. Todos reciben el mismo.",
+        note: "Todos reciben el mismo vídeo.",
       },
       document: {
         label: "cabecera de documento",
-        aria: "enlace de la cabecera de documento",
-        note: "Un enlace público al documento. Meta lo descarga al enviar cada mensaje. Todos reciben el mismo.",
+        note: "Todos reciben el mismo documento.",
       },
     },
     note: {
@@ -188,10 +185,11 @@ export const es: BroadcastsCopy = {
         `Esta lista tiene ${n(rows)} filas. Una difusión admite hasta ${n(max)}: divídela en dos.`,
       choosePhoneColumn: "Elige la columna que contiene los números de teléfono.",
       chooseColumn: (label: string) => `Elige una columna para ${label}.`,
-      addHeaderLink: {
-        image: "Añade el enlace de la imagen de la cabecera.",
-        video: "Añade el enlace del vídeo de la cabecera.",
-        document: "Añade el enlace del documento de la cabecera.",
+      headerUploading: "El archivo de la cabecera aún se está subiendo.",
+      addHeader: {
+        image: "Añade la imagen de la cabecera.",
+        video: "Añade el vídeo de la cabecera.",
+        document: "Añade el documento de la cabecera.",
       },
       nothingSendable: "Ninguna fila de esta lista se puede enviar. Revisa la columna del teléfono.",
       tooLarge: "Esta lista es demasiado grande para enviarla como una sola difusión. Divídela en dos.",

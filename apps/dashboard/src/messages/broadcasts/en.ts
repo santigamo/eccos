@@ -168,18 +168,15 @@ export const en = {
     header: {
       image: {
         label: "image header",
-        aria: "image header link",
-        note: "A public link to the image. Meta fetches it when each message is sent. Everyone gets the same one.",
+        note: "Everyone gets the same image.",
       },
       video: {
         label: "video header",
-        aria: "video header link",
-        note: "A public link to the video. Meta fetches it when each message is sent. Everyone gets the same one.",
+        note: "Everyone gets the same video.",
       },
       document: {
         label: "document header",
-        aria: "document header link",
-        note: "A public link to the document. Meta fetches it when each message is sent. Everyone gets the same one.",
+        note: "Everyone gets the same document.",
       },
     },
     /** The sticky bar's reason or reading, first blocker first. */
@@ -192,10 +189,11 @@ export const en = {
         `This list has ${n(rows)} rows. A broadcast holds up to ${n(max)}: split it into two.`,
       choosePhoneColumn: "Choose the column that holds the phone numbers.",
       chooseColumn: (label: string) => `Choose a column for ${label}.`,
-      addHeaderLink: {
-        image: "Add the link to the image for the header.",
-        video: "Add the link to the video for the header.",
-        document: "Add the link to the document for the header.",
+      headerUploading: "The header's file is still uploading.",
+      addHeader: {
+        image: "Add the image for the header.",
+        video: "Add the video for the header.",
+        document: "Add the document for the header.",
       },
       nothingSendable: "No row in this list can be sent. Check the phone column.",
       tooLarge: "This list is too large to send as one broadcast. Split it into two.",

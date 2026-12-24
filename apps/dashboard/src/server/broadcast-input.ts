@@ -3,10 +3,12 @@ import {
   LANGUAGE_PATTERN,
   MAX_BODY_PARAM_LENGTH,
   TEMPLATE_NAME_PATTERN,
+  MAX_FILE_NAME_LENGTH,
 } from "@eccos/core/template-rules";
 import type {
   BroadcastColumn,
   CreateBroadcastInput,
+  TemplateHeaderMediaFormat,
 } from "@eccos/gateway-contract";
 import { MAX_BROADCAST_BYTES } from "../lib/broadcast-draft";
 
@@ -89,11 +91,13 @@ export function validateCreateBroadcastInput(
     media === undefined
       ? undefined
       : {
-          format: text(media?.format, "header", 16) as
-            | "image"
-            | "video"
-            | "document",
-          link: text(media?.link, "header link", 2048),
+          format: text(media?.format, "header", 16) as TemplateHeaderMediaFormat,
+          ...(media?.id === undefined
+            ? { link: text(media?.link, "header link", 2048) }
+            : {
+                id: text(media.id, "header file", 32),
+                ...(media.filename === undefined ? {} : { filename: text(media.filename, "header file name", MAX_FILE_NAME_LENGTH) }),
+              }),
         };
   if (
     !Array.isArray(record.recipients) ||

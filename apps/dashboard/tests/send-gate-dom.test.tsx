@@ -31,6 +31,8 @@ mock.module("@tanstack/react-router", () => ({
 // below, and a wrapper delegating to itself is a tail call JSC loops on forever.
 const gateway = await import("../src/server/gateway");
 const realSendTemplateTest = gateway.sendTemplateTest as (input: unknown) => Promise<unknown>;
+const realUpload = gateway.uploadHeaderMedia as (input: { data: FormData }) => Promise<unknown>;
+let upload = realUpload;
 const realSendText = gateway.sendText as (input: unknown) => Promise<unknown>;
 let sendTemplateTest = realSendTemplateTest;
 let sendText = realSendText;
@@ -38,6 +40,7 @@ mock.module("../src/server/gateway", () => ({
   ...gateway,
   sendTemplateTest: (input: unknown) => sendTemplateTest(input),
   sendText: (input: unknown) => sendText(input),
+  uploadHeaderMedia: (input: { data: FormData }) => upload(input),
 }));
 
 const { act } = await import("react");
@@ -57,6 +60,7 @@ afterEach(() => {
   document.body.innerHTML = "";
   sendTemplateTest = realSendTemplateTest;
   sendText = realSendText;
+  upload = realUpload;
 });
 
 afterAll(async () => {
@@ -102,6 +106,75 @@ async function mountConversationForm(): Promise<HTMLElement> {
   await act(async () => type(host.querySelector<HTMLInputElement>("#send-test-param-1")!, "Ana"));
   return host;
 }
+
+describe("a file in the header of a send", () => {
+  const TWO = [...PHONES, { phoneNumberId: "PNID2", displayPhoneNumber: "+34600000001" }];
+  const form = () => mount(
+    <SendTestForm
+      wabaId="waba-a"
+      templateName="menu"
+      languageCode="es"
+      sendability={analyzeTemplate({ components: [{ type: "HEADER", format: "DOCUMENT" }, { type: "BODY", text: "Hola" }] })}
+      phones={TWO}
+      initialPhoneNumberId="PNID2"
+      recipient="15550100001"
+    />,
+  );
+  const pick = (host: HTMLElement, file: File) => {
+    const input = host.querySelector('input[type="file"]') as HTMLInputElement;
+    Object.defineProperty(input, "files", { value: [file], configurable: true });
+    return act(async () => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+  };
+  const pdf = () => new File(["pdf"], "menu.pdf", { type: "application/pdf" });
+
+  test("it uploads for the sending number, holds the send until then, and goes by id", async () => {
+    let answer: (result: unknown) => void = () => {};
+    const uploads: FormData[] = [];
+    upload = ({ data }) => {
+      uploads.push(data);
+      return new Promise((resolve) => {
+        answer = resolve;
+      });
+    };
+    const send = mock(async (_input: unknown) => SENT);
+    sendTemplateTest = send;
+    const host = await form();
+    await pick(host, pdf());
+    expect(uploads[0]?.get("phoneNumberId")).toBe("PNID2");
+    expect(button(host, "Send test message").disabled).toBe(true);
+
+    await act(async () => answer({ ok: true, data: { ok: true, id: "900" } }));
+    expect(host.textContent).toContain("menu.pdf");
+    expect(host.querySelector('input[type="url"]')).toBeNull();
+    await act(async () => button(host, "Send test message").click());
+    expect(send.mock.calls[0]?.[0]).toMatchObject({
+      data: { phoneNumberId: "PNID2", headerMedia: { format: "document", id: "900", filename: "menu.pdf" } },
+    });
+  });
+
+  test("a refused file says why and leaves the link to use", async () => {
+    upload = async () => ({ ok: true, data: { ok: false, detail: "Unsupported" } });
+    const host = await form();
+    await pick(host, pdf());
+    expect(host.textContent).toContain("Meta did not accept the file. Unsupported");
+    expect(host.querySelector('input[type="url"]')).not.toBeNull();
+  });
+
+  test("a link Meta cannot use is refused here, not sent without a header", async () => {
+    const send = mock(async () => SENT);
+    sendTemplateTest = send;
+    const host = await form();
+    await act(async () => button(host, "Send test message").click());
+    expect(host.textContent).toContain("Choose a file, or paste a link");
+    await act(async () => type(host.querySelector<HTMLInputElement>('input[type="url"]')!, "http://cdn.test/menu.pdf"));
+    expect(host.textContent).not.toContain("Choose a file, or paste a link");
+    await act(async () => button(host, "Send test message").click());
+    expect(send).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Choose a file, or paste a link that starts with https://.");
+  });
+});
 
 describe("SendTestForm in a real DOM", () => {
   test("two quick submits send once", async () => {

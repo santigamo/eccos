@@ -48,7 +48,7 @@ import { authoringReading, categoryLabel, previewHeader, statusTag, templateView
 import { DeleteTemplateDialog, type DeleteTarget } from "./delete-template-dialog";
 import { leaveBlocker } from "../../lib/leave-blocker";
 import { DiscardDraftDialog } from "./discard-draft-dialog";
-import { uploadHeaderFile } from "./header-upload";
+import { uploadHeaderSample } from "./header-upload";
 import { LanguagePanel } from "./language-panel";
 import { SendTestSheet, type SendTestPhone } from "./send-test-sheet";
 import { WhatsAppPreview } from "./whatsapp-preview";
@@ -177,7 +177,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
     const { format, sample } = draft.header;
     const uploading = crypto.randomUUID();
     patchLanguage(language, { draft: { ...draft, header: { format, sample, uploading } } });
-    const outcome = await uploadHeaderFile(wabaId, format, file, m.fields, e.failure);
+    const outcome = await uploadHeaderSample(wabaId, format, file, { fields: m.fields, failure: e.failure });
     setLanguages((languages) => settleUpload(languages, uploading, outcome));
   }
 

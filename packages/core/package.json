@@ -17,6 +17,7 @@
     "./template-rules": "./src/template-rules.ts",
     "./template-status": "./src/template-status.ts",
     "./templates": "./src/templates.ts",
+    "./uploads": "./src/uploads.ts",
     "./types": "./src/types.ts"
   },
   "dependencies": {

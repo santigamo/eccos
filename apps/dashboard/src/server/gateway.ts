@@ -117,6 +117,7 @@ import type {
   StorageMode,
   StorageModePreview,
   StorageModeState,
+  UploadHeaderMediaResult,
   UploadTemplateSampleResult,
 } from "@eccos/gateway-contract";
 
@@ -857,18 +858,32 @@ export function validateCreateTemplateInput(input: unknown): CreateTemplateInput
   return { wabaId, ...validateTemplateDraft(record) };
 }
 
-/** A media header's sample file, as the authoring page posts it. */
-export function validateUploadSampleInput(input: unknown): { wabaId: string; format: TemplateHeaderMediaFormat; file: File } {
+interface HeaderFileInput {
+  wabaId: string;
+  format: TemplateHeaderMediaFormat;
+  file: File;
+}
+
+/** A media header's file, as the authoring page posts it. */
+export function validateHeaderFileInput(input: unknown): HeaderFileInput {
   if (!(input instanceof FormData)) throw new Error("invalid dashboard request");
   const wabaId = optionalWabaId(input.get("wabaId"));
   if (!wabaId) throw new Error("wabaId is required");
   const format = input.get("format");
   if (!isHeaderMediaFormat(format)) throw new Error("header format must be image, video or document");
   const file = input.get("file");
-  if (!(file instanceof File)) throw new Error("the sample must be a file");
+  if (!(file instanceof File)) throw new Error("the header needs a file");
   const analysis = analyzeHeaderSample(format, file);
   if (!analysis.ok) throw new Error(analysis.reason);
   return { wabaId, format, file };
+}
+
+/** The same for a send, which names its number. */
+export function validateHeaderMediaInput(input: unknown): HeaderFileInput & { phoneNumberId: string } {
+  const file = validateHeaderFileInput(input);
+  const phoneNumberId = (input as FormData).get("phoneNumberId");
+  if (typeof phoneNumberId !== "string" || !phoneNumberId) throw new Error("phoneNumberId is required");
+  return { ...file, phoneNumberId };
 }
 
 /**
@@ -2108,7 +2123,7 @@ export const createTemplate = createServerFn({ method: "POST" })
 
 /** Upload a media header's sample to Meta: nothing is created until the template that names its handle is. */
 export const uploadTemplateSample = createServerFn({ method: "POST" })
-  .validator(validateUploadSampleInput)
+  .validator(validateHeaderFileInput)
   .handler(
     ({ data }): Promise<Result<UploadTemplateSampleResult>> =>
       withGateway(async (gateway) => {
@@ -2116,6 +2131,27 @@ export const uploadTemplateSample = createServerFn({ method: "POST" })
         const scope = await resolveScope(gateway, data.wabaId, true, "any");
         return gateway.uploadTemplateSample(
           { wabaId: scope.wabaId, format: data.format, mimeType: data.file.type, bytes: await data.file.arrayBuffer() },
+          scope.accountId,
+        );
+      }),
+  );
+
+/** Upload a file to send in a media header. `operate`, like the send it is for; the file goes to Meta and is not kept. */
+export const uploadHeaderMedia = createServerFn({ method: "POST" })
+  .validator(validateHeaderMediaInput)
+  .handler(
+    ({ data }): Promise<Result<UploadHeaderMediaResult>> =>
+      withGateway(async (gateway) => {
+        await requireActor("operate");
+        const scope = await resolveScope(gateway, data.wabaId, true);
+        return gateway.uploadHeaderMedia(
+          {
+            wabaId: scope.wabaId,
+            phoneNumberId: data.phoneNumberId,
+            format: data.format,
+            mimeType: data.file.type,
+            bytes: await data.file.arrayBuffer(),
+          },
           scope.accountId,
         );
       }),

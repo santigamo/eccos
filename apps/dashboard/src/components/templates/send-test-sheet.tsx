@@ -27,10 +27,9 @@ import { unsupportedReason } from "../../lib/template-rule-copy";
 import { previewBody, type TemplateSendability, type TemplateVariables } from "@eccos/core/template-rules";
 import { statusTag, type TemplateView } from "../../lib/template-view";
 import { WhatsAppPreview } from "./whatsapp-preview";
-import type {
-  ButtonUrlParam,
-  TemplateHeaderMediaFormat,
-} from "@eccos/gateway-contract";
+import type { ButtonUrlParam, TemplateHeaderMedia } from "@eccos/gateway-contract";
+import { forAnotherNumber, headerImageOf, headerMediaOf, type HeaderValue, NO_HEADER } from "../../lib/header-media";
+import { SendMediaField } from "./send-media-field";
 import { formatCustomerId } from "../../lib/customer-id";
 import { runSend, sendKeyed, type SendGate, type SendPhase } from "../../lib/send-gate";
 import { StatusTag } from "../../ui";
@@ -61,8 +60,8 @@ interface SendTestFormProps {
   prefillExamples?: boolean;
   /** Schedule the composed message instead of sending it now. */
   schedule?: ScheduleSlot;
-  /** Values to start from, such as a broadcast's previewed row: body values by key, button fills in slot order, the header link. */
-  initial?: { params?: Record<string, string>; buttons?: string[]; headerLink?: string };
+  /** Values to start from, such as a broadcast's previewed row: body values by key, button fills in slot order, the header. */
+  initial?: { params?: Record<string, string>; buttons?: string[]; header?: HeaderValue };
 }
 
 export type SendTestPayload = ReturnType<typeof assembleSendTestPayload>;
@@ -115,12 +114,9 @@ export function assembleSendTestPayload(input: {
   /** Body values by key: `"1"`..`"n"`, or the parameter names. */
   params: Record<string, string>;
   buttonParams: ButtonUrlParam[];
-  /** The template's media header format, or null when it has none. */
-  headerMedia: TemplateHeaderMediaFormat | null;
-  /** What the operator typed into the media link field. */
-  headerLink: string;
+  /** Null for a template with no media header. */
+  headerMedia: TemplateHeaderMedia | null;
 }) {
-  const headerLink = input.headerLink.trim();
   const count = Object.keys(input.params).length;
   const body =
     count === 0
@@ -136,12 +132,7 @@ export function assembleSendTestPayload(input: {
     languageCode: input.languageCode,
     ...body,
     ...(input.buttonParams.some((p) => p.text.trim()) ? { buttonParams: input.buttonParams } : {}),
-    // Rides only for a template that HAS a media header. Meta answers 132000
-    // for a header parameter on a template with no header just as readily as
-    // for a missing one, so the format is the gate, not the typed value.
-    ...(input.headerMedia && headerLink
-      ? { headerMedia: { format: input.headerMedia, link: headerLink } }
-      : {}),
+    ...(input.headerMedia ? { headerMedia: input.headerMedia } : {}),
   };
 }
 
@@ -202,7 +193,8 @@ export function SendTestForm({
     })),
   );
   const headerMedia = sendability.kind === "ready" ? sendability.headerMedia : null;
-  const [headerLink, setHeaderLink] = useState(initial?.headerLink ?? "");
+  const [header, setHeader] = useState(initial?.header ?? NO_HEADER);
+  const waiting = Boolean(header.uploading);
   const gate = useRef<SendGate>({ phase: "idle" });
   const [phase, setPhase] = useState<SendPhase>("idle");
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -219,6 +211,12 @@ export function SendTestForm({
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (waiting) return;
+    const media = headerMediaOf(headerMedia, header);
+    if (headerMedia && !media) {
+      setHeader((current) => ({ ...current, error: m.headerNeeded }));
+      return;
+    }
     try {
       await runSend(gate.current, async () => {
         setPhase("sending");
@@ -232,8 +230,7 @@ export function SendTestForm({
           format: sendability.kind === "ready" ? sendability.format : "positional",
           params,
           buttonParams,
-          headerMedia,
-          headerLink,
+          headerMedia: media,
         });
         if (schedule) {
           const failure = await schedule.submit(payload);
@@ -268,7 +265,7 @@ export function SendTestForm({
     setTypedRecipient("");
     setParams(examples());
     setButtonParams((current) => current.map((entry) => ({ ...entry, text: "" })));
-    setHeaderLink("");
+    setHeader(NO_HEADER);
   }
 
   if (sendability.kind === "unsupported") {
@@ -302,7 +299,10 @@ export function SendTestForm({
               <span className="text-muted-foreground"> {"·"} {phones[0]?.phoneNumberId}</span>
             </p>
           ) : (
-            <Select value={phoneNumberId} onValueChange={(value) => setPhoneNumberId(value ?? "")}>
+            <Select value={phoneNumberId} onValueChange={(value) => {
+                setPhoneNumberId(value ?? "");
+                setHeader((current) => forAnotherNumber(current, m.fileOtherNumber));
+              }}>
               <SelectTrigger id="send-test-from" size="sm" className="w-full rounded-none">
                 <SelectValue />
               </SelectTrigger>
@@ -361,24 +361,14 @@ export function SendTestForm({
 
         {headerMedia ? (
           <div>
-            <label htmlFor="send-test-header-media" className={LABEL}>
-              {m.headerLabel(m.mediaKinds[headerMedia] ?? headerMedia)}
-            </label>
-            <Input
-              id="send-test-header-media"
-              required
-              type="url"
-              inputMode="url"
-              autoComplete="off"
-              value={headerLink}
-              onChange={(event) => setHeaderLink(event.target.value)}
-              placeholder="https://…"
+            <span className={LABEL}>{m.headerLabel(m.mediaKinds[headerMedia] ?? headerMedia)}</span>
+            <SendMediaField
+              format={headerMedia}
+              value={header}
+              onChange={setHeader}
+              from={{ wabaId, phoneNumberId }}
+              label={m.headerLabel(m.mediaKinds[headerMedia] ?? headerMedia)}
             />
-            {/* Says who fetches it, because that is the surprising part and the
-                reason no upload is asked for. */}
-            <p className="mt-1 mb-0 max-w-prose text-xs text-pretty text-muted-foreground">
-              {m.headerHint(m.mediaKinds[headerMedia] ?? headerMedia)}
-            </p>
           </div>
         ) : null}
 
@@ -412,7 +402,7 @@ export function SendTestForm({
                 m.yourBusiness
               }
               header={view.header}
-              headerImageUrl={headerMedia === "image" && /^https:\/\/\S+$/.test(headerLink.trim()) ? headerLink.trim() : undefined}
+              headerImageUrl={headerImageOf(headerMedia, header)}
               body={view.body}
               bodyValues={Object.fromEntries(
                 Object.entries(params).flatMap(([key, value]) => (value.trim() ? [[key, value.trim()]] : [])),
@@ -458,7 +448,7 @@ export function SendTestForm({
         {schedule?.fields}
       </fieldset>
 
-      {schedule ? null : <SendTestAction phase={phase} onSendAnother={sendAnother} label={sendLabel} />}
+      {schedule ? null : <SendTestAction phase={phase} waiting={waiting} onSendAnother={sendAnother} label={sendLabel} />}
 
       {/* Mounted even when empty: a live region that appears with its message is
           not reliably announced, one that fills up is. */}
@@ -477,17 +467,17 @@ export function SendTestForm({
         ) : null}
       </output>
 
-      {schedule ? <ScheduleAction label={schedule.label} busy={phase !== "idle"} /> : null}
+      {schedule ? <ScheduleAction label={schedule.label} busy={phase !== "idle"} waiting={waiting} /> : null}
     </form>
   );
 }
 
 /** The schedule's primary, pinned under the form: it names the time, so the click confirms it. */
-function ScheduleAction({ label, busy }: { label: string; busy: boolean }) {
+function ScheduleAction({ label, busy, waiting }: { label: string; busy: boolean; waiting: boolean }) {
   const m = useMessages(templates).send;
   return (
     <div className="sticky bottom-0 -mx-4 flex flex-col gap-2 border-t border-(--line) bg-popover px-4 pt-4 pb-1">
-      <Button type="submit" className="w-full" aria-busy={busy} disabled={busy}>
+      <Button type="submit" className="w-full" aria-busy={busy} disabled={busy || waiting}>
         {busy ? m.scheduling : label}
       </Button>
       <p className="m-0 text-center text-xs text-muted-foreground">{m.cancelable}</p>
@@ -504,10 +494,13 @@ function ScheduleAction({ label, busy }: { label: string; busy: boolean }) {
  */
 export function SendTestAction({
   phase,
+  waiting = false,
   onSendAnother,
   label,
 }: {
   phase: SendPhase;
+  /** The header's file is still uploading. */
+  waiting?: boolean;
   onSendAnother: () => void;
   label?: string;
 }) {
@@ -515,7 +508,7 @@ export function SendTestAction({
   const sending = phase === "sending";
   return (
     <div className="flex flex-col items-start gap-2">
-      <Button type="submit" aria-busy={sending} disabled={phase !== "idle"}>
+      <Button type="submit" aria-busy={sending} disabled={phase !== "idle" || waiting}>
         {phase === "sent" ? m.sent : sending ? m.sending : (label ?? m.sendLabel)}
       </Button>
       {phase === "sent" ? (

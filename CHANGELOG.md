@@ -5,8 +5,10 @@
 ### Templates with an image, a video or a document
 
 - The console creates and edits templates with a media header: JPG or PNG up to 5 MB, MP4 up to 16 MB, PDF up to 16 MB.
-  The file is a sample for Meta's reviewers; each send still takes a public link. Editing or duplicating a template keeps
-  the sample Meta already has.
+  The file is a sample for Meta's reviewers. Editing or duplicating a template keeps the sample Meta already has.
+- Sending such a template from the console (a test, a conversation, a scheduled send or a broadcast) takes a file as well
+  as a public link. The file goes to Meta, which keeps it 30 days for that number; Eccos does not store it. The API
+  still takes a link.
 - The MCP server's `template_create` and `template_edit` take a `header` that copies the sample of an existing template.
 - On an existing install: deploy the gateway, with `META_APP_ID` set, before the console and the MCP server, and roll
   back in the reverse order: an older gateway ignores the header, so an edit from the new console would remove it.

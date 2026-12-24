@@ -6,7 +6,8 @@ import {
   analyzeHeaderSample,
   isHeaderMediaFormat,
 } from "@eccos/core/template-rules";
-import { findTemplate, uploadTemplateSample } from "@eccos/core/templates";
+import { findTemplate } from "@eccos/core/templates";
+import { type UploadFile, uploadTemplateSample } from "@eccos/core/uploads";
 import type { UploadTemplateSampleInput } from "@eccos/gateway-contract";
 
 export type HeaderSample =
@@ -17,10 +18,11 @@ export type HeaderSample =
 /** Larger samples exist at Meta (a 100 MB document), but not in a Worker's memory. */
 const MAX_COPY_BYTES = 32 * 1024 * 1024;
 
-export function sampleUploadRequest(input: UploadTemplateSampleInput): Pick<UploadTemplateSampleInput, "mimeType" | "bytes"> {
+/** The file of an upload request, for a sample or to send. */
+export function headerFile(input: UploadTemplateSampleInput): UploadFile {
   const { format, mimeType, bytes } = input;
   if (!isHeaderMediaFormat(format)) throw new Error("header format must be image, video or document");
-  if (!(bytes instanceof ArrayBuffer)) throw new Error("the sample must be a file");
+  if (!(bytes instanceof ArrayBuffer)) throw new Error("the header needs a file");
   const analysis = analyzeHeaderSample(format, { type: mimeType, size: bytes.byteLength });
   if (!analysis.ok) throw new Error(analysis.reason);
   return { mimeType, bytes };
@@ -46,7 +48,7 @@ export async function resolveHeader(cfg: MetaAppConfig, appId: () => string, hea
 async function storedSample(
   template: Record<string, unknown> | null,
   format: TemplateHeaderMediaFormat,
-): Promise<{ mimeType: string; bytes: ArrayBuffer } | null> {
+): Promise<UploadFile | null> {
   if (!Array.isArray(template?.components)) return null;
   const header = (template.components as { type?: string; format?: string; example?: { header_handle?: unknown[] } }[]).find(
     (part) => part?.type === "HEADER" && part.format === format.toUpperCase(),

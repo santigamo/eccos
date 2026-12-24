@@ -26,12 +26,12 @@ import {
   editTemplate,
   findTemplate,
   listTemplates,
-  uploadTemplateSample,
 } from "@eccos/core/templates";
+import { uploadMessageMedia, uploadTemplateSample } from "@eccos/core/uploads";
 import { isBsuid } from "@eccos/core/bsuid";
-import { TEMPLATE_ID_PATTERN, TEMPLATE_NAME_PATTERN, buildSendComponents } from "@eccos/core/template-rules";
+import { HEADER_MEDIA_DAYS, TEMPLATE_ID_PATTERN, TEMPLATE_NAME_PATTERN, buildSendComponents } from "@eccos/core/template-rules";
 import { templateDraftRequest, templateEditRequest, templateSendRequest } from "./template-requests";
-import { type HeaderSample, resolveHeader, sampleUploadRequest } from "./template-samples";
+import { type HeaderSample, headerFile, resolveHeader } from "./template-samples";
 import { metaErrorCodes, sendMessage, sendOutcomeUnknown, type SendResult } from "@eccos/core/send";
 import { isPublicConfigKey } from "./private-config-keys";
 import { reconcileWaba, resubscribeWaba } from "./provisioning";
@@ -135,6 +135,8 @@ import type {
   SubscriberConfig,
   AccountWebhook,
   TemplatesResult,
+  UploadHeaderMediaInput,
+  UploadHeaderMediaResult,
   UploadTemplateSampleInput,
   UploadTemplateSampleResult,
   OrganizationAccountContext,
@@ -574,6 +576,9 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       Date.now(),
     );
     if (!parsed.ok) return { ok: false, code: parsed.time ? "invalid_time" : "invalid_request", detail: parsed.error };
+    if (headerMedia && "id" in headerMedia && parsed.request.expiresAt > Date.now() + HEADER_MEDIA_DAYS * 86_400_000) {
+      return { ok: false, code: "invalid_time", detail: `an uploaded file lasts ${HEADER_MEDIA_DAYS} days; send a link for a later time` };
+    }
 
     const cfg = tenantConfig(getAppConfig(this.env), {
       wabaId: waba.wabaId,
@@ -843,7 +848,25 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   /** Upload a media header's sample. The handle it returns is what `createTemplate` and `editTemplate` take. */
   async uploadTemplateSample(input: UploadTemplateSampleInput, accountId: string): Promise<UploadTemplateSampleResult> {
     const { config: cfg } = await this.scoped(input.wabaId, accountId, { anyStatus: true });
-    const result = await uploadTemplateSample(cfg, this.metaAppId(), sampleUploadRequest(input));
+    const result = await uploadTemplateSample(cfg, this.metaAppId(), headerFile(input));
+    if (result.ok) return result;
+    return { ok: false, detail: graphError(result.error).message ?? httpStatus(result.status) };
+  }
+
+  async uploadHeaderMedia(input: UploadHeaderMediaInput, accountId: string): Promise<UploadHeaderMediaResult> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const waba = await getControlPlaneStub(this.env).getWaba(account, input.wabaId);
+    if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
+    if (!waba.phones.some((phone) => phone.phoneNumberId === input.phoneNumberId)) {
+      throw new Error(`phone "${input.phoneNumberId}" is not registered on this WhatsApp Business account`);
+    }
+    const cfg = tenantConfig(getAppConfig(this.env), {
+      wabaId: waba.wabaId,
+      phoneNumberId: input.phoneNumberId,
+      metaAccessToken: waba.metaAccessToken,
+      fetch: this.watchedFetch(waba.wabaId),
+    });
+    const result = await uploadMessageMedia(cfg, input.phoneNumberId, headerFile(input));
     if (result.ok) return result;
     return { ok: false, detail: graphError(result.error).message ?? httpStatus(result.status) };
   }
@@ -1216,8 +1239,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       return { ok: false, code: "rate_limited", detail: null };
     }
 
-    // Meta fetches a header link itself, so this path uploads nothing. A wrong
-    // fill maps to parameter_mismatch via GRAPH_ERROR_CODES.
+    // A wrong fill maps to parameter_mismatch via GRAPH_ERROR_CODES.
     const components = buildSendComponents({ body: bodyValues ?? bodyParams, buttons: buttonParams, headerMedia });
 
     const metaBody: Record<string, unknown> = {
