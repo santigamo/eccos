@@ -7,8 +7,7 @@ import { isHealthLimit } from "../../lib/health-data";
 import { withStepUp } from "../../lib/step-up";
 import { errors } from "../../messages/errors";
 import { healthData } from "../../messages/health-data";
-import { type Failure, type HealthDataView, type Result, setHealthData } from "../../server/gateway";
-import type { MemberWithoutTwoFactor } from "../../server/two-factor-members";
+import { type Failure, type HealthDataView, type MembersWithoutTwoFactor, type Result, setHealthData } from "../../server/gateway";
 import { HealthDataDialog } from "./health-data-dialog";
 import { ERROR_CLASS, IDENTITY_TIER, MACHINE_CLASS, SECONDARY_TIER } from "./plain-table";
 import { SectionFrame, SettingsSection } from "./settings-section";
@@ -30,7 +29,7 @@ export function HealthDataPanel({
   /** The workspace on screen: the server refuses the answer once the session has moved to another. */
   organizationId: string;
   /** Who has no two-factor yet; undefined for a role that may not see it. */
-  members?: Result<MemberWithoutTwoFactor[]>;
+  members?: Result<MembersWithoutTwoFactor>;
   onChanged?: () => unknown;
 }) {
   const all = useMessages(healthData);
@@ -47,6 +46,13 @@ export function HealthDataPanel({
   useEffect(() => {
     if (handles) setAsking(false);
   }, [handles]);
+
+  // The session moved between the root's read and the page's: neither list nor answer stands until both are read again.
+  const otherWorkspace = members?.ok === true && members.data.organizationId !== organizationId;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once per mismatch, whatever callback this render got.
+  useEffect(() => {
+    if (otherWorkspace) void onChanged?.();
+  }, [otherWorkspace]);
 
   async function save(answer: boolean, days: number | null) {
     setSaving(true);
@@ -82,7 +88,7 @@ export function HealthDataPanel({
               {view.answer ? m.answeredOn(times.date(view.answer.at)) : all.notRegular} {handles ? m.whileYes : null}
             </p>
           </div>
-          {handles && members ? <MembersWithoutTwoFactor members={members} /> : null}
+          {handles && members && !otherWorkspace ? <MemberList members={members} /> : null}
           {view.canAnswer ? (
             <div className="flex flex-wrap gap-2">
               {handles ? null : (
@@ -120,15 +126,15 @@ export function HealthDataPanel({
   );
 }
 
-function MembersWithoutTwoFactor({ members }: { members: Result<MemberWithoutTwoFactor[]> }) {
+function MemberList({ members }: { members: Result<MembersWithoutTwoFactor> }) {
   const m = useMessages(healthData).members;
   if (!members.ok) return <p className="m-0 text-sm text-muted-foreground">{m.unreadable}</p>;
-  if (members.data.length === 0) return <p className="m-0 text-sm text-muted-foreground">{m.none}</p>;
+  if (members.data.members.length === 0) return <p className="m-0 text-sm text-muted-foreground">{m.none}</p>;
   return (
     <div>
       <span className={`mb-1 block ${MACHINE_CLASS}`}>{m.title}</span>
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
-        {members.data.map(({ id, name, email }) => (
+        {members.data.members.map(({ id, name, email }) => (
           <li key={id} className="flex flex-wrap items-baseline gap-x-2">
             <span className={IDENTITY_TIER}>{name || email}</span>
             {name ? <span className={SECONDARY_TIER}>{email}</span> : null}

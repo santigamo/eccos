@@ -126,7 +126,7 @@ defaults; `operator` and `viewer` are configured custom roles):
 | Embedded Signup callback / code exchange | admin | — (by design) | Must present the state the start issued. Meta's code is single-use and lives 30 seconds, so a step-up refusal here would lose it and force the whole flow again |
 | Connection link: make or replace | admin | **Yes** | One per workspace; see below. Reading its status needs no step-up |
 | Remove a number (`removeNumber`) | admin | **Yes** | Removes the whole WABA from the workspace (step-up row `remove-number`); ids-only audit line `waba_remove`, also on refusal or failure |
-| Conversation retention write | admin | **Yes** | Shortening it purges history |
+| Conversation retention write | admin | **Yes** | Shortening it purges history. The page names its workspace, and the server refuses once the session has moved to another; audit line `conversation_retention_set`, also on that refusal |
 | Relay-only storage on or off (`setStorageMode`) | owner | **Yes** | Turning it on deletes every conversation, contact and file (step-up row `storage-mode`, on `erase`). Everybody who may view sees the mode. Console-only; audit line `storage_mode_set` with the mode |
 | Whether the workspace handles health data (`setHealthData`) | owner | **Yes** | A yes can shorten the conversation window, which deletes history, and a no lifts the 90-day limit (step-up row `health-data`, on `erase`). Everybody who may view sees the answer. Console-only; audit line `health_data_set` with the answer and the window, also on refusal or failure |
 | Which members have no two-factor (`getMembersWithoutTwoFactor`) | admin | — | Names and emails of the workspace's own members, read from the auth D1. Settings shows it while the health data answer is yes |

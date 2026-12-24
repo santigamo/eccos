@@ -2,7 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { HEALTH_DATA_LIMIT } from "@eccos/gateway-contract/health-data";
 import type { ComponentType, ReactNode } from "react";
-import type { HealthDataView } from "../src/server/gateway";
+import type { HealthDataView, MembersWithoutTwoFactor } from "../src/server/gateway";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
 /** The health data question in a real DOM: who is asked, what a yes asks for, and what each answer sends. */
@@ -27,11 +27,16 @@ let reply: Answer;
 let sent: unknown[] = [];
 mock.module("../src/server/gateway", () => ({
   ...gateway,
-  setHealthData: (input: unknown) => {
-    if (!live) return (gateway.setHealthData as unknown as Answer)(input);
-    sent.push((input as { data: unknown }).data);
-    return reply(input);
-  },
+  ...Object.fromEntries(
+    (["setHealthData", "setConversationRetention"] as const).map((name) => [
+      name,
+      (input: unknown) => {
+        if (!live) return (gateway[name] as unknown as Answer)(input);
+        sent.push((input as { data: unknown }).data);
+        return reply(input);
+      },
+    ]),
+  ),
 }));
 
 // Base UI opens no portal when an earlier file loaded it without a DOM: here the dialog and the picker are plain.
@@ -67,6 +72,7 @@ mock.module("../src/components/ui/select", () => ({
 const { act, useState } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { HealthDataPanel } = await import("../src/components/dashboard/health-data");
+const { ConversationRetentionPanel } = await import("../src/components/dashboard/conversation-retention");
 const { HealthDataNotice } = await import("../src/components/dashboard/health-data-notice");
 const { asksHealthData } = await import("../src/lib/health-data");
 const { settleStepUp } = await import("../src/lib/step-up");
@@ -107,7 +113,7 @@ async function render(node: ReactNode) {
 }
 
 /** The panel under a parent that re-reads the answer, as the root does. */
-async function panel(initial: HealthDataView, reread: () => HealthDataView = () => initial) {
+async function panel(initial: HealthDataView, reread: () => HealthDataView = () => initial, members?: MembersWithoutTwoFactor) {
   let changes = 0;
   function Host() {
     const [view, setView] = useState(initial);
@@ -115,6 +121,7 @@ async function panel(initial: HealthDataView, reread: () => HealthDataView = () 
       <HealthDataPanel
         view={view}
         organizationId="org-a"
+        members={members && { ok: true, data: members }}
         onChanged={() => {
           changes++;
           setView(reread());
@@ -259,6 +266,34 @@ describe("answering no", () => {
     expect(open()).toBe(false);
     expect(button(en.panel.changeToYes)).toBeDefined();
   });
+});
+
+test("a two-factor list of another workspace is not shown as this one's, and both are read again once", async () => {
+  const { changes } = await panel(answered(true), undefined, { organizationId: "org-b", members: [] });
+  expect(text()).not.toContain(en.members.none);
+  expect(changes()).toBe(1);
+  leave();
+  const same = await panel(answered(true), undefined, { organizationId: "org-a", members: [] });
+  expect(text()).toContain(en.members.none);
+  expect(same.changes()).toBe(0);
+});
+
+test("a history window names the workspace on screen, and again after the step-up", async () => {
+  reply = async () => (sent.length === 1 ? { ok: false, kind: "forbidden", reason: "reauth-required", error: "step-up" } : { ok: true, data: 30 });
+  const { StepUpSheet } = await import("../src/components/dashboard/step-up-sheet");
+  await render(
+    <>
+      <ConversationRetentionPanel retention={{ ok: true, data: null }} organizationId="org-a" relay limited />
+      <StepUpSheet />
+    </>,
+  );
+  await choose("30");
+  await press(settingsEn.retention.save);
+  await act(async () => settleStepUp(true));
+  expect(sent).toEqual([
+    { days: 30, organizationId: "org-a" },
+    { days: 30, organizationId: "org-a" },
+  ]);
 });
 
 test("a role that may not answer sees the state and no control", async () => {

@@ -64,8 +64,8 @@ made of) is kept until a number is erased or the workspace's window passes. The 
 in Settings; one whose owner says it handles health data keeps 90 days at most, or nothing in
 relay-only storage. The window is stored once, on the account in the control plane
 (`conversation_retention_days`), and each WABA's gateway applies it on its hourly sweep, or about once
-a day on a WABA with no traffic. A contact from the phone's address book with no conversation goes when
-the window has passed since its last update. The
+a day on a WABA with no traffic, also in the 30 days after the workspace removes that WABA. A contact
+from the phone's address book with no conversation goes when the window has passed since its last update. The
 windows below apply only to the short relay buffer. A media file has the life of its message: when
 the sweep deletes the last message that references a media id, the gateway deletes that R2 object
 on the same alarm.

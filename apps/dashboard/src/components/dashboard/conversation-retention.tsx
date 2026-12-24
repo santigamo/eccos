@@ -122,11 +122,14 @@ export async function saveRetentionChoice(
  */
 export function ConversationRetentionPanel({
   retention,
+  organizationId,
   relay = false,
   limited = false,
   onChanged,
 }: {
   retention: Result<number | null>;
+  /** The workspace on screen: the server refuses the window once the session has moved to another. */
+  organizationId: string;
   /** The workspace is relay-only: the window has nothing to act on. */
   relay?: boolean;
   /** The workspace handles health data: only the windows its limit allows. */
@@ -150,7 +153,7 @@ export function ConversationRetentionPanel({
     try {
       const outcome = await saveRetentionChoice(
         choice,
-        (days) => withStepUp(() => setConversationRetention({ data: { days } })),
+        (days) => withStepUp(() => setConversationRetention({ data: { days, organizationId } })),
         e.failure,
         limit,
       );

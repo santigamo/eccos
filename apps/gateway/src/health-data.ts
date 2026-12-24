@@ -1,4 +1,5 @@
 import { HEALTH_DATA_LIMIT, HEALTH_DATA_MAX_DAYS, type HealthDataAnswer, type HealthDataState } from "@eccos/gateway-contract/health-data";
+import { PHONE_DISCONNECT_STREAK } from "./phone-status";
 import { storageOf } from "./relay-storage";
 
 // Whether an account handles health data regularly: what Meta's business category suggests, what its
@@ -39,8 +40,9 @@ export function healthDataOf(sql: SqlStorage, accountId: string): HealthDataStat
     sql
       .exec(
         `SELECT 1 FROM phones p JOIN wabas w ON w.waba_id = p.waba_id
-         WHERE w.account_id = ? AND w.status = 'active' AND p.health_category = 1 LIMIT 1`,
+         WHERE w.account_id = ? AND w.status = 'active' AND p.health_category = 1 AND p.phone_disconnected_streak < ? LIMIT 1`,
         accountId,
+        PHONE_DISCONNECT_STREAK,
       )
       .toArray().length > 0;
   return {
@@ -69,7 +71,9 @@ export function storeHealthData(
   if (typeof handles !== "boolean") throw new Error("handles must be true or false");
   if (typeof userId !== "string" || !userId.trim()) throw new Error("userId is required");
   const { days } = accountRow(sql, accountId);
-  const window = handles && overLimit(days) && retentionDays !== null ? retentionDays : days;
+  // Shorter only, even than one another change left within the limit: the owner confirmed deleting down to it.
+  const shortens = retentionDays !== null && (days === null || retentionDays < days);
+  const window = handles && shortens ? retentionDays : days;
   if (handles && overLimit(window) && (retentionDays !== null || storageOf(sql, accountId).mode === "full")) {
     throw new Error(HEALTH_DATA_LIMIT);
   }

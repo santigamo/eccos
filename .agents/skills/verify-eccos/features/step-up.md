@@ -41,7 +41,7 @@ Protected server functions, with the input each recipe step sends. `<org>` is `$
 | `src/server/gateway.ts` | `openConnectLink` | `{"fresh":true}` |
 | `src/server/gateway.ts` | `resubscribe` | `{}` |
 | `src/server/gateway.ts` | `revokeApiKey` | `{"keyId":"key_00000000000000000000000000000000"}` |
-| `src/server/gateway.ts` | `setConversationRetention` | `{"days":30}` |
+| `src/server/gateway.ts` | `setConversationRetention` | `{"days":30,"organizationId":"<org>"}` |
 | `src/server/gateway.ts` | `setHealthData` | `{"handles":false,"days":null,"organizationId":"<org>"}` |
 | `src/server/gateway.ts` | `setSubscriberConfig` | `{"url":"https://subscriber.eccos-verify.example/hook","secret":"verify-subscriber-secret"}` |
 | `src/server/gateway.ts` | `startConnect` | `none` |

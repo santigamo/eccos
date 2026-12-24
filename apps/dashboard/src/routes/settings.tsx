@@ -8,6 +8,7 @@ import {
   type BillingState,
   type Failure,
   type HealthDataView,
+  type MembersWithoutTwoFactor,
   type Result,
   type StorageModeView,
 } from "../server/gateway";
@@ -19,7 +20,6 @@ import { settings } from "../messages/settings";
 import { rootRole } from "../lib/root-role";
 import { BillingPanel } from "../components/dashboard/billing-panel";
 import { ConversationRetentionPanel } from "../components/dashboard/conversation-retention";
-import type { MemberWithoutTwoFactor } from "../server/two-factor-members";
 import { HealthDataPanel } from "../components/dashboard/health-data";
 import { StorageModePanel } from "../components/dashboard/storage-mode";
 import { TwoFactorPanel } from "../components/dashboard/two-factor";
@@ -119,7 +119,7 @@ export function SettingsView({
   storageMode?: StorageModeView | null;
   /** Null when it could not be read, or the gateway does not have it yet: no row. */
   healthData?: HealthDataView | null;
-  membersWithoutTwoFactor?: Result<MemberWithoutTwoFactor[]>;
+  membersWithoutTwoFactor?: Result<MembersWithoutTwoFactor>;
   /** The signed-in user's own; undefined while the root has no user. */
   twoFactorEnabled?: boolean;
   /** The agents the user connected to this workspace; null when they could not be read. */
@@ -144,9 +144,11 @@ export function SettingsView({
               {canAdminister ? (
                 <>
                   {billing ? <BillingPanel billing={billing} /> : null}
-                  {retention ? (
+                  {retention && workspace ? (
                     <ConversationRetentionPanel
+                      key={workspace.id}
                       retention={retention}
+                      organizationId={workspace.id}
                       relay={storageMode?.mode === "relay"}
                       limited={healthData?.answer?.handles}
                       onChanged={onHistoryChanged}

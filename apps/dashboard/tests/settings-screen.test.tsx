@@ -150,7 +150,7 @@ test("rolesLabel reads a comma-separated role string", () => {
 describe("Conversation history control (Settings)", () => {
   test("renders the control with keep-forever as the default and the four windows", () => {
     const html = renderToStaticMarkup(
-      <SettingsView accountId="account-a" canAdminister retention={{ ok: true, data: null }} />,
+      <SettingsView accountId="account-a" workspace={workspace} canAdminister retention={{ ok: true, data: null }} />,
     );
     expect(html).toContain("Conversation history");
     expect(html).toContain("The short buffer used for forwarding is separate");
@@ -171,6 +171,7 @@ describe("Conversation history control (Settings)", () => {
       renderToStaticMarkup(
         <SettingsView
           accountId="account-a"
+          workspace={workspace}
           canAdminister
           retention={{ ok: true, data: 90 }}
           healthData={{ healthNumber: false, answer: { handles, at: 1 }, needsWindow: false, canAnswer: false, viewer: "user-1" }}
@@ -182,13 +183,13 @@ describe("Conversation history control (Settings)", () => {
 
   test("the control is quiet until a window is chosen, then says what it deletes", () => {
     const forever = renderToStaticMarkup(
-      <ConversationRetentionPanel retention={{ ok: true, data: null }} />,
+      <ConversationRetentionPanel organizationId="org-a" retention={{ ok: true, data: null }} />,
     );
     expect(forever).not.toContain("Older conversations and contacts are deleted");
     expect(forever).toContain("disabled");
 
     const windowed = renderToStaticMarkup(
-      <ConversationRetentionPanel retention={{ ok: true, data: 90 }} />,
+      <ConversationRetentionPanel organizationId="org-a" retention={{ ok: true, data: 90 }} />,
     );
     expect(windowed).toContain("Delete after 90 days");
     expect(windowed).toContain("Older conversations and contacts are deleted");
@@ -197,6 +198,7 @@ describe("Conversation history control (Settings)", () => {
   test("a refusal from the server on a stale root flag still reads as a refusal, not a control", () => {
     const html = renderToStaticMarkup(
       <ConversationRetentionPanel
+        organizationId="org-a"
         retention={{ ok: false, kind: "forbidden", reason: "missing-permission", error: "missing" }}
       />,
     );
@@ -206,7 +208,7 @@ describe("Conversation history control (Settings)", () => {
 
   test("the copy keeps to plain sentences and no em dash", () => {
     const html = renderToStaticMarkup(
-      <ConversationRetentionPanel retention={{ ok: true, data: 30 }} />,
+      <ConversationRetentionPanel organizationId="org-a" retention={{ ok: true, data: 30 }} />,
     );
     expect(html).not.toContain("—");
     expect(html).not.toContain("–");
@@ -229,7 +231,7 @@ describe("message storage (Settings)", () => {
   test("the conversation window says it has no effect in relay-only, and nothing otherwise", () => {
     const view = (mode: "relay" | "full") =>
       renderToStaticMarkup(
-        <SettingsView accountId="account-a" canAdminister retention={{ ok: true, data: 90 }} storageMode={{ ...relay, mode }} />,
+        <SettingsView accountId="account-a" workspace={workspace} canAdminister retention={{ ok: true, data: 90 }} storageMode={{ ...relay, mode }} />,
       );
     expect(view("relay")).toContain(settingsCopy.retention.inactive);
     expect(view("full")).not.toContain(settingsCopy.retention.inactive);
@@ -238,7 +240,7 @@ describe("message storage (Settings)", () => {
 
 describe("health data (Settings)", () => {
   const answered = (handles: boolean, canAnswer = false) => ({ healthNumber: false, answer: { handles, at: Date.UTC(2026, 11, 12, 12) }, needsWindow: false, canAnswer, viewer: "user-1" });
-  const members = { ok: true as const, data: [{ id: "m-1", name: "Ada", email: "ada@example.com" }] };
+  const members = { ok: true as const, data: { organizationId: "org-a", members: [{ id: "m-1", name: "Ada", email: "ada@example.com" }] } };
   const view = (props: Partial<Parameters<typeof SettingsView>[0]>) =>
     renderToStaticMarkup(<SettingsView accountId="account-a" workspace={workspace} membersWithoutTwoFactor={members} {...props} />);
 
@@ -259,7 +261,7 @@ describe("health data (Settings)", () => {
     expect(view({ canAdminister: true, healthData: answered(true) })).toContain("ada@example.com");
     expect(view({ canAdminister: true, healthData: answered(false) })).not.toContain("ada@example.com");
     expect(view({ canAdminister: false, healthData: answered(true) })).not.toContain("ada@example.com");
-    expect(view({ canAdminister: true, healthData: answered(true), membersWithoutTwoFactor: { ok: true, data: [] } })).toContain(healthDataCopy.members.none);
+    expect(view({ canAdminister: true, healthData: answered(true), membersWithoutTwoFactor: { ok: true, data: { organizationId: "org-a", members: [] } } })).toContain(healthDataCopy.members.none);
     expect(
       view({ canAdminister: true, healthData: answered(true), membersWithoutTwoFactor: { ok: false, kind: "unreachable", error: "down" } }),
     ).toContain(healthDataCopy.members.unreadable);

@@ -2169,13 +2169,12 @@ export const getConversationRetention = createServerFn({ method: "GET" }).handle
  * Sets the window for conversation history. `days` is null (keep forever) or a
  * whole number of days within the bounds the control plane enforces too.
  */
-export function validateRetentionInput(input: unknown): { days: number | null } {
-  const days = inputRecord(input).days;
-  if (days === null) return { days: null };
-  if (typeof days !== "number" || !Number.isInteger(days) || days < 30 || days > 3650) {
+export function validateRetentionInput(input: unknown): { days: number | null; organizationId: string } {
+  const { days } = inputRecord(input);
+  if (days !== null && (typeof days !== "number" || !Number.isInteger(days) || days < 30 || days > 3650)) {
     throw new Error("days must be null (keep forever) or a whole number from 30 to 3650");
   }
-  return { days };
+  return { days, ...validateShownWorkspace(input) };
 }
 
 export const setConversationRetention = createServerFn({ method: "POST" })
@@ -2184,15 +2183,22 @@ export const setConversationRetention = createServerFn({ method: "POST" })
     ({ data }): Promise<Result<number | null>> =>
       withGateway(async (gateway) => {
         const { actor, accountId } = await adminActorAccount(gateway, "conversation-retention");
+        const audit = (outcome: "success" | "denied", days: number | null, detail?: string) =>
+          auditEvent({
+            action: "conversation_retention_set",
+            actorUserId: actor.session.userId,
+            organizationId: actor.organizationId,
+            accountId,
+            resource: { days },
+            outcome,
+            detail,
+          });
+        if (actor.organizationId !== data.organizationId) {
+          audit("denied", data.days, "workspace-changed");
+          throw workspaceChanged();
+        }
         const stored = await gateway.setConversationRetention(accountId, data.days);
-        auditEvent({
-          action: "conversation_retention_set",
-          actorUserId: actor.session.userId,
-          organizationId: actor.organizationId,
-          accountId,
-          resource: { days: stored },
-          outcome: "success",
-        });
+        audit("success", stored);
         return stored;
       }),
   );
@@ -2350,10 +2356,19 @@ export const setHealthData = createServerFn({ method: "POST" })
       }),
   );
 
+/** The workspace the list is of, which may no longer be the page's. */
+export interface MembersWithoutTwoFactor {
+  organizationId: string;
+  members: MemberWithoutTwoFactor[];
+}
+
 /** For owners and admins of a workspace that handles health data. */
 export const getMembersWithoutTwoFactor = createServerFn({ method: "GET" }).handler(
-  (): Promise<Result<MemberWithoutTwoFactor[]>> =>
-    withGateway(async () => membersWithoutTwoFactor(env.DB, (await requireActor("administer")).organizationId)),
+  (): Promise<Result<MembersWithoutTwoFactor>> =>
+    withGateway(async () => {
+      const { organizationId } = await requireActor("administer");
+      return { organizationId, members: await membersWithoutTwoFactor(env.DB, organizationId) };
+    }),
 );
 
 function requireBilling(): Billing {

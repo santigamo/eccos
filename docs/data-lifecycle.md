@@ -132,7 +132,8 @@ below never touch conversation history.
 
 **An account that handles health data keeps 90 days at most.** An owner says so in Settings
 (`accounts.health_data`, with who and when). A yes and the window it needs are written in one statement, so an
-account never ends up with a yes and a longer window; in relay-only, where there is no history, a yes needs none.
+account never ends up with a yes and a longer window (a shorter window chosen with the yes applies even if the
+stored one is already within the limit); in relay-only, where there is no history, a yes needs none.
 While it is yes, the control plane refuses a longer window or none, and refuses leaving relay-only until the
 window is short enough (`HEALTH_DATA_LIMIT`, `apps/gateway/src/health-data.ts`). A no lifts the limit and leaves
 the window as it is.
@@ -264,7 +265,7 @@ re-arms itself on that same hourly cadence for as long as any row is held, so a 
 WABA that stopped receiving traffic still ages its held content out on time. Nothing is
 re-armed once the queue is empty, except for the sync payloads' next expiry: from then on the daily pass below wakes it. The same hourly sweep applies the workspace's conversation window
 (`pruneConversations()`): it asks the control plane once per sweep, and deletes nothing when the
-window is forever, the lookup fails, or the WABA is now another account's than the data. The Bun target prunes once per delivery-loop tick
+window is forever, the lookup fails, or neither the registry nor a removal names the account whose data it is. The Bun target prunes once per delivery-loop tick
 (`processPending()`, every 5s via `startDeliveryLoop()`). Both are simple `DELETE`/`UPDATE
 ... WHERE <timestamp> < cutoff` statements. Workers scans stay inside one WABA's object, and
 the Bun scan stays inside one self-hosted instance.
@@ -272,7 +273,7 @@ the Bun scan stays inside one self-hosted instance.
 ### A WABA with no traffic
 
 The five-minute cron visits each WABA about once a day (`src/retention-pass.ts`), 20 per run, longest due first, in
-any status and storage mode, and in the 30 days after a removal. The object looks for a row that a window above would delete or
+any status and storage mode, and in the 30 days after a removal, with the window of the workspace that removed it. The object looks for a row that a window above would delete or
 redact, with the same rules the sweep applies (`src/retention.ts`), and arms its alarm only if there is one, never
 sooner than an hour after the last sweep. With nothing overdue it arms nothing, except for the sync payloads' next
 expiry. So on a WABA with no traffic a row goes up to about a day after its term.
@@ -419,10 +420,14 @@ Removing a WABA unlinks it from the control plane and keeps its Durable Object a
 contacts, media and forwarding config back. After them, the five-minute cron deletes the Durable
 Object's storage and the media (`waba_purged`). A different account provisioning the same WABA, at
 any time, deletes all of it before its first configuration (`waba_data_reset`), forwarding target
-and secret included. The workspace's conversation window does not run on a removed WABA (it lives in
-the control plane), so the 30 days are the bound on what a removal keeps; the forwarding buffer and the
-raw sync payloads still keep their own terms. Pending scheduled sends are cancelled
-and running broadcasts stopped at the removal.
+and secret included. Pending scheduled sends are cancelled and running broadcasts stopped at the removal.
+
+Until the data goes, the conversation window of the workspace that removed the WABA keeps running on it. This holds
+for every workspace with a window, whether or not it handles health data; with no window, nothing is deleted before the
+30 days. The window is the one set at each sweep, so changing it in Settings reaches a removed WABA too, and a
+reconnect brings back only the history still inside it. The control plane gives a removed WABA's object that window
+only when the data it holds is that workspace's. The forwarding buffer and the raw sync payloads keep their own terms, and
+a payload still pending is applied.
 
 A WABA removed from a relay-only account has no 30 days, nor has one removed before its account turned relay-only on:
 the removal, or the change, deletes everything, and the cron

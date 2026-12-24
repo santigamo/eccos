@@ -1334,17 +1334,19 @@ export class EccosControlPlane extends DurableObject<Env> {
     return this.conversationRetentionOf(this.requireAccount(accountId));
   }
 
-  /** The retention of the account that owns a WABA, asked by the WABA's gateway on
-   * its retention tick. Null for an unknown WABA, so the caller deletes nothing, and for one that is now another
-   * account's than `dataOwner`, whose data the object still holds: one workspace's window never prunes another's. */
+  /** The retention of the account whose data a WABA's gateway holds, asked on its retention tick: `dataOwner`, else
+   * the one that removed it, else the registered one. Null, so the caller deletes nothing, unless the registry or the
+   * removal names that account: one workspace's window never prunes another's. */
   getConversationRetentionDaysForWaba(wabaId: string, dataOwner: string | null = null): { days: number | null } | null {
     const id = validateWabaId(wabaId, "wabaId");
-    const owner = dataOwner ?? removedOwnerOf(this.sql, id);
+    const registered = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", id).toArray()[0]?.account_id ?? null;
+    const removed = removedOwnerOf(this.sql, id);
     const row = this.sql
       .exec(
-        "SELECT a.conversation_retention_days AS days FROM wabas w JOIN accounts a ON a.account_id = w.account_id WHERE w.waba_id = ? AND w.account_id = COALESCE(?, w.account_id)",
-        id,
-        owner,
+        "SELECT conversation_retention_days AS days FROM accounts WHERE account_id = ? AND account_id IN (?, ?)",
+        dataOwner ?? removed ?? registered,
+        removed,
+        registered,
       )
       .toArray()[0];
     return row ? { days: (row.days as number | null) ?? null } : null;

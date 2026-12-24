@@ -19,6 +19,6 @@ export interface HealthDataState {
 export interface HealthDataAnswer {
   handles: boolean;
   userId: string;
-  /** The window a yes sets when the stored one is over the limit; otherwise the window stays as it is. */
+  /** The window a yes sets when it is shorter than the stored one; null leaves the window as it is. */
   retentionDays: number | null;
 }

@@ -12,7 +12,8 @@ const PASS_CONCURRENCY = 5;
 
 export interface RetentionPass {
   wabaId: string;
-  /** The workspace's window; null when it keeps conversations for ever, or when the data may not be its own. */
+  /** The window of the workspace that removed the WABA, else of the registered one; null keeps conversations for ever.
+   * The sweep asks again, with the object's own stamp. */
   conversationDays: number | null;
 }
 
@@ -21,11 +22,10 @@ export interface RetentionPass {
 export function claimRetentionPasses(sql: SqlStorage, limit: number, now = Date.now()): RetentionPass[] {
   const passes = sql
     .exec(
-      `SELECT w.waba_id, w.days FROM (
-         SELECT w.waba_id, CASE WHEN COALESCE(r.account_id, w.account_id) = w.account_id THEN a.conversation_retention_days END AS days
-         FROM wabas w LEFT JOIN accounts a ON a.account_id = w.account_id LEFT JOIN waba_removals r ON r.waba_id = w.waba_id
-         UNION ALL SELECT waba_id, NULL FROM waba_removals WHERE waba_id NOT IN (SELECT waba_id FROM wabas)
-       ) w LEFT JOIN retention_passes p ON p.waba_id = w.waba_id
+      `SELECT w.waba_id, a.conversation_retention_days AS days FROM (
+         SELECT waba_id, account_id FROM waba_removals
+         UNION ALL SELECT waba_id, account_id FROM wabas WHERE waba_id NOT IN (SELECT waba_id FROM waba_removals)
+       ) w LEFT JOIN accounts a ON a.account_id = w.account_id LEFT JOIN retention_passes p ON p.waba_id = w.waba_id
        WHERE COALESCE(p.next_at, 0) <= ? ORDER BY COALESCE(p.next_at, 0), w.waba_id LIMIT ?`,
       now,
       limit,

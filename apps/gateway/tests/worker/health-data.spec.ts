@@ -4,9 +4,11 @@ import { HEALTH_DATA_LIMIT } from "@eccos/gateway-contract/health-data";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
+import type { EccosGateway } from "../../src/gateway";
 import { checkActiveWabas } from "../../src/meta-check";
 import { GatewayRPC } from "../../src/rpc";
-import { bootstrapAccount, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { runRetentionPasses } from "../../src/retention-pass";
+import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 const OTHER_ACCOUNT = "other-account";
 const OWNER = "user-owner";
@@ -84,6 +86,15 @@ describe("detecting a health number", () => {
     expect(logged.join()).not.toMatch(/HEALTH|PNID/);
   });
 
+  it("a number confirmed off the Cloud API does not count, though its WABA is active; one dropped reading is not enough", async () => {
+    await dailyCheck({ PNID1: profile("HEALTH"), PNID2: profile("RETAIL") });
+    const drop = (streak: number) => cp((i) => i.sql.exec("UPDATE phones SET phone_disconnected_streak = ? WHERE phone_number_id = 'PNID1'", streak));
+    await drop(1);
+    expect(await healthNumber()).toBe(true);
+    await drop(2);
+    expect(await healthNumber()).toBe(false);
+  });
+
   it("a disconnected WABA's number does not count", async () => {
     await dailyCheck({ PNID1: profile("HEALTH") });
     await cp((i) => i.sql.exec("UPDATE wabas SET status = 'disconnected' WHERE waba_id = ?", TEST_WABA_ID));
@@ -106,7 +117,9 @@ describe("the owner's answer", () => {
     [null, 60, 60],
     [365, 30, 30],
     [91, 90, 90],
-    // Within the limit already: the answer never lengthens, nor shortens, what is kept.
+    // Set to 90 by somebody else since the owner confirmed deleting down to 30.
+    [90, 30, 30],
+    // Within the limit already: the answer never lengthens what is kept, nor shortens it unasked.
     [90, null, 90],
     [30, 90, 30],
   ])("yes with a window of %s and %s chosen keeps %s days", async (stored, chosen, kept) => {
@@ -185,6 +198,48 @@ describe("while the answer is yes", () => {
   it("changing to no lifts the limit and leaves the window as it is", async () => {
     expect(await answer(false, 30)).toEqual({ retentionDays: 90 });
     expect(await rpc().setConversationRetention(TEST_ACCOUNT_ID, null)).toBeNull();
+  });
+});
+
+describe("a WABA the workspace removed, in its 30 days", () => {
+  const DAY_MS = 24 * 3600_000;
+  const window = (dataOwner: string | null) => cp((i) => i.getConversationRetentionDaysForWaba(TEST_WABA_ID, dataOwner));
+
+  beforeEach(async () => {
+    await answer(true, 90);
+    await rpc().setConversationRetention(OTHER_ACCOUNT, 30);
+    await cp((i) => i.removeWaba(TEST_ACCOUNT_ID, TEST_WABA_ID, { confirmActiveWabaId: TEST_WABA_ID }));
+  });
+
+  it("keeps the window of the account whose data it holds, and no other's", async () => {
+    for (const owner of [null, TEST_ACCOUNT_ID]) expect(await window(owner)).toEqual({ days: 90 });
+    expect(await window(OTHER_ACCOUNT)).toBeNull();
+    // Registered by another account that has not claimed the object yet: the data is still the first one's.
+    await cp((i) =>
+      i.registerWaba({ accountId: OTHER_ACCOUNT, wabaId: TEST_WABA_ID, metaAccessToken: "t", provisioningStatus: "active", phones: [{ phoneNumberId: "PNID1" }] }),
+    );
+    for (const owner of [null, TEST_ACCOUNT_ID]) expect(await window(owner)).toEqual({ days: 90 });
+    expect(await window(OTHER_ACCOUNT)).toEqual({ days: 30 });
+  });
+
+  it("the daily pass deletes what goes over 90 days, and keeps the rest", async () => {
+    await holdAlarms();
+    await runInDurableObject(gatewayStub(), async (i: EccosGateway, state) => {
+      for (const age of [89, 91]) {
+        i.sql.exec(
+          "INSERT INTO messages (id, wa_id, direction, origin, type, text, at, created_at) VALUES (?1, '34600000001', 'in', 'live', 'text', 'x', ?2, ?2)",
+          `wamid.${age}`,
+          Date.now() - age * DAY_MS,
+        );
+      }
+      i.saveConfig({ __last_sweep_at__: String(Date.now() - 1800_000) });
+      await state.storage.deleteAlarm();
+    });
+    await runRetentionPasses(env);
+    expect(await runInDurableObject(gatewayStub(), (_, state) => state.storage.getAlarm())).not.toBeNull();
+    await runInDurableObject(gatewayStub(), (i: EccosGateway) => i.sql.exec("DELETE FROM config WHERE key = '__last_sweep_at__'").toArray());
+    await runAlarm();
+    expect(await runInDurableObject(gatewayStub(), (i: EccosGateway) => i.sql.exec("SELECT id FROM messages").toArray())).toEqual([{ id: "wamid.89" }]);
   });
 });
 

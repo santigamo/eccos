@@ -12,6 +12,9 @@
   (`health_data_retention_limit`). Settings lists for owners and admins which members have no two-factor.
   Messages, the API and forwarding are not affected.
 - Conversation history can also be kept for 60 days, in any workspace.
+- In every workspace with a conversation window, a removed WhatsApp account's conversations keep following it during
+  the 30 days they are kept. This applies to accounts already removed when the gateway is deployed.
+- Changing the conversation window is refused when the session has moved to another workspace in another tab.
 - On an existing install: deploy the gateway before the console.
 
 ### Workspaces accept the contract

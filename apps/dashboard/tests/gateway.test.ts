@@ -2912,7 +2912,7 @@ describe("setPlatformReturnOrigin", () => {
 describe("step-up rows of the capability matrix", () => {
   const steppedUp: Array<[string, () => Promise<{ ok: boolean }>]> = [
     ["openConnectLink", () => openConnectLink({ data: { fresh: true } })],
-    ["setConversationRetention", () => setConversationRetention({ data: { days: 90 } })],
+    ["setConversationRetention", () => setConversationRetention({ data: { days: 90, organizationId: ORG_ID } })],
     ["setStorageMode", () => setStorageMode({ data: { mode: "relay", organizationId: ORG_ID } })],
     ["setHealthData", () => setHealthData({ data: { handles: true, days: 30, organizationId: ORG_ID } })],
     ["setHealthData", () => setHealthData({ data: { handles: false, days: null, organizationId: ORG_ID } })],
@@ -3274,11 +3274,11 @@ describe("getConversationRetention / setConversationRetention (Settings, convers
   test("sets a window and forever, always on the session's account", async () => {
     const calls: unknown[][] = [];
     retentionBinding(calls);
-    expect(await setConversationRetention({ data: { days: 90, accountId: "account-b" } })).toEqual({
+    expect(await setConversationRetention({ data: { days: 90, organizationId: ORG_ID, accountId: "account-b" } })).toEqual({
       ok: true,
       data: 90,
     });
-    expect(await setConversationRetention({ data: { days: null } })).toEqual({ ok: true, data: null });
+    expect(await setConversationRetention({ data: { days: null, organizationId: ORG_ID } })).toEqual({ ok: true, data: null });
     expect(calls).toEqual([
       ["set", "account-a", 90],
       ["set", "account-a", null],
@@ -3294,12 +3294,35 @@ describe("getConversationRetention / setConversationRetention (Settings, convers
       kind: "forbidden",
       reason: "missing-permission",
     });
-    expect(await setConversationRetention({ data: { days: 30 } })).toMatchObject({
+    expect(await setConversationRetention({ data: { days: 30, organizationId: ORG_ID } })).toMatchObject({
       ok: false,
       kind: "forbidden",
       reason: "missing-permission",
     });
     expect(calls).toEqual([]);
+  });
+
+  test("a page of another workspace changes no window, and the refusal is audited", async () => {
+    const calls: unknown[][] = [];
+    retentionBinding(calls);
+    const emitted: string[] = [];
+    const original = console.info;
+    console.info = (line: string) => {
+      emitted.push(String(line));
+    };
+    try {
+      expect(await setConversationRetention({ data: { days: 30, organizationId: "org-other-tab" } })).toMatchObject({
+        ok: false,
+        kind: "forbidden",
+        reason: "workspace-changed",
+      });
+    } finally {
+      console.info = original;
+    }
+    expect(calls).toEqual([]);
+    expect(emitted.map((line) => JSON.parse(line)).filter((line) => line.area === "audit")).toMatchObject([
+      { action: "conversation_retention_set", organizationId: ORG_ID, resource: { days: 30 }, outcome: "denied", detail: "workspace-changed" },
+    ]);
   });
 
   test("audits a change with the stored window, and nothing about the conversations", async () => {
@@ -3310,7 +3333,7 @@ describe("getConversationRetention / setConversationRetention (Settings, convers
       emitted.push(String(line));
     };
     try {
-      await setConversationRetention({ data: { days: 365 } });
+      await setConversationRetention({ data: { days: 365, organizationId: ORG_ID } });
     } finally {
       console.info = original;
     }
@@ -3320,13 +3343,13 @@ describe("getConversationRetention / setConversationRetention (Settings, convers
     expect(audits[0]).toContain('"days":365');
   });
 
-  test("the validator accepts null and whole days from 30 to 3650, and refuses the rest", () => {
-    expect(validateRetentionInput({ days: null })).toEqual({ days: null });
-    expect(validateRetentionInput({ days: 30 })).toEqual({ days: 30 });
-    expect(validateRetentionInput({ days: 3650 })).toEqual({ days: 3650 });
+  test("the validator accepts null and whole days from 30 to 3650 with the workspace on screen, and refuses the rest", () => {
+    const organizationId = ORG_ID;
+    for (const days of [null, 30, 3650]) expect(validateRetentionInput({ days, organizationId })).toEqual({ days, organizationId });
     for (const days of [undefined, "90", 29, 3651, 90.5, Number.NaN]) {
-      expect(() => validateRetentionInput({ days })).toThrow();
+      expect(() => validateRetentionInput({ days, organizationId })).toThrow();
     }
+    for (const shown of [undefined, null, ""]) expect(() => validateRetentionInput({ days: 30, organizationId: shown })).toThrow();
   });
 });
 
@@ -3571,7 +3594,7 @@ describe("getHealthData / setHealthData (Settings, health data)", () => {
     const audits = await audited(async () => {
       expect(await yes()).toEqual(refusal);
       expect(await setStorageMode({ data: { mode: "full", organizationId: ORG_ID } })).toEqual(refusal);
-      expect(await setConversationRetention({ data: { days: 365 } })).toEqual(refusal);
+      expect(await setConversationRetention({ data: { days: 365, organizationId: ORG_ID } })).toEqual(refusal);
     });
     expect(audits).toMatchObject([
       { action: "health_data_set", outcome: "denied", detail: HEALTH_DATA_LIMIT },

@@ -467,11 +467,12 @@ the daily Meta check reads `GET /<phoneNumberId>/whatsapp_business_profile?field
 of an active WABA, after its quality read, and keeps only whether the category is `HEALTH` (`phones.health_category`).
 So a new number is known about a day after it connects, and a reconnect forgets it until the next daily read. A failed
 read changes nothing and never counts toward a disconnect; it logs `waba_profile_read_failed` with how many numbers
-of the WABA failed. An answer without the field changes nothing either; any other category turns it off.
+of the WABA failed. An answer without the field changes nothing either; any other category turns it off. A number
+confirmed off the Cloud API (two dropped readings in a row) does not count, though its WABA stays active with others.
 
 - `GatewayApi.getHealthData(accountId)`: `{ healthNumber, answer, needsWindow }`.
-- `GatewayApi.setHealthData(accountId, { handles, userId, retentionDays })`: stores the answer and, for a yes that
-  needs one, the window. While it is yes, `setConversationRetention` over 90 days (or null) throws
+- `GatewayApi.setHealthData(accountId, { handles, userId, retentionDays })`: stores the answer and, for a yes, a
+  window shorter than the stored one. While it is yes, `setConversationRetention` over 90 days (or null) throws
   `health_data_retention_limit`, whoever calls.
 
 Messages, the API and forwarding do not depend on the answer.
@@ -716,15 +717,17 @@ webhooks for the old WABA are dropped (answered 200 and ignored), not held.
 - **Kept for 30 days, then purged** (at once in a [relay-only](#relay-only-storage) account): the WABA's Durable Object (history, contacts, deliveries,
   forwarding URL and secret) and its R2 media under `waba/<wabaId>/media/`. The removal leaves a
   tombstone in the control plane (`waba_removals`: WABA id, account id, `removed_at`). If the **same
-  account** registers the same WABA again within 30 days, the tombstone goes and everything comes
-  back. After 30 days with nobody registering it, the cron deletes the Durable Object's storage and
+  account** registers the same WABA again within 30 days, the tombstone goes and everything still kept
+  comes back. After 30 days with nobody registering it, the cron deletes the Durable Object's storage and
   the media (`waba_purged`). If **another account** provisions the same WABA, at any time, its first
   provisioning attempt deletes all of it first, forwarding config included, before anything is
   configured (`waba_data_reset`). The data plane stamps its owner (`ops_state.owner_account`) at
   provisioning, so this holds for later removals too. A Durable Object provisioned before this
   existed carries no stamp: only a tombstone tells it apart, so a WABA removed before this release
-  and connected by another account would keep its data. Until the purge, the workspace's conversation
-  window does not run on a removed WABA; the forwarding buffer and the sync payloads keep their terms.
+  and connected by another account would keep its data. Until the purge, the conversation window of the
+  account that removed it goes on running, for every account that has one, and so do the terms of the forwarding
+  buffer and the sync payloads. The first daily pass after deploying this deletes what WABAs already removed hold past
+  their account's window; rolling back stops it but brings nothing back.
 - **Unsubscribed, best effort:** after the rows are gone, the gateway sends
   `DELETE /<wabaId>/subscribed_apps` with the token the WABA held, so Meta stops sending its
   webhooks. A refusal (Meta already removed the access, the WABA is deleted) or a timeout is
