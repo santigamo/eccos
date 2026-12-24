@@ -165,7 +165,7 @@ describe("POST /connect/exchange", () => {
     });
   });
 
-  it("reconcile on an already-active WABA is a no-op: no second subscribed_apps call", async () => {
+  it("reconcile on an already-active WABA only reads its numbers' status: no second subscribed_apps call", async () => {
     const wabaId = "WABA_RECONCILE_ACTIVE";
     await runInDurableObject(getControlPlaneStub(env), async (instance: EccosControlPlane) => {
       await instance.registerWaba({
@@ -185,9 +185,8 @@ describe("POST /connect/exchange", () => {
 
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ waba: { wabaId, status: "active" } });
-    // No work happened: the already-active WABA was not re-claimed, so Meta was
-    // never called for it (attempted: false semantics).
-    expect(fetchMock).not.toHaveBeenCalled();
+    // The already-active WABA was not re-claimed: Meta is only asked whether a number still needs registering.
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([expect.stringContaining(`/${wabaId}/phone_numbers?fields=id`)]);
   });
 });
 

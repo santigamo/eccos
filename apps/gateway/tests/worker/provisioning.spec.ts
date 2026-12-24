@@ -77,8 +77,8 @@ describe("WABA provisioning saga", () => {
 
     await provisionWaba(env, accountId, wabaId);
 
-    // The subscription, then the read of the portfolio that owns the WABA.
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    // The subscription, the read of the portfolio that owns the WABA, then its numbers' status.
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     const [url, init] = fetchMock.mock.calls[0]!;
     expect(String(url)).toContain(`/${wabaId}/subscribed_apps`);
     expect(String(fetchMock.mock.calls[1]![0])).toContain(`/${wabaId}?fields=owner_business_info`);
@@ -146,7 +146,7 @@ describe("WABA provisioning saga", () => {
     });
 
     await provisionWaba(env, accountId, wabaId);
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     await cp(async (instance) => expect((await instance.getWabaRecord(accountId, wabaId))?.status).toBe("active"));
   });
 
@@ -241,8 +241,8 @@ describe("WABA provisioning saga", () => {
       expect((await instance.getWabaRecord(accountId, wabaId))?.status).toBe("active");
     });
     await provisionWaba(env, accountId, wabaId);
-    // Each connection: the subscription and the owner read.
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    // Each connection: the subscription, the owner read and the numbers' status.
+    expect(fetchMock).toHaveBeenCalledTimes(6);
     await cp(async (instance) => {
       const waba = await instance.getWabaRecord(accountId, wabaId);
       expect(waba?.status).toBe("active");
@@ -444,7 +444,7 @@ describe("WABA provisioning saga", () => {
     });
     const retried = await provisionWaba(env, accountId, wabaId);
     expect(retried.attempted).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(await cp(async (instance) => (await instance.getWabaRecord(accountId, wabaId))?.status)).toBe("active");
   });
 

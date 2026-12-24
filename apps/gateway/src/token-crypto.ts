@@ -115,6 +115,11 @@ export function accountWebhookAad(accountId: string): string {
   return `eccos.account-webhook.v1:${accountId}`;
 }
 
+/** Additional authenticated data binding a sealed registration PIN to one number. */
+export function phonePinAad(phoneNumberId: string): string {
+  return `eccos.phone-pin.v1:${phoneNumberId}`;
+}
+
 /** True when the stored value is an `ecs1` envelope (structure only — opening
  * it is what actually proves it). */
 export function isSealedToken(value: unknown): value is string {

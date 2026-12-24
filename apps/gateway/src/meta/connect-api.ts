@@ -413,6 +413,22 @@ export async function subscribeApp(
   if (!res.ok) throw graphError("subscribed_apps", res, json);
 }
 
+/**
+ * POST /<phone_number_id>/register: puts a verified number on the Cloud API. `pin` becomes its
+ * two-step verification PIN, or must match the one it already has.
+ * https://developers.facebook.com/documentation/business-messaging/whatsapp/business-phone-numbers/registration
+ */
+export async function registerPhone(cfg: MetaGraphConfig, phoneNumberId: string, token: string, pin: string): Promise<void> {
+  const res = await fetch(`${graphBaseUrl(cfg)}/${encodeURIComponent(phoneNumberId)}/register`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ messaging_product: "whatsapp", pin }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok) throw graphError("register", res, json);
+}
+
 /** GET /<waba_id>?fields=id: the cheapest read that proves the WABA exists and the token may see it. */
 export async function readWaba(cfg: MetaGraphConfig, wabaId: string, token: string): Promise<void> {
   const res = await fetch(`${graphBaseUrl(cfg)}/${wabaId}?fields=id`, {

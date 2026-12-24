@@ -354,8 +354,23 @@ reason (Meta refusing the subscription, say) appears under **"Connection failed"
 instead, and that one does need reconnecting.
 
 An **unverified** number is different: it registers and provisions normally, and only fails when
-something tries to send. Eccos does not call `POST /<PHONE_NUMBER_ID>/register` yet, so a number the
-customer never verified surfaces as an error on the outbound message.
+something tries to send. Eccos registers only a verified number, so one the customer never verified
+surfaces as an error on the outbound message.
+
+## Registering a new number
+
+Embedded Signup verifies a new number but leaves it `PENDING` on no platform (`NOT_APPLICABLE`): it
+neither sends nor receives until `POST /<phone_number_id>/register`. Eccos does that once the WABA
+is active (`apps/gateway/src/phone-registration.ts`), only for a number Meta reports exactly so and
+not on the WhatsApp Business app.
+
+- The PIN Meta asks for becomes the number's two-step verification PIN. Eccos makes one per number
+  and keeps it sealed in the control plane (`phone_pins`), since registering again needs the same.
+- Meta blocks a number for 72 hours after 10 registrations in 72 hours. Eccos stops at 5.
+- A failure leaves the WABA active, logs `phone_registration_failed` and raises an ops alert. After
+  fixing the cause, retry with `GatewayRPC.reconcileWaba(wabaId, accountId)`.
+- `#133005` means the number already has another PIN: its owner turns two-step verification off in
+  WhatsApp Manager, then the retry works.
 
 ## Billing status
 

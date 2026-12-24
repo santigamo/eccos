@@ -155,6 +155,7 @@ import {
   storeHealthData,
 } from "./health-data";
 import { PHONE_QUALITY_COLUMNS, type PhoneQualityRead, qualityOf, storeQuality } from "./phone-quality";
+import { PHONE_PINS_SCHEMA, claimPin } from "./phone-pins";
 import { PHONE_STATUS_COLUMNS, resetPhoneStatus, storePhoneStatus } from "./phone-status";
 import {
   DISCONNECT_COLUMNS,
@@ -1078,6 +1079,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       for (const statement of PROACTIVE_ALERTS_SCHEMA) this.sql.exec(statement);
       this.sql.exec(SECRET_CLAIMS_SCHEMA);
       this.sql.exec(WABA_REMOVALS_SCHEMA);
+      this.sql.exec(PHONE_PINS_SCHEMA);
       this.sql.exec(RETENTION_PASSES_SCHEMA);
       this.sql.exec(STORAGE_PURGES_SCHEMA);
       this.sql.exec(WABA_SUSPENSIONS_SCHEMA);
@@ -2945,6 +2947,19 @@ export class EccosControlPlane extends DurableObject<Env> {
       if (phones.length > 0) this.markConnected(account, Date.now());
       return phones;
     });
+  }
+
+  /** The PIN to register one of the account's numbers with (`phone-registration.ts`), counted as an attempt. */
+  async claimPhoneRegistration(
+    accountId: string,
+    wabaId: string,
+    phoneNumberId: string,
+  ): Promise<{ pin: string } | "not_registered_here" | "limit_reached"> {
+    if (!this.ownsWaba(accountId, wabaId) || !phonesOf(wabaId, this.sql).some((p) => p.phoneNumberId === phoneNumberId)) {
+      return "not_registered_here";
+    }
+    const pin = await claimPin(this.sql, requireTokenEncryptionKey(this.env), phoneNumberId, Date.now());
+    return pin === null ? "limit_reached" : { pin };
   }
 
   /**

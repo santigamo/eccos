@@ -12,6 +12,7 @@ import accountAlerts from "../../../../packages/core/tests/fixtures/meta/account
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { type EccosGateway, OPS_ALERT_INTERVAL_MS } from "../../src/gateway";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
+import { registerNewNumbers } from "../../src/phone-registration";
 import { GatewayRPC } from "../../src/rpc";
 import { tokenFingerprint } from "../../src/token-health";
 import worker from "../../src/worker";
@@ -195,6 +196,21 @@ describe("what an ops alert says about the customer", () => {
       fire: () => webhook(messageTo(UNKNOWN_PHONE, { from: "34600000000" })),
       says: "a number Eccos could not adopt: not_listed",
       ids: { accountId: ACCOUNT, wabaId: WABA, phoneNumberId: UNKNOWN_PHONE },
+    },
+    {
+      alert: "a new number that could not be registered",
+      fire: async () => {
+        vi.spyOn(console, "error").mockImplementation(() => undefined);
+        const stubbed = vi.mocked(fetch).getMockImplementation()!;
+        vi.mocked(fetch).mockImplementation(async (input, init) => {
+          if (String(input).endsWith("/register")) return Response.json({ error: { code: 200 } }, { status: 403 });
+          if (!String(input).includes("/phone_numbers")) return stubbed(input, init);
+          return Response.json({ data: [{ id: PHONE, status: "PENDING", platform_type: "NOT_APPLICABLE", is_on_biz_app: false }] });
+        });
+        await registerNewNumbers({ ...env, ...SECRETS }, (await controlPlane().getWabaRecord(ACCOUNT, WABA))!);
+      },
+      says: "registering its new number with the Cloud API failed (Meta #200)",
+      ids: { accountId: ACCOUNT, wabaId: WABA },
     },
     {
       alert: "dropped messages",

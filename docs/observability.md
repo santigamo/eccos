@@ -96,6 +96,8 @@ These lines carry no `area` or `status`.
 | `waba_meta_check_suspended` | Two or more WABAs of one run were refused definitively: none was counted, and one Telegram ops alert goes out at most once a day (`level: warn`) | `refused`, `checked`, `verdicts` |
 | `waba_phone_reconcile` | An active WABA got a batch for a number it does not register, so its numbers were read from Graph (at most once per 15 minutes per WABA) | `accountId`, `wabaId`, `phoneNumberId` (the one that started it), `outcome` (`adopted`, or why not: `subscription_required` the plan allows no more numbers, `registered_elsewhere` another WABA has it, `not_listed` Meta does not list it, `failed` the read or the adoption failed; or Graph's list is not used: `waba_inactive` the WABA is no longer the account's and active, `reconnecting` a reconnect waits and its token may replace the stored one, so Graph is not asked and what is held waits for the reconnect's release; in both, the next batch may start another), `released`, `discarded` (held events) |
 | `waba_phone_reconcile_failed` | Ending a phone reconcile failed; its held batches wait for the next release or expire (`level: warn`) | `accountId`, `wabaId`, `phoneNumberId`, `outcome` |
+| `phone_registered` | A new number was registered with the Cloud API when its WABA connected, or on a recheck | `accountId`, `wabaId`, `phoneNumberId` |
+| `phone_registration_failed` | A connected WABA's numbers could not be read, or a new one could not be registered (`level: error`). The WABA stays active; `reconcileWaba` tries again | `accountId`, `wabaId`, `status`, `code`, `subcode`, `errorType`, `fbtraceId` |
 | `waba_data_reset` | A WABA's first provisioning by another account deleted the previous owner's data, media and forwarding config | `accountId` (the new owner), `wabaId` |
 | `waba_purged` | The data of a removed WABA was deleted: 30 days after the removal, or at once in a relay-only account | `wabaId` |
 | `waba_purge_failed` | That purge failed; the next run retries (`level: warn`) | `wabaId`, `errorType` |
@@ -140,6 +142,8 @@ WABA ends in `Ref <reference>`, random and new each time, and this line pairs it
   adopt (`waba_phone_reconcile` outcome `subscription_required`, `registered_elsewhere`, `not_listed`
   or `failed`), so they are discarded. At most once a
   day per WABA. Matching logs: `waba_phone_reconcile`.
+- **A new number could not be registered:** a WABA connected but its number may not send or receive
+  ([operations.md](operations.md#registering-a-new-number)). Matching logs: `phone_registration_failed`.
 
 ## Queries
 
