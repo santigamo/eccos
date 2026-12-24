@@ -318,7 +318,7 @@ only code that touches them.
   storage, in two cases (`docs/operations.md`, "Removing a WABA"): 30 days after the WABA was
   removed (by the operator's `removeWaba` or a workspace admin's Remove number) when nobody
   registered it since, and at once when a different account provisions it. The same account
-  reconnecting it within the 30 days keeps everything.
+  reconnecting it within the 30 days keeps everything its history window has not deleted meanwhile.
 
 ## Relay-only storage
 

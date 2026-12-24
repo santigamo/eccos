@@ -4116,14 +4116,17 @@ export class EccosControlPlane extends DurableObject<Env> {
    * off (`2593109`), as the history webhook reports it after the handoff. Only a
    * coexistence onboarding owes that sync, so any other WABA is left untouched.
    * Idempotent: applying the same refusal again writes the same row.
+   * `dataOwner` is the account whose data the WABA's gateway holds, when it asks: a refusal
+   * left from the previous owner never marks the next one's sync.
    */
-  markHistorySharingOff(wabaId: string): void {
+  markHistorySharingOff(wabaId: string, dataOwner: string | null = null): void {
     const id = validateWabaId(wabaId, "wabaId");
     const historyRequestId = syncUnavailableMarker("history_sharing_off");
     const row = this.sql
       .exec(
-        `SELECT ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ? AND onboarding_type = 'coexistence'`,
+        `SELECT ${COEXISTENCE_COLUMNS} FROM wabas WHERE waba_id = ? AND onboarding_type = 'coexistence' AND account_id = COALESCE(?, account_id)`,
         id,
+        dataOwner,
       )
       .toArray()[0];
     if (!row) return;

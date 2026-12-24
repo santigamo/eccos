@@ -1523,6 +1523,19 @@ describe("history sharing off learned after the saga", () => {
     });
   });
 
+  it("a refusal left from the previous owner never marks the next one's sync", async () => {
+    const accountId = "acc-coex-late-off-next";
+    const wabaId = "WABA_COEX_LATE_OFF_NEXT";
+    await createAccount(accountId);
+    await begin(accountId, wabaId, "coexistence");
+
+    await cp((instance) => instance.markHistorySharingOff(wabaId, "acc-coex-late-off-previous"));
+    await cp((instance) => expect(row(instance, wabaId).history_sync_request_id).toBeNull());
+
+    await cp((instance) => instance.markHistorySharingOff(wabaId, accountId));
+    await cp((instance) => expect(row(instance, wabaId).history_sync_request_id).toBe(syncUnavailableMarker("history_sharing_off")));
+  });
+
   it("settles history as unavailable once the contacts sync is answered too", async () => {
     const accountId = "acc-coex-late-off-done";
     const wabaId = "WABA_COEX_LATE_OFF_DONE";

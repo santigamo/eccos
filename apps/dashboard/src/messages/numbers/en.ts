@@ -143,7 +143,7 @@ export const en = {
       "Eccos stops receiving and sending messages for it, including scheduled sends and broadcasts.",
       relay
         ? "What Eccos keeps for this account, events not yet forwarded included, is deleted right away instead of after 30 days. It does not come back if you connect the account again."
-        : "Conversations and media are kept for 30 days, then deleted. They come back only if this workspace connects this same account again within those 30 days.",
+        : "Conversations and media are kept for 30 days, or less if your history window ends sooner, then deleted. They come back only if this workspace connects this same account again within those 30 days.",
       "The number is not deleted in Meta: it stays in your WhatsApp Business account.",
       "To use it with Eccos again, connect it with Add number.",
     ],

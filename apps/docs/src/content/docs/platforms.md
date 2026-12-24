@@ -224,8 +224,8 @@ Four operations have no API, by design:
   two-factor confirms it with their code.
 - **Removing a customer's number.** **Remove number** on the Numbers page removes the whole WABA:
   Eccos stops sending and receiving for it, including scheduled sends and broadcasts, and keeps
-  its conversations for 30 days in case the same WABA is connected again (a
-  [relay-only](/relay-only) workspace deletes everything at once). It needs an owner or
+  its conversations for 30 days in case the same WABA is connected again. The workspace's history
+  window still applies during those days (a [relay-only](/relay-only) workspace deletes everything at once). It needs an owner or
   admin (and their two-factor code if they set one up), and sends no notice to your webhook. The number stays in the
   customer's WhatsApp Business Account in Meta.
 - **Turning [relay-only storage](/relay-only) on or off.** Turning it on deletes stored conversations for
