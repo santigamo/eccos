@@ -25,14 +25,17 @@ import { templates } from "../../messages/templates";
 import { COUNT_LINK, StatusTag } from "../../ui";
 import { SECONDARY_TIER } from "../dashboard/plain-table";
 import { Row, Rows } from "../dashboard/settings-section";
+import { SendMediaField } from "../templates/send-media-field";
 import type { SendTestPhone } from "../templates/send-test-sheet";
+import type { HeaderPatch, HeaderValue } from "../../lib/header-media";
 
 const optionLabel = (row: TemplateRecord, locale: Locale) =>
   `${row.name} · ${languageNameIn(locale, row.language ?? "")} ${row.language ?? ""}`;
 
-/** The message half of compose: the template, the sending number, the team's name for it, and a header link when the template has one. */
+/** The message half of compose: the template, the sending number, the team's name for it, and the header's file or link when the template has one. */
 export function ComposeMessage({
   wabaId,
+  senderWabaId,
   rows,
   template,
   onTemplate,
@@ -42,10 +45,13 @@ export function ComposeMessage({
   label,
   onLabel,
   headerMedia,
-  headerLink,
-  onHeaderLink,
+  header,
+  onHeader,
 }: {
+  /** The `wabaId` search param, carried on links. */
   wabaId?: string;
+  /** The WhatsApp Business account that sends. */
+  senderWabaId: string;
   rows: TemplateRecord[];
   template: TemplateRecord | null;
   onTemplate: (id: string) => void;
@@ -55,8 +61,8 @@ export function ComposeMessage({
   label: string;
   onLabel: (label: string) => void;
   headerMedia: TemplateHeaderMediaFormat | null;
-  headerLink: string;
-  onHeaderLink: (link: string) => void;
+  header: HeaderValue;
+  onHeader: (patch: HeaderPatch) => void;
 }) {
   const m = useMessages(broadcasts).compose;
   const rules = useMessages(templates).rules;
@@ -163,7 +169,7 @@ export function ComposeMessage({
           >
             <SelectTrigger
               aria-label={m.from}
-              className="w-64 rounded-none font-mono"
+              className="w-64 max-w-full rounded-none font-mono"
             >
               <SelectValue>
                 {(id: string) =>
@@ -207,20 +213,16 @@ export function ComposeMessage({
       </Row>
       {headerMedia ? (
         <Row label={m.header[headerMedia].label}>
-          <span className="flex flex-col gap-1.5 py-1">
-            <Input
-              aria-label={m.header[headerMedia].aria}
-              type="url"
-              inputMode="url"
-              className="w-80 max-w-full font-normal"
-              value={headerLink}
-              placeholder="https://…"
-              onChange={(event) => onHeaderLink(event.target.value)}
+          <div className="py-1">
+            <SendMediaField
+              format={headerMedia}
+              value={header}
+              onChange={onHeader}
+              from={{ wabaId: senderWabaId, phoneNumberId }}
+              label={m.header[headerMedia].label}
+              note={m.header[headerMedia].note}
             />
-            <span className={`font-normal ${SECONDARY_TIER}`}>
-              {m.header[headerMedia].note}
-            </span>
-          </span>
+          </div>
         </Row>
       ) : null}
     </Rows>

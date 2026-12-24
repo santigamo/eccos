@@ -218,6 +218,10 @@ export const en = {
       detail:
         "Meta is rate-limiting template creation for this account. Wait a few minutes and try again.",
     },
+    sample_unavailable: {
+      title: "Upload the header file again",
+      detail: "Meta did not return the sample this template uses. Choose the file again in the header and submit it.",
+    },
     graph: {
       title: "Meta refused the template",
       detail: "Meta refused the template without saying why.",
@@ -239,6 +243,10 @@ export const en = {
       title: "Too many requests",
       detail:
         "Meta is rate-limiting template changes for this account. Wait a few minutes and try again.",
+    },
+    sample_unavailable: {
+      title: "Upload the header file again",
+      detail: "Meta did not return the sample this template uses. Choose the file again in the header and submit it.",
     },
     graph: {
       title: "Meta refused the edit",

@@ -1,4 +1,5 @@
 import { graphBaseUrl, type MetaAppConfig } from "./config-schema";
+import type { TemplateHeaderMediaFormat } from "./template-rules";
 
 export type TemplatesResult =
   | { ok: true; data: unknown }
@@ -72,15 +73,17 @@ export async function findTemplate(
   return { ok: true, template: null };
 }
 
-/** A text message template as the console authors it: an optional static
- * footer and URL buttons, everything the Graph request needs beyond the WABA
- * id and its token. The scope stays the inverse of what "Send test" can
- * build — this layer cannot express a header, a quick-reply, an OTP or an
+/** A message template as the console authors it: an optional media header,
+ * static footer and URL buttons, everything the Graph request needs beyond the
+ * WABA id and its token. The scope stays the inverse of what "Send test" can
+ * build — this layer cannot express a quick-reply, an OTP or an
  * authentication shape. */
 export interface CreateTemplateBody {
   name: string;
   language: string;
   category: string;
+  /** `handle` is what {@link uploadTemplateSample} returned; Meta refuses a link here. */
+  header?: { format: TemplateHeaderMediaFormat; handle: string };
   bodyText: string;
   /** One example value per positional placeholder, in order. */
   examples?: string[];
@@ -146,12 +149,15 @@ export async function createTemplate(
   return { ok: true, data: json };
 }
 
-export type TemplateComponentsInput = Pick<CreateTemplateBody, "bodyText" | "examples" | "footerText" | "buttons">;
+export type TemplateComponentsInput = Pick<CreateTemplateBody, "header" | "bodyText" | "examples" | "footerText" | "buttons">;
 
 /** The Graph `components[]` for a console-authored template, shared by create and edit. */
 export function templateComponents(input: TemplateComponentsInput): Record<string, unknown>[] {
   const examples = input.examples ?? [];
   const components: Record<string, unknown>[] = [
+    ...(input.header
+      ? [{ type: "HEADER", format: input.header.format.toUpperCase(), example: { header_handle: [input.header.handle] } }]
+      : []),
     {
       type: "BODY",
       text: input.bodyText,
@@ -160,7 +166,7 @@ export function templateComponents(input: TemplateComponentsInput): Record<strin
       ...(examples.length > 0 ? { example: { body_text: [examples] } } : {}),
     },
   ];
-  // Graph component order: BODY, then FOOTER, then BUTTONS. The FOOTER and
+  // Graph component order: HEADER, BODY, then FOOTER, then BUTTONS. The FOOTER and
   // BUTTONS components only exist when asked for — a body-only template must
   // look exactly as it always did.
   if (input.footerText) {

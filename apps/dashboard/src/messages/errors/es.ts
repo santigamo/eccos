@@ -193,6 +193,10 @@ export const es: ErrorCopy = {
       detail:
         "Meta está limitando la creación de plantillas de esta cuenta. Espera unos minutos y vuelve a intentarlo.",
     },
+    sample_unavailable: {
+      title: "Vuelve a subir el archivo del encabezado",
+      detail: "Meta no devolvió la muestra que usa esta plantilla. Elige el archivo otra vez en el encabezado y envíala.",
+    },
     graph: {
       title: "Meta rechazó la plantilla",
       detail: "Meta rechazó la plantilla sin decir por qué.",
@@ -214,6 +218,10 @@ export const es: ErrorCopy = {
       title: "Demasiadas solicitudes",
       detail:
         "Meta está limitando los cambios de plantillas de esta cuenta. Espera unos minutos y vuelve a intentarlo.",
+    },
+    sample_unavailable: {
+      title: "Vuelve a subir el archivo del encabezado",
+      detail: "Meta no devolvió la muestra que usa esta plantilla. Elige el archivo otra vez en el encabezado y envíala.",
     },
     graph: {
       title: "Meta rechazó la edición",

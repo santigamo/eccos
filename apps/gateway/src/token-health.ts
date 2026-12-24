@@ -50,7 +50,7 @@ export function watchGraph(
       const body = await Promise.resolve()
         .then(() => res.clone().json())
         .catch(() => null);
-      const token = new Headers(init?.headers).get("authorization")?.replace(/^Bearer /, "");
+      const token = new Headers(init?.headers).get("authorization")?.replace(/^(Bearer|OAuth) /, "");
       if (token && metaErrorCodes(body).errorCode === GRAPH_CODE_OAUTH) {
         waitUntil(tokenFingerprint(token).then((fingerprint) => noteTokenRejected(env, wabaId, fingerprint)));
       }

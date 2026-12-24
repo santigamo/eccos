@@ -5,6 +5,7 @@ import {
 } from "@eccos/core/template-rules";
 import type {
   CreateBroadcastInput,
+  TemplateHeaderMedia,
   TemplateHeaderMediaFormat,
 } from "@eccos/gateway-contract";
 import { type BroadcastsCopy, en } from "../messages/broadcasts/en";
@@ -36,7 +37,7 @@ export function broadcastPayload(input: {
   slots: Slot[];
   mapping: Mapping;
   check: ListCheck;
-  headerMedia: { format: TemplateHeaderMediaFormat; link: string } | null;
+  headerMedia: TemplateHeaderMedia | null;
 }): BroadcastPayload {
   const { slots, mapping } = input;
   const fixed = (slot: Slot) => {
@@ -61,14 +62,7 @@ export function broadcastPayload(input: {
           : { kind: "button" as const, index: Number(slot.key) };
       return value === undefined ? at : { ...at, fixed: value };
     }),
-    ...(input.headerMedia
-      ? {
-          headerMedia: {
-            format: input.headerMedia.format,
-            link: input.headerMedia.link.trim(),
-          },
-        }
-      : {}),
+    ...(input.headerMedia ? { headerMedia: input.headerMedia } : {}),
     recipients: input.check.rows
       .filter((row) => row.state === "send")
       .map((row) => ({
@@ -159,7 +153,8 @@ export interface ComposeState {
   phoneMapped: boolean;
   /** The first slot with no source. */
   unmapped: Slot | null;
-  /** The template needs a header link and none valid was given. */
+  headerUploading: boolean;
+  /** The template needs a header file or link and none valid was given. */
   headerMissing: TemplateHeaderMediaFormat | null;
   sendable: number;
   total: number;
@@ -195,7 +190,8 @@ function composeBlocker(state: ComposeState, m: BroadcastsCopy): string | null {
   }
   if (!state.phoneMapped) return note.choosePhoneColumn;
   if (state.unmapped) return note.chooseColumn(state.unmapped.label);
-  if (state.headerMissing) return note.addHeaderLink[state.headerMissing];
+  if (state.headerUploading) return note.headerUploading;
+  if (state.headerMissing) return note.addHeader[state.headerMissing];
   if (state.sendable === 0) return note.nothingSendable;
   if (state.bytes > MAX_BROADCAST_BYTES) return note.tooLarge;
   return null;

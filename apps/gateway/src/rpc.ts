@@ -20,10 +20,18 @@ import { diagnoseWaba } from "./meta/waba-diagnostics";
 import { copilotDiagnosis } from "./copilot-diagnosis";
 import { getAppConfig, tenantConfig, type TenantConfig } from "./tenant-config";
 import { type TokenHealth, watchGraph } from "./token-health";
-import { createTemplate, deleteTemplate, editTemplate, findTemplate, listTemplates } from "@eccos/core/templates";
+import {
+  createTemplate,
+  deleteTemplate,
+  editTemplate,
+  findTemplate,
+  listTemplates,
+} from "@eccos/core/templates";
+import { uploadMessageMedia, uploadTemplateSample } from "@eccos/core/uploads";
 import { isBsuid } from "@eccos/core/bsuid";
-import { TEMPLATE_ID_PATTERN, TEMPLATE_NAME_PATTERN, buildSendComponents } from "@eccos/core/template-rules";
+import { HEADER_MEDIA_DAYS, TEMPLATE_ID_PATTERN, TEMPLATE_NAME_PATTERN, buildSendComponents, headerMediaExpires } from "@eccos/core/template-rules";
 import { templateDraftRequest, templateEditRequest, templateSendRequest } from "./template-requests";
+import { type HeaderSample, headerFile, resolveHeader } from "./template-samples";
 import { metaErrorCodes, sendMessage, sendOutcomeUnknown, type SendResult } from "@eccos/core/send";
 import { isPublicConfigKey } from "./private-config-keys";
 import { reconcileWaba, resubscribeWaba } from "./provisioning";
@@ -127,6 +135,10 @@ import type {
   SubscriberConfig,
   AccountWebhook,
   TemplatesResult,
+  UploadHeaderMediaInput,
+  UploadHeaderMediaResult,
+  UploadTemplateSampleInput,
+  UploadTemplateSampleResult,
   OrganizationAccountContext,
   ScheduledCancelResult,
   ScheduleSendInput,
@@ -281,6 +293,15 @@ function createTemplateFailure(code: number | null, subcode: number | null): Cre
   if (code === 100) return "invalid";
   return "graph";
 }
+
+function sampleFailure(sample: Extract<HeaderSample, { ok: false }>) {
+  if (sample.code === "sample_unavailable") return { ok: false as const, code: sample.code, detail: null };
+  const { code, message } = graphError(sample.error);
+  return { ok: false as const, code: code === 80008 ? ("rate_limited" as const) : ("graph" as const), detail: message ?? httpStatus(sample.status) };
+}
+
+/** `null` when there was no answer at all. */
+const httpStatus = (status: number) => (status ? `HTTP ${status}` : null);
 
 /**
  * Operator API for the Eccos dashboard.
@@ -555,6 +576,9 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       Date.now(),
     );
     if (!parsed.ok) return { ok: false, code: parsed.time ? "invalid_time" : "invalid_request", detail: parsed.error };
+    if (headerMediaExpires(headerMedia, parsed.request.expiresAt, Date.now())) {
+      return { ok: false, code: "invalid_time", detail: `an uploaded file lasts ${HEADER_MEDIA_DAYS} days; send a link for a later time` };
+    }
 
     const cfg = tenantConfig(getAppConfig(this.env), {
       wabaId: waba.wabaId,
@@ -786,8 +810,11 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     // same core rules first, so its messages are unchanged. Only the
     // normalized values reach Meta.
     const draft = templateDraftRequest(input);
+    const sample = await resolveHeader(cfg, () => this.metaAppId(), draft.header);
+    if (!sample.ok) return sampleFailure(sample);
 
     const result = await createTemplate(cfg, {
+      ...(sample.header ? { header: sample.header } : {}),
       name: draft.name,
       language: draft.language,
       category: draft.category,
@@ -818,6 +845,39 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     };
   }
 
+  /** Upload a media header's sample. The handle it returns is what `createTemplate` and `editTemplate` take. */
+  async uploadTemplateSample(input: UploadTemplateSampleInput, accountId: string): Promise<UploadTemplateSampleResult> {
+    const { config: cfg } = await this.scoped(input.wabaId, accountId, { anyStatus: true });
+    const result = await uploadTemplateSample(cfg, this.metaAppId(), headerFile(input));
+    if (result.ok) return result;
+    return { ok: false, detail: graphError(result.error).message ?? httpStatus(result.status) };
+  }
+
+  async uploadHeaderMedia(input: UploadHeaderMediaInput, accountId: string): Promise<UploadHeaderMediaResult> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const waba = await getControlPlaneStub(this.env).getWabaForSend(account, input.wabaId);
+    if (typeof waba === "string") return { ok: false, code: waba, detail: null };
+    if (!waba) throw new Error(`WABA "${input.wabaId}" is not owned by account "${account}"`);
+    if (!waba.phones.some((phone) => phone.phoneNumberId === input.phoneNumberId)) {
+      throw new Error(`phone "${input.phoneNumberId}" is not registered on this WhatsApp Business account`);
+    }
+    const cfg = tenantConfig(getAppConfig(this.env), {
+      wabaId: waba.wabaId,
+      phoneNumberId: input.phoneNumberId,
+      metaAccessToken: waba.metaAccessToken,
+      fetch: this.watchedFetch(waba.wabaId),
+    });
+    const result = await uploadMessageMedia(cfg, input.phoneNumberId, headerFile(input));
+    if (result.ok) return result;
+    return { ok: false, detail: graphError(result.error).message ?? httpStatus(result.status) };
+  }
+
+  private metaAppId(): string {
+    const appId = getAppConfig(this.env).META_APP_ID;
+    if (!appId) throw new Error("META_APP_ID is not configured");
+    return appId;
+  }
+
   /**
    * Replace one translation's content ("Edit"). Same reachability, role and
    * limiter stance as {@link GatewayRPC.createTemplate}.
@@ -839,7 +899,11 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       return { ok: false, code: "not_found", detail: null };
     }
 
+    const sample = await resolveHeader(cfg, () => this.metaAppId(), edit.header);
+    if (!sample.ok) return sampleFailure(sample);
+
     const result = await editTemplate(cfg, edit.templateId, {
+      ...(sample.header ? { header: sample.header } : {}),
       bodyText: edit.bodyText,
       ...(edit.bodyExamples ? { examples: edit.bodyExamples } : {}),
       ...(edit.footerText !== undefined ? { footerText: edit.footerText } : {}),
@@ -1176,8 +1240,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
       return { ok: false, code: "rate_limited", detail: null };
     }
 
-    // Meta fetches a header link itself, so this path uploads nothing. A wrong
-    // fill maps to parameter_mismatch via GRAPH_ERROR_CODES.
+    // A wrong fill maps to parameter_mismatch via GRAPH_ERROR_CODES.
     const components = buildSendComponents({ body: bodyValues ?? bodyParams, buttons: buttonParams, headerMedia });
 
     const metaBody: Record<string, unknown> = {

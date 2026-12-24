@@ -104,6 +104,7 @@ export function BroadcastReview({
   language,
   category,
   sender,
+  header,
   running,
   consent,
   onConsent,
@@ -114,6 +115,8 @@ export function BroadcastReview({
   language: string;
   category: string | undefined;
   sender: string;
+  /** The media header: what it is, and its file name or link. */
+  header: { label: string; asset: string } | null;
   /** Broadcasts already running and the most that may, from the preflight. */
   running: { now: number; max: number };
   /** Null for a template that needs none (utility). */
@@ -145,6 +148,11 @@ export function BroadcastReview({
             <Row label={m.rows.from}>
               <span className="font-mono">{sender}</span>
             </Row>
+            {header ? (
+              <Row label={header.label}>
+                <span className="break-all">{header.asset}</span>
+              </Row>
+            ) : null}
             <Row label={m.rows.starts}>
               <span className="flex flex-col gap-0.5 py-1">
                 <span>{m.asSoon}</span>

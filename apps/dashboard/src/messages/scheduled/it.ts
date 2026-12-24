@@ -111,6 +111,8 @@ export const it: ScheduledCopy = {
     submit: "Programma",
     submitFor: (when: string) => `Programma per ${when}`,
     notScheduled: "Non programmato",
+    fileTooEarly: (days: number) =>
+      `Meta conserva per ${days} giorni i file caricati e questo invio potrebbe partire più tardi. Scegli una data precedente, oppure rimuovi il file e incolla un link pubblico.`,
     couldNotComplete: "La console non è riuscita a completare la richiesta. Controlla la lista prima di riprovare.",
   },
 

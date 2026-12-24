@@ -407,6 +407,7 @@ describe("template_edit", () => {
     [{ ok: false, code: "not_found", detail: null }, 'WABA "waba-a" has no template with id "900100" named "order_update" in en_US. Call templates_list and pass the id, name and language of one row.'],
     [{ ok: false, code: "invalid", detail: null }, expect.stringContaining("the template's status changed and it can no longer be edited")],
     [{ ok: false, code: "graph", detail: "Edit limit reached" }, expect.stringContaining('Meta said: "Edit limit reached"')],
+    [{ ok: false, code: "sample_unavailable", detail: null }, expect.stringContaining("Could not read the header sample")],
   ] as const)("explains the gateway's %j", async (refusal, message) => {
     await seedRejected({ results: { editTemplate: refusal } });
     const client = await as();
@@ -415,6 +416,17 @@ describe("template_edit", () => {
 
     expect(result.isError).toBe(true);
     expect(result.text).toEqual(message);
+  });
+
+  it("keeps a media header by naming the template whose sample it copies", async () => {
+    await seedRejected();
+    const client = await as();
+    const header = { format: "image", sampleOf: { name: "order_update", language: "en_US" } };
+    const result = await call(client, "template_edit", { ...EDIT, header });
+    await client.close();
+
+    expect(result.isError).toBeFalsy();
+    expect((await writes("editTemplate")).map((entry) => entry.input)).toEqual([{ wabaId: "waba-a", ...EDIT, header }]);
   });
 
   it("edits a PAUSED template and refuses a PENDING one", async () => {

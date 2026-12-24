@@ -12,6 +12,8 @@ import {
   isDynamicUrl,
   URL_VARIABLE,
   type DraftButton,
+  type TemplateHeaderInput,
+  type TemplateHeaderMediaFormat,
 } from "@eccos/core/template-rules";
 import { type TemplatesCopy, en } from "../messages/templates/en";
 import { ruleMessage } from "./template-rule-copy";
@@ -30,8 +32,24 @@ export interface ButtonDraft {
   example: string;
 }
 
+/** A media header. `sample` is what Meta reviews: a file just uploaded, or the one a template already has. */
+export interface HeaderDraft {
+  format: TemplateHeaderMediaFormat;
+  sample:
+    | { handle: string; fileName: string; previewUrl: string | null }
+    | { sampleOf: { name: string; language: string }; previewUrl: string | null }
+    | null;
+  /** The upload in flight, by id: it settles wherever the header is by then. `sample` stays until it does. */
+  uploading?: string;
+  /** Why the last file was not taken. */
+  error?: string;
+  /** Copied from another language, so on its own it is nothing the operator would lose. */
+  inherited?: boolean;
+}
+
 export interface LanguageDraft {
   language: string;
+  header: HeaderDraft | null;
   body: string;
   /** Example values by position. Only ever grown, which is what preserves a
    * value when its variable is removed from the body and typed back. */
@@ -47,7 +65,7 @@ export interface TemplateDraft extends LanguageDraft {
 }
 
 export function blankDraft(language: string): LanguageDraft {
-  return { language, body: "", examples: [], footer: "", buttons: [] };
+  return { language, header: null, body: "", examples: [], footer: "", buttons: [] };
 }
 
 /** Said above an APPROVED language once it is edited, where the operator decides. */
@@ -95,8 +113,11 @@ export function exampleValues(draft: LanguageDraft): string[] {
  * recreate, and whitespace alone is not content.
  */
 export function isDraftDirty(draft: LanguageDraft, initial: LanguageDraft | null = null): boolean {
+  if (draft.header?.uploading) return true;
+  if (initial && draft.header && !draft.header.sample) return true;
   if (initial) return JSON.stringify(draftContent(draft)) !== JSON.stringify(draftContent(initial));
   return (
+    Boolean(draft.header?.sample && !draft.header.inherited) ||
     draft.body.trim() !== "" ||
     draft.footer.trim() !== "" ||
     draft.examples.some((value) => value.trim() !== "") ||
@@ -112,6 +133,10 @@ export function languageBlocker(
 ): string | null {
   const label = m.languageName(draft.language);
   const g = m.group;
+  if (draft.header?.uploading) return g.withLanguage(label, m.fields.headerUploading);
+  if (draft.header && !draft.header.sample) {
+    return g.withLanguage(label, ruleMessage({ code: "header-file-missing", kind: draft.header.format }, m.rules));
+  }
   if (!draft.body.trim()) return g.needsBody(label, verb === "created" ? "created" : "submitted");
   const body = analyzeDraftBody(draft.body);
   if (!body.ok) return g.withLanguage(label, ruleMessage(body.rule, m.rules));
@@ -124,11 +149,19 @@ export function languageBlocker(
   return null;
 }
 
+function headerInput({ header }: LanguageDraft): TemplateHeaderInput | null {
+  if (!header?.sample) return null;
+  const { format, sample } = header;
+  return "handle" in sample ? { format, handle: sample.handle } : { format, sampleOf: sample.sampleOf };
+}
+
 /** The content half of a create or edit request. */
 export function draftContent(draft: LanguageDraft) {
   const values = exampleValues(draft);
   const buttons = coreButtons(draft).filter((button) => button.text.trim() && button.url.trim());
+  const header = headerInput(draft);
   return {
+    ...(header ? { header } : {}),
     bodyText: draft.body,
     ...(values.length > 0 ? { bodyExamples: values } : {}),
     ...(draft.footer.trim() ? { footerText: draft.footer } : {}),

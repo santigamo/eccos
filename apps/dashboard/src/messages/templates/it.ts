@@ -89,7 +89,7 @@ export const it: TemplatesCopy = {
     submittingCreate:
       "Questo modello è ancora in invio. Uscendo ora perdi la risposta di Meta a una creazione che potrebbe essere già riuscita.",
     editBody: "Su Meta non è ancora cambiato nulla. Le modifiche scritte qui andranno perse.",
-    createBody: "Non è ancora stato creato nulla. Nome, corpo, esempi, piè di pagina e pulsanti scritti qui andranno persi.",
+    createBody: "Non è ancora stato creato nulla. Nome, intestazione, corpo, esempi, piè di pagina e pulsanti scritti qui andranno persi.",
     keep: "Continua a modificare",
     discard: "Scarta bozza",
   },
@@ -166,10 +166,10 @@ export const it: TemplatesCopy = {
     withLanguage: (language: string, reason: string) => `${language}: ${reason}`,
     headerKinds: {
       TEXT: "Intestazione di testo",
-      IMAGE: "Intestazione con immagine",
-      VIDEO: "Intestazione con video",
-      DOCUMENT: "Intestazione con documento",
-      LOCATION: "Intestazione con posizione",
+      IMAGE: "Immagine",
+      VIDEO: "Video",
+      DOCUMENT: "Documento",
+      LOCATION: "Posizione",
     },
     buttonKinds: {
       quick_reply: "Risposta rapida",
@@ -188,9 +188,6 @@ export const it: TemplatesCopy = {
     header: (kind: string) => `Ha ${kind}, che la console non permette ancora di creare.`,
     headerKinds: {
       TEXT: "un'intestazione di testo",
-      IMAGE: "un'intestazione con immagine",
-      VIDEO: "un'intestazione con video",
-      DOCUMENT: "un'intestazione con documento",
       LOCATION: "un'intestazione con posizione",
     },
     buttons: "Non tutti i suoi pulsanti sono link, e la console permette di creare solo pulsanti con link.",
@@ -211,6 +208,17 @@ export const it: TemplatesCopy = {
   },
 
   fields: {
+    headerOptional: "Intestazione (immagine, video o documento) · facoltativa",
+    headerFormats: { none: "Nessuna intestazione", image: "Immagine", video: "Video", document: "Documento" },
+    headerFileHint: (types: string, maxMb: number) =>
+      `${types}, fino a ${maxMb} MB. È un campione per i revisori di Meta e non viene inviato a nessuno. Il file che riceve il cliente lo scegli quando mandi ogni messaggio.`,
+    chooseFile: "Scegli file",
+    replaceFile: "Sostituisci file",
+    uploading: "Caricamento…",
+    headerUploading: "Il file dell'intestazione è ancora in caricamento.",
+    currentSample: "Il campione che Meta ha già",
+    uploadRefused: "Meta non ha accettato il file.",
+    uploadFailed: "Il file non è stato caricato. Riprova.",
     body: "Corpo",
     insertVariable: (n: number) => `Inserisci variabile {{${n}}}`,
     bodyPlaceholder: "Ciao {{1}}, il tuo ordine è in arrivo.",
@@ -230,7 +238,7 @@ export const it: TemplatesCopy = {
     addButton: "+ Aggiungi pulsante",
     scope: {
       before:
-        "La console crea modelli di testo: un corpo con variabili numerate ({{1}}, {{2}}…), un piè di pagina facoltativo e fino a tre pulsanti con URL. Per intestazioni multimediali, caroselli, modelli di autenticazione o pulsanti di risposta rapida, usa",
+        "La console crea modelli con un'intestazione facoltativa con immagine, video o documento, un corpo con variabili numerate ({{1}}, {{2}}…), un piè di pagina facoltativo e fino a tre pulsanti con URL. Per intestazioni di testo o con posizione, caroselli, modelli di autenticazione o pulsanti di risposta rapida, usa",
       link: "WhatsApp Manager",
       after: ".",
     },
@@ -261,7 +269,12 @@ export const it: TemplatesCopy = {
     recipientTest: "Con un numero di prova della Cloud API, solo i destinatari nel suo elenco consentito possono ricevere messaggi.",
     headerLabel: (kind: string) => `Intestazione con ${kind}`,
     mediaKinds: { image: "immagine", video: "video", document: "documento" },
-    headerHint: (kind: string) => `Un link pubblico al file (${kind}). Meta lo scarica quando il messaggio viene inviato.`,
+    fileLimits: (types: string, maxMb: number) => `${types}, fino a ${maxMb} MB.`,
+    removeFile: "Rimuovi",
+    linkLabel: "Link pubblico al file",
+    linkPlaceholder: "O un link pubblico",
+    headerNeeded: "Scegli un file o incolla un link che inizi con https://.",
+    fileOtherNumber: "Hai cambiato numero: scegli di nuovo il file.",
     buttonLinks: "Link dei pulsanti",
     button: (n: number) => `Pulsante ${n}`,
     preview: "Anteprima",
@@ -323,6 +336,9 @@ export const it: TemplatesCopy = {
     buttonUrlLength: (n: number, max: number) => `L'URL del pulsante ${n} supera i ${max} caratteri.`,
     buttonUrlUnclosed: (n: number) => `L'URL del pulsante ${n} ha un {{ non chiuso.`,
     buttonExampleMissing: (n: number) => `Il pulsante ${n} ha un URL dinamico e ha bisogno di un URL di esempio.`,
+    headerFileMissing: "L'intestazione ha bisogno di un file.",
+    headerFileType: (types: string) => `L'intestazione accetta ${types}.`,
+    headerFileSize: (maxMb: number) => `Il file supera i ${maxMb} MB.`,
     warnings: {
       "edge-variable":
         "I modelli che iniziano o finiscono con una variabile vengono spesso rifiutati. Prova a circondarla di testo.",

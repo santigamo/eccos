@@ -11,10 +11,8 @@
  * cannot build gets an honest sentence and no send button rather than a button
  * that fails at Meta.
  *
- * A MEDIA HEADER IS A LINK, NOT AN UPLOAD. Meta accepts either a media id or a
- * public `https://` URL it fetches itself; the console asks for the URL, so
- * this gained a send capability without gaining a file-upload path, a storage
- * decision, or a fetcher of its own.
+ * A MEDIA HEADER IS A LINK OR AN UPLOADED FILE. Meta accepts a public `https://`
+ * URL it fetches itself, or the id of a file uploaded to it. Eccos stores neither.
  *
  * Lives in `@eccos/core` so every surface that authors or sends a template
  * (the console, the MCP server, the gateway) applies one set of rules. Pure: no
@@ -25,11 +23,11 @@
  * them: it carries latitude/longitude/name/address rather than an asset. */
 export type TemplateHeaderMediaFormat = "image" | "video" | "document";
 
-export interface TemplateHeaderMedia {
-  format: TemplateHeaderMediaFormat;
+export type TemplateHeaderMedia =
   /** Public `https://` URL. Fetched by Meta, never by Eccos. */
-  link: string;
-}
+  | { format: TemplateHeaderMediaFormat; link: string }
+  /** A file uploaded to Meta for the sending number. `filename` is what a document shows in the chat. */
+  | { format: TemplateHeaderMediaFormat; id: string; filename?: string };
 
 /** What a send of one template must fill. */
 export interface TemplateVariables {
@@ -81,7 +79,10 @@ export type TemplateRule =
   | { code: "button-url-scheme"; n: number }
   | { code: "button-url-length"; n: number; max: number }
   | { code: "button-url-unclosed"; n: number }
-  | { code: "button-example-missing"; n: number };
+  | { code: "button-example-missing"; n: number }
+  | { code: "header-file-missing"; kind: TemplateHeaderMediaFormat }
+  | { code: "header-file-type"; kind: TemplateHeaderMediaFormat }
+  | { code: "header-file-size"; kind: TemplateHeaderMediaFormat; maxMb: number };
 
 export type TemplateSendability =
   | ({ kind: "ready"; bodyText: string | null } & TemplateVariables)
@@ -315,10 +316,8 @@ export function buildSendComponents(values: TemplateValues): Record<string, unkn
   const { headerMedia, body, buttons = [] } = values;
   const result: Record<string, unknown>[] = [];
   if (headerMedia) {
-    result.push({
-      type: "header",
-      parameters: [{ type: headerMedia.format, [headerMedia.format]: { link: headerMedia.link } }],
-    });
+    const { format, ...asset } = headerMedia;
+    result.push({ type: "header", parameters: [{ type: format, [format]: asset }] });
   }
   const parameters = Array.isArray(body)
     ? body.map((text) => ({ type: "text", text }))
@@ -456,6 +455,45 @@ export function isDynamicUrl(url: string): boolean {
 /** A `{{` that never closes: neither a static URL nor a variable. */
 function unclosedVariable(url: string): boolean {
   return url.includes("{{") && !isDynamicUrl(url);
+}
+
+/** What a file for a media header may be, as a review sample or to send: Meta's types, and its size limits except the document's,
+ * which is Eccos's own (Meta takes 100 MB) so an upload stays within one Workers RPC message. */
+export const HEADER_SAMPLES: Record<TemplateHeaderMediaFormat, { types: readonly string[]; maxMb: number }> = {
+  image: { types: ["image/jpeg", "image/png"], maxMb: 5 },
+  video: { types: ["video/mp4"], maxMb: 16 },
+  document: { types: ["application/pdf"], maxMb: 16 },
+};
+
+/** How long Meta keeps a file uploaded to send. */
+export const HEADER_MEDIA_DAYS = 30;
+
+/** Whether a send that may go out as late as `until` could find its uploaded file gone. A day's margin covers the file's age. */
+export function headerMediaExpires(media: TemplateHeaderMedia | null | undefined, until: number, now: number): boolean {
+  return Boolean(media && "id" in media) && until > now + (HEADER_MEDIA_DAYS - 1) * 86_400_000;
+}
+
+/** Can this file go in a media header? */
+export function analyzeHeaderSample(format: TemplateHeaderMediaFormat, file: { type: string; size: number }): DraftAnalysis {
+  const { types, maxMb } = HEADER_SAMPLES[format];
+  if (file.size === 0) {
+    return { ok: false, reason: `The ${format} header needs a file.`, rule: { code: "header-file-missing", kind: format } };
+  }
+  if (!types.includes(file.type)) {
+    return {
+      ok: false,
+      reason: `The ${format} header takes ${types.join(" or ")}.`,
+      rule: { code: "header-file-type", kind: format },
+    };
+  }
+  if (file.size > maxMb * 1024 * 1024) {
+    return {
+      ok: false,
+      reason: `The ${format} header's file is over ${maxMb} MB.`,
+      rule: { code: "header-file-size", kind: format, maxMb },
+    };
+  }
+  return { ok: true, paramCount: 0 };
 }
 
 /** One URL button as the create sheet collects it. A dynamic URL (a `{{n}}`
@@ -653,8 +691,18 @@ const MAX_BUTTON_URL_INDEX = 9;
 
 export type TemplateCategory = "MARKETING" | "UTILITY";
 
+/**
+ * A media header and the sample Meta reviews: a file just uploaded (`handle`), or the one a template
+ * of the same WABA already carries (`sampleOf`). Meta takes a handle once uploaded but only gives
+ * back a link, so keeping a sample means naming where it is.
+ */
+export type TemplateHeaderInput =
+  | { format: TemplateHeaderMediaFormat; handle: string }
+  | { format: TemplateHeaderMediaFormat; sampleOf: { name: string; language: string } };
+
 /** The content half of a console-authored template, shared by create and edit. */
 export interface TemplateContent {
+  header?: TemplateHeaderInput;
   bodyText: string;
   bodyExamples?: string[];
   footerText?: string;
@@ -778,7 +826,7 @@ function namedBodyValues(value: unknown): [string, string][] {
 }
 
 /**
- * The media header's one field: a link Meta will fetch.
+ * The media header's asset: the id of an uploaded file, or a link Meta will fetch.
  *
  * `https` ONLY, and that is not decoration. Meta dereferences this URL from its
  * own network, so an `http` link leaks the asset in transit and a `data:` or
@@ -797,8 +845,20 @@ function validateHeaderMedia(value: unknown): TemplateHeaderMedia | null {
   }
   const media = value as Record<string, unknown>;
   const format = media.format;
-  if (typeof format !== "string" || !HEADER_MEDIA_FORMATS.includes(format as TemplateHeaderMediaFormat)) {
+  if (!isHeaderMediaFormat(format)) {
     throw new Error("headerMedia format must be image, video or document");
+  }
+  if (media.id !== undefined) {
+    if (media.link !== undefined) throw new Error("the header takes a media link or an uploaded file, not both");
+    if (typeof media.id !== "string" || !/^\d{1,32}$/.test(media.id)) throw new Error("invalid header media id");
+    const { filename } = media;
+    if (filename === undefined) return { format, id: media.id };
+    if (format !== "document") throw new Error("only a document header takes a file name");
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: refused on purpose
+    if (typeof filename !== "string" || !filename.trim() || filename.length > MAX_FILE_NAME_LENGTH || /[\u0000-\u001f]/.test(filename)) {
+      throw new Error("invalid header file name");
+    }
+    return { format, id: media.id, filename: filename.trim() };
   }
   if (typeof media.link !== "string") throw new Error("the header needs a media link");
   const link = media.link.trim();
@@ -817,12 +877,13 @@ function validateHeaderMedia(value: unknown): TemplateHeaderMedia | null {
   if (url.username || url.password) {
     throw new Error("header media link must not carry credentials");
   }
-  return { format: format as TemplateHeaderMediaFormat, link };
+  return { format, link };
 }
 
 const HEADER_MEDIA_FORMATS: TemplateHeaderMediaFormat[] = ["image", "video", "document"];
 /** Meta's own cap is far higher; this is a sanity bound on operator input. */
 const MAX_HEADER_LINK_LENGTH = 2048;
+export const MAX_FILE_NAME_LENGTH = 240;
 
 /**
  * The authoring rules: name, language, category, then the content.
@@ -830,8 +891,8 @@ const MAX_HEADER_LINK_LENGTH = 2048;
  * It runs the very `analyzeDraftBody` the create form runs, so a request that
  * skipped the UI cannot author a body the "Send test" sheet would later refuse.
  *
- * The refused set: AUTHENTICATION, media headers, quick-replies, carousels and
- * OTP/copy-code/flow buttons are not authored here.
+ * The refused set: AUTHENTICATION, text and location headers, quick-replies,
+ * carousels and OTP/copy-code/flow buttons are not authored here.
  */
 export function validateTemplateDraft(record: Record<string, unknown>): TemplateDraft {
   if (typeof record.name !== "string" || !TEMPLATE_NAME_PATTERN.test(record.name.trim())) {
@@ -879,6 +940,34 @@ export function validateTemplateEdit(record: Record<string, unknown>): TemplateE
     ...(category ? { category } : {}),
     ...validateTemplateContent(record),
   };
+}
+
+/** Meta's handles are opaque, and long for a large file. */
+const MAX_HANDLE_LENGTH = 16_384;
+
+export function isHeaderMediaFormat(value: unknown): value is TemplateHeaderMediaFormat {
+  return HEADER_MEDIA_FORMATS.includes(value as TemplateHeaderMediaFormat);
+}
+
+function validateHeaderInput(value: unknown): TemplateHeaderInput | null {
+  if (value === undefined) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("header must be an object");
+  const { format, handle, sampleOf } = value as Record<string, unknown>;
+  if (!isHeaderMediaFormat(format)) throw new Error("header format must be image, video or document");
+  if ((handle === undefined) === (sampleOf === undefined)) throw new Error("the header needs a handle or a sampleOf, not both");
+  if (handle !== undefined) {
+    if (typeof handle !== "string" || !handle.trim()) throw new Error("the header handle must be text");
+    if (handle.length > MAX_HANDLE_LENGTH) throw new Error("the header handle is too long");
+    return { format, handle: handle.trim() };
+  }
+  const { name, language } = (sampleOf ?? {}) as Record<string, unknown>;
+  if (typeof name !== "string" || !TEMPLATE_NAME_PATTERN.test(name.trim())) {
+    throw new Error("the header sampleOf needs a template name");
+  }
+  if (typeof language !== "string" || !LANGUAGE_PATTERN.test(language.trim())) {
+    throw new Error("the header sampleOf needs a template language");
+  }
+  return { format, sampleOf: { name: name.trim(), language: language.trim() } };
 }
 
 /**
@@ -973,7 +1062,9 @@ function validateTemplateContent(record: Record<string, unknown>): TemplateConte
     };
   });
 
+  const header = validateHeaderInput(record.header);
   return {
+    ...(header ? { header } : {}),
     bodyText,
     ...(values.length > 0 ? { bodyExamples: values } : {}),
     ...(footerRaw !== undefined ? { footerText: String(footerRaw).trim() } : {}),

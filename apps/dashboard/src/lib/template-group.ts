@@ -9,6 +9,7 @@ import {
   exampleValues,
   isDraftDirty,
   languageBlocker,
+  type HeaderDraft,
   type LanguageDraft,
   type TemplateCategory,
 } from "./template-draft";
@@ -165,8 +166,29 @@ export function applySend(
   return next;
 }
 
-function withoutShared({ language, body, examples, footer, buttons }: LanguageDraft): LanguageDraft {
-  return { language, body, examples, footer, buttons };
+/** Ends the upload `id` in every language that holds it: a tab renamed or added meanwhile, or none if it was removed. */
+export function settleUpload(
+  languages: Record<string, LanguageState>,
+  id: string,
+  outcome: Pick<HeaderDraft, "sample"> | { error: string },
+): Record<string, LanguageState> {
+  return Object.fromEntries(
+    Object.entries(languages).map(([code, own]) => {
+      const header = own.draft?.header;
+      if (!own.draft || header?.uploading !== id) return [code, own];
+      return [code, { ...own, draft: { ...own.draft, header: { ...header, uploading: undefined, ...outcome } } }];
+    }),
+  );
+}
+
+/** A new language starts with the header of the one beside it: a missing image is easy to overlook. */
+export function draftBeside(language: string, beside: LanguageDraft | null | undefined): LanguageDraft {
+  const header = beside?.header ?? null;
+  return { ...blankDraft(language), header: header && { ...header, error: undefined, inherited: true } };
+}
+
+function withoutShared({ language, header, body, examples, footer, buttons }: LanguageDraft): LanguageDraft {
+  return { language, header, body, examples, footer, buttons };
 }
 
 /** The tabs the primary action sends: every language not at Meta, and every edited one. */
@@ -248,7 +270,7 @@ export function readOnlyContent(tab: LanguageTab, m: TemplatesCopy = en): ReadOn
   const view = storedView(tab, m);
   if (!view) {
     return {
-      header: null,
+      header: tab.draft.header ? (m.group.headerKinds[tab.draft.header.format.toUpperCase()] ?? null) : null,
       body: tab.draft.body,
       examples: exampleValues(tab.draft).map((value, index) => [`{{${index + 1}}}`, value]),
       footer: tab.draft.footer,

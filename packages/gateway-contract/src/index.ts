@@ -1364,11 +1364,10 @@ export interface SendTemplateTestInput {
    * 132000 either way round.
    *
    * Typed like {@link buttonParams} and for the same reason — a closed set of
-   * formats and one https link, never a passthrough component. What it does
-   * NOT do is upload anything: `link` is a public URL that **Meta** fetches at
-   * send time. Eccos never dereferences it, so this adds a send capability
-   * without adding a fetcher, and there is no request Eccos can be talked into
-   * making on someone's behalf. */
+   * formats and one https link or uploaded file, never a passthrough component.
+   * `link` is a public URL that **Meta** fetches at send time. Eccos never
+   * dereferences it, so there is no request Eccos can be talked into making on
+   * someone's behalf. */
   headerMedia?: TemplateHeaderMedia;
   /** One per send intent: a retry with the same key never sends twice (24 h). */
   idempotencyKey?: string;
@@ -1380,11 +1379,11 @@ export interface SendTemplateTestInput {
  * them: it carries latitude/longitude/name/address rather than an asset. */
 export type TemplateHeaderMediaFormat = "image" | "video" | "document";
 
-export interface TemplateHeaderMedia {
-  format: TemplateHeaderMediaFormat;
+export type TemplateHeaderMedia =
   /** Public `https://` URL. Fetched by Meta, never by Eccos. */
-  link: string;
-}
+  | { format: TemplateHeaderMediaFormat; link: string }
+  /** From {@link GatewayApi.uploadHeaderMedia}, for the same number. `filename` is what a document shows in the chat. */
+  | { format: TemplateHeaderMediaFormat; id: string; filename?: string };
 
 /**
  * Closed failure vocabulary for a test send — the console owns the wording per
@@ -1493,15 +1492,31 @@ export type SendTextResult =
   | { ok: true; messageId: string; sendState?: SendState }
   | { ok: false; code: SendTextFailureCode; detail: string | null };
 
+/** A media header with its review sample: a handle from {@link GatewayApi.uploadTemplateSample}, or
+ * the sample a template of the same WABA already has, which the gateway copies. */
+export type TemplateHeaderInput =
+  | { format: TemplateHeaderMediaFormat; handle: string }
+  | { format: TemplateHeaderMediaFormat; sampleOf: { name: string; language: string } };
+
+export interface UploadTemplateSampleInput {
+  wabaId: string;
+  format: TemplateHeaderMediaFormat;
+  mimeType: string;
+  bytes: ArrayBuffer;
+}
+
+/** `detail` is null when Meta did not answer. */
+export type UploadTemplateSampleResult = { ok: true; handle: string } | { ok: false; detail: string | null };
+
 /**
  * One console-authored message template (the "New template" sheet).
  *
  * Narrow for the same reason as {@link SendTemplateTestInput}: the gateway
  * builds the Graph `components[]` itself from these validated fields, so a
- * compromised console session can only ever author a **text template** — a
+ * compromised console session can only ever author an optional media header, a
  * body, an optional static footer, and up to three URL buttons with their
- * example URLs — never a media header, a quick-reply, an OTP, a carousel or
- * an authentication template. Widening this shape is a security decision,
+ * example URLs — never a quick-reply, an OTP, a carousel or an authentication
+ * template. Widening this shape is a security decision,
  * not a convenience one.
  *
  * The scope is also the intersection with what the console can SEND: every
@@ -1509,6 +1524,17 @@ export type SendTextResult =
  * classifies `ready`, or the console would author templates its own "Send test"
  * sheet refuses.
  */
+export interface UploadHeaderMediaInput extends UploadTemplateSampleInput {
+  /** The number that will send it. */
+  phoneNumberId: string;
+}
+
+/** Meta keeps the file 30 days (`HEADER_MEDIA_DAYS`). `detail` is null when Meta did not answer;
+ * `code` says why this account may not send, and nothing was uploaded. */
+export type UploadHeaderMediaResult =
+  | { ok: true; id: string }
+  | { ok: false; detail: string | null; code?: "account_suspended" | "waba_suspended" | "subscription_required" };
+
 export interface CreateTemplateInput {
   wabaId: string;
   /** Meta's charset: `^[a-z0-9_]{1,512}$`. Names are unique per name+language. */
@@ -1518,6 +1544,7 @@ export interface CreateTemplateInput {
   /** AUTHENTICATION is deliberately absent: it is preset content plus OTP
    * buttons, a different creation shape entirely. */
   category: "MARKETING" | "UTILITY";
+  header?: TemplateHeaderInput;
   /** 1..1024 characters, positional `{{1}}..{{n}}` placeholders only. */
   bodyText: string;
   /** One example value per `{{n}}`, in order. Meta requires an example for
@@ -1544,6 +1571,8 @@ export type CreateTemplateFailureCode =
   | "invalid"
   /** Graph 80008 — Meta is rate-limiting template creation for this account. */
   | "rate_limited"
+  /** The header's `sampleOf` sample could not be read back from Meta: it needs a new file. */
+  | "sample_unavailable"
   /** Anything else; `detail` carries Meta's own message text. */
   | "graph";
 
@@ -1581,6 +1610,8 @@ export type EditTemplateFailureCode =
   | "invalid"
   /** Graph 80008 — Meta is rate-limiting template management for this account. */
   | "rate_limited"
+  /** See {@link CreateTemplateFailureCode}. */
+  | "sample_unavailable"
   /** Anything else, including Meta's edit allowance; `detail` carries Meta's own message text. */
   | "graph";
 
@@ -1761,6 +1792,10 @@ export interface GatewayApi {
    * Ownership is enforced either way.
    */
   createTemplate(input: CreateTemplateInput, accountId: string): Promise<CreateTemplateResult>;
+  /** Upload the sample of a media header to Meta. Same reachability as {@link GatewayApi.createTemplate}. */
+  uploadTemplateSample(input: UploadTemplateSampleInput, accountId: string): Promise<UploadTemplateSampleResult>;
+  /** Upload a file to send in a media header. It goes to Meta and is not kept here. */
+  uploadHeaderMedia(input: UploadHeaderMediaInput, accountId: string): Promise<UploadHeaderMediaResult>;
   /** Replace one template translation's content. Same reachability and role as
    * {@link GatewayApi.createTemplate}. */
   editTemplate(input: EditTemplateInput, accountId: string): Promise<EditTemplateResult>;

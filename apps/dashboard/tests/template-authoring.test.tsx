@@ -39,7 +39,7 @@ const { TemplateEditor } = await import("../src/components/templates/template-ed
 const { leaveBlocker } = await import("../src/lib/leave-blocker");
 const { dropHandoff, putHandoff } = await import("../src/lib/template-handoff");
 
-const draft = (language: string, body = "") => ({ language, body, examples: [], footer: "", buttons: [] });
+const draft = (language: string, body = "") => ({ language, header: null, body, examples: [], footer: "", buttons: [] });
 const ready = (language: string) => draft(language, "Your order is on its way and arrives tomorrow.");
 const row = (language: string, status: string, extra: Record<string, unknown> = {}) => ({
   id: `id-${language}`,
@@ -281,6 +281,83 @@ describe("the requests", () => {
     const answer = { ok: true as const, data: { ok: true as const, id: "1", status: "PENDING", category: "MARKETING" } };
     expect(movedCategory(answer, "UTILITY")).toBe("MARKETING");
     expect(movedCategory(answer, "MARKETING")).toBeNull();
+  });
+});
+
+describe("a media header", () => {
+  const header = [{ type: "HEADER", format: "IMAGE", example: { header_handle: ["https://cdn.test/a.jpg"] } }, { type: "BODY", text: "Hi there" }];
+  const shared = { wabaId: "W", name: "order_update", category: "UTILITY" as const };
+  const own = { format: "image", sampleOf: { name: "order_update", language: "es" } };
+
+  test("an edit of the body keeps the sample Meta has", () => {
+    const base = row("es", "APPROVED", { components: header });
+    const [clean] = tabs({ rows: [base] });
+    expect(clean?.dirty).toBe(false);
+    const [edited] = tabs({ rows: [base], languages: { es: { draft: { ...clean!.draft, body: "Hi again" } } } });
+    expect(requestFor(edited!, shared).data).toMatchObject({ header: own, bodyText: "Hi again" });
+  });
+
+  test("a new file is sent by its handle; a removed header is left out", () => {
+    const base = row("es", "APPROVED", { components: header });
+    const [clean] = tabs({ rows: [base] });
+    const sample = { handle: "4::aW", fileName: "a.png", previewUrl: null };
+    const [replaced] = tabs({ rows: [base], languages: { es: { draft: { ...clean!.draft, header: { format: "image", sample } } } } });
+    expect(requestFor(replaced!, shared).data.header).toEqual({ format: "image", handle: "4::aW" });
+    const [removed] = tabs({ rows: [base], languages: { es: { draft: { ...clean!.draft, header: null } } } });
+    expect(removed?.dirty).toBe(true);
+    expect(requestFor(removed!, shared).data).not.toHaveProperty("header");
+  });
+
+  test("a header without its file blocks the submit", () => {
+    const [pending] = tabs({ rows: [], languages: { es: { added: true, draft: { ...ready("es"), header: { format: "video", sample: null } } } } });
+    expect(G.barBlocker("create", "order_update", [pending!])).toBe("Español: The header needs a file.");
+  });
+
+  test("on a language Meta has without one, it is a change from the start: it blocks the submit and guards leaving", () => {
+    const base = row("es", "APPROVED");
+    const [clean] = tabs({ rows: [base] });
+    const [open] = tabs({ rows: [base], languages: { es: { draft: { ...clean!.draft, header: { format: "image", sample: null } } } } });
+    expect(open?.dirty).toBe(true);
+    expect(G.barBlocker("edit", "order_update", G.submission([open!]))).toBe("Español: The header needs a file.");
+  });
+
+  test("an upload settles in the draft that holds it, by id", () => {
+    const sample = { handle: "4::aW", fileName: "a.png", previewUrl: null };
+    const holding = (language: string, id: string) => ({ added: true, draft: { ...ready(language), header: { format: "image" as const, sample: null, uploading: id } } });
+    // `en_US` was renamed to `it` while u1 was in flight; `es` waits for another file.
+    const next = G.settleUpload({ it: holding("it", "u1"), es: holding("es", "u2") }, "u1", { sample });
+    expect(next.it?.draft?.header).toEqual({ format: "image", sample });
+    expect(next.es?.draft?.header?.uploading).toBe("u2");
+    // The language was removed: nothing comes back.
+    expect(G.settleUpload({ es: holding("es", "u2") }, "u1", { sample })).toEqual({ es: holding("es", "u2") });
+  });
+
+  test("a new language starts with the header of the one beside it", () => {
+    const header = { format: "image" as const, sample: { handle: "4::aW", fileName: "a.png", previewUrl: null } };
+    expect(G.draftBeside("it", { ...ready("es"), header })).toMatchObject({ language: "it", body: "", header });
+    expect(G.draftBeside("it", ready("es")).header).toBeNull();
+  });
+
+  test("an inherited header alone is nothing to lose, through an upload and a rename; anything typed is", () => {
+    const sample = { handle: "4::aW", fileName: "a.png", previewUrl: null };
+    const dirty = (own: ReturnType<typeof G.draftBeside>) => tabs({ rows: [], languages: { it: { added: true, draft: own } } })[0]?.dirty;
+    const beside = (header: object) => G.draftBeside("it", { ...ready("es"), header: { format: "image", sample: null, ...header } });
+    expect(dirty(beside({}))).toBe(false);
+    expect(dirty(beside({ sample }))).toBe(false);
+    expect(dirty({ ...beside({ sample }), language: "pt_BR" })).toBe(false);
+
+    const waiting = { it: { added: true, draft: beside({ uploading: "u1" }) } };
+    expect(dirty(G.settleUpload(waiting, "u1", { sample }).it!.draft!)).toBe(false);
+    expect(dirty(G.settleUpload(waiting, "u1", { error: "no" }).it!.draft!)).toBe(false);
+
+    expect(dirty({ ...beside({ sample }), body: "  " })).toBe(false);
+    expect(dirty({ ...beside({ sample }), buttons: [{ text: "Track", url: "", example: "" }] })).toBe(true);
+    expect(dirty({ ...ready("it"), body: "", header: { format: "image", sample } })).toBe(true);
+  });
+
+  test("in review, it still reads as a header", () => {
+    const [pending] = tabs({ rows: [row("es", "PENDING", { components: header })] });
+    expect(G.readOnlyContent(pending!).header).toBe("Image");
   });
 });
 

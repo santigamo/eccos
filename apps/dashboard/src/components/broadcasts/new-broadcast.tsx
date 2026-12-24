@@ -57,6 +57,8 @@ import { useMessages } from "../../i18n/context";
 import { type BroadcastsCopy, broadcasts } from "../../messages/broadcasts";
 import { capabilities } from "../../messages/capabilities";
 import { errors, type ErrorCopy } from "../../messages/errors";
+import { templates as templateMessages } from "../../messages/templates";
+import { forAnotherNumber, headerImageOf, headerMediaOf, type HeaderValue, NO_HEADER } from "../../lib/header-media";
 import type { Failure as GatewayFailure } from "../../server/gateway";
 import { COUNT_LINK, Page, SPLIT_GRID, SPLIT_MAIN } from "../../ui";
 import { SectionHeading, SUPPORT_TIER } from "../dashboard/plain-table";
@@ -86,7 +88,7 @@ interface Frozen {
   sendability: TemplateSendability;
   slots: Slot[];
   view: TemplateView | null;
-  headerLink: string;
+  header: HeaderValue;
   sender: string;
   /** The list and mapping it was checked from, for its skipped-rows file. */
   table: ListTable;
@@ -132,7 +134,6 @@ function failureView(
   }
 }
 
-const HTTPS_LINK = /^https:\/\/\S+$/;
 /** The longest header link a send takes: rows are checked against the gateway's ceiling with it, so typing a link never re-checks the list. */
 const LONGEST_LINK = `https://${"x".repeat(2040)}`;
 const slug = (text: string) =>
@@ -169,6 +170,7 @@ export function NewBroadcast({
   const router = useRouter();
   const navigate = useNavigate();
   const m = useMessages(broadcasts);
+  const sendCopy = useMessages(templateMessages).send;
   const e = useMessages(errors);
   const refusals = useMessages(capabilities).bulkRefusal;
   const { ready } = useMemo(() => broadcastTemplates(templates), [templates]);
@@ -181,7 +183,7 @@ export function NewBroadcast({
     phones[0]?.phoneNumberId ?? "",
   );
   const [label, setLabel] = useState("");
-  const [headerLink, setHeaderLink] = useState("");
+  const [header, setHeader] = useState(NO_HEADER);
   const [table, setTable] = useState<ListTable | null>(null);
   const [mapping, setMapping] = useState<Mapping | null>(null);
   const [previewIndex, setPreviewIndex] = useState(0);
@@ -223,7 +225,7 @@ export function NewBroadcast({
   const sender = phones.find((phone) => phone.phoneNumberId === phoneNumberId);
   const senderLabel = sender?.displayPhoneNumber || phoneNumberId;
   const senderCountry = countryOf(sender?.displayPhoneNumber);
-  const link = headerLink.trim();
+  const media = useMemo(() => headerMediaOf(headerMedia, header), [headerMedia, header]);
   const dataRowCount =
     table && mapping ? table.rows.length - (mapping.header ? 1 : 0) : 0;
 
@@ -239,7 +241,7 @@ export function NewBroadcast({
             slots,
             mapping,
             check,
-            headerMedia: headerMedia ? { format: headerMedia, link } : null,
+            headerMedia: media,
           })
         : null,
     [
@@ -250,8 +252,7 @@ export function NewBroadcast({
       phoneNumberId,
       label,
       slots,
-      headerMedia,
-      link,
+      media,
     ],
   );
   const json = useMemo(
@@ -271,7 +272,8 @@ export function NewBroadcast({
         const source = mapping?.sources[slot.id];
         return !source || ("fixed" in source && !source.fixed.trim());
       }) ?? null,
-    headerMissing: headerMedia && !HTTPS_LINK.test(link) ? headerMedia : null,
+    headerUploading: Boolean(header.uploading),
+    headerMissing: media ? null : headerMedia,
     sendable: check?.counts.send ?? 0,
     total: check?.rows.length ?? 0,
     bytes: json ? payloadBytes(json) : 0,
@@ -290,7 +292,7 @@ export function NewBroadcast({
 
   function chooseTemplate(id: string) {
     setTemplateKey(id);
-    setHeaderLink("");
+    setHeader(NO_HEADER);
     const row = ready.find((entry) => templateId(entry) === id);
     const next = row ? analyzeTemplate(row) : null;
     if (table && next?.kind === "ready")
@@ -304,6 +306,7 @@ export function NewBroadcast({
       phones.find((phone) => phone.phoneNumberId === id)?.displayPhoneNumber,
     );
     setPhoneNumberId(id);
+    setHeader((current) => forAnotherNumber(current, sendCopy.fileOtherNumber));
     // The country follows the sender until the operator picks another one.
     if (mapping && mapping.country === senderCountry)
       setMapping({ ...mapping, country: nextCountry });
@@ -340,7 +343,7 @@ export function NewBroadcast({
       sendability,
       slots,
       view,
-      headerLink: link,
+      header,
       sender: senderLabel,
       table,
       mapping,
@@ -492,6 +495,7 @@ export function NewBroadcast({
               <SectionFrame flush>
                 <ComposeMessage
                   wabaId={wabaParam}
+                  senderWabaId={wabaId}
                   rows={templates}
                   template={template}
                   onTemplate={chooseTemplate}
@@ -501,8 +505,8 @@ export function NewBroadcast({
                   label={label}
                   onLabel={setLabel}
                   headerMedia={headerMedia}
-                  headerLink={headerLink}
-                  onHeaderLink={setHeaderLink}
+                  header={header}
+                  onHeader={setHeader}
                 />
               </SectionFrame>
             </section>
@@ -601,9 +605,7 @@ export function NewBroadcast({
               slots={slots}
               view={view}
               businessName={senderLabel || m.compose.business}
-              headerImageUrl={
-                headerMedia === "image" && HTTPS_LINK.test(link) ? link : null
-              }
+              headerImageUrl={headerImageOf(headerMedia, header)}
             />
           </aside>
         </div>
@@ -664,9 +666,9 @@ function FrozenReview({
   notes: ReactNode;
 }) {
   const m = useMessages(broadcasts).compose;
+  const media = frozen.payload.headerMedia ?? null;
   const marketing = frozen.template.category?.toUpperCase() === "MARKETING";
   const rows = frozen.check.rows.filter((row) => row.state === "send");
-  const link = frozen.headerLink;
   return (
     <div className="flex max-w-[80rem] flex-col gap-8">
       <ReviewFacts
@@ -683,6 +685,9 @@ function FrozenReview({
             language={frozen.payload.languageCode}
             category={frozen.template.category}
             sender={frozen.sender}
+            header={
+              media && { label: m.header[media.format].label, asset: frozen.header.file?.fileName ?? frozen.header.link.trim() }
+            }
             running={{ now: preflight.running, max: preflight.maxRunning }}
             consent={marketing ? consent : null}
             onConsent={onConsent}
@@ -723,12 +728,7 @@ function FrozenReview({
             slots={frozen.slots}
             view={frozen.view}
             businessName={frozen.sender || m.business}
-            headerImageUrl={
-              frozen.payload.headerMedia?.format === "image" &&
-              HTTPS_LINK.test(link)
-                ? link
-                : null
-            }
+            headerImageUrl={headerImageOf(media?.format ?? null, frozen.header)}
           />
         </aside>
       </div>
@@ -773,7 +773,7 @@ function FrozenTestSheet({
         buttons: frozen.slots.flatMap((slot, i) =>
           slot.kind === "button" ? [row.values[i] ?? ""] : [],
         ),
-        headerLink: frozen.headerLink,
+        header: frozen.header,
       }}
     />
   );

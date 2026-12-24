@@ -93,7 +93,7 @@ export const en = {
     submittingCreate:
       "This template is still being submitted. Leaving now abandons Meta's answer to a creation that may already have succeeded.",
     editBody: "Nothing has been changed at Meta yet. The edits typed here are lost.",
-    createBody: "Nothing has been created yet. The name, body, examples, footer and buttons typed here are lost.",
+    createBody: "Nothing has been created yet. The name, header, body, examples, footer and buttons typed here are lost.",
     keep: "Keep editing",
     discard: "Discard draft",
   },
@@ -171,10 +171,10 @@ export const en = {
     withLanguage: (language: string, reason: string) => `${language}: ${reason}`,
     headerKinds: {
       TEXT: "Text header",
-      IMAGE: "Image header",
-      VIDEO: "Video header",
-      DOCUMENT: "Document header",
-      LOCATION: "Location header",
+      IMAGE: "Image",
+      VIDEO: "Video",
+      DOCUMENT: "Document",
+      LOCATION: "Location",
     } as Record<string, string>,
     buttonKinds: {
       quick_reply: "Quick reply",
@@ -194,9 +194,6 @@ export const en = {
     header: (kind: string) => `It has ${kind}, which the console does not author yet.`,
     headerKinds: {
       TEXT: "a text header",
-      IMAGE: "an image header",
-      VIDEO: "a video header",
-      DOCUMENT: "a document header",
       LOCATION: "a location header",
     } as Record<string, string>,
     buttons: "Its buttons are not all links, and the console authors link buttons only.",
@@ -217,6 +214,17 @@ export const en = {
   },
 
   fields: {
+    headerOptional: "Header (image, video or document) · optional",
+    headerFormats: { none: "No header", image: "Image", video: "Video", document: "Document" } as Record<string, string>,
+    headerFileHint: (types: string, maxMb: number) =>
+      `${types}, up to ${maxMb} MB. A sample for Meta's reviewers, never sent to anyone. You choose the file the customer gets when you send each message.`,
+    chooseFile: "Choose file",
+    replaceFile: "Replace file",
+    uploading: "Uploading…",
+    headerUploading: "The header file is still uploading.",
+    currentSample: "The sample Meta already has",
+    uploadRefused: "Meta did not accept the file.",
+    uploadFailed: "The file was not uploaded. Try again.",
     body: "Body",
     insertVariable: (n: number) => `Insert variable {{${n}}}`,
     bodyPlaceholder: "Hi {{1}}, your order is on its way.",
@@ -236,7 +244,7 @@ export const en = {
     addButton: "+ Add button",
     scope: {
       before:
-        "The console creates text templates: a body with positional variables ({{1}}, {{2}}…), an optional footer, and up to three URL buttons. For media headers, carousels, authentication templates, or quick-reply buttons, use",
+        "The console creates templates with an optional image, video or document header, a body with positional variables ({{1}}, {{2}}…), an optional footer, and up to three URL buttons. For text or location headers, carousels, authentication templates, or quick-reply buttons, use",
       link: "WhatsApp Manager",
       after: ".",
     },
@@ -267,7 +275,12 @@ export const en = {
     recipientTest: "With a Cloud API test number, only recipients on its allowed list can receive messages.",
     headerLabel: (kind: string) => `${kind} header`,
     mediaKinds: { image: "image", video: "video", document: "document" } as Record<string, string>,
-    headerHint: (kind: string) => `A public link to the ${kind}. Meta fetches it when the message is sent.`,
+    fileLimits: (types: string, maxMb: number) => `${types}, up to ${maxMb} MB.`,
+    removeFile: "Remove",
+    linkLabel: "Public link to the file",
+    linkPlaceholder: "Or a public link",
+    headerNeeded: "Choose a file, or paste a link that starts with https://.",
+    fileOtherNumber: "You changed the number: choose the file again.",
     buttonLinks: "Button links",
     button: (n: number) => `Button ${n}`,
     preview: "Preview",
@@ -322,6 +335,9 @@ export const en = {
     buttonUrlLength: (n: number, max: number) => `Button ${n}'s URL is over ${max} characters.`,
     buttonUrlUnclosed: (n: number) => `Button ${n}'s URL has a {{ that is not closed.`,
     buttonExampleMissing: (n: number) => `Button ${n} has a dynamic URL and needs an example URL.`,
+    headerFileMissing: "The header needs a file.",
+    headerFileType: (types: string) => `The header takes ${types}.`,
+    headerFileSize: (maxMb: number) => `The file is over ${maxMb} MB.`,
     warnings: {
       "edge-variable":
         "Templates that start or end with a variable are a common rejection reason. Consider surrounding it with text.",

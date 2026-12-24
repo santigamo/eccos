@@ -50,6 +50,10 @@ const category = z
   .describe("UTILITY for something the customer started (an order, a booking); MARKETING for anything promotional.");
 
 const content = {
+  header: z
+    .object({ format: z.enum(["image", "video", "document"]), sampleOf: z.object({ name: z.string(), language: z.string() }) })
+    .optional()
+    .describe("Media header, copied from an existing template."),
   bodyText: z
     .string()
     .describe(
@@ -78,6 +82,12 @@ const RATE_LIMITED_AT_META = (tool: string) =>
   new ToolError(
     `Meta is rate-limiting template changes for this WhatsApp Business account. Wait a few minutes before calling ${tool} again; do not retry in a loop.`,
     "rate_limited",
+  );
+
+const SAMPLE_UNAVAILABLE = () =>
+  new ToolError(
+    "Could not read the header sample of the template in sampleOf, so nothing was submitted. Check that it has a header of that format with templates_list, or have the person upload the file in the Eccos console.",
+    "sample_unavailable",
   );
 
 const metaSaid = (detail: string | null) => (detail ? ` Meta said: "${detail}"` : "");
@@ -245,9 +255,9 @@ export const templateCreate = defineTool({
   stepUp: false,
   title: "Create a message template",
   description: [
-    "Submits a new text template to Meta for review: a body with positional variables, an optional footer and up to three link buttons.",
+    "Submits a new template to Meta for review: a body with positional variables, an optional media header and footer, and up to three link buttons.",
     "A business needs an APPROVED template to message a customer first or after 24 hours of silence. Review takes minutes, at most 24 hours.",
-    "Media headers, quick replies and authentication templates cannot be created here.",
+    "A new media file, quick replies and authentication templates cannot be created here.",
   ].join(" "),
   inputSchema: z.object({
     wabaId,
@@ -298,6 +308,8 @@ export const templateCreate = defineTool({
           throw new ToolError(`Meta refused the template's content.${metaSaid(result.detail)} Fix it and call template_create again.`, result.code);
         case "rate_limited":
           throw RATE_LIMITED_AT_META("template_create");
+        case "sample_unavailable":
+          throw SAMPLE_UNAVAILABLE();
         default:
           throw new ToolError(`Meta refused the template.${metaSaid(result.detail)} Tell the person if it is not something you can fix.`, result.code);
       }
@@ -368,8 +380,8 @@ export const templateEdit = defineTool({
   stepUp: false,
   title: "Edit a message template",
   description: [
-    "Replaces the whole content of one translation of a REJECTED or PAUSED template (anything left out is removed); its name and language",
-    "stay, and Meta limits how often. The edit goes back to review. Use it to fix a REJECTED template instead of creating a new name. An",
+    "Replaces the whole content of one translation of a REJECTED or PAUSED template (anything left out is removed; keep a media",
+    "header with sampleOf naming the template itself); its name and language stay, and Meta limits how often. The edit goes back to review. Use it to fix a REJECTED template instead of creating a new name. An",
     "APPROVED template may be in use, so it is edited in the Eccos console, not here.",
   ].join(" "),
   inputSchema: z.object({
@@ -420,6 +432,8 @@ export const templateEdit = defineTool({
           );
         case "rate_limited":
           throw RATE_LIMITED_AT_META("template_edit");
+        case "sample_unavailable":
+          throw SAMPLE_UNAVAILABLE();
         default:
           throw new ToolError(
             `Meta refused the edit.${metaSaid(result.detail)} Meta limits how often a template can be edited; if that is the reason, try again tomorrow.`,

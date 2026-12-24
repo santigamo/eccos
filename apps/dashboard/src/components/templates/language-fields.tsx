@@ -15,6 +15,7 @@ import { useMessages } from "../../i18n/context";
 import { draftWarningMessages, ruleMessage } from "../../lib/template-rule-copy";
 import { templates } from "../../messages/templates";
 import { MACHINE_CLASS } from "../dashboard/plain-table";
+import { HeaderField } from "./header-field";
 import { coreButtons, exampleValues, type ButtonDraft, type LanguageDraft } from "../../lib/template-draft";
 import type { ReadOnlyContent } from "../../lib/template-group";
 import { managerUrl } from "../../lib/template-view";
@@ -34,17 +35,19 @@ function nextVariable(body: string): number {
 }
 
 /**
- * One language's content as the operator edits it: the body with its examples
+ * One language's content as the operator edits it: the media header, the body with its examples
  * hung under it, the footer, and the link buttons. Fully controlled, so every
  * state renders without a browser.
  */
 export function LanguageFields({
   draft,
   onChange,
+  onHeaderFile,
   wabaId,
 }: {
   draft: LanguageDraft;
   onChange: (draft: LanguageDraft) => void;
+  onHeaderFile: (file: File) => void;
   wabaId: string;
 }) {
   const m = useMessages(templates);
@@ -81,6 +84,8 @@ export function LanguageFields({
 
   return (
     <div className="flex flex-col gap-6">
+      <HeaderField header={draft.header} onChange={(header) => onChange({ ...draft, header })} onFile={onHeaderFile} />
+
       <div>
         <div className="flex items-end justify-between gap-4">
           <label htmlFor="template-body" className={LABEL}>

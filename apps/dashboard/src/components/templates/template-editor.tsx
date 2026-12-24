@@ -24,10 +24,12 @@ import {
   buildTabs,
   categoryLock,
   categoryMovable,
+  draftBeside,
   groupCategory,
   listLanguages,
   primaryLabel,
   refusalLine,
+  settleUpload,
   submission,
   tabState,
   type AuthoringMode,
@@ -42,10 +44,11 @@ import { mostUsedLanguage, nextFreeLanguage } from "../../lib/template-languages
 import { errors } from "../../messages/errors";
 import { templates } from "../../messages/templates";
 import { afterCreate, movedCategory, refusal, requestFor, submitSerially } from "../../lib/template-submit";
-import { authoringReading, categoryLabel, statusTag, templateView, type TemplateRecord } from "../../lib/template-view";
+import { authoringReading, categoryLabel, previewHeader, statusTag, templateView, type TemplateRecord } from "../../lib/template-view";
 import { DeleteTemplateDialog, type DeleteTarget } from "./delete-template-dialog";
 import { leaveBlocker } from "../../lib/leave-blocker";
 import { DiscardDraftDialog } from "./discard-draft-dialog";
+import { uploadHeaderSample } from "./header-upload";
 import { LanguagePanel } from "./language-panel";
 import { SendTestSheet, type SendTestPhone } from "./send-test-sheet";
 import { WhatsAppPreview } from "./whatsapp-preview";
@@ -114,7 +117,10 @@ function initialState({ mode, rows, name, language, from, add }: TemplateEditorP
   if (handoff) return start(handoff.category, handoff.languages, name);
   const group = rows.filter((row) => row.name === name);
   const extra = add ? nextFreeLanguage(group.flatMap((row) => (row.language ? [row.language] : []))) : null;
-  return start(groupCategory(group), extra ? { [extra]: { added: true } } : {}, name);
+  const besideRow = group.find((row) => row.language === language) ?? group[0];
+  const beside = besideRow ? authoringReading(besideRow) : null;
+  const added = extra ? { [extra]: { added: true, draft: draftBeside(extra, beside?.ok ? beside.draft : null) } } : {};
+  return start(groupCategory(group), added, name);
 }
 
 /**
@@ -166,9 +172,18 @@ export function TemplateEditor(props: TemplateEditorProps) {
     setLanguages((languages) => ({ ...languages, [code]: { ...languages[code], ...patch } }));
   }
 
+  async function uploadHeader({ language, draft }: LanguageTab, file: File) {
+    if (!draft.header) return;
+    const { format, sample } = draft.header;
+    const uploading = crypto.randomUUID();
+    patchLanguage(language, { draft: { ...draft, header: { format, sample, uploading } } });
+    const outcome = await uploadHeaderSample(wabaId, format, file, { templates: m, errors: e });
+    setLanguages((languages) => settleUpload(languages, uploading, outcome));
+  }
+
   function addLanguage() {
     if (!freeLanguage) return;
-    patchLanguage(freeLanguage, { added: true });
+    patchLanguage(freeLanguage, { added: true, draft: draftBeside(freeLanguage, active?.draft) });
     onLanguage(freeLanguage);
   }
 
@@ -189,13 +204,16 @@ export function TemplateEditor(props: TemplateEditorProps) {
 
   async function send(tab: LanguageTab, moved: string[]): Promise<Notice | null> {
     const request = requestFor(tab, { wabaId, name, category: state.category });
-    if (request.kind === "edit") return refusal(await editTemplate({ data: request.data }), editTemplateFailureCopy, e.failure);
+    if (request.kind === "edit") {
+      const result = await editTemplate({ data: request.data });
+      return refusal(result, (code, detail) => editTemplateFailureCopy(code, detail, e.editTemplate), e.failure);
+    }
     const result = await createTemplate({ data: request.data });
     const category = movedCategory(result, state.category);
     if (category) {
       moved.push(m.editor.categorized(m.languageName(tab.language), (m.categories[category.toLowerCase()] ?? category).toUpperCase()));
     }
-    return refusal(result, createTemplateFailureCopy, e.failure);
+    return refusal(result, (code, detail) => createTemplateFailureCopy(code, detail, e.createTemplate), e.failure);
   }
 
   async function submit() {
@@ -358,6 +376,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
                         takenLanguages={taken.filter((code) => code !== active.language)}
                         canRemove={tabs.length > 1}
                         onChange={(draft: LanguageDraft) => patchLanguage(active.language, { draft })}
+                        onHeaderFile={(file) => uploadHeader(active, file)}
                         onLanguageChange={(code) => renameDraft(active.language, code)}
                         onRemove={() => {
                           forget(active.language);
@@ -435,7 +454,7 @@ export function TemplateEditor(props: TemplateEditorProps) {
               ) : (
                 <WhatsAppPreview
                   businessName={businessName}
-                  header={null}
+                  header={previewHeader(active.draft.header)}
                   body={active.draft.body}
                   bodyValues={previewValues}
                   footer={active.draft.footer.trim()}

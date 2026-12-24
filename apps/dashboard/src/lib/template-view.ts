@@ -4,8 +4,8 @@
  * the template sheet show. Pure, so every branch is asserted without a DOM.
  */
 
-import { exampleValueOf, type TemplateDraft } from "./template-draft";
-import { analyzeDraftBody, type TemplateListRow } from "@eccos/core/template-rules";
+import { exampleValueOf, type HeaderDraft, type TemplateDraft } from "./template-draft";
+import { analyzeDraftBody, isHeaderMediaFormat, type TemplateListRow } from "@eccos/core/template-rules";
 import { type TemplatesCopy, en } from "../messages/templates/en";
 import type { StatusTone } from "../ui";
 import { ruleMessage } from "./template-rule-copy";
@@ -222,6 +222,18 @@ export function canEditStatus(status: string | undefined): boolean {
   return ["APPROVED", "REJECTED", "PAUSED"].includes(upper(status));
 }
 
+/** `null` for a header the form cannot hold: text or a location. */
+function headerDraft(header: TemplateHeader, row: TemplateRecord): HeaderDraft | null {
+  const format = header.format.toLowerCase();
+  if (header.format === "TEXT" || !isHeaderMediaFormat(format)) return null;
+  return { format, sample: { sampleOf: { name: str(row.name), language: str(row.language) }, previewUrl: header.exampleUrl } };
+}
+
+/** The draft's header as the preview draws it. */
+export function previewHeader(header: HeaderDraft | null): TemplateHeader | null {
+  return header && { format: header.format.toUpperCase() as HeaderFormat, exampleUrl: header.sample?.previewUrl ?? null };
+}
+
 export type AuthoringReading =
   | { ok: true; draft: TemplateDraft }
   | { ok: false; reason: string };
@@ -232,8 +244,8 @@ const AUTHORED_TYPES = new Set(["HEADER", "BODY", "FOOTER", "BUTTONS"]);
 /**
  * Can the console's form carry this template, and with what draft?
  *
- * The form authors one shape: a positional body, an optional footer and up to
- * three URL buttons. Edit and duplicate are offered only for templates of that
+ * The form authors one shape: an optional media header, a positional body, an
+ * optional footer and up to three URL buttons. Edit and duplicate are offered only for templates of that
  * shape — anything else would silently drop the parts the form cannot hold,
  * because Meta's edit replaces every component.
  */
@@ -253,7 +265,8 @@ export function authoringReading(row: TemplateRecord, m: TemplatesCopy = en): Au
   if (other) {
     return { ok: false, reason: m.reading.component(upper(other.type).toLowerCase().replaceAll("_", " ")) };
   }
-  if (view.header) {
+  const header = view.header ? headerDraft(view.header, row) : null;
+  if (view.header && !header) {
     return { ok: false, reason: m.reading.header(m.reading.headerKinds[view.header.format] ?? view.header.format) };
   }
   if (view.buttons.length > 3 || view.buttons.some((button) => button.kind !== "url")) {
@@ -268,6 +281,7 @@ export function authoringReading(row: TemplateRecord, m: TemplatesCopy = en): Au
       name: str(row.name),
       language: str(row.language),
       category: category as TemplateDraft["category"],
+      header,
       body: view.body,
       examples: Array.from({ length: count }, (_, index) => view.bodyExamples[String(index + 1)] ?? ""),
       footer: view.footer,

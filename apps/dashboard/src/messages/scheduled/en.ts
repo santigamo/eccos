@@ -113,6 +113,8 @@ export const en = {
     submit: "Schedule",
     submitFor: (when: string) => `Schedule for ${when}`,
     notScheduled: "Not scheduled",
+    fileTooEarly: (days: number) =>
+      `Meta keeps an uploaded file ${days} days, and this send could go out later. Pick an earlier time, or remove the file and paste a public link.`,
     couldNotComplete: "The console could not complete the request. Check the list before trying again.",
   },
 

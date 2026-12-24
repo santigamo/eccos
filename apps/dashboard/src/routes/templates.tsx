@@ -273,7 +273,7 @@ function TemplatesPage() {
           : undefined,
       onEdit: editable && name ? () => navigate({ to: "/templates/$name", params: { name }, search: { wabaId, language } }) : undefined,
       onView: !editable && name ? () => navigate({ to: "/templates/$name", params: { name }, search: { wabaId, language } }) : undefined,
-      onAddLanguage: authoring.ok && name ? () => navigate({ to: "/templates/$name", params: { name }, search: { wabaId, add: true } }) : undefined,
+      onAddLanguage: authoring.ok && name ? () => navigate({ to: "/templates/$name", params: { name }, search: { wabaId, language, add: true } }) : undefined,
       onDuplicate: authoring.ok && name ? () => navigate({ to: "/templates/new", search: { wabaId, from: name, language } }) : undefined,
       onDelete:
         row.id && row.name && row.language && row.status?.toUpperCase() !== "PENDING_DELETION"

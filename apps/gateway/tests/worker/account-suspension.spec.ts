@@ -79,6 +79,10 @@ describe("a suspended account", () => {
     }
     const text = await rpc().sendText({ wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", to: GUEST, text: "hola" }, TEST_ACCOUNT_ID);
     expect(text).toEqual({ ok: false, code: "account_suspended", detail: null });
+    const file = { format: "image" as const, mimeType: "image/png", bytes: new ArrayBuffer(4) };
+    const upload = await rpc().uploadHeaderMedia({ wabaId: TEST_WABA_ID, phoneNumberId: "PNID1", ...file }, TEST_ACCOUNT_ID);
+    expect(upload).toEqual({ ok: false, code: "account_suspended", detail: null });
+    expect(graph.filter((url) => url.endsWith("/media"))).toEqual([]);
     expect(graph.filter((url) => url.endsWith("/messages"))).toEqual([]);
   });
 

@@ -34,6 +34,7 @@ export function LanguagePanel({
   takenLanguages,
   canRemove,
   onChange,
+  onHeaderFile,
   onLanguageChange,
   onRemove,
   onSend,
@@ -46,6 +47,7 @@ export function LanguagePanel({
   takenLanguages: string[];
   canRemove: boolean;
   onChange: (draft: LanguageDraft) => void;
+  onHeaderFile: (file: File) => void;
   onLanguageChange: (code: string) => void;
   onRemove: () => void;
   onSend?: () => void;
@@ -154,7 +156,7 @@ export function LanguagePanel({
           <LanguageReadOnly content={readOnlyContent(tab, m)} />
         </>
       ) : (
-        <LanguageFields draft={tab.draft} onChange={onChange} wabaId={wabaId} />
+        <LanguageFields draft={tab.draft} onChange={onChange} onHeaderFile={onHeaderFile} wabaId={wabaId} />
       )}
     </div>
   );
