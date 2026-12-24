@@ -335,6 +335,10 @@ export const it: TemplatesCopy = {
     buttonUrlScheme: (n: number) => `L'URL del pulsante ${n} deve iniziare con https://.`,
     buttonUrlLength: (n: number, max: number) => `L'URL del pulsante ${n} supera i ${max} caratteri.`,
     buttonUrlUnclosed: (n: number) => `L'URL del pulsante ${n} ha un {{ non chiuso.`,
+    buttonUrlVariableName: (n: number) =>
+      `La variabile nell'URL del pulsante ${n} deve essere {{1}} o un nome di massimo 128 tra lettere, numeri e trattini bassi.`,
+    buttonUrlVariableMismatch: (n: number) =>
+      `L'URL del pulsante ${n} ha una variabile con nome, che non si può combinare con variabili numerate nel corpo o in un altro pulsante.`,
     buttonExampleMissing: (n: number) => `Il pulsante ${n} ha un URL dinamico e ha bisogno di un URL di esempio.`,
     headerFileMissing: "L'intestazione ha bisogno di un file.",
     headerFileType: (types: string) => `L'intestazione accetta ${types}.`,

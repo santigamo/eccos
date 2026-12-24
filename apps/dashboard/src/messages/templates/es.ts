@@ -335,6 +335,10 @@ export const es: TemplatesCopy = {
     buttonUrlScheme: (n: number) => `La URL del botón ${n} debe empezar por https://.`,
     buttonUrlLength: (n: number, max: number) => `La URL del botón ${n} supera los ${max} caracteres.`,
     buttonUrlUnclosed: (n: number) => `La URL del botón ${n} tiene un {{ sin cerrar.`,
+    buttonUrlVariableName: (n: number) =>
+      `La variable de la URL del botón ${n} debe ser {{1}} o un nombre de hasta 128 letras, números y guiones bajos.`,
+    buttonUrlVariableMismatch: (n: number) =>
+      `La URL del botón ${n} tiene una variable con nombre, que no se puede mezclar con variables numeradas en el cuerpo ni en otro botón.`,
     buttonExampleMissing: (n: number) => `El botón ${n} tiene una URL dinámica y necesita una URL de ejemplo.`,
     headerFileMissing: "El encabezado necesita un archivo.",
     headerFileType: (types: string) => `El encabezado admite ${types}.`,

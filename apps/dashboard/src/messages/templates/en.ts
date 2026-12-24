@@ -334,6 +334,10 @@ export const en = {
     buttonUrlScheme: (n: number) => `Button ${n}'s URL must start with https://.`,
     buttonUrlLength: (n: number, max: number) => `Button ${n}'s URL is over ${max} characters.`,
     buttonUrlUnclosed: (n: number) => `Button ${n}'s URL has a {{ that is not closed.`,
+    buttonUrlVariableName: (n: number) =>
+      `Button ${n}'s URL variable must be {{1}} or a name of up to 128 letters, numbers and underscores.`,
+    buttonUrlVariableMismatch: (n: number) =>
+      `Button ${n}'s URL has a named variable, which cannot be mixed with numbered ones in the body or another button.`,
     buttonExampleMissing: (n: number) => `Button ${n} has a dynamic URL and needs an example URL.`,
     headerFileMissing: "The header needs a file.",
     headerFileType: (types: string) => `The header takes ${types}.`,

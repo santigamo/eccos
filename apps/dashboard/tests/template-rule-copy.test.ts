@@ -47,15 +47,19 @@ const REFUSALS: Record<TemplateRule["code"], () => { reason: string; rule: Templ
   "footer-length": () => refused(analyzeDraftFooter(long(61))),
   "footer-variable": () => refused(analyzeDraftFooter("Hi {{1}}")),
   "footer-multiline": () => refused(analyzeDraftFooter("a\nb")),
-  "buttons-too-many": () => refused(analyzeDraftButtons(Array.from({ length: 4 }, () => button({})))),
-  "button-label-missing": () => refused(analyzeDraftButtons([button({ text: " " })])),
-  "button-label-length": () => refused(analyzeDraftButtons([button({ text: long(26) })])),
-  "button-label-multiline": () => refused(analyzeDraftButtons([button({ text: "a\nb" })])),
-  "button-url-missing": () => refused(analyzeDraftButtons([button({ url: "" })])),
-  "button-url-scheme": () => refused(analyzeDraftButtons([button({ url: "ftp://e.cc" })])),
-  "button-url-length": () => refused(analyzeDraftButtons([button({ url: url(2001) })])),
-  "button-url-unclosed": () => refused(analyzeDraftButtons([button({ url: "https://e.cc/{{" })])),
-  "button-example-missing": () => refused(analyzeDraftButtons([button({ url: "https://e.cc/{{1}}" })])),
+  "buttons-too-many": () => refused(analyzeDraftButtons(Array.from({ length: 4 }, () => button({})), "Hi")),
+  "button-label-missing": () => refused(analyzeDraftButtons([button({ text: " " })], "Hi")),
+  "button-label-length": () => refused(analyzeDraftButtons([button({ text: long(26) })], "Hi")),
+  "button-label-multiline": () => refused(analyzeDraftButtons([button({ text: "a\nb" })], "Hi")),
+  "button-url-missing": () => refused(analyzeDraftButtons([button({ url: "" })], "Hi")),
+  "button-url-scheme": () => refused(analyzeDraftButtons([button({ url: "ftp://e.cc" })], "Hi")),
+  "button-url-length": () => refused(analyzeDraftButtons([button({ url: url(2001) })], "Hi")),
+  "button-url-unclosed": () => refused(analyzeDraftButtons([button({ url: "https://e.cc/{{" })], "Hi")),
+  "button-url-variable-name": () =>
+    refused(analyzeDraftButtons([button({ url: "https://e.cc/{{my code}}", exampleUrl: "https://e.cc/a" })], "Hi")),
+  "button-url-variable-mismatch": () =>
+    refused(analyzeDraftButtons([button({ url: "https://e.cc/{{code}}", exampleUrl: "https://e.cc/a" })], "Hi {{1}}")),
+  "button-example-missing": () => refused(analyzeDraftButtons([button({ url: "https://e.cc/{{1}}" })], "Hi")),
 };
 
 function refused(result: { ok: boolean; reason?: string; rule?: TemplateRule }): { reason: string; rule: TemplateRule } {

@@ -79,6 +79,8 @@ export type TemplateRule =
   | { code: "button-url-scheme"; n: number }
   | { code: "button-url-length"; n: number; max: number }
   | { code: "button-url-unclosed"; n: number }
+  | { code: "button-url-variable-name"; n: number }
+  | { code: "button-url-variable-mismatch"; n: number }
   | { code: "button-example-missing"; n: number }
   | { code: "header-file-missing"; kind: TemplateHeaderMediaFormat }
   | { code: "header-file-type"; kind: TemplateHeaderMediaFormat }
@@ -130,6 +132,11 @@ const NAMED_KEY = /^[a-z0-9_]{1,128}$/i;
 /** A parameter name: Meta's charset, and never a bare number, which is positional. */
 function isNamedKey(key: string): boolean {
   return NAMED_KEY.test(key) && !/^\d+$/.test(key);
+}
+
+/** The key of a URL's first variable, the one a send fills; "" when it holds none. */
+function urlVariableKey(url: string): string {
+  return /\{\{\s*([^}]+?)\s*\}\}/.exec(url)?.[1] ?? "";
 }
 
 const SEND_THROUGH_API = "Send it through the API instead.";
@@ -240,7 +247,7 @@ export function templateVariables(row: TemplateRow): TemplateVariables | { unsup
         }
         const url = (button as { url?: unknown }).url;
         if (typeof url === "string" && url.includes("{{")) {
-          const key = /\{\{\s*([^}]+?)\s*\}\}/.exec(url)?.[1] ?? "";
+          const key = urlVariableKey(url);
           buttonSlots.push({
             index,
             urlPrefix: url.slice(0, url.indexOf("{{")),
@@ -457,6 +464,34 @@ function unclosedVariable(url: string): boolean {
   return url.includes("{{") && !isDynamicUrl(url);
 }
 
+/**
+ * Why a send could not fill these button URLs' variables, or `null`: `templateVariables` takes a
+ * template whose variables are all numbered, or all parameter names. `urls` are the buttons' trimmed
+ * URLs in order and `bodyText` the body they go with.
+ */
+function urlVariablesRefusal(bodyText: string, urls: string[]): { reason: string; rule: TemplateRule } | null {
+  let numbered = bodyText.match(POSITIONAL) !== null;
+  /** The first button with a named variable, 1-based. */
+  let named: number | undefined;
+  for (const [index, url] of urls.entries()) {
+    if (!url.includes("{{")) continue;
+    const key = urlVariableKey(url);
+    if (/^\d+$/.test(key)) numbered = true;
+    else if (isNamedKey(key)) named ??= index + 1;
+    else {
+      return {
+        reason: `Button ${index + 1}'s URL variable must be {{1}} or a name of up to 128 letters, numbers and underscores.`,
+        rule: { code: "button-url-variable-name", n: index + 1 },
+      };
+    }
+  }
+  if (!numbered || named === undefined) return null;
+  return {
+    reason: `Button ${named}'s URL has a named variable, which cannot be mixed with numbered ones in the body or another button.`,
+    rule: { code: "button-url-variable-mismatch", n: named },
+  };
+}
+
 /** What a file for a media header may be, as a review sample or to send: Meta's types, and its size limits except the document's,
  * which is Eccos's own (Meta takes 100 MB) so an upload stays within one Workers RPC message. */
 export const HEADER_SAMPLES: Record<TemplateHeaderMediaFormat, { types: readonly string[]; maxMb: number }> = {
@@ -534,10 +569,11 @@ export function analyzeDraftFooter(text: string): DraftAnalysis {
  * Can the console author this set of URL buttons?
  *
  * The mirror of what `analyzeTemplate` admits on the send side: at most three
- * URL buttons (Meta's own ceiling), an https URL, and an example URL required
- * exactly when the URL is dynamic. The console authors link buttons only.
+ * URL buttons (Meta's own ceiling), an https URL, an example URL required
+ * exactly when the URL is dynamic, and URL variables that line up with the body
+ * and each other. The console authors link buttons only.
  */
-export function analyzeDraftButtons(buttons: DraftButton[]): DraftAnalysis {
+export function analyzeDraftButtons(buttons: DraftButton[], bodyText: string): DraftAnalysis {
   if (buttons.length > MAX_CREATE_BUTTONS) {
     return {
       ok: false,
@@ -598,7 +634,11 @@ export function analyzeDraftButtons(buttons: DraftButton[]): DraftAnalysis {
       };
     }
   }
-  return { ok: true, paramCount: 0 };
+  const variables = urlVariablesRefusal(
+    bodyText,
+    buttons.map((button) => button.url.trim()),
+  );
+  return variables ? { ok: false, ...variables } : { ok: true, paramCount: 0 };
 }
 
 /**
@@ -974,7 +1014,8 @@ function validateHeaderInput(value: unknown): TemplateHeaderInput | null {
  * The content rules, shared by create and edit: a body `analyzeDraftBody`
  * accepts, exactly one example per `{{n}}`, a static footer, and up to three
  * https URL buttons. A dynamic URL (a `{{n}}` placeholder) REQUIRES its
- * example URL; a static URL carries none.
+ * example URL; a static URL carries none. URL variables line up with the body
+ * and each other, as a send needs them.
  *
  * Examples are mandatory, one per `{{n}}`: Meta requires an example value for
  * every parameter, and they are what its reviewers read. Their character rules
@@ -1061,6 +1102,12 @@ function validateTemplateContent(record: Record<string, unknown>): TemplateConte
         : {}),
     };
   });
+
+  const variables = urlVariablesRefusal(
+    bodyText,
+    buttons.map((button) => button.url),
+  );
+  if (variables) throw new Error(variables.reason);
 
   const header = validateHeaderInput(record.header);
   return {

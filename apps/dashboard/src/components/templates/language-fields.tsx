@@ -57,7 +57,7 @@ export function LanguageFields({
   const bodyBlocked = !analysis.ok && draft.body.length > 0;
   const footer = analyzeDraftFooter(draft.footer);
   const footerBlocked = !footer.ok && draft.footer.length > 0;
-  const buttons = analyzeDraftButtons(coreButtons(draft));
+  const buttons = analyzeDraftButtons(coreButtons(draft), draft.body);
   const values = exampleValues(draft);
   const variable = nextVariable(draft.body);
 

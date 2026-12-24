@@ -73,6 +73,8 @@ const CONSOLE_REFUSED: Record<string, unknown>[] = [
   { bodyExamples: ["line one\nline two"] },
   { buttons: [{ text: "Track", url: "https://e.cc/track", exampleUrl: "https://e.cc/track" }] },
   { buttons: [{ text: "Track", url: "https://e.cc/t/{{1}}", exampleUrl: "ftp://e.cc/t/T-4" }] },
+  { buttons: [{ text: "Track", url: "https://e.cc/t/{{code}}", exampleUrl: "https://e.cc/t/T-4" }] },
+  { buttons: [{ text: "Track", url: "https://e.cc/t/{{my code}}", exampleUrl: "https://e.cc/t/T-4" }] },
   { footerText: "x".repeat(61) },
 ];
 
