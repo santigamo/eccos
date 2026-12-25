@@ -69,12 +69,13 @@ import {
   MAX_THROTTLED_ATTEMPTS,
   FAILURE_BREAKER,
   MAX_RUNNING_BROADCASTS,
+  nextBroadcastWake,
   pacing,
   readBroadcast,
   readRecipients,
   type RecipientStatus,
   recipientMessage,
-  STALE_SENDING_MS,
+  sweepStaleRecipients,
   throttleDelayMs,
 } from "./broadcasts";
 import {
@@ -2865,24 +2866,14 @@ export class EccosGateway extends DurableObject<Env> {
   /**
    * One tick of every due broadcast: up to its share of sends, each also drawn
    * from the account's send limiter (shared with single sends). Returns when it
-   * wants to run again, or null when nothing is running. `reserved` sends of the
+   * wants to run again, or null when nothing is running or left mid-send. `reserved` sends of the
    * tick already went to scheduled sends, which come first.
    */
   private async broadcastStep(now: number, reserved = 0): Promise<number | null> {
+    sweepStaleRecipients(this.sql, now);
     const running = this.sql
       .exec(`SELECT * FROM broadcasts WHERE status = 'running' ORDER BY created_at`)
       .toArray();
-    if (running.length === 0) return null;
-    // A run that died mid-send left rows in `sending`: Meta may have them, so they end as unknown.
-    for (const broadcast of running) {
-      this.sql.exec(
-        `UPDATE broadcast_recipients SET status = 'unknown', components = NULL, updated_at = ?
-         WHERE broadcast_id = ? AND status = 'sending' AND updated_at < ?`,
-        now,
-        broadcast.id,
-        now - STALE_SENDING_MS,
-      );
-    }
     for (const broadcast of running) {
       const id = String(broadcast.id);
       if (Number(broadcast.next_send_at) > now) continue;
@@ -2958,10 +2949,8 @@ export class EccosGateway extends DurableObject<Env> {
       }
       this.finishBroadcastIfDone(id, Date.now());
     }
-    const next = this.sql
-      .exec(`SELECT MIN(next_send_at) AS next FROM broadcasts WHERE status = 'running'`)
-      .toArray()[0]?.next;
-    return next == null ? null : Math.max(Number(next), Date.now() + 250);
+    const next = nextBroadcastWake(this.sql);
+    return next === null ? null : Math.max(next, Date.now() + 250);
   }
 
   private async sendBroadcastRecipient(

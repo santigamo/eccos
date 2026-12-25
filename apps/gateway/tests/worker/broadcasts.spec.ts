@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EccosGateway } from "../../src/gateway";
 import { GatewayRPC } from "../../src/rpc";
 import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { STALE_SENDING_MS } from "../../src/broadcasts";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { signPayload } from "@eccos/core/signature";
 
@@ -309,6 +310,81 @@ describe("reading and cancelling", () => {
     const other = await bootstrapAccount("other-account", "WABA_OTHER", [{ phoneNumberId: "PNID_OTHER" }]);
     const res = await exports.default.fetch(`${BASE}/${id}`, { headers: { authorization: `Bearer ${other.apiKey}` } });
     expect(res.status).toBe(404);
+  });
+});
+
+describe("a broadcast stopped with a send mid-flight", () => {
+  const CUT = "34600000001";
+  const OTHER = "34600000002";
+  const refusedForAll: SendAnswer = { status: 400, body: { error: { code: 132001, message: "Template does not exist" } } };
+
+  const cancel = (id: string) =>
+    exports.default.fetch(`${BASE}/${id}/cancel`, { method: "POST", headers: { authorization: `Bearer ${API_KEY}` } });
+
+  /** What a restart mid-send leaves: the first recipient claimed at `at`, and no run to settle it. */
+  const leaveSending = (at: number) =>
+    runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      instance.sql.exec(`UPDATE broadcast_recipients SET status = 'sending', updated_at = ? WHERE recipient = ?`, at, CUT);
+    });
+
+  const cutRecipient = () =>
+    runInDurableObject(gatewayStub(), async (instance: EccosGateway, state: DurableObjectState) => ({
+      ...instance.sql.exec(`SELECT status, components FROM broadcast_recipients WHERE recipient = ?`, CUT).one(),
+      alarmAt: await state.storage.getAlarm(),
+    }));
+
+  const sentTo = (fetchSpy: ReturnType<typeof mockMeta>) => sendBodies(fetchSpy).map((body) => body.to);
+
+  it.each([
+    { how: "cancelled", status: "cancelled", sends: [], stop: cancel },
+    { how: "halted by an error", status: "halted", sends: [refusedForAll], stop: tick },
+    { how: "stopped as its WABA is removed", status: "cancelled", sends: [], stop: () => gatewayStub().stopOutbound() },
+  ])("$how: the send a restart cut ends as unknown without its values", async ({ status, sends, stop }) => {
+    const fetchSpy = mockMeta({ sends });
+    const id = await createdId(broadcast([CUT, OTHER]));
+    await leaveSending(Date.now());
+    await stop(id);
+    expect(await summary(id)).toMatchObject({ status, counts: { sending: 1, queued: 0 } });
+
+    await leaveSending(Date.now() - STALE_SENDING_MS - 1);
+    await runAlarm();
+    expect(await cutRecipient()).toEqual({ status: "unknown", components: null, alarmAt: null });
+    expect(await summary(id)).toMatchObject({ status, counts: { sending: 0, unknown: 1 } });
+    expect(sentTo(fetchSpy)).not.toContain(CUT);
+  });
+
+  it("a send that may still be in flight is left alone, with the alarm armed for when it goes stale", async () => {
+    const fetchSpy = mockMeta();
+    const id = await createdId(broadcast([CUT, OTHER]));
+    const claimedAt = Date.now();
+    await leaveSending(claimedAt);
+    await cancel(id);
+    await runAlarm();
+    expect(await cutRecipient()).toEqual({
+      status: "sending",
+      components: expect.stringContaining(`name-${CUT}`),
+      alarmAt: claimedAt + STALE_SENDING_MS,
+    });
+    expect(sendBodies(fetchSpy)).toHaveLength(0);
+  });
+
+  it.each([
+    { outcome: "sent", sends: [] },
+    { outcome: "failed", sends: [{ status: 400, body: { error: { code: 131026, message: "Message undeliverable" } } }] },
+  ])("a cancel during the send lets it settle as $outcome, once", async ({ outcome, sends }) => {
+    let id = "";
+    const fetchSpy = mockMeta({
+      sends,
+      onSend: async () => {
+        await cancel(id);
+      },
+    });
+    id = await createdId(broadcast([CUT, OTHER]));
+    await tick();
+    await runAlarm();
+    expect(sentTo(fetchSpy)).toEqual([CUT]);
+    expect(await summary(id)).toMatchObject({ status: "cancelled", counts: { [outcome]: 1, cancelled: 1, sending: 0, unknown: 0 } });
+    expect(await cutRecipient()).toMatchObject({ status: outcome, components: null });
   });
 });
 

@@ -341,6 +341,36 @@ export function readRecipients(
     }));
 }
 
+/**
+ * Rows left `sending` by a run that died mid-send: Meta may have them, so they end as unknown.
+ * Whatever the broadcast's status: a stop cancels only what was queued.
+ */
+export function sweepStaleRecipients(sql: SqlStorage, now: number): void {
+  // The subquery names every broadcast so the (broadcast_id, status, seq) index serves the read.
+  sql.exec(
+    `UPDATE broadcast_recipients SET status = 'unknown', components = NULL, updated_at = ?
+     WHERE broadcast_id IN (SELECT id FROM broadcasts) AND status = 'sending' AND updated_at < ?`,
+    now,
+    now - STALE_SENDING_MS,
+  );
+}
+
+/** When the step next has work: the earliest running broadcast's tick or the earliest stale `sending` row. */
+export function nextBroadcastWake(sql: SqlStorage): number | null {
+  const row = sql
+    .exec(
+      `SELECT (SELECT MIN(next_send_at) FROM broadcasts WHERE status = 'running') AS due,
+              (SELECT MIN(updated_at) FROM broadcast_recipients
+               WHERE broadcast_id IN (SELECT id FROM broadcasts) AND status = 'sending') AS sending`,
+    )
+    .toArray()[0];
+  const wakes = [
+    row?.due == null ? null : Number(row.due),
+    row?.sending == null ? null : Number(row.sending) + STALE_SENDING_MS,
+  ].filter((wake): wake is number => wake !== null);
+  return wakes.length > 0 ? Math.min(...wakes) : null;
+}
+
 /** A stored error back as Meta's object, or the text when it is not JSON. */
 export function parseStoredError(raw: string | null): unknown {
   if (raw === null) return null;
