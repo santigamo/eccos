@@ -9,8 +9,8 @@ const UUID = String.raw`[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}`;
 const META_ID = String.raw`\/(?:wabas|phones|media)\/[1-9]\d{14}(?!\d)`;
 /** A digit that does not open a date or a UUID. */
 const DIGIT = String.raw`(?!${ISO_DATE}|${UUID})\d`;
-/** Unicode dashes too, which phones and chats put in a copied number. Never a line break. */
-const SEPARATOR = String.raw`(?:[-.()\u2010-\u2014\u2212]|[^\S\r\n]|%(?:25)*(?:20|28|29|2d|2e)){0,3}`;
+/** Unicode dashes and the middle dot too, which phones and chats put in a copied number. Never a line break. */
+const SEPARATOR = String.raw`(?:[-.()\u00b7\u2010-\u2014\u2212]|[^\S\r\n]|%(?:25)*(?:20|28|29|2d|2e)|%(?:25)*c2%(?:25)*b7){0,3}`;
 /** 8 to 15 digits, however they are separated, on their own or after an encoded character ("%2B34600000000"). */
 const PHONE = String.raw`(^|%(?:25)*[\da-f]{2}|[^\da-z%])${DIGIT}(?:${SEPARATOR}${DIGIT}){7,14}(?![\da-z])`;
 /** Meta's message ids are base64 that contains the customer's number. */
