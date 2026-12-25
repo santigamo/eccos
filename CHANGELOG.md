@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Template buttons take `https://` links only
+
+- A template's URL button, and its example URL, must start with `https://` when the template is created, edited or
+  duplicated, in the console, the MCP server and the gateway. Editing a template that already has an `http://` button
+  asks for `https://` first. Listing and sending existing templates does not change.
+
 ### Templates with an image, a video or a document
 
 - The console creates and edits templates with a media header: JPG or PNG up to 5 MB, MP4 up to 16 MB, PDF up to 16 MB.
