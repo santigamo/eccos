@@ -336,7 +336,7 @@ export const pt: TemplatesCopy = {
     buttonUrlLength: (n: number, max: number) => `A URL do botão ${n} passa de ${max} caracteres.`,
     buttonUrlUnclosed: (n: number) => `A URL do botão ${n} tem um {{ sem fechar.`,
     buttonUrlVariableName: (n: number) =>
-      `A variável da URL do botão ${n} deve ser {{1}} ou um nome de até 128 letras, números e sublinhados.`,
+      `A variável da URL do botão ${n} deve ser {{1}} ou um nome de até 128 caracteres: letras de a a z sem acentos nem cedilha, números e sublinhados.`,
     buttonUrlVariableMismatch: (n: number) =>
       `A URL do botão ${n} tem uma variável com nome, que não pode ser misturada com variáveis numeradas no corpo ou em outro botão.`,
     buttonExampleMissing: (n: number) => `O botão ${n} tem uma URL dinâmica e precisa de uma URL de exemplo.`,

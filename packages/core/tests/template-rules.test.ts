@@ -745,6 +745,13 @@ describe("button url and header link bounds", () => {
   const draft = { name: "order_update", language: "en_US", category: "UTILITY", bodyText: "Hi there" };
   const url = (length: number) => `https://e.cc/${"x".repeat(length - "https://e.cc/".length)}`;
 
+  test("a URL variable that has to change is named before its missing example", () => {
+    const button = (target: string) => [{ text: "Go", url: target, exampleUrl: "" }];
+    expect(analyzeDraftButtons(button("https://x.co/{{my code}}"), "Hi")).toMatchObject({ rule: { code: "button-url-variable-name" } });
+    expect(analyzeDraftButtons(button("https://x.co/{{code}}"), "Hi {{1}}")).toMatchObject({ rule: { code: "button-url-variable-mismatch" } });
+    expect(analyzeDraftButtons(button("https://x.co/{{code}}"), "Hi")).toMatchObject({ rule: { code: "button-example-missing" } });
+  });
+
   test("a button url is at most 2000 characters, in the form and in the request", () => {
     expect(analyzeDraftButtons([{ text: "Go", url: url(2000), exampleUrl: "" }], "Hi")).toMatchObject({ ok: true });
     expect(analyzeDraftButtons([{ text: "Go", url: url(2001), exampleUrl: "" }], "Hi")).toEqual({

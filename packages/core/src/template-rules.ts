@@ -480,7 +480,7 @@ function urlVariablesRefusal(bodyText: string, urls: string[]): { reason: string
     else if (isNamedKey(key)) named ??= index + 1;
     else {
       return {
-        reason: `Button ${index + 1}'s URL variable must be {{1}} or a name of up to 128 letters, numbers and underscores.`,
+        reason: `Button ${index + 1}'s URL variable must be {{1}} or a name of up to 128 characters: letters a to z without accents, numbers and underscores.`,
         rule: { code: "button-url-variable-name", n: index + 1 },
       };
     }
@@ -625,20 +625,22 @@ export function analyzeDraftButtons(buttons: DraftButton[], bodyText: string): D
         rule: { code: "button-url-unclosed", n: index + 1 },
       };
     }
-    const dynamic = isDynamicUrl(url);
-    if (dynamic && !button.exampleUrl.trim()) {
-      return {
-        ok: false,
-        reason: `Button ${index + 1} has a dynamic URL and needs an example URL.`,
-        rule: { code: "button-example-missing", n: index + 1 },
-      };
-    }
   }
   const variables = urlVariablesRefusal(
     bodyText,
     buttons.map((button) => button.url.trim()),
   );
-  return variables ? { ok: false, ...variables } : { ok: true, paramCount: 0 };
+  if (variables) return { ok: false, ...variables };
+  // Last: an example is no use to a URL whose variable has to change.
+  const missing = buttons.findIndex((button) => isDynamicUrl(button.url.trim()) && !button.exampleUrl.trim());
+  if (missing >= 0) {
+    return {
+      ok: false,
+      reason: `Button ${missing + 1} has a dynamic URL and needs an example URL.`,
+      rule: { code: "button-example-missing", n: missing + 1 },
+    };
+  }
+  return { ok: true, paramCount: 0 };
 }
 
 /**

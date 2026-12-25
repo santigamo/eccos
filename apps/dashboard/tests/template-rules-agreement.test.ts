@@ -385,7 +385,7 @@ const CONTENT_REFUSALS = [
   "example values cannot contain line breaks",
   "a static URL button carries no example",
   "button url is at most 2000 characters",
-  "Button 1's URL variable must be {{1}} or a name of up to 128 letters, numbers and underscores.",
+  "Button 1's URL variable must be {{1}} or a name of up to 128 characters: letters a to z without accents, numbers and underscores.",
   "Button 1's URL has a named variable, which cannot be mixed with numbered ones in the body or another button.",
   "example values must be strings",
   "buttons must be objects",
