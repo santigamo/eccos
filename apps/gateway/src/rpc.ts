@@ -653,15 +653,15 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   }
 
   /** A change wakes the account's WABAs, and a new URL starts their pending batches again; one that
-   * cannot be reached drains on its next alarm, with the attempts it had. */
+   * cannot be reached does it on its next alarm. */
   async setAccountWebhook(
     input: SetSubscriberConfigInput,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number; changed: boolean }> {
     const account = requireAccountId(accountId, "accountId is required");
     const url = input.url === null ? null : validateSubscriberUrl(input.url);
-    const { changed, urlChanged, wabaIds } = await getControlPlaneStub(this.env).setAccountWebhook(account, { ...input, url });
-    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).accountTargetChanged(account, urlChanged)));
+    const { changed, wabaIds } = await getControlPlaneStub(this.env).setAccountWebhook(account, { ...input, url });
+    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).accountTargetChanged(account, url)));
     const unwoken = woken.filter((result) => result.status === "rejected").length;
     console.log(JSON.stringify({ level: "info", area: "rpc", event: "account_webhook_set", accountId: account, changed, unwoken }));
     return { ok: true, savedAt: Date.now(), changed };

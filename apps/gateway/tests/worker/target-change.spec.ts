@@ -6,6 +6,8 @@
 import { env } from "cloudflare:workers";
 import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
+import { EccosControlPlane } from "../../src/control-plane";
+import { getControlPlaneStub } from "../../src/control-plane-stub";
 import type { EccosGateway } from "../../src/gateway";
 import { GatewayRPC } from "../../src/rpc";
 import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, runAlarm, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
@@ -19,6 +21,8 @@ const rpc = () => new GatewayRPC(createExecutionContext(), env);
 const own = (input: { url: string | null; secret?: string | null }) =>
   rpc().setSubscriberConfig(input, TEST_WABA_ID, TEST_ACCOUNT_ID);
 const account = (input: { url: string | null; secret?: string | null }) => rpc().setAccountWebhook(input, TEST_ACCOUNT_ID);
+/** The account's URL as saved, before its WABAs hear of it (or when one never does). */
+const accountUnheard = (url: string) => getControlPlaneStub(env).setAccountWebhook(TEST_ACCOUNT_ID, { url });
 const register = (url: string) => gatewayStub().saveConfig({ SUBSCRIBER_WEBHOOK_URL: url });
 
 const TARGETS = [
@@ -167,7 +171,7 @@ describe("a new URL saved while the last attempt at the old one is in flight", (
       const drainTarget = step.drainTarget.bind(i);
       step.drainTarget = async () => {
         const target = await drainTarget();
-        i.accountTargetChanged(TEST_ACCOUNT_ID, true);
+        i.accountTargetChanged(TEST_ACCOUNT_ID, NEW_URL);
         return target;
       };
       await alarmOf(i);
@@ -249,12 +253,94 @@ describe("a batch waiting for a later retry", () => {
     expect(await batches()).toMatchObject([{ attempts: MAX_ATTEMPTS - 1, next_attempt_at: dueAt }]);
   });
 
+  it("keeps its attempts and its time when the operator registers the account's URL as the WABA's own", async () => {
+    await account({ url: OLD_URL });
+    const dueAt = await waiting();
+    await register(OLD_URL);
+    expect(await batches()).toMatchObject([{ attempts: MAX_ATTEMPTS - 1, next_attempt_at: dueAt }]);
+  });
+
+  it("starts again on the alarm when clearing the own target crossed with a new URL of the account", async () => {
+    await account({ url: OLD_URL });
+    await own({ url: OLD_URL });
+    await waiting();
+    await account({ url: NEW_URL });
+    await runInDurableObject(gatewayStub(), (i: EccosGateway) =>
+      i.setSubscriberConfig({ url: null }, { accountId: TEST_ACCOUNT_ID, operational: true }, OLD_URL),
+    );
+    expectWakeNow();
+    await runAlarm();
+    await expectFreshStart();
+  });
+
   it("keeps its attempts and its time when the account's URL changes but the WABA has its own", async () => {
     await own({ url: OLD_URL });
     const dueAt = await waiting();
     await account({ url: NEW_URL });
     expect(await batches()).toMatchObject([{ attempts: MAX_ATTEMPTS - 1, next_attempt_at: dueAt }]);
   });
+});
+
+describe("a new account URL the WABA has not heard of", () => {
+  it("is noticed by the alarm, which starts the batch again before trying it there", async () => {
+    await account({ url: OLD_URL });
+    await seed(MAX_ATTEMPTS - 1);
+    await accountUnheard(NEW_URL);
+    answer = () => new Response("down", { status: 503 });
+
+    await runAlarm();
+    expect(calls).toEqual([]);
+    expect(await batches()).toMatchObject([{ status: "pending", attempts: 0, last_error: null, retry_started_at: null }]);
+    expectWakeNow();
+
+    await runAlarm();
+    expect(calls).toEqual([NEW_URL]);
+    // The notice, late: the attempt at the new URL stands.
+    await gatewayStub().accountTargetChanged(TEST_ACCOUNT_ID, NEW_URL);
+    expect(await batches()).toMatchObject([{ status: "pending", attempts: 1 }]);
+  });
+
+  it("does not wait out the pause the old one caused", async () => {
+    await account({ url: OLD_URL });
+    await seed(1);
+    const circuit = JSON.stringify({ failures: 5, trips: 5, openUntil: Date.now() + LATER });
+    await runInDurableObject(gatewayStub(), (i: EccosGateway) =>
+      i.sql.exec("INSERT OR REPLACE INTO ops_state (key, value) VALUES ('forward_circuit', ?)", circuit).toArray(),
+    );
+    await accountUnheard(NEW_URL);
+    await runAlarm();
+    expectWakeNow();
+    await runAlarm();
+    expect(calls).toEqual([NEW_URL]);
+  });
+
+  it("is not undone by a lookup that read the old one before the notice came", async () => {
+    await account({ url: OLD_URL });
+    await seed(MAX_ATTEMPTS - 1);
+    const real = EccosControlPlane.prototype.forwardingRoute;
+    const read = vi.spyOn(EccosControlPlane.prototype, "forwardingRoute").mockImplementationOnce(async function (this: EccosControlPlane, wabaId) {
+      const route = await real.call(this, wabaId);
+      await gatewayStub().accountTargetChanged(TEST_ACCOUNT_ID, NEW_URL);
+      return route;
+    });
+    await runAlarm();
+    expect(read).toHaveBeenCalled();
+    expect(calls).toEqual([]);
+
+    await accountUnheard(NEW_URL);
+    await runAlarm();
+    expect(calls).toEqual([NEW_URL]);
+  });
+});
+
+it("an object from before the URL was noted keeps its attempts on the first alarm", async () => {
+  await account({ url: OLD_URL });
+  await seed(MAX_ATTEMPTS - 1);
+  await runInDurableObject(gatewayStub(), (i: EccosGateway) => i.sql.exec("DELETE FROM ops_state WHERE key = 'forward_url'").toArray());
+  answer = () => new Response("down", { status: 503 });
+  await runAlarm();
+  expect(calls).toEqual([OLD_URL]);
+  expect(await batches()).toMatchObject([{ status: "failed", attempts: MAX_ATTEMPTS }]);
 });
 
 it.each(["failed", "held"])("a new URL leaves a %s batch as it is", async (status) => {

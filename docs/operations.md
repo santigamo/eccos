@@ -267,8 +267,9 @@ check's) has no reference; its text names the log event to look for.
      closes the circuit and, when the URL the WABA forwards to really changes, starts every
      `pending` row again (`attempts=0`, due now), so the backlog drains at once. A failure still in
      flight to the old URL is logged as `attempt-failed` and leaves its row untouched; a 2xx still
-     marks it `delivered`. Saving the same URL or only the secret closes the circuit but keeps each
-     row's attempts and `next_attempt_at`. Registering the WABA again through the admin API with
+     marks it `delivered`. Saving only the secret closes the circuit but keeps each row's attempts and
+     `next_attempt_at`; so does saving a WABA's own target unchanged. Saving the account's unchanged
+     does nothing: the circuit closes when its pause ends and the probe is answered. Registering the WABA again through the admin API with
      another `subscriberUrl` counts as a change too. Rows already `failed` stay so: replay them (below).
    - **No** subscriber URL configured at all → deliveries piling up in `pending` only, with the
      console's held banner and health still `healthy`. This is not a fault: the alarm HOLDS the drain while no

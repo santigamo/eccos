@@ -198,6 +198,8 @@ interface DeliveryRow {
   created_at: number;
 }
 
+/** The URL the pending batches count their attempts against, in `ops_state`; empty for none. */
+const FORWARD_URL_KEY = "forward_url";
 /** The forwarding circuit breaker, one JSON row in `ops_state`. `openUntil` 0 is closed;
  * once it has passed the circuit is half-open and the next alarm sends one probe.
  * `trips` counts opens in a row and picks the next pause. */
@@ -1498,9 +1500,9 @@ export class EccosGateway extends DurableObject<Env> {
 
   saveConfig(entries: Record<string, string>): void {
     const url = entries.SUBSCRIBER_WEBHOOK_URL;
-    const urlChanged = url !== undefined && url !== this.getConfigValue("SUBSCRIBER_WEBHOOK_URL");
+    let urlChanged = false;
     this.ctx.storage.transactionSync(() => {
-      if (urlChanged) this.restartPending();
+      if (url !== undefined) urlChanged = this.forwardsTo(url);
       for (const [k, v] of Object.entries(entries)) {
         this.sql.exec(`INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)`, k, v);
       }
@@ -1608,7 +1610,7 @@ export class EccosGateway extends DurableObject<Env> {
       throw new Error("invalid subscriber secret: pass null to clear it, never an empty string");
     }
     this.ctx.storage.transactionSync(() => {
-      if ((url ?? accountUrl) !== (this.getConfigValue("SUBSCRIBER_WEBHOOK_URL") ?? accountUrl)) this.restartPending();
+      this.forwardsTo(url ?? accountUrl);
       const put = (key: string, value: string): void => {
         this.sql.exec(`INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)`, key, value);
       };
@@ -1629,22 +1631,32 @@ export class EccosGateway extends DurableObject<Env> {
     if (url !== null || this.hasPendingDeliveries()) this.wakeNow();
   }
 
-  /** The account's target changed, its URL or only its secret: a WABA without its own gets a fresh try at it. */
-  accountTargetChanged(accountId: string, urlChanged: boolean): void {
+  /** The account's target changed, its URL (now `url`) or only its secret: a WABA without its own gets a fresh try at it. */
+  accountTargetChanged(accountId: string, url: string | null): void {
     const owner = this.ownerAccount();
     if ((owner !== null && owner !== accountId) || this.localTarget()) return;
-    if (urlChanged) this.restartPending();
+    this.forwardsTo(url);
     this.resetCircuit("config");
     if (this.hasPendingDeliveries()) this.wakeNow();
   }
 
-  /** The forwarding URL changed: what pending batches spent on the old one says nothing about the new one, so they start again, due now. */
-  private restartPending(): void {
+  private countedUrl(): string | undefined {
+    return this.sql.exec("SELECT value FROM ops_state WHERE key = ?", FORWARD_URL_KEY).toArray()[0]?.value as string | undefined;
+  }
+
+  /**
+   * Notes the URL this WABA forwards to. When it is another one, what pending batches spent on the
+   * old one says nothing about it, so they start again, due now. Returns whether it changed.
+   */
+  private forwardsTo(url: string | null): boolean {
+    if (this.countedUrl() === (url ?? "")) return false;
     this.urlChanges++;
+    this.sql.exec("INSERT OR REPLACE INTO ops_state (key, value) VALUES (?, ?)", FORWARD_URL_KEY, url ?? "");
     this.sql.exec(
       "UPDATE deliveries SET attempts = 0, last_error = NULL, retry_started_at = NULL, next_attempt_at = ? WHERE status = 'pending'",
       Date.now(),
     );
+    return true;
   }
 
   /**
@@ -2417,9 +2429,12 @@ export class EccosGateway extends DurableObject<Env> {
    * While the account's billing status holds forwarding (paused or closed, as for sends),
    * every `pending` row moves to `held`: nothing is attempted and no retry is spent, and a
    * resume does not release them (`replayHeld` does).
+   *
+   * A URL whose change never reached this object, or not yet, is noticed here (`forwardsTo`).
    */
   private async drainTarget(): Promise<ForwardTarget | "retry" | null> {
     if (!this.hasPendingDeliveries()) return null;
+    const { urlChanges } = this;
     let route: ForwardingRoute;
     try {
       route = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
@@ -2436,7 +2451,16 @@ export class EccosGateway extends DurableObject<Env> {
       this.sql.exec(`UPDATE deliveries SET status = 'held' WHERE status = 'pending'`);
       return null;
     }
-    return this.localTarget() ?? route.target;
+    const target = this.localTarget() ?? route.target;
+    const url = target?.url ?? null;
+    // An object from before the URL was noted starts from the one in use: nothing says it changed.
+    if (this.countedUrl() === undefined) {
+      this.sql.exec("INSERT INTO ops_state (key, value) VALUES (?, ?)", FORWARD_URL_KEY, url ?? "");
+    } else if (this.urlChanges === urlChanges) {
+      // Saved during the read, a newer URL is already noted and this one may be the old.
+      if (this.forwardsTo(url)) this.resetCircuit("config");
+    }
+    return target;
   }
 
   /**

@@ -377,7 +377,7 @@ describe("sustained webhook failure", () => {
   it("the account's target changing starts the cycle afresh for a WABA without its own", async () => {
     await dp((i) => i.setSubscriberConfig({ url: null }, { accountId: TEST_ACCOUNT_ID, operational: true }, null));
     await retrying(T0 - 3 * DAY, T0 - 3 * DAY);
-    await dp((i) => i.accountTargetChanged(TEST_ACCOUNT_ID, true));
+    await dp((i) => i.accountTargetChanged(TEST_ACCOUNT_ID, "https://new.example.com/hook"));
     expect(await dp((i) => i.sql.exec("SELECT retry_started_at FROM deliveries").one().retry_started_at)).toBeNull();
   });
 
