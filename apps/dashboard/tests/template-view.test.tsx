@@ -159,7 +159,7 @@ describe("WhatsAppPreview", () => {
 
   test("a zero-padded number takes its value, as the sent message does", () => {
     const render = (bodyValues: Record<string, string>) =>
-      renderToStaticMarkup(<WhatsAppPreview businessName="Eccos" header={null} body="Hi {{01}}" bodyValues={bodyValues} footer={null} buttons={[]} />);
+      renderToStaticMarkup(<WhatsAppPreview businessName="Eccos" header={null} body="Hi {{01}}" bodyValues={bodyValues} />);
     expect(render({ "1": "Ana" })).toContain("Hi Ana");
     expect(render({})).toContain("{{01}}");
   });

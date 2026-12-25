@@ -311,6 +311,8 @@ describe("previewBody", () => {
     expect(previewBody("Hi {{01}}", { "1": "Ana" })).toBe("Hi Ana");
     expect(previewBody("Hi {{ 01 }}", { "1": "Ana" })).toBe("Hi Ana");
     expect(previewBody("Hi {{01}}, bye {{ 01 }}", {})).toBe("Hi {{01}}, bye {{ 01 }}");
+    const long = "9".repeat(309);
+    expect(previewBody(`Hi {{${long}}}`, { Infinity: "Ana" })).toBe(`Hi {{${long}}}`);
   });
 
   test("shows the body the send fills in", () => {

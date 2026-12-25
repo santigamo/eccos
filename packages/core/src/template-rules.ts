@@ -343,7 +343,7 @@ export function canSendTemplate(status: string | undefined): boolean {
 
 /** The key a placeholder's value goes by: `{{01}}` takes `"1"`, as the send fills it. */
 export function variableKey(key: string): string {
-  return /^\d+$/.test(key) ? String(Number(key)) : key;
+  return /^\d+$/.test(key) ? key.replace(/^0+(?=\d)/, "") : key;
 }
 
 /**
