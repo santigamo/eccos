@@ -144,7 +144,7 @@ export function languageBlocker(
   if (missing >= 0) return g.needsExample(label, missing + 1);
   const footer = analyzeDraftFooter(draft.footer);
   if (!footer.ok) return g.withLanguage(label, ruleMessage(footer.rule, m.rules));
-  const buttons = analyzeDraftButtons(coreButtons(draft));
+  const buttons = analyzeDraftButtons(coreButtons(draft), draft.body);
   if (!buttons.ok) return g.withLanguage(label, ruleMessage(buttons.rule, m.rules));
   return null;
 }

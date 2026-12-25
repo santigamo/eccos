@@ -320,6 +320,7 @@ describe("template_create", () => {
     [{ buttons: [{ text: "Shop", url: "https://shop.example", exampleUrl: "https://shop.example/x" }] }, "Refused before reaching Meta: a static URL button carries no example. Fix it and call template_create again."],
     [{ buttons: [{ text: "Track", url: "https://shop.example/t/{{1}}" }] }, "Refused before reaching Meta: a dynamic URL button needs an example url. Fix it and call template_create again."],
     [{ buttons: [{ text: "Shop", url: "ftp://shop.example" }] }, "Refused before reaching Meta: button url must be https. Fix it and call template_create again."],
+    [{ buttons: [{ text: "Track", url: "https://shop.example/t/{{code}}", exampleUrl: "https://shop.example/t/A-1042" }] }, "Refused before reaching Meta: Button 1's URL has a named variable, which cannot be mixed with numbered ones in the body or another button. Fix it and call template_create again."],
   ])("refuses what the console refuses, before reaching Meta: %j", async (change, message) => {
     await seedA();
     const client = await as();

@@ -15,6 +15,7 @@ import {
   validateTemplateEdit,
   validateTemplateSend,
 } from "@eccos/core/template-rules";
+import { templateComponents } from "@eccos/core/templates";
 
 /**
  * What the "Send test" sheet is allowed to build (see
@@ -520,10 +521,10 @@ describe("the agreement property (creation is the inverse of analysis)", () => {
         });
         // The draft-side gates admit exactly the same draft.
         expect(analyzeDraftFooter(footer)).toMatchObject({ ok: true });
-        expect(analyzeDraftButtons([button])).toMatchObject({ ok: true });
+        expect(analyzeDraftButtons([button], "Hi {{1}}, your ticket is updated.")).toMatchObject({ ok: true });
         // And a dynamic button without its example stays blocked on the draft
         // side — the mirror of what Meta would do with the row.
-        expect(analyzeDraftButtons([{ ...button, exampleUrl: "" }]).ok).toBe(false);
+        expect(analyzeDraftButtons([{ ...button, exampleUrl: "" }], "Hi").ok).toBe(false);
       });
 
   test("the accepted parameter count is exactly the number of inputs the send sheet asks for", () => {
@@ -538,6 +539,119 @@ describe("the agreement property (creation is the inverse of analysis)", () => {
         kind: "ready",
         body: Array.from({ length: n }, (_, i) => ({ key: String(i + 1), example: null })),
       });
+    }
+  });
+});
+
+describe("button URL variables line up with the body and each other", () => {
+  const link = (path: string) => `https://x.co/${path}`;
+  const buttonsFor = (urls: string[]) =>
+    urls.map((url) => ({ text: "Go", url, exampleUrl: url.includes("}}") ? link("example") : "" }));
+  const draftOf = (bodyText: string, urls: string[]) => {
+    const body = analyzeDraftBody(bodyText);
+    return {
+      templateId: "555",
+      name: "order_update",
+      language: "en_US",
+      category: "UTILITY",
+      bodyText,
+      bodyExamples: Array.from({ length: body.ok ? body.paramCount : 0 }, () => "Ada"),
+      buttons: buttonsFor(urls).map(({ exampleUrl, ...button }) => ({ ...button, ...(exampleUrl ? { exampleUrl } : {}) })),
+    };
+  };
+  const validators = [validateTemplateDraft, validateTemplateEdit];
+
+  const name = "button-url-variable-name";
+  const mismatch = "button-url-variable-mismatch";
+  test.each([
+    ["Hi {{1}}", [link("{{code}}")], mismatch, 1],
+    ["Hi", [link("{{1}}"), link("{{code}}")], mismatch, 2],
+    ["Hi", [link("{{code}}"), link("{{1}}")], mismatch, 1],
+    ["Hi", [link("{{}}")], name, 1],
+    ["Hi", [link("{{ }}")], name, 1],
+    ["Hi", [link("{{my code}}")], name, 1],
+    ["Hi", [link("{{{1}}")], name, 1],
+    ["Hi", [link("{{{{1}}}}")], name, 1],
+    ["Hi", [link(`{{${"a".repeat(129)}}}`)], name, 1],
+    ["Hi {{1}}", [link("{{1}}"), link("{{a-b}}")], name, 2],
+  ] as const)("refuses body %j with %j, in the form and in both requests", (bodyText, urls, code, n) => {
+    const form = analyzeDraftButtons(buttonsFor([...urls]), bodyText);
+    if (form.ok) throw new Error("the form accepted it");
+    expect(form.rule).toEqual({ code, n });
+    for (const validate of validators) expect(() => validate(draftOf(bodyText, [...urls]))).toThrow(form.reason);
+  });
+
+  test.each([
+    ["Hi {{1}}", [link("{{1}}")]],
+    ["Hi", [link("{{code}}")]],
+    ["Hi", [link("{{code}}"), link("{{ order_id }}")]],
+    ["Hi", [link(`{{${"a".repeat(128)}}}`)]],
+    // A URL is judged by its first variable, as a send fills it.
+    ["Hi {{1}}", [link("{{1}}/{{code}}")]],
+  ])("still accepts body %j with %j", (bodyText, urls) => {
+    expect(analyzeDraftButtons(buttonsFor(urls), bodyText)).toMatchObject({ ok: true });
+    for (const validate of validators) {
+      const { bodyExamples, buttons } = validate(draftOf(bodyText, urls));
+      const components = templateComponents({ bodyText, examples: bodyExamples, buttons });
+      expect(analyzeTemplate({ components }).kind).toBe("ready");
+    }
+  });
+
+  test("every draft the validators accept comes back ready to send", () => {
+    const bodies = [
+      "Hi",
+      "Hi {{1}}",
+      "Hi {{ 1 }} and {{2}}",
+      "Hi {{}}",
+      "Hi {{ }}",
+      "Hi {{name}}",
+      "Hi {{1}} {{name}}",
+      "Hi {{{1}}",
+      "Hi {{0}}",
+      "Hi {{1}} {{3}}",
+    ];
+    const urls = [
+      "static",
+      "{{1}}",
+      "{{ 1 }}",
+      "{{01}}",
+      "{{2}}",
+      "{{code}}",
+      "{{ order_id }}",
+      "{{}}",
+      "{{ }}",
+      "{{my code}}",
+      "{{a-b}}",
+      "{{{1}}",
+      "{{1}}}",
+      "{{{{1}}}}",
+      "{{",
+      `{{${"a".repeat(129)}}}`,
+      "{{1}}/{{code}}",
+      "{{code}}/{{1}}",
+      "{{}}/{{code}}",
+      "{{code}}/{{}}",
+    ].map(link);
+    const buttonSets = [[], ...urls.map((url) => [url]), ...urls.flatMap((first) => urls.map((second) => [first, second]))];
+    for (const validate of validators) {
+      let accepted = 0;
+      let refused = 0;
+      for (const bodyText of bodies) {
+        for (const set of buttonSets) {
+          let content: ReturnType<typeof validate>;
+          try {
+            content = validate(draftOf(bodyText, set));
+          } catch {
+            refused++;
+            continue;
+          }
+          accepted++;
+          const components = templateComponents({ bodyText, examples: content.bodyExamples, buttons: content.buttons });
+          expect(analyzeTemplate({ components }).kind, JSON.stringify([bodyText, set])).toBe("ready");
+        }
+      }
+      expect(accepted).toBeGreaterThan(100);
+      expect(refused).toBeGreaterThan(100);
     }
   });
 });
@@ -631,9 +745,16 @@ describe("button url and header link bounds", () => {
   const draft = { name: "order_update", language: "en_US", category: "UTILITY", bodyText: "Hi there" };
   const url = (length: number) => `https://e.cc/${"x".repeat(length - "https://e.cc/".length)}`;
 
+  test("a URL variable that has to change is named before its missing example", () => {
+    const button = (target: string) => [{ text: "Go", url: target, exampleUrl: "" }];
+    expect(analyzeDraftButtons(button("https://x.co/{{my code}}"), "Hi")).toMatchObject({ rule: { code: "button-url-variable-name" } });
+    expect(analyzeDraftButtons(button("https://x.co/{{code}}"), "Hi {{1}}")).toMatchObject({ rule: { code: "button-url-variable-mismatch" } });
+    expect(analyzeDraftButtons(button("https://x.co/{{code}}"), "Hi")).toMatchObject({ rule: { code: "button-example-missing" } });
+  });
+
   test("a button url is at most 2000 characters, in the form and in the request", () => {
-    expect(analyzeDraftButtons([{ text: "Go", url: url(2000), exampleUrl: "" }])).toMatchObject({ ok: true });
-    expect(analyzeDraftButtons([{ text: "Go", url: url(2001), exampleUrl: "" }])).toEqual({
+    expect(analyzeDraftButtons([{ text: "Go", url: url(2000), exampleUrl: "" }], "Hi")).toMatchObject({ ok: true });
+    expect(analyzeDraftButtons([{ text: "Go", url: url(2001), exampleUrl: "" }], "Hi")).toEqual({
       ok: false,
       reason: "Button 1's URL is over 2000 characters.",
       rule: { code: "button-url-length", n: 1, max: 2000 },
