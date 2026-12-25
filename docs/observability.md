@@ -64,8 +64,8 @@ Meta's error `message` and `error_data` are never logged: they can echo the reci
 |---|---|---|
 | `ingested` | `ingest` | `wabaId`, `eventCount`, `inserted` (new rows; the rest were duplicates). Ties a `$workers.durableObjectId` to its WABA |
 | `delivered` | `forward` | `wabaId`, `phoneNumberId`, `deliveryId`, `attempt`, `httpStatus`, `durationMs` (subscriber response time), `lagMs` (time since the webhook was stored) |
-| `attempt-failed` / `delivery-failed` | `forward` | Same as `delivered`, plus `error`. `delivery-failed` means it exhausted every retry |
-| `drain_yielded` | `forward` | `wabaId`, `reason`, `sent`, `left`: the alarm stopped starting forwards, after its 8 s budget (`reason: "budget"`) or because the circuit opened (`"circuit"`); the rows left go out on the next wakes |
+| `attempt-failed` / `delivery-failed` | `forward` | Same as `delivered`, plus `error`. `delivery-failed` means it exhausted every retry. A failure at a URL replaced while the attempt was in flight is always `attempt-failed`, and spends no attempt of the batch |
+| `drain_yielded` | `forward` | `wabaId`, `reason`, `sent`, `left`: the alarm stopped starting forwards, after its 8 s budget (`reason: "budget"`), because the circuit opened (`"circuit"`) or because the forwarding URL changed (`"url_changed"`); the rows left go out on the next wakes |
 | `circuit_open` | `forward` | `wabaId`, `failures` (timeouts, network errors, 5xx or 429 in a row), `openUntil` (epoch ms): forwarding paused until then, then one probe delivery |
 | `circuit_closed` | `forward` | `wabaId`, `failures`, `openUntil` (of the pause it ends), `reason`: `answered` (the subscriber answered anything but 5xx or 429), `config` (webhook settings saved) or `retry` (manual retry) |
 | `held_released` | `ingest` | `wabaId`, `released`, `discarded` (events of a phone the active WABA does not register). Runs when provisioning activates the WABA (from `pending`, or from `failed` through a retry or re-check), when a phone reconcile ends, or on its next webhook if either raced a hold. While a phone reconcile runs, an unknown number's batches stay held |

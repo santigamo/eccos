@@ -1482,9 +1482,12 @@ export class EccosControlPlane extends DurableObject<Env> {
   /**
    * Writes the account's forwarding target, with `SetSubscriberConfigInput`'s meaning per
    * field; `url` arrives validated (`GatewayRPC.setAccountWebhook`). Returns whether anything
-   * changed, and the account's WABAs to wake when it did.
+   * changed, whether the URL did, and the account's WABAs to wake when anything did.
    */
-  async setAccountWebhook(accountId: string, input: SetSubscriberConfigInput): Promise<{ changed: boolean; wabaIds: string[] }> {
+  async setAccountWebhook(
+    accountId: string,
+    input: SetSubscriberConfigInput,
+  ): Promise<{ changed: boolean; urlChanged: boolean; wabaIds: string[] }> {
     const id = this.requireAccount(accountId);
     if (typeof input.secret === "string" && input.secret.trim() === "") {
       throw new Error("invalid subscriber secret: pass null to clear it, never an empty string");
@@ -1492,14 +1495,15 @@ export class EccosControlPlane extends DurableObject<Env> {
     const stored = this.sql.exec("SELECT webhook_url, webhook_secret FROM accounts WHERE account_id = ?", id).one();
     const storedSecret = await this.openWebhookSecret(id, stored.webhook_secret);
     const secret = input.secret === undefined ? storedSecret : input.secret;
-    if (input.url === stored.webhook_url && secret === storedSecret) return { changed: false, wabaIds: [] };
+    const urlChanged = input.url !== stored.webhook_url;
+    if (!urlChanged && secret === storedSecret) return { changed: false, urlChanged, wabaIds: [] };
     const sealed = secret === null ? null : await sealToken(requireTokenEncryptionKey(this.env), accountWebhookAad(id), secret);
     this.sql.exec("UPDATE accounts SET webhook_url = ?, webhook_secret = ? WHERE account_id = ?", input.url, sealed, id);
     const wabaIds = this.sql
       .exec("SELECT waba_id FROM wabas WHERE account_id = ? ORDER BY waba_id", id)
       .toArray()
       .map((row) => row.waba_id as string);
-    return { changed: true, wabaIds };
+    return { changed: true, urlChanged, wabaIds };
   }
 
   private async openWebhookSecret(accountId: string, stored: unknown): Promise<string | null> {

@@ -359,13 +359,13 @@ describe("sustained webhook failure", () => {
     await retrying(T0 - 3 * DAY, T0 - 3 * DAY);
     const cycle = () => dp((i) => i.sql.exec("SELECT retry_started_at FROM deliveries").one().retry_started_at);
     const caller = { accountId: TEST_ACCOUNT_ID, operational: true };
-    await dp((i) => i.setSubscriberConfig({ url: "https://new.example.com/hook" }, caller));
+    await dp((i) => i.setSubscriberConfig({ url: "https://new.example.com/hook" }, caller, null));
     expect(await cycle()).toBeNull();
     await scan();
     expect(await alerts()).toEqual([]);
 
     await dp((i) => i.sql.exec("UPDATE deliveries SET retry_started_at = ?", T0 - 3 * DAY));
-    await dp((i) => i.setSubscriberConfig({ url: "https://new.example.com/hook" }, caller));
+    await dp((i) => i.setSubscriberConfig({ url: "https://new.example.com/hook" }, caller, null));
     expect(await cycle()).toBe(T0 - 3 * DAY);
 
     const id = await dp((i) => Number(i.sql.exec("SELECT id FROM deliveries").one().id));
@@ -375,9 +375,9 @@ describe("sustained webhook failure", () => {
   });
 
   it("the account's target changing starts the cycle afresh for a WABA without its own", async () => {
-    await dp((i) => i.setSubscriberConfig({ url: null }, { accountId: TEST_ACCOUNT_ID, operational: true }));
+    await dp((i) => i.setSubscriberConfig({ url: null }, { accountId: TEST_ACCOUNT_ID, operational: true }, null));
     await retrying(T0 - 3 * DAY, T0 - 3 * DAY);
-    await dp((i) => i.accountTargetChanged(TEST_ACCOUNT_ID));
+    await dp((i) => i.accountTargetChanged(TEST_ACCOUNT_ID, true));
     expect(await dp((i) => i.sql.exec("SELECT retry_started_at FROM deliveries").one().retry_started_at)).toBeNull();
   });
 

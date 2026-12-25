@@ -500,6 +500,9 @@ export class EccosGateway extends DurableObject<Env> {
   /** Bumped when the operator resets the circuit breaker, so forwards already in flight
    * (to the old target, or before the retry) do not count against it. */
   private circuitGeneration = 0;
+  /** Bumped only when the URL this WABA forwards to changes, so a failure still in flight to the
+   * old one costs its batch nothing. Unlike `circuitGeneration`, a retry or a new secret keeps it. */
+  private urlChanges = 0;
   /** Bumped by every wipe, so a forward that started before one writes nothing after it. */
   private wipes = 0;
   /** Media downloads and R2 deletes under way: a relay-only purge is not done while one could still leave an object. */
@@ -1494,12 +1497,18 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   saveConfig(entries: Record<string, string>): void {
+    const url = entries.SUBSCRIBER_WEBHOOK_URL;
+    const urlChanged = url !== undefined && url !== this.getConfigValue("SUBSCRIBER_WEBHOOK_URL");
     this.ctx.storage.transactionSync(() => {
+      if (urlChanged) this.restartPending();
       for (const [k, v] of Object.entries(entries)) {
         this.sql.exec(`INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)`, k, v);
       }
       if ("SUBSCRIBER_SECRET" in entries) this.bumpSubscriberSecretRevision();
     });
+    if (!urlChanged) return;
+    this.resetCircuit("config");
+    if (this.hasPendingDeliveries()) this.wakeNow();
   }
 
   /** How many times SUBSCRIBER_SECRET has been written; 0 before the first write. */
@@ -1589,8 +1598,9 @@ export class EccosGateway extends DurableObject<Env> {
    * `null` `secret` REMOVES the secret, an absent `secret` keeps the stored one.
    * An empty-string secret is refused rather than quietly read as "keep" —
    * clearing has its own spelling now, so the ambiguity has no reason to exist.
+   * `accountUrl` is the account's target, which the WABA forwards to without its own.
    */
-  setSubscriberConfig(input: SetSubscriberConfigInput, caller: TargetCaller): void {
+  setSubscriberConfig(input: SetSubscriberConfigInput, caller: TargetCaller, accountUrl: string | null): void {
     if (!this.targetOwnedBy(caller)) throw new Error(NOT_OWNED_YET);
     const url = input.url === null ? null : validateSubscriberUrl(input.url);
     const secret = input.secret;
@@ -1598,8 +1608,7 @@ export class EccosGateway extends DurableObject<Env> {
       throw new Error("invalid subscriber secret: pass null to clear it, never an empty string");
     }
     this.ctx.storage.transactionSync(() => {
-      // Time spent failing against the old target says nothing about the new one.
-      if (url !== (this.getConfigValue("SUBSCRIBER_WEBHOOK_URL") ?? null)) this.restartRetryCycles();
+      if ((url ?? accountUrl) !== (this.getConfigValue("SUBSCRIBER_WEBHOOK_URL") ?? accountUrl)) this.restartPending();
       const put = (key: string, value: string): void => {
         this.sql.exec(`INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)`, key, value);
       };
@@ -1620,18 +1629,22 @@ export class EccosGateway extends DurableObject<Env> {
     if (url !== null || this.hasPendingDeliveries()) this.wakeNow();
   }
 
-  /** The account's target changed: a WABA without its own gets a fresh try at the new one. */
-  accountTargetChanged(accountId: string): void {
+  /** The account's target changed, its URL or only its secret: a WABA without its own gets a fresh try at it. */
+  accountTargetChanged(accountId: string, urlChanged: boolean): void {
     const owner = this.ownerAccount();
     if ((owner !== null && owner !== accountId) || this.localTarget()) return;
-    this.restartRetryCycles();
+    if (urlChanged) this.restartPending();
     this.resetCircuit("config");
     if (this.hasPendingDeliveries()) this.wakeNow();
   }
 
-  /** Pending batches start their retry cycle afresh (`retry_started_at`, read by the proactive alerts). */
-  private restartRetryCycles(): void {
-    this.sql.exec("UPDATE deliveries SET retry_started_at = NULL WHERE status = 'pending'");
+  /** The forwarding URL changed: what pending batches spent on the old one says nothing about the new one, so they start again, due now. */
+  private restartPending(): void {
+    this.urlChanges++;
+    this.sql.exec(
+      "UPDATE deliveries SET attempts = 0, last_error = NULL, retry_started_at = NULL, next_attempt_at = ? WHERE status = 'pending'",
+      Date.now(),
+    );
   }
 
   /**
@@ -3706,6 +3719,8 @@ export class EccosGateway extends DurableObject<Env> {
      * Nothing else is held. A configured target that refuses keeps failing
      * and turns the gateway `unhealthy`, because that is a real fault.
      */
+    // Read before the target: a URL saved during any await from here on makes this drain's failures void.
+    const { urlChanges } = this;
     const target = await this.drainTarget();
     const forwardTo = target === "retry" ? null : target;
     // Without a mode nothing that could store content or send runs: those steps wait for one.
@@ -3737,14 +3752,18 @@ export class EccosGateway extends DurableObject<Env> {
     let workerError: unknown;
     let hasWorkerError = false;
     try {
-      // No new row starts past the budget, once the circuit opens or after a wipe; rows in flight finish.
+      // No new row starts past the budget, once the circuit opens, or after a wipe or a new URL; rows in flight finish.
       const deadline = Date.now() + FORWARD_BUDGET_MS;
       const wipes = this.wipes;
       const left = await runBoundedPool(
         rows,
         ALARM_MAX_CONCURRENCY,
-        (row) => this.processDelivery(row, maxAttempts, forwardTo as ForwardTarget),
-        () => Date.now() >= deadline || this.forwardCircuit().openUntil > Date.now() || this.wipes !== wipes,
+        (row) => this.processDelivery(row, maxAttempts, forwardTo as ForwardTarget, urlChanges),
+        () =>
+          Date.now() >= deadline ||
+          this.forwardCircuit().openUntil > Date.now() ||
+          this.wipes !== wipes ||
+          this.urlChanges !== urlChanges,
       );
       if (left > 0) {
         console.log(
@@ -3753,7 +3772,8 @@ export class EccosGateway extends DurableObject<Env> {
             area: "forward",
             event: "drain_yielded",
             wabaId: this.wabaIdForOps(),
-            reason: this.forwardCircuit().openUntil > Date.now() ? "circuit" : "budget",
+            reason:
+              this.urlChanges !== urlChanges ? "url_changed" : this.forwardCircuit().openUntil > Date.now() ? "circuit" : "budget",
             sent: rows.length - left,
             left,
           }),
@@ -4673,7 +4693,8 @@ export class EccosGateway extends DurableObject<Env> {
     };
   }
 
-  private async processDelivery(row: DeliveryRow, maxAttempts: number, target: ForwardTarget): Promise<void> {
+  /** `urlChanges` is the counter as it was when `target` was read. */
+  private async processDelivery(row: DeliveryRow, maxAttempts: number, target: ForwardTarget, urlChanges: number): Promise<void> {
     let ok = false;
     let error: string | null = null;
     let httpStatus: number | null = null;
@@ -4697,6 +4718,9 @@ export class EccosGateway extends DurableObject<Env> {
     const sent = threw || httpStatus !== null;
     const durationMs = sent ? Date.now() - startedAt : null;
     const attempts = row.attempts + 1;
+    // The batch already started again at the new URL: only a 2xx from the old one still counts.
+    const superseded = !ok && this.urlChanges !== urlChanges;
+    const exhausted = !superseded && attempts >= maxAttempts;
     // One line per attempt, never the payload: per-WABA volume, success rate and latency.
     // `durationMs` is the subscriber's answer time, `lagMs` the time since the webhook was stored.
     const attempt = {
@@ -4721,7 +4745,7 @@ export class EccosGateway extends DurableObject<Env> {
         durationMs,
         row.id,
       );
-    } else if (attempts >= maxAttempts) {
+    } else if (exhausted) {
       this.sql.exec(
         `UPDATE deliveries SET status='failed', attempts=?, last_error=?, finished_at=?, last_duration_ms=? WHERE id=?`,
         attempts,
@@ -4730,7 +4754,7 @@ export class EccosGateway extends DurableObject<Env> {
         durationMs,
         row.id,
       );
-    } else {
+    } else if (!superseded) {
       this.sql.exec(
         `UPDATE deliveries SET attempts=?, last_error=?, next_attempt_at=?, last_duration_ms=?,
            retry_started_at = CASE WHEN ? = 1 OR retry_started_at IS NULL THEN ? ELSE retry_started_at END WHERE id=?`,
@@ -4754,7 +4778,7 @@ export class EccosGateway extends DurableObject<Env> {
     console.warn(
       JSON.stringify({
         level: "warn",
-        event: attempts >= maxAttempts ? "delivery-failed" : "attempt-failed",
+        event: exhausted ? "delivery-failed" : "attempt-failed",
         ...attempt,
         error: error?.slice(0, 200) ?? null,
       }),

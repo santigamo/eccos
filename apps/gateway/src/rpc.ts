@@ -652,15 +652,16 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return (await this.getAccountWebhook(accountId)).url !== null;
   }
 
-  /** A change wakes the account's WABAs; one that cannot be woken drains on its next alarm. */
+  /** A change wakes the account's WABAs, and a new URL starts their pending batches again; one that
+   * cannot be reached drains on its next alarm, with the attempts it had. */
   async setAccountWebhook(
     input: SetSubscriberConfigInput,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number; changed: boolean }> {
     const account = requireAccountId(accountId, "accountId is required");
     const url = input.url === null ? null : validateSubscriberUrl(input.url);
-    const { changed, wabaIds } = await getControlPlaneStub(this.env).setAccountWebhook(account, { ...input, url });
-    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).accountTargetChanged(account)));
+    const { changed, urlChanged, wabaIds } = await getControlPlaneStub(this.env).setAccountWebhook(account, { ...input, url });
+    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).accountTargetChanged(account, urlChanged)));
     const unwoken = woken.filter((result) => result.status === "rejected").length;
     console.log(JSON.stringify({ level: "info", area: "rpc", event: "account_webhook_set", accountId: account, changed, unwoken }));
     return { ok: true, savedAt: Date.now(), changed };
@@ -968,7 +969,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     accountId: string,
   ): Promise<{ ok: true; savedAt: number }> {
     const { stub, caller } = await this.scoped(wabaId, accountId, { anyStatus: true });
-    await stub.setSubscriberConfig(input, caller);
+    const account = await this.accountWebhook(caller.accountId);
+    await stub.setSubscriberConfig(input, caller, account.url);
     const savedAt = Date.now();
     if (input.secret !== undefined) await getControlPlaneStub(this.env).cancelSubscriberSecretClaims(accountId, wabaId);
     return { ok: true, savedAt };
