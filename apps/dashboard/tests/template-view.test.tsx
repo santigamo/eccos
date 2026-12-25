@@ -157,6 +157,13 @@ describe("WhatsAppPreview", () => {
     expect(image("blob:1")).toContain('src="blob:1"');
   });
 
+  test("a zero-padded number takes its value, as the sent message does", () => {
+    const render = (bodyValues: Record<string, string>) =>
+      renderToStaticMarkup(<WhatsAppPreview businessName="Eccos" header={null} body="Hi {{01}}" bodyValues={bodyValues} />);
+    expect(render({ "1": "Ana" })).toContain("Hi Ana");
+    expect(render({})).toContain("{{01}}");
+  });
+
   test("an unfilled placeholder shows as itself; a media header without an example is a placeholder", () => {
     const html = renderToStaticMarkup(
       <WhatsAppPreview businessName="Biz" header={{ format: "VIDEO", exampleUrl: null }} body="Hi {{1}}" />,

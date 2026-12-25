@@ -11,6 +11,7 @@ import {
   ReplyIcon,
   StoreIcon,
 } from "lucide-react";
+import { variableKey } from "@eccos/core/template-rules";
 import { useMessages, useTimes } from "../../i18n/context";
 import { parseWhatsApp, type WaNode } from "../../lib/whatsapp-format";
 import { templates } from "../../messages/templates";
@@ -88,7 +89,7 @@ function WaText({
       case "text":
         return node.text;
       case "var": {
-        const value = values[node.key];
+        const value = values[variableKey(node.key)];
         if (!value) {
           return (
             <span key={key} className="text-(--wa-link)">
