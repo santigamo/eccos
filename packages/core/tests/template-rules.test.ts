@@ -627,6 +627,51 @@ describe("validateTemplateEdit", () => {
   });
 });
 
+describe("a button url is https://", () => {
+  const draft = { name: "order_update", language: "en_US", category: "UTILITY", bodyText: "Hi there" };
+  const authoring = {
+    validateTemplateDraft: (buttons: unknown[]) => validateTemplateDraft({ ...draft, buttons }),
+    validateTemplateEdit: (buttons: unknown[]) => validateTemplateEdit({ ...draft, templateId: "555", buttons }),
+  };
+
+  test("the form refuses http://, static or dynamic", () => {
+    for (const url of ["http://x.co", "http://x.co/{{1}}"]) {
+      expect(analyzeDraftButtons([{ text: "Go", url, exampleUrl: "https://x.co/42" }]), url).toEqual({
+        ok: false,
+        reason: "Button 1's URL must start with https://.",
+        rule: { code: "button-url-scheme", n: 1 },
+      });
+    }
+  });
+
+  for (const [name, validate] of Object.entries(authoring)) {
+    test(`${name} refuses an http:// url and an http:// example url`, () => {
+      expect(() => validate([{ text: "Go", url: "http://x.co" }])).toThrow("button url must be https");
+      expect(() => validate([{ text: "Go", url: "https://x.co/{{1}}", exampleUrl: "http://x.co/42" }])).toThrow(
+        "button example url must be https",
+      );
+    });
+
+    test(`${name} accepts https:// urls, static and dynamic`, () => {
+      const buttons = [
+        { text: "Open", url: "https://x.co" },
+        { text: "Track", url: "https://x.co/{{1}}", exampleUrl: "https://x.co/42" },
+      ];
+      expect(validate(buttons).buttons).toEqual(buttons);
+    });
+  }
+
+  test("a template already at Meta with an http:// button still reads as sendable", () => {
+    const row = analyzeTemplate({
+      components: [
+        bodyComponent("Hi there"),
+        { type: "BUTTONS", buttons: [{ type: "URL", text: "Track", url: "http://x.co/{{1}}" }] },
+      ],
+    });
+    expect(row).toMatchObject({ kind: "ready", buttons: [{ index: 0, urlPrefix: "http://x.co/" }] });
+  });
+});
+
 describe("button url and header link bounds", () => {
   const draft = { name: "order_update", language: "en_US", category: "UTILITY", bodyText: "Hi there" };
   const url = (length: number) => `https://e.cc/${"x".repeat(length - "https://e.cc/".length)}`;

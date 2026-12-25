@@ -568,7 +568,7 @@ export function analyzeDraftButtons(buttons: DraftButton[]): DraftAnalysis {
     if (!url) {
       return { ok: false, reason: `Button ${index + 1} needs a URL.`, rule: { code: "button-url-missing", n: index + 1 } };
     }
-    if (!/^https?:\/\//.test(url)) {
+    if (!/^https:\/\//.test(url)) {
       return {
         ok: false,
         reason: `Button ${index + 1}'s URL must start with https://.`,
@@ -1034,7 +1034,7 @@ function validateTemplateContent(record: Record<string, unknown>): TemplateConte
     if (typeof button.url !== "string") throw new Error("every button needs a url");
     const url = button.url.trim();
     if (!url) throw new Error("every button needs a url");
-    if (!/^https?:\/\//.test(url)) throw new Error("button url must be https");
+    if (!/^https:\/\//.test(url)) throw new Error("button url must be https");
     if (url.length > MAX_BUTTON_URL_LENGTH) throw new Error("button url is at most 2000 characters");
     if (/[\n\t]/.test(text) || /[\n\t]/.test(url)) {
       throw new Error("buttons cannot contain line breaks");
@@ -1047,7 +1047,7 @@ function validateTemplateContent(record: Record<string, unknown>): TemplateConte
       }
       const example = button.exampleUrl.trim();
       if (!example) throw new Error("a dynamic URL button needs an example url");
-      if (!/^https?:\/\//.test(example)) {
+      if (!/^https:\/\//.test(example)) {
         throw new Error("button example url must be https");
       }
     } else if (button.exampleUrl !== undefined && button.exampleUrl !== "") {
