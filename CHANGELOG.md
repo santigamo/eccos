@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### A stopped broadcast leaves no recipient sending
+
+- A recipient whose send was cut by a restart (a deploy does that) stayed `sending` forever, with its template values
+  kept, when its broadcast was then cancelled or halted, or its WhatsApp account removed. It now ends as `unknown`,
+  without the values, about a minute after the send started. A send still in flight settles as before, and nothing is
+  sent twice.
+
 ### Templates with an image, a video or a document
 
 - The console creates and edits templates with a media header: JPG or PNG up to 5 MB, MP4 up to 16 MB, PDF up to 16 MB.
