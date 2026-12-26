@@ -934,6 +934,17 @@ describe("business-scoped user ids (BSUID)", () => {
     ]);
   });
 
+  it("forwards the phone number a phone-less sender shares, with its origin", () => {
+    const contacts = [{ origin: "contact_request", phones: [{ phone: "+34600000000", wa_id: "34600000000", type: "CELL" }] }];
+    const [event] = parseMetaWebhook(
+      envelope({
+        contacts: CONTACTS,
+        messages: [{ from_user_id: BSUID, id: "wamid.C", timestamp: TS_SEC, type: "contacts", contacts }],
+      }),
+    );
+    expect(event).toMatchObject({ type: "message", from: BSUID, fromUserId: BSUID, messageType: "contacts", contacts });
+  });
+
   it("keeps the phone number as `from` and adds `fromUserId` when Meta sends both", () => {
     const [event] = parseMetaWebhook(
       envelope({

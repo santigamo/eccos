@@ -1,6 +1,6 @@
 ---
 title: "Connecting a number: troubleshooting"
-description: "Fix the errors Meta shows when you connect a WhatsApp Business app number to Eccos (coexistence): #2655122, #3441060, #2655123, #4563004, the QR code step and its access code, an expired attempt and a number that is greyed out."
+description: "Fix the errors Meta shows when you connect a WhatsApp Business app number to Eccos (coexistence): #2655122, #3441060, #2655123, #4563004, the QR code step and its access code, an expired attempt and a number that is greyed out. Also payment errors in Meta and the blue badge."
 ---
 
 This page is for numbers you connect with **"In WhatsApp Business"** and **Open Meta**
@@ -57,6 +57,10 @@ refused the number, which of these it named, then opens the matching fix.
   page.
 - **My number is new to the WhatsApp Business app.** Meta usually wants about a week of real use in
   the app before it allows coexistence.
+- **Meta says #141006, a payment method error, but I pay for Eccos.** They are separate payments.
+  See [#141006](#payment-method-error-141006).
+- **Can my number get the blue badge?** Usually only through Meta Verified, which is paid, while the
+  number is in the WhatsApp Business app. See [the blue badge](#the-blue-badge).
 
 ## "Not eligible: can't be shared with the app" (#2655122)
 
@@ -267,6 +271,35 @@ WhatsApp Business app shows no restriction.
 
 Do not link the WhatsApp account to another portfolio from **WhatsApp accounts** → **Add**: that
 moves the number, and Meta warns it may lose Meta Verified.
+
+## Payment method error (#141006)
+
+**What it means.** Your WhatsApp account has no payment method that Meta can charge. You can still
+answer customers who write to you, but Meta blocks the conversations you start, such as templates.
+
+This is not your Eccos subscription. Eccos charges you for Eccos, and Meta charges you directly for
+paid WhatsApp messages, such as templates, so paying one does not fix the other.
+
+**Fix it.** In Meta Business Settings, open **Billing and payments**, then **Accounts**, and pick your
+WhatsApp account. Under **Payment methods**, add a valid one and choose **Set as default**. A card on
+an ad account does not count. If the error stays, follow
+[sending fails with #10 or 2593184](#sending-fails-with-10-or-2593184).
+
+## The blue badge
+
+Two different things put a blue badge on a business in WhatsApp:
+
+- **Official Business Account.** Free, and Meta decides each request. Meta asks for at least 30 days
+  on the WhatsApp Business Platform, a verified business portfolio and an approved display name. It
+  [does not give it to WhatsApp Business app numbers](https://developers.facebook.com/documentation/business-messaging/whatsapp/official-business-accounts).
+  Meta does not name coexistence there, but
+  [other WhatsApp providers](https://docs.360dialog.com/partner/onboarding/whatsapp-coexistence) say
+  it rules out coexistence numbers too.
+- **Meta Verified.** A paid Meta subscription, and the usual option with coexistence. You subscribe in
+  the WhatsApp Business app, if Meta offers it to your business.
+
+You do not need a badge to send or receive messages through Eccos, and Eccos cannot grant one or
+speed up Meta's review.
 
 ## "Eccos asked Meta to import … and could not confirm that Meta started it"
 
