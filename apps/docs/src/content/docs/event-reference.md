@@ -48,7 +48,9 @@ of the interactive button or list row.
 ```
 
 `from` is the customer's phone number, or their BSUID when Meta withholds the number; `fromUserId`
-carries the BSUID whenever Meta sends one. `profileName` is the WhatsApp profile name, if any.
+carries the BSUID whenever Meta sends one. Treat `from` as text, not as a number, and
+[answer a BSUID](/sending-messages#customers-without-a-visible-phone-number) like a phone number.
+`profileName` is the WhatsApp profile name, if any.
 
 `replyTo` is the id of the message the customer replied to: the template or interactive
 message whose button they tapped, the message they quoted, or the product message they asked about. It is absent otherwise. When `replyTo` is a message a
