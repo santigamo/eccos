@@ -46,6 +46,14 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 
 Meta's error `message` and `error_data` are never logged: they can echo the recipient or content.
 
+### Worker: template writes (`/v1/wabas/:wabaId/templates[/:templateId]`, `/template-samples`)
+
+| `event` | When | Fields |
+|---|---|---|
+| `template_create`, `template_edit`, `template_delete`, `template_sample` | One per request with a valid key and a well-formed WABA id | `wabaId`. When Meta refused or did not answer (`status` 502, the ownership reads of an edit or delete included): the same `httpStatus` and error codes as `outbound_send`. Refused by Eccos: `reason` (`unknown_waba`, `account_suspended`, `waba_suspended`, `subscription_required`, `invalid_body`, `unsupported_field`, `invalid_file`, `too_large`, `unknown_template`, `rate_limited`, `unconfigured`) |
+
+The template's text, examples, sample handles and id are never logged.
+
 ### Worker: `GET /v1/wabas/:wabaId/events`
 
 | `event` | When | Fields |

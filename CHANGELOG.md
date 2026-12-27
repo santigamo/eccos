@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Templates by API
+
+- An account API key can create, edit and delete a WABA's templates (`POST /v1/wabas/{wabaId}/templates`,
+  `POST` and `DELETE /v1/wabas/{wabaId}/templates/{templateId}`) and upload a header sample
+  (`POST /v1/wabas/{wabaId}/template-samples`). The body is Meta's own template object, so quick replies, Flow
+  buttons and carousels work. A delete removes one translation, never every language of the name.
+- An edit or delete of a template that is not in the WABA is a `404` and changes nothing. These calls are refused
+  when a send would be (`402`, `403`), and have a rate limit of their own, apart from messages.
+- On an existing install, samples need `META_APP_ID` on the gateway; without it they answer `503`.
+
 ### A stopped broadcast leaves no recipient sending
 
 - A recipient whose send was cut by a restart (a deploy does that) stayed `sending` forever, with its template values

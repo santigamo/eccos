@@ -15,13 +15,17 @@ Every error body has `"ok": false` and an `error` field.
 | 400 | Several numbers and none chosen | `"phoneNumberId is required when a WABA has more than one phone"` |
 | 400 | URL and body name different numbers | `"phone selector mismatch"` |
 | 400 | Malformed `Idempotency-Key` | `"Idempotency-Key must be 1-255 printable ASCII characters"` |
+| 400 | [Template](/sending-messages#create-a-template) field the call does not take | `"unsupported field \"<field>\": expected <the fields it takes>"` |
+| 400 | [Header sample](/sending-messages#upload-a-header-sample) of another type | `"unsupported Content-Type: expected image/jpeg, image/png, video/mp4, application/pdf"` |
 | 401 | Missing, unknown or revoked key | `"unauthorized"` |
 | 402 | Workspace whose sending is paused | `"this workspace has no active subscription, so it cannot send messages"`, with `"code": "subscription_required"` |
 | 403 | Workspace suspended by Eccos | `"this account is suspended, so it cannot send messages"`, with `"code": "account_suspended"` |
 | 403 | WABA suspended by Eccos | `"this WABA is suspended, so it cannot send messages"`, with `"code": "waba_suspended"` |
 | 404 | WABA unknown, malformed, not yours, or not active | `"WABA is not configured"` |
 | 404 | Number not in this WABA | `"phone number is not registered to this WABA"` |
+| 404 | Template not in this WABA | `"template not found"` |
 | 409 | Idempotency key in progress or unknown outcome | see [Idempotency](/idempotency) |
+| 413 | Template body or header sample too large | `"request body is too large"` |
 | 422 | Idempotency key reused with a different body | `"idempotency_key_reused"` |
 | 429 | Rate limit | `"rate limited"` |
 | 429 | Export repeated within its cooldown | `"export rate limited"`, see [Export cooldown](#export-cooldown) |
@@ -39,21 +43,24 @@ this; `error` is Meta's body unchanged, hence the doubled `error`
 
 When the outcome is unknown the body also has `"outcome": "unknown"`, and `error` may be Meta's
 JSON, a string (network error or timeout), or `null` (a non-JSON 5xx). Unknown also covers a
-Meta 2xx that carries no message id.
+Meta 2xx that carries no message id. [Template writes](/sending-messages#errors-and-limits) answer the
+same way, except that a Meta 2xx is unknown only when its body is not JSON.
 
 A `402` answers every send of a workspace whose sending is paused because its subscription ended
-or it was paused: messages, [broadcasts](/bulk-sending) and [scheduled sends](/scheduled-sends).
-Nothing reaches Meta. A failed payment that is still being retried never pauses sending. Incoming
-messages are still received, and sending works again as soon as the subscription is active.
+or it was paused: messages, [broadcasts](/bulk-sending) and [scheduled sends](/scheduled-sends). It
+also answers [template writes](/sending-messages#create-a-template). Nothing reaches Meta. A failed
+payment that is still being retried never pauses sending. Incoming messages are still received, and
+sending works again as soon as the subscription is active.
 
 A `403` with `account_suspended` answers every send of a workspace Eccos suspended for a policy
-reason, whatever its subscription: messages, broadcasts and scheduled sends. Nothing reaches Meta,
-events are kept but not pushed to your webhook, and no number can be connected. Contact support.
+reason, whatever its subscription: messages, broadcasts, scheduled sends and template writes. Nothing
+reaches Meta, events are kept but not pushed to your webhook, and no number can be connected. Contact
+support.
 
 A `403` with `waba_suspended` answers every send of one WABA that Eccos suspended for a policy reason:
-messages, read receipts, broadcasts and scheduled sends. Nothing reaches Meta. The WABA still
-receives, its events still reach your webhook, and your other WABAs keep sending. Removing it or
-connecting it again does not lift the suspension. Contact support.
+messages, read receipts, broadcasts, scheduled sends and template writes. Nothing reaches Meta. The
+WABA still receives, its events still reach your webhook, and your other WABAs keep sending. Removing
+it or connecting it again does not lift the suspension. Contact support.
 
 Eccos does not validate the message itself (template name, parameters, media). Meta does, and
 its verdict comes back as a `502`.
@@ -70,6 +77,11 @@ it is approximate rather than an exact global counter. Over the limit you get `4
 
 [Read receipts and typing indicators](/sending-messages#read-receipts-and-typing) have a limit of the
 same size, counted apart, so they never use up the messages you can send.
+
+[Template writes](/sending-messages#create-a-template) (create, edit, delete and sample upload) share
+another limit of that size, also counted apart from messages. An edit or delete of a template that is
+not in the WABA counts, and so does a sample refused for its size; a request refused with any other
+`400`, `404` or `413` does not.
 
 ## Export cooldown
 
