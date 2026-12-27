@@ -2630,15 +2630,14 @@ export function validateAccountNoticesInput(input: unknown): { enabled: boolean 
   return { enabled };
 }
 
-/** Turn the workspace's notices on or off, under the same permission and step-up as `setAccountWebhook`. */
+/** Turn the workspace's notices on or off. Always with step-up: a number can forward to its own target when the account has none. */
 export const setAccountNotices = createServerFn({ method: "POST" })
   .validator(validateAccountNoticesInput)
   .handler(
     ({ data }): Promise<Result<boolean>> =>
       withGateway(async (gateway) => {
         const { accountId } = await resolveOrganizationAccount(gateway);
-        const existing = (await gateway.getAccountWebhook(accountId)).url !== null;
-        const actor = await requireActor(existing ? "forwarding-target" : "configure");
+        const actor = await requireActor("forwarding-target");
         const audit = (outcome: "success" | "failed") =>
           auditEvent({
             action: "account_notices_write",

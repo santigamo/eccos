@@ -65,7 +65,7 @@ Who gets them:
   until an owner or admin turns on **Template and number notices** in the console, under
   **Webhooks**. One switch covers the five types, and it applies from then on: notices already
   queued still go out, and earlier changes are not sent. If you set up two-factor authentication,
-  moving it asks for your code once a forwarding URL is set.
+  moving it asks for your code.
 - **[Platforms](/platforms)** always get them.
 - **A number whose address for Make, n8n or Zapier you saved in the setup wizard since this setting
   exists** gets WhatsApp events only, whatever the switch says and on a platform too, because those

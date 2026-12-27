@@ -2916,13 +2916,9 @@ describe("setAccountWebhook and setAccountNotices", () => {
     for (const enabled of [undefined, null, "true", 1]) expect(() => setAccountNotices({ data: { enabled } as never })).toThrow(/boolean/);
   });
 
-  test("the notices write takes what changing the webhook takes: the role, and step-up once there is a target", async () => {
-    const first = accountBinding(null);
+  test("the notices write takes the role and step-up, also while only a number's own target can exist", async () => {
+    const writes = accountBinding(null);
     fakeStepUpRefusal = "reauth-required";
-    expect(await setAccountNotices({ data: { enabled: false } })).toEqual({ ok: true, data: false });
-    expect(first).toHaveLength(1);
-
-    const writes = accountBinding("https://hooks.example.com/eccos");
     expect(await setAccountNotices({ data: { enabled: false } })).toMatchObject({ ok: false, kind: "forbidden", reason: "reauth-required" });
     fakeStepUpRefusal = null;
     fakeDeniedActions = new Set(["configure", "administer", "erase"]);
