@@ -187,8 +187,9 @@ describe("activation", () => {
     await runInDurableObject(gatewayStub(), (i: EccosGateway) => i.captureSyncPayload(["history"], JSON.stringify(history)));
     await runAlarm();
     await runAlarm();
-    const forwarded = await runInDurableObject(gatewayStub(), (i: EccosGateway) => i.sql.exec("SELECT status FROM deliveries").toArray());
-    expect(forwarded).toEqual([{ status: "delivered" }]);
+    const taken = await runInDurableObject(gatewayStub(), (i: EccosGateway) =>
+      i.sql.exec("SELECT id FROM messages WHERE history_forwarded_at > 0").toArray());
+    expect(taken).toHaveLength(1);
     expect((await funnel()).funnel.activatedAt).toBeNull();
   });
 

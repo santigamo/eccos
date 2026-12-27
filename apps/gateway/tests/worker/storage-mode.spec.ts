@@ -129,7 +129,7 @@ async function fill(wabaId: string): Promise<void> {
   expect(await post(wabaId, history(`wamid.H.${wabaId}`))).toBe(200);
   expect((await send(wabaId, `to-${PHONE}`)).status).toBe(200);
   await runAlarm(stub(wabaId));
-  // The first one queued the imported history: this one forwards it.
+  // Live events go first: this one sends the imported history.
   await runAlarm(stub(wabaId));
   expect((await schedule(wabaId, `visit-${PHONE}`)).status).toBe(201);
   expect((await broadcast(wabaId)).status).toBe(202);
