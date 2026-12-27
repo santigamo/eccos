@@ -9,7 +9,7 @@ import { getGatewayStubForWaba } from "../../src/gateway-stub";
 import { provisionWaba } from "../../src/provisioning";
 import { GatewayRPC } from "../../src/rpc";
 import { purgeRemovedWabas } from "../../src/waba-purge";
-import { alarmOf, bootstrapAccount, holdAlarms, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { alarmOf, bootstrapAccount, holdAlarms, setNotices, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 /**
  * The operator's suspension of one WABA (`waba-suspension.ts`): its sends answer 403
@@ -243,6 +243,7 @@ describe("a suspended WABA", () => {
   });
 
   it("still ingests and forwards what arrives, with its status unchanged", async () => {
+    await setNotices(false);
     await sendOne();
     await suspend("policy_violation");
     const timestamp = String(Math.floor(Date.now() / 1000));
@@ -326,9 +327,7 @@ describe("a suspended WABA", () => {
 });
 
 describe("GatewayRPC.setWabaSuspension", () => {
-  beforeEach(() => rpc().setPlatformEnabled(TEST_ACCOUNT_ID, true));
-
-  it("logs and tells the platform once per change: a repeat does nothing, another reason keeps the date and is only logged", async () => {
+  it("logs and tells the account once per change: a repeat does nothing, another reason keeps the date and is only logged", async () => {
     expect(await suspend(null)).toBeNull();
     const first = await suspend("policy_violation");
     expect(first).toEqual({ reason: "policy_violation", at: expect.any(Number) });

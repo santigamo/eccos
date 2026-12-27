@@ -13,7 +13,7 @@ import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { HELD_MAX_AGE_MS, HELD_MAX_EVENTS } from "../../src/held-webhooks";
 import { provisionWaba, reconcileWaba } from "../../src/provisioning";
 import { GatewayRPC } from "../../src/rpc";
-import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, runAlarm, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, runAlarm, setNotices, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 let log: ReturnType<typeof vi.spyOn>;
 let warn: ReturnType<typeof vi.spyOn>;
@@ -95,6 +95,7 @@ async function fail() {
 
 describe("held webhooks", () => {
   it("holds events while a WABA re-provisions and forwards them once it is active", async () => {
+    await setNotices(false);
     await gatewayStub().saveConfig({ SUBSCRIBER_WEBHOOK_URL: SUBSCRIBER_URL });
     await reprovision();
 
@@ -206,6 +207,7 @@ describe("held webhooks", () => {
   });
 
   it("holds events of a failed WABA and forwards them once a re-check activates it", async () => {
+    await setNotices(false);
     await gatewayStub().saveConfig({ SUBSCRIBER_WEBHOOK_URL: SUBSCRIBER_URL });
     await fail();
 

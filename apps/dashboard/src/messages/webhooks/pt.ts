@@ -120,6 +120,17 @@ export const pt: WebhooksCopy = {
       "Remover o destino de reenvio do espaço de trabalho? Os números sem destino próprio deixam de reenviar, e os eventos deles esperam na fila em vez de falhar contra um destino que não existe mais. O segredo de assinatura é mantido.",
   },
 
+  besides: {
+    heading: "Além das mensagens, enviar",
+    notices: {
+      title: "Avisos de modelos e números",
+      detail: "Um modelo recusado, um número desconectado…",
+      platform: "Sempre ativos em uma plataforma.",
+      readOnly: "Só proprietários e admins podem mudar isso.",
+      guide: "Ver o que chega",
+    },
+  },
+
   returnOrigin: {
     title: "Origem de retorno",
     body: "Para onde seus clientes voltam depois de conectar o WhatsApp com uma sessão de conexão. Uma origem https, sem caminho: todo returnUrl que você enviar precisa estar nela.",

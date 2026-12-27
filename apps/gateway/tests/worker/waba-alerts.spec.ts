@@ -10,7 +10,7 @@ import type { EccosGateway } from "../../src/gateway";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
 import { GatewayRPC } from "../../src/rpc";
 import worker from "../../src/worker";
-import { alarmOf, bootstrapAccount, holdAlarms, TEST_ACCOUNT_ID } from "./helpers";
+import { alarmOf, bootstrapAccount, holdAlarms, setNotices, TEST_ACCOUNT_ID } from "./helpers";
 
 /**
  * Meta's WABA-level fields beside `messages`: `message_template_status_update` reaches the
@@ -39,7 +39,6 @@ beforeEach(async () => {
   await bootstrapAccount(TEST_ACCOUNT_ID, WABA, [{ phoneNumberId: "PN_ALERTS" }]);
   await holdAlarms(getGatewayStubForWaba(env, WABA));
   await new GatewayRPC(createExecutionContext(), env).setAccountWebhook({ url: HOOK }, TEST_ACCOUNT_ID);
-  await new GatewayRPC(createExecutionContext(), env).setPlatformEnabled(TEST_ACCOUNT_ID, true);
   forwarded = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
@@ -55,7 +54,12 @@ afterEach(async () => {
 });
 
 describe("message_template_status_update", () => {
-  it("reaches the account's webhook as a template_status notice that never activates the account", async () => {
+  it.each([
+    ["an account with notices on", true],
+    ["a platform with them off", false],
+  ])("reaches the webhook of %s as a template_status notice that never activates the account", async (_name, notices) => {
+    await setNotices(notices);
+    await new GatewayRPC(createExecutionContext(), env).setPlatformEnabled(TEST_ACCOUNT_ID, !notices);
     const res = await exports.default.fetch(await signed(rejected.payload));
     expect(res.status).toBe(200);
 
@@ -81,8 +85,8 @@ describe("message_template_status_update", () => {
     expect(await data((i) => i.getCounts().inbound)).toBe(0);
   });
 
-  it("for an account that is not a platform queues nothing, and the log says so", async () => {
-    await new GatewayRPC(createExecutionContext(), env).setPlatformEnabled(TEST_ACCOUNT_ID, false);
+  it("for an account with notices off queues nothing, and the log says so", async () => {
+    await setNotices(false);
     const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
 
     expect((await exports.default.fetch(await signed(rejected.payload))).status).toBe(200);

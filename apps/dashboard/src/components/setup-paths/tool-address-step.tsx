@@ -15,7 +15,9 @@ import { PLACEHOLDERS, type Tool } from "./tool-guides";
 /**
  * 2.B2: the tool's clicks, then its address saved as this WABA's forwarding
  * target, through the same server function /webhooks uses. The secret is left
- * as it is: an untouched secret means keep.
+ * as it is: an untouched secret means keep. Make, n8n and Zapier get messages
+ * only, since their flows take every POST for a customer's message; the
+ * customer's own system (`other`) gets everything.
  */
 export function ToolAddressStep({
   tool,
@@ -47,7 +49,7 @@ export function ToolAddressStep({
     setError(null);
     try {
       const target = url.trim();
-      const res = await withStepUp(() => setSubscriberConfig({ data: { url: target, wabaId } }));
+      const res = await withStepUp(() => setSubscriberConfig({ data: { url: target, wabaId, messagesOnly: tool !== "other" } }));
       if (res.ok) onSaved(target, res.data.savedAt);
       else setError(friendlyFailure(res, m.address.failed, e.failure));
     } finally {

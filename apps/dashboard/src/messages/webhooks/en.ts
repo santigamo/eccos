@@ -121,6 +121,18 @@ export const en = {
       "Remove the workspace's forwarding target? Numbers without their own target forward nothing afterwards, and their events wait in the queue instead of failing against a destination that is gone. The signing secret is kept.",
   },
 
+  /** What the target gets besides messages, in its panel: a row per switch. */
+  besides: {
+    heading: "Besides messages, send",
+    notices: {
+      title: "Template and number notices",
+      detail: "A rejected template, a disconnected number…",
+      platform: "Always on for a platform.",
+      readOnly: "Only owners and admins can change it.",
+      guide: "See what arrives",
+    },
+  },
+
   /** A platform's return origin: where its connect sessions send customers back. Shown to platforms only. */
   returnOrigin: {
     title: "Return origin",

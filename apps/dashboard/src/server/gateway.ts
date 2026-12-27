@@ -110,7 +110,7 @@ import type {
   SendReactionInput,
   SendTextInput,
   SendTextResult,
-  SetSubscriberConfigInput,
+  SetWabaSubscriberInput,
   SubscriberConfig,
   AccountWebhook,
   PlatformSettings,
@@ -177,7 +177,7 @@ export type {
   SendTestFailureCode,
   SendTextFailureCode,
   SendTextResult,
-  SetSubscriberConfigInput,
+  SetWabaSubscriberInput,
   SubscriberConfig,
   AccountWebhook,
   PlatformSettings,
@@ -659,7 +659,7 @@ function validateWabaInput(input: unknown): { wabaId: string } {
 
 /**
  * The forwarding-target write, in the vocabulary the contract now speaks
- * ({@link SetSubscriberConfigInput}): every field states ONE intention.
+ * ({@link SetWabaSubscriberInput}): every field states ONE intention.
  *
  * `url` is a string to set the target and `null` to REMOVE it. It used to be
  * `required`, so the console had no way to say "stop forwarding" at all — the
@@ -672,8 +672,10 @@ function validateWabaInput(input: unknown): { wabaId: string } {
  * cleared one the same request. Clearing has its own spelling now, so the
  * ambiguity has nowhere left to live — and a caller that sends `""` is stating
  * something it cannot mean, which is worth an error rather than a guess.
+ *
+ * `messagesOnly` belongs to a number's own target; the workspace's write drops it.
  */
-function validateSubscriberInput(input: unknown): SetSubscriberConfigInput & DashboardScopeInput {
+function validateSubscriberInput(input: unknown): SetWabaSubscriberInput & DashboardScopeInput {
   const record = inputRecord(input);
   if (record.url !== null && (typeof record.url !== "string" || record.url.trim() === "")) {
     throw new Error("url must be a non-empty string, or null to remove the target");
@@ -684,12 +686,16 @@ function validateSubscriberInput(input: unknown): SetSubscriberConfigInput & Das
   if (typeof record.secret === "string" && record.secret.trim() === "") {
     throw new Error("secret cannot be empty: pass null to remove it, or omit it to keep the stored one");
   }
+  if (record.messagesOnly !== undefined && typeof record.messagesOnly !== "boolean") {
+    throw new Error("messagesOnly must be a boolean");
+  }
   const wabaId = optionalWabaId(record.wabaId);
   const url = record.url === null ? null : (record.url as string).trim();
   const secret = typeof record.secret === "string" ? record.secret.trim() : record.secret;
   return {
     url,
     ...(secret === undefined ? {} : { secret }),
+    ...(record.messagesOnly === undefined ? {} : { messagesOnly: record.messagesOnly }),
     ...(wabaId ? { wabaId } : {}),
   };
 }
@@ -2596,7 +2602,7 @@ export const setAccountWebhook = createServerFn({ method: "POST" })
         const { accountId } = await resolveOrganizationAccount(gateway);
         const existing = (await gateway.getAccountWebhook(accountId)).url !== null;
         const actor = await requireActor(existing ? "forwarding-target" : "configure");
-        const { wabaId: _wabaId, ...input } = data;
+        const { wabaId: _wabaId, messagesOnly: _messagesOnly, ...input } = data;
         const audit = (outcome: "success" | "failed", changed: boolean | null) =>
           auditEvent({
             action: "subscriber_config_write",
@@ -2613,6 +2619,40 @@ export const setAccountWebhook = createServerFn({ method: "POST" })
           return saved;
         } catch (err) {
           audit("failed", null);
+          throw err;
+        }
+      }),
+  );
+
+export function validateAccountNoticesInput(input: unknown): { enabled: boolean } {
+  const { enabled } = inputRecord(input);
+  if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean");
+  return { enabled };
+}
+
+/** Turn the workspace's notices on or off. Always with step-up: a number can forward to its own target when the account has none. */
+export const setAccountNotices = createServerFn({ method: "POST" })
+  .validator(validateAccountNoticesInput)
+  .handler(
+    ({ data }): Promise<Result<boolean>> =>
+      withGateway(async (gateway) => {
+        const { accountId } = await resolveOrganizationAccount(gateway);
+        const actor = await requireActor("forwarding-target");
+        const audit = (outcome: "success" | "failed") =>
+          auditEvent({
+            action: "account_notices_write",
+            actorUserId: actor.session.userId,
+            organizationId: actor.organizationId,
+            accountId,
+            resource: { notices: data.enabled ? "on" : "off" },
+            outcome,
+          });
+        try {
+          const saved = await gateway.setAccountNotices(accountId, data.enabled);
+          audit("success");
+          return saved;
+        } catch (err) {
+          audit("failed");
           throw err;
         }
       }),
