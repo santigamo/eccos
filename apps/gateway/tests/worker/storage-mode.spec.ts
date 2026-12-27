@@ -707,6 +707,7 @@ describe("turning it off", () => {
     expect((await schedule(TEST_WABA_ID, "visit-2")).status).toBe(201);
     expect((await broadcast(TEST_WABA_ID)).status).toBe(202);
     await post(TEST_WABA_ID, message("wamid.AFTER"));
+    await vi.waitFor(async () => expect(await rows(TEST_WABA_ID, "SELECT 1 FROM held_webhooks")).toEqual([]));
 
     expect(await rows(TEST_WABA_ID, "SELECT id FROM messages WHERE direction = 'in'")).toContainEqual({ id: "wamid.AFTER" });
     expect(await rows(TEST_WABA_ID, "SELECT id FROM messages WHERE id LIKE 'wamid.IN.%' OR id LIKE 'wamid.H.%'")).toEqual([]);
