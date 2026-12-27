@@ -1536,17 +1536,18 @@ export class EccosControlPlane extends DurableObject<Env> {
     return { changed: true, before, wabaIds };
   }
 
-  /** The account's own preference, as `setAccountNotices`. Returns the WABAs to start, which is all of them when it is on:
-   * turned on again, it retries what the subscriber did not take. */
-  setAccountHistory(accountId: string, enabled: boolean): string[] {
+  /** The account's own preference, as `setAccountNotices`. Returns what it was, and the WABAs to start, which is all of them
+   * when it is on: turned on again, it retries what the subscriber did not take. */
+  setAccountHistory(accountId: string, enabled: boolean): { before: boolean; wabaIds: string[] } {
     const id = this.requireAccount(accountId);
+    const before = this.sql.exec("SELECT history_enabled_at FROM accounts WHERE account_id = ?", id).one().history_enabled_at !== null;
     this.sql.exec(
       "UPDATE accounts SET history_enabled_at = CASE WHEN ? THEN COALESCE(history_enabled_at, ?) END WHERE account_id = ?",
       enabled ? 1 : 0,
       Date.now(),
       id,
     );
-    return enabled ? this.wabaIdsOf(id) : [];
+    return { before, wabaIds: enabled ? this.wabaIdsOf(id) : [] };
   }
 
   private wabaIdsOf(accountId: string): string[] {

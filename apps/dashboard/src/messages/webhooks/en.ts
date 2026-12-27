@@ -137,6 +137,7 @@ export const en = {
       retry: "Send again",
     },
     readOnly: "Only owners and admins can change it.",
+    failed: "Could not save the change right now. Please try again.",
     guide: "See what arrives",
   },
 

@@ -135,6 +135,7 @@ export const es: WebhooksCopy = {
       retry: "Volver a enviar",
     },
     readOnly: "Solo los propietarios y admins pueden cambiarlo.",
+    failed: "Ahora mismo no se puede guardar el cambio. Inténtalo de nuevo.",
     guide: "Ver qué llega",
   },
 

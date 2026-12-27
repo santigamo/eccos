@@ -560,15 +560,29 @@ it("sends no batch to a target that was replaced while it was being signed", asy
   expect(batches).toEqual([]);
 });
 
-it("fails when a WABA cannot be started, and starts it when asked again", async () => {
+it.each([false, true])("fails when a WABA cannot be started, stays as it was (%s), and starts it when asked again", async (before) => {
   await setTarget();
+  await setHistory(before);
   await importTexts(2);
   const start = await data((i) => vi.spyOn(Object.getPrototypeOf(i) as EccosGateway, "startHistory").mockImplementationOnce(() => { throw new Error("unreachable"); }));
   await expect(setHistory(true)).rejects.toThrow("try again");
+  expect((await rpc().getAccountWebhook(TEST_ACCOUNT_ID)).history).toBe(before);
   start.mockRestore();
   await setHistory(true);
   await settle();
   expect(sentIds()).toEqual(["H0", "H1"]);
+});
+
+it("starts again when the WABA is registered with the same URL and a new secret", async () => {
+  await rpc().setSubscriberConfig({ url: SUBSCRIBER_URL, secret: "an old secret" }, TEST_WABA_ID, TEST_ACCOUNT_ID);
+  await importTexts(1);
+  answer = () => 401;
+  await settle();
+  expect(await undelivered()).toBe(1);
+  answer = () => 200;
+  await data((i) => i.saveConfig({ SUBSCRIBER_WEBHOOK_URL: SUBSCRIBER_URL, SUBSCRIBER_SECRET }));
+  await settle();
+  expect(sentIds()).toEqual(["H0"]);
 });
 
 it("another account cannot start it", async () => {

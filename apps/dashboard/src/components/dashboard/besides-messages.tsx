@@ -129,7 +129,7 @@ function SwitchRow({
     if (res.ok) onSaved?.();
     else {
       setOn(on);
-      setError(failureCopy(res, e.failure).detail);
+      setError(res.kind === "unreachable" ? m.failed : failureCopy(res, e.failure).detail);
     }
     setSaving(false);
   }

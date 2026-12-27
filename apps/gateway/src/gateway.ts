@@ -1525,10 +1525,9 @@ export class EccosGateway extends DurableObject<Env> {
   /** `accountUrl` as in `setSubscriberConfig`; only read when `entries` has a target. */
   saveConfig(entries: Record<string, string>, accountUrl: string | null = null): void {
     const url = entries.SUBSCRIBER_WEBHOOK_URL;
-    let urlChanged = false;
     this.ctx.storage.transactionSync(() => {
       if (url !== undefined) {
-        urlChanged = this.forwardsTo(url, this.localTarget()?.url ?? accountUrl);
+        this.forwardsTo(url, this.localTarget()?.url ?? accountUrl);
         this.sql.exec("DELETE FROM config WHERE key = ?", SUBSCRIBER_MESSAGES_ONLY_KEY);
       }
       for (const [k, v] of Object.entries(entries)) {
@@ -1536,7 +1535,7 @@ export class EccosGateway extends DurableObject<Env> {
       }
       if ("SUBSCRIBER_SECRET" in entries) this.bumpSubscriberSecretRevision();
     });
-    if (!urlChanged) return;
+    if (url === undefined && !("SUBSCRIBER_SECRET" in entries)) return;
     this.resetCircuit("config");
     this.wakeForwarding();
   }

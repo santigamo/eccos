@@ -677,15 +677,17 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return saved;
   }
 
-  /** Turned on, what is stored starts to go out. Throws when a WABA could not be reached, as nothing else would start
-   * it: asked again, it does. */
+  /** Turned on, what is stored starts to go out. When a WABA could not be reached nothing else would start it, so the
+   * preference goes back to what it was and this throws, to be asked again. */
   async setAccountHistory(accountId: string, enabled: boolean): Promise<boolean> {
     const account = requireAccountId(accountId, "accountId is required");
     if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean");
-    const wabaIds = await getControlPlaneStub(this.env).setAccountHistory(account, enabled);
+    const controlPlane = getControlPlaneStub(this.env);
+    const { before, wabaIds } = await controlPlane.setAccountHistory(account, enabled);
     const started = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).startHistory(account)));
     const unwoken = started.filter((result) => result.status === "rejected").length;
     console.log(JSON.stringify({ level: "info", area: "rpc", event: "account_history_set", accountId: account, enabled, unwoken }));
+    if (unwoken > 0 && !before) await controlPlane.setAccountHistory(account, false);
     if (unwoken > 0) throw new Error("imported history could not start on every WABA; try again");
     return enabled;
   }

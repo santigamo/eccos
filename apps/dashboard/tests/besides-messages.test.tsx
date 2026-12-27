@@ -134,11 +134,12 @@ describe("the notices switch", () => {
   });
 
   test.each([
-    ["refused", async () => ({ ok: false, kind: "forbidden", reason: "missing-permission", error: "raw" })],
+    ["refused", async () => ({ ok: false, kind: "forbidden", reason: "missing-permission", error: "server words" })],
+    ["failed", async () => ({ ok: false, kind: "unreachable", error: "server words" })],
     [
       "lost",
       async () => {
-        throw new Error("network down");
+        throw new Error("server words");
       },
     ],
   ] as [string, Fn][])("goes back to what is stored when the write is %s, and says so", async (_name, answer) => {
@@ -147,6 +148,7 @@ describe("the notices switch", () => {
     await press(host);
     expect(state(host)).toBe("true");
     expect([...host.querySelectorAll("output")].some((box) => box.className.includes("destructive") && box.textContent)).toBe(true);
+    expect(host.textContent).not.toContain("server words");
   });
 
   test.each([
