@@ -191,6 +191,45 @@ describe("EccosGateway.eraseByPhone", () => {
     });
   });
 
+  it("leaves another customer alone whose message has an error that quotes the erased number", async () => {
+    const left = await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      const quoting = { type: "message" as const, from: PHONE_B, messageId: "wamid.B1", messageType: "unsupported", errorMessage: `Failed for ${PHONE_A}`, at: 1 };
+      await i.ingest([quoting, { ...replyA, type: "reply" as const }], FULL_STORAGE);
+      i.logOutbound("wamid.OUTB", PHONE_B, JSON.stringify({ to: PHONE_B }), "sent", null, "api");
+      await i.eraseByPhone(PHONE_A);
+      return {
+        inbound: i.sql.exec("SELECT message_id FROM inbound_events").toArray(),
+        messages: i.sql.exec("SELECT id FROM messages ORDER BY id").toArray(),
+        outbound: i.sql.exec("SELECT recipient FROM outbound_messages").toArray(),
+        erased: i.sql.exec("SELECT digits FROM erased_numbers").toArray(),
+      };
+    });
+    expect(left).toEqual({
+      inbound: [{ message_id: "wamid.B1" }],
+      messages: [{ id: "wamid.B1" }, { id: "wamid.OUTB" }],
+      outbound: [{ recipient: PHONE_B }],
+      erased: [{ digits: PHONE_A }],
+    });
+  });
+
+  it("never takes a message stored with no number as a customer", async () => {
+    const left = await runInDurableObject(gatewayStub(), async (i: EccosGateway) => {
+      i.logOutbound("wamid.OUTA", PHONE_A, JSON.stringify({ to: PHONE_A }), "sent", null, "api");
+      i.sql.exec("UPDATE messages SET wa_id = '' WHERE id = 'wamid.OUTA'");
+      // A send that kept no recipient, and a status that names nobody: both another customer's.
+      i.logOutbound("wamid.OTHER", PHONE_B, JSON.stringify({ to: PHONE_B }), "sent", null, "api");
+      i.sql.exec("UPDATE outbound_messages SET recipient = '' WHERE transport_message_id = 'wamid.OTHER'");
+      await i.ingest([{ ...replyA, type: "reply" as const }, { type: "delivered", transportMessageId: "wamid.OTHER", at: 2 }], FULL_STORAGE);
+      i.sql.exec("UPDATE messages SET wa_id = '' WHERE id = 'wamid.A1'");
+      await i.eraseByPhone(PHONE_A);
+      return {
+        inbound: i.sql.exec("SELECT transport_message_id AS id FROM inbound_events").toArray(),
+        outbound: i.sql.exec("SELECT transport_message_id AS id FROM outbound_messages").toArray(),
+      };
+    });
+    expect(left).toEqual({ inbound: [{ id: "wamid.OTHER" }], outbound: [{ id: "wamid.OTHER" }] });
+  });
+
   it("deletes every applied raw sync payload, keeping parked and pending ones and other people's conversations", async () => {
     await bootstrapAccount();
     await holdAlarms();
