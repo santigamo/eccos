@@ -108,16 +108,17 @@ const template = { name: "promo", language: { code: "es" }, components: [{ type:
 const schedule = (wabaId: string, key: string) => api(wabaId, "PUT", `/scheduled/${key}`, { to: PHONE, template, sendAt: Date.now() + HOUR });
 const broadcast = (wabaId: string) => api(wabaId, "POST", "/broadcasts", { template, recipients: [{ to: PHONE }], label: TEXT });
 
-/** What a sync webhook that came back needs to be explained: it has happened in CI only (eccos-bfc5). Read after the
+/** What a sync webhook that came back needs to be explained: it happens now and then (eccos-bfc5). Read after the
  * failure, never between steps, so the timing under test stays as it is. */
 async function syncTrace(turns: unknown[]): Promise<string> {
-  const stored = await rows(
-    TEST_WABA_ID,
+  // A table that cannot be read is an answer too: it must not hide the failure, nor the rest.
+  const read = (sql: string) => rows(TEST_WABA_ID, sql).catch(String);
+  const stored = await read(
     `SELECT id, sha256, received_at, processed_at, error, attempts,
-       (SELECT group_concat(CAST(chunk AS TEXT), '') FROM sync_payload_parts WHERE payload_id = id) AS body FROM sync_payloads`,
+       (SELECT group_concat(CAST(chunk AS TEXT), '') FROM sync_payload_parts WHERE payload_id = sync_payloads.id) AS body FROM sync_payloads`,
   );
-  const deleted = await rows(TEST_WABA_ID, "SELECT sha256 FROM sync_payloads_deleted");
-  const lastId = await rows(TEST_WABA_ID, "SELECT seq FROM sqlite_sequence WHERE name = 'sync_payloads'");
+  const deleted = await read("SELECT sha256 FROM sync_payloads_deleted");
+  const lastId = await read("SELECT seq FROM sqlite_sequence WHERE name = 'sync_payloads'");
   return JSON.stringify({ turns, stored, deleted, lastId, logged }, null, 1);
 }
 
