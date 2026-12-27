@@ -137,7 +137,7 @@
     <div class="wrap statement">
       <p class="label reveal">Agenti IA · MCP</p>
       <h2 id="agents-h" class="reveal">Configuralo <span class="px">dal tuo assistente IA</span></h2>
-      <p class="reveal">Collega Claude, ChatGPT, Muse, Claude Code o Codex a Eccos e chiediglielo con parole tue. Collega il tuo numero, scrive i modelli e li fa approvare, invia una prova e controlla il tuo webhook. Accede con il tuo account e ti chiede conferma prima di inviare o cambiare qualcosa.</p>
+      <p class="reveal">Collega Claude, ChatGPT, Muse, Claude Code o Codex a Eccos e chiediglielo con parole tue. Collega il tuo numero, scrive i modelli e li fa approvare, invia una prova e controlla il tuo webhook. Accede con il tuo account. Eccos chiede l'approvazione di una persona per creare chiavi API e link di collegamento, e il prompt qui sotto dice all'assistente di chiederti conferma prima di inviare o cambiare qualsiasi cosa.</p>
     </div>
     <div class="modes">
       <article class="mode reveal">
@@ -266,8 +266,9 @@
         I prezzi non includono l'IVA. Ti registri e colleghi il tuo primo numero
         senza carta, e paghi solo quando funziona: quando viene consegnato il suo
         primo messaggio o il tuo software riceve il primo messaggio. Da quel momento
-        hai 72 ore per completare la configurazione e abbonarti. Se non arriva mai a
-        funzionare, non paghi nulla. Un secondo numero richiede l'abbonamento.
+        hai 72 ore per completare la configurazione e abbonarti. Se non arriva mai a funzionare, non paghi nulla. Un
+        numero che 14 giorni dopo il collegamento non ha ancora iniziato a funzionare
+        viene messo in pausa, con un avviso due giorni prima. Un secondo numero richiede l'abbonamento.
         L'abbonamento segue i numeri che hai collegato e puoi disdire quando vuoi:
         resta attivo fino alla fine del periodo già pagato. Pagamento e fatture li
         gestisce Creem, che vende Eccos Cloud come merchant of record. Meta ha
@@ -298,13 +299,14 @@
           <h3>Sul tuo server</h3>
           <span class="tag tag-live">Disponibile ora</span>
         </div>
-        <p>Tutto Eccos, gratis e open source, installato dove decidi tu. Niente di
-          tuo né delle aziende che colleghi passa da noi.</p>
+        <p>Eccos al completo, gratis e open source, nel tuo account Cloudflare. Preferisci il tuo
+          server? La versione per Bun e Docker invia, riceve e inoltra per un solo numero, senza
+          console né coesistenza. Niente di tuo né delle aziende che colleghi passa da noi.</p>
         <p class="label">Cosa include</p>
         <ul class="ticks">
-          <li>Deploy a singolo binario su Bun</li>
-          <li>Oppure Cloudflare Workers + Durable Objects</li>
-          <li>Pannello per l'operatore, con la coda di consegna in vista</li>
+          <li>Completo su Cloudflare Workers + Durable Objects</li>
+          <li>Pannello per l'operatore, con la coda di consegna in vista (Workers)</li>
+          <li>Oppure un solo numero su Bun o Docker</li>
           <li>La tua installazione parla direttamente con Meta</li>
           <li>Non ci viene mai inviato nulla</li>
         </ul>
@@ -354,8 +356,8 @@
         <div class="own-media"><picture class="own-pic"><source class="own-src-light" media="(prefers-color-scheme: light)" srcset="/assets/own-infra-light.jpg"><img src="/assets/own-infra.jpg" alt="" width="1200" height="1200" loading="lazy" decoding="async"></picture></div>
         <h3 class="own-title">La tua via d'uscita</h3>
         <p>Eccos è open source con licenza MIT. Se un giorno preferirai gestirlo
-          tu, installi lo stesso codice sul tuo server o nel tuo account Cloudflare
-          e vai avanti. Il passaggio è <a href="/migrate">documentato passo per passo</a>.</p>
+          tu, installi lo stesso codice nel tuo account Cloudflare, o la versione Bun, più
+          piccola, sul tuo server, e vai avanti. Il passaggio è <a href="/migrate">documentato passo per passo</a>.</p>
       </article>
       <article class="own reveal">
         <div class="own-media"><picture class="own-pic"><source class="own-src-light" media="(prefers-color-scheme: light)" srcset="/assets/own-data-light.jpg"><img src="/assets/own-data.jpg" alt="" width="1200" height="1200" loading="lazy" decoding="async"></picture></div>
@@ -413,6 +415,11 @@
             <td>Decidi tu</td>
           </tr>
           <tr>
+            <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-server"/></svg>Modalità solo inoltro</th>
+            <td>Facoltativa: la attiva un proprietario e non si conservano conversazioni, contatti né file (<a href="https://docs.eccos.chat/relay-only">cosa resta</a>)</td>
+            <td>Su Cloudflare Workers</td>
+          </tr>
+          <tr>
             <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Giurisdizione di archiviazione</th>
             <td>Fissata alla giurisdizione dell'Unione Europea di Cloudflare</td>
             <td>La tua infrastruttura</td>
@@ -424,7 +431,7 @@
           </tr>
           <tr>
             <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Cancellati su richiesta</th>
-            <td>Sì: per numero di telefono, per intero (articolo 17 del GDPR)</td>
+            <td>Sì: per numero di telefono (articolo 17 del GDPR)</td>
             <td>Sotto il tuo controllo</td>
           </tr>
         </tbody>
@@ -450,9 +457,9 @@
       <p class="reveal">
         Eccos Cloud conserva la cronologia delle conversazioni e i file multimediali
         che vedi nella console, ma non è un backup: i tuoi sistemi restano il tuo
-        sistema di riferimento. Il dettaglio completo, con i sub-responsabili e le
-        avvertenze che abbiamo scelto di dichiarare invece di smussarle, è
-        nell'<a href="/privacy">Informativa sulla privacy</a>.
+        sistema di riferimento. I tempi di
+        conservazione, i sub-responsabili e le avvertenze che abbiamo scelto di dichiarare
+        invece di smussarle sono nell'<a href="/terms">allegato alle Condizioni del servizio</a>.
       </p>
       <p class="reveal">
         Le installazioni self-hosted non ci inviano proprio nulla: i dati non

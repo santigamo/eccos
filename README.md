@@ -41,8 +41,9 @@ and get **normalized events** forwarded to your backend.
   automation, so no fragile sessions and no ban risk.
 - 🔓 **Self-host & own your token** — MIT-licensed, runs on your box. Eccos keeps your Meta
   credentials; your apps just talk to a small HTTP surface.
-- 💸 **No message quota** — pay Meta directly. Service/inbound and in-window utility messages are
-  free, and nobody meters or marks up your traffic.
+- 💸 **No message quota** — pay Meta directly, and nobody meters or marks up your traffic. Replies
+  inside the 24-hour window are free up to 1,000 per number each month, then Meta charges for them;
+  templates are charged.
 - ⚡ **Two runtimes, one core** — the same pure core ships as a self-hostable **Bun** binary or
   on **Cloudflare Workers**.
 - ☁️ **All-in on Cloudflare** — the Workers target runs the entire gateway on Cloudflare
@@ -116,7 +117,7 @@ else arrives as `message` (inbound) or `message_echo` (coexistence), with Meta's
 
 | `messageType` | Fields |
 |---|---|
-| `image` `audio` `video` `document` `sticker` | `media: { id; mimeType?; sha256?; caption?; filename? }` — a Meta media id, never downloaded |
+| `image` `audio` `video` `document` `sticker` | `media: { id; mimeType?; sha256?; caption?; filename? }` — a Meta media id. Workers downloads the file and serves it at `GET /v1/wabas/<id>/media/<mediaId>`; Bun does not |
 | `location` | `location: { latitude; longitude; name?; address?; url? }` |
 | `reaction` | `reaction: { messageId; emoji? }` (no `emoji` = reaction removed) |
 | `interactive` (e.g. `nfm_reply`) | `interactive: { type; body?; responseJson? }` |
@@ -189,12 +190,18 @@ templates). Pick whichever fits how you want to run it:
 | Storage | SQLite (`bun:sqlite`) | Durable Object (SQLite) |
 | Forwarding retries | in-process loop | Durable Object Alarms |
 | Deploy | Docker / single process | `wrangler deploy` |
+| Numbers | one, from the environment | many, per account |
 | Embedded Signup `/connect` | — | ✅ |
+| Operator console | — | ✅ |
+| Messages sent from the WhatsApp Business app (coexistence) | — | ✅ |
+| Media downloads | — | ✅ |
+| Broadcasts, scheduled sends, export, erasure, relay-only | — | ✅ |
 | Best for | owning the box and the token | zero-ops + a stable HTTPS webhook URL |
 
-The Bun target is the auditable, run-it-anywhere binary. The Workers target trades literal
-"your box" for zero-ops and a permanent HTTPS URL (no tunnel needed for Meta webhooks), and
-is where the newer v1 features (`/connect`, plus the operator console below) live first.
+The Bun target is the auditable, run-it-anywhere binary: a smaller gateway for one number that
+sends, receives and forwards. The Workers target trades literal "your box" for zero-ops and a
+permanent HTTPS URL (no tunnel needed for Meta webhooks), and is where you get all of Eccos,
+including `/connect` and the operator console below.
 
 ### 🕹️ Operator console
 
@@ -242,13 +249,19 @@ SQLite data is persisted in the `eccos-data` volume. The bundled `.dockerignore`
 ```bash
 bun install
 bun run cf-types                 # generate worker-configuration.d.ts
+cd apps/gateway
 # Required app-level secrets:
 wrangler secret put META_APP_SECRET
 wrangler secret put META_WEBHOOK_VERIFY_TOKEN
 wrangler secret put ECCOS_ADMIN_API_KEY
+# Encrypts the stored Meta tokens. Generate it once with: openssl rand -base64 32
+wrangler secret put ECCOS_TOKEN_ENCRYPTION_KEY
 # Optional (Embedded Signup /connect flow):
 wrangler secret put META_APP_ID
 wrangler secret put META_ES_CONFIG_ID
+# Media bucket, once, before the first deploy:
+wrangler r2 bucket create eccos-media --jurisdiction eu
+cd ../..
 
 # Your real config (domains, GATEWAY_PUBLIC_URL) stays out of git:
 cp -n apps/gateway/wrangler.jsonc apps/gateway/wrangler.production.jsonc
@@ -310,10 +323,9 @@ plane's liveness, and webhooks/sends become reachable once an account owns a reg
 
 > **Moving from Eccos Cloud to a self-host?** The migration guide lives at
 > [eccos.chat/migrate](https://eccos.chat/migrate) (source: `apps/site/src/page-content/migrate.html`).
-> Short version: there is no automatic export — you page through the operator RPC reads for what
-> is still within retention, redeploy with your own Meta credentials, re-point the webhook and
-> subscriber, smoke-test, and only then decommission Cloud. Meta tokens, operator secrets, the
-> `DurableObjectId`/Alarm, and the Embedded Signup OAuth connection are not portable.
+> Short version: export each WABA with `GET /v1/wabas/<id>/export` and download its media files,
+> deploy with your own Meta app, point your software at it, test, and only then remove your numbers
+> from Cloud. Meta tokens, API keys and signing secrets do not move.
 
 ## 📡 HTTP API
 
@@ -383,7 +395,8 @@ stored, just not pushed).
 
 The **Workers target is account-scoped by default**: on Workers, per-WABA Meta credentials and
 account keys live in the control plane instead; configure only `META_APP_SECRET`,
-`META_WEBHOOK_VERIFY_TOKEN`, and the admin bootstrap `ECCOS_ADMIN_API_KEY`, then follow
+`META_WEBHOOK_VERIFY_TOKEN`, `ECCOS_TOKEN_ENCRYPTION_KEY` and the admin bootstrap
+`ECCOS_ADMIN_API_KEY`, then follow
 [`docs/multi-tenancy.md`](./docs/multi-tenancy.md). The Embedded Signup flow additionally uses
 `META_APP_ID`, `META_ES_CONFIG_ID`, and (for the dashboard button) the gateway's public
 `GATEWAY_PUBLIC_URL`.
@@ -410,10 +423,7 @@ motion, and the legal invariants — in [docs/DESIGN-SYSTEM.md](./docs/DESIGN-SY
 - [ ] Bun-target parity for `/connect` (and an operator-console equivalent)
 - [ ] Workers account-scoped onboarding and isolation for multiple WABAs and phones — the
       registry/auth/connect foundation and local provisioning reconciliation are landed, but
-      production-shaped two-number acceptance and release evidence remain. **Commercial
-      prerequisite:** Eccos Cloud must not charge third parties (or start paid trials) before the
-      complete isolation gate (`eccos-v80`) and its external dependencies are clear; see
-      [PRODUCTION-READINESS.md](./PRODUCTION-READINESS.md)
+      production-shaped two-number acceptance and release evidence remain.
 - [x] Shard Workers state: one Durable Object per WABA with jurisdiction in the routing key
       (data-plane sharding; not paid multi-tenancy)
 - [x] Account-key browser handoff for Tech Provider onboarding (connect *clients'* numbers)

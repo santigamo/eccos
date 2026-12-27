@@ -97,6 +97,80 @@ describe("site languages", () => {
     });
   }
 
+  // Two claims the FAQ made that the product contradicts: relay-only turns storage
+  // off, and the data processing agreement is the annex accepted with the terms.
+  // "On request" is only wrong about the agreement: the send limit is raised that way.
+  describe("storage and data processing agreement answers", () => {
+    const claims = {
+      en: {
+        cannotTurnOff: /(?:cannot|can't|can not) be (?:switched|turned) off/i,
+        onRequest: /on request/i,
+        terms: /https:\/\/eccos\.chat\/terms(?!\/)/,
+      },
+      es: {
+        cannotTurnOff: /no se puede desactivar/i,
+        onRequest: /si lo pides|(?:bajo|a) petición/i,
+        terms: /https:\/\/eccos\.chat\/terms\/es\b/,
+      },
+      it: {
+        cannotTurnOff: /non si può disattivare/i,
+        onRequest: /su richiesta/i,
+        terms: /https:\/\/eccos\.chat\/terms(?!\/)/,
+      },
+      pt: {
+        cannotTurnOff: /não pode ser (?:desligado|desativado)/i,
+        onRequest: /sob (?:pedido|solicitação)/i,
+        terms: /https:\/\/eccos\.chat\/terms(?!\/)/,
+      },
+    };
+
+    for (const locale of LOCALES) {
+      const items = () => FAQ_PAGE[locale].flatMap((g) => g.items);
+
+      it(`${locale} says storage can be turned off, and links how`, () => {
+        for (const { a } of items()) expect(a).not.toMatch(claims[locale].cannotTurnOff);
+        expect(items().filter((i) => i.a.includes("https://docs.eccos.chat/relay-only"))).toHaveLength(1);
+      });
+
+      it(`${locale} says the agreement comes with the terms, not on request`, () => {
+        const agreement = items().filter((i) => /\b28\b/.test(i.q));
+        expect(agreement).toHaveLength(1);
+        expect(agreement[0].a).not.toMatch(claims[locale].onRequest);
+        expect(agreement[0].a).toMatch(claims[locale].terms);
+      });
+    }
+  });
+
+  // English only. Both deployments are live during the move: without these steps
+  // a customer answers twice, sends twice, receives nothing or loses files.
+  describe("Cloud to self-host guide", () => {
+    const html = readFileSync(new URL("../../site/src/page-content/migrate.html", import.meta.url), "utf8");
+    const step = (n: number) => html.match(new RegExp(`<h2>Step ${n}:[\\s\\S]*?</section>`))?.[0] ?? "";
+
+    it("says Cloud still forwards, how to drop duplicates and how to tell the new deployment's events", () => {
+      expect(step(3)).toMatch(/Without coexistence, Cloud keeps forwarding until you remove the number/);
+      expect(step(3)).toMatch(/With coexistence, Cloud stops receiving and sending as soon as you disconnect/);
+      expect(step(3)).toContain("<code>messageId</code>");
+      expect(step(3)).toContain("<code>transportMessageId</code>");
+      expect(step(4)).toMatch(/verify with the new secret/);
+    });
+
+    it("sets the forwarding target on Workers", () => {
+      expect(step(3)).toContain("<strong>Forwarding URL</strong>");
+      expect(step(3)).toContain("<strong>Signing secret</strong>");
+    });
+
+    it("warns that Bun ignores Idempotency-Key", () => {
+      expect(step(3)).toMatch(/Bun ignores <code>Idempotency-Key<\/code>/);
+    });
+
+    it("downloads the new media files before removing the numbers", () => {
+      const download = step(5).indexOf("download the media files");
+      expect(download).toBeGreaterThan(-1);
+      expect(download).toBeLessThan(step(5).indexOf("Remove your numbers"));
+    });
+  });
+
   describe("landing fragments", () => {
     const tags = (html: string) => {
       const counts: Record<string, number> = {};
