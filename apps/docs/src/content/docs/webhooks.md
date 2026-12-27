@@ -77,7 +77,8 @@ Who gets them:
 **Numbers connected before this setting existed.** Eccos does not know which of them send to Make, n8n
 or Zapier, so those flows get the notices too when the workspace has them on. Before you turn the switch
 on, or now if it is already on, save each address again: select the number in the console, open `/setup`,
-choose **Connect it to my tool**, pick the tool and paste the same address.
+choose **Connect it to my tool**, pick the tool and paste the same address. If `/setup` shows the
+subscription screen instead, turn the switch off until you subscribe.
 
 ## Template status notices
 
