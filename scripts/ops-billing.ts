@@ -2,7 +2,7 @@
 // Reads, and with --set writes, one account's billing status in production
 // (docs/operations.md#billing-status). Runs under Node: Bun hangs on the remote proxy.
 //   bun run ops:billing <organizationId|accountId> [--set <status>]
-import type { GatewayRPC } from "../packages/gateway-contract/src/index.ts";
+import type { GatewayApi } from "../packages/gateway-contract/src/index.ts";
 import { BILLING_STATUSES, isBillingStatus } from "../packages/gateway-contract/src/billing-status.ts";
 import { getPlatformProxy } from "wrangler";
 
@@ -12,7 +12,7 @@ if (!id || (flag !== undefined && (flag !== "--set" || !isBillingStatus(status))
   process.exit(2);
 }
 
-const proxy = await getPlatformProxy<{ GATEWAY: GatewayRPC }>({
+const proxy = await getPlatformProxy<{ GATEWAY: GatewayApi }>({
   configPath: new URL("ops.wrangler.jsonc", import.meta.url).pathname,
   envFiles: [],
   persist: false,
@@ -28,7 +28,7 @@ try {
   }
   // RPC results arrive as proxy stubs; JSON reads their fields.
   console.log("billing", accountId, JSON.stringify(await gateway.getAccountBilling(accountId)));
-  if (status) {
+  if (isBillingStatus(status)) {
     const updated = await gateway.setAccountBilling(accountId, { billingStatus: status });
     console.log("updated", accountId, JSON.stringify(updated));
   }
