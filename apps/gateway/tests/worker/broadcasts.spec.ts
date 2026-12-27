@@ -634,6 +634,23 @@ describe("review cases", () => {
     expect(await summary(id)).toMatchObject({ status: "completed", counts: { sent: 1 } });
   });
 
+  it("one still waiting after 97 days halts, dropping what was queued; a day earlier it keeps waiting", async () => {
+    const fetchSpy = mockMeta();
+    const id = await createdId(broadcast(["34600000001", "34600000002"]));
+    await getControlPlaneStub(env).setAccountBilling(TEST_ACCOUNT_ID, { billingStatus: "paused" });
+    await setSql(`UPDATE broadcasts SET created_at = ?`, Date.now() - 96 * 86_400_000);
+    await tick();
+    expect(await summary(id)).toMatchObject({ status: "running", counts: { queued: 2 } });
+    await setSql(`UPDATE broadcasts SET created_at = ?`, Date.now() - 97 * 86_400_000);
+    await tick();
+    expect(await summary(id)).toMatchObject({
+      status: "halted",
+      haltReason: "it did not finish within 97 days",
+      counts: { queued: 0, cancelled: 2 },
+    });
+    expect(sendBodies(fetchSpy)).toHaveLength(0);
+  });
+
   it("a failing broadcast step never takes the rest of the alarm down", async () => {
     mockMeta();
     await createdId(broadcast(["34600000001"]));

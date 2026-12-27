@@ -24,6 +24,8 @@ export type { BroadcastRecipientRow, BroadcastStatus, BroadcastSummary };
 export const MAX_BROADCAST_RECIPIENTS = 10_000;
 /** Sending rows older than this belong to a run that died mid-send: their outcome is unknown. */
 export const STALE_SENDING_MS = 60_000;
+/** The longest a broadcast may run, waits included: what the terms promise for a pending send. */
+export const MAX_BROADCAST_DAYS = 97;
 /** Throttled attempts before a recipient is given up as failed. */
 export const MAX_THROTTLED_ATTEMPTS = 8;
 /** Broadcasts running at once on one WABA. */
@@ -379,11 +381,11 @@ export function recordReceipts(sql: SqlStorage, cutoff: number): void {
     `UPDATE broadcast_recipients AS r
      SET ${RECEIPTS.map((type) => `receipt_${type} = COALESCE(r.receipt_${type}, (${receiptEvent(type)}))`).join(", ")}
      WHERE r.broadcast_id IN (SELECT id FROM broadcasts WHERE created_at < ? AND NOT (${ENDED_BROADCASTS}))
-       AND r.message_id IS NOT NULL
-       AND (${RECEIPTS.map((type) => `EXISTS (${receiptEvent(type)} AND e.received_at < ?)`).join(" OR ")})`,
+       AND r.message_id IN (SELECT transport_message_id FROM inbound_events
+         WHERE received_at < ? AND type IN (${RECEIPTS.map((type) => `'${type}'`).join(", ")}))`,
     cutoff,
     cutoff,
-    ...RECEIPTS.map(() => cutoff),
+    cutoff,
   );
 }
 

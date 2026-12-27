@@ -156,6 +156,7 @@ Every line has the same envelope:
    | `v1_rate_limited` | `POST /v1/wabas/<WABA_ID>/messages` | Cloudflare Rate Limiting rejected the request (429) |
    | `outbound_send` | `POST /v1/wabas/<WABA_ID>/messages` | Result of a Graph API send (200/400/502) |
    | `templates_list` | `GET /v1/wabas/<WABA_ID>/templates` | Result of listing templates (200/502) |
+   | `template_create`, `template_edit`, `template_delete`, `template_sample` | `POST /v1/wabas/<WABA_ID>/templates`, `POST` and `DELETE` on `/templates/<TEMPLATE_ID>`, `POST /v1/wabas/<WABA_ID>/template-samples` | Result of a template write by API, its own 429 included (200/400/402/403/404/413/429/502/503) |
    | `account_created` | `POST /v1/accounts` | Admin-created account (201) |
    | `key_issued` | `POST /v1/accounts/<accountId>/keys` | Account API key issued (201); only key metadata is logged |
    | `key_revoke` | `POST /v1/accounts/<accountId>/keys/<keyId>/revoke` | Account API key revoked (200/404) |
@@ -441,7 +442,7 @@ Set it over the remote binding (operator-only, outside `GatewayApi`; see
 - `GatewayRPC.setAccountSuspension(accountId, reason)`: `reason` is a snake_case code you choose
   (`policy_violation`, `meta_request`...), never prose; `null` lifts the suspension.
 
-While suspended: every send, broadcast and scheduled send answers `403` with
+While suspended: every send, broadcast, scheduled send and template write by API answers `403` with
 `code: account_suspended` (the console says the workspace is suspended); running broadcasts and
 scheduled sends wait; forwarding is held as for a paused account (events kept, `held` in health);
 and no number can be connected: `POST /v1/connect-sessions` and `POST /connect/start` answer
@@ -518,10 +519,11 @@ for a connected one, check that
 nothing; another reason replaces the code and keeps the date.
 
 While suspended: every send of that WABA (messages, read receipts, template tests, new broadcasts and
-scheduled sends, from the API, the console, the MCP or the copilot) answers `waba_suspended`, `403`
+scheduled sends, from the API, the console, the MCP or the copilot) and every template write by API answers `waba_suspended`, `403`
 over HTTP. Running broadcasts and pending scheduled sends wait, can be cancelled, and go on once it is
 lifted; a scheduled send still expires. Everything else goes on: incoming messages, forwarding
-(nothing is held), statuses, templates, export and erasure. `wabas.status` does not change. An
+(nothing is held), statuses, listing templates, writing them from the console or the MCP, export and
+erasure. `wabas.status` does not change. An
 account suspension answers first, and billing after; lifting one leaves the others in force.
 
 Only this call lifts it. It lives in its own table (`waba_suspensions`), so it stays through a

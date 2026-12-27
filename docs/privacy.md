@@ -93,7 +93,8 @@ retention model so message content ages out before the operational audit trail d
     retention is the workspace's own window, not `CONTENT_RETENTION_DAYS`.
     A **broadcast** and its recipients (phone numbers, send status and whether each message was
     delivered, read or failed) are deleted when this window
-    has passed since the broadcast ended (completed, cancelled or halted); one still running is kept.
+    has passed since the broadcast ended (completed, cancelled or halted); one still running is kept, and stops 97 days after
+    it was created.
   - **`DELIVERY_RETENTION_DAYS`** (default **90**): past it, the metadata-only terminal
     `deliveries` rows are deleted entirely.
   - **Coexistence sync payloads have fixed terms.** The raw copy (`sync_payloads` and

@@ -5,6 +5,32 @@ export type TemplatesResult =
   | { ok: true; data: unknown }
   | { ok: false; status: number; error: unknown };
 
+async function callGraph(
+  cfg: MetaAppConfig,
+  method: "GET" | "POST" | "DELETE",
+  path: string,
+  body?: Record<string, unknown>,
+): Promise<TemplatesResult> {
+  let res: Response;
+  try {
+    res = await (cfg.fetch ?? fetch)(`${graphBaseUrl(cfg)}/${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${cfg.META_ACCESS_TOKEN}`,
+        ...(body ? { "content-type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch (error) {
+    return { ok: false, status: 0, error: error instanceof Error ? error.message : String(error) };
+  }
+
+  const json = await res.json().catch(() => null);
+  if (!res.ok) return { ok: false, status: res.status, error: json };
+  return { ok: true, data: json };
+}
+
 /** What the public templates route returns: the documented fields, named so the response does
  * not depend on Meta's defaults, and only core ones Meta has no reason to refuse. */
 export const TEMPLATE_FIELDS = ["id", "name", "language", "status", "category", "components"] as const;
@@ -23,21 +49,7 @@ export async function listTemplates(
   if (options.fields) query.set("fields", options.fields.join(","));
   if (options.name) query.set("name", options.name);
   if (options.after) query.set("after", options.after);
-  const url = `${graphBaseUrl(cfg)}/${wabaId}/message_templates?${query}`;
-
-  let res: Response;
-  try {
-    res = await (cfg.fetch ?? fetch)(url, {
-      headers: { authorization: `Bearer ${cfg.META_ACCESS_TOKEN}` },
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch (error) {
-    return { ok: false, status: 0, error: error instanceof Error ? error.message : String(error) };
-  }
-
-  const json = await res.json().catch(() => null);
-  if (!res.ok) return { ok: false, status: res.status, error: json };
-  return { ok: true, data: json };
+  return callGraph(cfg, "GET", `${wabaId}/message_templates?${query}`);
 }
 
 /** Pages read by {@link findTemplate}: 1,000 rows of one name filter is past any real WABA. */
@@ -63,14 +75,36 @@ export async function findTemplate(
     const result = await listTemplates(cfg, 100, { fields, name, after });
     if (!result.ok) return result;
     const body = result.data as { data?: unknown; paging?: { next?: unknown; cursors?: { after?: unknown } } } | null;
-    const rows = Array.isArray(body?.data) ? (body.data as Record<string, unknown>[]) : [];
-    const template = rows.find((row) => row?.name === name && row?.language === language);
+    // An unreadable answer is Meta's failure, never proof that the template does not exist.
+    if (!Array.isArray(body?.data)) return { ok: false, status: 200, error: result.data };
+    const template = (body.data as Record<string, unknown>[]).find((row) => row?.name === name && row?.language === language);
     if (template) return { ok: true, template };
-    const cursor = body?.paging?.cursors?.after;
-    if (typeof body?.paging?.next !== "string" || typeof cursor !== "string") break;
+    const cursor = body.paging?.cursors?.after;
+    if (typeof body.paging?.next !== "string" || typeof cursor !== "string") break;
     after = cursor;
   }
   return { ok: true, template: null };
+}
+
+/** One template by its Graph id, whichever WABA it belongs to: the token may reach several. */
+export async function getTemplate(cfg: MetaAppConfig, templateId: string, fields: readonly string[]): Promise<TemplatesResult> {
+  const query = new URLSearchParams({ fields: fields.join(",") });
+  return callGraph(cfg, "GET", `${encodeURIComponent(templateId)}?${query}`);
+}
+
+/** Create a template on the configured WABA from Meta's own template object, sent as given. */
+export async function createMetaTemplate(cfg: MetaAppConfig, template: Record<string, unknown>): Promise<TemplatesResult> {
+  if (!cfg.META_WABA_ID) return { ok: false, status: 0, error: "META_WABA_ID is not configured" };
+  return callGraph(cfg, "POST", `${cfg.META_WABA_ID}/message_templates`, template);
+}
+
+/** Edit a template with Meta's own fields, sent as given. Whose template it is, is the caller's check, as in {@link editTemplate}. */
+export async function editMetaTemplate(
+  cfg: MetaAppConfig,
+  templateId: string,
+  changes: Record<string, unknown>,
+): Promise<TemplatesResult> {
+  return callGraph(cfg, "POST", encodeURIComponent(templateId), changes);
 }
 
 /** A message template as the console authors it: an optional media header,
@@ -118,35 +152,12 @@ export async function createTemplate(
   cfg: MetaAppConfig,
   input: CreateTemplateBody,
 ): Promise<TemplatesResult> {
-  const wabaId = cfg.META_WABA_ID;
-  if (!wabaId) {
-    return { ok: false, status: 0, error: "META_WABA_ID is not configured" };
-  }
-  const body = {
+  return createMetaTemplate(cfg, {
     name: input.name,
     language: input.language,
     category: input.category,
     components: templateComponents(input),
-  };
-
-  let res: Response;
-  try {
-    res = await (cfg.fetch ?? fetch)(`${graphBaseUrl(cfg)}/${wabaId}/message_templates`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${cfg.META_ACCESS_TOKEN}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch (error) {
-    return { ok: false, status: 0, error: error instanceof Error ? error.message : String(error) };
-  }
-
-  const json = await res.json().catch(() => null);
-  if (!res.ok) return { ok: false, status: res.status, error: json };
-  return { ok: true, data: json };
+  });
 }
 
 export type TemplateComponentsInput = Pick<CreateTemplateBody, "header" | "bodyText" | "examples" | "footerText" | "buttons">;
@@ -199,29 +210,10 @@ export async function editTemplate(
   templateId: string,
   input: TemplateComponentsInput & { category?: string },
 ): Promise<TemplatesResult> {
-  const body = {
+  return editMetaTemplate(cfg, templateId, {
     ...(input.category ? { category: input.category } : {}),
     components: templateComponents(input),
-  };
-
-  let res: Response;
-  try {
-    res = await (cfg.fetch ?? fetch)(`${graphBaseUrl(cfg)}/${encodeURIComponent(templateId)}`, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${cfg.META_ACCESS_TOKEN}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch (error) {
-    return { ok: false, status: 0, error: error instanceof Error ? error.message : String(error) };
-  }
-
-  const json = await res.json().catch(() => null);
-  if (!res.ok) return { ok: false, status: res.status, error: json };
-  return { ok: true, data: json };
+  });
 }
 
 /**
@@ -242,18 +234,5 @@ export async function deleteTemplate(
   }
   const query = new URLSearchParams({ name: input.name, hsm_id: input.hsmId });
 
-  let res: Response;
-  try {
-    res = await (cfg.fetch ?? fetch)(`${graphBaseUrl(cfg)}/${wabaId}/message_templates?${query}`, {
-      method: "DELETE",
-      headers: { authorization: `Bearer ${cfg.META_ACCESS_TOKEN}` },
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch (error) {
-    return { ok: false, status: 0, error: error instanceof Error ? error.message : String(error) };
-  }
-
-  const json = await res.json().catch(() => null);
-  if (!res.ok) return { ok: false, status: res.status, error: json };
-  return { ok: true, data: json };
+  return callGraph(cfg, "DELETE", `${wabaId}/message_templates?${query}`);
 }

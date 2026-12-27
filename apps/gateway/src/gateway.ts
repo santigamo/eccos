@@ -69,6 +69,7 @@ import {
   MAX_THROTTLED_ATTEMPTS,
   FAILURE_BREAKER,
   MAX_RUNNING_BROADCASTS,
+  MAX_BROADCAST_DAYS,
   nextBroadcastWake,
   pacing,
   readBroadcast,
@@ -2924,6 +2925,10 @@ export class EccosGateway extends DurableObject<Env> {
     for (const broadcast of running) {
       const id = String(broadcast.id);
       if (Number(broadcast.next_send_at) > now) continue;
+      if (now - Number(broadcast.created_at) >= MAX_BROADCAST_DAYS * 86_400_000) {
+        this.endBroadcast(id, "halted", `it did not finish within ${MAX_BROADCAST_DAYS} days`, now);
+        continue;
+      }
       const { perTick: tickShare, tickMs } = pacing(Number(broadcast.rate_per_minute));
       const perTick = tickShare - reserved;
       if (perTick <= 0) {

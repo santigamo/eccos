@@ -88,6 +88,8 @@ the console's Numbers page; once Meta delivers it, broadcasts can start.
   [errors](/errors-and-rate-limits)), a running broadcast waits with its recipients `queued`, and
   it goes on once the subscription is active. It waits the same way while Eccos suspends the
   workspace or this WhatsApp Business Account, and goes on once that is lifted.
+- **97 days at most.** A broadcast still running 97 days after you created it stops as `halted`, and
+  the recipients not yet sent are `cancelled`.
 - **The number gets blocked.** If Meta starts refusing the number's sends with an account or
   billing error, including on a `failed` status of one of its earlier messages, a running
   broadcast stops as `halted` with that code in `haltReason`. Error `368`, Meta's temporary block,
@@ -103,7 +105,7 @@ Messages to one person still go out.
 - A new broadcast or scheduled send answers `409` `{"ok":false,"error":"bulk_paused","reason":"quality_red"}`
   (or `"meta_368"`). Nothing is queued.
 - A running broadcast waits with its recipients `queued`, and pending scheduled sends wait (and
-  expire at `expiresAt`). Neither is cancelled.
+  expire at `expiresAt`). Neither is cancelled, though a broadcast stops 97 days after it was created.
 - `quality_red` ends at the next daily read that finds no `RED` number. `meta_368` ends only when
   Eccos support lifts it; until a send from the number is delivered again, broadcasts keep waiting.
 - A delivered message never ends a pause: it may belong to a send from before the refusal.

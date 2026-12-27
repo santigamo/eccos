@@ -32,6 +32,11 @@ export async function checkReadRate(env: SendRateLimitEnv, accountId: string, wa
   return checkRate(env, accountId, `${accountId}:${wabaId}:read`);
 }
 
+/** Template writes by API: as many a minute as sends, counted apart, so authoring cannot use up the messages. */
+export async function checkTemplateRate(env: SendRateLimitEnv, accountId: string, wabaId: string): Promise<boolean> {
+  return checkRate(env, accountId, `${accountId}:${wabaId}:template`);
+}
+
 async function checkRate(env: SendRateLimitEnv, accountId: string, key: string): Promise<boolean> {
   const limiter = isHighThroughput(env, accountId) && env.SEND_RATE_LIMITER_HIGH ? env.SEND_RATE_LIMITER_HIGH : env.SEND_RATE_LIMITER;
   if (!limiter) return true;
