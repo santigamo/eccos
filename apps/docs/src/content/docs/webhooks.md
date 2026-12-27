@@ -95,12 +95,18 @@ is not retried automatically. The console's **Forwarding queue** page (opened fr
 Webhooks page; it is not in the sidebar) lists each batch with its status and last error, and has
 a **Retry** action to send a failed batch again.
 
+Changing the **Forwarding URL** starts the waiting batches again: each is due at once at the new
+URL, with all 6 attempts. If an attempt at the old URL is still in flight when you save, its failure
+does not count; a `2xx` does, and that batch is not sent again. Saving the same URL, or only the
+signing secret, changes neither the attempts nor the time of the next one. Batches already marked
+failed stay failed: send them again with **Retry**.
+
 A slow or failing receiver is paused, never dropped. Each round of forwarding stops starting new
 requests after about 8 seconds and picks up the rest straight after. After 5 timeouts, connection
 errors, `5xx` or `429` answers in a row, forwarding pauses for 30 seconds, then 1, 2, 5 and up to
 10 minutes while the failures continue; during a pause no attempt is spent and events wait in the
 queue. When a pause ends a single batch goes out as a test, using one of its attempts. Any other
-answer (a `2xx`, a `3xx`, or a `4xx` other than `429`) resumes normal forwarding, as do saving
+answer (a `2xx`, a `3xx`, or a `4xx` other than `429`) resumes normal forwarding, as do changing
 the webhook settings and **Retry**. A `3xx` or a `4xx` other than `429` never pauses forwarding.
 
 ## Verifying the signature

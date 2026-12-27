@@ -68,6 +68,10 @@ export function ruleMessage(rule: TemplateRule, m: RuleCopy = en.rules): string 
       return m.buttonUrlLength(rule.n, rule.max);
     case "button-url-unclosed":
       return m.buttonUrlUnclosed(rule.n);
+    case "button-url-variable-name":
+      return m.buttonUrlVariableName(rule.n);
+    case "button-url-variable-mismatch":
+      return m.buttonUrlVariableMismatch(rule.n);
     case "button-example-missing":
       return m.buttonExampleMissing(rule.n);
     case "header-file-missing":

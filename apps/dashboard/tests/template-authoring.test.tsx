@@ -88,6 +88,32 @@ describe("a language the form cannot hold", () => {
   });
 });
 
+describe("a template at Meta with an http:// button", () => {
+  const stored = row("en_US", "APPROVED", {
+    components: [
+      { type: "BODY", text: "Your order is on its way." },
+      { type: "BUTTONS", buttons: [{ type: "URL", text: "Track", url: "http://example.com/orders" }] },
+    ],
+  });
+
+  test("opens editable and clean, and an edit is held until the URL is https://", () => {
+    const [opened] = tabs({ rows: [stored] });
+    expect(opened).toMatchObject({ readOnly: null, dirty: false });
+    expect(G.submission([opened!])).toEqual([]);
+
+    const edited = { ...opened!.draft, body: "Your order arrives tomorrow." };
+    const [tab] = tabs({ rows: [stored], languages: { en_US: { draft: edited } } });
+    expect(G.tabState(tab!)).toBe("INCOMPLETE");
+    expect(G.barBlocker("edit", "order_update", G.submission([tab!]))).toBe(
+      "English (US): Button 1's URL must start with https://.",
+    );
+
+    const fixed = { ...edited, buttons: edited.buttons.map((button) => ({ ...button, url: "https://example.com/orders" })) };
+    const [after] = tabs({ rows: [stored], languages: { en_US: { draft: fixed } } });
+    expect(G.barBlocker("edit", "order_update", G.submission([after!]))).toBeNull();
+  });
+});
+
 describe("the tab's state word", () => {
   test("one word per situation, never a dot", () => {
     const all = tabs({

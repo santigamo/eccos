@@ -33,7 +33,8 @@ Two limits keep one slow or dead subscriber from tying up its WABA's alarm (`FOR
 - **Time budget.** After 8 s of forwarding no new request starts; the ones in flight finish, the
   rest of the alarm (retention, scheduled sends, broadcasts, media) runs, and the alarm re-arms at
   once for the rows left. A fast subscriber drains its 40 rows well inside it. Logged as
-  `drain_yielded` with `reason: "budget"`.
+  `drain_yielded` with `reason: "budget"`. A new forwarding URL saved meanwhile stops the round the
+  same way (`reason: "url_changed"`), and the rows left go to the new URL.
 - **Circuit breaker.** Five timeouts, network errors, 5xx or 429 answers in a row open the circuit:
   forwarding pauses for 30 s, then 1, 2, 5 and 10 minutes (the cap) for each trip in a row. While
   open nothing is sent, no attempt is spent and rows stay `pending`. When the pause ends one
@@ -57,7 +58,7 @@ else is `healthy`.
 |---|---|
 | `unhealthy` | A forwarding target is set and the circuit is open now, or the latest finished delivery (within 24 h) is `failed`, so nothing has delivered since. |
 | `degraded` | A target is set and the circuit has 3+ failures in a row or a `pending` delivery has failed an attempt and is older than 5 minutes; or, in the last hour, 3+ sends failed for a transient reason and they are at least 25% of that hour's sends. |
-| `healthy` | Everything else: held events with no target, rows just queued again by a retry or a release, a retried forward that then succeeded, recipient failures, and dead letters once a later batch delivered. |
+| `healthy` | Everything else: held events with no target, rows just queued again by a retry, a release or a new forwarding URL, a retried forward that then succeeded, recipient failures, and dead letters once a later batch delivered. |
 
 A transient send failure has no Meta code (a timeout, a network error, a 5xx without a Graph body)
 or code `1`, `2`, `4`, `80007`, `130429`, `131000` or `131016` (`isTransientSendError` in
@@ -261,9 +262,15 @@ check's) has no reference; its text names the log event to look for.
      `/connect`) so the control-plane credential is replaced; no Worker redeploy is needed.
    - Wrong or down per-WABA subscriber URL → deliveries piling up in `pending`/`failed`, and
      usually a `circuit_open` log line: while the circuit is open the backlog
-     advances one probe per pause. Fix: rotate it from the dashboard's Webhooks page
-     (`setSubscriberConfig`), which updates the WABA's DO config without a deploy and closes the
-     circuit, so the backlog drains at once.
+     advances one probe per pause. Fix: change it on the dashboard's Webhooks page
+     (`setAccountWebhook`; `setSubscriberConfig` for a WABA's own target), without a deploy. That
+     closes the circuit and, when the URL the WABA forwards to really changes, starts every
+     `pending` row again (`attempts=0`, due now), so the backlog drains at once. A failure still in
+     flight to the old URL is logged as `attempt-failed` and leaves its row untouched; a 2xx still
+     marks it `delivered`. Saving only the secret closes the circuit but keeps each row's attempts and
+     `next_attempt_at`; so does saving a WABA's own target unchanged. Saving the account's unchanged
+     does nothing: the circuit closes when its pause ends and the probe is answered. Registering the WABA again through the admin API with
+     another `subscriberUrl` counts as a change too. Rows already `failed` stay so: replay them (below).
    - **No** subscriber URL configured at all → deliveries piling up in `pending` only, with the
      console's held banner and health still `healthy`. This is not a fault: the alarm HOLDS the drain while no
      forwarding target exists rather than spending each row's attempts on a destination that does
@@ -936,7 +943,7 @@ on the gateway; it uses no AI and does not depend on `COPILOT_ENABLED`.
 |---|---|---|---|
 | `send_blocked` | the WABA's send state is `blocked` with a code in `SEND_BLOCK_CODE_LIST` (`10`, `2593184`, `131042`, `131031`, `368`) | a send is delivered | the number's test sheet with the fix (`/numbers?wabaId=…&test=…`) |
 | `access_denied` | a send failed with `#131005` since the last delivered one (within 7 days), and either no echo burst came before the first refusal (no hour with 20 or more Business app echoes in the 24 h before it), or a refusal came 24 h or more after the first | a later send is delivered, or 7 days pass with no refusal | `/messages?status=failed` |
-| `webhook_failing` | a forwarding target exists and either the last 3 finished batches all failed (the latest within 24 h), or a batch's current retry cycle started over 6 h ago (`retry_started_at`, its first failed attempt since it was last queued, never its arrival) | a batch is delivered, or the target is removed | `/deliveries?status=failed` |
+| `webhook_failing` | a forwarding target exists and either the last 3 finished batches all failed (the latest within 24 h), or a batch's current retry cycle started over 6 h ago (`retry_started_at`, its first failed attempt since it was last queued or its forwarding URL changed, never its arrival) | a batch is delivered, or the target is removed | `/deliveries?status=failed` |
 | `waba_disconnected` | the WABA is `disconnected` (code: the reason) or `failed`, or an `active` WABA has a registered number confirmed dropped off the Cloud API twice in a row (code: `coexistence_lapsed`) | it is `active` again with no confirmed dropped number, or removed | `/numbers?wabaId=…` |
 | `connect_failed` | two connect attempts within 7 days ended with a Meta error code (Embedded Signup session event, from the console or a connection link) and no WABA connected after them | a WABA connects (which forgets the errors), or they age out | `/numbers`, where a retry shows the fix card for Meta's error |
 

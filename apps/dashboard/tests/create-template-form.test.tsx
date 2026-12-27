@@ -99,6 +99,22 @@ describe("LanguageFields", () => {
     expect(languageBlocker(draft, "created")).toBe("English (US): Button 1's URL has a {{ that is not closed.");
   });
 
+  test("a URL variable that does not line up with the body says why and blocks", () => {
+    const draft = {
+      ...EMPTY,
+      body: "Hi {{1}}, your order shipped.",
+      examples: ["Ada"],
+      buttons: [{ text: "Track", url: "https://x.com/{{code}}", example: "42" }],
+    };
+    const reason = "Button 1&#x27;s URL has a named variable";
+    expect(render(draft)).toContain(reason);
+    expect(languageBlocker(draft, "created")).toContain("Button 1's URL has a named variable");
+    // The same button goes with a body that has no variables.
+    const alone = { ...draft, body: "Hi" };
+    expect(render(alone)).not.toContain(reason);
+    expect(languageBlocker(alone, "created")).toBeNull();
+  });
+
   test("states the scope wall once, with the way out", () => {
     const html = render();
     expect(html).toContain("optional image, video or document header");

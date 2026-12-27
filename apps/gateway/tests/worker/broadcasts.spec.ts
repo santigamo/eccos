@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EccosGateway } from "../../src/gateway";
 import { GatewayRPC } from "../../src/rpc";
 import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { nextBroadcastWake, STALE_SENDING_MS, sweepStaleRecipients } from "../../src/broadcasts";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { signPayload } from "@eccos/core/signature";
 
@@ -309,6 +310,120 @@ describe("reading and cancelling", () => {
     const other = await bootstrapAccount("other-account", "WABA_OTHER", [{ phoneNumberId: "PNID_OTHER" }]);
     const res = await exports.default.fetch(`${BASE}/${id}`, { headers: { authorization: `Bearer ${other.apiKey}` } });
     expect(res.status).toBe(404);
+  });
+});
+
+describe("a broadcast stopped with a send mid-flight", () => {
+  const CUT = "34600000001";
+  const OTHER = "34600000002";
+  const refusedForAll: SendAnswer = { status: 400, body: { error: { code: 132001, message: "Template does not exist" } } };
+
+  const cancel = (id: string) =>
+    exports.default.fetch(`${BASE}/${id}/cancel`, { method: "POST", headers: { authorization: `Bearer ${API_KEY}` } });
+
+  /** What a restart mid-send leaves: the first recipient claimed at `at`, and no run to settle it. */
+  const leaveSending = (at: number) =>
+    runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      instance.sql.exec(`UPDATE broadcast_recipients SET status = 'sending', updated_at = ? WHERE recipient = ?`, at, CUT);
+    });
+
+  const cutRecipient = () =>
+    runInDurableObject(gatewayStub(), async (instance: EccosGateway, state: DurableObjectState) => ({
+      ...instance.sql.exec(`SELECT status, components FROM broadcast_recipients WHERE recipient = ?`, CUT).one(),
+      alarmAt: await state.storage.getAlarm(),
+    }));
+
+  const sentTo = (fetchSpy: ReturnType<typeof mockMeta>) => sendBodies(fetchSpy).map((body) => body.to);
+
+  it.each([
+    { how: "cancelled", status: "cancelled", sends: [], stop: cancel },
+    { how: "halted by an error", status: "halted", sends: [refusedForAll], stop: tick },
+    { how: "stopped as its WABA is removed", status: "cancelled", sends: [], stop: () => gatewayStub().stopOutbound() },
+  ])("$how: the send a restart cut ends as unknown without its values", async ({ status, sends, stop }) => {
+    const fetchSpy = mockMeta({ sends });
+    const id = await createdId(broadcast([CUT, OTHER]));
+    await leaveSending(Date.now());
+    await stop(id);
+    expect(await summary(id)).toMatchObject({ status, counts: { sending: 1, queued: 0 } });
+
+    await leaveSending(Date.now() - STALE_SENDING_MS - 1);
+    await runAlarm();
+    expect(await cutRecipient()).toEqual({ status: "unknown", components: null, alarmAt: null });
+    expect(await summary(id)).toMatchObject({ status, counts: { sending: 0, unknown: 1 } });
+    expect(sentTo(fetchSpy)).not.toContain(CUT);
+  });
+
+  it("a send that may still be in flight is left alone, with the alarm armed for when it goes stale", async () => {
+    const fetchSpy = mockMeta();
+    const id = await createdId(broadcast([CUT, OTHER]));
+    const claimedAt = Date.now();
+    await leaveSending(claimedAt);
+    await cancel(id);
+    await runAlarm();
+    expect(await cutRecipient()).toEqual({
+      status: "sending",
+      components: expect.stringContaining(`name-${CUT}`),
+      alarmAt: claimedAt + STALE_SENDING_MS,
+    });
+    expect(sendBodies(fetchSpy)).toHaveLength(0);
+  });
+
+  it("ends at the very moment the alarm is armed for", async () => {
+    mockMeta();
+    const id = await createdId(broadcast([CUT, OTHER]));
+    const claimedAt = Date.now();
+    await leaveSending(claimedAt);
+    await cancel(id);
+    const wakes = await runInDurableObject(gatewayStub(), ({ sql }: EccosGateway) => {
+      const armed = nextBroadcastWake(sql);
+      sweepStaleRecipients(sql, Number(armed));
+      return [armed, nextBroadcastWake(sql)];
+    });
+    expect(wakes).toEqual([claimedAt + STALE_SENDING_MS, null]);
+  });
+
+  it("costs an idle alarm the same however many broadcasts were sent", async () => {
+    const read = await runInDurableObject(gatewayStub(), ({ sql }: EccosGateway) => {
+      sql.exec(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
+         INSERT INTO broadcasts (id, account_id, phone_number_id, template_name, language, status, total, duplicates, rate_per_minute, body_hash, next_send_at, created_at)
+         SELECT 'old' || i, 'a', 'p', 't', 'es', 'completed', 1, 0, 60, 'h', i, i FROM n`,
+      );
+      sql.exec(
+        `INSERT INTO broadcast_recipients (broadcast_id, seq, recipient, status, updated_at) SELECT id, 1, '34600000001', 'sent', 1 FROM broadcasts`,
+      );
+      const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
+      const counted = {
+        exec: (query: string, ...bindings: unknown[]) => {
+          const cursor = sql.exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        },
+      } as unknown as SqlStorage;
+      sweepStaleRecipients(counted, Date.now());
+      expect(nextBroadcastWake(counted)).toBeNull();
+      return cursors.reduce((total, cursor) => total + cursor.rowsRead, 0);
+    });
+    expect(read).toBeLessThan(10);
+  });
+
+  it.each([
+    { outcome: "sent", sends: [] },
+    { outcome: "failed", sends: [{ status: 400, body: { error: { code: 131026, message: "Message undeliverable" } } }] },
+  ])("a cancel during the send lets it settle as $outcome, once", async ({ outcome, sends }) => {
+    let id = "";
+    const fetchSpy = mockMeta({
+      sends,
+      onSend: async () => {
+        await cancel(id);
+      },
+    });
+    id = await createdId(broadcast([CUT, OTHER]));
+    await tick();
+    await runAlarm();
+    expect(sentTo(fetchSpy)).toEqual([CUT]);
+    expect(await summary(id)).toMatchObject({ status: "cancelled", counts: { [outcome]: 1, cancelled: 1, sending: 0, unknown: 0 } });
+    expect(await cutRecipient()).toMatchObject({ status: outcome, components: null });
   });
 });
 
