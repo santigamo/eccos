@@ -86,7 +86,8 @@ your app  ◀──forward (HMAC)────   Eccos  ◀──  Meta webhook  
   normalizes the payload, and forwards `{ wabaId, events: [...] }` to the subscriber URL configured for
   that WABA, signed `X-Eccos-Signature: sha256=<hex>` when a subscriber secret is configured.
   Failed forwards retry with exponential backoff.
-- **Templates:** Workers use `GET /v1/wabas/<WABA_ID>/templates` to proxy the WABA's `message_templates`.
+- **Templates:** Workers use `GET /v1/wabas/<WABA_ID>/templates` to proxy the WABA's `message_templates`, and
+  create, edit and delete them with Meta's own template object.
 
 Normalized event shape (`WhatsAppCallbackEvent`):
 
@@ -331,6 +332,10 @@ Integrating with Eccos Cloud? See the [API guide](https://docs.eccos.chat) (auth
 | POST   | `/v1/wabas/<id>/messages` | Bearer account key | Workers | Send through a WABA the account owns |
 | GET    | `/v1/templates`   | Bearer `ECCOS_API_KEY` | Bun    | List message templates              |
 | GET    | `/v1/wabas/<id>/templates` | Bearer account key | Workers | List templates for an owned WABA |
+| POST   | `/v1/wabas/<id>/templates` | Bearer account key | Workers | Create a template from Meta's template object |
+| POST   | `/v1/wabas/<id>/templates/<templateId>` | Bearer account key | Workers | Edit one of the WABA's templates |
+| DELETE | `/v1/wabas/<id>/templates/<templateId>` | Bearer account key | Workers | Delete one translation of a template |
+| POST   | `/v1/wabas/<id>/template-samples` | Bearer account key | Workers | Upload a header sample (raw file) and get its handle |
 | POST   | `/v1/wabas/<id>/privacy/erasure` | Bearer account key | Workers | Erase within an owned WABA |
 | GET    | `/v1/wabas/<id>/events` | Bearer account key | Workers | Page through an owned WABA's stored events |
 | GET    | `/v1/wabas/<id>/export` | Bearer account key | Workers | Export an owned WABA's retained data |
