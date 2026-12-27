@@ -802,13 +802,13 @@ async function registerWabaRoute(c: AppContext) {
     if (subscriberUrl || subscriberSecret) {
       const gateway = getGatewayStubForWaba(c.env, result.waba.wabaId);
       try {
-        const account = await getControlPlane(c.env).accountWebhook(accountId);
+        const accountUrl = subscriberUrl ? (await getControlPlane(c.env).accountWebhook(accountId)).url : null;
         await gateway.saveConfig(
           {
             ...(subscriberUrl ? { SUBSCRIBER_WEBHOOK_URL: subscriberUrl } : {}),
             ...(subscriberSecret ? { SUBSCRIBER_SECRET: subscriberSecret } : {}),
           },
-          account.url,
+          accountUrl,
         );
         if (subscriberSecret) await getControlPlane(c.env).cancelSubscriberSecretClaims(accountId, result.waba.wabaId);
       } catch (error) {

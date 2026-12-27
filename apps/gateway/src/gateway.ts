@@ -1634,15 +1634,10 @@ export class EccosGateway extends DurableObject<Env> {
 
   /**
    * The account's target changed, its URL (`before` until now) or only its secret: a WABA without its own
-   * gets a fresh try at it. The URL is read here, as notices of two quick saves can arrive in any order.
+   * gets a fresh try at it. Notices of two quick saves can arrive in any order: `drainTarget` settles on
+   * the current URL. Nothing is awaited here, as an attempt at the old URL could fail its batch meanwhile.
    */
-  async accountTargetChanged(accountId: string, before: string | null): Promise<void> {
-    let url: string | null;
-    let seen: number;
-    do {
-      seen = this.urlChanges;
-      ({ url } = await getControlPlaneStub(this.env).accountWebhook(accountId));
-    } while (this.urlChanges !== seen);
+  accountTargetChanged(accountId: string, url: string | null, before: string | null): void {
     const owner = this.ownerAccount();
     if ((owner !== null && owner !== accountId) || this.localTarget()) return;
     this.forwardsTo(url, before);
@@ -1660,11 +1655,9 @@ export class EccosGateway extends DurableObject<Env> {
    * `before` is the one in use until now, for an object that has noted none yet.
    */
   private forwardsTo(url: string | null, before: string | null): boolean {
-    const noted = this.countedUrl();
-    if (noted === (url ?? "")) return false;
-    this.sql.exec("INSERT OR REPLACE INTO ops_state (key, value) VALUES (?, ?)", FORWARD_URL_KEY, url ?? "");
-    if ((noted ?? before ?? "") === (url ?? "")) return false;
+    if ((this.countedUrl() ?? before ?? "") === (url ?? "")) return false;
     this.urlChanges++;
+    this.sql.exec("INSERT OR REPLACE INTO ops_state (key, value) VALUES (?, ?)", FORWARD_URL_KEY, url ?? "");
     this.sql.exec(
       "UPDATE deliveries SET attempts = 0, last_error = NULL, retry_started_at = NULL, next_attempt_at = ? WHERE status = 'pending'",
       Date.now(),
@@ -2466,9 +2459,13 @@ export class EccosGateway extends DurableObject<Env> {
     }
     const target = this.localTarget() ?? route.target;
     const url = target?.url ?? null;
-    // Saved during the read, a newer URL is already noted and this one may be the old.
-    // With none noted yet, nothing says it changed.
-    if (this.urlChanges === urlChanges && this.forwardsTo(url, url)) this.resetCircuit("config");
+    if (this.countedUrl() === undefined) {
+      // An object from before the URL was noted starts from the one in use: nothing says it changed.
+      this.sql.exec("INSERT INTO ops_state (key, value) VALUES (?, ?)", FORWARD_URL_KEY, url ?? "");
+    } else if (this.urlChanges === urlChanges) {
+      // Saved during the read, a newer URL is already noted and this one may be the old.
+      if (this.forwardsTo(url, null)) this.resetCircuit("config");
+    }
     return target;
   }
 
