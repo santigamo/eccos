@@ -445,10 +445,7 @@ async function runCoexistenceSync(
  * what an object without an owner on record holds, when this account never had the WABA connected.
  * Webhooks held since this registration go too.
  */
-export async function claimDataOwnership(
-  env: Env,
-  { accountId, wabaId, storage, firstConnection }: Pick<WabaProvisioningClaim, "accountId" | "wabaId" | "storage" | "firstConnection">,
-): Promise<void> {
+async function claimDataOwnership(env: Env, { accountId, wabaId, storage, firstConnection }: WabaProvisioningClaim): Promise<void> {
   const controlPlane = getControlPlaneStub(env);
   const removedOwner = await controlPlane.removedOwnerOfWaba(wabaId);
   const { wiped } = await getGatewayStubForWaba(env, wabaId).claimOwner(accountId, removedOwner, storage, firstConnection);

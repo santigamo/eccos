@@ -1123,7 +1123,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   /**
    * Operator-only and outside `GatewayApi`: records that `accountId` removed the WABA at `removedAt`, for one
    * removed before removals were recorded, whose data nothing would ever delete. The cron purges it 30 days
-   * after that date, for good. Refuses a registered WABA. See `docs/operations.md`, "Removing a WABA".
+   * after that date, or at once for a relay-only account, for good. Refuses a registered WABA. See
+   * `docs/operations.md`, "Removing a WABA".
    */
   async recordWabaRemoval(wabaId: string, accountId: string, removedAt: number): Promise<boolean> {
     const account = requireAccountId(accountId, "accountId is required");
@@ -1158,8 +1159,10 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const log = (event: string, fields: Record<string, unknown>) =>
       console.log(JSON.stringify({ event, accountId: account, wabaId: id, by, ...fields }));
     try {
-      const waba = await controlPlane.getWabaRecord(account, id).catch(() => null);
-      const token = waba?.metaAccessToken ?? null;
+      const token = await controlPlane
+        .getWabaRecord(account, id)
+        .then((waba) => waba?.metaAccessToken ?? null)
+        .catch(() => null);
       const removed = await controlPlane.removeWaba(account, id, options);
       if (removed === "provisioning") {
         log("waba_remove_refused", { changed: false, error: "provisioning" });
@@ -1179,7 +1182,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
         : false;
       // Without this they would wait for a token that never comes, and expire.
       const stopped = await this.stubFor(id)
-        .stopOutbound(waba?.provisionedAt ? account : null)
+        .stopOutbound()
         .catch(() => null);
       const phoneNumberIds = removed.map((phone) => phone.phoneNumberId);
       log("waba_removed", { changed: true, phoneNumberIds, unsubscribed, stopped });

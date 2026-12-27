@@ -499,6 +499,13 @@ export function resolveRetentionDays(env: {
   return { contentDays, deliveryDays };
 }
 
+/** What `POST /v1/accounts/:accountId/wabas` sent for a WABA its account has not claimed yet. */
+interface RegistrationTarget {
+  accountId: string;
+  entries: Record<string, string>;
+  accountUrl: string | null;
+}
+
 export class EccosGateway extends DurableObject<Env> {
   sql: SqlStorage;
   /** Parsed items of the payload being processed, kept between wakes (see syncItemsOf). */
@@ -830,7 +837,7 @@ export class EccosGateway extends DurableObject<Env> {
    * removed it), everything stored here goes first: history, contacts, media, held
    * webhooks, scheduled sends, and the forwarding target and secret. `removedOwner` is the
    * control plane's record of the last removal, for objects stamped before this existed.
-   * With neither, what the object holds is another's when this account never connected the WABA.
+   * With neither, what the object holds is another's if this is the account's `firstConnection`.
    */
   async claimOwner(
     accountId: string,
@@ -844,7 +851,34 @@ export class EccosGateway extends DurableObject<Env> {
     if (wiped) await this.wipe();
     this.stampOwner(accountId);
     if (storage) this.adoptStorage(storage);
+    const target = this.registrationTarget();
+    this.sql.exec("DELETE FROM ops_state WHERE key = 'registration_target'");
+    if (target?.accountId === accountId) this.saveConfig(target.entries, target.accountUrl);
     return { wiped };
+  }
+
+  /**
+   * The target sent with a registration. While the account has not claimed this object it waits aside for
+   * `claimOwner`, whose wipe would delete it. An `active` WABA with no owner on record is its account's.
+   */
+  saveRegistrationTarget(accountId: string, active: boolean, entries: Record<string, string>, accountUrl: string | null): void {
+    const owner = this.ownerAccount();
+    if (owner === accountId || (owner === null && active)) {
+      this.saveConfig(entries, accountUrl);
+      return;
+    }
+    const waiting = this.registrationTarget();
+    const target: RegistrationTarget = {
+      accountId,
+      entries: { ...(waiting?.accountId === accountId ? waiting.entries : {}), ...entries },
+      accountUrl,
+    };
+    this.sql.exec("INSERT OR REPLACE INTO ops_state (key, value) VALUES ('registration_target', ?)", JSON.stringify(target));
+  }
+
+  private registrationTarget(): RegistrationTarget | null {
+    const row = this.sql.exec("SELECT value FROM ops_state WHERE key = 'registration_target'").toArray()[0];
+    return row ? (JSON.parse(String(row.value)) as RegistrationTarget) : null;
   }
 
   /** The mode the current write runs in, stamping the one it carries when it is newer (`resolveStorage`). Throws when there is none. */
@@ -906,8 +940,9 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** Holds what only comes after a claim: before its first one, a new WABA has at most held webhooks and raw sync payloads. */
   private hasBeenUsed(): boolean {
-    if (this.getConfigValue("META_WABA_ID")) return true;
-    return ["inbound_events", "messages"].some((table) => this.sql.exec(`SELECT 1 FROM ${table} LIMIT 1`).toArray().length > 0);
+    if (["META_WABA_ID", "SUBSCRIBER_WEBHOOK_URL", "SUBSCRIBER_SECRET"].some((key) => this.getConfigValue(key))) return true;
+    const tables = ["inbound_events", "messages", "contacts", "outbound_messages", "scheduled_sends", "broadcasts", "send_keys"];
+    return tables.some((table) => this.sql.exec(`SELECT 1 FROM ${table} LIMIT 1`).toArray().length > 0);
   }
 
   private stampOwner(accountId: string): void {
@@ -954,6 +989,7 @@ export class EccosGateway extends DurableObject<Env> {
       this.wiping--;
     }
     const lastPurge = purge ?? this.lastPurge();
+    const target = purge === undefined ? this.registrationTarget() : null;
     await this.ctx.storage.deleteAlarm();
     await this.ctx.storage.deleteAll();
     this.syncCache = null;
@@ -963,6 +999,7 @@ export class EccosGateway extends DurableObject<Env> {
     this.initSchema();
     // Outlives the wipe, a next owner's included, for an attempt still under way.
     if (lastPurge > 0) this.sql.exec("INSERT INTO ops_state (key, value) VALUES ('last_purge', ?)", String(lastPurge));
+    if (target) this.sql.exec("INSERT INTO ops_state (key, value) VALUES ('registration_target', ?)", JSON.stringify(target));
   }
 
   /**
@@ -973,9 +1010,10 @@ export class EccosGateway extends DurableObject<Env> {
    */
   async purgeForRelay(storage: StorageStamp): Promise<{ state: "done" | "more" | "waiting"; counts: Record<string, number> }> {
     if (this.ownerAccount() === null) {
-      // As `claimOwner` would: the data is the registry's owner's, unless another account removed the WABA before.
-      const { owner, removedOwner, storage: current } = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
-      if (this.ownerAccount() === null && owner !== null && (removedOwner ?? owner) === owner) {
+      // As `claimOwner` would: the data is the registry's owner's, unless another account removed the WABA
+      // before or this one never had it connected: then its claim wipes it.
+      const { owner, removedOwner, firstConnection, storage: current } = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
+      if (this.ownerAccount() === null && owner !== null && (removedOwner ?? owner) === owner && !(firstConnection && this.hasBeenUsed())) {
         this.stampOwner(owner);
         // Its mode now, so a purge of an older change that arrives late finds itself replaced.
         if (current) this.adoptStorage(current);
@@ -1019,10 +1057,8 @@ export class EccosGateway extends DurableObject<Env> {
     return { scheduled: count("scheduled_sends", "pending"), broadcasts: count("broadcasts", "running") };
   }
 
-  /** On removal: pending scheduled sends are cancelled and running broadcasts stopped. `owner`, the account
-   * that had it connected, is stamped if nobody was, so it finds its data if it comes back. */
-  async stopOutbound(owner: string | null = null): Promise<{ scheduled: number; broadcasts: number }> {
-    if (owner !== null && this.ownerAccount() === null) this.stampOwner(owner);
+  /** On removal: pending scheduled sends are cancelled and running broadcasts stopped. */
+  async stopOutbound(): Promise<{ scheduled: number; broadcasts: number }> {
     return this.stopSends();
   }
 
