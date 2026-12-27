@@ -377,12 +377,13 @@ export function sweepStaleRecipients(sql: SqlStorage, now: number): void {
 export function recordReceipts(sql: SqlStorage, cutoff: number): void {
   if (sql.exec(`SELECT 1 FROM inbound_events WHERE received_at < ? LIMIT 1`, cutoff).toArray().length === 0) return;
   // A broadcast's events are newer than it, so only a kept one older than the window can lose any.
+  // `+type` keeps SQLite on the date index: a plain one would read every receipt of the window.
   sql.exec(
     `UPDATE broadcast_recipients AS r
      SET ${RECEIPTS.map((type) => `receipt_${type} = COALESCE(r.receipt_${type}, (${receiptEvent(type)}))`).join(", ")}
      WHERE r.broadcast_id IN (SELECT id FROM broadcasts WHERE created_at < ? AND NOT (${ENDED_BROADCASTS}))
        AND r.message_id IN (SELECT transport_message_id FROM inbound_events
-         WHERE received_at < ? AND type IN (${RECEIPTS.map((type) => `'${type}'`).join(", ")}))`,
+         WHERE received_at < ? AND +type IN (${RECEIPTS.map((type) => `'${type}'`).join(", ")}))`,
     cutoff,
     cutoff,
     cutoff,
