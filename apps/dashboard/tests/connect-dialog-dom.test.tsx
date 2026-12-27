@@ -1,5 +1,5 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, jest, mock, test } from "bun:test";
 import type { ReactNode } from "react";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
@@ -118,6 +118,16 @@ afterAll(async () => {
 
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))));
 const wait = (ms: number) => act(async () => void (await new Promise((resolve) => setTimeout(resolve, ms))));
+/** Runs `before` with the clock stopped, then lets `ms` pass: on a slow machine a short watchdog would beat it. */
+async function beforeWatchdog(before: () => Promise<void>, ms = 60): Promise<void> {
+  jest.useFakeTimers();
+  try {
+    await before();
+    await act(async () => void jest.advanceTimersByTime(ms));
+  } finally {
+    jest.useRealTimers();
+  }
+}
 
 async function mount(node: ReactNode): Promise<HTMLElement> {
   const host = document.createElement("div");
@@ -937,8 +947,9 @@ describe("the add-number dialog in a real DOM", () => {
     }
   });
 
-  /** Open an observable Meta window on the Business app path; returns the window and a way to post as it. */
-  async function openObserved(popupWatchdogMs?: number) {
+  /** Open an observable Meta window on the Business app path; returns the window and a way to post as it.
+   * With `first`, Meta posts it before the watchdog can fire, and then the watchdog's time passes. */
+  async function openObserved(popupWatchdogMs?: number, first?: string) {
     const popup = { closed: false };
     const original = window.open;
     window.open = (() => popup) as unknown as typeof window.open;
@@ -948,8 +959,6 @@ describe("the add-number dialog in a real DOM", () => {
       window.open("https://www.facebook.com/", "_blank");
     };
     const host = await mountDialog(popupWatchdogMs);
-    await launch(host, APP);
-    window.open = original;
     const post = (event: string, data: Record<string, unknown>) =>
       act(async () => {
         window.dispatchEvent(
@@ -960,6 +969,15 @@ describe("the add-number dialog in a real DOM", () => {
           }),
         );
       });
+    if (first) {
+      await beforeWatchdog(async () => {
+        await launch(host, APP);
+        await post(first, {});
+      });
+    } else {
+      await launch(host, APP);
+    }
+    window.open = original;
     return { host, post, popup };
   }
 
@@ -1054,9 +1072,7 @@ describe("the add-number dialog in a real DOM", () => {
   });
 
   test("a Meta message before the watchdog fires means no hint at all", async () => {
-    const { host, post } = await openObserved(20);
-    await post("START", {});
-    await wait(60);
+    const { host } = await openObserved(20, "START");
     expect(text(host)).not.toContain(SLOW);
   });
 
@@ -1160,22 +1176,22 @@ describe("the add-number dialog in a real DOM", () => {
 
   test("a window that took focus is not a blocked popup", async () => {
     const host = await mountDialog(20);
-    await launch(host);
-    await settle();
-    window.dispatchEvent(new Event("blur"));
-    await wait(60);
+    await beforeWatchdog(async () => {
+      await launch(host);
+      window.dispatchEvent(new Event("blur"));
+    });
     expect(text(host)).not.toContain(SLOW);
     expect(isLive(host)).toBe(true);
   });
 
   test("a page hidden by a popup opening as a tab is not a blocked popup either", async () => {
     const host = await mountDialog(20);
-    await launch(host);
-    await settle();
-    Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
-    document.dispatchEvent(new Event("visibilitychange"));
-    Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
-    await wait(60);
+    await beforeWatchdog(async () => {
+      await launch(host);
+      Object.defineProperty(document, "visibilityState", { value: "hidden", configurable: true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Object.defineProperty(document, "visibilityState", { value: "visible", configurable: true });
+    });
     expect(text(host)).not.toContain(SLOW);
   });
 
