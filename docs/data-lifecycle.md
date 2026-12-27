@@ -234,12 +234,15 @@ deleted once the window has passed since its last update in Eccos (`contacts.upd
 **Imported history goes to the subscriber too** (`apps/gateway/src/history-forward.ts`), when the account's
 `history_enabled_at` is set: on for accounts created since it exists, NULL (off) for the older ones, changed with
 `GatewayApi.setHistoryForwarding`. The alarm copies the oldest unsent messages, with the contact's name, into one
-`deliveries` row at a time, always with `relay = 1`, whatever the account's storage mode: the copy is emptied on the 2xx and gone
+`deliveries` row at a time, none older than the workspace's window even if the sweep has yet to delete them, always with `relay = 1`, whatever the account's storage mode: the copy is emptied on the 2xx and gone
 after 72 hours otherwise, as in [relay-only](#relay-only-storage). The same 2xx sets `messages.history_forwarded_at`
 on each message sent, and nothing else does. A batch that failed for good keeps the history waiting while it still has
 content; once retried and delivered, or expired, the next one is chosen from the messages left. A placeholder that
 takes its media loses the mark and is sent again, and so is everything a reprocess rebuilds. These batches are not
 `inbound_events` and do not activate billing. An erasure rewrites the queued one like any other batch.
+While the account's forwarding is held (billing or a suspension) or the circuit is open, no batch is queued. When a
+payment or `setAccountSuspension` ends the hold, the gateway wakes the account's WABAs and the history goes on by itself; a batch that was already
+`held` waits for the replay, as every held row does, or for its 72 hours.
 
 So after ~30 days no relay-buffer content (bodies, phone numbers) exists outside the sync payloads
 and conversation history, and the metadata-only delivery rows remain another ~60 days as
@@ -397,7 +400,10 @@ purges what it stored before (`EccosGateway.purgeForRelay`, `apps/gateway/src/re
 - **Cut to the table above:** `inbound_events`, `outbound_messages`, `send_keys`, and the payload of `delivered`
   `deliveries`. A send's broadcast id stays; its schedule key goes, as it is the client's own text, so a later status
   of that send reaches the subscriber without `scheduleKey`.
-- **Still delivered:** batches waiting to be forwarded keep their content until they are delivered or 72 hours old,
+- **Dropped from the queue:** the batch of imported history, as soon as the WABA's object learns the new mode: a
+  `pending` or `held` one is deleted and a `failed` one emptied, so it cannot be retried. It may name its customer only by
+  BSUID, and an erasure could not find it by phone number once `customer_ids` is gone.
+- **Still delivered:** the other batches waiting to be forwarded keep their content until they are delivered or 72 hours old,
   whichever comes first.
 - **Kept:** tokens, the webhook and its secret, API keys, references, provisioning, activation and billing. No number
   has to reconnect.
@@ -453,7 +459,7 @@ number on demand (GDPR Art. 17): `EccosGateway.eraseByPhone(phone)`, exposed to 
 `GatewayRPC.eraseByPhone()` (service binding) and as `POST /v1/wabas/<WABA_ID>/privacy/erasure`
 (`{"phone": "+34..."}`, Bearer account key). It deletes matching `inbound_events` and
 `outbound_messages` rows, rewrites `deliveries` batches to drop the number's events (redacting
-or deleting batches left empty), deletes the WABA's applied raw sync payloads, and returns per-table
+or deleting batches left empty; the number may also be known by the wa_id Meta answered a send to it with, and by that one's BSUIDs), deletes the WABA's applied raw sync payloads, and returns per-table
 counts as erasure evidence (the raw payloads are not counted). Details and
 limitations in [docs/privacy.md](./privacy.md#erasure). In a relay-only account the rows name nobody, so the
 customer is found by the number in Meta's message ids and in what still waits to be delivered, Meta's error text included, and the number is not noted in `erased_numbers` unless

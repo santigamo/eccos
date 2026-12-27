@@ -11,7 +11,10 @@
 - Reply to none of them, and upsert by `(wabaId, messageId)`: a message can come twice, for example when its file's
   details arrive later. They are not in `GET /v1/wabas/{wabaId}/events` and never start the billing clock.
 - On for new workspaces, off for existing ones. `GatewayRPC.setHistoryForwarding` changes it, and turning it on sends
-  what is already stored too. A relay-only workspace stores no history, so it sends none.
+  what is already stored too. A relay-only workspace stores no history, so it sends none, and
+  turning relay-only on drops the history batch still queued.
+- An erasure by phone number now also takes out of the queue the events under the wa_id Meta answered a send to that
+  number with, when it differs from the number typed, and notes that wa_id as erased.
 - On an existing install, deploying the gateway adds one column to `accounts` and one to `messages`, with an index over
   the imported messages not sent yet. No stored row is rewritten.
 

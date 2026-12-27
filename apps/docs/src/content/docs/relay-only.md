@@ -63,7 +63,8 @@ New messages are relay-only at once. What Eccos had stored is deleted in the bac
   lose what was kept for a reconnection.
 - **Stopped:** pending scheduled sends are cancelled and running broadcasts stop. A message already on its
   way to Meta still goes out.
-- **Still delivered:** what was waiting for your webhook, until it is delivered or 72 hours old.
+- **Still delivered:** what was waiting for your webhook, until it is delivered or 72 hours old. The exception is
+  [imported chat history](/webhooks#imported-chat-history), which is dropped from the queue.
 
 ## Turning it off
 

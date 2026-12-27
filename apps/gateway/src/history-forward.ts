@@ -34,37 +34,49 @@ export function hasUnsentHistory(sql: SqlStorage): boolean {
   return sql.exec(`SELECT 1 FROM messages INDEXED BY idx_messages_history_unsent WHERE ${UNSENT} LIMIT 1`).toArray().length > 0;
 }
 
+/** The batches of history that still hold content. */
+const HOLDS_HISTORY = `relay = 1 AND payload != '' AND json_extract(payload, '$.events[0].type') = '${HISTORY_MESSAGE}'`;
+
 /** Whether a batch may be queued: something is left to send and no batch still holds content, a failed one included. */
 export function historyWaits(sql: SqlStorage): boolean {
   return (
     hasUnsentHistory(sql) &&
-    sql
-      .exec(
-        `SELECT 1 FROM deliveries INDEXED BY idx_deliveries_relay
-         WHERE relay = 1 AND payload != '' AND json_extract(payload, '$.events[0].type') = ? LIMIT 1`,
-        HISTORY_MESSAGE,
-      )
-      .toArray().length === 0
+    sql.exec(`SELECT 1 FROM deliveries INDEXED BY idx_deliveries_relay WHERE ${HOLDS_HISTORY} LIMIT 1`).toArray().length === 0
   );
 }
 
-/** Queues the oldest messages left to send. Runs inside the caller's transaction; false when there is nothing to queue. */
-export function queueHistoryBatch(sql: SqlStorage, now: number): boolean {
+/**
+ * For the switch to relay-only, which deletes the pairs (`customer_ids`) an erasure needs to find a batch that names its
+ * customer only by BSUID. A failed row stays, emptied, so it cannot be retried.
+ */
+export function dropQueuedHistory(sql: SqlStorage): void {
+  sql.exec(`DELETE FROM deliveries WHERE ${HOLDS_HISTORY} AND status IN ('pending', 'held')`);
+  sql.exec(`UPDATE deliveries SET payload = '' WHERE ${HOLDS_HISTORY}`);
+}
+
+/**
+ * Queues the oldest messages left to send, none older than `cutoff` (the workspace window): the sweep that deletes those
+ * may be an hour away. Runs inside the caller's transaction; false when there is nothing to queue.
+ */
+export function queueHistoryBatch(sql: SqlStorage, wabaId: string, cutoff: number | null, now: number): boolean {
   if (!historyWaits(sql)) return false;
   const events: HistoryMessageEvent[] = [];
-  let bytes = 0;
+  // The limit is on the POST's body, which `forwardOne` completes with the WABA id.
+  let bytes = byteLength({ wabaId, events });
   for (const row of sql.exec(
     `SELECT m.id, m.wa_id, m.direction, m.type, m.text, m.content, m.at, m.status, m.target_id, m.phone_number_id, c.name
      FROM messages m INDEXED BY idx_messages_history_unsent LEFT JOIN contacts c ON c.wa_id = m.wa_id
-     WHERE m.origin = 'history' AND m.history_forwarded_at IS NULL ORDER BY m.at, m.rowid LIMIT ?`,
+     WHERE m.origin = 'history' AND m.history_forwarded_at IS NULL AND m.at >= ? ORDER BY m.at, m.rowid LIMIT ?`,
+    cutoff ?? 0,
     BATCH_MESSAGES,
   )) {
     const event = historyEvent(row);
-    bytes += new TextEncoder().encode(JSON.stringify(event)).byteLength;
+    bytes += byteLength(event) + 1; // its comma
     // A message over the limit on its own still goes, alone.
     if (events.length > 0 && bytes > BATCH_BYTES) break;
     events.push(event);
   }
+  if (events.length === 0) return false;
   const phoneIds = new Set(events.map((event) => event.phoneNumberId ?? null));
   sql.exec(
     `INSERT INTO deliveries (phone_number_id, payload, status, attempts, next_attempt_at, created_at, relay)
@@ -92,6 +104,10 @@ export function acknowledgeHistory(sql: SqlStorage, payload: string, now: number
       event.messageType,
     );
   }
+}
+
+function byteLength(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).byteLength;
 }
 
 function historyEvent(row: Record<string, SqlStorageValue>): HistoryMessageEvent {

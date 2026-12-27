@@ -92,10 +92,13 @@ event, in signed batches that hold nothing else.
 - **Failures.** A batch is [retried](#acknowledging-and-retrying) like any other. If it is marked
   failed, the history stops there until you **Retry** it in the Forwarding queue. If you do not,
   the batch loses its content 72 hours after it was queued, and Eccos queues the same messages again.
+- **Paused workspace.** No history is queued while your workspace is paused. It goes on by itself when the pause ends, except
+  a batch that was already queued: like the other events held meanwhile, that one waits for you to send it.
 
 It is on in new workspaces and off in the ones that existed before this feature. Turned on later, the
 history already stored is sent too. History imported before you set a Forwarding URL is sent once you set it.
-A [relay-only](/relay-only) workspace stores no history, so it receives none.
+A [relay-only](/relay-only) workspace stores no history, so it receives none, and turning relay-only on
+also drops the history batch still in the queue.
 
 ## Acknowledging and retrying
 

@@ -16,12 +16,16 @@ const BUSINESS = "34600000000";
 const CUSTOMER = "34600000001";
 const OTHER = "34600000002";
 const BSUID = "US.13491208655302741918";
+/** A Brazilian number as typed, and the form Meta answers a send with. */
+const TYPED = "5511900000001";
+const META_ID = "551100000001";
 const HOUR = 3_600_000;
 const SENT_AT = 1_700_000_000;
 
 type Event = Record<string, unknown> & { type: string; messageId: string; messageType: string };
 
 let batches: Event[][];
+let bodySizes: number[];
 let signatures: Array<[given: string | null, expected: string]>;
 let subscriberStatus: number;
 /** While set, the subscriber's answer waits for it. Polled: a promise shared with a Durable Object can stay unresolved. */
@@ -34,6 +38,8 @@ const rows = (sql: string) => data((i) => i.sql.exec(sql).toArray());
 const setTarget = () => rpc().setAccountWebhook({ url: SUBSCRIBER_URL, secret: SUBSCRIBER_SECRET }, TEST_ACCOUNT_ID);
 const setHistory = (enabled: boolean) => rpc().setHistoryForwarding(enabled, TEST_ACCOUNT_ID);
 const setBilling = (billingStatus: "active" | "paused") => getControlPlaneStub(env).setAccountBilling(TEST_ACCOUNT_ID, { billingStatus });
+const ingestLive = () =>
+  gatewayStub().ingest([{ type: "reply", from: OTHER, messageId: "LIVE", text: "hola", at: Date.now(), phoneNumberId: "PNID1" }], FULL_STORAGE);
 const nextAlarm = () => data((_, state) => state.storage.getAlarm());
 const sentIds = () => batches.flat().map((event) => event.messageId);
 const acknowledged = async () => (await rows("SELECT id FROM messages WHERE history_forwarded_at IS NOT NULL ORDER BY at, rowid")).map((row) => row.id);
@@ -77,6 +83,14 @@ async function settle(maxRuns = 30): Promise<void> {
   throw new Error("the alarm never came to rest");
 }
 
+/** Starts an alarm whose POST stays unanswered until `gate.open`. */
+async function sendUnanswered(): Promise<{ sending: Promise<unknown> }> {
+  gate = { reached: false, open: false };
+  const sending = runAlarm();
+  await vi.waitFor(() => expect(gate?.reached).toBe(true));
+  return { sending };
+}
+
 /** Spends every attempt of the queued batch against a subscriber that fails. */
 async function failBatch(): Promise<number> {
   subscriberStatus = 500;
@@ -94,6 +108,7 @@ async function failBatch(): Promise<number> {
 
 beforeEach(async () => {
   batches = [];
+  bodySizes = [];
   signatures = [];
   subscriberStatus = 200;
   gate = null;
@@ -110,6 +125,7 @@ beforeEach(async () => {
     if (subscriberStatus !== 200) return new Response(null, { status: subscriberStatus });
     const body = String(init?.body);
     signatures.push([new Headers(init?.headers).get("x-eccos-signature"), await signPayload(body, SUBSCRIBER_SECRET)]);
+    bodySizes.push(new TextEncoder().encode(body).byteLength);
     batches.push((JSON.parse(body) as { events: Event[] }).events);
     return new Response("ok");
   });
@@ -159,6 +175,32 @@ describe("a new account", () => {
     expect(batches.map((batch) => batch.map((event) => event.messageId))).toEqual([["H0", "H1"], ["H2"], ["H3"], ["H4"]]);
   });
 
+  it("counts the whole body in that size, not only its messages", async () => {
+    await importChat(CUSTOMER, [text(CUSTOMER, "H000", SENT_AT, "x")]);
+    await setTarget();
+    await settle();
+    // 100 messages of 2621 bytes fit in 256 KB; with their commas and envelope they do not.
+    const body = "x".repeat(1 + 2621 - JSON.stringify(batches[0]![0]).length);
+    await importChat(CUSTOMER, Array.from({ length: 100 }, (_, n) => text(CUSTOMER, `H${n + 100}`, SENT_AT + n, body)));
+    await settle();
+    expect(JSON.stringify(batches[1]![0])).toHaveLength(2621);
+    expect(batches.map((batch) => batch.length)).toEqual([1, 99, 1]);
+    expect(Math.max(...bodySizes)).toBeLessThanOrEqual(256 * 1024);
+  });
+
+  it("sends nothing older than the workspace's window, though the sweep has yet to delete it", async () => {
+    const days = (count: number) => Math.floor(Date.now() / 1000) - count * 86_400;
+    await importChat(CUSTOMER, [text(CUSTOMER, "OUTSIDE", days(120)), text(CUSTOMER, "INSIDE", days(30))]);
+    await settle();
+    await rpc().setConversationRetention(TEST_ACCOUNT_ID, 90);
+    await setTarget();
+    await settle();
+
+    expect(await rows("SELECT id FROM messages ORDER BY at")).toEqual([{ id: "OUTSIDE" }, { id: "INSIDE" }]);
+    expect(sentIds()).toEqual(["INSIDE"]);
+    expect(await acknowledged()).toEqual(["INSIDE"]);
+  });
+
   it("waits for a target, and starts when there is one", async () => {
     await importTexts(2);
     await settle();
@@ -197,6 +239,17 @@ describe("an account from before the preference", () => {
     expect(sentIds()).toEqual(["H0", "H1"]);
     expect(await setHistory(true)).toMatchObject({ changed: false });
     expect((await rpc().getAccountWebhook(TEST_ACCOUNT_ID)).historyEnabled).toBe(true);
+  });
+
+  it("asks for the route once per live batch while it is off", async () => {
+    await setTarget();
+    await importTexts(2);
+    await settle();
+    await ingestLive();
+    const read = vi.spyOn(EccosControlPlane.prototype, "forwardingRoute");
+    await runAlarm();
+    expect(sentIds()).toEqual(["LIVE"]);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 
   it("refuses a value that is not a boolean, and an account that does not exist", async () => {
@@ -302,13 +355,11 @@ describe("media", () => {
   ])("goes again, complete, when %s arrives while the placeholder's batch is in flight", async (_, arrive) => {
     await importChat(CUSTOMER, [placeholder("M1")]);
     await runAlarm();
-    gate = { reached: false, open: false };
-    const sending = runAlarm();
-    await vi.waitFor(() => expect(gate?.reached).toBe(true));
+    const { sending } = await sendUnanswered();
     await arrive(photo("M1"));
     // Applied before the answer, the narrowest case for the mark.
     await data((i) => (i as unknown as { processSyncBatch(now: number): Promise<unknown> }).processSyncBatch(Date.now()).then(() => undefined));
-    gate.open = true;
+    gate!.open = true;
     await sending;
 
     expect(await acknowledged()).toEqual([]);
@@ -323,10 +374,7 @@ it("does not hold a live message behind a long history", async () => {
   await setTarget();
   await importTexts(200);
   await runAlarm();
-  await gatewayStub().ingest(
-    [{ type: "reply", from: OTHER, messageId: "LIVE", text: "hola", at: Date.now(), phoneNumberId: "PNID1" }],
-    FULL_STORAGE,
-  );
+  await ingestLive();
   await runAlarm();
 
   expect(sentIds()).toContain("LIVE");
@@ -355,7 +403,7 @@ describe("a batch that is not acknowledged", () => {
 
   it("stops the history until it is retried from the queue, live messages apart", async () => {
     const id = await failBatch();
-    await gatewayStub().ingest([{ type: "reply", from: OTHER, messageId: "LIVE", text: "hola", at: Date.now() }], FULL_STORAGE);
+    await ingestLive();
     await settle();
     expect(sentIds()).toEqual(["LIVE"]);
 
@@ -378,12 +426,38 @@ describe("a batch that is not acknowledged", () => {
     expect(await acknowledged()).toHaveLength(120);
   });
 
-  it("waits out the forwarding circuit's pause", async () => {
+  it("is not marked by an answer that comes after it expired, and goes again", async () => {
+    await runAlarm();
+    at(Date.now() + RELAY_CONTENT_MAX_AGE_MS - 1_000);
+    const { sending } = await sendUnanswered();
+    at(Date.now() + 2_000);
+    // Any retry drops the expired content first.
+    await rpc().retryDelivery(9_999, TEST_WABA_ID, TEST_ACCOUNT_ID);
+    expect(await queue()).toEqual([]);
+    gate!.open = true;
+    await sending;
+    expect(await acknowledged()).toEqual([]);
+
+    await settle();
+    expect(batches.map((batch) => batch.length)).toEqual([100, 100, 20]);
+    expect(await acknowledged()).toHaveLength(120);
+  });
+
+  it("waits out the forwarding circuit's pause with nothing queued, so turning it off meanwhile sends none", async () => {
     const openUntil = Date.now() + 5 * 60_000;
     await data((i) => void i.sql.exec("INSERT INTO ops_state (key, value) VALUES ('forward_circuit', ?)", JSON.stringify({ failures: 5, trips: 3, openUntil })));
     await settle();
-    expect(batches).toEqual([]);
+    expect(await queue()).toEqual([]);
     expect(await nextAlarm()).toBe(openUntil);
+
+    await setHistory(false);
+    at(openUntil);
+    await settle();
+    expect(batches).toEqual([]);
+
+    await setHistory(true);
+    await settle();
+    expect(await acknowledged()).toHaveLength(120);
   });
 
   it("looks again in a minute when the control plane cannot answer", async () => {
@@ -433,6 +507,30 @@ describe("an account pause", () => {
     expect(batches.map((batch) => batch.length)).toEqual([100, 50]);
   });
 
+  it.each([
+    [
+      "the account pays",
+      (held: boolean) => rpc().setAccountBilling(TEST_ACCOUNT_ID, { billingStatus: held ? "paused" : "active" }),
+    ],
+    ["its suspension is lifted", (held: boolean) => rpc().setAccountSuspension(TEST_ACCOUNT_ID, held ? "policy_violation" : null)],
+  ])("queues nothing meanwhile, and starts by itself when %s, with the rows held still held", async (_, hold) => {
+    await hold(true);
+    await importTexts(2);
+    await settle();
+    expect(await queue()).toEqual([]);
+    await hold(false);
+    await settle();
+    expect(sentIds()).toEqual(["H0", "H1"]);
+
+    await ingestLive();
+    await hold(true);
+    await settle();
+    await hold(false);
+    await settle();
+    expect((await queue()).at(-1)).toMatchObject({ status: "held" });
+    expect(sentIds()).toEqual(["H0", "H1"]);
+  });
+
   it("queues nothing meanwhile, and a replay with nothing held starts it", async () => {
     await setBilling("paused");
     await importTexts(2);
@@ -462,18 +560,76 @@ describe("a customer erased while their messages are queued", () => {
     expect(sentIds()).toEqual(["KEPT"]);
     expect(JSON.stringify(batches)).not.toContain(customer);
   });
+
+  it.each([
+    ["the number Meta answered a send with", META_ID],
+    ["a BSUID known to be that number's", BSUID],
+  ])("is taken out by the number typed in that send, when the batch names %s", async (_, named) => {
+    await setTarget();
+    await importChat(named, [text(named, "GONE", SENT_AT)]);
+    await importChat(OTHER, [text(OTHER, "KEPT", SENT_AT + 1)]);
+    await runAlarm();
+    await capture("smb_app_state_sync", { state_sync: [{ type: "contact", action: "add", contact: { phone_number: META_ID, user_id: BSUID } }] });
+    await data((i) => (i as unknown as { processSyncBatch(now: number): Promise<unknown> }).processSyncBatch(Date.now()).then(() => undefined));
+    const request = JSON.stringify({ messaging_product: "whatsapp", to: TYPED, type: "text", text: { body: "ola" } });
+    await data((i) => void i.logOutbound("SENT", TYPED, request, "sent", null, "api", "PNID1", META_ID));
+
+    await expect(rpc().eraseByPhone(TYPED, TEST_WABA_ID, TEST_ACCOUNT_ID)).resolves.toMatchObject({ ok: true, counts: { deliveriesRedacted: 1 } });
+    await settle();
+    expect(sentIds()).toEqual(["KEPT"]);
+    expect(await rows("SELECT user_id FROM customer_ids")).toEqual([]);
+  });
 });
 
-it("a change to relay-only sends the batch already queued and deletes the rest", async () => {
-  await setTarget();
-  await importTexts(150);
-  await runAlarm();
+describe("a change to relay-only", () => {
+  beforeEach(setTarget);
 
-  await rpc().setStorageMode(TEST_ACCOUNT_ID, "relay");
-  await settle();
-  expect(batches.map((batch) => batch.length)).toEqual([100]);
-  expect(await rows("SELECT id FROM messages")).toEqual([]);
-  expect(await rows("SELECT id FROM deliveries WHERE payload != ''")).toEqual([]);
+  it.each([
+    ["pending", async () => undefined],
+    [
+      "held",
+      async () => {
+        await setBilling("paused");
+        await settle();
+        await setBilling("active");
+      },
+    ],
+  ])("drops the %s batch of history, and still sends the live events queued", async (status, prepare) => {
+    await importTexts(150);
+    await runAlarm();
+    await prepare();
+    expect(await queue()).toMatchObject([{ status }]);
+    await ingestLive();
+
+    await rpc().setStorageMode(TEST_ACCOUNT_ID, "relay");
+    await settle();
+    expect(sentIds()).toEqual(["LIVE"]);
+    expect(await rows("SELECT id FROM messages")).toEqual([]);
+    expect(await rows("SELECT id FROM deliveries WHERE payload != ''")).toEqual([]);
+  });
+
+  it("drops it too when an alarm learns the mode before the purge comes", async () => {
+    await importTexts(2);
+    await runAlarm();
+    await getControlPlaneStub(env).changeStorageMode(TEST_ACCOUNT_ID, "relay");
+    await settle();
+    expect(batches).toEqual([]);
+    expect(await queue()).toEqual([]);
+  });
+
+  it("empties a failed batch, so a customer it named only by BSUID is not sent after being erased by phone", async () => {
+    await importChat(BSUID, [text(BSUID, "GONE", SENT_AT)]);
+    const id = await failBatch();
+    await capture("smb_app_state_sync", { state_sync: [{ type: "contact", action: "add", contact: { phone_number: CUSTOMER, user_id: BSUID } }] });
+    await settle();
+    expect(await rows("SELECT wa_id FROM customer_ids")).toEqual([{ wa_id: CUSTOMER }]);
+
+    await rpc().setStorageMode(TEST_ACCOUNT_ID, "relay");
+    await expect(rpc().eraseByPhone(CUSTOMER, TEST_WABA_ID, TEST_ACCOUNT_ID)).resolves.toMatchObject({ ok: true });
+    await expect(rpc().retryDelivery(id, TEST_WABA_ID, TEST_ACCOUNT_ID)).resolves.toMatchObject({ ok: false });
+    await settle();
+    expect(batches).toEqual([]);
+  });
 });
 
 it("a new owner gets none of the previous one's history", async () => {

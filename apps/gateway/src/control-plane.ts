@@ -301,6 +301,8 @@ export interface ForwardingRoute {
   target: ForwardTarget | null;
   /** Whether imported history is forwarded too (`history-forward.ts`). */
   historyEnabled: boolean;
+  /** The owner's conversation window in days; null keeps everything. */
+  retentionDays: number | null;
   /** The owner's; null without one. */
   storage: StorageStamp | null;
 }
@@ -1452,19 +1454,21 @@ export class EccosControlPlane extends DurableObject<Env> {
   /**
    * What one drain of the WABA needs, in one read: who owns it, whether it is operational,
    * the account a pending removal names, whether billing holds forwarding (the rule that
-   * blocks sends), and the account's forwarding target and whether imported history goes to it.
+   * blocks sends), the account's forwarding target, and whether imported history goes to it and from which window.
    */
   async forwardingRoute(wabaId: string): Promise<ForwardingRoute> {
     const id = validateWabaId(wabaId, "wabaId");
     const removedOwner = removedOwnerOf(this.sql, id);
     const row = this.sql
       .exec(
-        `SELECT w.account_id, w.status, a.webhook_url, a.webhook_secret, a.history_enabled_at
+        `SELECT w.account_id, w.status, a.webhook_url, a.webhook_secret, a.history_enabled_at, a.conversation_retention_days
          FROM wabas w LEFT JOIN accounts a ON a.account_id = w.account_id WHERE w.waba_id = ?`,
         id,
       )
       .toArray()[0];
-    if (!row) return { owner: null, operational: false, removedOwner, held: false, target: null, historyEnabled: false, storage: null };
+    if (!row) {
+      return { owner: null, operational: false, removedOwner, held: false, target: null, historyEnabled: false, retentionDays: null, storage: null };
+    }
     const owner = row.account_id as string;
     const url = (row.webhook_url as string | null) ?? null;
     return {
@@ -1474,6 +1478,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       held: this.forwardingHeld(owner),
       target: url === null ? null : { url, secret: await this.openWebhookSecret(owner, row.webhook_secret) },
       historyEnabled: row.history_enabled_at !== null,
+      retentionDays: row.conversation_retention_days as number | null,
       storage: storageOf(this.sql, owner),
     };
   }

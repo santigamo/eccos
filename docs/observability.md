@@ -80,6 +80,7 @@ Meta's error `message` and `error_data` are never logged: they can echo the reci
 | `claim_export` | `export` | `wabaId`, `granted`, `syncMs` (flushing the claim to storage before answering). Compare with the worker's `export.claimMs` |
 | `rpc_scope` | `rpc` | `accountId`, `wabaId` of a console RPC call (Workers Logs adds the RPC method) |
 | `history_forwarding_set` | `rpc` | `accountId`, `enabled`, `changed`, `unwoken` (WABAs that could not be woken and start on their next alarm): the forwarding of imported history was turned on or off |
+| `forwarding_resumed` | `rpc` | `accountId`, `wabas`, `unwoken` (as above): a payment or a lifted suspension ended the hold on the account's forwarding, and its WABAs were woken for the imported history that waited. Held rows still wait for the replay |
 | `forward-failed` | `history` | `wabaId`, `error`: the next batch of imported history could not be queued (the control plane did not answer, for example); tried again in a minute |
 | `sync-failed`, `item-skipped`, `history-error`, ... | `history` / `retention` / `media` | `wabaId`, `error` |
 

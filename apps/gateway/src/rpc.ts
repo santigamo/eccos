@@ -35,6 +35,7 @@ import { type HeaderSample, headerFile, resolveHeader } from "./template-samples
 import { metaErrorCodes, sendMessage, sendOutcomeUnknown, type SendResult } from "@eccos/core/send";
 import { isPublicConfigKey } from "./private-config-keys";
 import { reconcileWaba, resubscribeWaba } from "./provisioning";
+import { blocksSends } from "@eccos/gateway-contract/billing-status";
 import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { getMedia as getStoredMedia } from "./media-store";
 import { isIdempotencyKey, resolveRetentionDays, sendBodyHash, validateSubscriberUrl, type TargetCaller } from "./gateway";
@@ -671,10 +672,30 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   async setHistoryForwarding(enabled: boolean, accountId: string): Promise<{ ok: true; savedAt: number; changed: boolean }> {
     const account = requireAccountId(accountId, "accountId is required");
     const { changed, wabaIds } = await getControlPlaneStub(this.env).setHistoryForwarding(account, enabled);
-    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).wakeForwarding()));
-    const unwoken = woken.filter((result) => result.status === "rejected").length;
+    const unwoken = await this.wakeForwarding(wabaIds);
     console.log(JSON.stringify({ level: "info", area: "rpc", event: "history_forwarding_set", accountId: account, enabled, changed, unwoken }));
     return { ok: true, savedAt: Date.now(), changed };
+  }
+
+  /** Returns how many could not be reached. */
+  private async wakeForwarding(wabaIds: string[]): Promise<number> {
+    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).wakeForwarding()));
+    return woken.filter((result) => result.status === "rejected").length;
+  }
+
+  /**
+   * Makes a change that may end the account's hold, and then wakes its WABAs: imported history waits out a hold with no
+   * row queued, so nothing else would. The rows held stay held (`replayHeldEvents`). Each WABA reads the hold again, so
+   * one that something else keeps sends nothing.
+   */
+  private async resuming<T>(accountId: string, change: () => Promise<T>, resumes: (result: T) => boolean): Promise<T> {
+    const { held, wabaIds } = await getControlPlaneStub(this.env).forwardingScope(accountId);
+    const result = await change();
+    if (held && resumes(result)) {
+      const unwoken = await this.wakeForwarding(wabaIds);
+      console.log(JSON.stringify({ level: "info", area: "rpc", event: "forwarding_resumed", accountId, wabas: wabaIds.length, unwoken }));
+    }
+    return result;
   }
 
   async getPlatform(accountId: string): Promise<PlatformSettings | null> {
@@ -1666,7 +1687,11 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
 
   async setAccountBilling(accountId: string, billing: AccountBillingInput): Promise<AccountBilling> {
     const account = requireAccountId(accountId, "accountId is required");
-    return getControlPlaneStub(this.env).setAccountBilling(account, billing);
+    return this.resuming(
+      account,
+      () => getControlPlaneStub(this.env).setAccountBilling(account, billing),
+      ({ billingStatus }) => !blocksSends(billingStatus),
+    );
   }
 
   /**
@@ -1696,7 +1721,11 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
    */
   async setAccountSuspension(accountId: string, reason: string | null): Promise<{ reason: string; at: number } | null> {
     const account = requireAccountId(accountId, "accountId is required");
-    return getControlPlaneStub(this.env).setAccountSuspension(account, reason);
+    return this.resuming(
+      account,
+      () => getControlPlaneStub(this.env).setAccountSuspension(account, reason),
+      (suspension) => suspension === null,
+    );
   }
 
   /**
