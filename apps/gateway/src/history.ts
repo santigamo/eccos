@@ -1,5 +1,5 @@
 import { parseMetaWebhook } from "@eccos/core/parser";
-import type { MessageStatus } from "@eccos/gateway-contract";
+import type { CustomerIdRecord, MessageStatus } from "@eccos/gateway-contract";
 import { type NewMessage, messageFromEvent, pairOf, waIdOf } from "./conversations";
 
 type Json = Record<string, unknown>;
@@ -17,7 +17,7 @@ export interface HistoryMessage extends Omit<NewMessage, "waId"> {
 }
 
 /** `pair` is the customer's phone number and BSUID, when the item names both. */
-type CustomerPair = { waId: string; userId: string } | null;
+type CustomerPair = CustomerIdRecord | null;
 
 export type SyncUnit =
   | { kind: "message"; message: HistoryMessage; pair: CustomerPair }
