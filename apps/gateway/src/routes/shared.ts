@@ -1,6 +1,8 @@
 import type { Context } from "hono";
 import { ACCOUNT_SUSPENDED, SUSPENDED_SEND_ERROR } from "../account-suspension";
 import { SEND_REFUSED_ERROR, SUBSCRIPTION_REQUIRED } from "../connect-policy";
+import { getControlPlaneStub } from "../control-plane-stub";
+import { repeatRead } from "../repeat-read";
 import type { RequestAccount } from "../tenant-auth";
 import { watchGraph } from "../token-health";
 import { WABA_SUSPENDED, WABA_SUSPENDED_SEND_ERROR } from "../waba-suspension";
@@ -13,6 +15,10 @@ export function requestedWabaId(c: { req: { param(name: string): string } }): st
   const wabaId = c.req.param("wabaId");
   if (!wabaId) throw new Error("WABA route is required");
   return wabaId;
+}
+
+export function wabaForSend(env: Env, accountId: string, wabaId: string) {
+  return repeatRead("getWabaForSend", async () => getControlPlaneStub(env).getWabaForSend(accountId, wabaId));
 }
 
 /** What a send gets, with HTTP 402, while the account's billing status blocks sends. */
