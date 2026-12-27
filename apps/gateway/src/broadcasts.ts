@@ -11,6 +11,7 @@
 import { isBsuid } from "@eccos/core/bsuid";
 import type { MetaErrorCodes } from "@eccos/core/send";
 import { MAX_RECIPIENT_COMPONENTS_BYTES } from "@eccos/gateway-contract/broadcast-create";
+import { BROADCAST_RECIPIENT_STATUSES } from "@eccos/gateway-contract/closed-lists";
 import type {
   BroadcastRecipientRow,
   BroadcastRecipientStatus,
@@ -38,14 +39,7 @@ export const FAILURE_BREAKER = 20;
 const BROADCAST_SHARE = 0.8;
 
 export type RecipientStatus = BroadcastRecipientStatus;
-export const RECIPIENT_STATUSES: ReadonlySet<string> = new Set<RecipientStatus>([
-  "queued",
-  "sending",
-  "sent",
-  "failed",
-  "unknown",
-  "cancelled",
-]);
+export const RECIPIENT_STATUSES: ReadonlySet<string> = new Set(BROADCAST_RECIPIENT_STATUSES);
 
 export interface BroadcastRequest {
   templateName: string;

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { InboundRow, OutboundRow, ScheduledSend } from "@eccos/gateway-contract";
+import { SEND_BLOCK_CODE_LIST } from "@eccos/gateway-contract/closed-lists";
 import { broadcastFailureCopy } from "../src/lib/broadcast-failure";
 import {
   BULK_REFUSAL_LINE,
@@ -110,6 +111,13 @@ describe("the test verifies on delivered, never on sent", () => {
       state: "failed",
       reason: "Outside the 24-hour window",
     });
+  });
+
+  test("every blocking code of the contract blocks; an unknown one only fails", () => {
+    for (const code of SEND_BLOCK_CODE_LIST) {
+      expect(checkResult(replyOutcome(outbound({ trail: [event("failed", code)] })))).toEqual({ state: "blocked", code });
+    }
+    expect(checkResult(replyOutcome(outbound({ trail: [event("failed", "999999")] })))).toMatchObject({ state: "failed" });
   });
 
   test("a send Meta refused at once is read back by its code", () => {

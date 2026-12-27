@@ -33,8 +33,8 @@ function shape(value: unknown, path = ""): string[] {
 const hasEuro = (text: string, n: number) =>
   new RegExp(`(?:€[ \u00a0]?${n}(?![\d.,]?\d)|(?<![\d.,])${n}[ \u00a0]?€)`).test(text);
 const chrome = (l: "en") => {
-  const { ui, landing, faqPageText, pricingPage, coexistencePage } = CONTENT[l];
-  return { ui, landing, faqPageText, pricingPage, coexistencePage };
+  const { ui, landing, faqPageText, pricingPage, coexistencePage, providersPage } = CONTENT[l];
+  return { ui, landing, faqPageText, pricingPage, coexistencePage, providersPage };
 };
 /** The same page whatever its language: /en/faq is /faq, and the Spanish legal texts live at /terms/es and /privacy/es. */
 const unprefixed = (href: string) => href.replace(/^\/(?:en|it|pt)(?=\/|$)/, "").replace(/^(\/(?:terms|privacy))\/es$/, "$1");
@@ -81,6 +81,12 @@ describe("site languages", () => {
         expect(hasEuro(page.compare.table.rows.flat().join(" | "), MARKET.dialog360.perNumberEur * 10)).toBe(true);
       });
 
+      it("states the same figures as English in every row of the provider comparison", () => {
+        const figures = (l: "en") =>
+          CONTENT[l].providersPage.table.rows.map((row) => row.map((cell) => (cell.match(/\d[\d.,]*/g) ?? []).map((n) => n.replace(/[.,]/g, ""))));
+        expect(figures(locale as "en")).toEqual(figures("en"));
+      });
+
       it("links the same destinations as English from every page", () => {
         const hrefs = (html: string) =>
           [...html.matchAll(/href="([^"]+)"/g)].map((m) => unprefixed(m[1])).sort();
@@ -91,6 +97,9 @@ describe("site languages", () => {
           CONTENT[l].pricingPage.selfHost.html,
           CONTENT[l].pricingPage.pay.html,
           ...CONTENT[l].coexistencePage.sections.flatMap((s) => [...(s.items ?? []), ...s.paras]),
+          CONTENT[l].providersPage.lede,
+          CONTENT[l].providersPage.note,
+          ...CONTENT[l].providersPage.sections.flatMap((s) => [...(s.items ?? []), ...s.paras]),
         ];
         expect(hrefs(pages(locale as "en").join("\n"))).toEqual(hrefs(pages("en").join("\n")));
       });

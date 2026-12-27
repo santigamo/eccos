@@ -11,6 +11,7 @@ import {
   type AgentAction,
   type AuthorizeResult,
   type BillingLink,
+  type BillingRefusalCode,
   type BillingResult,
   type ConsoleApi,
   type ElevationResult,
@@ -129,7 +130,7 @@ export async function requestElevation(deps: ConsoleDeps, actor: ActorRef, tool:
   return { ok: true, request: { requestId: opened.requestId, url: url.href, expiresAt: opened.expiresAt } };
 }
 
-type BillingGate = { ok: true; billing: Billing } | { ok: false; code: GrantRefusalCode | "forbidden" | "billing_disabled" };
+type BillingGate = { ok: true; billing: Billing } | { ok: false; code: BillingRefusalCode };
 
 /** Billing takes admin or owner, as in the console. */
 async function billingGate(deps: ConsoleDeps, actor: ActorRef): Promise<BillingGate> {

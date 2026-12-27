@@ -5,15 +5,12 @@
  * same question the same way.
  */
 
+import type { ActorRef } from "@eccos/console-contract";
 import { roleAllows } from "../auth/identity";
 import { canonicalTimeZone } from "../i18n/time-zones";
 import { DELETE_CODES } from "../auth/oauth-grants";
 
-export interface GrantRef {
-  userId: string;
-  clientId: string;
-  organizationId: string;
-}
+export type GrantRef = Omit<ActorRef, "accountId">;
 
 export const ELEVATION_MS = 24 * 60 * 60_000;
 export const ELEVATION_REQUEST_MS = 10 * 60_000;

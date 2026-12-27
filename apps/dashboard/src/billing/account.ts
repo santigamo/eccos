@@ -1,20 +1,11 @@
-import type { AccountBilling, AccountResources, BillingStatus, GatewayApi } from "@eccos/gateway-contract";
+import type { BillingLink, BillingState } from "@eccos/console-contract";
+import type { AccountBilling, AccountResources, GatewayApi } from "@eccos/gateway-contract";
 import { setupWindowOf, type SetupWindow } from "../lib/setup-window";
 import type { Billing } from "./context";
 import type { Payment } from "./creem";
 import { monthlyPriceEuros, subscriptionEnded } from "./plan";
 
-export interface BillingState {
-  billingStatus: BillingStatus;
-  /** Numbers on active WABAs: what the subscription is priced for. */
-  numbers: number;
-  monthlyEuros: number;
-  hasCustomer: boolean;
-  /** The status is stored on this workspace; false while it follows the deployment default. */
-  explicitStatus: boolean;
-  /** The gateway would register one more number now. */
-  canAddNumber: boolean;
-}
+export type { BillingState };
 
 export const BILLING_RETURN_PATH = "/billing?billing=success";
 
@@ -110,7 +101,7 @@ export async function billingPage(
 export async function checkoutUrl(
   { creem, gateway }: Billing,
   input: { accountId: string; email: string; successUrl: string },
-): Promise<{ kind: "checkout" | "portal"; url: string }> {
+): Promise<Omit<Extract<BillingLink, { ok: true }>, "ok">> {
   const stored = await storedBilling(gateway, input.accountId);
   if (stored.subscriptionId && stored.customerId) {
     const subscription = await creem.subscription(stored.subscriptionId);

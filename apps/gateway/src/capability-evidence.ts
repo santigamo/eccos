@@ -1,8 +1,8 @@
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
+import { SEND_BLOCK_CODE_LIST } from "@eccos/gateway-contract/closed-lists";
 import {
   type CapabilityEvidence,
   type KnownCapabilities,
-  SEND_BLOCK_CODE_LIST,
   type SendEvidence,
   sendBlockCode,
 } from "./capabilities";
