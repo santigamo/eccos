@@ -52,9 +52,17 @@ export function monthlyPrice(n: number): number {
 
 /** Third-party list prices, read on each provider's own pricing page on `verified`. Re-check before changing the date. */
 export const MARKET = {
-  verified: "2026-11-16",
+  verified: "2026-12-27",
   twilio: { perMessageUsd: 0.005, source: "https://www.twilio.com/en-us/whatsapp/pricing" },
+  twilioSignUp: "https://www.twilio.com/docs/whatsapp/self-sign-up",
   dialog360: { perNumberEur: 49, source: "https://360dialog.com/pricing" },
+  kirim: { oneUsd: 3, fiveUsd: 8, source: "https://kirim.dev/" },
+  easyCoexistence: { perNumberUsd: 9, source: "https://easycoexistence.com/" },
+  dualhook: { oneUsd: 12, fiveUsd: 25, source: "https://dualhook.com/pricing" },
+  waia: { oneUsd: 12, fiveUsd: 25, source: "https://waiaconnect.com/en" },
+  // Five numbers: the Pro plan ($25, three numbers) plus two extra ones at $10.
+  kapso: { freeMessages: 2000, fiveUsd: 25 + 2 * 10, source: "https://kapso.com/pricing" },
+  telnyx: { perMessageUsd: 0.004, source: "https://telnyx.com/pricing/whatsapp" },
 } as const;
 
 /** Retention and jurisdiction, as published in the landing's data table. */

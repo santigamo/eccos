@@ -1,0 +1,57 @@
+---
+import { getAbsoluteLocaleUrl } from "astro:i18n";
+import DataTable from "./DataTable.astro";
+import SiteLayout from "../layouts/SiteLayout.astro";
+import { SITE, type Locale } from "../data/product";
+import { CONTENT } from "../data/locales";
+
+interface Props {
+  locale: Locale;
+}
+
+const { locale } = Astro.props;
+const page = CONTENT[locale].providersPage;
+---
+
+<SiteLayout
+  title={page.title}
+  description={page.description}
+  canonical={getAbsoluteLocaleUrl(locale, "coexistence-providers")}
+  {locale}
+  bilingualPath="coexistence-providers"
+  active="coexistence-providers"
+>
+  <main class="shell doc" id="main">
+    <h1>{page.h1}</h1>
+    <p class="lede" set:html={page.lede} />
+    <section class="providers">
+      <DataTable table={page.table} />
+      <p set:html={page.note} />
+    </section>
+
+    {
+      page.sections.map((section) => (
+        <section>
+          <h2>{section.h2}</h2>
+          {section.items && <ul>{section.items.map((item) => <li set:html={item} />)}</ul>}
+          {section.paras.map((para) => <p set:html={para} />)}
+          {section.cta && <p><a class="btn btn-primary" href={SITE.signup}>{section.cta}</a></p>}
+        </section>
+      ))
+    }
+  </main>
+</SiteLayout>
+
+<style>
+  /* Five columns: the name takes what it needs, and the notes stay wide enough to keep rows short when the table scrolls. */
+  .doc .providers {
+    max-width: none;
+  }
+  .providers :global(.dtable th:first-child) {
+    width: auto;
+    white-space: nowrap;
+  }
+  .providers :global(.dtable :is(th, td):last-child) {
+    min-width: 20rem;
+  }
+</style>
