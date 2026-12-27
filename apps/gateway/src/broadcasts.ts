@@ -263,6 +263,9 @@ export const BROADCAST_SCHEMA = [
   );`,
   `CREATE INDEX IF NOT EXISTS idx_broadcast_recipients_status
     ON broadcast_recipients (broadcast_id, status, seq);`,
+  // Every alarm asks for these, so their cost must not grow with the broadcasts a WABA has sent.
+  `CREATE INDEX IF NOT EXISTS idx_broadcasts_running ON broadcasts (next_send_at) WHERE status = 'running';`,
+  `CREATE INDEX IF NOT EXISTS idx_broadcast_recipients_sending ON broadcast_recipients (updated_at) WHERE status = 'sending';`,
 ];
 
 const EMPTY_COUNTS: Record<RecipientStatus, number> = {
@@ -339,6 +342,34 @@ export function readRecipients(
       error: row.error === null ? null : String(row.error),
       attempts: Number(row.attempts),
     }));
+}
+
+/**
+ * Rows left `sending` by a run that died mid-send: Meta may have them, so they end as unknown.
+ * Whatever the broadcast's status: a stop cancels only what was queued.
+ */
+export function sweepStaleRecipients(sql: SqlStorage, now: number): void {
+  sql.exec(
+    `UPDATE broadcast_recipients SET status = 'unknown', components = NULL, updated_at = ?
+     WHERE status = 'sending' AND updated_at <= ?`,
+    now,
+    now - STALE_SENDING_MS,
+  );
+}
+
+/** When the step next has work: the earliest running broadcast's tick or the earliest stale `sending` row. */
+export function nextBroadcastWake(sql: SqlStorage): number | null {
+  const row = sql
+    .exec(
+      `SELECT (SELECT MIN(next_send_at) FROM broadcasts WHERE status = 'running') AS due,
+              (SELECT MIN(updated_at) FROM broadcast_recipients WHERE status = 'sending') AS sending`,
+    )
+    .toArray()[0];
+  const wakes = [
+    row?.due == null ? null : Number(row.due),
+    row?.sending == null ? null : Number(row.sending) + STALE_SENDING_MS,
+  ].filter((wake): wake is number => wake !== null);
+  return wakes.length > 0 ? Math.min(...wakes) : null;
 }
 
 /** A stored error back as Meta's object, or the text when it is not JSON. */

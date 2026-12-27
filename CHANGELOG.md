@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### A stopped broadcast leaves no recipient sending
+
+- A recipient whose send was cut by a restart (a deploy does that) stayed `sending` forever, with its template values
+  kept, when its broadcast was then cancelled or halted, or its WhatsApp account removed. It now ends as `unknown`,
+  without the values, about a minute after the send started. A send still in flight settles as before, and nothing is
+  sent twice.
+
 ### Template buttons take `https://` links only
 
 - A template's URL button, and its example URL, must start with `https://` when the template is created, edited or
