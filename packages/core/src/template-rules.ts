@@ -341,13 +341,18 @@ export function canSendTemplate(status: string | undefined): boolean {
   return status?.toUpperCase() === "APPROVED";
 }
 
+/** The key a placeholder's value goes by: `{{01}}` takes `"1"`, as the send fills it. */
+export function variableKey(key: string): string {
+  return /^\d+$/.test(key) ? key.replace(/^0+(?=\d)/, "") : key;
+}
+
 /**
  * Fill a template body's placeholders with what the operator typed, by key
  * (`"1"` or a parameter name), for the sheet's preview. An unfilled slot keeps
  * its placeholder so the preview never pretends a value exists.
  */
 export function previewBody(bodyText: string, values: Record<string, string>): string {
-  return bodyText.replace(ANY_PLACEHOLDER, (match, key: string) => values[key]?.trim() || match);
+  return bodyText.replace(ANY_PLACEHOLDER, (match, key: string) => values[variableKey(key)]?.trim() || match);
 }
 
 // --- Authoring: the inverse of `analyzeTemplate` -----------------------------
