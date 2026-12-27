@@ -137,7 +137,7 @@
     <div class="wrap statement">
       <p class="label reveal">AI agents · MCP</p>
       <h2 id="agents-h" class="reveal">Set it up <span class="px">from your AI assistant</span></h2>
-      <p class="reveal">Connect Claude, ChatGPT, Muse, Claude Code or Codex to Eccos and ask in your own words. It connects your number, writes your templates and gets them approved, sends a test and checks your webhook. It signs in as you and asks before anything that sends or changes.</p>
+      <p class="reveal">Connect Claude, ChatGPT, Muse, Claude Code or Codex to Eccos and ask in your own words. It connects your number, writes your templates and gets them approved, sends a test and checks your webhook. It signs in as you. Eccos requires a person's approval to create connection links or sessions, to create or revoke API keys and to resubscribe the webhook. For the rest, your assistant decides whether to ask.</p>
     </div>
     <div class="modes">
       <article class="mode reveal">
@@ -266,8 +266,9 @@
         Prices do not include VAT. You sign up and connect your first number with no
         card, and you pay only once it works: when its first message is delivered or
         your software receives its first message. From then you have 72 hours to
-        finish setting up and subscribe. If it never works, you never pay. A second
-        number needs the subscription. The subscription follows the numbers
+        finish setting up and subscribe. If it never works, you never pay. A number
+        that has not started working 14 days after you connect it is paused, with a
+        warning two days before. A second number needs the subscription. The subscription follows the numbers
         you have connected, and you can cancel at any time: it stays active until the end
         of the period you have paid for. Payment and invoices are handled by Creem, which
         sells Eccos Cloud as merchant of record. Meta has reviewed and approved our app,
@@ -297,13 +298,15 @@
           <h3>On your server</h3>
           <span class="tag tag-live">Available now</span>
         </div>
-        <p>All of Eccos, free and open source, installed wherever you choose.
-          Nothing of yours or of the businesses you connect passes through us.</p>
+        <p>Free and open source. On Cloudflare Workers you get all of Eccos. The Bun
+          and Docker build is a smaller gateway for one number: it sends, receives and
+          forwards, with no console, no connecting of numbers and no messages from the
+          phone app. Nothing of yours or of the businesses you connect passes through us.</p>
         <p class="label">What's included</p>
         <ul class="ticks">
-          <li>Single-binary deploy on Bun</li>
-          <li>Or Cloudflare Workers + Durable Objects</li>
-          <li>Operator dashboard, delivery queue in view</li>
+          <li>All of it on Cloudflare Workers + Durable Objects</li>
+          <li>Operator dashboard, delivery queue in view (Workers)</li>
+          <li>Or one number on Bun or Docker</li>
           <li>Your deployment talks to Meta directly</li>
           <li>Nothing is ever sent to us</li>
         </ul>
@@ -353,8 +356,8 @@
         <div class="own-media"><picture class="own-pic"><source class="own-src-light" media="(prefers-color-scheme: light)" srcset="/assets/own-infra-light.jpg"><img src="/assets/own-infra.jpg" alt="" width="1200" height="1200" loading="lazy" decoding="async"></picture></div>
         <h3 class="own-title">Your way out</h3>
         <p>Eccos is open source under the MIT licence. If one day you would rather
-          run it yourself, you deploy the same code on your server or in your own
-          Cloudflare account and keep going. The move is <a href="/migrate">documented step by step</a>.</p>
+          run it yourself, you deploy the same code in your own Cloudflare
+          account, or the smaller Bun build on your server, and keep going. The move is <a href="/migrate">documented step by step</a>.</p>
       </article>
       <article class="own reveal">
         <div class="own-media"><picture class="own-pic"><source class="own-src-light" media="(prefers-color-scheme: light)" srcset="/assets/own-data-light.jpg"><img src="/assets/own-data.jpg" alt="" width="1200" height="1200" loading="lazy" decoding="async"></picture></div>
@@ -412,6 +415,11 @@
             <td>You decide</td>
           </tr>
           <tr>
+            <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-server"/></svg>Relay-only mode</th>
+            <td>Optional: an owner turns it on, and no conversations, contacts or files are kept (<a href="https://docs.eccos.chat/relay-only">what stays</a>)</td>
+            <td>On Cloudflare Workers</td>
+          </tr>
+          <tr>
             <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Storage jurisdiction</th>
             <td>Pinned to Cloudflare's European Union jurisdiction</td>
             <td>Your infrastructure</td>
@@ -423,7 +431,7 @@
           </tr>
           <tr>
             <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Deleted on request</th>
-            <td>Yes: by phone number, in full (GDPR Article 17)</td>
+            <td>Yes: by phone number (GDPR Article 17)</td>
             <td>Under your control</td>
           </tr>
         </tbody>
@@ -448,9 +456,9 @@
     <div class="wrap wrap-tight">
       <p class="reveal">
         Eccos Cloud keeps the conversation history and media you see in the console,
-        but it is not a backup: your own systems remain your system of record. The full
-        detail, including subprocessors and the caveats we chose to declare rather than
-        round away, is in the <a href="/privacy">Privacy Policy</a>.
+        but it is not a backup: your own systems remain your system of record. Retention
+        periods, subprocessors and the caveats we chose to declare rather than round
+        away are in the <a href="/terms">annex to the Terms of Service</a>.
       </p>
       <p class="reveal">
         Self-hosted deployments send us nothing at all: the data never leaves the

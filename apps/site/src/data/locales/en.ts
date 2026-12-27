@@ -112,11 +112,11 @@ export const en: LocaleContent = {
     },
     selfHost: {
       h2: "What self-hosting costs",
-      html: `Nothing to Eccos: the code is the same and the licence is ${SITE.license}. On Cloudflare you pay the $5 a month Workers plan that Durable Objects require, and up to about half a million events a month that fee is the whole bill. It also runs as a single Bun binary or in Docker on any server. Self-hosting, you bring your own Meta app; on Eccos Cloud you use ours, already approved. The code and the guides are on <a href="${SITE.repo}" rel="noreferrer">GitHub</a>.`,
+      html: `Nothing to Eccos: the code is the same and the licence is ${SITE.license}. On Cloudflare you pay the $5 a month Workers plan that Durable Objects require, and up to about half a million events a month that fee is the whole bill. The Bun binary, or Docker, on any server gives you a smaller gateway for one number: it sends, receives and forwards, with no console. Self-hosting, you bring your own Meta app; on Eccos Cloud you use ours, already approved. The code and the guides are on <a href="${SITE.repo}" rel="noreferrer">GitHub</a>.`,
     },
     pay: {
       h2: "When you pay, and cancelling",
-      html: `Connect your number first, and pay only once it works. You sign up and connect your first number with no card. It works when its first message is delivered or your software receives its first message from Eccos, and from then you have ${PRICING.setupWindowHours} hours to finish setting up and subscribe; if you do not, the number is paused until you do. If it never works, you never pay. A second number needs the subscription. You can cancel at any time, effective at the end of the paid period. Payment and invoices are handled by Creem as merchant of record. The full conditions are in the <a href="/terms">terms</a>.`,
+      html: `Connect your number first, and pay only once it works. You sign up and connect your first number with no card. It works when its first message is delivered or your software receives its first message from Eccos, and from then you have ${PRICING.setupWindowHours} hours to finish setting up and subscribe; if you do not, the number is paused until you do. If it never works, you never pay. A number that has not started working ${PRICING.unstartedPauseDays} days after you connect it is paused, with a warning two days before. A second number needs the subscription. You can cancel at any time, effective at the end of the paid period. Payment and invoices are handled by Creem as merchant of record. The full conditions are in the <a href="/terms">terms</a>.`,
       cta: "Create your account",
     },
   },
@@ -124,13 +124,13 @@ export const en: LocaleContent = {
     title: "WhatsApp coexistence: the Business app and the API on one number — Eccos",
     description: `What WhatsApp coexistence is, how to connect a number you already use in the WhatsApp Business app to the official API without taking it off the phone, what your backend receives and the limits Meta sets. With Eccos, from €${price} a month per number.`,
     h1: "WhatsApp coexistence: the Business app and the API on one number",
-    lede: `WhatsApp coexistence is Meta's official way to connect a number that is already used in the WhatsApp Business app to the WhatsApp Business API (the Cloud API) <strong>without taking it off the phone</strong>. The team keeps answering by hand in the app, your software sends and receives through the API on that same number, and Eccos forwards both sides of the conversation to your backend. Eccos supports coexistence on every plan, from €${price} a month per number, and self-hosted too.`,
+    lede: `WhatsApp coexistence is Meta's official way to connect a number that is already used in the WhatsApp Business app to the WhatsApp Business API (the Cloud API) <strong>without taking it off the phone</strong>. The team keeps answering by hand in the app, your software sends and receives through the API on that same number, and Eccos forwards both sides of the conversation to your backend. Eccos supports coexistence on every plan, from €${price} a month per number, and self-hosted on Cloudflare Workers too.`,
     sections: [
       {
         h2: "How to connect a number with coexistence on Eccos",
         items: [
           `Create your account at <a href="${SITE.signup}">app.eccos.chat</a> and open <strong>Numbers</strong>.`,
-          `Connect the number with Meta's Embedded Signup and choose <strong>"I use this number in the WhatsApp Business app"</strong>. The other option, for new numbers, takes a number that is on WhatsApp today off the app.`,
+          `Connect the number with Meta's Embedded Signup and choose <strong>"In WhatsApp Business"</strong>. The other option, for new numbers, takes a number that is on WhatsApp today off the app.`,
           "Eccos asks Meta to synchronise contacts and chat history inside the 24 hours Meta allows for it, and stores them with the rest of your conversations.",
           "Under <strong>Webhooks</strong>, set your backend's URL. From then on it receives every event for the number, HMAC-signed and retried.",
         ],

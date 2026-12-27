@@ -133,7 +133,7 @@
     <div class="wrap statement">
       <p class="label reveal">Agentes de IA · MCP</p>
       <h2 id="agents-h" class="reveal">Configúralo <span class="px">desde tu asistente de IA</span></h2>
-      <p class="reveal">Conecta Claude, ChatGPT, Muse, Claude Code o Codex a Eccos y pídeselo con tus palabras. Conecta tu número, escribe tus plantillas y consigue que Meta las apruebe, envía una prueba y revisa tu webhook. Entra con tu cuenta y te pregunta antes de enviar o cambiar nada.</p>
+      <p class="reveal">Conecta Claude, ChatGPT, Muse, Claude Code o Codex a Eccos y pídeselo con tus palabras. Conecta tu número, escribe tus plantillas y consigue que Meta las apruebe, envía una prueba y revisa tu webhook. Entra con tu cuenta. Eccos exige la aprobación de una persona para crear enlaces o sesiones de conexión, crear o revocar claves de API y volver a suscribir el webhook. En el resto, el asistente decide si pregunta.</p>
     </div>
     <div class="modes">
       <article class="mode reveal">
@@ -259,7 +259,8 @@
         tarjeta, y pagas solo cuando funciona: cuando se entrega su primer mensaje o tu
         software recibe el primero. Desde ese momento tienes 72 horas para terminar la
         configuración y suscribirte. Si nunca llega a funcionar, no pagas nada. Un
-        segundo número necesita la suscripción. La suscripción sigue a los números
+        número que no haya empezado a funcionar 14 días después de conectarlo queda en
+        pausa, con un aviso dos días antes. Un segundo número necesita la suscripción. La suscripción sigue a los números
         que tengas conectados y puedes cancelarla cuando quieras: se mantiene activa hasta
         el final del periodo que ya has pagado. El pago y las facturas los gestiona Creem,
         que vende Eccos Cloud como vendedor oficial (merchant of record). Meta ha revisado
@@ -288,13 +289,15 @@
           <h3>En tu servidor</h3>
           <span class="tag tag-live">Disponible ahora</span>
         </div>
-        <p>Eccos entero, gratis y de código abierto, instalado donde tú decidas.
-        Nada tuyo ni de las empresas que conectas pasa por nosotros.</p>
+        <p>Gratis y de código abierto. En Cloudflare Workers tienes Eccos entero. La
+          versión para Bun y Docker es un gateway más pequeño para un solo número:
+          envía, recibe y reenvía, sin consola, sin conectar números y sin los mensajes
+          de la app del teléfono. Nada tuyo ni de las empresas que conectas pasa por nosotros.</p>
         <p class="label">Qué incluye</p>
         <ul class="ticks">
-          <li>Despliegue como binario único en Bun</li>
-          <li>O Cloudflare Workers + Durable Objects</li>
-          <li>Panel de operador, con la cola de entrega a la vista</li>
+          <li>Entero sobre Cloudflare Workers + Durable Objects</li>
+          <li>Panel de operador, con la cola de entrega a la vista (Workers)</li>
+          <li>O un solo número en Bun o Docker</li>
           <li>Tu despliegue habla con Meta directamente</li>
            <li>No se envía nada a Eccos</li>
         </ul>
@@ -342,8 +345,8 @@
         <div class="own-media"><picture class="own-pic"><source class="own-src-light" media="(prefers-color-scheme: light)" srcset="/assets/own-infra-light.jpg"><img src="/assets/own-infra.jpg" alt="" width="1200" height="1200" loading="lazy" decoding="async"></picture></div>
         <h3 class="own-title">Tu salida</h3>
          <p>Eccos es código abierto con licencia MIT. Si un día prefieres llevarlo
-          tú, despliegas el mismo código en tu servidor o en tu cuenta de Cloudflare
-          y sigues funcionando. El cambio está <a href="/migrate">documentado paso a paso</a>.</p>
+          tú, despliegas el mismo código en tu cuenta de Cloudflare, o la versión para Bun,
+          más pequeña, en tu servidor, y sigues funcionando. El cambio está <a href="/migrate">documentado paso a paso</a>.</p>
       </article>
       <article class="own reveal">
         <div class="own-media"><picture class="own-pic"><source class="own-src-light" media="(prefers-color-scheme: light)" srcset="/assets/own-data-light.jpg"><img src="/assets/own-data.jpg" alt="" width="1200" height="1200" loading="lazy" decoding="async"></picture></div>
@@ -400,6 +403,11 @@
             <td>Tú decides</td>
           </tr>
           <tr>
+            <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-server"/></svg>Modo solo reenvío</th>
+            <td>Opcional: un propietario lo activa y no se guardan conversaciones, contactos ni archivos (<a href="https://docs.eccos.chat/relay-only">qué queda</a>)</td>
+            <td>En Cloudflare Workers</td>
+          </tr>
+          <tr>
             <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Jurisdicción de almacenamiento</th>
             <td>Fijada a la jurisdicción europea de Cloudflare</td>
             <td>Tu infraestructura</td>
@@ -411,7 +419,7 @@
           </tr>
           <tr>
             <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Borrado a petición</th>
-            <td>Sí: por número de teléfono, por completo (RGPD art. 17)</td>
+            <td>Sí: por número de teléfono (RGPD art. 17)</td>
             <td>Bajo tu control</td>
           </tr>
         </tbody>
@@ -437,9 +445,9 @@
       <p class="reveal">
         Eccos Cloud conserva el historial de conversaciones y los archivos que ves en
         la consola, pero no es una copia de seguridad: tus propios sistemas siguen siendo
-        tu fuente de verdad. El detalle completo, incluidos los subprocesadores y las
-        advertencias que elegimos declarar en lugar de suavizar, está en la
-        <a href="/privacy/es">Política de privacidad</a>.
+        tu fuente de verdad. Los plazos de
+        conservación, los subencargados y las advertencias que elegimos declarar en lugar
+        de suavizar están en el <a href="/terms/es">anexo de las Condiciones del Servicio</a>.
       </p>
       <p class="reveal">
         Los despliegues self-hosted no nos envían nada en absoluto: los datos no pasan

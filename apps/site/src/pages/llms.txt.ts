@@ -53,14 +53,16 @@ Prices exclude VAT. Connect your number first, pay only once it works. Signing u
 and connecting the first number need no card. You subscribe once that number works,
 meaning its first message is delivered or your software receives its first message,
 and from then you have ${PRICING.setupWindowHours} hours to finish setting up. If it never
-works, you never pay. A second number needs the subscription. Cancel at
-any time, effective at the end of the period. Payment and invoices are handled by Creem, the merchant of
+works, you never pay. A number that has not started working ${PRICING.unstartedPauseDays} days after it was
+connected is paused, with a warning two days before. A second number needs the
+subscription. Cancel at any time, effective at the end of the period. Payment and invoices are handled by Creem, the merchant of
 record. Self-hosting is free under the ${SITE.license} licence.
 
 ## Data handling (Eccos Cloud)
 
 - Conversation history, with its media files, is kept forever by default, or for a window you set between ${DATA_TERMS.conversationRetentionMinDays} and ${DATA_TERMS.conversationRetentionMaxDays} days
 - The forwarding buffer keeps message content ${DATA_TERMS.contentRetentionDays} days by default, configured by the operator between ${DATA_TERMS.contentRetentionMinDays} and ${DATA_TERMS.contentRetentionMaxDays} days
+- Relay-only, turned on by an owner in Settings: no conversations, contacts or files are kept, and each message's content is deleted once your server confirms it, or after 72 hours. Ids, statuses, times and error codes stay 30 to 90 days. Broadcasts, scheduled sends and the console's conversations do not work: https://docs.eccos.chat/relay-only
 - Storage is pinned to ${DATA_TERMS.jurisdiction}
 - Never cross-referenced between businesses, never sold or shared with data brokers, never used for advertising or to train models
 - Per-number erasure is available through the API

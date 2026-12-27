@@ -137,7 +137,7 @@
     <div class="wrap statement">
       <p class="label reveal">Agentes de IA · MCP</p>
       <h2 id="agents-h" class="reveal">Configure <span class="px">pelo seu assistente de IA</span></h2>
-      <p class="reveal">Conecte Claude, ChatGPT, Muse, Claude Code ou Codex ao Eccos e peça com suas palavras. Ele conecta seu número, escreve seus modelos de mensagem e consegue a aprovação, envia um teste e verifica seu webhook. Entra com a sua conta e pergunta antes de enviar ou mudar qualquer coisa.</p>
+      <p class="reveal">Conecte Claude, ChatGPT, Muse, Claude Code ou Codex ao Eccos e peça com suas palavras. Ele conecta seu número, escreve seus modelos de mensagem e consegue a aprovação, envia um teste e verifica seu webhook. Entra com a sua conta. O Eccos exige a aprovação de uma pessoa para criar links ou sessões de conexão, criar ou revogar chaves de API e reassinar o webhook. No resto, o assistente decide se pergunta.</p>
     </div>
     <div class="modes">
       <article class="mode reveal">
@@ -266,8 +266,9 @@
         Os preços não incluem impostos. Você cria a conta e conecta o primeiro
         número sem cartão e só paga quando ele funciona: quando a primeira
         mensagem dele é entregue ou o seu sistema recebe a primeira mensagem. A
-        partir daí você tem 72 horas para terminar a configuração e assinar. Se ele
-        nunca funcionar, você nunca paga. Um segundo número exige a assinatura. A
+        partir daí você tem 72 horas para terminar a configuração e assinar. Se ele nunca funcionar, você nunca paga. Um
+        número que não começou a funcionar 14 dias depois de conectado fica em pausa,
+        com um aviso dois dias antes. Um segundo número exige a assinatura. A
         assinatura acompanha os números que você tem conectados, e você pode
         cancelar quando quiser: ela segue ativa até o fim do período já pago. O
         pagamento e as notas ficam por conta da Creem, que vende o Eccos Cloud como
@@ -298,13 +299,15 @@
           <h3>No seu servidor</h3>
           <span class="tag tag-live">Disponível agora</span>
         </div>
-        <p>O Eccos inteiro, grátis e de código aberto, instalado onde você escolher.
-          Nada seu nem das empresas que você conecta passa por nós.</p>
+        <p>Grátis e de código aberto. Na Cloudflare Workers você tem o Eccos inteiro. A
+          versão para Bun e Docker é um gateway menor para um só número: envia, recebe e
+          reenvia, sem console, sem conexão de números e sem as mensagens do app do
+          celular. Nada seu nem das empresas que você conecta passa por nós.</p>
         <p class="label">O que está incluído</p>
         <ul class="ticks">
-          <li>Deploy em um único binário com Bun</li>
-          <li>Ou Cloudflare Workers + Durable Objects</li>
-          <li>Painel do operador, com a fila de entrega à vista</li>
+          <li>Inteiro na Cloudflare Workers + Durable Objects</li>
+          <li>Painel do operador, com a fila de entrega à vista (Workers)</li>
+          <li>Ou um só número com Bun ou Docker</li>
           <li>Sua instalação fala direto com a Meta</li>
           <li>Nada é enviado para nós</li>
         </ul>
@@ -354,8 +357,8 @@
         <div class="own-media"><picture class="own-pic"><source class="own-src-light" media="(prefers-color-scheme: light)" srcset="/assets/own-infra-light.jpg"><img src="/assets/own-infra.jpg" alt="" width="1200" height="1200" loading="lazy" decoding="async"></picture></div>
         <h3 class="own-title">Sua saída</h3>
         <p>O Eccos é de código aberto, com licença MIT. Se um dia você preferir
-          operá-lo por conta própria, basta instalar o mesmo código no seu servidor
-          ou na sua própria conta da Cloudflare e seguir em frente. A mudança está
+          operá-lo por conta própria, basta instalar o mesmo código na sua própria conta da Cloudflare, ou a versão
+          para Bun, menor, no seu servidor, e seguir em frente. A mudança está
           <a href="/migrate">documentada passo a passo</a>.</p>
       </article>
       <article class="own reveal">
@@ -414,6 +417,11 @@
             <td>Você decide</td>
           </tr>
           <tr>
+            <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-server"/></svg>Modo somente reenvio</th>
+            <td>Opcional: um proprietário ativa e não ficam guardados conversas, contatos nem arquivos (<a href="https://docs.eccos.chat/relay-only">o que fica</a>)</td>
+            <td>Na Cloudflare Workers</td>
+          </tr>
+          <tr>
             <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-globe"/></svg>Jurisdição de armazenamento</th>
             <td>Fixada na jurisdição da União Europeia da Cloudflare</td>
             <td>Sua infraestrutura</td>
@@ -425,7 +433,7 @@
           </tr>
           <tr>
             <th scope="row"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Apagados a pedido</th>
-            <td>Sim: por número de telefone, por completo (art. 17 do GDPR)</td>
+            <td>Sim: por número de telefone (art. 17 do GDPR)</td>
             <td>Sob o seu controle</td>
           </tr>
         </tbody>
@@ -451,9 +459,9 @@
       <p class="reveal">
         O Eccos Cloud guarda o histórico de conversas e as mídias que você vê no
         console, mas não é um backup: seus próprios sistemas continuam sendo o seu
-        sistema de registro. O detalhe completo, com os subprocessadores e as
-        ressalvas que preferimos declarar em vez de arredondar, está na
-        <a href="/privacy">Política de Privacidade</a>.
+        sistema de registro. Os prazos de
+        retenção, os subprocessadores e as ressalvas que preferimos declarar em vez de
+        arredondar estão no <a href="/terms">anexo dos Termos de Serviço</a>.
       </p>
       <p class="reveal">
         As instalações hospedadas por você não nos enviam nada: os dados nunca

@@ -112,11 +112,11 @@ export const es: LocaleContent = {
     },
     selfHost: {
       h2: "Cuánto cuesta autoalojarlo",
-      html: `Nada a Eccos: el código es el mismo y la licencia es ${SITE.license}. En Cloudflare pagas el plan de Workers de 5 $ al mes que exigen los Durable Objects, y hasta unos quinientos mil eventos al mes esa cuota es toda la factura. También se ejecuta como un binario de Bun o en Docker en cualquier servidor. Autoalojándolo traes tu propia app de Meta; en Eccos Cloud usas la nuestra, ya aprobada. El código y las guías están en <a href="${SITE.repo}" rel="noreferrer">GitHub</a>.`,
+      html: `Nada a Eccos: el código es el mismo y la licencia es ${SITE.license}. En Cloudflare pagas el plan de Workers de 5 $ al mes que exigen los Durable Objects, y hasta unos quinientos mil eventos al mes esa cuota es toda la factura. El binario de Bun, o Docker, en cualquier servidor te da un gateway más pequeño para un solo número: envía, recibe y reenvía, sin consola. Autoalojándolo traes tu propia app de Meta; en Eccos Cloud usas la nuestra, ya aprobada. El código y las guías están en <a href="${SITE.repo}" rel="noreferrer">GitHub</a>.`,
     },
     pay: {
       h2: "Cuándo pagas y cómo cancelar",
-      html: `Conecta tu número primero y paga solo cuando funcione. Te registras y conectas tu primer número sin tarjeta. Funciona cuando se entrega su primer mensaje o tu software recibe el primero desde Eccos, y desde ese momento tienes ${PRICING.setupWindowHours} horas para terminar la configuración y suscribirte; si no, el número queda en pausa hasta que te suscribas. Si nunca llega a funcionar, no pagas nada. Un segundo número necesita la suscripción. Puedes cancelar cuando quieras, con efecto al final del periodo pagado. El pago y las facturas los gestiona Creem como vendedor oficial (merchant of record). Las condiciones completas están en los <a href="/terms/es">términos</a>.`,
+      html: `Conecta tu número primero y paga solo cuando funcione. Te registras y conectas tu primer número sin tarjeta. Funciona cuando se entrega su primer mensaje o tu software recibe el primero desde Eccos, y desde ese momento tienes ${PRICING.setupWindowHours} horas para terminar la configuración y suscribirte; si no, el número queda en pausa hasta que te suscribas. Si nunca llega a funcionar, no pagas nada. Un número que no haya empezado a funcionar ${PRICING.unstartedPauseDays} días después de conectarlo queda en pausa, con un aviso dos días antes. Un segundo número necesita la suscripción. Puedes cancelar cuando quieras, con efecto al final del periodo pagado. El pago y las facturas los gestiona Creem como vendedor oficial (merchant of record). Las condiciones completas están en los <a href="/terms/es">términos</a>.`,
       cta: "Crear tu cuenta",
     },
   },
@@ -124,13 +124,13 @@ export const es: LocaleContent = {
     title: "Coexistencia de WhatsApp: la app Business y la API en el mismo número — Eccos",
     description: `Qué es la coexistencia de WhatsApp, cómo conectar a la API oficial un número que ya usas en la app de WhatsApp Business sin perderlo del teléfono, qué recibe tu backend y qué límites pone Meta. Con Eccos, desde ${price} € al mes por número.`,
     h1: "Coexistencia de WhatsApp: la app Business y la API en el mismo número",
-    lede: `La coexistencia de WhatsApp (<em>coexistence</em>) es la forma oficial de Meta de conectar a la API de WhatsApp Business (la Cloud API) un número que ya se usa en la app de WhatsApp Business, <strong>sin sacarlo del teléfono</strong>. El equipo sigue respondiendo a mano desde la app, tu software envía y recibe por la API en ese mismo número, y Eccos reenvía a tu backend los dos lados de la conversación. Eccos admite coexistencia en todos los planes, desde ${price} € al mes por número, y también autoalojado.`,
+    lede: `La coexistencia de WhatsApp (<em>coexistence</em>) es la forma oficial de Meta de conectar a la API de WhatsApp Business (la Cloud API) un número que ya se usa en la app de WhatsApp Business, <strong>sin sacarlo del teléfono</strong>. El equipo sigue respondiendo a mano desde la app, tu software envía y recibe por la API en ese mismo número, y Eccos reenvía a tu backend los dos lados de la conversación. Eccos admite coexistencia en todos los planes, desde ${price} € al mes por número, y también autoalojado en Cloudflare Workers.`,
     sections: [
       {
         h2: "Cómo conectar un número con coexistencia en Eccos",
         items: [
-          `Crea tu cuenta en <a href="${SITE.signup}">app.eccos.chat</a> y abre <strong>Numbers</strong>.`,
-          "Conecta el número con el Embedded Signup de Meta y elige <strong>«I use this number in the WhatsApp Business app»</strong>. La otra opción, para números nuevos, saca de la app un número que hoy esté en WhatsApp.",
+          `Crea tu cuenta en <a href="${SITE.signup}">app.eccos.chat</a> y abre <strong>Números</strong>.`,
+          "Conecta el número con el Embedded Signup de Meta y elige <strong>«En WhatsApp Business»</strong>. La otra opción, para números nuevos, saca de la app un número que hoy esté en WhatsApp.",
           "Eccos pide a Meta la sincronización de contactos y del historial de chats dentro de las 24 horas que Meta da para hacerlo, y los guarda con el resto de tus conversaciones.",
           "En <strong>Webhooks</strong>, indica la URL de tu backend. Desde ese momento recibe todos los eventos del número, firmados con HMAC y con reintentos.",
         ],

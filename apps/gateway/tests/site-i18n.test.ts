@@ -97,6 +97,50 @@ describe("site languages", () => {
     });
   }
 
+  // Two claims the FAQ made that the product contradicts: relay-only turns storage
+  // off, and the data processing agreement is the annex accepted with the terms.
+  // "On request" is only wrong about the agreement: the send limit is raised that way.
+  describe("storage and data processing agreement answers", () => {
+    const claims = {
+      en: {
+        cannotTurnOff: /(?:cannot|can't|can not) be (?:switched|turned) off/i,
+        onRequest: /on request/i,
+        terms: /https:\/\/eccos\.chat\/terms(?!\/)/,
+      },
+      es: {
+        cannotTurnOff: /no se puede desactivar/i,
+        onRequest: /si lo pides|(?:bajo|a) petición/i,
+        terms: /https:\/\/eccos\.chat\/terms\/es\b/,
+      },
+      it: {
+        cannotTurnOff: /non si può disattivare/i,
+        onRequest: /su richiesta/i,
+        terms: /https:\/\/eccos\.chat\/terms(?!\/)/,
+      },
+      pt: {
+        cannotTurnOff: /não pode ser (?:desligado|desativado)/i,
+        onRequest: /sob (?:pedido|solicitação)/i,
+        terms: /https:\/\/eccos\.chat\/terms(?!\/)/,
+      },
+    };
+
+    for (const locale of LOCALES) {
+      const items = () => FAQ_PAGE[locale].flatMap((g) => g.items);
+
+      it(`${locale} says storage can be turned off, and links how`, () => {
+        for (const { a } of items()) expect(a).not.toMatch(claims[locale].cannotTurnOff);
+        expect(items().filter((i) => i.a.includes("https://docs.eccos.chat/relay-only"))).toHaveLength(1);
+      });
+
+      it(`${locale} says the agreement comes with the terms, not on request`, () => {
+        const agreement = items().filter((i) => /\b28\b/.test(i.q));
+        expect(agreement).toHaveLength(1);
+        expect(agreement[0].a).not.toMatch(claims[locale].onRequest);
+        expect(agreement[0].a).toMatch(claims[locale].terms);
+      });
+    }
+  });
+
   describe("landing fragments", () => {
     const tags = (html: string) => {
       const counts: Record<string, number> = {};

@@ -2,178 +2,70 @@
 
   <h1>Migration guide: Eccos Cloud to self-host</h1>
   <p class="lede">
-    How to move a number from <a href="/">Eccos Cloud</a>, the hosted version of the
-    <a href="https://github.com/santigamo/eccos" rel="noreferrer">Eccos</a> gateway, onto a
-    deployment you run yourself on the <a href="https://github.com/santigamo/eccos#quickstart-self-host-docker">Bun or Docker build</a>.
-    The steps below mirror what the code actually lets you do. There is no automatic
-    <em>export everything and move it</em> button, and no scripted Durable&nbsp;Object migration: the
-    honest path is to capture what the operator surface exposes, stand up the new deployment with
-    your own credentials, re-point the webhook and subscriber, validate, and only then shut Cloud
-    down. That path is what this page documents.
+    How to move from <a href="/">Eccos Cloud</a> to a deployment of
+    <a href="https://github.com/santigamo/eccos" rel="noreferrer">Eccos</a> that you run yourself. No
+    button moves everything: you export your data, deploy with your own Meta app, move your software
+    over, test, and only then close your Cloud account.
   </p>
 
   <section>
-    <h2>Read this first: what moves, and what cannot</h2>
-    <p>
-      Eccos Cloud stores data in a Cloudflare Durable Object (<code>EccosGateway</code>) with four
-      tables: <code>inbound_events</code>, <code>outbound_messages</code>, <code>deliveries</code>,
-      and <code>config</code>. The operator console reads all of it over a private RPC surface
-      (<code>GatewayRPC</code>). That same surface is what you page through to take a snapshot, and
-      it is scoped in ways that matter here:
-    </p>
+    <h2>Choose the build first</h2>
     <ul>
-      <li><code>getStatus()</code> — health plus the connected <strong>WABA id</strong>, <strong>phone number id</strong>, display number, and connected-at timestamp.</li>
-      <li><code>getConfig()</code> — filtered stored <code>config</code> rows, including the subscriber forwarding URL and the Meta webhook callback URL. The internal <code>getAllConfig()</code> method is not exposed to the operator.</li>
-      <li><code>listInbound()</code>, <code>listOutbound()</code>, <code>listDeliveries()</code> — paginated, newest-first read of stored history. Each call returns at most <strong>200 rows</strong> (default 50) and pages with the <code>before</code> cursor (<code>id&nbsp;&lt;&nbsp;before</code>). <code>listDeliveries()</code> also filters by <code>status</code>, and <code>listTemplates(limit)</code> lists the WABA's message templates.</li>
-      <li><code>getSubscriberConfig()</code> — the forwarding <strong>URL</strong> and a boolean <code>hasSecret</code>. The <code>SUBSCRIBER_SECRET</code> <em>value</em> is never returned.</li>
+      <li><strong>Cloudflare Workers</strong>, in your own Cloudflare account: all of Eccos, with the same API paths as Cloud.</li>
+      <li><strong>Bun or Docker</strong>: a smaller gateway for one number. It sends, receives and forwards, with no console, no connecting of numbers, no messages from the phone app, no media downloads and no export.</li>
     </ul>
     <div class="note">
-      <p>
-        <strong>These genuinely do not transfer, and no export will produce them:</strong>
-        the Meta tokens (<code>META_ACCESS_TOKEN</code>, the Embedded Signup Business Integration
-        System User token), <code>META_APP_SECRET</code>, <code>META_WEBHOOK_VERIFY_TOKEN</code>,
-        <code>ECCOS_API_KEY</code>, and the <code>SUBSCRIBER_SECRET</code> value — none of these are
-        ever readable through the operator surface, and the gateway never logs them either; the
-        live <strong>Durable Object itself, its <code>DurableObjectId</code>, and its Alarm schedule</strong>
-        (the retry loop / cron), which are platform state and cannot be copied; and the
-        <strong>Embedded Signup OAuth connection</strong>, whose token is transient, is discarded after
-        subscribing, and is not transportable to another infrastructure owner. You re-create all of
-        these by hand in the new deployment with credentials you own.
-      </p>
+      <p><strong>Coexistence does not carry over to the Bun build.</strong> To keep the WhatsApp Business app on the same number you need the Workers build with its console, and your own Meta app approved for coexistence.</p>
     </div>
-    <p>
-      Two more honest limitations. The forwarding buffer ages out: on Cloud, <code>inbound_events</code>
-      and <code>outbound_messages</code> are deleted after the content window (default <strong>30 days</strong>),
-      and terminal <code>deliveries</code> rows are <strong>redacted in place</strong> (payload emptied)
-      on the same schedule. Conversation history and its media files are different: Cloud keeps them,
-      forever by default or for the window set in Settings, and they do not follow you by themselves.
-      <strong>Export them before you leave</strong>: <code>GET /v1/wabas/&lt;WABA_ID&gt;/export</code>
-      returns the retained events, messages, contacts and non-secret configuration of a number. Media
-      files are not in that export; download the ones you need from the console. And an export is a
-      record, not a restore: <strong>your subscriber is the system of record</strong>. If your backend
-      already archived the forwarded events, the migration may not need any message history at all,
-      only the connection and subscriber configuration.
-    </p>
   </section>
 
   <section>
-    <h2>Step 1 — Capture what you can, while Cloud is still up</h2>
-    <p>
-      Before you change anything, write down what the current Cloud deployment knows. From the
-      operator console (or the equivalent RPC calls), record:
-    </p>
+    <h2>Step 1: export your data</h2>
+    <p>Do it while your numbers are still in Eccos Cloud: a removed number cannot be exported. With an account API key:</p>
     <ul>
-      <li>the connected <strong>WABA id</strong>, <strong>phone number id</strong>, display number, and connected-at date;</li>
-      <li>the <strong>subscriber forwarding URL</strong> your endpoint listens on, and note that you will need to <strong>re-supply the signature secret</strong> (it is never shown);</li>
-      <li>any relevant <code>config</code> values the dashboard exposes — in particular the <code>SUBSCRIBER_WEBHOOK_URL</code> and the Meta webhook callback URL Cloud used;</li>
-      <li>if you want a record of <strong>recent</strong> history, page through <code>listInbound</code>, <code>listOutbound</code>, and <code>listDeliveries</code> (cursor <code>before</code>, up to 200 rows per call) and save the JSON/JSONL to a file. This is a snapshot of what is still within retention, not a database, and <strong>there is no built-in path to replay it into a new deployment</strong> — treat it as an archive, not a restore mechanism.</li>
+      <li><code>GET /v1/wabas/{id}/export</code> returns what Eccos still holds for one WhatsApp Business Account (WABA): events, sent messages, forwards, conversations, contacts and settings without secrets. Each WABA can be exported once every 15 minutes.</li>
+      <li><code>GET /v1/wabas/{id}/media/{mediaId}</code> downloads the media files one by one, with the media ids found in the export. The export does not contain the files.</li>
     </ul>
-    <p>
-      The export endpoint above works per number, with the account's API key. Run it while Cloud is
-      still up: once the account is closed and its data deleted, nothing is left to export. If a full
-      long-lived archive matters, your own subscriber, not the gateway, is where it should live.
-    </p>
+    <p>Broadcasts, scheduled sends and the raw copy from the WhatsApp Business app are not in the export, and a relay-only account has no conversations to export. The export is a record: nothing imports it into the new deployment.</p>
+    <p>Secrets do not move either. Your Cloud API keys work only on Cloud, the signing secret is not exported, and the token from your Meta connection is stored encrypted and never shown or exported.</p>
   </section>
 
   <section>
-    <h2>Step 2 — Deploy the self-hosted build</h2>
-    <p>
-      The Bun build is a single binary over a SQLite file; <code>docker compose</code> wraps it for you.
-      From a checkout of the repo:
-    </p>
-    <div class="note">
-      <p><code>cp .env.example .env</code> … then fill in the values below, and <code>docker compose up -d</code>.</p>
-    </div>
-    <p>
-      The container serves on <code>:3000</code> and keeps its database at
-      <code>DATABASE_PATH=/app/data/eccos.db</code> on the <code>eccos-data</code> volume
-      (see <code>docker-compose.yml</code>). Liveness is <code>GET /health</code>.
-    </p>
-    <p>
-      Set the same six secrets the Cloud deployment needed, but as environment variables in
-      <code>.env</code> (not Cloudflare secrets): <code>META_ACCESS_TOKEN</code>,
-      <code>META_PHONE_NUMBER_ID</code>, <code>META_WABA_ID</code>, <code>META_APP_SECRET</code>,
-      <code>META_WEBHOOK_VERIFY_TOKEN</code>, and <code>ECCOS_API_KEY</code>. Also set
-      <code>SUBSCRIBER_WEBHOOK_URL</code> and <code>SUBSCRIBER_SECRET</code> when you forward
-      events. The Bun target config is validated by <code>src/config.ts</code> on boot, so a missing
-      value fails fast at startup instead of later.
-    </p>
+    <h2>Step 2: deploy your own</h2>
+    <p><strong>Workers:</strong> follow the <a href="https://github.com/santigamo/eccos/blob/main/docs/deployment.md" rel="noreferrer">deployment guide</a>, then create your account as in the <a href="https://github.com/santigamo/eccos/blob/main/docs/multi-tenancy.md" rel="noreferrer">multi-tenancy guide</a>.</p>
+    <p><strong>Bun or Docker:</strong> in a checkout of the repository, run <code>cp .env.example .env</code> and set <code>META_ACCESS_TOKEN</code> (a permanent System User token from your Meta app, with <code>whatsapp_business_messaging</code> and <code>whatsapp_business_management</code>), <code>META_PHONE_NUMBER_ID</code>, <code>META_WABA_ID</code>, <code>META_APP_SECRET</code>, <code>META_WEBHOOK_VERIFY_TOKEN</code> and <code>ECCOS_API_KEY</code>, plus <code>SUBSCRIBER_WEBHOOK_URL</code> and <code>SUBSCRIBER_SECRET</code> to forward events. Then <code>docker compose up -d</code>. It serves on port 3000: put your own public HTTPS address in front of it.</p>
   </section>
 
   <section>
-    <h2>Step 3 — Own Meta credentials and re-establish the connection</h2>
-    <p>
-      On the self-hosted build the WABA/phone connection is configuration, not an OAuth handshake:
-      you provide your own Meta app's credentials in <code>.env</code> and Eccos talks to Meta
-      directly. Concretely:
-    </p>
+    <h2>Step 3: move the number and your software</h2>
+    <p>The number and the WhatsApp Business Account stay yours, and Meta keeps billing you directly.</p>
     <ul>
-      <li>Use your own Meta App and WhatsApp Business Account. Create a permanent <strong>System User</strong> token with the <code>whatsapp_business_messaging</code> and <code>whatsapp_business_management</code> permissions and put it in <code>META_ACCESS_TOKEN</code>, with the matching <code>META_PHONE_NUMBER_ID</code> and <code>META_WABA_ID</code>.</li>
-      <li>The number stays connected through Meta, the same as before: whoever owns the WhatsApp Business Account keeps it, and Meta still bills that account directly. Coexistence (the phone app continuing to answer) is unchanged.</li>
-      <li>The Embedded Signup <code>/connect</code> flow that Cloud used is a Workers-target convenience; its OAuth connection is <strong>not portable</strong> to the Bun build, which does not run <code>/connect</code> yet. On Bun you simply put those ids directly in the environment.</li>
+      <li>In your Meta app, set the webhook callback URL to <code>https://&lt;your-host&gt;/webhooks/meta</code> with your verify token, and subscribe the <code>messages</code> field. Workers uses <a href="https://github.com/santigamo/eccos/blob/main/docs/deployment.md#meta-graph-api-version" rel="noreferrer">more fields</a>, which coexistence needs.</li>
+      <li><strong>Bun:</strong> subscribe your app to your WABA with your token: <code>POST https://graph.facebook.com/v25.0/&lt;WABA_ID&gt;/subscribed_apps</code>.</li>
+      <li><strong>Workers:</strong> connect the number on your deployment. For a coexistence number, first disconnect Eccos in the WhatsApp Business app, then connect it from your own console.</li>
+      <li><strong>Your software:</strong> on Workers, change the host and the API key. On Bun, also send to <code>POST /v1/messages</code> with <code>ECCOS_API_KEY</code>, and expect forwarded batches without <code>wabaId</code>.</li>
     </ul>
-    <p>
-      Because this is a new Meta-aware deployment, please triple-check the phone number id and WABA
-      id against what you recorded in Step 1. A fresh <code>META_ACCESS_TOKEN</code> is expected and
-      healthy — the migration deliberately does not carry the old one across.
-    </p>
   </section>
 
   <section>
-    <h2>Step 4 — Re-point the webhook and the subscriber</h2>
-    <p>Two destinations need to point at the new deployment or stay intact:</p>
+    <h2>Step 4: test</h2>
     <ul>
-      <li><strong>The Meta webhook subscription → your gateway.</strong> Meta must call your self-host. Point Meta's webhook callback URL at <code>https://&lt;public-host&gt;/webhooks/meta</code> with your <code>META_WEBHOOK_VERIFY_TOKEN</code>, and subscribe the <code>messages</code> field. The Bun build needs a <strong>publicly reachable</strong> endpoint for Meta to reach (expose the port with ngrok or a Cloudflare Tunnel in development, or put it behind a real public URL in production).</li>
-      <li><strong>The gateway → your subscriber.</strong> Set <code>SUBSCRIBER_WEBHOOK_URL</code> to your backend and <code>SUBSCRIBER_SECRET</code> to the shared secret the gateway signs forwarded events with (<code>X-Eccos-Signature: sha256=…</code>). Your receiver verifies that signature with the same secret. On the self-hosted build these are environment variables; the Cloud dashboard's settings screen and its <em>resubscribe</em> convenience are Workers-target features &mdash; on Bun you manage the target in <code>.env</code> and verify with a smoke test instead.</li>
+      <li><code>GET /health</code> returns <code>"ok":true</code>.</li>
+      <li><code>GET /webhooks/meta?hub.mode=subscribe&amp;hub.verify_token=&lt;token&gt;&amp;hub.challenge=ping</code> answers <code>ping</code>, and <code>403</code> with a wrong token.</li>
+      <li>A message sent by your software arrives, and its <code>delivered</code> status reaches your endpoint.</li>
+      <li>A reply from a phone reaches your endpoint with a valid <code>X-Eccos-Signature</code>.</li>
     </ul>
-    <p>
-      During the cutover there is a brief window where the two deployments could both receive events
-      if Meta still points at the old Worker. That is fine, but do not run both payloads to your
-      subscriber permanently &mdash; switch the webhook once and then decommission the old side (Step 6).
-    </p>
+    <p>On Workers, <code>./scripts/smoke.sh https://&lt;your-host&gt;</code> checks health, the webhook and its signature. It does not work on Bun: it also checks <code>/ready</code>, which the Bun build does not serve.</p>
   </section>
 
   <section>
-    <h2>Step 5 — Smoke-test the self-host before trusting it</h2>
-    <p>
-      Validate every link of the chain before moving any traffic:
-    </p>
+    <h2>Step 5: close your Cloud account, only after the tests</h2>
     <ul>
-      <li><strong>Health and config:</strong> <code>curl http://localhost:3000/health</code> returns <code>{"ok":true}</code>, and the process booted without a config error.</li>
-      <li><strong>Webhook challenge:</strong> <code>GET /webhooks/meta?hub.mode=subscribe&amp;hub.verify_token=&lt;token&gt;&amp;hub.challenge=…</code> echoes your challenge back; a wrong token returns <code>403</code>.</li>
-      <li><strong>Signed inbound + signature verification:</strong> POST a <code>statuses</code> payload signed with <code>X-Hub-Signature-256</code> (HMAC-SHA256 with <code>META_APP_SECRET</code>) — a valid signature returns <code>200</code>, an invalid one <code>401</code>.</li>
-      <li><strong>Send API:</strong> <code>POST /v1/messages</code> with a Bearer <code>ECCOS_API_KEY</code> sends a message or template; without the key it returns <code>401</code>. Templates list via <code>GET /v1/templates</code>.</li>
-      <li><strong>Forwarding:</strong> confirm your subscriber receives the <code>{ events: […] }</code> payload signed with <code>SUBSCRIBER_SECRET</code>.</li>
+      <li>Export again if anything arrived since step 1.</li>
+      <li>Remove your numbers in the console, under <strong>Numbers</strong>. Eccos stops sending and receiving for them, scheduled sends and broadcasts included, and deletes what it kept within 30 days. The numbers stay in your WhatsApp Business Account.</li>
+      <li>Cancel the subscription in <strong>Billing</strong>.</li>
+      <li>Email <a href="mailto:santi@eccos.chat">santi@eccos.chat</a> to close the account.</li>
     </ul>
-    <p>
-      The repo ships <code>scripts/smoke.sh</code>, which runs the health check, the webhook
-      challenge (valid and invalid token), signed POSTs (valid / invalid signature / invalid JSON),
-      and the send-API auth check end-to-end and exits non-zero on the first failure. Point it at
-      your self-host with <code>BASE_URL=http://localhost:3000 ./scripts/smoke.sh</code> for the
-      Bun build.
-    </p>
-  </section>
-
-  <section>
-    <h2>Step 6 — Validate end-to-end, then decommission Cloud, not before</h2>
-    <p>
-      Only shut Eccos Cloud down once the self-host is proven in production, not merely booting:
-    </p>
-    <ul>
-      <li>sending a message from your apps produces a <code>delivered</code> receipt back on the self-host;</li>
-      <li>a real inbound message from a customer arrives, is stored, and arrives at your subscriber with a valid signature;</li>
-      <li>retries work: with your subscriber briefly down, a forward is retried and then marked <code>failed</code> with the last error visible in the self-host store.</li>
-    </ul>
-    <div class="note">
-      <p>
-        When those hold, decommissioning Cloud is reversible-in-spirit but destructive-in-fact:
-        delete or roll back the Cloudflare gateway Worker (and its Durable Object), remove the
-        <code>/connect</code> app from Meta, and revoke/rotate anything that only Cloud used. From
-        that point the data in the old Durable Object is gone there &mdash; which is why the
-        compile-what-you-can step and your subscriber's own archive, not the gateway, are the durable
-        copy. See <code>docs/deployment.md</code> for rollback mechanics.
-      </p>
-    </div>
   </section>
 
   <section>
@@ -183,12 +75,11 @@
       <a href="/terms">Terms of Service</a> ·
       <a href="/data-deletion">Data deletion</a> ·
       <a href="https://github.com/santigamo/eccos" rel="noreferrer">Source &amp; deployment guide</a> ·
-      <a href="https://github.com/santigamo/eccos/blob/main/README.md#quickstart-self-host-docker" rel="noreferrer">Bun/Docker quickstart</a> ·
       <a href="https://github.com/santigamo/eccos/blob/main/docs/privacy.md" rel="noreferrer">docs/privacy.md (what the code stores)</a> ·
       <a href="/">About Eccos</a>
     </p>
   </section>
 
-  <p class="updated">Last updated: August 2026</p>
+  <p class="updated">Last updated: December 2026</p>
 
 </main>
