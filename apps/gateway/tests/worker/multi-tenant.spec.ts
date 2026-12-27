@@ -220,16 +220,15 @@ describe("account-scoped control plane", () => {
     });
   });
 
-  it("keeps an existing WABA's data plane when the account takes ownership", async () => {
-    // Seeding a WABA's data plane directly mimics an object that already holds
-    // history: registering it under an account must not create a new object.
+  it("replaces a data plane nobody is on record as owning with the account's own", async () => {
+    // An object that holds another's history and target, written before owners were recorded.
     await runInDurableObject(getGatewayStubForWaba(env, "WABA_MIGRATE"), async (gateway: EccosGateway) => {
       gateway.saveConfig({
         META_WABA_ID: "WABA_MIGRATE",
         META_PHONE_NUMBER_ID: "PN_MIGRATE",
         DISPLAY_PHONE_NUMBER: "+34 600 000 401",
-        SUBSCRIBER_WEBHOOK_URL: "https://existing.example/webhook",
-        SUBSCRIBER_SECRET: "existing-secret",
+        SUBSCRIBER_WEBHOOK_URL: "https://old.example/webhook",
+        SUBSCRIBER_SECRET: "old-secret",
       });
       gateway.ingest([
         {
@@ -285,7 +284,7 @@ describe("account-scoped control plane", () => {
     expect(await webhook.json()).toEqual({ ok: true, received: 1 });
 
     const rpc = new GatewayRPC(createExecutionContext(), env);
-    expect(await rpc.listInbound({ wabaId: "WABA_MIGRATE" }, account.accountId)).toHaveLength(2);
+    expect(await rpc.listInbound({ wabaId: "WABA_MIGRATE" }, account.accountId)).toHaveLength(1);
     // `toMatchObject`, not `toEqual`: this WABA has ingested an event, so the read
     // also carries `lastForward`, whose status depends on whether the drain alarm
     // has run yet. The target itself is what this assertion is about.

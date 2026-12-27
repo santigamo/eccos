@@ -77,8 +77,10 @@ curl -X POST https://<gateway>/v1/accounts/<accountId>/wabas \
   }'
 ```
 
-The WABA's Durable Object name is derived from the WABA id, so this does not move data: an object
-that already holds history keeps it once the account takes ownership. Registration is idempotent,
+The WABA's Durable Object name is derived from the WABA id, so an object
+may already hold history. The account that had the WABA connected finds it again within 30 days of removing it; history
+of another account, or with no owner on record, is deleted when an account connects the WABA for the first time
+([operations.md](./operations.md#removing-a-waba)). Registration is idempotent,
 preserves already-known phone rows, and never changes another account's ownership. As with
 Embedded Signup, the token is stored in the control plane and never returned.
 

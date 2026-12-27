@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### A WABA removed long ago leaves nothing to the next account
+
+- A WABA removed before removals were recorded kept its data, and its forwarding URL, with nobody on record as its
+  owner, and another account that connected it got them. That data is now deleted when an account connects the WABA for
+  the first time. An account that reconnects its own WABA, or comes back within 30 days of removing it, keeps
+  everything, as before.
+- New operator call `recordWabaRemoval`: it records such a removal, so its data is deleted 30 days after it, or at
+  once for a relay-only account, like any other (`docs/operations.md`, "Removing a WABA").
+- **Upgrading an install from before accounts existed (August 2026):** connect each WABA to its account on an earlier
+  release first. Connecting it on this one deletes the history it had, as nobody is on record as its owner.
+- Registering a WABA with `POST /v1/accounts/{accountId}/wabas` keeps the forwarding URL sent with it, also when the
+  WABA had an earlier owner. It used to be deleted with that owner's data.
+- The `owner-mismatch` log line no longer appears for a removed WABA waiting for its 30 days.
+
 ### Broadcasts are kept for the whole content window after they finish
 
 - A broadcast and its recipients are deleted when the content window (30 days by default) has passed since the broadcast

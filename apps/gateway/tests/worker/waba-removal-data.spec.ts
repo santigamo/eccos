@@ -9,7 +9,7 @@ import { runClaim } from "../../src/provisioning";
 import { GatewayRPC } from "../../src/rpc";
 import { purgeRemovedWabas, purgeWaba } from "../../src/waba-purge";
 import { REMOVAL_GRACE_MS } from "../../src/waba-removals";
-import { holdAlarms } from "./helpers";
+import { holdAlarms, runAlarm } from "./helpers";
 
 const WABA = "WABA_HANDOVER";
 const OLD = "acc-old-owner";
@@ -21,11 +21,14 @@ const data = <T>(fn: (instance: EccosGateway) => T | Promise<T>) => runInDurable
 const rpc = () => new GatewayRPC(createExecutionContext(), env);
 const count = (table: string) => data((i) => Number(i.sql.exec(`SELECT COUNT(*) AS n FROM ${table}`).one().n));
 
-/** Registers the WABA for `accountId` and runs one provisioning attempt, as Embedded Signup does. */
-async function provision(accountId: string): Promise<void> {
-  await cp((i) =>
+const register = (accountId: string) =>
+  cp((i) =>
     i.beginWabaProvisioning({ accountId, wabaId: WABA, metaAccessToken: `token-${accountId}`, callbackUrl: "https://gateway.example/webhooks/meta", phones: [PHONE] }),
   );
+
+/** Registers the WABA for `accountId` and runs one provisioning attempt, as Embedded Signup does. */
+async function provision(accountId: string): Promise<void> {
+  await register(accountId);
   const claim = await cp((i) => i.claimWabaProvisioning(accountId, WABA));
   await runClaim(env, claim!);
 }
@@ -149,5 +152,212 @@ describe("a removed WABA's data", () => {
     await purgeWaba(env, purge!);
 
     expect(await count("messages")).toBe(1);
+  });
+});
+
+/** As an object written before owners were stamped. */
+const forgetOwner = () => data((i) => i.sql.exec("DELETE FROM ops_state WHERE key = 'owner_account'"));
+
+describe("an object with no owner on record", () => {
+  /** Removed before removals were recorded. */
+  async function orphan(): Promise<void> {
+    await provision(OLD);
+    await useIt(OLD);
+    await rpc().removeAccountWaba(WABA, OLD);
+    await forgetOwner();
+    await cp((i) => i.sql.exec("DELETE FROM waba_removals"));
+  }
+
+  it("is wiped when an account connects the WABA for the first time", async () => {
+    await orphan();
+    await provision(NEW);
+    expect(await count("messages")).toBe(0);
+    expect(await count("inbound_events")).toBe(0);
+    expect((await getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: NEW, operational: true })).url).toBeNull();
+  });
+
+  it("is wiped on a first connection when all it holds is a forwarding target, or a contact", async () => {
+    const left = [
+      () => getGatewayStubForWaba(env, WABA).saveConfig({ SUBSCRIBER_WEBHOOK_URL: "https://old-owner.example/hook" }),
+      () => getGatewayStubForWaba(env, WABA).saveConfig({ SUBSCRIBER_SECRET: "old-secret" }),
+      () => data((i) => void i.sql.exec("INSERT INTO contacts (wa_id, name, source, updated_at) VALUES ('34600000009', 'Ana', 'live', 1)")),
+    ];
+    for (const [n, leave] of left.entries()) {
+      await leave();
+      await provision(NEW);
+      expect(await getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: NEW, operational: true })).toMatchObject({ url: null, hasSecret: false });
+      expect(await count("contacts")).toBe(0);
+      await rpc().removeAccountWaba(WABA, NEW);
+      await data((i) => i.purge(n + 1));
+      await cp((i) => i.sql.exec("DELETE FROM waba_removals"));
+    }
+  });
+
+  it("is still wiped when the account removed the WABA before its first connection finished, and comes back", async () => {
+    await orphan();
+    await register(NEW);
+    await rpc().removeAccountWaba(WABA, NEW);
+    await provision(NEW);
+    expect(await count("messages")).toBe(0);
+  });
+
+  it("does not become a new owner's by turning relay-only on before it connects", async () => {
+    await orphan();
+    await register(NEW);
+    await rpc().setStorageMode(NEW, "relay");
+    await runClaim(env, (await cp((i) => i.claimWabaProvisioning(NEW, WABA)))!);
+    // Only the notice of its own connection.
+    const queued = await data((i) => i.sql.exec("SELECT payload FROM deliveries").toArray());
+    expect(queued.map((row) => JSON.parse(String(row.payload)).events[0].type)).toEqual(["waba_connected"]);
+    expect(await count("inbound_events")).toBe(0);
+    expect((await getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: NEW, operational: true })).url).toBeNull();
+  });
+
+  it("keeps its data when the account that has it connected reconnects, or removes it and comes back", async () => {
+    await provision(OLD);
+    await useIt(OLD);
+    await forgetOwner();
+    // An active WABA's reconnect, then one that Meta disconnected.
+    for (const status of ["active", "disconnected"]) {
+      await forgetOwner();
+      await cp((i) => i.sql.exec("UPDATE wabas SET status = ?, provisioning_fingerprint = NULL", status));
+      await provision(OLD);
+      expect(await count("messages")).toBe(1);
+    }
+    // A failed retry cleared `provisioned_at`, or the row is from before `last_connected_at`.
+    for (const lost of ["provisioned_at = NULL, never_connected = 1", "last_connected_at = NULL, never_connected = 0"]) {
+      await forgetOwner();
+      await cp((i) => i.sql.exec(`UPDATE wabas SET ${lost}`));
+      await rpc().removeAccountWaba(WABA, OLD);
+      await provision(OLD);
+      expect(await count("messages")).toBe(1);
+    }
+  });
+
+  it("keeps its data when the account comes back after an operator recorded its removal", async () => {
+    await orphan();
+    await rpc().recordWabaRemoval(WABA, OLD, Date.now() - 24 * 3600_000);
+    await provision(OLD);
+    expect(await count("messages")).toBe(1);
+  });
+
+  it("is wiped too when the account registered the WABA with `registerWaba`", async () => {
+    await orphan();
+    await cp((i) => i.registerWaba({ accountId: NEW, wabaId: WABA, metaAccessToken: "token-new", callbackUrl: "https://gateway.example/webhooks/meta", phones: [PHONE], provisioningStatus: "pending" }));
+    await runClaim(env, (await cp((i) => i.claimWabaProvisioning(NEW, WABA)))!);
+    expect(await count("messages")).toBe(0);
+  });
+
+  it("keeps the webhooks held for a new WABA while it connects", async () => {
+    await register(NEW);
+    await getGatewayStubForWaba(env, WABA).hold(
+      PHONE.phoneNumberId,
+      [{ type: "message", from: "34600000009", messageId: "wamid.HELD", at: Date.now(), phoneNumberId: PHONE.phoneNumberId, messageType: "text", text: "hola" }],
+      { accountId: NEW, mode: "full", revision: 0 },
+    );
+    await runClaim(env, (await cp((i) => i.claimWabaProvisioning(NEW, WABA)))!);
+    expect(await data((i) => i.sql.exec("SELECT id FROM messages").toArray())).toEqual([{ id: "wamid.HELD" }]);
+  });
+
+  it("is purged 30 days after its removal once an operator records it, and not before", async () => {
+    await orphan();
+    await purgeRemovedWabas(env);
+    expect(await count("messages")).toBe(1);
+
+    const day = 24 * 3600_000;
+    await expect(rpc().recordWabaRemoval(WABA, OLD, Date.now() - 29 * day)).resolves.toBe(true);
+    await expect(rpc().recordWabaRemoval(WABA, OLD, Date.now() - 31 * day)).resolves.toBe(false);
+    await purgeRemovedWabas(env);
+    expect(await count("messages")).toBe(1);
+
+    await cp((i) => i.sql.exec("DELETE FROM waba_removals"));
+    await rpc().recordWabaRemoval(WABA, OLD, Date.now() - 31 * day);
+    await purgeRemovedWabas(env);
+    expect(await count("messages")).toBe(0);
+    expect(await cp((i) => i.removedOwnerOfWaba(WABA))).toBeNull();
+  });
+
+  it("cannot be recorded as removed while an account has it, or with a date that is not past", async () => {
+    await provision(OLD);
+    await expect(rpc().recordWabaRemoval(WABA, OLD, Date.now() - 1)).rejects.toThrow("is registered");
+    await rpc().removeAccountWaba(WABA, OLD);
+    await cp((i) => i.sql.exec("DELETE FROM waba_removals"));
+    for (const at of [Date.now() + 60_000, Math.floor(Date.now() / 1000), 0, Number.NaN]) await expect(rpc().recordWabaRemoval(WABA, OLD, at)).rejects.toThrow("invalid removedAt");
+  });
+
+  it("is reported when its queue goes nowhere, and a removed WABA's is not", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const mismatches = () => warned.mock.calls.filter(([line]) => String(line).includes("owner-mismatch")).length;
+    await provision(OLD);
+    await useIt(OLD);
+    await rpc().removeAccountWaba(WABA, OLD);
+    await runAlarm(getGatewayStubForWaba(env, WABA));
+    expect(mismatches()).toBe(0);
+    await cp((i) => i.sql.exec("DELETE FROM waba_removals"));
+    await runAlarm(getGatewayStubForWaba(env, WABA));
+    expect(mismatches()).toBe(1);
+  });
+});
+
+describe("the forwarding target sent with a registration", () => {
+  const URL_1 = "https://new-owner.example/hook";
+  const target = () => getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: NEW, operational: true });
+  const claim = async () => runClaim(env, (await cp((i) => i.claimWabaProvisioning(NEW, WABA)))!);
+  /** Sends one as the admin route does, for the registration the WABA has now unless told otherwise. */
+  async function send(entries: Record<string, string>, from: { accountId?: string; registeredAt?: number; accountUrl?: string } = {}): Promise<void> {
+    const waba = await cp((i) => i.getWabaById(WABA));
+    const registration = { accountId: from.accountId ?? NEW, registeredAt: from.registeredAt ?? waba!.createdAt, active: waba!.status === "active" };
+    await getGatewayStubForWaba(env, WABA).saveRegistrationTarget(registration, entries, from.accountUrl ?? null);
+  }
+
+  it("outlives the wipe of what an earlier owner left, whatever a late request of that owner brings", async () => {
+    await provision(OLD);
+    await useIt(OLD);
+    await rpc().removeAccountWaba(WABA, OLD);
+    // Else the object, still the earlier owner's, takes it at once and the wipe deletes it.
+    await forgetOwner();
+    await register(NEW);
+    const late = () => send({ SUBSCRIBER_WEBHOOK_URL: "https://old-owner.example/late" }, { accountId: OLD, registeredAt: 1 });
+    await late();
+    await send({ SUBSCRIBER_WEBHOOK_URL: URL_1 }, { accountUrl: "https://new-owner.example/account" });
+    await send({ SUBSCRIBER_SECRET: "new-secret" });
+    await late();
+    const waiting = await data((i) => JSON.parse(String(i.sql.exec("SELECT value FROM ops_state WHERE key = 'registration_target'").one().value)));
+    expect(waiting.accountUrl).toBe("https://new-owner.example/account");
+    await claim();
+    expect(await target()).toMatchObject({ url: URL_1, hasSecret: true });
+    expect(await count("messages")).toBe(0);
+
+    await late();
+    await send({ SUBSCRIBER_WEBHOOK_URL: "https://new-owner.example/second" });
+    await rpc().removeAccountWaba(WABA, NEW);
+    await provision(NEW);
+    expect(await target()).toMatchObject({ url: "https://new-owner.example/second" });
+  });
+
+  it("never replaces a newer one the account set once relay-only made the object its own", async () => {
+    await register(NEW);
+    await send({ SUBSCRIBER_WEBHOOK_URL: URL_1, SUBSCRIBER_SECRET: "secret-1" });
+    await rpc().setStorageMode(NEW, "relay");
+    expect(await target()).toMatchObject({ url: URL_1, hasSecret: true });
+    await send({ SUBSCRIBER_WEBHOOK_URL: "https://new-owner.example/second" });
+    await claim();
+    expect(await target()).toMatchObject({ url: "https://new-owner.example/second" });
+  });
+
+  it("never reaches another account", async () => {
+    await register(NEW);
+    await send({ SUBSCRIBER_WEBHOOK_URL: "https://old-owner.example/hook" }, { accountId: OLD });
+    await claim();
+    expect(await target()).toMatchObject({ url: null });
+  });
+
+  it("goes with its registration when the account removes the WABA before it connects", async () => {
+    await register(NEW);
+    await cp((i) => i.sql.exec("UPDATE wabas SET created_at = created_at - 1000"));
+    await send({ SUBSCRIBER_WEBHOOK_URL: "https://abandoned.example/hook", SUBSCRIBER_SECRET: "abandoned" });
+    await rpc().removeAccountWaba(WABA, NEW);
+    await provision(NEW);
+    expect(await target()).toMatchObject({ url: null, hasSecret: false });
   });
 });
