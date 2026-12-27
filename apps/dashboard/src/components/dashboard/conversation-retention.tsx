@@ -27,12 +27,15 @@ const KEEP_FOREVER = "forever";
 
 /** The choices the control offers. `forever` is the default, and the stored
  * value when a workspace has never set one. */
-export const RETENTION_CHOICES: ReadonlyArray<{ value: string; days: number | null }> = [
+export const RETENTION_CHOICES: ReadonlyArray<{ value: string; days: number | null; years?: number }> = [
   { value: KEEP_FOREVER, days: null },
   { value: "30", days: 30 },
   { value: "60", days: 60 },
   { value: "90", days: 90 },
   { value: "365", days: 365 },
+  { value: "730", days: 730, years: 2 },
+  { value: "1825", days: 1825, years: 5 },
+  { value: "3650", days: 3650, years: 10 },
 ];
 
 /** What a workspace that handles health data may choose. */
@@ -43,8 +46,10 @@ function choiceOf(days: number | null): string {
 }
 
 export function labelOf(value: string, m: SettingsCopy["retention"]): string {
-  const days = RETENTION_CHOICES.find((item) => item.value === value)?.days;
-  return days === undefined ? value : days === null ? m.forever : m.afterDays(days);
+  const choice = RETENTION_CHOICES.find((item) => item.value === value);
+  if (!choice) return value;
+  if (choice.days === null) return m.forever;
+  return choice.years ? m.afterYears(choice.years) : m.afterDays(choice.days);
 }
 
 /** The window picker, shared with the health data dialog. */

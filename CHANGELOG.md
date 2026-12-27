@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Broadcasts are kept for the whole content window after they finish
+
+- A broadcast and its recipients are deleted when the content window (30 days by default) has passed since the broadcast
+  finished, was cancelled or was halted. It used to count from its creation.
+- A broadcast still running 97 days after it was created stops as `halted`, and the recipients not yet sent are
+  `cancelled`. One waiting for a paused workspace used to wait, and be kept, with no limit.
+- Its delivered, read and failed figures no longer drop when the events behind them pass the content window: they are
+  recorded on the recipients first. The events are deleted when they were.
+
+### Conversation history for 2, 5 or 10 years
+
+- Settings offers three more windows for conversation history: 2, 5 and 10 years. The gateway already accepted them. A
+  workspace that handles health data still keeps 90 days at most.
+
+### The chat adapter downloads files on relay-only accounts with several numbers
+
+- `@eccos/chat-adapter` sends its `phone_number_id` when it downloads a file. A relay-only workspace requires it when the
+  WhatsApp account has several numbers, so those downloads failed. It needs a release of the adapter to reach npm.
+
 ### Template and number notices for every workspace
 
 - The notices that a template was rejected, or that a number connected, disconnected or was suspended

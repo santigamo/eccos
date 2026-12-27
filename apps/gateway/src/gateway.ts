@@ -69,9 +69,12 @@ import {
   MAX_THROTTLED_ATTEMPTS,
   FAILURE_BREAKER,
   MAX_RUNNING_BROADCASTS,
+  MAX_BROADCAST_DAYS,
   nextBroadcastWake,
   pacing,
   readBroadcast,
+  RECEIPT_COLUMNS,
+  recordReceipts,
   readRecipients,
   type RecipientStatus,
   recipientMessage,
@@ -114,6 +117,7 @@ import {
 import {
   applyRules,
   bufferRules,
+  contentCutoff,
   conversationCutoff,
   conversationRules,
   haveWork,
@@ -632,6 +636,7 @@ export class EccosGateway extends DurableObject<Env> {
       ensureColumn("scheduled_sends", "created_via");
       ensureColumn("deliveries", "phone_number_id");
       ensureColumn("broadcasts", "label");
+      for (const column of RECEIPT_COLUMNS) ensureColumn("broadcast_recipients", column, "INTEGER");
       // Why a due scheduled send waits: the number may not send in bulk yet (`BulkSendRefusal`).
       ensureColumn("scheduled_sends", "held_reason");
       // When a delivery reached its terminal state (`delivered` or `failed`).
@@ -2939,6 +2944,10 @@ export class EccosGateway extends DurableObject<Env> {
     for (const broadcast of running) {
       const id = String(broadcast.id);
       if (Number(broadcast.next_send_at) > now) continue;
+      if (now - Number(broadcast.created_at) >= MAX_BROADCAST_DAYS * 86_400_000) {
+        this.endBroadcast(id, "halted", `it did not finish within ${MAX_BROADCAST_DAYS} days`, now);
+        continue;
+      }
       const { perTick: tickShare, tickMs } = pacing(Number(broadcast.rate_per_minute));
       const perTick = tickShare - reserved;
       if (perTick <= 0) {
@@ -4666,7 +4675,10 @@ export class EccosGateway extends DurableObject<Env> {
    * delivery-audit. Called at most once an hour from alarm(); exposed so tests
    * can drive it directly instead of racing the throttle. */
   pruneExpired(now: number, contentDays: number, deliveryDays: number): void {
-    applyRules(this.sql, bufferRules(now, contentDays, deliveryDays));
+    this.ctx.storage.transactionSync(() => {
+      recordReceipts(this.sql, contentCutoff(now, contentDays));
+      applyRules(this.sql, bufferRules(now, contentDays, deliveryDays));
+    });
   }
 
   /**
