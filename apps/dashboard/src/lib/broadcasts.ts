@@ -3,6 +3,7 @@ import type {
   BroadcastRecipientStatus,
   BroadcastSummary,
 } from "@eccos/gateway-contract";
+import { BROADCAST_RECIPIENT_STATUSES as RECIPIENT_STATUSES } from "@eccos/gateway-contract/closed-lists";
 import { type BroadcastsCopy, en } from "../messages/broadcasts/en";
 import type { StatusTone } from "../ui";
 
@@ -15,14 +16,7 @@ import type { StatusTone } from "../ui";
  * summary, never written on a recipient row (data rule 9).
  */
 
-export const RECIPIENT_STATUSES: readonly BroadcastRecipientStatus[] = [
-  "queued",
-  "sending",
-  "sent",
-  "failed",
-  "unknown",
-  "cancelled",
-];
+export { RECIPIENT_STATUSES };
 
 /** The state a tag stands for, before any language: it is what picks the tag's tone. */
 export type StateKey = "sending" | "completed" | "cancelled" | "halted" | "paused";

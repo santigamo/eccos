@@ -2,6 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signPayload } from "@eccos/core/signature";
+import { SCHEDULED_STATUSES } from "@eccos/gateway-contract/closed-lists";
 import eventsMd from "../../../docs/src/content/docs/event-reference.md?raw";
 import type { EccosGateway } from "../../src/gateway";
 import { jsonFences } from "../docs-md";
@@ -734,7 +735,22 @@ describe("GET /scheduled", () => {
     expect(second.next).toBeUndefined();
     const cancelled = await json(await list("?status=cancelled"));
     expect(cancelled.scheduled.map((r: any) => r.key)).toEqual(["b"]);
-    expect((await list("?status=nope")).status).toBe(400);
+  });
+
+  it("filters by every status of the contract and refuses an unknown one", async () => {
+    mockMeta();
+    for (const status of SCHEDULED_STATUSES) {
+      await put(status, sched());
+      await sql((s) => s.exec(`UPDATE scheduled_sends SET status = ? WHERE key = ?`, status, status));
+    }
+    for (const status of SCHEDULED_STATUSES) {
+      const res = await list(`?status=${status}`);
+      expect(res.status).toBe(200);
+      expect((await json(res)).scheduled.map((r: any) => r.key)).toEqual([status]);
+    }
+    const refused = await list("?status=nope");
+    expect(refused.status).toBe(400);
+    expect(await json(refused)).toEqual({ ok: false, error: "invalid status" });
   });
 });
 

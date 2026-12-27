@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BROADCAST_RECIPIENT_STATUSES } from "@eccos/gateway-contract/closed-lists";
 import type { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import type { EccosGateway } from "../../src/gateway";
@@ -97,6 +98,19 @@ describe("readBroadcast", () => {
     expect(failed.recipients.items).toHaveLength(1);
     expect(JSON.parse(failed.recipients.items[0]!.error!)).toEqual({ code: 131026, message: "Message undeliverable" });
     expect(failed.broadcast).toMatchObject({ id, total: 3, counts: { failed: 1, queued: 2 } });
+  });
+
+  it("filters recipients by every status of the contract", async () => {
+    const id = await create(BROADCAST_RECIPIENT_STATUSES.map((_, seq) => `3460000000${seq}`));
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      for (const [seq, status] of BROADCAST_RECIPIENT_STATUSES.entries()) {
+        instance.sql.exec(`UPDATE broadcast_recipients SET status = ? WHERE seq = ?`, status, seq);
+      }
+    });
+    for (const [seq, status] of BROADCAST_RECIPIENT_STATUSES.entries()) {
+      const { recipients } = (await rpc().readBroadcast(org, { broadcastId: id, status })).data!;
+      expect(recipients.items.map((row) => row.seq)).toEqual([seq]);
+    }
   });
 
   it("is null for another account's broadcast on the same WABA", async () => {
