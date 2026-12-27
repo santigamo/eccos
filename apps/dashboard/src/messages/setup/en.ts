@@ -135,7 +135,7 @@ export const en = {
     whatIsBody: (owner: string) =>
       `A web link that belongs to your ${owner}. Eccos sends every new WhatsApp message to that link, the moment it arrives.`,
     paste: "Paste the address here.",
-    hint: "It must start with https://",
+    hint: "The full public link, starting with https://",
     failed: "We couldn't save that address. Check it's the full link and try again.",
     save: "Save and test",
   },

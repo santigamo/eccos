@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A forwarding URL needs a full domain
+
+- An address pasted in part, such as `https://my-assistant`, is refused when you save it. It used to be saved, and every
+  event sent to it failed. One already saved keeps failing until you change it.
+- The console checks the address before saving and says what is wrong in the user's language.
+
 ### An erasure covers both forms of a number
 
 - When Meta answers a send with another form of the number than the one typed (Brazil's ninth digit), erasing either

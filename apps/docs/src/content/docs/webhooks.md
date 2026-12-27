@@ -6,7 +6,7 @@ description: "Receive WhatsApp messages and delivery statuses on your own HTTPS 
 ## Setup
 
 Set the **Forwarding URL** and **Signing secret** in the console under **Webhooks**. The URL must
-be `https`, without credentials, and not a private or local host. Until a URL is set, events are
+be `https`, with a full domain, without credentials, and not a private or local host. Until a URL is set, events are
 queued, not attempted, and go out when you save one; queued events expire with the
 [retention window](/data-endpoints#how-long-eccos-keeps-data) (30 days by default, 72 hours in a [relay-only](/relay-only) workspace). The target belongs to the workspace: every WABA you connect forwards
 to it, including ones connected after you set it, unless that WABA has a target of its own. You can

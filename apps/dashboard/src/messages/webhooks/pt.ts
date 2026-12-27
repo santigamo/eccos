@@ -97,6 +97,7 @@ export const pt: WebhooksCopy = {
     noTargetBodyRelay: (retention: string) =>
       `A URL no seu servidor para a qual o Eccos envia cada mensagem e status assim que chega. Este espaço de trabalho não guarda o conteúdo das mensagens, então sem um destino elas não ficam em nenhum outro lugar: os eventos ficam retidos, ao salvar um destino tudo o que está retido é enviado, e cada evento é apagado ${retention}.`,
     url: "URL de reenvio",
+    invalid: "Cole o endereço completo do seu servidor, como https://example.com/webhook. Ele deve ser público e começar com https://.",
     secret: "Segredo de assinatura",
     keepSecret: "deixe em branco para manter o segredo salvo",
     noSecretSet: "nenhum segredo definido",
