@@ -33,17 +33,22 @@
   <section>
     <h2>Step 2: deploy your own</h2>
     <p><strong>Workers:</strong> follow the <a href="https://github.com/santigamo/eccos/blob/main/docs/deployment.md" rel="noreferrer">deployment guide</a>, then create your account as in the <a href="https://github.com/santigamo/eccos/blob/main/docs/multi-tenancy.md" rel="noreferrer">multi-tenancy guide</a>.</p>
-    <p><strong>Bun or Docker:</strong> in a checkout of the repository, run <code>cp .env.example .env</code> and set <code>META_ACCESS_TOKEN</code> (a permanent System User token from your Meta app, with <code>whatsapp_business_messaging</code> and <code>whatsapp_business_management</code>), <code>META_PHONE_NUMBER_ID</code>, <code>META_WABA_ID</code>, <code>META_APP_SECRET</code>, <code>META_WEBHOOK_VERIFY_TOKEN</code> and <code>ECCOS_API_KEY</code>, plus <code>SUBSCRIBER_WEBHOOK_URL</code> and <code>SUBSCRIBER_SECRET</code> to forward events. Then <code>docker compose up -d</code>. It serves on port 3000: put your own public HTTPS address in front of it.</p>
+    <p><strong>Bun or Docker:</strong> in a checkout of the repository, run <code>cp .env.example .env</code> and set <code>META_ACCESS_TOKEN</code> (a permanent System User token from your Meta app, with <code>whatsapp_business_messaging</code> and <code>whatsapp_business_management</code>), <code>META_PHONE_NUMBER_ID</code>, <code>META_WABA_ID</code>, <code>META_APP_SECRET</code>, <code>META_WEBHOOK_VERIFY_TOKEN</code> and <code>ECCOS_API_KEY</code>, plus <code>SUBSCRIBER_WEBHOOK_URL</code> and a new <code>SUBSCRIBER_SECRET</code> to forward events. Then <code>docker compose up -d</code>. It serves on port 3000: put your own public HTTPS address in front of it.</p>
   </section>
 
   <section>
     <h2>Step 3: move the number and your software</h2>
     <p>The number and the WhatsApp Business Account stay yours, and Meta keeps billing you directly.</p>
+    <div class="note">
+      <p><strong>Cloud keeps forwarding until you remove the number in step 5</strong>, so your server can get each event twice. Give the new deployment a different signing secret, accept both until then, and handle each event once: by <code>messageId</code> for incoming messages and echoes, by <code>transportMessageId</code> and <code>type</code> for statuses. <code>x-idempotency-key</code> names a batch, not an event: do not rely on it here.</p>
+    </div>
     <ul>
       <li>In your Meta app, set the webhook callback URL to <code>https://&lt;your-host&gt;/webhooks/meta</code> with your verify token, and subscribe the <code>messages</code> field. Workers uses <a href="https://github.com/santigamo/eccos/blob/main/docs/deployment.md#meta-graph-api-version" rel="noreferrer">more fields</a>, which coexistence needs.</li>
       <li><strong>Bun:</strong> subscribe your app to your WABA with your token: <code>POST https://graph.facebook.com/v25.0/&lt;WABA_ID&gt;/subscribed_apps</code>.</li>
       <li><strong>Workers:</strong> connect the number on your deployment. For a coexistence number, first disconnect Eccos in the WhatsApp Business app, then connect it from your own console.</li>
+      <li><strong>Workers:</strong> in your console, under <strong>Webhooks</strong>, set the <strong>Forwarding URL</strong> and the new <strong>Signing secret</strong>. Until there is a URL, events wait in the queue and nothing reaches your server.</li>
       <li><strong>Your software:</strong> on Workers, change the host and the API key. On Bun, also send to <code>POST /v1/messages</code> with <code>ECCOS_API_KEY</code>, and expect forwarded batches without <code>wabaId</code>.</li>
+      <li><strong>Send retries, before you move traffic:</strong> Bun ignores <code>Idempotency-Key</code>, so a retried send goes out again: change any retry that counts on it. Neither build knows the keys you used on Cloud: do not retry on your deployment a send you first made to Cloud.</li>
     </ul>
   </section>
 
@@ -53,7 +58,8 @@
       <li><code>GET /health</code> returns <code>"ok":true</code>.</li>
       <li><code>GET /webhooks/meta?hub.mode=subscribe&amp;hub.verify_token=&lt;token&gt;&amp;hub.challenge=ping</code> answers <code>ping</code>, and <code>403</code> with a wrong token.</li>
       <li>A message sent by your software arrives, and its <code>delivered</code> status reaches your endpoint.</li>
-      <li>A reply from a phone reaches your endpoint with a valid <code>X-Eccos-Signature</code>.</li>
+      <li>A reply from a phone reaches your endpoint.</li>
+      <li>For both, the <code>X-Eccos-Signature</code> must verify with the new secret. An event signed with the Cloud one says nothing about your deployment.</li>
     </ul>
     <p>On Workers, <code>./scripts/smoke.sh https://&lt;your-host&gt;</code> checks health, the webhook and its signature. It does not work on Bun: it also checks <code>/ready</code>, which the Bun build does not serve.</p>
   </section>
@@ -61,7 +67,7 @@
   <section>
     <h2>Step 5: close your Cloud account, only after the tests</h2>
     <ul>
-      <li>Export again if anything arrived since step 1.</li>
+      <li>Export again while the numbers are still there, and check that the file is complete JSON. Then download the media files whose ids are new in it: on <code>409 media_not_ready</code>, wait the seconds in <code>Retry-After</code> and ask again. After removal, neither the export nor the files can be fetched.</li>
       <li>Remove your numbers in the console, under <strong>Numbers</strong>. Eccos stops sending and receiving for them, scheduled sends and broadcasts included, and deletes what it kept within 30 days. The numbers stay in your WhatsApp Business Account.</li>
       <li>Cancel the subscription in <strong>Billing</strong>.</li>
       <li>Email <a href="mailto:santi@eccos.chat">santi@eccos.chat</a> to close the account.</li>

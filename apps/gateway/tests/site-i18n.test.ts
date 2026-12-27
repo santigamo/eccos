@@ -141,6 +141,35 @@ describe("site languages", () => {
     }
   });
 
+  // English only. Both deployments are live during the move: without these steps
+  // a customer answers twice, sends twice, receives nothing or loses files.
+  describe("Cloud to self-host guide", () => {
+    const html = readFileSync(new URL("../../site/src/page-content/migrate.html", import.meta.url), "utf8");
+    const step = (n: number) => html.match(new RegExp(`<h2>Step ${n}:[\\s\\S]*?</section>`))?.[0] ?? "";
+
+    it("says Cloud still forwards, how to drop duplicates and how to tell the new deployment's events", () => {
+      expect(step(3)).toMatch(/Cloud keeps forwarding until you remove the number/);
+      expect(step(3)).toContain("<code>messageId</code>");
+      expect(step(3)).toContain("<code>transportMessageId</code>");
+      expect(step(4)).toMatch(/verify with the new secret/);
+    });
+
+    it("sets the forwarding target on Workers", () => {
+      expect(step(3)).toContain("<strong>Forwarding URL</strong>");
+      expect(step(3)).toContain("<strong>Signing secret</strong>");
+    });
+
+    it("warns that Bun ignores Idempotency-Key", () => {
+      expect(step(3)).toMatch(/Bun ignores <code>Idempotency-Key<\/code>/);
+    });
+
+    it("downloads the new media files before removing the numbers", () => {
+      const download = step(5).indexOf("download the media files");
+      expect(download).toBeGreaterThan(-1);
+      expect(download).toBeLessThan(step(5).indexOf("Remove your numbers"));
+    });
+  });
+
   describe("landing fragments", () => {
     const tags = (html: string) => {
       const counts: Record<string, number> = {};
