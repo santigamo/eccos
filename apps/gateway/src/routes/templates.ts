@@ -12,7 +12,6 @@ import {
 import { type UploadFile, uploadTemplateSample } from "@eccos/core/uploads";
 import { ACCOUNT_SUSPENDED } from "../account-suspension";
 import { SUBSCRIPTION_REQUIRED } from "../connect-policy";
-import { getControlPlaneStub } from "../control-plane-stub";
 import { getGatewayStubForWaba } from "../gateway-stub";
 import { checkTemplateRate } from "../send-rate-limit";
 import { TooLargeError, capped, headerFile } from "../template-samples";
@@ -29,6 +28,7 @@ import {
   logEvent,
   requestedWabaId,
   watched,
+  wabaForSend,
 } from "./shared";
 
 /** Room for a ten-card carousel; the files travel apart, as handles. */
@@ -68,7 +68,7 @@ async function openWrite(c: AppContext, event: string): Promise<Write | Response
   };
   const refuse: Write["refuse"] = (status, error, reason) => answer(status, { ok: false, error }, { reason });
 
-  const waba = await getControlPlaneStub(c.env).getWabaForSend(accountId, wabaId);
+  const waba = await wabaForSend(c.env, accountId, wabaId);
   if (typeof waba === "string") return answer(REFUSALS[waba].status, REFUSALS[waba].body, { reason: waba });
   if (!waba) return refuse(404, "WABA is not configured", "unknown_waba");
   const cfg = tenantConfig(getAppConfig(c.env), {

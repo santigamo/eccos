@@ -9,7 +9,7 @@ import { NOTICE_RETENTION_MS } from "../../src/platform-notices";
 import { provisionWaba, runClaim } from "../../src/provisioning";
 import { GatewayRPC } from "../../src/rpc";
 import worker from "../../src/worker";
-import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, setNotices, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 /**
  * `waba_connected`, `waba_disconnected`, `waba_suspended` and `waba_unsuspended`: queued by the control plane with the change, handed
@@ -73,8 +73,9 @@ beforeEach(async () => {
   ({ apiKey } = await bootstrapAccount());
   await holdAlarms();
   await rpc().setAccountWebhook({ url: SUBSCRIBER_URL, secret: SECRET }, TEST_ACCOUNT_ID);
-  // The permission alone: notices need no return origin.
+  // The permission alone: a platform's notices need no return origin, nor the account's preference.
   await rpc().setPlatformEnabled(TEST_ACCOUNT_ID, true);
+  await setNotices(false);
   // An active WABA provisioned once, with what that proved about it.
   await cp((i) =>
     i.sql.exec("UPDATE wabas SET provisioned_at = 1000, receive_verified_at = 2000 WHERE waba_id = ?", TEST_WABA_ID),
@@ -280,7 +281,7 @@ describe("a reconnect of an active WABA", () => {
 });
 
 describe("platform notices", () => {
-  it("go to platforms only: another account's webhook never gets one", async () => {
+  it("are not queued for an account that is neither a platform nor has them on", async () => {
     await rpc().setPlatformEnabled(TEST_ACCOUNT_ID, false);
 
     await reconnect({ session: { id: "cs_quiet", reference: "cli_1" } });

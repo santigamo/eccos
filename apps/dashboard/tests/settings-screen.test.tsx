@@ -16,8 +16,9 @@ installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 const { SettingsView } = await import("../src/routes/settings");
 const { rolesLabel } = await import("../src/lib/member-roles");
 const { en: settingsCopy } = await import("../src/messages/settings/en");
+const { settings } = await import("../src/messages/settings");
 const { en: healthDataCopy } = await import("../src/messages/health-data/en");
-const { ConversationRetentionPanel, LIMITED_CHOICES, RETENTION_CHOICES, saveRetentionChoice } = await import(
+const { ConversationRetentionPanel, labelOf, LIMITED_CHOICES, RETENTION_CHOICES, saveRetentionChoice } = await import(
   "../src/components/dashboard/conversation-retention"
 );
 
@@ -148,7 +149,7 @@ test("rolesLabel reads a comma-separated role string", () => {
 });
 
 describe("Conversation history control (Settings)", () => {
-  test("renders the control with keep-forever as the default and the four windows", () => {
+  test("renders the control with keep-forever as the default and every window", () => {
     const html = renderToStaticMarkup(
       <SettingsView accountId="account-a" workspace={workspace} canAdminister retention={{ ok: true, data: null }} />,
     );
@@ -156,13 +157,32 @@ describe("Conversation history control (Settings)", () => {
     expect(html).toContain("The short buffer used for forwarding is separate");
     expect(html).toContain("Keep conversations");
     expect(html).toContain("Keep forever");
-    expect(RETENTION_CHOICES.map((choice) => (choice.days === null ? settingsCopy.retention.forever : settingsCopy.retention.afterDays(choice.days)))).toEqual([
+    expect(RETENTION_CHOICES.map((choice) => labelOf(choice.value, settingsCopy.retention))).toEqual([
       "Keep forever",
       "Delete after 30 days",
       "Delete after 60 days",
       "Delete after 90 days",
       "Delete after 365 days",
+      "Delete after 2 years",
+      "Delete after 5 years",
+      "Delete after 10 years",
     ]);
+  });
+
+  test.each([
+    ["en", ["Delete after 2 years", "Delete after 5 years", "Delete after 10 years"]],
+    ["es", ["Borrar tras 2 años", "Borrar tras 5 años", "Borrar tras 10 años"]],
+    ["it", ["Elimina dopo 2 anni", "Elimina dopo 5 anni", "Elimina dopo 10 anni"]],
+    ["pt", ["Apagar após 2 anos", "Apagar após 5 anos", "Apagar após 10 anos"]],
+  ] as const)("the long windows read in years (%s)", (locale, labels) => {
+    expect(["730", "1825", "3650"].map((value) => labelOf(value, settings[locale].retention))).toEqual([...labels]);
+  });
+
+  test("a saved long window shows in years", () => {
+    const html = renderToStaticMarkup(
+      <ConversationRetentionPanel organizationId="org-a" retention={{ ok: true, data: 3650 }} />,
+    );
+    expect(html).toContain("Delete after 10 years");
   });
 
   test("a workspace that handles health data is offered only the windows its limit allows, and told why", () => {
@@ -280,8 +300,8 @@ describe("saveRetentionChoice (the Save outcome)", () => {
       return { ok: true as const, data: days };
     };
     expect(await saveRetentionChoice("forever", save)).toEqual({ ok: true });
-    expect(await saveRetentionChoice("90", save)).toEqual({ ok: true });
-    expect(sent).toEqual([null, 90]);
+    for (const window of ["90", "730", "1825", "3650"]) expect(await saveRetentionChoice(window, save)).toEqual({ ok: true });
+    expect(sent).toEqual([null, 90, 730, 1825, 3650]);
   });
 
   test("reports a failed Result with its copy, and does not throw", async () => {

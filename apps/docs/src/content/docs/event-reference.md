@@ -4,10 +4,11 @@ description: "Reference for every webhook event Eccos forwards: statuses, reply,
 ---
 
 Each element of `events` has a `type`. Common fields: `at` (ms since epoch) and, when known,
-`phoneNumberId` (the number the event belongs to). Absent values are omitted, never `null`. New event types can be added; ignore the ones you do not handle. On an account with connect sessions
-enabled, Eccos's [`waba_connected`, `waba_disconnected`, `waba_suspended` and `waba_unsuspended`
-notices](/connect-sessions#notices) and
-[`template_status` notices](/webhooks#template-status-notices) arrive on the same webhook.
+`phoneNumberId` (the number the event belongs to). Absent values are omitted, never `null`. New event types can be added; ignore the ones you do not handle. While your workspace has [notices](/webhooks#notices) on, as new
+ones do and platforms always do, Eccos's [`waba_connected`, `waba_disconnected`, `waba_suspended` and
+`waba_unsuspended` notices](/connect-sessions#notices) and
+[`template_status` notices](/webhooks#template-status-notices) arrive on the same webhook: filter by
+`type`.
 
 ## Statuses of messages you sent
 

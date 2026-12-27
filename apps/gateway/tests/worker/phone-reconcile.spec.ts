@@ -12,7 +12,7 @@ import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import type { EccosGateway } from "../../src/gateway";
 import { PHONE_RECONCILE_EVERY_MS } from "../../src/phone-reconcile";
 import { GatewayRPC } from "../../src/rpc";
-import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { alarmOf, bootstrapAccount, gatewayStub, holdAlarms, setNotices, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 const cp = <T>(fn: (instance: EccosControlPlane) => T | Promise<T>) => runInDurableObject(getControlPlaneStub(env), fn);
 const data = <T>(fn: (instance: EccosGateway) => T | Promise<T>) => runInDurableObject(gatewayStub(), fn);
@@ -27,7 +27,6 @@ beforeEach(async () => {
   await bootstrapAccount();
   await holdAlarms();
   await new GatewayRPC(createExecutionContext(), env).setAccountWebhook({ url: SUBSCRIBER_URL, secret: "s" }, TEST_ACCOUNT_ID);
-  await new GatewayRPC(createExecutionContext(), env).setPlatformEnabled(TEST_ACCOUNT_ID, true);
   log = vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   forwarded = [];
@@ -98,7 +97,7 @@ const notices = () =>
   );
 
 describe("a number added after onboarding", () => {
-  it("is adopted from Meta, its held message delivered and the platform told with waba_connected", async () => {
+  it("is adopted from Meta, its held message delivered and the account told with waba_connected", async () => {
     await cp((i) => i.sql.exec("UPDATE wabas SET provisioning_fingerprint = 'before' WHERE waba_id = ?", TEST_WABA_ID));
     await post("PNID2", "wamid.LATE");
 
@@ -186,8 +185,8 @@ describe("a number added after onboarding", () => {
     expect(await notices()).toEqual([]);
   });
 
-  it("is adopted for an account that is no platform, with no notice", async () => {
-    await new GatewayRPC(createExecutionContext(), env).setPlatformEnabled(TEST_ACCOUNT_ID, false);
+  it("is adopted for an account with notices off, with no notice", async () => {
+    await setNotices(false);
     await post("PNID2", "wamid.LATE");
     await reconciled();
     expect(lines("waba_phone_reconcile")[0]).toMatchObject({ outcome: "adopted", released: 1 });

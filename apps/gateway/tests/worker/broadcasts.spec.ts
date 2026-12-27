@@ -7,6 +7,7 @@ import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, SUBSCRIBER_URL, TE
 import { nextBroadcastWake, STALE_SENDING_MS, sweepStaleRecipients } from "../../src/broadcasts";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { signPayload } from "@eccos/core/signature";
+import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 
 let API_KEY = "";
 const BASE = `http://example.com/v1/wabas/${TEST_WABA_ID}/broadcasts`;
@@ -450,6 +451,94 @@ describe("privacy", () => {
       expect(instance.sql.exec(`SELECT COUNT(*) AS n FROM broadcasts`).toArray()[0]?.n).toBe(0);
     });
   });
+
+  /** What a 30-day sweep leaves of a one-recipient broadcast with these dates, in days ago. */
+  async function sweep(status: string, createdDaysAgo: number, finishedDaysAgo: number | null) {
+    mockMeta();
+    await createdId(broadcast(["34600000001"]));
+    return runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      const now = Date.now();
+      const daysAgo = (days: number) => now - days * 86_400_000;
+      instance.sql.exec(
+        `UPDATE broadcasts SET status = ?, created_at = ?, finished_at = ?`,
+        status,
+        daysAgo(createdDaysAgo),
+        finishedDaysAgo === null ? null : daysAgo(finishedDaysAgo),
+      );
+      instance.pruneExpired(now, 30, 90);
+      const count = (table: string) => Number(instance.sql.exec(`SELECT COUNT(*) AS n FROM ${table}`).toArray()[0]?.n);
+      return { broadcasts: count("broadcasts"), recipients: count("broadcast_recipients") };
+    });
+  }
+  const KEPT = { broadcasts: 1, recipients: 1 };
+  const DELETED = { broadcasts: 0, recipients: 0 };
+
+  it("a broadcast created 40 days ago that finished 5 days ago is kept with its recipients", async () => {
+    expect(await sweep("completed", 40, 5)).toEqual(KEPT);
+  });
+
+  it.each(["completed", "cancelled", "halted"])("a %s broadcast that ended 31 days ago is deleted with its recipients", async (status) => {
+    expect(await sweep(status, 40, 31)).toEqual(DELETED);
+  });
+
+  it("a broadcast still running is kept, however old", async () => {
+    expect(await sweep("running", 40, null)).toEqual(KEPT);
+  });
+
+  it("an ended broadcast with no end date goes by its creation", async () => {
+    expect(await sweep("completed", 31, null)).toEqual(DELETED);
+    expect(await sweep("completed", 29, null)).toEqual(KEPT);
+  });
+
+  describe("delivery figures after the receipts' events are pruned", () => {
+    const DAY = 86_400_000;
+    const receipt = (type: "delivered" | "read" | "failed", n: number) =>
+      ({ type, transportMessageId: `wamid.${n}`, at: 1 }) as WhatsAppCallbackEvent;
+
+    /** Three sends 40 days ago, two with receipts from then and one with a receipt from today. */
+    async function agedBroadcast(status: "running" | "completed"): Promise<string> {
+      mockMeta();
+      const id = await createdId(broadcast(["34600000001", "34600000002", "34600000003"]));
+      for (let i = 0; i < 3; i++) await tick();
+      await runInDurableObject(gatewayStub(), (i: EccosGateway) => {
+        const now = Date.now();
+        i.ingest([receipt("delivered", 1), receipt("read", 1), receipt("failed", 2)]);
+        i.sql.exec(`UPDATE inbound_events SET received_at = ?`, now - 40 * DAY);
+        i.ingest([receipt("delivered", 3)]);
+        i.sql.exec(
+          `UPDATE broadcasts SET status = ?, created_at = ?, finished_at = ?`,
+          status,
+          now - 41 * DAY,
+          status === "running" ? null : now - 5 * DAY,
+        );
+      });
+      return id;
+    }
+    const prune = () =>
+      runInDurableObject(gatewayStub(), (i: EccosGateway) => {
+        i.pruneExpired(Date.now(), 30, 90);
+        return i.sql.exec(`SELECT type, transport_message_id AS wamid FROM inbound_events`).toArray();
+      });
+
+    it.each(["running", "completed"] as const)("a kept %s broadcast keeps its figures", async (status) => {
+      const id = await agedBroadcast(status);
+      const delivery = { delivered: 2, read: 1, failed: 1 };
+      expect(await summary(id)).toMatchObject({ counts: { sent: 3 }, delivery });
+      expect(await prune()).toEqual([{ type: "delivered", wamid: "wamid.3" }]);
+      expect(await summary(id)).toMatchObject({ counts: { sent: 3 }, delivery });
+      await prune();
+      expect((await summary(id)).delivery).toEqual(delivery);
+    });
+
+    it("a receipt Meta repeats after its event was pruned is not counted twice, and a new one is", async () => {
+      const id = await agedBroadcast("completed");
+      await prune();
+      await runInDurableObject(gatewayStub(), (i: EccosGateway) => {
+        i.ingest([receipt("delivered", 1), receipt("read", 3)]);
+      });
+      expect((await summary(id)).delivery).toEqual({ delivered: 2, read: 2, failed: 1 });
+    });
+  });
 });
 
 describe("review cases", () => {
@@ -543,6 +632,23 @@ describe("review cases", () => {
     await tick();
     expect(sendBodies(fetchSpy)).toHaveLength(1);
     expect(await summary(id)).toMatchObject({ status: "completed", counts: { sent: 1 } });
+  });
+
+  it("one still waiting after 97 days halts, dropping what was queued; a day earlier it keeps waiting", async () => {
+    const fetchSpy = mockMeta();
+    const id = await createdId(broadcast(["34600000001", "34600000002"]));
+    await getControlPlaneStub(env).setAccountBilling(TEST_ACCOUNT_ID, { billingStatus: "paused" });
+    await setSql(`UPDATE broadcasts SET created_at = ?`, Date.now() - 96 * 86_400_000);
+    await tick();
+    expect(await summary(id)).toMatchObject({ status: "running", counts: { queued: 2 } });
+    await setSql(`UPDATE broadcasts SET created_at = ?`, Date.now() - 97 * 86_400_000);
+    await tick();
+    expect(await summary(id)).toMatchObject({
+      status: "halted",
+      haltReason: "it did not finish within 97 days",
+      counts: { queued: 0, cancelled: 2 },
+    });
+    expect(sendBodies(fetchSpy)).toHaveLength(0);
   });
 
   it("a failing broadcast step never takes the rest of the alarm down", async () => {

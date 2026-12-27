@@ -5,6 +5,7 @@ import { addPlatformPermission, type EccosControlPlane } from "../../src/control
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { GatewayRPC } from "../../src/rpc";
 import worker from "../../src/worker";
+import { setNotices } from "./helpers";
 
 /**
  * `POST /v1/connect-sessions`: a platform's customer connects through a one-time link and lands
@@ -97,8 +98,13 @@ describe("POST /v1/connect-sessions", () => {
     });
   });
 
-  it("is refused to an account without the platform permission, even with a return origin", async () => {
+  it.each([
+    ["with notices off", false],
+    ["with notices on", true],
+  ])("is refused to an account without the platform permission, even with a return origin, %s", async (_name, notices) => {
     await rpc().setPlatformEnabled(ACCOUNT, false);
+    await setNotices(notices, ACCOUNT);
+    expect((await rpc().getAccountWebhook(ACCOUNT)).notices).toBe(notices);
 
     const res = await createSession({ reference: "cli_42", returnUrl: RETURN_URL });
 

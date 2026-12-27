@@ -3,7 +3,7 @@ import { reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signPayload } from "@eccos/core/signature";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
-import type { EccosGateway } from "../../src/gateway";
+import { EccosGateway } from "../../src/gateway";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
 import { EVENTS_PAGE_DEFAULT, EVENTS_PAGE_MAX } from "../../src/events-query";
 import {
@@ -233,5 +233,25 @@ describe("GET /v1/wabas/:wabaId/events", () => {
 
   it("is never cached", async () => {
     expect((await list()).headers.get("cache-control")).toBe("no-store");
+  });
+});
+
+describe("a call to the WABA's object that fails", () => {
+  it("answers with the second try when the first one hangs", async () => {
+    await ingest([reply(1)]);
+    const read = vi.spyOn(EccosGateway.prototype, "listEventsAfter").mockImplementationOnce(() => new Promise(() => {}) as never);
+    expect(messageIds([await page()])).toEqual(["wamid.IN1"]);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("logs what Cloudflare says of the error behind a 500", async () => {
+    vi.spyOn(EccosGateway.prototype, "listEventsAfter").mockImplementation(() => {
+      throw new Error("boom");
+    });
+    const log = vi.spyOn(console, "log");
+    expect((await list()).status).toBe(500);
+    const line = log.mock.calls.map(([text]) => String(text)).find((text) => text.includes("unhandled_error"));
+    expect(JSON.parse(line!)).toMatchObject({ retryable: false, overloaded: false, remote: true });
+    expect(line).not.toContain("boom");
   });
 });

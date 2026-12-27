@@ -1,4 +1,5 @@
 import { getControlPlaneStub } from "./control-plane-stub";
+import { repeatRead } from "./repeat-read";
 
 export interface RequestAccount {
   accountId: string;
@@ -21,6 +22,6 @@ export async function authenticateRequest(
 ): Promise<RequestAccount | null> {
   const key = extractApiKey(authorizationHeader, apiKeyHeader);
   if (!key) return null;
-  const account = await getControlPlaneStub(env).authenticateApiKey(key);
+  const account = await repeatRead("authenticateApiKey", () => getControlPlaneStub(env).authenticateApiKey(key));
   return account ? { accountId: account.accountId, keyId: account.keyId } : null;
 }

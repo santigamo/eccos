@@ -31,6 +31,7 @@ export const en = {
     label: "Keep conversations",
     forever: "Keep forever",
     afterDays: (days: number) => `Delete after ${plural("en", days, { one: `${days} day`, other: `${days} days` })}`,
+    afterYears: (years: number) => `Delete after ${plural("en", years, { one: `${years} year`, other: `${years} years` })}`,
     olderDeleted: "Older conversations and contacts are deleted for every number in this workspace.",
     save: "Save",
     saving: "Saving…",

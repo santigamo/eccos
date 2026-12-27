@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+### Broadcasts are kept for the whole content window after they finish
+
+- A broadcast and its recipients are deleted when the content window (30 days by default) has passed since the broadcast
+  finished, was cancelled or was halted. It used to count from its creation.
+- A broadcast still running 97 days after it was created stops as `halted`, and the recipients not yet sent are
+  `cancelled`. One waiting for a paused workspace used to wait, and be kept, with no limit.
+- Its delivered, read and failed figures no longer drop when the events behind them pass the content window: they are
+  recorded on the recipients first. The events are deleted when they were.
+
+### Conversation history for 2, 5 or 10 years
+
+- Settings offers three more windows for conversation history: 2, 5 and 10 years. The gateway already accepted them. A
+  workspace that handles health data still keeps 90 days at most.
+
+### The chat adapter downloads files on relay-only accounts with several numbers
+
+- `@eccos/chat-adapter` sends its `phone_number_id` when it downloads a file. A relay-only workspace requires it when the
+  WhatsApp account has several numbers, so those downloads failed. It needs a release of the adapter to reach npm.
+
+### Template and number notices for every workspace
+
+- The notices that a template was rejected, or that a number connected, disconnected or was suspended
+  (`template_status`, `waba_connected`, `waba_disconnected`, `waba_suspended`, `waba_unsuspended`), are no
+  longer only for platforms. New workspaces get them; existing ones turn them on in the console, under Webhooks.
+  Platforms keep getting them always.
+- A webhook in a new workspace must filter by `type`, since a batch can hold a notice instead of an event.
+- A number connected to Make, n8n or Zapier in the setup wizard gets messages only, and saving that address discards
+  the notices it had queued, held or failed. Addresses saved before this release are not marked: save them again in
+  the wizard before the workspace turns the notices on.
+- Connect sessions and the return origin still need the platform permission.
+- On an existing install: deploy the gateway before the console. A console ahead of its gateway hides the switch,
+  and an address it saves for Make, n8n or Zapier is not marked. Roll back in the reverse order.
+- Deploy the console right after the gateway. While the gateway is ahead, also during a rollback, a new workspace has
+  the notices on, but the older console shows no switch and does not mark the address it saves for Make, n8n or Zapier,
+  so that flow gets notices. Once the new console is up, those addresses must be saved again in the wizard, or, while
+  `/setup` shows the subscription screen instead, the notices turned off under Webhooks.
+
 ### Templates by API
 
 - An account API key can create, edit and delete a WABA's templates (`POST /v1/wabas/{wabaId}/templates`,
@@ -11,6 +48,12 @@
 - An edit or delete of a template that is not in the WABA is a `404` and changes nothing. These calls are refused
   when a send would be (`402`, `403`), and have a rate limit of their own, apart from messages.
 - On an existing install, samples need `META_APP_ID` on the gateway; without it they answer `503`.
+
+### An API read no longer hangs on a lost call
+
+- A call inside the gateway sometimes got no answer for about 12 s, and an API read then ended in a `500`. A read with
+  no answer in 3 s is now tried once more, and the first answer wins. Sends and other writes are never repeated.
+- New log line `object_read_repeated`; `unhandled_error` also says whether Cloudflare calls the error retryable.
 
 ### A stopped broadcast leaves no recipient sending
 

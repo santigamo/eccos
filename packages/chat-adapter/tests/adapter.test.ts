@@ -160,7 +160,7 @@ test("a tapped card button comes back as the action it was sent with", async () 
   ]);
 });
 
-test("an incoming file is downloaded once Eccos has it", async () => {
+test("an incoming file is downloaded with the bot's number once Eccos has it", async () => {
   const { messages, deliver } = setup();
   await deliver(batch({ type: "image", image: { id: "1234567890", mime_type: "image/jpeg", sha256: "ab", caption: "Receipt" } }));
   const [attachment] = messages[0]!.attachments;
@@ -168,7 +168,8 @@ test("an incoming file is downloaded once Eccos has it", async () => {
   expect(attachment).toMatchObject({ type: "image", mimeType: "image/jpeg" });
   let calls = 0;
   respond = (request) => {
-    expect(new URL(request.url).pathname).toBe(`/v1/wabas/${WABA}/media/1234567890`);
+    const { pathname, search } = new URL(request.url);
+    expect(pathname + search).toBe(`/v1/wabas/${WABA}/media/1234567890?phone_number_id=${PHONE}`);
     calls++;
     return calls === 1 ? Response.json({ ok: false, error: "media_not_ready" }, { status: 409 }) : new Response("jpeg");
   };

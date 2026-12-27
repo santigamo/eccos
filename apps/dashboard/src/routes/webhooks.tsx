@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { Callout } from "@/components/ui/callout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FailureView } from "../components/dashboard/failure";
+import { AccountNotices } from "../components/dashboard/account-notices";
 import { ForwardingTargetPanel } from "../components/dashboard/forwarding-target";
 import { ReturnOriginPanel } from "../components/dashboard/return-origin";
 import { ResubscribeAction } from "../components/dashboard/resubscribe-action";
@@ -44,6 +45,7 @@ import {
 } from "../components/reui/frame";
 import { CONFIG_STALE_MS } from "../lib/route-stale";
 import { useRelay, waitingDays } from "../lib/storage-mode";
+import { rootRole } from "../lib/root-role";
 import { hasWabaScope } from "../lib/scope-requirements";
 
 /**
@@ -164,7 +166,14 @@ function WebhooksPage() {
             // route's job — which is also what keeps the panel router-free. The root
             // is included: it carries the forwarding flag the setup checklist reads.
             onSaved={() => void invalidateRoutes(router, "/webhooks", rootRouteId)}
-          />
+          >
+            <AccountNotices
+              notices={webhook.notices}
+              platform={platform.ok ? platform.data !== null : null}
+              canChange={rootRole(root)?.canAdminister ?? false}
+              onSaved={() => void invalidateRoutes(router, "/webhooks")}
+            />
+          </ForwardingTargetPanel>
           {/* The model, stated plainly and in the functional register. It is
               the question every operator asks next ("per number, or per
               workspace?"), and the answer is how the gateway drains: the
