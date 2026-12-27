@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkSendRate } from "../src/send-rate-limit";
+import { checkReadRate, checkSendRate, checkTemplateRate } from "../src/send-rate-limit";
 
 function limiter(success = true) {
   const calls: { key: string }[] = [];
@@ -43,4 +43,15 @@ describe("checkSendRate", () => {
     expect(std.calls).toHaveLength(1);
     expect(await checkSendRate({}, "a1", "W1")).toBe(true);
   });
+});
+
+test("read receipts and template writes draw on the same binding under keys of their own", async () => {
+  const std = limiter();
+  const high = limiter();
+  const env = { SEND_RATE_LIMITER: std.binding, SEND_RATE_LIMITER_HIGH: high.binding, HIGH_THROUGHPUT_ACCOUNTS: "a1" };
+  for (const account of ["a1", "a3"]) {
+    for (const check of [checkSendRate, checkReadRate, checkTemplateRate]) await check(env, account, "W1");
+  }
+  expect(high.calls).toEqual([{ key: "a1:W1" }, { key: "a1:W1:read" }, { key: "a1:W1:template" }]);
+  expect(std.calls).toEqual([{ key: "a3:W1" }, { key: "a3:W1:read" }, { key: "a3:W1:template" }]);
 });

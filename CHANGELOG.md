@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Templates by API
+
+- An account API key can create, edit and delete a WABA's templates (`POST /v1/wabas/{wabaId}/templates`,
+  `POST` and `DELETE /v1/wabas/{wabaId}/templates/{templateId}`) and upload a header sample
+  (`POST /v1/wabas/{wabaId}/template-samples`). The body is Meta's own template object, so quick replies, Flow
+  buttons and carousels work. A delete removes one translation, never every language of the name.
+- An edit or delete of a template that is not in the WABA is a `404` and changes nothing. These calls are refused
+  when a send would be (`402`, `403`), and have a rate limit of their own, apart from messages.
+- On an existing install, samples need `META_APP_ID` on the gateway; without it they answer `503`.
+
+### An API read no longer hangs on a lost call
+
+- A call inside the gateway sometimes got no answer for about 12 s, and an API read then ended in a `500`. A read with
+  no answer in 3 s is now tried once more, and the first answer wins. Sends and other writes are never repeated.
+- New log line `object_read_repeated`; `unhandled_error` also says whether Cloudflare calls the error retryable.
+
 ### A stopped broadcast leaves no recipient sending
 
 - A recipient whose send was cut by a restart (a deploy does that) stayed `sending` forever, with its template values

@@ -31,10 +31,20 @@ test("a read that hangs or loses its connection is tried once more, and says so"
   ]);
 });
 
-test("the second try may take longer than the limit, and its failure is the caller's", async () => {
+test("the second try may take longer than the limit", async () => {
   expect(await run(never, () => Bun.sleep(60).then(() => "slow"))).toEqual({ calls: 2, result: "slow" });
+});
+
+test("a first call that was only slow still answers, even when the second fails", async () => {
+  const slow = () => Bun.sleep(40).then(() => "first");
+  expect(await run(slow, never)).toEqual({ calls: 2, result: "first" });
+  expect(await run(slow, () => Promise.reject(failure({ overloaded: true })))).toEqual({ calls: 2, result: "first" });
+});
+
+test("when both calls fail, the caller gets the second error", async () => {
   const lost = failure({ retryable: true });
-  expect(await run(never, () => Promise.reject(lost))).toEqual({ calls: 2, result: lost as never });
+  const late = () => Bun.sleep(40).then(() => Promise.reject(failure({})));
+  expect(await run(late, () => Promise.reject(lost))).toEqual({ calls: 2, result: lost as never });
 });
 
 test("the object's own error and an overloaded object are not tried again", async () => {

@@ -8,16 +8,21 @@ export function objectErrorFlags(error: unknown): { retryable: boolean; overload
   return { retryable: retryable === true, overloaded: overloaded === true, remote: remote === true };
 }
 
+const HUNG = new Error("read limit reached");
+
 /** A Durable Object read, tried once more when it hangs or loses its connection. `read` must write
- * nothing and take a new stub each time. The second try has no limit: a slow answer is still one. */
+ * nothing and take a new stub each time. After a hang, the first answer to arrive wins: the first
+ * call may only have been slow. */
 export async function repeatRead<T>(name: string, read: () => Promise<T>, limitMs = READ_LIMIT_MS): Promise<T> {
-  const hung = new Error("read limit reached");
+  const first = read();
   try {
-    return await withTimeout(read(), limitMs, hung);
+    return await withTimeout(first, limitMs, HUNG);
   } catch (error) {
+    const hung = error === HUNG;
     const { retryable, overloaded } = objectErrorFlags(error);
-    if (error !== hung && (!retryable || overloaded)) throw error;
-    console.warn(JSON.stringify({ level: "warn", event: "object_read_repeated", read: name, reason: error === hung ? "hung" : "retryable" }));
-    return read();
+    if (!hung && (!retryable || overloaded)) throw error;
+    console.warn(JSON.stringify({ level: "warn", event: "object_read_repeated", read: name, reason: hung ? "hung" : "retryable" }));
+    const second = read();
+    return hung ? Promise.any([first, second]).catch(() => second) : second;
   }
 }
