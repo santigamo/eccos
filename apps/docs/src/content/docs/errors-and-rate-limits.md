@@ -45,7 +45,7 @@ A `402` answers every send of a workspace whose sending is paused because its su
 or it was paused: messages, [broadcasts](/bulk-sending) and [scheduled sends](/scheduled-sends).
 Nothing reaches Meta. A failed payment that is still being retried never pauses sending. Incoming
 messages are still received, and sending works again as soon as the subscription is active. Events
-that arrive while it is paused are held, not forwarded to your webhook, until an owner or admin
+that Eccos held while it was paused are not forwarded to your webhook until an owner or admin
 [replays them](/webhooks#a-paused-workspace).
 
 A `403` with `account_suspended` answers every send of a workspace Eccos suspended for a policy

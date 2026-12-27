@@ -6,7 +6,8 @@ import { codeSpans, tableRows } from "./docs-md";
 // registers from its source, so the table fails until it follows a new or removed /v1 route.
 
 const src = new URL("../src/", import.meta.url);
-const sources = ["worker.ts", ...readdirSync(new URL("routes/", src)).map((file) => `routes/${file}`)]
+const sources = readdirSync(src, { recursive: true, encoding: "utf8" })
+  .filter((file) => file.endsWith(".ts"))
   .map((file) => readFileSync(new URL(file, src), "utf8"))
   .join("\n");
 const rows = tableRows(readFileSync(new URL("../../docs/src/content/docs/index.md", import.meta.url), "utf8"), "| Route");
@@ -25,9 +26,11 @@ describe("index.md route table", () => {
     for (const [route, page] of rows) expect(page, route).toMatch(/\]\(\//);
   });
 
-  // A path built from a constant, or a router mounted under a prefix, would be missed above.
+  // A path built from a constant, or a router mounted under a prefix, would be missed above. The
+  // checks on `app` hold only while every router is called that.
   it("registers every route in a form this test can read", () => {
-    const unreadable = /\bapp\.(?:get|post|put|patch|delete)\(\s*(?!")|\bapp\.(?:on|all|basePath)\(|\.route\(\s*(?!"\/",)/g;
+    const unreadable =
+      /(?<!\bconst app = )\bnew \w*Hono\b|\bapp\.(?:get|post|put|patch|delete)\(\s*(?!")|\bapp\.(?:on|all)\(|\.basePath\(|\.route\(\s*(?!"\/",)/g;
     expect(sources.match(unreadable)).toBeNull();
   });
 });

@@ -111,7 +111,7 @@ failed attempt `error` says why: `http_error` (your endpoint answered `httpStatu
 
 | `reason` | `health` | Meaning |
 |---|---|---|
-| `not_connected` | `unhealthy` | `status` is `failed` or `disconnected`: nothing is sent. A `disconnected` WABA still stores and forwards what Meta delivers; a `failed` one holds it for up to 3 days, and delivers it if the WABA becomes `active` in time |
+| `not_connected` | `unhealthy` | `status` is `failed` or `disconnected`: nothing is sent. A `disconnected` WABA still stores and forwards what Meta delivers; a `failed` one holds it for up to 3 days and [5,000 events](/data-endpoints#how-long-eccos-keeps-data), and delivers what it holds if the WABA becomes `active` in time |
 | `setting_up` | `degraded` | `status` is `pending`, or the number is still being handed over from an account that removed it |
 | `circuit_open` | `unhealthy` | Your endpoint kept failing; Eccos paused forwarding and retries soon |
 | `batch_failed` | `unhealthy` | A batch failed for good in the last 24 hours |

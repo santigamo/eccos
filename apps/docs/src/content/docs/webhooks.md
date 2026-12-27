@@ -13,9 +13,11 @@ to it, including ones connected after you set it, unless that WABA has a target 
 set it before your first number. If you set up two-factor authentication, changing or removing it
 asks for your code. It is set in the console only; the API cannot read or change it.
 
-A WABA's own target replaces the workspace's URL and signing secret together. The setup wizard's
-**Connect it to my tool** saves one for the number you are setting up, with no signing secret, so
-its requests carry no `x-eccos-signature`. To see it, open **Webhooks** with that number selected:
+A WABA's own target replaces the workspace's URL and signing secret together: it never signs with
+the workspace's secret. The setup wizard's **Connect it to my tool** saves a URL as the own target
+of the WABA you are setting up, for every number on it. It saves no signing secret: one the WABA
+already had of its own is kept, and without one its requests carry no `x-eccos-signature`. To see
+the target, open **Webhooks** with one of its numbers selected:
 it shows as **This number's own target**, and **Use the workspace target** removes it and its
 secret. In the API, [`GET /v1/wabas/{wabaId}/health`](/wabas#health-of-a-waba) answers
 `"target": "waba"` for such a WABA.
@@ -119,11 +121,12 @@ the webhook settings and **Retry**. A `3xx` or a `4xx` other than `429` never pa
 ## A paused workspace
 
 While the workspace's sending is paused (the [`402`](/errors-and-rate-limits#errors) case), Eccos
-still receives from Meta, but holds the events instead of forwarding them. They do not go out by
-themselves when you subscribe again. Once the workspace is active, the console's **Numbers** page
-shows **While you were paused**, where an owner or admin presses **Replay N stored events**. New
-events are forwarded as usual. Held content is kept for 30 days after it arrived, or 72 hours in
-relay-only, and then deleted.
+still receives from Meta. When it comes to forward a batch and finds the workspace paused, it holds
+the batch instead. A held batch does not go out by itself when you subscribe again. Once the
+workspace is active, the console's **Numbers** page shows **While you were paused**, where an owner
+or admin presses **Replay N stored events**. A batch not held yet when you subscribe, such as one
+that arrived moments before, is forwarded as usual, like new events. Held content is kept for 30
+days after it arrived, or 72 hours in relay-only, and then deleted.
 
 ## Verifying the signature
 

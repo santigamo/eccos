@@ -144,6 +144,6 @@ unknown WABA, and `503` when the erasure did not finish; repeat the same request
 | Delivery records: each forward to your webhook, its attempts and last error | 90 days. The content they carried goes after 30 |
 | Conversations and contacts | No limit, unless a window is set in **Settings**: 30 to 3650 days, and at most 90 in a workspace that handles health data |
 | Media files | While a conversation message carries them |
-| What Meta delivers for a `pending` or `failed` WABA | Up to 3 days, waiting for the WABA to become `active` |
-| A removed number | 30 days, so that the same workspace can connect it again and find its history; the conversation window still applies meanwhile. In relay-only, deleted at once |
+| What Meta delivers for a `pending` or `failed` WABA | Up to 3 days, waiting for the WABA to become `active`, and at most 5,000 events per WABA: a batch from Meta that would go over is dropped whole |
+| A removed number | 30 days, so that the same workspace can connect the same WhatsApp Business Account again and find its history; the conversation window still applies meanwhile. If another workspace connects that account first, everything stored for it is deleted then. In relay-only, deleted at once |
 | A [relay-only](/relay-only) workspace | No conversations or files. Content goes when your server answers `2xx`, or 72 hours after it arrived. The records without content are kept 30 and 90 days, as above |
