@@ -407,6 +407,31 @@ describe("a subscriber that fails", () => {
     expect(await undelivered()).toBe(100);
   });
 
+  it("answers 500 after a while away: the batch still has all its attempts", async () => {
+    answer = () => 503;
+    await wake(5);
+    answer = () => 500;
+    await wake(Number(env.FORWARD_MAX_ATTEMPTS) - 1);
+    expect(await undelivered()).toBe(0);
+    await wake(1);
+    expect(await undelivered()).toBe(100);
+  });
+
+  it.each([
+    ["the account's secret is replaced", () => rpc().setAccountWebhook({ url: SUBSCRIBER_URL, secret: "a new secret" }, TEST_ACCOUNT_ID)],
+    ["it is sent again", () => setHistory(true)],
+  ])("refuses a batch while %s: nothing is set aside", async (_, change) => {
+    answer = () => 401;
+    const { sending } = await sendUnanswered();
+    await change();
+    gate!.open = true;
+    await sending;
+    expect(await undelivered()).toBe(0);
+    answer = () => 200;
+    await settle();
+    expect(await acknowledged()).toHaveLength(520);
+  });
+
   it("refuses three batches in a row: the history stops, and turning it on again sends everything", async () => {
     let posts = 0;
     answer = ([event]) => {
@@ -465,7 +490,8 @@ describe("a subscriber that fails", () => {
     answer = () => 200;
     await settle();
     expect(batches).toEqual([]);
-    await rpc().setAccountWebhook({ url: SUBSCRIBER_URL, secret: "a new secret" }, TEST_ACCOUNT_ID);
+    // Saved as it was: the server may be what was fixed.
+    await expect(rpc().setAccountWebhook({ url: SUBSCRIBER_URL }, TEST_ACCOUNT_ID)).resolves.toMatchObject({ changed: false });
     await settle();
     expect(await acknowledged()).toHaveLength(520);
   });
@@ -521,8 +547,68 @@ it("sends none to a number's own target for messages only, and starts when that 
   expect(sentIds()).toEqual(["LIVE", "H0", "H1"]);
 });
 
+it("sends no batch to a target that was replaced while it was being signed", async () => {
+  await setTarget();
+  await importTexts(2);
+  const sign = crypto.subtle.sign.bind(crypto.subtle);
+  const signing = vi.spyOn(crypto.subtle, "sign").mockImplementation(async (...input: Parameters<typeof sign>) => {
+    signing.mockRestore();
+    await data((i) => i.setSubscriberConfig({ url: SUBSCRIBER_URL, messagesOnly: true }, { accountId: TEST_ACCOUNT_ID, operational: true }, SUBSCRIBER_URL));
+    return sign(...input);
+  });
+  await settle();
+  expect(batches).toEqual([]);
+});
+
+it("fails when a WABA cannot be started, and starts it when asked again", async () => {
+  await setTarget();
+  await importTexts(2);
+  const start = await data((i) => vi.spyOn(Object.getPrototypeOf(i) as EccosGateway, "startHistory").mockImplementationOnce(() => { throw new Error("unreachable"); }));
+  await expect(setHistory(true)).rejects.toThrow("try again");
+  start.mockRestore();
+  await setHistory(true);
+  await settle();
+  expect(sentIds()).toEqual(["H0", "H1"]);
+});
+
+it("another account cannot start it", async () => {
+  await setTarget();
+  await importTexts(1);
+  answer = () => 400;
+  await settle();
+  await data((i) => i.startHistory("other-account"));
+  expect(await undelivered()).toBe(1);
+});
+
+it("starts over when the history is rebuilt from what Meta sent", async () => {
+  await setTarget();
+  await importTexts(300);
+  answer = () => 400;
+  await settle();
+  expect(await undelivered()).toBe(300);
+  answer = () => 200;
+  await data((i) => void i.reprocessSyncPayloads());
+  await settle();
+  expect(await acknowledged()).toHaveLength(300);
+});
+
 describe("an account pause", () => {
   beforeEach(setTarget);
+
+  it("is no time the subscriber was away", async () => {
+    await importTexts(2);
+    answer = () => 503;
+    await wake(3);
+    await setBilling("paused");
+    await wake(1);
+    at(Date.now() + 100 * HOUR);
+    await setBilling("active");
+    await wake(1);
+    expect(await undelivered()).toBe(0);
+    answer = () => 200;
+    await wake(1);
+    expect(sentIds()).toEqual(["H0", "H1"]);
+  });
 
   it.each([
     [

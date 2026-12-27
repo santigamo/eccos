@@ -654,7 +654,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return (await this.getAccountWebhook(accountId)).url !== null;
   }
 
-  /** A change wakes the account's WABAs, and a new URL starts their pending batches again; one that
+  /** A save wakes the account's WABAs, and a new URL starts their pending batches again; one that
    * cannot be reached does it on its next alarm. */
   async setAccountWebhook(
     input: SetSubscriberConfigInput,
@@ -677,14 +677,16 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return saved;
   }
 
-  /** Turned on, what is stored starts to go out; a WABA that cannot be reached starts on its next alarm. */
+  /** Turned on, what is stored starts to go out. Throws when a WABA could not be reached, as nothing else would start
+   * it: asked again, it does. */
   async setAccountHistory(accountId: string, enabled: boolean): Promise<boolean> {
     const account = requireAccountId(accountId, "accountId is required");
     if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean");
     const wabaIds = await getControlPlaneStub(this.env).setAccountHistory(account, enabled);
-    const started = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).startHistory()));
+    const started = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).startHistory(account)));
     const unwoken = started.filter((result) => result.status === "rejected").length;
     console.log(JSON.stringify({ level: "info", area: "rpc", event: "account_history_set", accountId: account, enabled, unwoken }));
+    if (unwoken > 0) throw new Error("imported history could not start on every WABA; try again");
     return enabled;
   }
 

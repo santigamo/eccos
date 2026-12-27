@@ -48,8 +48,9 @@ const PROGRESS_KEY = "history_forward";
 interface Progress {
   /** Batches refused in a row. */
   refused: number;
-  /** Failed attempts at the current batch, the first one's time, and when the next is due. */
+  /** Failed attempts at the current batch, how many of them were a 5xx that may refuse it, the first one's time, and when the next is due. */
   attempts: number;
+  errors: number;
   failingSince: number | null;
   nextAt: number;
   /** Nothing more is sent until `restartHistory`. */
@@ -58,7 +59,7 @@ interface Progress {
 
 function progressOf(sql: SqlStorage): Progress {
   const value = sql.exec("SELECT value FROM ops_state WHERE key = ?", PROGRESS_KEY).toArray()[0]?.value;
-  return value ? (JSON.parse(value as string) as Progress) : { refused: 0, attempts: 0, failingSince: null, nextAt: 0, stopped: false };
+  return value ? (JSON.parse(value as string) as Progress) : { refused: 0, attempts: 0, errors: 0, failingSince: null, nextAt: 0, stopped: false };
 }
 
 /** When the next batch may go; null with nothing to send, or once stopped. */
@@ -75,9 +76,14 @@ export function undeliveredHistory(sql: SqlStorage): number {
   return count(REFUSED) + (progressOf(sql).stopped ? count(UNSENT) : 0);
 }
 
+/** After a 2xx, and during an account's pause, which is no time the subscriber was away. */
+export function forgetHistoryFailures(sql: SqlStorage): void {
+  sql.exec("DELETE FROM ops_state WHERE key = ?", PROGRESS_KEY);
+}
+
 /** A fresh start, refused messages included: the owner asked for it, or saved the target. */
 export function restartHistory(sql: SqlStorage): void {
-  sql.exec("DELETE FROM ops_state WHERE key = ?", PROGRESS_KEY);
+  forgetHistoryFailures(sql);
   sql.exec(`UPDATE messages SET history_forwarded_at = NULL WHERE ${REFUSED}`);
 }
 
@@ -114,18 +120,19 @@ export function settleHistoryBatch(
 ): { taken: boolean; refused: number; stopped: boolean } {
   if (httpStatus !== null && httpStatus >= 200 && httpStatus < 300) {
     mark(sql, events, now);
-    sql.exec("DELETE FROM ops_state WHERE key = ?", PROGRESS_KEY);
+    forgetHistoryFailures(sql);
     return { taken: true, refused: 0, stopped: false };
   }
-  const { refused, attempts, failingSince } = progressOf(sql);
+  const { refused, attempts, failingSince, ...before } = progressOf(sql);
   const absent = httpStatus === null || [408, 429, 502, 503, 504].includes(httpStatus);
+  const errors = before.errors + (absent ? 0 : 1);
   const since = failingSince ?? now;
   let next: Progress;
-  if (absent || (httpStatus >= 500 && attempts + 1 < maxAttempts)) {
-    next = { refused, attempts: attempts + 1, failingSince: since, nextAt: now + backoff(attempts + 1), stopped: now - since >= MAX_ABSENT_MS };
+  if (absent || (httpStatus >= 500 && errors < maxAttempts)) {
+    next = { refused, attempts: attempts + 1, errors, failingSince: since, nextAt: now + backoff(attempts + 1), stopped: now - since >= MAX_ABSENT_MS };
   } else {
     mark(sql, events, SET_ASIDE);
-    next = { refused: refused + 1, attempts: 0, failingSince: null, nextAt: now, stopped: refused + 1 >= MAX_REFUSED };
+    next = { refused: refused + 1, attempts: 0, errors: 0, failingSince: null, nextAt: now, stopped: refused + 1 >= MAX_REFUSED };
   }
   sql.exec(
     "INSERT INTO ops_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",

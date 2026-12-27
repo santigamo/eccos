@@ -1515,7 +1515,7 @@ export class EccosControlPlane extends DurableObject<Env> {
   /**
    * Writes the account's forwarding target, with `SetSubscriberConfigInput`'s meaning per
    * field; `url` arrives validated (`GatewayRPC.setAccountWebhook`). Returns whether anything
-   * changed, the URL there was, and the account's WABAs to wake when it did.
+   * changed, the URL there was, and the account's WABAs to wake: saved as it was, a target gets a fresh try too.
    */
   async setAccountWebhook(
     accountId: string,
@@ -1529,10 +1529,11 @@ export class EccosControlPlane extends DurableObject<Env> {
     const storedSecret = await this.openWebhookSecret(id, stored.webhook_secret);
     const secret = input.secret === undefined ? storedSecret : input.secret;
     const before = (stored.webhook_url as string | null) ?? null;
-    if (input.url === before && secret === storedSecret) return { changed: false, before, wabaIds: [] };
+    const wabaIds = this.wabaIdsOf(id);
+    if (input.url === before && secret === storedSecret) return { changed: false, before, wabaIds };
     const sealed = secret === null ? null : await sealToken(requireTokenEncryptionKey(this.env), accountWebhookAad(id), secret);
     this.sql.exec("UPDATE accounts SET webhook_url = ?, webhook_secret = ? WHERE account_id = ?", input.url, sealed, id);
-    return { changed: true, before, wabaIds: this.wabaIdsOf(id) };
+    return { changed: true, before, wabaIds };
   }
 
   /** The account's own preference, as `setAccountNotices`. Returns the WABAs to start, which is all of them when it is on:

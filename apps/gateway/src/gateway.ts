@@ -177,6 +177,7 @@ import {
   HISTORY_INDEXES,
   historyDue,
   nextHistoryBatch,
+  forgetHistoryFailures,
   restartHistory,
   settleHistoryBatch,
   undeliveredHistory,
@@ -520,6 +521,8 @@ export class EccosGateway extends DurableObject<Env> {
   /** Bumped only when the URL this WABA forwards to changes, so a failure still in flight to the
    * old one costs its batch nothing. Unlike `circuitGeneration`, a retry or a new secret keeps it. */
   private urlChanges = 0;
+  /** Bumped when the history starts over or the secret changes, so a batch then in flight is not refused for the old settings. */
+  private historyGeneration = 0;
   /** Bumped by every wipe, so a forward that started before one writes nothing after it. */
   private wipes = 0;
   /** Media downloads and R2 deletes under way: a relay-only purge is not done while one could still leave an object. */
@@ -1544,6 +1547,7 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   private bumpSubscriberSecretRevision(): void {
+    this.historyGeneration++;
     this.sql.exec(
       `INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)`,
       SUBSCRIBER_SECRET_REVISION_KEY,
@@ -1684,9 +1688,16 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** Sends the imported history, what the subscriber did not take included. */
-  startHistory(): void {
-    restartHistory(this.sql);
+  startHistory(accountId: string): void {
+    const owner = this.ownerAccount();
+    if (owner !== null && owner !== accountId) return;
+    this.restartHistory();
     this.wakeForwarding();
+  }
+
+  private restartHistory(): void {
+    this.historyGeneration++;
+    restartHistory(this.sql);
   }
 
   private countedUrl(): string | undefined {
@@ -3996,14 +4007,15 @@ export class EccosGateway extends DurableObject<Env> {
   private async runHistoryStep(maxAttempts: number): Promise<number | null> {
     try {
       const due = historyDue(this.sql);
-      if (due === null || this.isRelay()) return null;
+      if (due === null || this.isRelay() || this.targetTakesMessagesOnly()) return null;
       if (due > Date.now()) return due;
-      const { urlChanges, wipes } = this;
+      const { historyGeneration, wipes } = this;
       const route = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
       if (!this.forwardsFor(route)) return null;
       if (route.storage) this.adoptStorage(route.storage);
       const target = this.localTarget() ?? route.target;
-      if (!route.historyEnabled || route.held || !target || this.targetTakesMessagesOnly()) return null;
+      if (route.held) forgetHistoryFailures(this.sql);
+      if (!route.historyEnabled || route.held || !target) return null;
       const startedAt = Date.now();
       const { openUntil } = this.forwardCircuit();
       if (openUntil > startedAt) return openUntil;
@@ -4015,14 +4027,15 @@ export class EccosGateway extends DurableObject<Env> {
       const events = batch();
       if (events.length === 0) return null;
       const payload = JSON.stringify({ events });
-      const outcome = await this.post(target, payload, () => JSON.stringify({ events: batch() }) === payload).catch((error: unknown) => ({
+      const isCurrent = () => this.historyGeneration === historyGeneration && JSON.stringify({ events: batch() }) === payload;
+      const outcome = await this.post(target, payload, isCurrent).catch((error: unknown) => ({
         ok: false as const,
         reason: String(error),
         httpStatus: undefined,
       }));
-      if (this.wipes !== wipes) return null;
-      // The batch changed under it, or the answer is an old target's.
-      if (!outcome || (!outcome.ok && this.urlChanges !== urlChanges)) return Date.now();
+      if (this.wipes !== wipes || this.isRelay()) return null;
+      // The batch or the settings changed under it.
+      if (!outcome || (!outcome.ok && this.historyGeneration !== historyGeneration)) return Date.now();
       const now = Date.now();
       const { taken, refused, stopped } = this.ctx.storage.transactionSync(() =>
         settleHistoryBatch(this.sql, events, outcome.httpStatus ?? null, {
@@ -4393,6 +4406,7 @@ export class EccosGateway extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       assertSyncPayloadsComplete(this.sql);
       this.sql.exec(`DELETE FROM messages WHERE origin = 'history'`);
+      this.restartHistory();
       this.sql.exec(`DELETE FROM conversation_reads WHERE wa_id NOT IN (SELECT wa_id FROM messages)`);
       this.sql.exec(`DELETE FROM history_media`);
       this.sql.exec(`DELETE FROM contacts WHERE source = 'history' AND wa_id NOT IN (SELECT wa_id FROM messages)`);
@@ -4980,7 +4994,7 @@ export class EccosGateway extends DurableObject<Env> {
   /** Closes the breaker: the subscriber answered, or the operator saved the target or retried. */
   private resetCircuit(reason: "answered" | "config" | "retry"): void {
     if (reason !== "answered") this.circuitGeneration++;
-    if (reason === "config") restartHistory(this.sql);
+    if (reason === "config") this.restartHistory();
     const { failures, openUntil } = this.forwardCircuit();
     if (failures === 0 && openUntil === 0) return;
     this.sql.exec("DELETE FROM ops_state WHERE key = ?", CIRCUIT_KEY);
