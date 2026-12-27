@@ -21,7 +21,7 @@ the message that references it. This endpoint returns it:
 |---|---|
 | 200 | The file. `content-type` and `content-length` describe it, and `x-media-sha256` is its hex SHA-256 |
 | 409 | `{"ok":false,"error":"media_not_ready"}`: the download has not finished. Retry after the `retry-after` seconds |
-| 404 | `{"ok":false,"error":"media not found"}`: unknown id, erased, past retention, or Meta no longer had it |
+| 404 | `{"ok":false,"error":"media not found"}`: unknown id, erased, past [retention](#how-long-eccos-keeps-data), or Meta no longer had it |
 
 ### Relay-only accounts
 
@@ -84,7 +84,7 @@ object the webhook forwards, so one handler serves both.
 To poll, keep the `id` of the last event you processed and pass it as `after`. While `next` is a
 number, more events are waiting: ask again right away with `after` set to `next`. When `next` is
 `null` you have everything for now; wait a minute or so before asking again. Events are kept for
-30 days by default, and an `after` older than that starts at the oldest event still held.
+30 days by default ([retention](#how-long-eccos-keeps-data)), and an `after` older than that starts at the oldest event still held.
 
 The chat history imported with coexistence is not here:
 [`history_message`](/webhooks#imported-chat-history) goes to your webhook only, and the
@@ -103,13 +103,16 @@ GET  /v1/wabas/{wabaId}/export
 POST /v1/wabas/{wabaId}/privacy/erasure     {"phone": "34600000000"}
 ```
 
-**Export** returns `{ "ok": true, "data": { ... } }` with everything Eccos still holds for the
+**Export** returns `{ "ok": true, "data": { ... } }` with what Eccos still holds for the
 WABA, in one unpaginated response: incoming events (`inbound`), sent messages (`outbound`), delivery
 attempts (`deliveries`), conversations (`messages`), `contacts`, webhooks held while the WABA was
 not active yet (`held`), phone number and BSUID pairs (`customerIds`) and the connection settings
-without secrets (`config`). Message content is kept for 30 days by default; delivery records are
-kept longer. A [relay-only](/relay-only) workspace exports the metadata it keeps and any content still
-waiting for your webhook.
+without secrets (`config`). It leaves out broadcasts, scheduled sends, media files and the raw
+import from the WhatsApp Business app. The content of events, sends and forwards is kept for 30 days
+by default, and delivery records longer; conversations, contacts and files have no limit unless a
+window is set in **Settings** ([how long Eccos keeps data](#how-long-eccos-keeps-data)). A
+[relay-only](/relay-only) workspace exports the metadata it keeps and any content still waiting for
+your webhook.
 
 The response is streamed while Eccos reads it, so parse it once it has fully arrived; a body that
 ends early is a failed export. The collections are read one after another, not as one snapshot: a
@@ -123,7 +126,7 @@ export for the chats imported with coexistence either: up to 180 days of them, s
 business shares and to your workspace's retention, [go to your webhook](/webhooks#imported-chat-history).
 Upsert those by `(wabaId, messageId)`, since a message can come twice, and reply to none of them.
 
-**Erasure** deletes or redacts every stored trace of one customer, named by phone number or BSUID
+**Erasure** deletes or redacts what Eccos stores about one customer, named by phone number or BSUID
 in the `phone` field of the JSON body (never in the URL). A phone number is matched on its
 digits, so formatting does not matter. In a [relay-only](/relay-only#limits) workspace, use the phone number: a
 BSUID finds only what still waits for your webhook. It is safe to repeat:
@@ -134,5 +137,20 @@ BSUID finds only what still waits for your webhook. It is safe to repeat:
               "deliveriesDeleted": 0, "messagesDeleted": 6, "contactsDeleted": 1 } }
 ```
 
+Outside [relay-only](/relay-only), Eccos keeps the erased number in a list, so that an import from
+the WhatsApp Business app cannot bring it back.
+
 Errors: `400` for a missing or invalid `phone` (at least 5 digits, or a BSUID), `404` for an
 unknown WABA, and `503` when the erasure did not finish; repeat the same request.
+
+## How long Eccos keeps data
+
+| What | How long |
+|---|---|
+| Events, sends, broadcasts and finished scheduled sends, with their content | 30 days. Events still waiting for your webhook, or held by a paused workspace, go with them. A running broadcast or pending scheduled send is kept until it ends |
+| Delivery records: each forward to your webhook, its attempts and last error | 90 days. The content they carried goes after 30 |
+| Conversations and contacts | No limit, unless a window is set in **Settings**: 30 to 3650 days, and at most 90 in a workspace that handles health data |
+| Media files | While a conversation message carries them |
+| What Meta delivers for a `pending` or `failed` WABA | Up to 3 days, waiting for the WABA to become `active`, and at most 5,000 events per WABA: a batch from Meta that would go over is dropped whole |
+| A removed number | 30 days, so that the same workspace can connect the same WhatsApp Business Account again and find its history; the conversation window still applies meanwhile. If another workspace connects that account first, everything stored for it is deleted then. In relay-only, deleted at once |
+| A [relay-only](/relay-only) workspace | No conversations or files. Content goes when your server answers `2xx`, or 72 hours after it arrived. The records without content are kept 30 and 90 days, as above |

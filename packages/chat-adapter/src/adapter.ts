@@ -134,7 +134,8 @@ export class EccosAdapter extends WhatsAppAdapter {
   }
 
   override async downloadMedia(mediaId: string): Promise<Buffer> {
-    const path = `/media/${encodeURIComponent(mediaId)}`;
+    // A relay-only WABA with several numbers requires the number.
+    const path = `/media/${encodeURIComponent(mediaId)}?phone_number_id=${encodeURIComponent(this.phoneNumberId)}`;
     for (const delay of MEDIA_RETRY_MS) {
       try {
         return await this.readMedia(path);

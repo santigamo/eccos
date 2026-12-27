@@ -110,7 +110,7 @@ import type {
   SendReactionInput,
   SendTextInput,
   SendTextResult,
-  SetSubscriberConfigInput,
+  SetWabaSubscriberInput,
   SubscriberConfig,
   AccountWebhook,
   PlatformSettings,
@@ -177,7 +177,7 @@ export type {
   SendTestFailureCode,
   SendTextFailureCode,
   SendTextResult,
-  SetSubscriberConfigInput,
+  SetWabaSubscriberInput,
   SubscriberConfig,
   AccountWebhook,
   PlatformSettings,
@@ -659,7 +659,7 @@ function validateWabaInput(input: unknown): { wabaId: string } {
 
 /**
  * The forwarding-target write, in the vocabulary the contract now speaks
- * ({@link SetSubscriberConfigInput}): every field states ONE intention.
+ * ({@link SetWabaSubscriberInput}): every field states ONE intention.
  *
  * `url` is a string to set the target and `null` to REMOVE it. It used to be
  * `required`, so the console had no way to say "stop forwarding" at all — the
@@ -672,8 +672,10 @@ function validateWabaInput(input: unknown): { wabaId: string } {
  * cleared one the same request. Clearing has its own spelling now, so the
  * ambiguity has nowhere left to live — and a caller that sends `""` is stating
  * something it cannot mean, which is worth an error rather than a guess.
+ *
+ * `messagesOnly` belongs to a number's own target; the workspace's write drops it.
  */
-function validateSubscriberInput(input: unknown): SetSubscriberConfigInput & DashboardScopeInput {
+function validateSubscriberInput(input: unknown): SetWabaSubscriberInput & DashboardScopeInput {
   const record = inputRecord(input);
   if (record.url !== null && (typeof record.url !== "string" || record.url.trim() === "")) {
     throw new Error("url must be a non-empty string, or null to remove the target");
@@ -684,12 +686,16 @@ function validateSubscriberInput(input: unknown): SetSubscriberConfigInput & Das
   if (typeof record.secret === "string" && record.secret.trim() === "") {
     throw new Error("secret cannot be empty: pass null to remove it, or omit it to keep the stored one");
   }
+  if (record.messagesOnly !== undefined && typeof record.messagesOnly !== "boolean") {
+    throw new Error("messagesOnly must be a boolean");
+  }
   const wabaId = optionalWabaId(record.wabaId);
   const url = record.url === null ? null : (record.url as string).trim();
   const secret = typeof record.secret === "string" ? record.secret.trim() : record.secret;
   return {
     url,
     ...(secret === undefined ? {} : { secret }),
+    ...(record.messagesOnly === undefined ? {} : { messagesOnly: record.messagesOnly }),
     ...(wabaId ? { wabaId } : {}),
   };
 }
@@ -2596,7 +2602,7 @@ export const setAccountWebhook = createServerFn({ method: "POST" })
         const { accountId } = await resolveOrganizationAccount(gateway);
         const existing = (await gateway.getAccountWebhook(accountId)).url !== null;
         const actor = await requireActor(existing ? "forwarding-target" : "configure");
-        const { wabaId: _wabaId, ...input } = data;
+        const { wabaId: _wabaId, messagesOnly: _messagesOnly, ...input } = data;
         const audit = (outcome: "success" | "failed", changed: boolean | null) =>
           auditEvent({
             action: "subscriber_config_write",
@@ -2617,6 +2623,51 @@ export const setAccountWebhook = createServerFn({ method: "POST" })
         }
       }),
   );
+
+export function validateEnabledInput(input: unknown): { enabled: boolean } {
+  const { enabled } = inputRecord(input);
+  if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean");
+  return { enabled };
+}
+
+/** Always with step-up: a number can forward to its own target when the account has none. */
+async function writeAccountPreference(
+  preference: "notices" | "history",
+  enabled: boolean,
+  write: (gateway: GatewayApi, accountId: string) => Promise<boolean>,
+): Promise<Result<boolean>> {
+  return withGateway(async (gateway) => {
+    const { accountId } = await resolveOrganizationAccount(gateway);
+    const actor = await requireActor("forwarding-target");
+    const audit = (outcome: "success" | "failed") =>
+      auditEvent({
+        action: `account_${preference}_write`,
+        actorUserId: actor.session.userId,
+        organizationId: actor.organizationId,
+        accountId,
+        resource: { [preference]: enabled ? "on" : "off" },
+        outcome,
+      });
+    try {
+      const saved = await write(gateway, accountId);
+      audit("success");
+      return saved;
+    } catch (err) {
+      audit("failed");
+      throw err;
+    }
+  });
+}
+
+/** Turn the workspace's notices on or off. */
+export const setAccountNotices = createServerFn({ method: "POST" })
+  .validator(validateEnabledInput)
+  .handler(({ data }) => writeAccountPreference("notices", data.enabled, (gateway, accountId) => gateway.setAccountNotices(accountId, data.enabled)));
+
+/** Turn the forwarding of imported history on or off. On again, it retries what did not arrive. */
+export const setAccountHistory = createServerFn({ method: "POST" })
+  .validator(validateEnabledInput)
+  .handler(({ data }) => writeAccountPreference("history", data.enabled, (gateway, accountId) => gateway.setAccountHistory(accountId, data.enabled)));
 
 /** The account's platform settings, null when it is not a platform: whether /webhooks shows the return origin. */
 export const getPlatform = createServerFn({ method: "GET" }).handler(

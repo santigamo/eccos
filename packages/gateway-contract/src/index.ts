@@ -566,6 +566,11 @@ export interface SubscriberConfig {
    * account's, or the account's. Null with no target. Absent from a gateway that predates it.
    */
   source?: "waba" | "account" | null;
+  /**
+   * Imported messages the subscriber did not take, and that wait for a retry (`GatewayApi.setAccountHistory`).
+   * Absent from a gateway that predates it.
+   */
+  undeliveredHistory?: number;
 }
 
 /** An account the operator enabled as a platform. `returnOrigin` is where its connect sessions return, null until it sets one. */
@@ -578,7 +583,12 @@ export interface AccountWebhook {
   url: string | null;
   hasSecret: boolean;
   /** Whether the chat history imported with coexistence is forwarded too. Absent from a gateway that predates it. */
-  historyEnabled?: boolean;
+  history?: boolean;
+  /**
+   * Whether the account asked for Eccos's notices (`template_status` and the `waba_*` ones) besides
+   * messages. A platform gets them whatever this says. Absent from a gateway that predates it.
+   */
+  notices?: boolean;
 }
 
 /**
@@ -612,6 +622,15 @@ export interface AccountWebhook {
 export interface SetSubscriberConfigInput {
   url: string | null;
   secret?: string | null;
+}
+
+/**
+ * Write one WABA's own target. `messagesOnly` is a fact about that target: whatever listens there
+ * takes every POST for a customer's message, so nothing else is sent to it. Every write states it:
+ * absent or `false` clears it, and so does removing the target.
+ */
+export interface SetWabaSubscriberInput extends SetSubscriberConfigInput {
+  messagesOnly?: boolean;
 }
 
 export type ResubscribeResult = { ok: true } | { ok: false; error: string };
@@ -1735,7 +1754,7 @@ export interface GatewayApi {
   hasSubscriber(wabaId: string, accountId: string): Promise<boolean>;
   /** `savedAt` is the gateway's clock after the write, comparable with `InboundRow.received_at`. */
   setSubscriberConfig(
-    input: SetSubscriberConfigInput,
+    input: SetWabaSubscriberInput,
     wabaId: string,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number }>;
@@ -1754,10 +1773,16 @@ export interface GatewayApi {
     accountId: string,
   ): Promise<{ ok: true; savedAt: number; changed: boolean }>;
   /**
-   * Whether the chat history imported with coexistence goes to the webhook, as `history_message` events. On for new
-   * accounts. Turned on, what is already stored goes out too; turned off, only the batch already queued does.
+   * Turn the forwarding of imported history on or off ({@link AccountWebhook.history}). On, it also sends what is
+   * already stored, and again what the subscriber did not take ({@link SubscriberConfig.undeliveredHistory}).
+   * Console-only. Returns what is stored.
    */
-  setHistoryForwarding(enabled: boolean, accountId: string): Promise<{ ok: true; savedAt: number; changed: boolean }>;
+  setAccountHistory(accountId: string, enabled: boolean): Promise<boolean>;
+  /**
+   * Turn the account's notices on or off ({@link AccountWebhook.notices}), from now on: the ones
+   * already queued still go out. Console-only. Returns what is stored.
+   */
+  setAccountNotices(accountId: string, enabled: boolean): Promise<boolean>;
   /** The account's platform settings; null when the operator has not enabled it as a platform. */
   getPlatform(accountId: string): Promise<PlatformSettings | null>;
   /**

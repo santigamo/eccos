@@ -28,6 +28,8 @@ export const PRICING = {
   firstNumber: 5,
   /** Hours to finish setting up after the first number starts working, before the subscription is needed. */
   setupWindowHours: 72,
+  /** Days after connecting at which a number that never started working is paused, two days after its warning. */
+  unstartedPauseDays: 14,
   tiers: [
     { numbers: "1", monthly: 5 },
     { numbers: "2–5", monthly: 3, per: "number" },

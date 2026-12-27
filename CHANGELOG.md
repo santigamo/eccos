@@ -5,18 +5,72 @@
 ### Imported chat history goes to the webhook
 
 - When a WhatsApp Business app number is connected with coexistence, the past chats Meta sends (up to 180 days, subject
-  to what the business shares and to the workspace's conversation window) go to the forwarding target as
-  `history_message` events, with no API call to make. They are signed and retried like any other batch, one batch at a
-  time, and new messages do not wait for them.
+  to what the business shares and to the workspace's conversation window) go to the forwarding target as signed
+  `history_message` events, with no API call to make. New messages go first.
 - Reply to none of them, and upsert by `(wabaId, messageId)`: a message can come twice, for example when its file's
   details arrive later. They are not in `GET /v1/wabas/{wabaId}/events` and never start the billing clock.
-- On for new workspaces, off for existing ones. `GatewayRPC.setHistoryForwarding` changes it, and turning it on sends
-  what is already stored too. A relay-only workspace stores no history, so it sends none, and
-  turning relay-only on drops the history batch still queued.
+- A server that refuses them never holds up new messages. After three batches refused in a row, or 72 hours with no
+  server, the history stops; the console's Webhooks page says how many messages did not arrive and sends them again.
+- On for new workspaces, off for existing ones, with a switch in the console, under Webhooks. Turning it on sends what is
+  already stored too. A number connected to Make, n8n or Zapier in the setup wizard gets none, and a relay-only
+  workspace stores none.
 - An erasure by phone number now also takes out of the queue the events under the wa_id Meta answered a send to that
   number with, when it differs from the number typed, and notes that wa_id as erased.
-- On an existing install, deploying the gateway adds one column to `accounts` and one to `messages`, with an index over
-  the imported messages not sent yet. No stored row is rewritten.
+- On an existing install, deploy the gateway before the console: it adds one column to `accounts` and one to `messages`,
+  with two indexes over the imported messages not sent. No stored row is rewritten.
+
+### Broadcasts are kept for the whole content window after they finish
+
+- A broadcast and its recipients are deleted when the content window (30 days by default) has passed since the broadcast
+  finished, was cancelled or was halted. It used to count from its creation.
+- A broadcast still running 97 days after it was created stops as `halted`, and the recipients not yet sent are
+  `cancelled`. One waiting for a paused workspace used to wait, and be kept, with no limit.
+- Its delivered, read and failed figures no longer drop when the events behind them pass the content window: they are
+  recorded on the recipients first. The events are deleted when they were.
+
+### Conversation history for 2, 5 or 10 years
+
+- Settings offers three more windows for conversation history: 2, 5 and 10 years. The gateway already accepted them. A
+  workspace that handles health data still keeps 90 days at most.
+
+### The chat adapter downloads files on relay-only accounts with several numbers
+
+- `@eccos/chat-adapter` sends its `phone_number_id` when it downloads a file. A relay-only workspace requires it when the
+  WhatsApp account has several numbers, so those downloads failed. It needs a release of the adapter to reach npm.
+
+### Template and number notices for every workspace
+
+- The notices that a template was rejected, or that a number connected, disconnected or was suspended
+  (`template_status`, `waba_connected`, `waba_disconnected`, `waba_suspended`, `waba_unsuspended`), are no
+  longer only for platforms. New workspaces get them; existing ones turn them on in the console, under Webhooks.
+  Platforms keep getting them always.
+- A webhook in a new workspace must filter by `type`, since a batch can hold a notice instead of an event.
+- A number connected to Make, n8n or Zapier in the setup wizard gets messages only, and saving that address discards
+  the notices it had queued, held or failed. Addresses saved before this release are not marked: save them again in
+  the wizard before the workspace turns the notices on.
+- Connect sessions and the return origin still need the platform permission.
+- On an existing install: deploy the gateway before the console. A console ahead of its gateway hides the switch,
+  and an address it saves for Make, n8n or Zapier is not marked. Roll back in the reverse order.
+- Deploy the console right after the gateway. While the gateway is ahead, also during a rollback, a new workspace has
+  the notices on, but the older console shows no switch and does not mark the address it saves for Make, n8n or Zapier,
+  so that flow gets notices. Once the new console is up, those addresses must be saved again in the wizard, or, while
+  `/setup` shows the subscription screen instead, the notices turned off under Webhooks.
+
+### Templates by API
+
+- An account API key can create, edit and delete a WABA's templates (`POST /v1/wabas/{wabaId}/templates`,
+  `POST` and `DELETE /v1/wabas/{wabaId}/templates/{templateId}`) and upload a header sample
+  (`POST /v1/wabas/{wabaId}/template-samples`). The body is Meta's own template object, so quick replies, Flow
+  buttons and carousels work. A delete removes one translation, never every language of the name.
+- An edit or delete of a template that is not in the WABA is a `404` and changes nothing. These calls are refused
+  when a send would be (`402`, `403`), and have a rate limit of their own, apart from messages.
+- On an existing install, samples need `META_APP_ID` on the gateway; without it they answer `503`.
+
+### An API read no longer hangs on a lost call
+
+- A call inside the gateway sometimes got no answer for about 12 s, and an API read then ended in a `500`. A read with
+  no answer in 3 s is now tried once more, and the first answer wins. Sends and other writes are never repeated.
+- New log line `object_read_repeated`; `unhandled_error` also says whether Cloudflare calls the error retryable.
 
 ### A stopped broadcast leaves no recipient sending
 

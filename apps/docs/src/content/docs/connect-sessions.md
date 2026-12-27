@@ -9,8 +9,8 @@ back to your site once Meta's signup is done.
 
 ## Permission
 
-Connect sessions are enabled per account by Eccos: ask support to enable your account as a
-platform. Until then, `POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
+Connect sessions are enabled per account by Eccos: ask support
+([santi@eccos.chat](mailto:santi@eccos.chat)) to enable your account as a platform. Until then, `POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
 
 Then set your return origin in the console, under **Webhooks**: the one `https` origin your
 customers come back to, such as `https://app.example.com`, with no path. An owner or admin sets it;
@@ -74,8 +74,9 @@ While connect sessions are enabled for your account, with or without a return or
 notices from Eccos, for every WABA of the account: `waba_connected`, `waba_disconnected`,
 `waba_suspended`, `waba_unsuspended` and
 [`template_status`](/webhooks#template-status-notices), signed and in the same `{ "wabaId", "events" }`
-body as WhatsApp events, but always in a batch of their own. An account without connect sessions
-never gets them. They are not
+body as WhatsApp events, but always in a batch of their own: tell them apart by `type`. An account
+without connect sessions gets the same notices while it has them on
+([who gets them](/webhooks#notices)); having them on does not enable connect sessions. They are not
 stored as events: [`GET /v1/wabas/{wabaId}/events`](/data-endpoints#events) does not return them,
 and `GET /v1/wabas` is the state to check against. Deduplicate by `(wabaId, type, at)`.
 

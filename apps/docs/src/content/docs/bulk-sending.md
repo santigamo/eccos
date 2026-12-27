@@ -47,7 +47,8 @@ Eccos checks the request before queueing anything:
 |---|---|
 | `202` | Queued. The body is the broadcast (below). |
 | `400` | A malformed request. When recipients are invalid, `invalid` lists them (`index`, `error`, up to 100) and nothing is queued. |
-| `403` | `account_suspended`: Eccos suspended your workspace. Or `waba_suspended`: Eccos suspended this WhatsApp Business Account only. Contact support. |
+| `402` | The workspace's sending is paused (`code` is `subscription_required`): see [errors](/errors-and-rate-limits#errors). |
+| `403` | `account_suspended`: Eccos suspended your workspace. Or `waba_suspended`: Eccos suspended this WhatsApp Business Account only. Contact support ([santi@eccos.chat](mailto:santi@eccos.chat)). |
 | `404` | The WhatsApp Business Account, or the phone number, is not connected to your account. |
 | `409` | Five broadcasts are already running on this WhatsApp Business Account. Wait for one to finish or cancel one. Or `send_not_verified` / `send_blocked` (with `sendState`): the number cannot broadcast yet, see below. Or `bulk_paused` (with `reason`): see [Paused for reputation](#paused-for-reputation). Or `relay_only`: the workspace is [relay-only](/relay-only). |
 | `413` | The request body is over 8 MB. Split the recipients into several broadcasts. |
@@ -88,6 +89,8 @@ the console's Numbers page; once Meta delivers it, broadcasts can start.
   [errors](/errors-and-rate-limits)), a running broadcast waits with its recipients `queued`, and
   it goes on once the subscription is active. It waits the same way while Eccos suspends the
   workspace or this WhatsApp Business Account, and goes on once that is lifted.
+- **97 days at most.** A broadcast still running 97 days after you created it stops as `halted`, and
+  the recipients not yet sent are `cancelled`.
 - **The number gets blocked.** If Meta starts refusing the number's sends with an account or
   billing error, including on a `failed` status of one of its earlier messages, a running
   broadcast stops as `halted` with that code in `haltReason`. Error `368`, Meta's temporary block,
@@ -103,16 +106,17 @@ Messages to one person still go out.
 - A new broadcast or scheduled send answers `409` `{"ok":false,"error":"bulk_paused","reason":"quality_red"}`
   (or `"meta_368"`). Nothing is queued.
 - A running broadcast waits with its recipients `queued`, and pending scheduled sends wait (and
-  expire at `expiresAt`). Neither is cancelled.
+  expire at `expiresAt`). Neither is cancelled, though a broadcast stops 97 days after it was created.
 - `quality_red` ends at the next daily read that finds no `RED` number. `meta_368` ends only when
-  Eccos support lifts it; until a send from the number is delivered again, broadcasts keep waiting.
+  Eccos support ([santi@eccos.chat](mailto:santi@eccos.chat)) lifts it; until a send from the number
+  is delivered again, broadcasts keep waiting.
 - A delivered message never ends a pause: it may belong to a send from before the refusal.
 - [`GET /v1/wabas/{wabaId}/health`](/wabas#health-of-a-waba) shows it in `bulkPause`.
 
 Every message is a normal send: it appears in your logs and conversations, and your webhook
 receives its `sent`, `delivered`, `read` and `failed` [status events](/event-reference). Each of
 those events carries `broadcastId` while the message is within the
-[retention window](/event-reference#statuses-of-messages-you-sent) (see the caveat there), and so does a `reply` or `message` whose `replyTo` is one of
+[retention window](/data-endpoints#how-long-eccos-keeps-data), and so does a `reply` or `message` whose `replyTo` is one of
 the broadcast's messages, for example a tap on the template's button. A recipient's `messageId`
 is the `transportMessageId` of its statuses.
 
@@ -162,9 +166,11 @@ not yet attempted become `cancelled`; messages already sent are not recalled.
 
 Recipients and their values are message content. The broadcast's own copy of the values is
 deleted as soon as each message is attempted; the message itself is kept in your message log
-like any other send. Both, and the broadcast's recipients, are deleted with the rest of your
-content when the [retention window](/data-endpoints) passes. Erasing a customer removes them
-from your broadcasts too.
+like any other send, and deleted with the rest of your content when the
+[retention window](/data-endpoints#how-long-eccos-keeps-data) passes. The broadcast and its
+recipients are deleted when that window has passed since the broadcast finished. A sent message also
+stays in the conversation, which that window does not delete. Erasing a customer removes them from
+your broadcasts too.
 
 ## Meta's limits
 
@@ -172,8 +178,8 @@ Meta applies its own limits on top of Eccos. Eccos neither enforces nor reports 
 
 - Business portfolio messaging limits (how many unique customers you can message per 24 hours,
   by tier) and quality rating: [messaging limits](https://developers.facebook.com/docs/whatsapp/messaging-limits).
-- Per-number throughput. Numbers connected with coexistence ("I use this number in the WhatsApp
-  Business app") are capped at 20 messages per second.
+- Per-number throughput. Numbers connected with coexistence ("In WhatsApp Business") are capped
+  at 20 messages per second.
 - Per-user marketing message limits: Meta may refuse a marketing template to a customer who has
   recently received several marketing messages, whoever sent them.
 - Template quality, which can lower your limits or pause a template.

@@ -7,11 +7,20 @@ description: "Receive WhatsApp messages and delivery statuses on your own HTTPS 
 
 Set the **Forwarding URL** and **Signing secret** in the console under **Webhooks**. The URL must
 be `https`, without credentials, and not a private or local host. Until a URL is set, events are
-queued, not attempted, and go out when you save one; queued events expire with the retention
-window (30 days by default, 72 hours in a [relay-only](/relay-only) workspace). The target belongs to the workspace: every WABA you connect forwards
-to it, including ones connected after you set it. You can set it before your first number.
-If you set up two-factor authentication, changing or removing it asks for your code. It is set in the console only; the API
-cannot read or change it.
+queued, not attempted, and go out when you save one; queued events expire with the
+[retention window](/data-endpoints#how-long-eccos-keeps-data) (30 days by default, 72 hours in a [relay-only](/relay-only) workspace). The target belongs to the workspace: every WABA you connect forwards
+to it, including ones connected after you set it, unless that WABA has a target of its own. You can
+set it before your first number. If you set up two-factor authentication, changing or removing it
+asks for your code. It is set in the console only; the API cannot read or change it.
+
+A WABA's own target replaces the workspace's URL and signing secret together: it never signs with
+the workspace's secret. The setup wizard's **Connect it to my tool** saves a URL as the own target
+of the WABA you are setting up, for every number on it. It saves no signing secret: one the WABA
+already had of its own is kept, and without one its requests carry no `x-eccos-signature`. To see
+the target, open **Webhooks** with one of its numbers selected:
+it shows as **This number's own target**, and **Use the workspace target** removes it and its
+secret. In the API, [`GET /v1/wabas/{wabaId}/health`](/wabas#health-of-a-waba) answers
+`"target": "waba"` for such a WABA.
 
 ## The request
 
@@ -32,10 +41,9 @@ x-idempotency-key: <the batch's key>
 - `wabaId` is the WABA the events belong to, so one URL can serve every WABA you connect (see
   [WABAs and references](/wabas)). New top-level keys may be added: ignore the ones you do not
   know rather than rejecting the request.
-- On an account with [connect sessions](/connect-sessions) enabled, a batch can also hold one
-  notice from Eccos: [`waba_connected`, `waba_disconnected`, `waba_suspended` or
-  `waba_unsuspended`](/connect-sessions#notices), or
-  [`template_status`](#template-status-notices), never mixed with WhatsApp [events](/event-reference).
+- While your workspace has [notices](#notices) on, a batch can also hold one notice from Eccos,
+  never mixed with WhatsApp [events](/event-reference). Filter by `type`: act on the ones you
+  handle, and answer `2xx` to the rest.
 - The body is a **batch** of one or more events, and batches can arrive out of order. `at` is
   Meta's timestamp (whole seconds, times 1000), so statuses often tie; do not sort by it. Handle
   statuses forward-only: `sent`, then `delivered`, then `read`, ignoring anything older; `failed`
@@ -53,10 +61,39 @@ x-idempotency-key: <the batch's key>
   `(wabaId, type, at)` for the `waba_*` notices, and by
   `(wabaId, templateId, language, status, at)` for `template_status`.
 
+## Notices
+
+Besides messages and statuses, Eccos can tell your webhook that something changed in a WABA:
+[`template_status`](#template-status-notices), when Meta reviews or limits one of its templates, and
+[`waba_connected`, `waba_disconnected`, `waba_suspended` and
+`waba_unsuspended`](/connect-sessions#notices). Each is signed and retried like any batch, and comes
+in a batch of its own.
+
+Who gets them:
+
+- **New workspaces** have them on. A workspace created before this setting existed has them off
+  until an owner or admin turns on **Template and number notices** in the console, under
+  **Webhooks**. One switch covers the five types, and it applies from then on: notices already
+  queued still go out, and earlier changes are not sent. If you set up two-factor authentication,
+  moving it asks for your code.
+- **[Platforms](/platforms)** always get them.
+- **A number whose address for Make, n8n or Zapier you saved in the setup wizard since this setting
+  exists** gets WhatsApp events only, whatever the switch says and on a platform too, because those
+  flows usually treat every request as a customer's message. Saving it also discards that number's
+  earlier notices: the queued ones are not sent, and the failed ones cannot be retried. Your other
+  numbers are not affected. If you paste such an address as the workspace's Forwarding URL instead,
+  turn the switch off or filter by `type` in the flow.
+
+**Numbers connected before this setting existed.** Eccos does not know which of them send to Make, n8n
+or Zapier, so those flows get the notices too when the workspace has them on. Before you turn the switch
+on, or now if it is already on, save each address again: select the number in the console, open `/setup`,
+choose **Connect it to my tool**, pick the tool and paste the same address. If `/setup` shows the
+subscription screen instead, turn the switch off until you subscribe.
+
 ## Template status notices
 
 When Meta approves, rejects, pauses, disables or flags one of a WABA's templates, your
-webhook receives a `template_status` notice, signed and in its own batch:
+webhook, with [notices](#notices) on, receives a `template_status` notice, signed and in its own batch:
 
 ```json
 { "type": "template_status", "at": 1751247548000, "templateId": "1689556908129835",
@@ -86,19 +123,24 @@ event, in signed batches that hold nothing else.
 - **Upsert by `(wabaId, messageId)`.** A message can come twice. A file often comes first as
   `media_placeholder` and again, complete, once Meta sends its details, so let the later one
   replace the earlier.
-- **Pace.** One batch at a time, of up to 100 messages or 256 KB (a larger message goes alone),
+- **Pace.** One batch at a time, of up to 100 messages or 64 KB (a larger message goes alone),
   oldest first among what has been imported so far. Meta sends the import in several phases, so a
-  later batch can hold older messages. New messages keep arriving meanwhile, in batches of their own.
-- **Failures.** A batch is [retried](#acknowledging-and-retrying) like any other. If it is marked
-  failed, the history stops there until you **Retry** it in the Forwarding queue. If you do not,
-  the batch loses its content 72 hours after it was queued, and Eccos queues the same messages again.
-- **Paused workspace.** No history is queued while your workspace is paused. It goes on by itself when the pause ends, except
-  a batch that was already queued: like the other events held meanwhile, that one waits for you to send it.
+  later batch can hold older messages. New messages go first, in batches of their own.
+- **Failures.** They never hold up your new messages, and imported chats are not in the Forwarding
+  queue. If your server is not there (no answer, `408`, `429`, `502`, `503` or `504`), Eccos tries the
+  same batch again, up to an hour apart, for 72 hours. If it refuses a batch (any other `3xx` or `4xx`, or
+  another `5xx` six times), Eccos leaves that batch aside and goes on with the next one. After three refused in a
+  row, or those 72 hours, the history stops.
+- **Send it again.** The console's **Webhooks** page says how many messages of the selected number
+  did not arrive. **Send again** there, or saving your forwarding target, sends them.
+- **Paused workspace.** No history is sent while your workspace is paused. It goes on by itself when
+  the pause ends.
 
-It is on in new workspaces and off in the ones that existed before this feature. Turned on later, the
-history already stored is sent too. History imported before you set a Forwarding URL is sent once you set it.
-A [relay-only](/relay-only) workspace stores no history, so it receives none, and turning relay-only on
-also drops the history batch still in the queue.
+An owner or admin turns it on or off in the console, under **Webhooks**, with **Imported history**. It
+is on in new workspaces and off in the ones that existed before this feature. Turned on later, the
+history already stored is sent too. History imported before you set a Forwarding URL is sent once you
+set it. A number whose address for Make, n8n or Zapier you saved in the setup wizard gets none, as with
+[notices](#notices). A [relay-only](/relay-only) workspace stores no history, so it receives none.
 
 ## Acknowledging and retrying
 
@@ -139,6 +181,16 @@ errors, `5xx` or `429` answers in a row, forwarding pauses for 30 seconds, then 
 queue. When a pause ends a single batch goes out as a test, using one of its attempts. Any other
 answer (a `2xx`, a `3xx`, or a `4xx` other than `429`) resumes normal forwarding, as do changing
 the webhook settings and **Retry**. A `3xx` or a `4xx` other than `429` never pauses forwarding.
+
+## A paused workspace
+
+While the workspace's sending is paused (the [`402`](/errors-and-rate-limits#errors) case), Eccos
+still receives from Meta. When it comes to forward a batch and finds the workspace paused, it holds
+the batch instead. A held batch does not go out by itself when you subscribe again. Once the
+workspace is active, the console's **Numbers** page shows **While you were paused**, where an owner
+or admin presses **Replay N stored events**. A batch not held yet when you subscribe, such as one
+that arrived moments before, is forwarded as usual, like new events. Held content is kept for 30
+days after it arrived, or 72 hours in relay-only, and then deleted.
 
 ## Verifying the signature
 

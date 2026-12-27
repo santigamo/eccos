@@ -1,18 +1,30 @@
 import type { MessageContent } from "@eccos/core/types";
 import type { MessageStatus } from "@eccos/gateway-contract";
 
-// Sends the chat history a coexistence connection imported to the subscriber, one batch at a time, as an ordinary
-// `deliveries` row under relay-only's rules (`relay = 1`): emptied on its 2xx, dropped after 72 hours. What is left to
-// send is each message's own mark, `history_forwarded_at`, set only by that 2xx.
+// Sends the chat history a coexistence connection imported to the subscriber, one batch per alarm, straight from
+// `messages`. Nothing is queued in `deliveries`, so an erasure, the workspace window and relay-only have no copy to
+// look for, and a failure here never touches live events: not their circuit, health or alerts.
+// Each message has its own mark, `history_forwarded_at`: NULL until sent, then when the subscriber took it, or SET_ASIDE.
 
 /** Its own type, never `reply`, `message` or `echo`, so no bot answers an old chat. */
 const HISTORY_MESSAGE = "history_message";
 
 const BATCH_MESSAGES = 100;
-const BATCH_BYTES = 256 * 1024;
+/** Under the 100 KB that common servers accept by default. */
+const BATCH_BYTES = 64 * 1024;
+/** The mark of a message in a batch the subscriber refused. */
+const SET_ASIDE = 0;
+/** Batches refused in a row that stop the history: more would be refused too. */
+const MAX_REFUSED = 3;
+/** How long a subscriber that is not there is waited for. */
+const MAX_ABSENT_MS = 72 * 3_600_000;
 
 const UNSENT = "origin = 'history' AND history_forwarded_at IS NULL";
-export const HISTORY_UNSENT_INDEX = `CREATE INDEX IF NOT EXISTS idx_messages_history_unsent ON messages (at) WHERE ${UNSENT};`;
+const REFUSED = `origin = 'history' AND history_forwarded_at = ${SET_ASIDE}`;
+export const HISTORY_INDEXES = [
+  `CREATE INDEX IF NOT EXISTS idx_messages_history_unsent ON messages (at) WHERE ${UNSENT};`,
+  `CREATE INDEX IF NOT EXISTS idx_messages_history_refused ON messages (at) WHERE ${REFUSED};`,
+];
 
 /** One imported message as the subscriber gets it. Absent values are omitted. */
 export interface HistoryMessageEvent extends MessageContent {
@@ -30,38 +42,49 @@ export interface HistoryMessageEvent extends MessageContent {
   contactName?: string;
 }
 
-export function hasUnsentHistory(sql: SqlStorage): boolean {
-  return sql.exec(`SELECT 1 FROM messages INDEXED BY idx_messages_history_unsent WHERE ${UNSENT} LIMIT 1`).toArray().length > 0;
+const PROGRESS_KEY = "history_forward";
+
+/** How the current batch and the ones just before it went. No row means nothing has failed since the last 2xx. */
+interface Progress {
+  /** Batches refused in a row. */
+  refused: number;
+  /** Failed attempts at the current batch, the first one's time, and when the next is due. */
+  attempts: number;
+  failingSince: number | null;
+  nextAt: number;
+  /** Nothing more is sent until `restartHistory`. */
+  stopped: boolean;
 }
 
-/** The batches of history that still hold content. */
-const HOLDS_HISTORY = `relay = 1 AND payload != '' AND json_extract(payload, '$.events[0].type') = '${HISTORY_MESSAGE}'`;
-
-/** Whether a batch may be queued: something is left to send and no batch still holds content, a failed one included. */
-export function historyWaits(sql: SqlStorage): boolean {
-  return (
-    hasUnsentHistory(sql) &&
-    sql.exec(`SELECT 1 FROM deliveries INDEXED BY idx_deliveries_relay WHERE ${HOLDS_HISTORY} LIMIT 1`).toArray().length === 0
-  );
+function progressOf(sql: SqlStorage): Progress {
+  const value = sql.exec("SELECT value FROM ops_state WHERE key = ?", PROGRESS_KEY).toArray()[0]?.value;
+  return value ? (JSON.parse(value as string) as Progress) : { refused: 0, attempts: 0, failingSince: null, nextAt: 0, stopped: false };
 }
 
-/**
- * For the switch to relay-only, which deletes the pairs (`customer_ids`) an erasure needs to find a batch that names its
- * customer only by BSUID. A failed row stays, emptied, so it cannot be retried.
- */
-export function dropQueuedHistory(sql: SqlStorage): void {
-  sql.exec(`DELETE FROM deliveries WHERE ${HOLDS_HISTORY} AND status IN ('pending', 'held')`);
-  sql.exec(`UPDATE deliveries SET payload = '' WHERE ${HOLDS_HISTORY}`);
+/** When the next batch may go; null with nothing to send, or once stopped. */
+export function historyDue(sql: SqlStorage): number | null {
+  const { stopped, nextAt } = progressOf(sql);
+  if (stopped) return null;
+  const waits = sql.exec(`SELECT 1 FROM messages INDEXED BY idx_messages_history_unsent WHERE ${UNSENT} LIMIT 1`).toArray().length > 0;
+  return waits ? nextAt : null;
 }
 
-/**
- * Queues the oldest messages left to send, none older than `cutoff` (the workspace window): the sweep that deletes those
- * may be an hour away. Runs inside the caller's transaction; false when there is nothing to queue.
- */
-export function queueHistoryBatch(sql: SqlStorage, wabaId: string, cutoff: number | null, now: number): boolean {
-  if (!historyWaits(sql)) return false;
+/** Imported messages that wait for a retry: the ones refused and, once stopped, the ones never sent. */
+export function undeliveredHistory(sql: SqlStorage): number {
+  const count = (where: string) => Number(sql.exec(`SELECT COUNT(*) AS n FROM messages WHERE ${where}`).one().n);
+  return count(REFUSED) + (progressOf(sql).stopped ? count(UNSENT) : 0);
+}
+
+/** A fresh start, refused messages included: the owner asked for it, or saved the target. */
+export function restartHistory(sql: SqlStorage): void {
+  sql.exec("DELETE FROM ops_state WHERE key = ?", PROGRESS_KEY);
+  sql.exec(`UPDATE messages SET history_forwarded_at = NULL WHERE ${REFUSED}`);
+}
+
+/** The oldest messages left to send, none older than `cutoff` (the workspace window): the sweep that deletes those may be an hour away. */
+export function nextHistoryBatch(sql: SqlStorage, wabaId: string, cutoff: number | null): HistoryMessageEvent[] {
   const events: HistoryMessageEvent[] = [];
-  // The limit is on the POST's body, which `forwardOne` completes with the WABA id.
+  // The limit is on the POST's body, which `post` completes with the WABA id.
   let bytes = byteLength({ wabaId, events });
   for (const row of sql.exec(
     `SELECT m.id, m.wa_id, m.direction, m.type, m.text, m.content, m.at, m.status, m.target_id, m.phone_number_id, c.name
@@ -76,30 +99,48 @@ export function queueHistoryBatch(sql: SqlStorage, wabaId: string, cutoff: numbe
     if (events.length > 0 && bytes > BATCH_BYTES) break;
     events.push(event);
   }
-  if (events.length === 0) return false;
-  const phoneIds = new Set(events.map((event) => event.phoneNumberId ?? null));
-  sql.exec(
-    `INSERT INTO deliveries (phone_number_id, payload, status, attempts, next_attempt_at, created_at, relay)
-     VALUES (?, ?, 'pending', 0, ?, ?, 1)`,
-    phoneIds.size === 1 ? [...phoneIds][0] : null,
-    JSON.stringify({ events }),
-    now,
-    now,
-  );
-  return true;
+  return events;
 }
 
 /**
- * Marks what a batch the subscriber answered with a 2xx carried; other batches mark nothing. A placeholder that took
- * its media meanwhile has another type by now and stays unsent, so it goes again, complete.
+ * Notes how the subscriber answered a batch; `httpStatus` null is no answer. One that is not there (408, 429, 502 to 504
+ * too) is waited for. A 4xx refuses the batch, which is set aside, and so does any other 5xx after `maxAttempts`.
  */
-export function acknowledgeHistory(sql: SqlStorage, payload: string, now: number): void {
-  const { events = [] } = JSON.parse(payload) as { events?: HistoryMessageEvent[] };
+export function settleHistoryBatch(
+  sql: SqlStorage,
+  events: HistoryMessageEvent[],
+  httpStatus: number | null,
+  { now, maxAttempts, backoff }: { now: number; maxAttempts: number; backoff: (attempts: number) => number },
+): { taken: boolean; refused: number; stopped: boolean } {
+  if (httpStatus !== null && httpStatus >= 200 && httpStatus < 300) {
+    mark(sql, events, now);
+    sql.exec("DELETE FROM ops_state WHERE key = ?", PROGRESS_KEY);
+    return { taken: true, refused: 0, stopped: false };
+  }
+  const { refused, attempts, failingSince } = progressOf(sql);
+  const absent = httpStatus === null || [408, 429, 502, 503, 504].includes(httpStatus);
+  const since = failingSince ?? now;
+  let next: Progress;
+  if (absent || (httpStatus >= 500 && attempts + 1 < maxAttempts)) {
+    next = { refused, attempts: attempts + 1, failingSince: since, nextAt: now + backoff(attempts + 1), stopped: now - since >= MAX_ABSENT_MS };
+  } else {
+    mark(sql, events, SET_ASIDE);
+    next = { refused: refused + 1, attempts: 0, failingSince: null, nextAt: now, stopped: refused + 1 >= MAX_REFUSED };
+  }
+  sql.exec(
+    "INSERT INTO ops_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    PROGRESS_KEY,
+    JSON.stringify(next),
+  );
+  return { taken: false, refused: next.refused, stopped: next.stopped };
+}
+
+/** A placeholder that took its media during the request has another type by now and stays unsent, so it goes again, complete. */
+function mark(sql: SqlStorage, events: HistoryMessageEvent[], value: number): void {
   for (const event of events) {
-    if (event.type !== HISTORY_MESSAGE) return;
     sql.exec(
       "UPDATE messages SET history_forwarded_at = ? WHERE id = ? AND origin = 'history' AND type = ?",
-      now,
+      value,
       event.messageId,
       event.messageType,
     );

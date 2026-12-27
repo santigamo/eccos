@@ -4,10 +4,11 @@ description: "Reference for every webhook event Eccos forwards: statuses, reply,
 ---
 
 Each element of `events` has a `type`. Common fields: `at` (ms since epoch) and, when known,
-`phoneNumberId` (the number the event belongs to). Absent values are omitted, never `null`. New event types can be added; ignore the ones you do not handle. On an account with connect sessions
-enabled, Eccos's [`waba_connected`, `waba_disconnected`, `waba_suspended` and `waba_unsuspended`
-notices](/connect-sessions#notices) and
-[`template_status` notices](/webhooks#template-status-notices) arrive on the same webhook.
+`phoneNumberId` (the number the event belongs to). Absent values are omitted, never `null`. New event types can be added; ignore the ones you do not handle. While your workspace has [notices](/webhooks#notices) on, as new
+ones do and platforms always do, Eccos's [`waba_connected`, `waba_disconnected`, `waba_suspended` and
+`waba_unsuspended` notices](/connect-sessions#notices) and
+[`template_status` notices](/webhooks#template-status-notices) arrive on the same webhook: filter by
+`type`.
 
 ## Statuses of messages you sent
 
@@ -33,7 +34,7 @@ event, not an id the send call returned. Ignore ids you don't know if you only t
 
 `broadcastId` names the [broadcast](/bulk-sending) that sent the message, and `scheduleKey` the
 [scheduled send](/scheduled-sends) that sent it, the same way. Both are absent for other
-sends, and once the message has left the [retention window](/data-endpoints).
+sends, and once the message has left the [retention window](/data-endpoints#how-long-eccos-keeps-data).
 
 ## `reply`: incoming text, button taps and list choices
 
@@ -167,7 +168,7 @@ answers `reply` and `message` ignores them.
 | `messageType` | `text`, any [`message` type](#message-any-other-incoming-content), or `media_placeholder`: a file whose details Meta sends later. When they arrive the message comes again with its real type and `media` |
 | `at` | When the message was sent, not when it was imported |
 | `text` | The message's text. A file's caption is in `media.caption` |
-| `status` | `echo` only: `sent`, `delivered`, `read` or `failed`, as it was when Eccos queued the batch |
+| `status` | `echo` only: `sent`, `delivered`, `read` or `failed`, as it was when Eccos sent the batch |
 | `replyTo` | The id of the message it replies to, when Meta says so |
 | `contactName` | The contact's name in the business's address book or, without one there, their WhatsApp profile name |
 

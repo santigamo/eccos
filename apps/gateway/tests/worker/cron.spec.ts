@@ -8,7 +8,7 @@ import { SYNC_APPLIED_MAX_AGE_MS } from "../../src/sync-expiry";
 import worker from "../../src/worker";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
-import { bootstrapAccount, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { bootstrapAccount, setNotices, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 const CALLBACK_URL = "https://gateway.example/webhooks/meta";
 
@@ -153,6 +153,8 @@ describe("scheduled handler", () => {
   it("arms each idle WABA's sync expiry once a day, in any status or removed, retrying the ones that fail", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     metaOkMock();
+    // An object with nothing queued: provisioning would leave a waba_connected in it.
+    await setNotices(false);
     const statuses = ["active", "failed", "disconnected", "removed"];
     const wabaOf = (status: string) => `WABA_CRON_IDLE_${status}`;
     const inWaba = <T>(status: string, fn: (i: EccosGateway, state: DurableObjectState) => T | Promise<T>) =>

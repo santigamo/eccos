@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { plural } from "../../i18n/format";
+import { formatNumber, plural } from "../../i18n/format";
 
 
 /** /webhooks: both legs of the plumbing, the forwarding target and the re-subscribe action. */
@@ -119,6 +119,25 @@ export const en = {
     overrideRemoved: "Removed. This number forwards to the workspace target.",
     confirmRemove:
       "Remove the workspace's forwarding target? Numbers without their own target forward nothing afterwards, and their events wait in the queue instead of failing against a destination that is gone. The signing secret is kept.",
+  },
+
+  /** What the target gets besides messages, in its panel: a row per switch. */
+  besides: {
+    heading: "Besides messages, send",
+    notices: {
+      title: "Template and number notices",
+      detail: "A rejected template, a disconnected number…",
+      platform: "Always on for a platform.",
+    },
+    history: {
+      title: "Imported history",
+      detail: "Past chats that WhatsApp shares when you connect a Business app number.",
+      undelivered: (n: number) =>
+        plural("en", n, { one: `${formatNumber("en", n)} message of this number did not arrive.`, other: `${formatNumber("en", n)} messages of this number did not arrive.` }),
+      retry: "Send again",
+    },
+    readOnly: "Only owners and admins can change it.",
+    guide: "See what arrives",
   },
 
   /** A platform's return origin: where its connect sessions send customers back. Shown to platforms only. */

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { plural } from "../../i18n/format";
+import { formatNumber, plural } from "../../i18n/format";
 import type { WebhooksCopy } from "./en";
 
 
@@ -118,6 +118,24 @@ export const it: WebhooksCopy = {
     overrideRemoved: "Rimossa. Questo numero inoltra alla destinazione dello spazio di lavoro.",
     confirmRemove:
       "Rimuovere la destinazione di inoltro dello spazio di lavoro? I numeri senza una destinazione propria non inoltrano più nulla, e i loro eventi restano in coda invece di fallire verso una destinazione che non c'è più. Il segreto di firma viene conservato.",
+  },
+
+  besides: {
+    heading: "Oltre ai messaggi, invia",
+    notices: {
+      title: "Avvisi su modelli e numeri",
+      detail: "Un modello rifiutato, un numero scollegato…",
+      platform: "Sempre attivi per una piattaforma.",
+    },
+    history: {
+      title: "Cronologia importata",
+      detail: "Le chat passate che WhatsApp condivide quando colleghi un numero dell'app Business.",
+      undelivered: (n) =>
+        plural("it", n, { one: `${formatNumber("it", n)} messaggio di questo numero non è arrivato.`, other: `${formatNumber("it", n)} messaggi di questo numero non sono arrivati.` }),
+      retry: "Invia di nuovo",
+    },
+    readOnly: "Solo proprietari e admin possono cambiarlo.",
+    guide: "Scopri cosa arriva",
   },
 
   returnOrigin: {

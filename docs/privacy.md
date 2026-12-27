@@ -19,7 +19,7 @@ files, by default with no time limit, and the raw coexistence sync payloads for 
 | Outbound (sent) messages | Business phone number id, recipient phone number (`to`), the full outbound request JSON (which includes message content you asked Eccos to send), Meta transport message id, send status/error | `outbound_messages` | DO SQLite / `bun:sqlite` |
 | Delivery/status/echo events | Business phone number id when Meta supplies it, Meta transport message id, delivery/read/failed status, error codes, or (for `echo` / `message_echo`) staff-sent reply text, captions and media ids from WhatsApp coexistence | `inbound_events` (statuses share the same table as replies) | DO SQLite / `bun:sqlite` |
 | Conversations (`messages`, `contacts`, `conversation_reads`) | Per customer number: the customer's number (`wa_id`), every message in and out with its text or caption, the remaining normalized fields (media ids, locations, contact cards, reactions, errors), direction, status, and Meta's timestamps; the contact's name, once a history or app-state sync supplies one; the workspace's read position for the conversation | `messages` + `contacts` + `conversation_reads` | DO SQLite (Workers target only) |
-| Forwarding queue (`deliveries`) | Business phone number id and a JSON copy of the batch of normalized events (`{ events: [...] }`) queued to POST to your subscriber, plus attempt count / last error. With history forwarding on, also one batch at a time of the chats imported with coexistence, with the contact's name, emptied when your subscriber answers 2xx and after 72 hours at most | `deliveries` | DO SQLite / `bun:sqlite` |
+| Forwarding queue (`deliveries`) | Business phone number id and a JSON copy of the batch of normalized events (`{ events: [...] }`) queued to POST to your subscriber, plus attempt count / last error | `deliveries` | DO SQLite / `bun:sqlite` |
 | Media files | The bytes of images, audio, video, documents and stickers sent or received, as Meta serves them | `MEDIA` R2 bucket (`eccos-media`, EU), under `waba/<wabaId>/media/` | Cloudflare R2 (Workers target only) |
 | Coexistence sync payloads | The raw, unparsed `history` (past chats, incl. media message metadata) and `smb_app_state_sync` (contacts: names and phone numbers) webhooks Meta sends once when a WhatsApp Business app number is onboarded. Each WABA stores only its own entries and, within them, only those two fields (rows captured before this filter existed hold the whole webhook), with the SHA-256 of the webhook as Meta sent it, the stored size, and arrival time | `sync_payloads` + `sync_payload_parts` | DO SQLite (Workers target only) |
 | Onboarding/config metadata | Account/WABA/phone ownership, WABA callback URL, and Meta access token (AES-256-GCM sealed on the Workers target, `apps/gateway/src/token-crypto.ts`); plus `META_WABA_ID`, `META_PHONE_NUMBER_ID`, `DISPLAY_PHONE_NUMBER`, `CONNECTED_AT`, and (Workers target) an operator-rotatable subscriber URL/secret | Control-plane `accounts`/`wabas`/`phones` tables plus the WABA `config` table | DO SQLite (`apps/gateway/src/control-plane.ts`, `apps/gateway/src/gateway.ts`) |
@@ -91,6 +91,10 @@ retention model so message content ages out before the operational audit trail d
     The conversation store (`messages`, `contacts`) and the coexistence sync payloads below are
     outside this sweep: the conversation store is the record of the conversation itself, and its
     retention is the workspace's own window, not `CONTENT_RETENTION_DAYS`.
+    A **broadcast** and its recipients (phone numbers, send status and whether each message was
+    delivered, read or failed) are deleted when this window
+    has passed since the broadcast ended (completed, cancelled or halted); one still running is kept, and stops 97 days after
+    it was created.
   - **`DELIVERY_RETENTION_DAYS`** (default **90**): past it, the metadata-only terminal
     `deliveries` rows are deleted entirely.
   - **Coexistence sync payloads have fixed terms.** The raw copy (`sync_payloads` and
@@ -313,12 +317,11 @@ operator account).
   `setSubscriberConfig()` / `resubscribe()`. `getSubscriberConfig()` still never returns the
   secret value — `hasSecret` is its only trace, and the console can reveal only a secret it has
   not yet saved.
-- **Cloud → self-host:** the operator surface's paginated reads are also the migration
-  mechanism. What transfers, what does not, and the full cutover steps are documented on
-  [eccos.chat/migrate](https://eccos.chat/migrate) (guide source:
-  `apps/site/src/page-content/migrate.html`) — the short version: no Meta token, operator secret,
-  `DurableObjectId`/Alarm, or Embedded Signup OAuth connection is ever exportable; re-create
-  them in the new deployment and decommission Cloud only after an end-to-end smoke test.
+- **Cloud → self-host:** a customer takes their data with the export above and the media endpoint
+  (`GET /v1/wabas/<WABA_ID>/media/<mediaId>`). What transfers, what does not, and the cutover steps
+  are documented on [eccos.chat/migrate](https://eccos.chat/migrate) (guide source:
+  `apps/site/src/page-content/migrate.html`). The export carries no Meta token, API key or signing
+  secret; the new deployment uses its own.
 
 **Export / delete (Bun target):**
 - Simpler, because it's a plain file: `DATABASE_PATH` (default `./data/eccos.db`, see
@@ -338,7 +341,6 @@ operator account).
 3. ~~Support data-subject erasure requests without direct DO/SQLite access.~~ **Done** —
    `eraseByPhone` (RPC + `POST /v1/wabas/<WABA_ID>/privacy/erasure`) erases one number and returns evidence
    counts; see §6 — though the operator console has no per-number erasure UI yet (the dashboard
-   currently exposes the subscriber-target settings and resubscribe only). Remaining: a single
-   "export all as JSON" / "purge all now" operator action — the RPC surface still only offers
-   paginated reads, `retryDelivery`, and `eraseByPhone`, no bulk export or full immediate purge.
+   currently exposes the subscriber-target settings and resubscribe only). The export of a WABA
+   exists (§6). Remaining: a single "purge all now" operator action.
    Cloud → self-host cutover is guided by [eccos.chat/migrate](https://eccos.chat/migrate).

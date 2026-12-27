@@ -29,15 +29,17 @@ session. The webhook, the return origin and removing a number stay in the consol
 
 ## 1. Ask for platform permission
 
-Connect sessions and the notices are enabled per account by Eccos: ask support to enable your
-account as a platform. Until then, `POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
+Connect sessions are enabled per account by Eccos: ask support ([santi@eccos.chat](mailto:santi@eccos.chat))
+to enable your account as a platform. The [notices](/webhooks#notices) do not need it, but a platform always
+gets them. Until then, `POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
 
 ## 2. Set your webhook and return origin once, in the console
 
 Under **Webhooks**, set the **Forwarding URL** and **Signing secret**. The target belongs to the
 workspace: every WABA forwards to it, including those your customers connect later, so you set it
-once, before your first customer. Verify the signature on every request
-([Webhooks](/webhooks#verifying-the-signature)).
+once, before your first customer. The exception is a WABA with
+[a target of its own](/webhooks#setup), which replaces the workspace's URL and secret. Verify the
+signature on every request ([Webhooks](/webhooks#verifying-the-signature)).
 
 Once your account is a platform, the same screen shows **Return origin**: the one `https` origin
 your customers come back to, such as `https://app.example.com`, with no path. Until you set it,
@@ -77,7 +79,9 @@ to show. The proof is the [`waba_connected`](#waba_connected) notice, or a WABA 
 A WABA that is `pending` with `reason` `awaiting_phone_number` was connected without a business
 phone number. Tell the customer to add one in WhatsApp Manager: Eccos keeps checking, takes the
 number when it appears, and sends `waba_connected` then. For any other `status` and `reason`, see
-[the table](/wabas#listing-wabas); a `failed` WABA needs a new session.
+[the table](/wabas#listing-wabas); a `failed` WABA needs a new session, except after
+`coexistence_expired` or `coexistence_unconfirmed`: write to support
+([santi@eccos.chat](mailto:santi@eccos.chat)) before the customer connects again.
 
 A WABA connected some other way, such as from the console, has no reference: tag it with
 [`PATCH /v1/wabas/{wabaId}`](/wabas#tagging-a-waba-with-your-reference). A reference is set once
@@ -99,8 +103,8 @@ answer holds up the batches queued behind it. Deduplicate per event
 
 ## 5. React to the notices
 
-On a platform account, your webhook also receives five notices from Eccos, each in a batch of its
-own, never mixed with WhatsApp events. They are not stored: the
+On a platform account, your webhook always receives five notices from Eccos too, each in a batch of
+its own, never mixed with WhatsApp events: route each batch by the `type` of its event. They are not stored: the
 [events read](/data-endpoints#events) does not return them. Deduplicate by `(wabaId, type, at)` for
 the WABA notices and by `(wabaId, templateId, language, status, at)` for `template_status`. Batches
 can arrive out of order. For `waba_connected` and `waba_disconnected`, keep the `at` of the last
@@ -154,7 +158,8 @@ WABA automatically (sending `waba_connected`) once a number reports `CONNECTED`/
 Eccos suspended this one customer's WABA for a policy reason. Its sends answer `403 waba_suspended`,
 running broadcasts and pending scheduled sends wait (a scheduled send still expires at its
 `expiresAt`), and its incoming messages keep reaching you. Your other customers are not affected.
-Stop sending for that customer and contact support: connecting again does not lift it.
+Stop sending for that customer and contact support
+([santi@eccos.chat](mailto:santi@eccos.chat)): connecting again does not lift it.
 `waba_unsuspended`, with the same fields, says it can send again and that what waited goes on.
 
 ### `template_status`
@@ -194,13 +199,13 @@ you, and what to tell the customer:
 
 | `reason` | Whose move | What to do |
 |---|---|---|
-| `not_connected` | Customer | The WABA is `failed` or `disconnected`. Check `reason` in `GET /v1/wabas` first: for `account_disabled` or `account_deleted` a reconnect will not help; for `coexistence_lapsed` ask them to open the WhatsApp Business app first (Eccos re-checks for 7 days) or reconnect; otherwise ask them to reconnect through a new connect session |
+| `not_connected` | Customer | The WABA is `failed` or `disconnected`. Check `reason` in `GET /v1/wabas` first: for `account_disabled` or `account_deleted` a reconnect will not help; for `coexistence_lapsed` ask them to open the WhatsApp Business app first (Eccos re-checks for 7 days) or reconnect; for `coexistence_expired` or `coexistence_unconfirmed` write to support ([santi@eccos.chat](mailto:santi@eccos.chat)) before they connect again; otherwise ask them to reconnect through a new connect session |
 | `setting_up` | Wait | Still being set up. If `GET /v1/wabas` shows `awaiting_phone_number`, they must add a number in WhatsApp Manager |
 | `circuit_open`, `batch_failed`, `forwarding_delayed` | You | Your webhook is failing or slow. Fix it, then retry failed batches from the console's **Forwarding queue** or catch up with the [events read](/data-endpoints#events). Nothing to tell the customer beyond a delay |
 | `sends_failing` | Check | Several sends failed in the last hour for a transport or Meta-side reason. Check the `502` answers to your send calls and the console's **Messages** log before you tell the customer anything |
 | `bulk_paused` | Customer | Meta rated a number `RED`, or refused a send with error `368`. New broadcasts and scheduled sends answer `409 bulk_paused`; running broadcasts and pending scheduled sends wait (a scheduled send still expires at its `expiresAt`), while messages to one person still go out. Tell them their recipients are blocking or reporting them and to send less, and only to people who opted in. `quality_red` lifts at the next daily read with no `RED` number; `meta_368` only when Eccos support clears it and a send to one person is delivered again ([details](/bulk-sending#paused-for-reputation)) |
-| `account_suspended` | Eccos | Eccos suspended your whole account for a policy reason: sends and connect sessions answer `403 account_suspended`, events are kept but not pushed, and no number can be connected. Contact support. Once lifted, replay held events from the console or catch up with the [events read](/data-endpoints#events) |
-| `waba_suspended` | Eccos | Eccos suspended this WABA alone for a policy reason: its sends answer `403 waba_suspended`, while its incoming messages and your other customers go on. Reconnecting does not lift it. Contact support |
+| `account_suspended` | Eccos | Eccos suspended your whole account for a policy reason: sends and connect sessions answer `403 account_suspended`, events are kept but not pushed, and no number can be connected. Contact support ([santi@eccos.chat](mailto:santi@eccos.chat)). Once lifted, replay held events from the console or catch up with the [events read](/data-endpoints#events) |
+| `waba_suspended` | Eccos | Eccos suspended this WABA alone for a policy reason: its sends answer `403 waba_suspended`, while its incoming messages and your other customers go on. Reconnecting does not lift it. Contact support ([santi@eccos.chat](mailto:santi@eccos.chat)) |
 | `forwarding_held` | You | Your Eccos account is paused or closed for billing: events are kept, not pushed, and sends answer `402`. Resume the subscription, then replay held events from the console or catch up with the [events read](/data-endpoints#events) |
 | `no_target` | You | No webhook is set. Set it in the console |
 
@@ -224,7 +229,8 @@ Four operations have no API, by design:
   two-factor confirms it with their code.
 - **Removing a customer's number.** **Remove number** on the Numbers page removes the whole WABA:
   Eccos stops sending and receiving for it, including scheduled sends and broadcasts, and keeps
-  its conversations for 30 days in case the same WABA is connected again. The workspace's history
+  its conversations for [30 days](/data-endpoints#how-long-eccos-keeps-data) in case this workspace connects the same WABA again. If another
+  workspace connects it first, everything stored for it is deleted then. The workspace's history
   window still applies during those days (a [relay-only](/relay-only) workspace deletes everything at once). It needs an owner or
   admin (and their two-factor code if they set one up), and sends no notice to your webhook. The number stays in the
   customer's WhatsApp Business Account in Meta.

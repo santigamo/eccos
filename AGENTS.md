@@ -100,9 +100,11 @@ cannot happen.
 | README's event shape matches `WhatsAppCallbackEvent` | `apps/gateway/tests/docs-readme-events.test.ts` |
 | The docs' eve page and the adapter's README show the same channel file | `packages/chat-adapter/tests/docs.test.ts` |
 | The public docs' event examples and tables match the parser | `apps/gateway/tests/docs-events.test.ts`, `apps/gateway/tests/worker/docs-contract.spec.ts` |
+| The public docs' route table lists every public /v1 route the gateway registers | `apps/gateway/tests/docs-routes.test.ts` |
 | The gateway enforces the core template rules for every GatewayRPC caller, with the console's messages | `apps/dashboard/tests/template-rules-agreement.test.ts`, `apps/gateway/tests/worker/create-template.spec.ts`, `apps/gateway/tests/worker/send-test.spec.ts` |
 | Template restated types match `packages/gateway-contract`, optional fields included | `apps/dashboard/src/lib/template-contract-drift.ts`, run by `bun run typecheck:dashboard` |
 | A hung gateway Workers test fails within a minute, naming its file | `apps/gateway/tests/stall-watchdog.ts`, a reporter in `apps/gateway/vitest.config.ts` |
+| A gateway Workers test leaves no data to the next one, even when one of its objects stopped | `apps/gateway/tests/worker/reset.spec.ts`, over `apps/gateway/tests/worker-setup.ts` |
 | Gateway Workers tests never reach the network | `outboundService` in `apps/gateway/vitest.config.ts` answers 503 |
 | Every field Meta documents on a subscribed webhook field reaches what Eccos parses from it, or is ignored on purpose with a reason and severity | `packages/core/tests/meta-coverage.test.ts` over `packages/core/tests/fixtures/meta/` (one fixture per Meta reference page) |
 | Every message catalog carries English's keys in every locale, every string filled in | `apps/dashboard/tests/i18n-catalogs.test.ts` |
@@ -114,8 +116,11 @@ cannot happen.
 | The link duration the screens and the emails quote is one table | `apps/dashboard/tests/mail-locale.test.ts` |
 | The copilot's playbook keeps the console's fix card ids and Meta codes | `apps/dashboard/tests/copilot-playbook-ids.test.ts` |
 | The site's four languages keep the same sections, prices, links and hreflang set | `apps/gateway/tests/site-i18n.test.ts`, `scripts/check-site-links.sh` |
+| The site's FAQ, in every language, never again says storage cannot be turned off or that the data processing agreement is on request | `apps/gateway/tests/site-i18n.test.ts` |
+| The Cloud to self-host guide says when Cloud stops forwarding, with coexistence and without, sets the Workers forwarding target, says Bun ignores `Idempotency-Key` and downloads new media before removing numbers | `apps/gateway/tests/site-i18n.test.ts` |
 | A connect session's link opens the console's SDK page, the only path that can connect a WhatsApp Business app number | `apps/gateway/tests/worker/connect-sessions.spec.ts`; `scripts/check-production-config.ts` checks `CONSOLE_PUBLIC_URL` |
 | A new number is registered with the Cloud API when it connects, and one on the WhatsApp Business app or already working never is | `apps/gateway/tests/worker/phone-registration.spec.ts` |
+| An API key edits or deletes only a template its own WABA lists, and no template write logs its text, id or handles | `apps/gateway/tests/worker/templates-api.spec.ts` |
 | No timer pauses an account sooner than 24 h after its warning | `apps/gateway/tests/worker/funnel.spec.ts` |
 | A var deleted from `wrangler.production.jsonc` stays live (`keep_vars`), so billing states `FUNNEL_PAUSES` | `scripts/check-production-config.ts`, run by `bun run deploy` |
 | The production console keeps every compatibility flag its template sets (`global_fetch_strictly_public` bounds the CIMD fetch) | `scripts/check-production-config.ts`, run by `bun run deploy` and the deploy scripts |

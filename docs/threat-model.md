@@ -20,7 +20,7 @@ What an attacker would want, and where it lives:
 
 | Asset | What it is | Where it lives |
 |---|---|---|
-| `META_ACCESS_TOKEN` | Meta Embedded Signup business token — can send messages and read templates as its WABA. It never expires under the current Embedded Signup config, but expires after 60 days under the legacy one (see [operations.md](operations.md#meta-token-expiry)) | Workers: control-plane WABA storage, **AES-256-GCM encrypted at the application layer** under `ECCOS_TOKEN_ENCRYPTION_KEY` (`apps/gateway/src/token-crypto.ts`), never returned to callers. Bun: `.env`. |
+| `META_ACCESS_TOKEN` | Meta Embedded Signup business token — can send messages and read and write templates as its WABA. It never expires under the current Embedded Signup config, but expires after 60 days under the legacy one (see [operations.md](operations.md#meta-token-expiry)) | Workers: control-plane WABA storage, **AES-256-GCM encrypted at the application layer** under `ECCOS_TOKEN_ENCRYPTION_KEY` (`apps/gateway/src/token-crypto.ts`), never returned to callers. Bun: `.env`. |
 | `META_APP_SECRET` | Verifies inbound webhook signatures; also used server-side to exchange OAuth codes | Secret: `wrangler secret` / `.env` |
 | `META_WEBHOOK_VERIFY_TOKEN` | Shared value Meta echoes back on webhook subscription (`GET /webhooks/meta`) | Secret: `wrangler secret` / `.env` |
 | `ECCOS_API_KEY` | Bun-target bearer key gating the WABA-scoped send/template routes | Secret: `.env` (Bun target only); account API keys are stored as SHA-256 hashes in the control plane |
@@ -117,7 +117,14 @@ knowing this surface exists and is unauthenticated, but it does not leak secrets
   per-location and eventually consistent: spike protection, not an exact global quota. The check
   runs after the WABA is resolved and owned, keyed on the stored WABA id, so URL encoding cannot
   open a fresh bucket. `GET /v1/wabas/<WABA_ID>/events` is checked the same way against
-  `READ_RATE_LIMITER` (120/min per key) when that binding is present.
+  `READ_RATE_LIMITER` (120/min per key) when that binding is present. Template writes draw on the send
+  bindings under a key of their own, so they cannot use up the messages.
+- **Template writes:** they need the WABA a send needs (owned, active, not suspended nor paused). Meta
+  addresses an edit by template id alone, and a WABA's token may reach other WABAs, so an edit or delete
+  first checks that this WABA lists the id, and answers `404` without writing when it does not
+  (`apps/gateway/src/routes/templates.ts`). Bodies are capped by the bytes read, not by
+  `Content-Length`: 256 KB of JSON, or the sample's own limit (at most 16 MB). A sample is never
+  fetched from a caller's URL.
 - **Scope:** every account key is scoped to its account; unknown/revoked keys and cross-account
   WABA, phone, retry, export, and erasure access are rejected (fail closed).
 - **WABA registry:** `GET /v1/wabas` reads only the key's account in the control plane, so a
@@ -252,7 +259,7 @@ CSP with a pinned `script-src`, which is tracked separately.
   the returned, short-lived gateway `/connect?state=...` URL; the OAuth callback remains on the
   gateway's public origin and the state is bound to the organization's account.
 - **What the operator API returns:** `GatewayRPC.getSubscriberConfig()` returns only
-  `{ url, hasSecret, lastForward, source }`, and `getAccountWebhook()` only `{ url, hasSecret, historyEnabled }` —
+  `{ url, hasSecret, lastForward, source }` and forwarding figures, and `getAccountWebhook()` only `{ url, hasSecret, notices, history }` —
   never the `SUBSCRIBER_SECRET` value itself (`gateway.ts` comment: "Never exposes the secret"). `lastForward` is delivery-queue metadata (status,
   attempts, timestamps, `last_error`) about the newest row, and carries no credential. `GatewayRPC.getConfig()` and `exportData()` filter private keys before
   returning config. The data-plane config table can contain the subscriber secret for forwarding,
@@ -311,7 +318,7 @@ to 1.10 of that change build them, and this section names the file once a mitiga
 | Misattributed signed webhook without phone metadata | Registered WABA filtering in `worker.ts`; the WABA id is the authoritative routing key | The event is retained at WABA scope when `phone_number_id` is absent, so phone-level attribution is unavailable. |
 | Timing attack on webhook/API-key comparison | `constantTimeEqual` (XOR-accumulate, length-checked first) | The webhook **subscription** `hub.verify_token` check uses plain `===`, not `constantTimeEqual` — low severity (low-value, one-time setup token; Meta calls it directly), but inconsistent with the rest of the codebase. |
 | Stolen Durable Object storage / database export | Meta access tokens are stored as AES-256-GCM `ecs1.` envelopes keyed by the `ECCOS_TOKEN_ENCRYPTION_KEY` Worker secret and bound to `<accountId>:<wabaId>`, so a storage-level compromise yields no usable business token; account API keys are already SHA-256 hashes | An attacker holding *both* the storage dump and the Worker secret recovers the tokens. The key is not rotatable in place: re-keying means reconnecting every number. |
-| Stolen/leaked API key | Account-key hash lookup, revocation, WABA ownership checks, and rate limit on send. The forwarding target and WABA removal are console-only (`GatewayRPC`, admin or owner, TOTP step-up for a user who set it up to change or remove an existing account target and to remove a WABA, audit line `subscriber_config_write`): no `/v1` route reads or writes them, so a leaked key cannot redirect the account's events | A leaked account key grants access to every WABA owned by that account until revoked; the admin bootstrap key remains deployment-wide. A stolen console session of a user without TOTP can redirect the forwarding target: two-factor is optional (contract §8). |
+| Stolen/leaked API key | Account-key hash lookup, revocation, WABA ownership checks, and rate limits on sends and template writes. The forwarding target and WABA removal are console-only (`GatewayRPC`, admin or owner, TOTP step-up for a user who set it up to change or remove an existing account target and to remove a WABA, audit line `subscriber_config_write`): no `/v1` route reads or writes them, so a leaked key cannot redirect the account's events | A leaked account key grants access to every WABA owned by that account until revoked, deleting its templates included; the admin bootstrap key remains deployment-wide. A stolen console session of a user without TOTP can redirect the forwarding target: two-factor is optional (contract §8). |
 | A removed WABA's queued events reaching the next account to connect it | Each drain asks the control plane who owns the WABA and forwards only when that is the account the WABA's object holds data for (`owner_account`, stamped by `claimOwner`); a lookup error retries in a minute without spending an attempt; the earlier account's removal row is kept until the next owner's claim wipes the object. Platform notices go through the same queue and guard: the object refuses one handed over for another account (`acceptNotice`), and removing a WABA drops its handoffs not yet handed over | An object created before `claimOwner` existed takes its owner on its first drain, only for an active WABA no other account removed; one that cannot is held until the next claim. |
 | Forged forwarded event reaching the subscriber | `X-Eccos-Signature: sha256=<hex>` via `signPayload`, using `SUBSCRIBER_SECRET` | The subscriber's own verification is out of this repo's control — if a subscriber implementation skips verification, forgery is possible from anyone who can reach its webhook URL. Document this expectation clearly for integrators. |
 | Unauthorized WABA rebind via `/connect/exchange` | Account-key gate plus single-use account-bound OAuth state and ownership-conflict checks; valid Meta OAuth code required (see §3.3) | A failed external exchange after state consumption requires a new connect attempt. |

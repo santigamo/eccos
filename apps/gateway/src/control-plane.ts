@@ -1123,6 +1123,10 @@ export class EccosControlPlane extends DurableObject<Env> {
         }
       }
       if (!accountColumns.some((row) => row.name === "platform_enabled_at")) addPlatformPermission(this.sql);
+      // NULL, so off, for an account that predates it; set when one is created (see `setAccountNotices`).
+      if (!accountColumns.some((row) => row.name === "notices_enabled_at")) {
+        this.sql.exec("ALTER TABLE accounts ADD COLUMN notices_enabled_at INTEGER");
+      }
       if (!accountColumns.some((row) => row.name === "connected_at")) addFunnelClock(this.sql);
       for (const [column, type] of Object.entries(SUSPENSION_COLUMNS)) {
         if (!accountColumns.some((row) => row.name === column)) this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
@@ -1285,9 +1289,10 @@ export class EccosControlPlane extends DurableObject<Env> {
       if (existing.length > 0)
         throw new Error(`account "${accountId}" already exists`);
       this.sql.exec(
-        "INSERT INTO accounts (account_id, name, created_at, history_enabled_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO accounts (account_id, name, created_at, notices_enabled_at, history_enabled_at) VALUES (?, ?, ?, ?, ?)",
         accountId,
         name,
+        createdAt,
         createdAt,
         createdAt,
       );
@@ -1486,12 +1491,25 @@ export class EccosControlPlane extends DurableObject<Env> {
   /** The account's forwarding target as the console sees it: the secret never leaves. */
   accountWebhook(accountId: string): AccountWebhook {
     const id = this.requireAccount(accountId);
-    const row = this.sql.exec("SELECT webhook_url, webhook_secret, history_enabled_at FROM accounts WHERE account_id = ?", id).one();
+    const row = this.sql.exec("SELECT webhook_url, webhook_secret, notices_enabled_at, history_enabled_at FROM accounts WHERE account_id = ?", id).one();
     return {
       url: (row.webhook_url as string | null) ?? null,
       hasSecret: row.webhook_secret !== null,
-      historyEnabled: row.history_enabled_at !== null,
+      notices: row.notices_enabled_at !== null,
+      history: row.history_enabled_at !== null,
     };
+  }
+
+  /** The account's own preference, for the notices queued from now on (`queueNotice`). It grants nothing else. */
+  setAccountNotices(accountId: string, enabled: boolean): boolean {
+    const id = this.requireAccount(accountId);
+    this.sql.exec(
+      "UPDATE accounts SET notices_enabled_at = CASE WHEN ? THEN COALESCE(notices_enabled_at, ?) END WHERE account_id = ?",
+      enabled ? 1 : 0,
+      Date.now(),
+      id,
+    );
+    return enabled;
   }
 
   /**
@@ -1517,20 +1535,17 @@ export class EccosControlPlane extends DurableObject<Env> {
     return { changed: true, before, wabaIds: this.wabaIdsOf(id) };
   }
 
-  /** Turns the forwarding of imported history on or off. Returns whether it changed and, when turned on, the WABAs to wake. */
-  setHistoryForwarding(accountId: string, enabled: boolean): { changed: boolean; wabaIds: string[] } {
+  /** The account's own preference, as `setAccountNotices`. Returns the WABAs to start, which is all of them when it is on:
+   * turned on again, it retries what the subscriber did not take. */
+  setAccountHistory(accountId: string, enabled: boolean): string[] {
     const id = this.requireAccount(accountId);
-    if (typeof enabled !== "boolean") throw new Error("enabled must be true or false");
-    const changed =
-      this.sql
-        .exec(
-          "UPDATE accounts SET history_enabled_at = ? WHERE account_id = ? AND (history_enabled_at IS NOT NULL) != ? RETURNING account_id",
-          enabled ? Date.now() : null,
-          id,
-          enabled ? 1 : 0,
-        )
-        .toArray().length > 0;
-    return { changed, wabaIds: changed && enabled ? this.wabaIdsOf(id) : [] };
+    this.sql.exec(
+      "UPDATE accounts SET history_enabled_at = CASE WHEN ? THEN COALESCE(history_enabled_at, ?) END WHERE account_id = ?",
+      enabled ? 1 : 0,
+      Date.now(),
+      id,
+    );
+    return enabled ? this.wabaIdsOf(id) : [];
   }
 
   private wabaIdsOf(accountId: string): string[] {
@@ -1594,7 +1609,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     return sent === "sent" ? "sent" : "failed";
   }
 
-  /** Queues Meta's template status change as a notice to the WABA's owner, when it is a platform. Returns whether it queued. */
+  /** Queues Meta's template status change as a notice to the WABA's owner, when it gets notices (`queueNotice`). Returns whether it queued. */
   async queueTemplateStatus(wabaId: string, notice: Extract<PlatformNotice, { type: "template_status" }>): Promise<boolean> {
     const id = validateWabaId(wabaId, "wabaId");
     const row = this.sql.exec("SELECT account_id FROM wabas WHERE waba_id = ?", id).toArray()[0];
@@ -1714,7 +1729,7 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /**
    * Operator-only: suspends one WABA under a reason code, connected or not, or lifts it with null
-   * (`waba-suspension.ts`). The owner, when it is a platform, is told only when the WABA becomes
+   * (`waba-suspension.ts`). The owner, when it gets notices, is told only when the WABA becomes
    * suspended or stops being it: repeating the state changes nothing, another reason only replaces the code.
    */
   async setWabaSuspension(wabaId: string, reason: string | null): Promise<{ reason: string; at: number } | null> {
@@ -3726,9 +3741,10 @@ export class EccosControlPlane extends DurableObject<Env> {
       const accountId = newId("acc");
       const createdAt = Date.now();
       this.sql.exec(
-        "INSERT INTO accounts (account_id, name, created_at, history_enabled_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO accounts (account_id, name, created_at, notices_enabled_at, history_enabled_at) VALUES (?, ?, ?, ?, ?)",
         accountId,
         accountName,
+        createdAt,
         createdAt,
         createdAt,
       );

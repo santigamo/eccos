@@ -130,6 +130,7 @@ import type {
   SendTextInput,
   SendTextResult,
   SetSubscriberConfigInput,
+  SetWabaSubscriberInput,
   StorageMode,
   StorageModePreview,
   StorageModeState,
@@ -668,19 +669,23 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return { ok: true, savedAt: Date.now(), changed };
   }
 
-  /** Turned on, what is already stored starts to go out; a WABA that cannot be reached starts on its next alarm. */
-  async setHistoryForwarding(enabled: boolean, accountId: string): Promise<{ ok: true; savedAt: number; changed: boolean }> {
+  async setAccountNotices(accountId: string, enabled: boolean): Promise<boolean> {
     const account = requireAccountId(accountId, "accountId is required");
-    const { changed, wabaIds } = await getControlPlaneStub(this.env).setHistoryForwarding(account, enabled);
-    const unwoken = await this.wakeForwarding(wabaIds);
-    console.log(JSON.stringify({ level: "info", area: "rpc", event: "history_forwarding_set", accountId: account, enabled, changed, unwoken }));
-    return { ok: true, savedAt: Date.now(), changed };
+    if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean");
+    const saved = await getControlPlaneStub(this.env).setAccountNotices(account, enabled);
+    console.log(JSON.stringify({ level: "info", area: "rpc", event: "account_notices_set", accountId: account, enabled: saved }));
+    return saved;
   }
 
-  /** Returns how many could not be reached. */
-  private async wakeForwarding(wabaIds: string[]): Promise<number> {
-    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).wakeForwarding()));
-    return woken.filter((result) => result.status === "rejected").length;
+  /** Turned on, what is stored starts to go out; a WABA that cannot be reached starts on its next alarm. */
+  async setAccountHistory(accountId: string, enabled: boolean): Promise<boolean> {
+    const account = requireAccountId(accountId, "accountId is required");
+    if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean");
+    const wabaIds = await getControlPlaneStub(this.env).setAccountHistory(account, enabled);
+    const started = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).startHistory()));
+    const unwoken = started.filter((result) => result.status === "rejected").length;
+    console.log(JSON.stringify({ level: "info", area: "rpc", event: "account_history_set", accountId: account, enabled, unwoken }));
+    return enabled;
   }
 
   /**
@@ -692,7 +697,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     const { held, wabaIds } = await getControlPlaneStub(this.env).forwardingScope(accountId);
     const result = await change();
     if (held && resumes(result)) {
-      const unwoken = await this.wakeForwarding(wabaIds);
+      const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).wakeForwarding()));
+      const unwoken = woken.filter((outcome) => outcome.status === "rejected").length;
       console.log(JSON.stringify({ level: "info", area: "rpc", event: "forwarding_resumed", accountId, wabas: wabaIds.length, unwoken }));
     }
     return result;
@@ -989,13 +995,13 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   }
 
   /** Write the forwarding target. Persists to DO config; see
-   * {@link SetSubscriberConfigInput} for what each field means — a null `url`
+   * {@link SetWabaSubscriberInput} for what each field means — a null `url`
    * removes the target and a null `secret` removes the secret, as separate
    * intentions. WABA-level, and safe in the awaiting-a-phone state: the
    * provisioning saga's own `saveConfig` writes only the META_ and CONNECTED_AT
    * keys, so a SUBSCRIBER_ value written here survives the WABA turning active. */
   async setSubscriberConfig(
-    input: SetSubscriberConfigInput,
+    input: SetWabaSubscriberInput,
     wabaId: string,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number }> {

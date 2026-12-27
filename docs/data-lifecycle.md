@@ -159,7 +159,10 @@ Broadcasts (`broadcasts`, `broadcast_recipients`): each recipient's phone number
 and Meta's error when its send failed. A recipient's template values are deleted as soon as its
 send is attempted, and the broadcast's default values when it ends (each sent message keeps its
 request and its broadcast id in `outbound_messages`, like any send). A finished broadcast and its recipients are deleted with the content window
-(by the broadcast's `created_at`); a running one is kept until it finishes. `eraseByPhone`
+(by the broadcast's `finished_at`, or its `created_at` when an ended one has none); a running one is kept until it finishes, or halts 97 days after its creation (`MAX_BROADCAST_DAYS`). The `delivered`, `read` and
+`failed` events its delivery figures count are still deleted by their own `received_at`: when that happens before the
+broadcast goes, the sweep first records them on the recipient (`receipt_delivered`, `receipt_read`, `receipt_failed`),
+in the same transaction, so the figures do not drop. `eraseByPhone`
 removes the customer from every broadcast.
 
 Scheduled sends (`scheduled_sends`): the recipient, the template, its values, the status and
@@ -233,16 +236,14 @@ deleted once the window has passed since its last update in Eccos (`contacts.upd
 
 **Imported history goes to the subscriber too** (`apps/gateway/src/history-forward.ts`), when the account's
 `history_enabled_at` is set: on for accounts created since it exists, NULL (off) for the older ones, changed with
-`GatewayApi.setHistoryForwarding`. The alarm copies the oldest unsent messages, with the contact's name, into one
-`deliveries` row at a time, none older than the workspace's window even if the sweep has yet to delete them, always with `relay = 1`, whatever the account's storage mode: the copy is emptied on the 2xx and gone
-after 72 hours otherwise, as in [relay-only](#relay-only-storage). The same 2xx sets `messages.history_forwarded_at`
-on each message sent, and nothing else does. A batch that failed for good keeps the history waiting while it still has
-content; once retried and delivered, or expired, the next one is chosen from the messages left. A placeholder that
-takes its media loses the mark and is sent again, and so is everything a reprocess rebuilds. These batches are not
-`inbound_events` and do not activate billing. An erasure rewrites the queued one like any other batch.
-While the account's forwarding is held (billing or a suspension) or the circuit is open, no batch is queued. When a
-payment or `setAccountSuspension` ends the hold, the gateway wakes the account's WABAs and the history goes on by itself; a batch that was already
-`held` waits for the replay, as every held row does, or for its 72 hours.
+`GatewayApi.setAccountHistory`. Each alarm reads the oldest unsent messages from `messages`, with the contact's name,
+none older than the workspace's window even if the sweep has yet to delete them, and posts them once no live batch is
+due. No copy is stored: nothing goes into `deliveries` or `inbound_events`, so an erasure, the window and relay-only
+have only `messages` to clean, and it does not activate billing. `messages.history_forwarded_at` is NULL until the
+subscriber takes the message, then the time it did, or `0` when it refused the batch. A placeholder that takes its
+media goes back to NULL and is sent again, and so is everything a reprocess rebuilds. How the last batches failed is one row of
+`ops_state` (`history_forward`), apart from the circuit of live events. While the account's forwarding is held (billing or a
+suspension) nothing is sent; when a payment or `setAccountSuspension` ends the hold, the gateway wakes the account's WABAs.
 
 So after ~30 days no relay-buffer content (bodies, phone numbers) exists outside the sync payloads
 and conversation history, and the metadata-only delivery rows remain another ~60 days as
@@ -369,7 +370,7 @@ In `relay`:
 | `send_keys` | The client's key hashed, and the stored answer with its error cut the same way |
 
 These rules go with the row (`deliveries.relay`, `held_webhooks.relay`), not with the account's current mode: what was
-received or waiting in `relay` keeps them after the account goes back to `full`, and a batch of imported history has them in `full` too. It is emptied on the 2xx, gone at 72
+received or waiting in `relay` keeps them after the account goes back to `full`. It is emptied on the 2xx, gone at 72
 hours, and never written to a conversation when it is released, retried or replayed.
 
 A callback that repeats an event queues only its new ones, so delivered content does not come back.
@@ -400,10 +401,7 @@ purges what it stored before (`EccosGateway.purgeForRelay`, `apps/gateway/src/re
 - **Cut to the table above:** `inbound_events`, `outbound_messages`, `send_keys`, and the payload of `delivered`
   `deliveries`. A send's broadcast id stays; its schedule key goes, as it is the client's own text, so a later status
   of that send reaches the subscriber without `scheduleKey`.
-- **Dropped from the queue:** the batch of imported history, as soon as the WABA's object learns the new mode: a
-  `pending` or `held` one is deleted and a `failed` one emptied, so it cannot be retried. It may name its customer only by
-  BSUID, and an erasure could not find it by phone number once `customer_ids` is gone.
-- **Still delivered:** the other batches waiting to be forwarded keep their content until they are delivered or 72 hours old,
+- **Still delivered:** batches waiting to be forwarded keep their content until they are delivered or 72 hours old,
   whichever comes first.
 - **Kept:** tokens, the webhook and its secret, API keys, references, provisioning, activation and billing. No number
   has to reconnect.

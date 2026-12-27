@@ -63,6 +63,7 @@
   "storage-mode.spec.ts": 1900,
   "subscriber.spec.ts": 1100,
   "sync-capture.spec.ts": 800,
+  "templates-api.spec.ts": 3200,
   "thread-view.spec.ts": 500,
   "token-connect.spec.ts": 500,
   "token-encryption.spec.ts": 200,

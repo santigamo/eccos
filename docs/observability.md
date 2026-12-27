@@ -31,7 +31,7 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `reason` | Meaning |
 |---|---|
 | `no_events` | Nothing in the webhook maps to an event (a field Eccos does not forward, or every message dropped: see `webhook_dropped` and `shape`) |
-| `sync_only` | A coexistence sync webhook (`history`, `smb_app_state_sync`): stored (see `webhook_sync_captured`), nothing to forward live. The imported messages go out later, in batches of their own whose `delivered` / `attempt-failed` lines are the usual ones. Expected in bulk while a number imports its history |
+| `sync_only` | A coexistence sync webhook (`history`, `smb_app_state_sync`): stored (see `webhook_sync_captured`), nothing to forward live. The imported messages go out later (`batch_taken`, `batch_failed`). Expected in bulk while a number imports its history |
 | `unknown_waba` | The WABA is not registered in the control plane |
 | `hold_full` | The WABA already holds 5000 events (`pending`, `failed`, or an active one's unknown number) |
 | `phone_not_registered` | The phone number id is not registered under the WABA, and either the WABA is `disconnected` or Graph was asked for its numbers in the last 15 minutes (`waba_phone_reconcile`) |
@@ -45,6 +45,14 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `read_receipt` | One per read receipt or typing indicator (`status: "read"`) that reaches Meta | `wabaId`, `phoneNumberId`, `ok`; on a Meta failure (`status` 502) the same `httpStatus` and error codes as `outbound_send` |
 
 Meta's error `message` and `error_data` are never logged: they can echo the recipient or content.
+
+### Worker: template writes (`/v1/wabas/:wabaId/templates[/:templateId]`, `/template-samples`)
+
+| `event` | When | Fields |
+|---|---|---|
+| `template_create`, `template_edit`, `template_delete`, `template_sample` | One per request with a valid key and a well-formed WABA id | `wabaId`. When Meta refused or did not answer (`status` 502, the ownership reads of an edit or delete included): the same `httpStatus` and error codes as `outbound_send`. Refused by Eccos: `reason` (`unknown_waba`, `account_suspended`, `waba_suspended`, `subscription_required`, `invalid_body`, `unsupported_field`, `invalid_file`, `too_large`, `unknown_template`, `rate_limited`, `unconfigured`) |
+
+The template's text, examples, sample handles and id are never logged.
 
 ### Worker: `GET /v1/wabas/:wabaId/events`
 
@@ -79,9 +87,10 @@ Meta's error `message` and `error_data` are never logged: they can echo the reci
 | `media_download_slow` | `media` | `wabaId`, `mediaId` (Meta's id), `ms`, `state` (`stored`, `failed` or `gone`), `size` (bytes; null when `failed` or `gone`): one media download took 3 s or more |
 | `claim_export` | `export` | `wabaId`, `granted`, `syncMs` (flushing the claim to storage before answering). Compare with the worker's `export.claimMs` |
 | `rpc_scope` | `rpc` | `accountId`, `wabaId` of a console RPC call (Workers Logs adds the RPC method) |
-| `history_forwarding_set` | `rpc` | `accountId`, `enabled`, `changed`, `unwoken` (WABAs that could not be woken and start on their next alarm): the forwarding of imported history was turned on or off |
+| `account_history_set` | `rpc` | `accountId`, `enabled`, `unwoken` (WABAs that could not be woken and start on their next alarm): the forwarding of imported history was turned on or off, or retried |
 | `forwarding_resumed` | `rpc` | `accountId`, `wabas`, `unwoken` (as above): a payment or a lifted suspension ended the hold on the account's forwarding, and its WABAs were woken for the imported history that waited. Held rows still wait for the replay |
-| `forward-failed` | `history` | `wabaId`, `error`: the next batch of imported history could not be queued (the control plane did not answer, for example); tried again in a minute |
+| `batch_taken`, `batch_failed` | `history` | `wabaId`, `messages`, `httpStatus` (null without an answer), `durationMs`, and when it failed `refused` (batches in a row), `stopped` (no more is sent until a retry) and `error`: one batch of imported history was sent |
+| `forward-failed` | `history` | `wabaId`, `error`: the next batch of imported history could not be prepared (the control plane did not answer, for example); tried again in a minute |
 | `sync-failed`, `item-skipped`, `history-error`, ... | `history` / `retention` / `media` | `wabaId`, `error` |
 
 ### Cron and the WABA registry (`GatewayRPC`, `scheduled`)
