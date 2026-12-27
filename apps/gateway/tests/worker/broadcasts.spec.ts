@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EccosGateway } from "../../src/gateway";
 import { GatewayRPC } from "../../src/rpc";
 import { bootstrapAccount, gatewayStub, holdAlarms, runAlarm, SUBSCRIBER_URL, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
-import { STALE_SENDING_MS } from "../../src/broadcasts";
+import { nextBroadcastWake, STALE_SENDING_MS, sweepStaleRecipients } from "../../src/broadcasts";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { signPayload } from "@eccos/core/signature";
 
@@ -366,6 +366,45 @@ describe("a broadcast stopped with a send mid-flight", () => {
       alarmAt: claimedAt + STALE_SENDING_MS,
     });
     expect(sendBodies(fetchSpy)).toHaveLength(0);
+  });
+
+  it("ends at the very moment the alarm is armed for", async () => {
+    mockMeta();
+    const id = await createdId(broadcast([CUT, OTHER]));
+    const claimedAt = Date.now();
+    await leaveSending(claimedAt);
+    await cancel(id);
+    const wakes = await runInDurableObject(gatewayStub(), ({ sql }: EccosGateway) => {
+      const armed = nextBroadcastWake(sql);
+      sweepStaleRecipients(sql, Number(armed));
+      return [armed, nextBroadcastWake(sql)];
+    });
+    expect(wakes).toEqual([claimedAt + STALE_SENDING_MS, null]);
+  });
+
+  it("costs an idle alarm the same however many broadcasts were sent", async () => {
+    const read = await runInDurableObject(gatewayStub(), ({ sql }: EccosGateway) => {
+      sql.exec(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
+         INSERT INTO broadcasts (id, account_id, phone_number_id, template_name, language, status, total, duplicates, rate_per_minute, body_hash, next_send_at, created_at)
+         SELECT 'old' || i, 'a', 'p', 't', 'es', 'completed', 1, 0, 60, 'h', i, i FROM n`,
+      );
+      sql.exec(
+        `INSERT INTO broadcast_recipients (broadcast_id, seq, recipient, status, updated_at) SELECT id, 1, '34600000001', 'sent', 1 FROM broadcasts`,
+      );
+      const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
+      const counted = {
+        exec: (query: string, ...bindings: unknown[]) => {
+          const cursor = sql.exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        },
+      } as unknown as SqlStorage;
+      sweepStaleRecipients(counted, Date.now());
+      expect(nextBroadcastWake(counted)).toBeNull();
+      return cursors.reduce((total, cursor) => total + cursor.rowsRead, 0);
+    });
+    expect(read).toBeLessThan(10);
   });
 
   it.each([

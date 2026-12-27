@@ -263,6 +263,9 @@ export const BROADCAST_SCHEMA = [
   );`,
   `CREATE INDEX IF NOT EXISTS idx_broadcast_recipients_status
     ON broadcast_recipients (broadcast_id, status, seq);`,
+  // Every alarm asks for these, so their cost must not grow with the broadcasts a WABA has sent.
+  `CREATE INDEX IF NOT EXISTS idx_broadcasts_running ON broadcasts (next_send_at) WHERE status = 'running';`,
+  `CREATE INDEX IF NOT EXISTS idx_broadcast_recipients_sending ON broadcast_recipients (updated_at) WHERE status = 'sending';`,
 ];
 
 const EMPTY_COUNTS: Record<RecipientStatus, number> = {
@@ -346,10 +349,9 @@ export function readRecipients(
  * Whatever the broadcast's status: a stop cancels only what was queued.
  */
 export function sweepStaleRecipients(sql: SqlStorage, now: number): void {
-  // The subquery names every broadcast so the (broadcast_id, status, seq) index serves the read.
   sql.exec(
     `UPDATE broadcast_recipients SET status = 'unknown', components = NULL, updated_at = ?
-     WHERE broadcast_id IN (SELECT id FROM broadcasts) AND status = 'sending' AND updated_at < ?`,
+     WHERE status = 'sending' AND updated_at <= ?`,
     now,
     now - STALE_SENDING_MS,
   );
@@ -360,8 +362,7 @@ export function nextBroadcastWake(sql: SqlStorage): number | null {
   const row = sql
     .exec(
       `SELECT (SELECT MIN(next_send_at) FROM broadcasts WHERE status = 'running') AS due,
-              (SELECT MIN(updated_at) FROM broadcast_recipients
-               WHERE broadcast_id IN (SELECT id FROM broadcasts) AND status = 'sending') AS sending`,
+              (SELECT MIN(updated_at) FROM broadcast_recipients WHERE status = 'sending') AS sending`,
     )
     .toArray()[0];
   const wakes = [
