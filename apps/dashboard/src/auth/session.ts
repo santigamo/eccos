@@ -6,20 +6,13 @@
  * trusted; there is no cross-request authorization caching.
  */
 
+import type { SessionUser as BaselineSessionUser } from "@eccos/auth-baseline";
 import type { Auth } from "./auth";
 import { getSessionOnce, type SessionResult } from "./request-memo";
 
 /** Minimal session view the dashboard logic consumes. */
-export interface SessionUser {
-  userId: string;
-  email: string;
-  emailVerified: boolean;
-  name: string;
+export interface SessionUser extends BaselineSessionUser {
   twoFactorEnabled: boolean;
-  sessionId: string;
-  /** Active organization from the session row — UX default only, NEVER
-   * authorization evidence (contract §1). */
-  activeOrganizationId: string | null;
   /** The IANA zone the user's browser last reported (`user.timeZone`); null until it has. */
   timeZone: string | null;
 }
