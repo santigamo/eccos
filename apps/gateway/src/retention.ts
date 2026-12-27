@@ -14,7 +14,7 @@ export const SEND_KEY_TTL_MS = DAY_MS;
 export const REDACTED_PAYLOAD = "";
 
 /** Ended broadcasts, aged from when they ended; an old row with no end date counts from its creation. */
-const ENDED_BROADCASTS = "COALESCE(finished_at, created_at) < ? AND status != 'running'";
+export const ENDED_BROADCASTS = "COALESCE(finished_at, created_at) < ? AND status != 'running'";
 
 interface Rule {
   table: string;
@@ -24,9 +24,14 @@ interface Rule {
   redact?: true;
 }
 
+/** When the content window begins: what is older goes. */
+export function contentCutoff(now: number, contentDays: number): number {
+  return now - contentDays * DAY_MS;
+}
+
 /** The two windows of the forwarding buffer, for every WABA. In the order they run. */
 export function bufferRules(now: number, contentDays: number, deliveryDays: number): Rule[] {
-  const content = now - contentDays * DAY_MS;
+  const content = contentCutoff(now, contentDays);
   const delivery = now - deliveryDays * DAY_MS;
   return [
     {

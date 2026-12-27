@@ -6,6 +6,8 @@
 
 - A broadcast and its recipients are deleted when the content window (30 days by default) has passed since the broadcast
   finished, was cancelled or was halted. It used to count from its creation. One still running is kept, as before.
+- Its delivered, read and failed figures no longer drop when the events behind them pass the content window: they are
+  recorded on the recipients first. The events are deleted when they were.
 
 ### Conversation history for 2, 5 or 10 years
 

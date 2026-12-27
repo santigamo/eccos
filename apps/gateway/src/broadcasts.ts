@@ -17,6 +17,7 @@ import type {
   BroadcastStatus,
   BroadcastSummary,
 } from "@eccos/gateway-contract";
+import { ENDED_BROADCASTS } from "./retention";
 
 export type { BroadcastRecipientRow, BroadcastStatus, BroadcastSummary };
 
@@ -268,6 +269,15 @@ export const BROADCAST_SCHEMA = [
   `CREATE INDEX IF NOT EXISTS idx_broadcast_recipients_sending ON broadcast_recipients (updated_at) WHERE status = 'sending';`,
 ];
 
+/** What Meta reports about a sent message, each counted in `BroadcastSummary.delivery`. */
+const RECEIPTS = ["delivered", "read", "failed"] as const;
+/** `broadcast_recipients` columns added after the table shipped: 1 once the receipt's event was pruned, else NULL. */
+export const RECEIPT_COLUMNS = RECEIPTS.map((type) => `receipt_${type}`);
+
+/** The event of one receipt of recipient `r`, by `uq_inbound_status`. */
+const receiptEvent = (type: string) =>
+  `SELECT 1 FROM inbound_events e WHERE e.transport_message_id = r.message_id AND e.type = '${type}'`;
+
 const EMPTY_COUNTS: Record<RecipientStatus, number> = {
   queued: 0,
   sending: 0,
@@ -286,18 +296,19 @@ export function readBroadcast(sql: SqlStorage, id: string): BroadcastSummary | n
     .toArray()) {
     counts[entry.status as RecipientStatus] = Number(entry.n);
   }
-  const delivery = { delivered: 0, read: 0, failed: 0 };
-  for (const entry of sql
+  // Recorded or still an event, never both: Meta may repeat a receipt whose event was pruned.
+  const receipts = sql
     .exec(
-      `SELECT e.type AS type, COUNT(DISTINCT e.transport_message_id) AS n
-       FROM broadcast_recipients r JOIN inbound_events e ON e.transport_message_id = r.message_id
-       WHERE r.broadcast_id = ? AND r.message_id IS NOT NULL AND e.type IN ('delivered', 'read', 'failed')
-       GROUP BY e.type`,
+      `SELECT ${RECEIPTS.map((type) => `SUM(r.receipt_${type} IS NOT NULL OR EXISTS (${receiptEvent(type)})) AS ${type}`).join(", ")}
+       FROM broadcast_recipients r WHERE r.broadcast_id = ? AND r.message_id IS NOT NULL`,
       id,
     )
-    .toArray()) {
-    delivery[entry.type as keyof typeof delivery] = Number(entry.n);
-  }
+    .one();
+  const delivery = {
+    delivered: Number(receipts.delivered),
+    read: Number(receipts.read),
+    failed: Number(receipts.failed),
+  };
   return {
     id: String(row.id),
     status: row.status as BroadcastStatus,
@@ -354,6 +365,25 @@ export function sweepStaleRecipients(sql: SqlStorage, now: number): void {
      WHERE status = 'sending' AND updated_at <= ?`,
     now,
     now - STALE_SENDING_MS,
+  );
+}
+
+/**
+ * Keeps on each recipient the receipts whose events the sweep is about to delete (received before `cutoff`), so a
+ * broadcast that outlives them keeps its delivery figures. Runs in the sweep's transaction, before it deletes.
+ */
+export function recordReceipts(sql: SqlStorage, cutoff: number): void {
+  if (sql.exec(`SELECT 1 FROM inbound_events WHERE received_at < ? LIMIT 1`, cutoff).toArray().length === 0) return;
+  // A broadcast's events are newer than it, so only a kept one older than the window can lose any.
+  sql.exec(
+    `UPDATE broadcast_recipients AS r
+     SET ${RECEIPTS.map((type) => `receipt_${type} = COALESCE(r.receipt_${type}, (${receiptEvent(type)}))`).join(", ")}
+     WHERE r.broadcast_id IN (SELECT id FROM broadcasts WHERE created_at < ? AND NOT (${ENDED_BROADCASTS}))
+       AND r.message_id IS NOT NULL
+       AND (${RECEIPTS.map((type) => `EXISTS (${receiptEvent(type)} AND e.received_at < ?)`).join(" OR ")})`,
+    cutoff,
+    cutoff,
+    ...RECEIPTS.map(() => cutoff),
   );
 }
 
