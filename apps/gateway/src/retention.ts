@@ -13,6 +13,9 @@ export const SEND_KEY_TTL_MS = DAY_MS;
  */
 export const REDACTED_PAYLOAD = "";
 
+/** Ended broadcasts, aged from when they ended; an old row with no end date counts from its creation. */
+const ENDED_BROADCASTS = "COALESCE(finished_at, created_at) < ? AND status != 'running'";
+
 interface Rule {
   table: string;
   where: string;
@@ -62,10 +65,10 @@ export function bufferRules(now: number, contentDays: number, deliveryDays: numb
     // Recipients are phone numbers and message values: content, gone with the content window.
     {
       table: "broadcast_recipients",
-      where: "broadcast_id IN (SELECT id FROM broadcasts WHERE created_at < ? AND status != 'running')",
+      where: `broadcast_id IN (SELECT id FROM broadcasts WHERE ${ENDED_BROADCASTS})`,
       params: [content],
     },
-    { table: "broadcasts", where: "created_at < ? AND status != 'running'", params: [content] },
+    { table: "broadcasts", where: ENDED_BROADCASTS, params: [content] },
     // A scheduled send that has not ended is kept: the client asked for it.
     { table: "scheduled_sends", where: "updated_at < ? AND status NOT IN ('pending', 'sending')", params: [content] },
   ];

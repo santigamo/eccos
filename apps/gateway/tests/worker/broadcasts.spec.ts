@@ -450,6 +450,44 @@ describe("privacy", () => {
       expect(instance.sql.exec(`SELECT COUNT(*) AS n FROM broadcasts`).toArray()[0]?.n).toBe(0);
     });
   });
+
+  /** What a 30-day sweep leaves of a one-recipient broadcast with these dates, in days ago. */
+  async function sweep(status: string, createdDaysAgo: number, finishedDaysAgo: number | null) {
+    mockMeta();
+    await createdId(broadcast(["34600000001"]));
+    return runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      const now = Date.now();
+      const daysAgo = (days: number) => now - days * 86_400_000;
+      instance.sql.exec(
+        `UPDATE broadcasts SET status = ?, created_at = ?, finished_at = ?`,
+        status,
+        daysAgo(createdDaysAgo),
+        finishedDaysAgo === null ? null : daysAgo(finishedDaysAgo),
+      );
+      instance.pruneExpired(now, 30, 90);
+      const count = (table: string) => Number(instance.sql.exec(`SELECT COUNT(*) AS n FROM ${table}`).toArray()[0]?.n);
+      return { broadcasts: count("broadcasts"), recipients: count("broadcast_recipients") };
+    });
+  }
+  const KEPT = { broadcasts: 1, recipients: 1 };
+  const DELETED = { broadcasts: 0, recipients: 0 };
+
+  it("a broadcast created 40 days ago that finished 5 days ago is kept with its recipients", async () => {
+    expect(await sweep("completed", 40, 5)).toEqual(KEPT);
+  });
+
+  it.each(["completed", "cancelled", "halted"])("a %s broadcast that ended 31 days ago is deleted with its recipients", async (status) => {
+    expect(await sweep(status, 40, 31)).toEqual(DELETED);
+  });
+
+  it("a broadcast still running is kept, however old", async () => {
+    expect(await sweep("running", 40, null)).toEqual(KEPT);
+  });
+
+  it("an ended broadcast with no end date goes by its creation", async () => {
+    expect(await sweep("completed", 31, null)).toEqual(DELETED);
+    expect(await sweep("completed", 29, null)).toEqual(KEPT);
+  });
 });
 
 describe("review cases", () => {

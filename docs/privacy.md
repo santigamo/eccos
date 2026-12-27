@@ -91,6 +91,8 @@ retention model so message content ages out before the operational audit trail d
     The conversation store (`messages`, `contacts`) and the coexistence sync payloads below are
     outside this sweep: the conversation store is the record of the conversation itself, and its
     retention is the workspace's own window, not `CONTENT_RETENTION_DAYS`.
+    A **broadcast** and its recipients (phone numbers and send status) are deleted when this window
+    has passed since the broadcast ended (completed, cancelled or halted); one still running is kept.
   - **`DELIVERY_RETENTION_DAYS`** (default **90**): past it, the metadata-only terminal
     `deliveries` rows are deleted entirely.
   - **Coexistence sync payloads have fixed terms.** The raw copy (`sync_payloads` and

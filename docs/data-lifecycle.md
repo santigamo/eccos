@@ -159,7 +159,7 @@ Broadcasts (`broadcasts`, `broadcast_recipients`): each recipient's phone number
 and Meta's error when its send failed. A recipient's template values are deleted as soon as its
 send is attempted, and the broadcast's default values when it ends (each sent message keeps its
 request and its broadcast id in `outbound_messages`, like any send). A finished broadcast and its recipients are deleted with the content window
-(by the broadcast's `created_at`); a running one is kept until it finishes. `eraseByPhone`
+(by the broadcast's `finished_at`, or its `created_at` when an ended one has none); a running one is kept until it finishes. `eraseByPhone`
 removes the customer from every broadcast.
 
 Scheduled sends (`scheduled_sends`): the recipient, the template, its values, the status and

@@ -162,8 +162,9 @@ not yet attempted become `cancelled`; messages already sent are not recalled.
 
 Recipients and their values are message content. The broadcast's own copy of the values is
 deleted as soon as each message is attempted; the message itself is kept in your message log
-like any other send. Both, and the broadcast's recipients, are deleted with the rest of your
-content when the [retention window](/data-endpoints) passes. Erasing a customer removes them
+like any other send, and deleted with the rest of your content when the
+[retention window](/data-endpoints) passes. The broadcast and its recipients are deleted when that
+window has passed since the broadcast finished. Erasing a customer removes them
 from your broadcasts too.
 
 ## Meta's limits
