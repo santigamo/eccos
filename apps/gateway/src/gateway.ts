@@ -3293,6 +3293,24 @@ export class EccosGateway extends DurableObject<Env> {
     }
   }
 
+  /** The sends stored under another number than the one typed: Meta answers some with its own form of it (Brazil's ninth digit). */
+  private sentPairs(): { recipient: string; waId: string }[] {
+    return this.sql
+      .exec(
+        `SELECT DISTINCT s.recipient, m.wa_id FROM (
+           SELECT recipient, transport_message_id AS id FROM outbound_messages
+           UNION ALL SELECT recipient, message_id FROM broadcast_recipients
+           UNION ALL SELECT recipient, message_id FROM scheduled_sends
+         ) s JOIN messages m ON m.id = s.id WHERE s.recipient != m.wa_id`,
+      )
+      .toArray()
+      .flatMap((row) => {
+        const recipient = customerKeyOf(row.recipient as string);
+        const waId = customerKeyOf(row.wa_id as string);
+        return recipient && waId && recipient !== waId ? [{ recipient, waId }] : [];
+      });
+  }
+
   /**
    * Right-to-erasure (GDPR Art. 17): removes every trace of a customer — named by
    * phone number or by BSUID — from the data tables, within whatever is still
@@ -3302,6 +3320,7 @@ export class EccosGateway extends DurableObject<Env> {
    *  - the input and every stored id are normalized to a customer key (digits-only
    *    for a phone number, the BSUID whole) and compared for exact equality —
    *    pass the full international number;
+   *  - the number a send was typed with and the wa_id Meta answered it with are one customer;
    *  - `outbound_messages` rows are matched on `recipient` and deleted; their
    *    `transport_message_id`s (wamids) are collected first;
    *  - `inbound_events` rows are matched on `from`/`to`/`fromUserId`/`toUserId`
@@ -3343,6 +3362,8 @@ export class EccosGateway extends DurableObject<Env> {
       // One customer may be known by a phone number and by BSUIDs: erase them all.
       const keys = new Set([key]);
       const pendingPairs = this.pendingSyncPairs();
+      // A relay-only account stores no message to pair a send with.
+      const sentPairs = relay ? [] : this.sentPairs();
 
       // 1. Inbound events whose event JSON names the customer. Meta emits phone
       //    numbers digits-only and BSUIDs whole, so LIKE on the key is a safe
@@ -3353,6 +3374,7 @@ export class EccosGateway extends DurableObject<Env> {
       //    retention sweep drops it with the contact), so the phone/BSUID pairs
       //    these events carry join the key set until it stops growing.
       const wamids = new Set<string>();
+      const lookedUp = new Set<string>();
       const held = heldBatches(this.sql);
       const inboundIds = new Set<number>();
       for (let size = 0; size !== keys.size; ) {
@@ -3365,6 +3387,9 @@ export class EccosGateway extends DurableObject<Env> {
         }
         for (const pair of pendingPairs) {
           if (keys.has(pair.waId) || keys.has(pair.userId)) keys.add(pair.waId).add(pair.userId);
+        }
+        for (const { recipient, waId } of sentPairs) {
+          if (keys.has(recipient) || keys.has(waId)) keys.add(recipient).add(waId);
         }
         const patterns = [...keys].map((k) => `%${k}%`);
         const likes = patterns.map(() => "payload LIKE ?").join(" OR ");
@@ -3393,6 +3418,14 @@ export class EccosGateway extends DurableObject<Env> {
           if ("messageId" in ev && ev.messageId) wamids.add(ev.messageId);
           const pair = customerPairOf(ev);
           if (pair) keys.add(pair.waId).add(pair.userId);
+        }
+        for (const wamid of wamids) {
+          if (lookedUp.has(wamid)) continue;
+          lookedUp.add(wamid);
+          const row = this.sql.exec(`SELECT wa_id FROM messages WHERE id = ?`, wamid).toArray()[0];
+          // Never an empty key: every row that names nobody would match it.
+          const waId = row ? customerKeyOf(row.wa_id as string) : null;
+          if (waId) keys.add(waId);
         }
       }
       // 2. Outbound messages to that customer: collect wamids, then delete the rows.
@@ -3458,18 +3491,8 @@ export class EccosGateway extends DurableObject<Env> {
         counts.outboundMessagesDeleted++;
       }
 
-      // A send is stored under the wa_id Meta answered with, which can differ from the typed number, so the
-      // collected wamids also name those wa_ids, and with them any BSUID known to be theirs.
-      const customers = new Set(keys);
-      for (const wamid of wamids) {
-        const row = this.sql.exec(`SELECT wa_id FROM messages WHERE id = ?`, wamid).toArray()[0];
-        if (row) customers.add(row.wa_id as string);
-      }
-      for (const row of this.sql.exec(`SELECT user_id FROM customer_ids WHERE wa_id IN ${JSON_IDS}`, JSON.stringify([...customers])).toArray()) {
-        customers.add(row.user_id as string);
-      }
       // Applying the raw sync payloads left must not bring this customer back.
-      for (const k of customers) {
+      for (const k of keys) {
         this.sql.exec(`DELETE FROM customer_ids WHERE wa_id = ? OR user_id = ?`, k, k);
         if (remembers) this.sql.exec(`INSERT OR IGNORE INTO erased_numbers (digits, erased_at) VALUES (?, ?)`, k, Date.now());
       }
@@ -3486,7 +3509,7 @@ export class EccosGateway extends DurableObject<Env> {
           continue;
         }
         if (!Array.isArray(batch.events)) continue;
-        const kept = batch.events.filter((ev) => !erasureTargetsEvent(ev, customers, wamids));
+        const kept = batch.events.filter((ev) => !erasureTargetsEvent(ev, keys, wamids));
         if (kept.length === batch.events.length) continue;
         if (kept.length > 0) {
           const keptPhoneIds = new Set(
@@ -3515,14 +3538,14 @@ export class EccosGateway extends DurableObject<Env> {
 
       // 4b. Held batches (held-webhooks.ts): a release would bring the customer back.
       for (const batch of held) {
-        const kept = batch.events.filter((ev) => !erasureTargetsEvent(ev, customers, wamids));
+        const kept = batch.events.filter((ev) => !erasureTargetsEvent(ev, keys, wamids));
         if (kept.length === batch.events.length) continue;
         counts.inboundEventsDeleted += batch.events.length - kept.length;
         replaceHeld(this.sql, batch.id, kept);
       }
 
       // 5. The conversation store: every message to or from the customer, and its contact.
-      const waIdList = JSON.stringify([...customers]);
+      const waIdList = JSON.stringify([...keys]);
       const mediaIds = this.mediaIdsOf(`wa_id IN ${JSON_IDS}`, waIdList);
       const messages = this.sql.exec(`DELETE FROM messages WHERE wa_id IN ${JSON_IDS} RETURNING id`, waIdList).toArray();
       counts.messagesDeleted = messages.length;
@@ -5235,7 +5258,8 @@ const namesNobody = (e: Record<string, unknown>): boolean => CUSTOMER_FIELDS.eve
 
 /** True when a normalized event names one of the erased customer's keys, Meta's error text included. */
 function eventNamesCustomer(e: Record<string, unknown>, keys: Set<string>): boolean {
-  if (typeof e.errorMessage === "string" && textNamesCustomer(e.errorMessage, keys)) return true;
+  // Only of an event that names nobody: another customer's message whose error quotes the number is still theirs.
+  if (namesNobody(e) && typeof e.errorMessage === "string" && textNamesCustomer(e.errorMessage, keys)) return true;
   return CUSTOMER_FIELDS.some(
     (field) => typeof e[field] === "string" && keys.has(customerKeyOf(e[field] as string) ?? ""),
   );
