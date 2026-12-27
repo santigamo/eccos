@@ -44,16 +44,20 @@ Meta 2xx that carries no message id.
 A `402` answers every send of a workspace whose sending is paused because its subscription ended
 or it was paused: messages, [broadcasts](/bulk-sending) and [scheduled sends](/scheduled-sends).
 Nothing reaches Meta. A failed payment that is still being retried never pauses sending. Incoming
-messages are still received, and sending works again as soon as the subscription is active.
+messages are still received, and sending works again as soon as the subscription is active. Events
+that arrive while it is paused are held, not forwarded to your webhook, until an owner or admin
+[replays them](/webhooks#a-paused-workspace).
 
 A `403` with `account_suspended` answers every send of a workspace Eccos suspended for a policy
 reason, whatever its subscription: messages, broadcasts and scheduled sends. Nothing reaches Meta,
-events are kept but not pushed to your webhook, and no number can be connected. Contact support.
+events are kept but not pushed to your webhook, and no number can be connected. Contact support
+([santi@eccos.chat](mailto:santi@eccos.chat)).
 
 A `403` with `waba_suspended` answers every send of one WABA that Eccos suspended for a policy reason:
 messages, read receipts, broadcasts and scheduled sends. Nothing reaches Meta. The WABA still
 receives, its events still reach your webhook, and your other WABAs keep sending. Removing it or
-connecting it again does not lift the suspension. Contact support.
+connecting it again does not lift the suspension. Contact support
+([santi@eccos.chat](mailto:santi@eccos.chat)).
 
 Eccos does not validate the message itself (template name, parameters, media). Meta does, and
 its verdict comes back as a `502`.
@@ -70,6 +74,11 @@ it is approximate rather than an exact global counter. Over the limit you get `4
 
 [Read receipts and typing indicators](/sending-messages#read-receipts-and-typing) have a limit of the
 same size, counted apart, so they never use up the messages you can send.
+
+Some reads have their own limit: **120 requests per minute per account and WABA**, shared by the
+[events read](/data-endpoints#events), a WABA's [health](/wabas#health-of-a-waba) and, in a
+[relay-only](/relay-only) workspace only, [media downloads](/data-endpoints#relay-only-accounts).
+It is approximate too, and over it you get the same `429` body.
 
 ## Export cooldown
 

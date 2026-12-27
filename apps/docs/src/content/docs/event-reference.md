@@ -33,7 +33,7 @@ event, not an id the send call returned. Ignore ids you don't know if you only t
 
 `broadcastId` names the [broadcast](/bulk-sending) that sent the message, and `scheduleKey` the
 [scheduled send](/scheduled-sends) that sent it, the same way. Both are absent for other
-sends, and once the message has left the [retention window](/data-endpoints).
+sends, and once the message has left the [retention window](/data-endpoints#how-long-eccos-keeps-data).
 
 ## `reply`: incoming text, button taps and list choices
 

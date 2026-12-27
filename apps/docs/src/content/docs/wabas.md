@@ -25,8 +25,8 @@ that reference, and `phoneNumberId` keeps the WABA that holds that number.
 |---|---|
 | `pending` | Being set up; Eccos keeps trying on its own |
 | `active` | Connected: sends and receives |
-| `failed` | Setup stopped; `reason` says why. Connect the number again |
-| `disconnected` | Meta removed access; `reason` gives Meta's cause. Connect the number again |
+| `failed` | Setup stopped; `reason` says why. Connect the number again, except after `coexistence_expired` or `coexistence_unconfirmed`: write to support first |
+| `disconnected` | Meta removed access; `reason` gives Meta's cause. Connect the number again, except for `account_disabled` or `account_deleted`, where that does not help |
 
 `reason` is present only when there is one, as a code:
 
@@ -35,8 +35,8 @@ that reference, and `phoneNumberId` keeps the WABA that holds that number.
 | `awaiting_phone_number` | `pending` | Connected with no business phone number yet; add one in WhatsApp Manager |
 | `meta_subscription_failed` | `pending`, `failed` | Meta refused to subscribe Eccos to the WABA's webhooks |
 | `coexistence_failed` | `pending`, `failed` | The WhatsApp Business app sync could not be started |
-| `coexistence_expired` | `failed` | The 24-hour history sync window closed; onboard the customer again |
-| `coexistence_unconfirmed` | `failed` | Meta never confirmed a sync that can only be asked once; onboard the customer again |
+| `coexistence_expired` | `failed` | The 24-hour history sync window closed; write to support ([santi@eccos.chat](mailto:santi@eccos.chat)) before connecting again |
+| `coexistence_unconfirmed` | `failed` | Meta never confirmed a sync that can only be asked once; write to support ([santi@eccos.chat](mailto:santi@eccos.chat)), who can finish the connection. Do not connect the number again, here or in another workspace |
 | `reconnect_required` | `failed` | Connect the number again |
 | `setup_failed` | `pending`, `failed` | Any other setup failure |
 | `account_deleted`, `partner_removed`, `app_uninstalled`, `account_disabled`, `not_found`, `token_invalid`, `no_permission` | `disconnected` | Meta's cause |
@@ -111,7 +111,7 @@ failed attempt `error` says why: `http_error` (your endpoint answered `httpStatu
 
 | `reason` | `health` | Meaning |
 |---|---|---|
-| `not_connected` | `unhealthy` | `status` is `failed` or `disconnected`: nothing is received or sent |
+| `not_connected` | `unhealthy` | `status` is `failed` or `disconnected`: nothing is sent. A `disconnected` WABA still stores and forwards what Meta delivers; a `failed` one holds it for up to 3 days, and delivers it if the WABA becomes `active` in time |
 | `setting_up` | `degraded` | `status` is `pending`, or the number is still being handed over from an account that removed it |
 | `circuit_open` | `unhealthy` | Your endpoint kept failing; Eccos paused forwarding and retries soon |
 | `batch_failed` | `unhealthy` | A batch failed for good in the last 24 hours |
