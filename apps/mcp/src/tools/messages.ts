@@ -1,5 +1,6 @@
 import type { InboundRow, OutboundRow } from "@eccos/gateway-contract";
 import { z } from "zod";
+import { FORWARD_STATUSES } from "./deliveries";
 import { metaErrorTitle } from "./meta-errors";
 import { offer } from "./next";
 import { ToolError, defineTool } from "./registry";
@@ -7,8 +8,8 @@ import { cursorInput, cursorOf, timeInput, trafficWaba, wabaIdInput } from "./sc
 import { relayOnlyNote, withNote } from "./storage";
 import { isoAt } from "./time";
 
-const OUTBOUND_STATUSES = ["sent", "failed"];
-const FORWARD_STATUSES = ["pending", "delivered", "failed", "held"];
+const DIRECTIONS = ["inbound", "outbound"] as const;
+const OUTBOUND_STATUSES = ["sent", "failed"] as const;
 /** Rows read per gateway call while filtering here, and how many calls one page may take. */
 const SCAN_PAGE = 100;
 const SCAN_PAGES = 5;
@@ -16,7 +17,7 @@ const TITLE_MAX = 200;
 
 const messageRow = z.object({
   id: z.number(),
-  direction: z.enum(["inbound", "outbound"]),
+  direction: z.enum(DIRECTIONS),
   type: z.string(),
   messageId: z.string().nullable().describe("The wamid; on an inbound sent/delivered/read/failed event, the send's it is about."),
   phoneNumberId: z.string().nullable(),
@@ -142,10 +143,10 @@ export const messagesList = defineTool({
   ].join(" "),
   inputSchema: z.object({
     wabaId: wabaIdInput,
-    direction: z.enum(["inbound", "outbound"]),
+    direction: z.enum(DIRECTIONS),
     messageId: z.string().trim().min(1).max(200).optional().describe("One wamid."),
     status: z
-      .enum(["sent", "failed", "pending", "delivered", "held"])
+      .enum([...OUTBOUND_STATUSES, ...FORWARD_STATUSES])
       .optional()
       .describe("Outbound: sent or failed. Inbound: the forward's pending, delivered, failed or held."),
     type: z.string().trim().min(1).max(40).optional().describe("Inbound: message, reply, delivered, failed... Outbound: template, text..."),
@@ -168,7 +169,7 @@ export const messagesList = defineTool({
     const { gateway } = deps.for("view");
     const [waba, note] = await Promise.all([trafficWaba(deps, actor, input.wabaId), relayOnlyNote(deps, actor)]);
     const inboundCall = input.direction === "inbound";
-    const allowed = inboundCall ? FORWARD_STATUSES : OUTBOUND_STATUSES;
+    const allowed: readonly string[] = inboundCall ? FORWARD_STATUSES : OUTBOUND_STATUSES;
     if (input.status !== undefined && !allowed.includes(input.status)) {
       throw new ToolError(`status "${input.status}" does not apply to ${input.direction} messages; use one of ${allowed.join(", ")}.`);
     }
