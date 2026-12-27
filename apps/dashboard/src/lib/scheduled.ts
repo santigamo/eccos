@@ -1,19 +1,12 @@
 import type { BulkSendRefusal, ScheduledSend, ScheduledStatus } from "@eccos/gateway-contract";
+import { SCHEDULED_STATUSES } from "@eccos/gateway-contract/closed-lists";
 import { type ScheduledCopy, en } from "../messages/scheduled/en";
 
 /**
- * How the console reads a scheduled send. Pure and type-only on the contract, so it
- * runs under plain `bun test`.
+ * How the console reads a scheduled send. Pure, so it runs under plain `bun test`.
  */
 
-export const SCHEDULED_STATUSES: readonly ScheduledStatus[] = [
-  "pending",
-  "sending",
-  "sent",
-  "failed",
-  "unknown",
-  "cancelled",
-];
+export { SCHEDULED_STATUSES };
 
 /** No scheduled send under any status: the page opens with its first-run block. */
 export function scheduledFirstRun(counts: Record<ScheduledStatus, number>): boolean {
