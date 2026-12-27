@@ -660,8 +660,8 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   ): Promise<{ ok: true; savedAt: number; changed: boolean }> {
     const account = requireAccountId(accountId, "accountId is required");
     const url = input.url === null ? null : validateSubscriberUrl(input.url);
-    const { changed, wabaIds } = await getControlPlaneStub(this.env).setAccountWebhook(account, { ...input, url });
-    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).accountTargetChanged(account, url)));
+    const { changed, before, wabaIds } = await getControlPlaneStub(this.env).setAccountWebhook(account, { ...input, url });
+    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).accountTargetChanged(account, before)));
     const unwoken = woken.filter((result) => result.status === "rejected").length;
     console.log(JSON.stringify({ level: "info", area: "rpc", event: "account_webhook_set", accountId: account, changed, unwoken }));
     return { ok: true, savedAt: Date.now(), changed };

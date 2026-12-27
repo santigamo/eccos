@@ -1498,11 +1498,12 @@ export class EccosGateway extends DurableObject<Env> {
     this.sql.exec(`UPDATE send_keys SET result = ? WHERE account_id = ? AND key IN (?, ?)`, stored, accountId, key, sendKeyHash(key));
   }
 
-  saveConfig(entries: Record<string, string>): void {
+  /** `accountUrl` as in `setSubscriberConfig`; only read when `entries` has a target. */
+  saveConfig(entries: Record<string, string>, accountUrl: string | null = null): void {
     const url = entries.SUBSCRIBER_WEBHOOK_URL;
     let urlChanged = false;
     this.ctx.storage.transactionSync(() => {
-      if (url !== undefined) urlChanged = this.forwardsTo(url);
+      if (url !== undefined) urlChanged = this.forwardsTo(url, this.localTarget()?.url ?? accountUrl);
       for (const [k, v] of Object.entries(entries)) {
         this.sql.exec(`INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)`, k, v);
       }
@@ -1610,7 +1611,7 @@ export class EccosGateway extends DurableObject<Env> {
       throw new Error("invalid subscriber secret: pass null to clear it, never an empty string");
     }
     this.ctx.storage.transactionSync(() => {
-      this.forwardsTo(url ?? accountUrl);
+      this.forwardsTo(url ?? accountUrl, this.localTarget()?.url ?? accountUrl);
       const put = (key: string, value: string): void => {
         this.sql.exec(`INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)`, key, value);
       };
@@ -1631,11 +1632,20 @@ export class EccosGateway extends DurableObject<Env> {
     if (url !== null || this.hasPendingDeliveries()) this.wakeNow();
   }
 
-  /** The account's target changed, its URL (now `url`) or only its secret: a WABA without its own gets a fresh try at it. */
-  accountTargetChanged(accountId: string, url: string | null): void {
+  /**
+   * The account's target changed, its URL (`before` until now) or only its secret: a WABA without its own
+   * gets a fresh try at it. The URL is read here, as notices of two quick saves can arrive in any order.
+   */
+  async accountTargetChanged(accountId: string, before: string | null): Promise<void> {
+    let url: string | null;
+    let seen: number;
+    do {
+      seen = this.urlChanges;
+      ({ url } = await getControlPlaneStub(this.env).accountWebhook(accountId));
+    } while (this.urlChanges !== seen);
     const owner = this.ownerAccount();
     if ((owner !== null && owner !== accountId) || this.localTarget()) return;
-    this.forwardsTo(url);
+    this.forwardsTo(url, before);
     this.resetCircuit("config");
     if (this.hasPendingDeliveries()) this.wakeNow();
   }
@@ -1647,11 +1657,14 @@ export class EccosGateway extends DurableObject<Env> {
   /**
    * Notes the URL this WABA forwards to. When it is another one, what pending batches spent on the
    * old one says nothing about it, so they start again, due now. Returns whether it changed.
+   * `before` is the one in use until now, for an object that has noted none yet.
    */
-  private forwardsTo(url: string | null): boolean {
-    if (this.countedUrl() === (url ?? "")) return false;
-    this.urlChanges++;
+  private forwardsTo(url: string | null, before: string | null): boolean {
+    const noted = this.countedUrl();
+    if (noted === (url ?? "")) return false;
     this.sql.exec("INSERT OR REPLACE INTO ops_state (key, value) VALUES (?, ?)", FORWARD_URL_KEY, url ?? "");
+    if ((noted ?? before ?? "") === (url ?? "")) return false;
+    this.urlChanges++;
     this.sql.exec(
       "UPDATE deliveries SET attempts = 0, last_error = NULL, retry_started_at = NULL, next_attempt_at = ? WHERE status = 'pending'",
       Date.now(),
@@ -2453,13 +2466,9 @@ export class EccosGateway extends DurableObject<Env> {
     }
     const target = this.localTarget() ?? route.target;
     const url = target?.url ?? null;
-    // An object from before the URL was noted starts from the one in use: nothing says it changed.
-    if (this.countedUrl() === undefined) {
-      this.sql.exec("INSERT INTO ops_state (key, value) VALUES (?, ?)", FORWARD_URL_KEY, url ?? "");
-    } else if (this.urlChanges === urlChanges) {
-      // Saved during the read, a newer URL is already noted and this one may be the old.
-      if (this.forwardsTo(url)) this.resetCircuit("config");
-    }
+    // Saved during the read, a newer URL is already noted and this one may be the old.
+    // With none noted yet, nothing says it changed.
+    if (this.urlChanges === urlChanges && this.forwardsTo(url, url)) this.resetCircuit("config");
     return target;
   }
 
