@@ -164,9 +164,13 @@ it("delete removes that one translation, never the whole name", async () => {
 
 const CHANGES = [["edit", edit], ["delete", remove]] as const;
 
-it.each(CHANGES)("%s drops the cached copy, so the next send reads the new one", async (_, change) => {
+it.each([
+  ["edit", edit, undefined, 200],
+  ["delete", remove, undefined, 200],
+  ["edit of unknown outcome", edit, () => refusal(2, 503), 502],
+] as const)("%s drops the cached copy, so the next send reads the new one", async (_, change, write, status) => {
   let text = "old";
-  mockGraph({ list: () => Response.json({ data: [{ id: "77", name: "promo", language: "es", components: [{ type: "BODY", text }] }] }) });
+  mockGraph({ write, list: () => Response.json({ data: [{ id: "77", name: "promo", language: "es", components: [{ type: "BODY", text }] }] }) });
   const cached = () =>
     runInDurableObject(gatewayStub(), (instance) =>
       (instance as unknown as { templateDefinitions: TemplateDefinitions }).templateDefinitions.get("promo", "es"),
@@ -174,7 +178,7 @@ it.each(CHANGES)("%s drops the cached copy, so the next send reads the new one",
   await cached();
   text = "new";
   expect(await cached()).toEqual([{ type: "BODY", text: "old" }]);
-  expect((await change()).status).toBe(200);
+  expect((await change()).status).toBe(status);
   expect(await cached()).toEqual([{ type: "BODY", text: "new" }]);
 });
 
@@ -206,6 +210,7 @@ describe.each(CHANGES)("%s checks whose template it is", (_, change) => {
     ["the id's read times out", { node: () => Promise.reject(new Error("timed out")) }],
     ["the id's read is not JSON", { node: () => new Response("<html>") }],
     ["the list fails", { list: () => refusal(2, 500) }],
+    ["the list is not JSON", { list: () => new Response("<html>") }],
   ])("502, with nothing unknown and no write, when %s", async (_case, graph) => {
     const spy = mockGraph(graph);
     const res = await change();
@@ -330,6 +335,20 @@ it.each([
   expect(res.status).toBe(404);
   expect(await res.json()).toEqual({ ok: false, error: "WABA is not configured" });
   expect(graph).not.toHaveBeenCalled();
+});
+
+it("refuses text that is not UTF-8 instead of sending it altered", async () => {
+  const graph = mockGraph();
+  const latin1 = Uint8Array.from(JSON.stringify({ ...FLOW, name: "ma\u00f1ana" }), (char) => char.charCodeAt(0));
+  const res = await request("POST", `${PATH}/templates`, latin1);
+  expect(res.status).toBe(400);
+  expect(await res.json()).toEqual({ ok: false, error: "invalid body" });
+  expect(graph).not.toHaveBeenCalled();
+});
+
+it("a sample draws on the rate limit before its file is read: over both limits, it is a 429", async () => {
+  limiters.SEND_RATE_LIMITER = { limit: async () => ({ success: false }) };
+  expect((await upload(new Uint8Array(5 * 1024 * 1024 + 1))).status).toBe(429);
 });
 
 describe("the body's size", () => {

@@ -80,7 +80,8 @@ same size, counted apart, so they never use up the messages you can send.
 
 [Template writes](/sending-messages#create-a-template) (create, edit, delete and sample upload) share
 another limit of that size, also counted apart from messages. An edit or delete of a template that is
-not in the WABA counts; a request refused with any other `400`, `404` or `413` does not.
+not in the WABA counts, and so does a sample refused for its size; a request refused with any other
+`400`, `404` or `413` does not.
 
 ## Export cooldown
 

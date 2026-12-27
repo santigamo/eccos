@@ -80,7 +80,7 @@ async function openWrite(c: AppContext, event: string): Promise<Write | Response
   return { accountId, wabaId: waba.wabaId, cfg, answer, refuse };
 }
 
-/** Per location and eventually consistent, like the send limit; the last check before Meta is called. */
+/** Per location and eventually consistent, like the send limit. */
 async function rateLimited(c: AppContext, { accountId, wabaId, refuse }: Write): Promise<Response | null> {
   return (await checkTemplateRate(c.env, accountId, wabaId)) ? null : refuse(429, "rate limited", "rate_limited");
 }
@@ -104,7 +104,7 @@ async function templateBody(c: AppContext, write: Write, fields: string[]): Prom
   if (bytes instanceof Response) return bytes;
   let body: unknown;
   try {
-    body = JSON.parse(new TextDecoder().decode(bytes));
+    body = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes));
   } catch {
     body = null;
   }
@@ -183,7 +183,7 @@ async function changeOwn(
   const name = await ownTemplateName(write, templateId);
   if (name instanceof Response) return name;
   const result = await change(templateId, name);
-  if (result.ok) await forget(c, write, name);
+  if (result.ok || sendOutcomeUnknown(result)) await forget(c, write, name);
   return settle(write, result);
 }
 
@@ -196,6 +196,9 @@ async function sampleRoute(c: AppContext): Promise<Response> {
   const mimeType = c.req.header("content-type")?.split(";")[0]?.trim().toLowerCase() ?? "";
   const format = Object.keys(HEADER_SAMPLES).filter(isHeaderMediaFormat).find((key) => HEADER_SAMPLES[key].types.includes(mimeType));
   if (!format) return write.refuse(400, `unsupported Content-Type: expected ${SAMPLE_TYPES.join(", ")}`, "invalid_file");
+  // Before the file is read into memory.
+  const limited = await rateLimited(c, write);
+  if (limited) return limited;
   const bytes = await readBody(c, write, HEADER_SAMPLES[format].maxMb * 1024 * 1024);
   if (bytes instanceof Response) return bytes;
   let file: UploadFile;
@@ -204,8 +207,6 @@ async function sampleRoute(c: AppContext): Promise<Response> {
   } catch (error) {
     return write.refuse(400, (error as Error).message, "invalid_file");
   }
-  const limited = await rateLimited(c, write);
-  if (limited) return limited;
   const uploaded = await uploadTemplateSample(write.cfg, appId, file);
   return settle(write, uploaded.ok ? { ok: true, data: uploaded } : uploaded);
 }

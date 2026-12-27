@@ -75,11 +75,12 @@ export async function findTemplate(
     const result = await listTemplates(cfg, 100, { fields, name, after });
     if (!result.ok) return result;
     const body = result.data as { data?: unknown; paging?: { next?: unknown; cursors?: { after?: unknown } } } | null;
-    const rows = Array.isArray(body?.data) ? (body.data as Record<string, unknown>[]) : [];
-    const template = rows.find((row) => row?.name === name && row?.language === language);
+    // An unreadable answer is Meta's failure, never proof that the template does not exist.
+    if (!Array.isArray(body?.data)) return { ok: false, status: 200, error: result.data };
+    const template = (body.data as Record<string, unknown>[]).find((row) => row?.name === name && row?.language === language);
     if (template) return { ok: true, template };
-    const cursor = body?.paging?.cursors?.after;
-    if (typeof body?.paging?.next !== "string" || typeof cursor !== "string") break;
+    const cursor = body.paging?.cursors?.after;
+    if (typeof body.paging?.next !== "string" || typeof cursor !== "string") break;
     after = cursor;
   }
   return { ok: true, template: null };

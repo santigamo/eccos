@@ -397,6 +397,11 @@ describe("findTemplate", () => {
     expect(requests).toHaveLength(10);
   });
 
+  it("takes an answer that is no list for a failure, not for a missing template", async () => {
+    stubFetch(() => new Response("<html>"));
+    expect(await findTemplate(CFG, "promo", "es", ["name", "language"])).toEqual({ ok: false, status: 200, error: null });
+  });
+
   it("passes a Graph failure through", async () => {
     stubFetch(() => Response.json({ error: { code: 80008 } }, { status: 400 }));
     expect(await findTemplate(CFG, "promo", "es", ["name", "language"])).toMatchObject({ ok: false, status: 400 });
