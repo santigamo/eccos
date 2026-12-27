@@ -104,6 +104,7 @@ function call({ path, method = "POST", headers = {}, body }: Call) {
 }
 
 const MSG = `/v1/wabas/${TEST_WABA_ID}/messages`;
+const TEMPLATES = `/v1/wabas/${TEST_WABA_ID}/templates`;
 const exportCall = () => call({ path: `/v1/wabas/${TEST_WABA_ID}/export`, method: "GET" });
 const text = (to = "34600000000") => ({
   to,
@@ -244,6 +245,15 @@ describe("errors-and-rate-limits.md error table", () => {
         undefined,
         `/v1/wabas/${TEST_WABA_ID}/phones/PN_NOPE/messages`,
       ),
+    "[Template](/sending-messages#create-a-template) field the call does not take": () =>
+      send({ name: "t", bodyText: "Hi" }, undefined, TEMPLATES),
+    "[Header sample](/sending-messages#upload-a-header-sample) of another type": () =>
+      send("GIF89a", { "content-type": "image/gif" }, `/v1/wabas/${TEST_WABA_ID}/template-samples`),
+    "Template not in this WABA": () => {
+      mockMeta(() => json({ error: { code: 100 } }, 400));
+      return send({ components: [] }, undefined, `${TEMPLATES}/77`);
+    },
+    "Template body or header sample too large": () => send("x".repeat(256 * 1024 + 1), undefined, TEMPLATES),
     "Idempotency key in progress or unknown outcome": async () => {
       mockMeta(() => json({}, 503));
       await send(text(), { "idempotency-key": "k" });
@@ -280,8 +290,12 @@ describe("errors-and-rate-limits.md error table", () => {
       const body = (await res.json()) as { ok: boolean; error: unknown };
       expect(body.ok).toBe(false);
       const [literal] = codeSpans(errorCell);
-      if (literal?.startsWith('"'))
-        expect(body.error).toBe(JSON.parse(literal));
+      if (literal?.startsWith('"')) {
+        // <placeholders> stand for any text.
+        const parts = (JSON.parse(literal) as string).split(/<[^>]+>/);
+        if (parts.length === 1) expect(body.error).toBe(parts[0]);
+        else for (const part of parts) expect(body.error).toContain(part);
+      }
       if (status === 409)
         expect(body.error).toBe(
           JSON.parse(
@@ -621,6 +635,35 @@ describe("sending-messages.md", () => {
       expect(body.recipient).toBe(BSUID);
       expect(body).not.toHaveProperty("to");
     }
+  });
+
+  it("sends the documented template writes to Meta, and answers the documented handle", async () => {
+    const examples = fences(sendingMd).filter((f) => f.lang === "sh").map((f) => f.code);
+    expect(examples).toHaveLength(4);
+    const [created, edited, deleted, sample] = examples.map((code) => ({
+      method: code.match(/-X (\w+)/)![1]!,
+      path: code.match(/api\.eccos\.chat(\S+)/)![1]!.replace("$WABA_ID", TEST_WABA_ID).replace("$TEMPLATE_ID", "77"),
+      headers: { "content-type": code.match(/Content-Type: ([^"]+)/)?.[1] },
+      body: code.match(/-d '([\s\S]*)'/)?.[1],
+    }));
+    const handle = (JSON.parse(sendingMd.match(/`(\{"ok":true,"handle":[^`]+\})`/)![1]!) as { handle: string }).handle;
+    const meta = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url.includes("/uploads?")) return json({ id: "upload:S1" });
+      if (url.includes("/upload:S1")) return json({ h: handle });
+      if (init?.method !== "GET") return json({ success: true });
+      const template = { id: "77", name: "visit_reminder", language: "en_US" };
+      return json(url.includes("/message_templates") ? { data: [template] } : template);
+    });
+    for (const { body, ...example } of [created!, edited!]) {
+      meta.mockClear();
+      expect((await call({ ...example, body })).status).toBe(200);
+      expect(JSON.parse(String(meta.mock.calls.at(-1)![1]?.body))).toEqual(JSON.parse(body!));
+    }
+    expect((await call(deleted!)).status).toBe(200);
+    expect(meta.mock.calls.at(-1)![1]?.method).toBe("DELETE");
+    const uploaded = await call({ ...sample!, body: "png bytes" });
+    expect(await uploaded.json()).toEqual({ ok: true, handle });
   });
 
   it("returns Meta's templates response unchanged and clamps limit to 1..1000 (default 100)", async () => {

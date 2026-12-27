@@ -1,11 +1,13 @@
 import type { WabaDisconnectReason } from "@eccos/gateway-contract";
+import { REDACTED_PAYLOAD } from "./retention";
 
 // Platform notices tell the account's webhook that a WABA connected or disconnected, that the
 // operator suspended it or lifted that, or that Meta changed one of its templates' status. They are not `WhatsAppCallbackEvent`s: the control plane
 // queues one in the transaction that changes the WABA (or as Meta's webhook arrives), hands it to
 // the WABA's Durable Object, and the cron retries what did not get there. The object queues it as
-// a batch of its own in `deliveries`. Only platforms get them (`accounts.platform_enabled_at`):
-// another subscriber never asked.
+// a batch of its own in `deliveries`. An account gets them when it is a platform
+// (`accounts.platform_enabled_at`) or asked for them (`accounts.notices_enabled_at`), except at a
+// WABA's own target that takes messages only (`EccosGateway.acceptNotice`).
 
 /** A notice not handed over within this long is dropped, well inside the deliveries' retention. */
 export const NOTICE_RETENTION_MS = 7 * 24 * 3600_000;
@@ -45,14 +47,35 @@ export const WABA_NOTICE_HANDOFFS_SCHEMA = `CREATE TABLE IF NOT EXISTS waba_noti
   next_attempt_at INTEGER NOT NULL DEFAULT 0
 );`;
 
-/** Queues the notice when the account is a platform; true when it did. */
+const NOTICE_TYPES: Record<PlatformNotice["type"], true> = {
+  waba_connected: true,
+  waba_disconnected: true,
+  waba_suspended: true,
+  waba_unsuspended: true,
+  template_status: true,
+};
+
+/**
+ * On a WABA's object: leaves no notice in `deliveries` that could still go out, never touching a batch
+ * of events. The ones waiting or held for billing go; a finished one stays in the log without its
+ * payload, which is what every retry refuses.
+ */
+export function discardNotices(sql: SqlStorage): void {
+  const isNotice = `phone_number_id IS NULL
+    AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.events[0].type') END IN (SELECT value FROM json_each(?))`;
+  const types = JSON.stringify(Object.keys(NOTICE_TYPES));
+  sql.exec(`DELETE FROM deliveries WHERE status IN ('pending', 'held') AND ${isNotice}`, types);
+  sql.exec(`UPDATE deliveries SET payload = ? WHERE status IN ('delivered', 'failed') AND ${isNotice}`, REDACTED_PAYLOAD, types);
+}
+
+/** Queues the notice when the account is a platform or has notices on; true when it did. */
 export function queueNotice(sql: SqlStorage, accountId: string, wabaId: string, notice: PlatformNotice): boolean {
   // RETURNING, not rowsWritten: an INSERT ... SELECT that inserts nothing still reports a row written.
   return (
     sql
       .exec(
         `INSERT INTO waba_notice_handoffs (account_id, waba_id, notice, created_at)
-         SELECT ?, ?, ?, ? FROM accounts WHERE account_id = ? AND platform_enabled_at IS NOT NULL
+         SELECT ?, ?, ?, ? FROM accounts WHERE account_id = ? AND (platform_enabled_at IS NOT NULL OR notices_enabled_at IS NOT NULL)
          RETURNING account_id`,
         accountId,
         wabaId,

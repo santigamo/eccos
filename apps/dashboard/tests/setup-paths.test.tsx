@@ -229,9 +229,25 @@ describe("path B: connect my tool", () => {
   test("the address is saved as the forwarding target, and the live test starts listening", async () => {
     const host = await wizard();
     await toTest(host);
-    expect(calls.setSubscriberConfig?.[0]).toEqual({ data: { url: "https://hook.eu2.make.com/abc", wabaId: "100" } });
+    expect(calls.setSubscriberConfig?.[0]).toMatchObject({ data: { url: "https://hook.eu2.make.com/abc", wabaId: "100" } });
     expect(heading(host)).toBe("Now send a WhatsApp to your number");
     expect(host.textContent).toContain("Waiting for a message on your number");
+  });
+
+  // Their flows take every POST for a customer's message; the customer's own system does not.
+  test.each([
+    ["Make", true],
+    ["n8n", true],
+    ["Zapier", true],
+    ["My own system", false],
+  ])("%s is saved as a target that takes messages only: %p", async (tool, messagesOnly) => {
+    const host = await wizard();
+    await press(host, "Connect it to my tool");
+    await press(host, tool);
+    stubs.setSubscriberConfig = ok({ ok: true, savedAt: START });
+    await type(host.querySelector<HTMLInputElement>('input[type="url"]') as HTMLInputElement, "https://hooks.example.com/abc");
+    await press(host, "Save and test");
+    expect(calls.setSubscriberConfig).toEqual([{ data: { url: "https://hooks.example.com/abc", wabaId: "100", messagesOnly } }]);
   });
 
   test("your tool doesn't answer: the refusal with its status, then Try again listens afresh", async () => {

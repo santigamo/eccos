@@ -320,6 +320,15 @@ describe("ForwardingTargetPanel", () => {
     expect(configured).not.toContain("Use the workspace target");
   });
 
+  test("holds what else the target gets under Save, outside the form", () => {
+    const html = renderToStaticMarkup(
+      <ForwardingTargetPanel config={CONFIGURED}>
+        <p>besides</p>
+      </ForwardingTargetPanel>,
+    );
+    expect(html).toMatch(/>Save<.*<\/form>.*<p>besides<\/p>/s);
+  });
+
   test("pre-fills the stored URL and offers to remove it", () => {
     expect(configured).toContain('value="https://receiver.example/hook"');
     expect(configured).toContain("Remove target");

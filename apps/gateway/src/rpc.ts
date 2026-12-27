@@ -129,6 +129,7 @@ import type {
   SendTextInput,
   SendTextResult,
   SetSubscriberConfigInput,
+  SetWabaSubscriberInput,
   StorageMode,
   StorageModePreview,
   StorageModeState,
@@ -667,6 +668,14 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return { ok: true, savedAt: Date.now(), changed };
   }
 
+  async setAccountNotices(accountId: string, enabled: boolean): Promise<boolean> {
+    const account = requireAccountId(accountId, "accountId is required");
+    if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean");
+    const saved = await getControlPlaneStub(this.env).setAccountNotices(account, enabled);
+    console.log(JSON.stringify({ level: "info", area: "rpc", event: "account_notices_set", accountId: account, enabled: saved }));
+    return saved;
+  }
+
   async getPlatform(accountId: string): Promise<PlatformSettings | null> {
     return getControlPlaneStub(this.env).platform(requireAccountId(accountId, "accountId is required"));
   }
@@ -958,13 +967,13 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   }
 
   /** Write the forwarding target. Persists to DO config; see
-   * {@link SetSubscriberConfigInput} for what each field means — a null `url`
+   * {@link SetWabaSubscriberInput} for what each field means — a null `url`
    * removes the target and a null `secret` removes the secret, as separate
    * intentions. WABA-level, and safe in the awaiting-a-phone state: the
    * provisioning saga's own `saveConfig` writes only the META_ and CONNECTED_AT
    * keys, so a SUBSCRIBER_ value written here survives the WABA turning active. */
   async setSubscriberConfig(
-    input: SetSubscriberConfigInput,
+    input: SetWabaSubscriberInput,
     wabaId: string,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number }> {

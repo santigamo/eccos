@@ -29,8 +29,9 @@ session. The webhook, the return origin and removing a number stay in the consol
 
 ## 1. Ask for platform permission
 
-Connect sessions and the notices are enabled per account by Eccos: ask support
-([santi@eccos.chat](mailto:santi@eccos.chat)) to enable your account as a platform. Until then, `POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
+Connect sessions are enabled per account by Eccos: ask support ([santi@eccos.chat](mailto:santi@eccos.chat))
+to enable your account as a platform. The [notices](/webhooks#notices) do not need it, but a platform always
+gets them. Until then, `POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
 
 ## 2. Set your webhook and return origin once, in the console
 
@@ -102,8 +103,8 @@ answer holds up the batches queued behind it. Deduplicate per event
 
 ## 5. React to the notices
 
-On a platform account, your webhook also receives five notices from Eccos, each in a batch of its
-own, never mixed with WhatsApp events. They are not stored: the
+On a platform account, your webhook always receives five notices from Eccos too, each in a batch of
+its own, never mixed with WhatsApp events: route each batch by the `type` of its event. They are not stored: the
 [events read](/data-endpoints#events) does not return them. Deduplicate by `(wabaId, type, at)` for
 the WABA notices and by `(wabaId, templateId, language, status, at)` for `template_status`. Batches
 can arrive out of order. For `waba_connected` and `waba_disconnected`, keep the `at` of the last

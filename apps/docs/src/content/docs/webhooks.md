@@ -41,10 +41,9 @@ x-idempotency-key: <the batch's key>
 - `wabaId` is the WABA the events belong to, so one URL can serve every WABA you connect (see
   [WABAs and references](/wabas)). New top-level keys may be added: ignore the ones you do not
   know rather than rejecting the request.
-- On an account with [connect sessions](/connect-sessions) enabled, a batch can also hold one
-  notice from Eccos: [`waba_connected`, `waba_disconnected`, `waba_suspended` or
-  `waba_unsuspended`](/connect-sessions#notices), or
-  [`template_status`](#template-status-notices), never mixed with WhatsApp [events](/event-reference).
+- While your workspace has [notices](#notices) on, a batch can also hold one notice from Eccos,
+  never mixed with WhatsApp [events](/event-reference). Filter by `type`: act on the ones you
+  handle, and answer `2xx` to the rest.
 - The body is a **batch** of one or more events, and batches can arrive out of order. `at` is
   Meta's timestamp (whole seconds, times 1000), so statuses often tie; do not sort by it. Handle
   statuses forward-only: `sent`, then `delivered`, then `read`, ignoring anything older; `failed`
@@ -61,10 +60,39 @@ x-idempotency-key: <the batch's key>
   `(wabaId, type, at)` for the `waba_*` notices, and by
   `(wabaId, templateId, language, status, at)` for `template_status`.
 
+## Notices
+
+Besides messages and statuses, Eccos can tell your webhook that something changed in a WABA:
+[`template_status`](#template-status-notices), when Meta reviews or limits one of its templates, and
+[`waba_connected`, `waba_disconnected`, `waba_suspended` and
+`waba_unsuspended`](/connect-sessions#notices). Each is signed and retried like any batch, and comes
+in a batch of its own.
+
+Who gets them:
+
+- **New workspaces** have them on. A workspace created before this setting existed has them off
+  until an owner or admin turns on **Template and number notices** in the console, under
+  **Webhooks**. One switch covers the five types, and it applies from then on: notices already
+  queued still go out, and earlier changes are not sent. If you set up two-factor authentication,
+  moving it asks for your code.
+- **[Platforms](/platforms)** always get them.
+- **A number whose address for Make, n8n or Zapier you saved in the setup wizard since this setting
+  exists** gets WhatsApp events only, whatever the switch says and on a platform too, because those
+  flows usually treat every request as a customer's message. Saving it also discards that number's
+  earlier notices: the queued ones are not sent, and the failed ones cannot be retried. Your other
+  numbers are not affected. If you paste such an address as the workspace's Forwarding URL instead,
+  turn the switch off or filter by `type` in the flow.
+
+**Numbers connected before this setting existed.** Eccos does not know which of them send to Make, n8n
+or Zapier, so those flows get the notices too when the workspace has them on. Before you turn the switch
+on, or now if it is already on, save each address again: select the number in the console, open `/setup`,
+choose **Connect it to my tool**, pick the tool and paste the same address. If `/setup` shows the
+subscription screen instead, turn the switch off until you subscribe.
+
 ## Template status notices
 
 When Meta approves, rejects, pauses, disables or flags one of a WABA's templates, your
-webhook receives a `template_status` notice, signed and in its own batch:
+webhook, with [notices](#notices) on, receives a `template_status` notice, signed and in its own batch:
 
 ```json
 { "type": "template_status", "at": 1751247548000, "templateId": "1689556908129835",

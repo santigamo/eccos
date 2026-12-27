@@ -31,6 +31,7 @@ export const pt: SettingsCopy = {
     label: "Guardar conversas",
     forever: "Guardar para sempre",
     afterDays: (days: number) => `Apagar após ${plural("pt", days, { one: `${days} dia`, other: `${days} dias` })}`,
+    afterYears: (years: number) => `Apagar após ${plural("pt", years, { one: `${years} ano`, other: `${years} anos` })}`,
     olderDeleted: "As conversas e os contatos mais antigos são apagados em todos os números deste espaço de trabalho.",
     save: "Salvar",
     saving: "Salvando…",

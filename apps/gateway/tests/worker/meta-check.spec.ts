@@ -523,8 +523,7 @@ describe("phone status (coexistence_lapsed)", () => {
     expect(await row()).toMatchObject({ disconnect_reason: "coexistence_lapsed", meta_check_failures: 0 });
   });
 
-  it("tells a platform account when its number lapses and when it is back", async () => {
-    await cp((i) => i.sql.exec("UPDATE accounts SET platform_enabled_at = 1"));
+  it("tells the account when its number lapses and when it is back", async () => {
     const notices = () => cp((i) => i.sql.exec("SELECT notice FROM waba_notice_handoffs ORDER BY id").toArray().map((r) => JSON.parse(r.notice as string)));
     await cp((i) => {
       (i as unknown as { deliverWabaNotices: () => Promise<number> }).deliverWabaNotices = async () => 0;

@@ -14,6 +14,7 @@ const [enBan, enCoexistence, enCost, enOfficial, enCompare, enSelfHost, , enMeta
 const [esBan, esCoexistence, esCost, esOfficial, esCompare, esSelfHost, , esMetaApp] = COPY.es.faq;
 
 const setupHours = PRICING.setupWindowHours;
+const pauseDays = PRICING.unstartedPauseDays;
 
 export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
   it: it.faqPage,
@@ -34,7 +35,7 @@ export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
         },
         {
           q: "Can I try Eccos before paying?",
-          a: `Yes. Connect your number first, and pay only once it works. You sign up and connect your first number with no card. It works when its first message is delivered, or when your software receives its first message from Eccos. From that moment you have ${setupHours} hours to finish setting up and subscribe; if you do not, the number is paused until you do, and incoming messages are kept in the meantime. If it never works, you never pay. A second number needs the subscription. You can cancel at any time from the billing section of the console.`,
+          a: `Yes. Connect your number first, and pay only once it works. You sign up and connect your first number with no card. It works when its first message is delivered, or when your software receives its first message from Eccos. From that moment you have ${setupHours} hours to finish setting up and subscribe; if you do not, the number is paused until you do, and incoming messages are kept in the meantime. If it never works, you never pay. A number that has not started working ${pauseDays} days after you connect it is paused, with a warning two days before. A second number needs the subscription. You can cancel at any time from the billing section of the console.`,
         },
         enCompare,
       ],
@@ -108,7 +109,7 @@ export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
         },
         {
           q: "Can several people use one number, or can I manage several companies?",
-          a: "Yes, both. You invite your team to a workspace, with different permissions, and everyone reads and answers the same conversations in the console, while the phone keeps working with coexistence. For several companies, create one workspace per company: each one sees only its own numbers, conversations and settings, and you switch between them in the console. Each workspace has its own subscription.",
+          a: "Yes, both. You invite your team to a workspace, with different permissions, and everyone reads and answers the same conversations in the console, while the phone keeps working with coexistence. For several companies, create one workspace per company: each one sees only its own numbers, conversations and settings, and you switch between them in the console. Each workspace has its own subscription. A platform or an agency can also hold all its customers' numbers in a single account: https://docs.eccos.chat/platforms",
         },
       ],
     },
@@ -118,15 +119,15 @@ export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
       items: [
         {
           q: "Do you sign a data processing agreement under Article 28 of the GDPR?",
-          a: `Yes. On Eccos Cloud your business is the data controller and Eccos is the processor, under Article 28 of the GDPR. The agreement is available on request at ${SITE.email}.`,
+          a: `Yes. On Eccos Cloud your business is the data controller and Eccos is the processor, under Article 28 of the GDPR. The agreement is the annex to the terms of service, and you accept it with them: https://eccos.chat/terms`,
         },
         {
           q: "Where is my data stored, and who else processes it?",
-          a: "Eccos Cloud stores data in Cloudflare's European Union jurisdiction. The providers that process it for us are Cloudflare (hosting), Sentry (error reports, with no message content) and Hetzner (a fallback server in Germany that only relays traffic and stores none of it). Every message also goes through Meta's WhatsApp API, which processes messages in its own data centres, in the United States by default; your business has its own account and contract with Meta, so Meta is your provider, not a subprocessor of Eccos. The full list is in the privacy policy, at https://eccos.chat/privacy.",
+          a: "Eccos Cloud stores data in Cloudflare's European Union jurisdiction. The providers that process it for us are Cloudflare (hosting), Sentry (error reports, with no message content) and Hetzner (a fallback server in Germany that only relays traffic and stores none of it). Every message also goes through Meta's WhatsApp API, which processes messages in its own data centres, in the United States by default; your business has its own account and contract with Meta, so Meta is your provider, not a subprocessor of Eccos. The full list of subprocessors, and the retention periods, are in the annex to the terms of service, at https://eccos.chat/terms.",
         },
         {
           q: "How long do you keep my data, and can I turn storage off?",
-          a: "Conversation history is kept with no time limit by default; in Settings you can have it deleted automatically after a window, from 30 days up. The copy used to deliver events to your system deletes message content after 30 days by default. Storage cannot be switched off completely, but you can erase a customer's data at any time, by phone number.",
+          a: "Conversation history is kept with no time limit by default; in Settings you can have it deleted automatically after a window, from 30 days up. The copy used to deliver events to your system deletes message content after 30 days by default. You can also stop Eccos keeping your conversations: an owner can turn on relay-only in Settings. No conversations, contacts or files are kept, and each message's content is deleted once your server confirms it, or after 72 hours. Ids, statuses, times and error codes stay 30 to 90 days. Broadcasts, scheduled sends and the console's conversations do not work in that mode: https://docs.eccos.chat/relay-only. You can erase a customer's data at any time, by phone number.",
         },
       ],
     },
@@ -137,7 +138,7 @@ export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
         enSelfHost,
         {
           q: "If I move to self-hosted later, do I have to register my numbers again?",
-          a: "No. The number and the WhatsApp Business Account stay yours, so you connect them to your own deployment through your own Meta app, without registering the number again. Conversation history does not move by itself: export it from Eccos Cloud before you leave. The steps are at https://eccos.chat/migrate.",
+          a: "No. The number and the WhatsApp Business Account stay yours, so you connect them to your own deployment through your own Meta app, without registering the number again. A number in coexistence needs the Cloudflare Workers build and your Meta app approved for it. Conversation history does not move by itself: export it from Eccos Cloud before you leave. The steps are at https://eccos.chat/migrate.",
         },
         enMetaApp,
       ],
@@ -159,7 +160,7 @@ export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
         },
         {
           q: "¿Puedo probar Eccos antes de pagar?",
-          a: `Sí. Conecta tu número primero y paga solo cuando funcione. Te registras y conectas tu primer número sin tarjeta. Funciona cuando se entrega su primer mensaje, o cuando tu software recibe el primero desde Eccos. Desde ese momento tienes ${setupHours} horas para terminar la configuración y suscribirte; si no lo haces, el número queda en pausa hasta que te suscribas, y los mensajes que te lleguen se guardan mientras tanto. Si nunca llega a funcionar, no pagas nada. Un segundo número necesita la suscripción. Puedes cancelar cuando quieras desde la sección de facturación de la consola.`,
+          a: `Sí. Conecta tu número primero y paga solo cuando funcione. Te registras y conectas tu primer número sin tarjeta. Funciona cuando se entrega su primer mensaje, o cuando tu software recibe el primero desde Eccos. Desde ese momento tienes ${setupHours} horas para terminar la configuración y suscribirte; si no lo haces, el número queda en pausa hasta que te suscribas, y los mensajes que te lleguen se guardan mientras tanto. Si nunca llega a funcionar, no pagas nada. Un número que no haya empezado a funcionar ${pauseDays} días después de conectarlo queda en pausa, con un aviso dos días antes. Un segundo número necesita la suscripción. Puedes cancelar cuando quieras desde la sección de facturación de la consola.`,
         },
         esCompare,
       ],
@@ -217,7 +218,7 @@ export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
       items: [
         {
           q: "¿Puedo enviar mensajes desde mi propio servidor o script?",
-          a: "Sí. Cualquier programa que pueda hacer una petición HTTPS puede enviar: un script de Python, un servidor, un NAS o una herramienta de automatización. En la consola, abre API keys (en Setup, para el propietario o un administrador) y crea una clave. Tu programa envía después una petición POST a la API de Eccos con esa clave y el mensaje. La guía, con un ejemplo, está en https://docs.eccos.chat/sending-messages.",
+          a: "Sí. Cualquier programa que pueda hacer una petición HTTPS puede enviar: un script de Python, un servidor, un NAS o una herramienta de automatización. En la consola, abre Claves de API (en Configuración, para el propietario o un administrador) y crea una clave. Tu programa envía después una petición POST a la API de Eccos con esa clave y el mensaje. La guía, con un ejemplo, está en https://docs.eccos.chat/sending-messages.",
         },
         {
           q: "¿Necesito un VPS o un servidor público?",
@@ -233,7 +234,7 @@ export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
         },
         {
           q: "¿Pueden usar un número varias personas? ¿Puedo gestionar varias empresas?",
-          a: "Sí, las dos cosas. Invitas a tu equipo a un espacio de trabajo, con distintos permisos, y todos leen y contestan las mismas conversaciones en la consola, mientras el teléfono sigue funcionando con coexistencia. Para varias empresas, crea un espacio de trabajo por empresa: cada uno ve solo sus números, sus conversaciones y su configuración, y cambias de uno a otro en la consola. Cada espacio de trabajo tiene su propia suscripción.",
+          a: "Sí, las dos cosas. Invitas a tu equipo a un espacio de trabajo, con distintos permisos, y todos leen y contestan las mismas conversaciones en la consola, mientras el teléfono sigue funcionando con coexistencia. Para varias empresas, crea un espacio de trabajo por empresa: cada uno ve solo sus números, sus conversaciones y su configuración, y cambias de uno a otro en la consola. Cada espacio de trabajo tiene su propia suscripción. Una plataforma o una agencia también puede tener los números de todos sus clientes en una sola cuenta: https://docs.eccos.chat/platforms",
         },
       ],
     },
@@ -243,15 +244,15 @@ export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
       items: [
         {
           q: "¿Firmáis un contrato de encargo del tratamiento (artículo 28 del RGPD)?",
-          a: `Sí. En Eccos Cloud tu empresa es la responsable del tratamiento y Eccos es el encargado, según el artículo 28 del RGPD. El contrato está disponible si lo pides en ${SITE.email}.`,
+          a: `Sí. En Eccos Cloud tu empresa es la responsable del tratamiento y Eccos es el encargado, según el artículo 28 del RGPD. El contrato es el anexo de las condiciones del servicio y se acepta con ellas: https://eccos.chat/terms/es`,
         },
         {
           q: "¿Dónde se guardan mis datos y quién más los trata?",
-          a: "Eccos Cloud guarda los datos en la jurisdicción de la Unión Europea de Cloudflare. Los proveedores que los tratan por nuestra cuenta son Cloudflare (alojamiento), Sentry (informes de errores, sin contenido de mensajes) y Hetzner (un servidor de respaldo en Alemania que solo retransmite tráfico y no guarda nada). Todos los mensajes pasan además por la API de WhatsApp de Meta, que los procesa en sus propios centros de datos, en Estados Unidos por defecto; tu empresa tiene su propia cuenta y su propio contrato con Meta, así que Meta es tu proveedor y no un subencargado de Eccos. La lista completa está en la política de privacidad, en https://eccos.chat/privacy/es.",
+          a: "Eccos Cloud guarda los datos en la jurisdicción de la Unión Europea de Cloudflare. Los proveedores que los tratan por nuestra cuenta son Cloudflare (alojamiento), Sentry (informes de errores, sin contenido de mensajes) y Hetzner (un servidor de respaldo en Alemania que solo retransmite tráfico y no guarda nada). Todos los mensajes pasan además por la API de WhatsApp de Meta, que los procesa en sus propios centros de datos, en Estados Unidos por defecto; tu empresa tiene su propia cuenta y su propio contrato con Meta, así que Meta es tu proveedor y no un subencargado de Eccos. La lista completa de subencargados y los plazos de conservación están en el anexo de las condiciones del servicio, en https://eccos.chat/terms/es.",
         },
         {
           q: "¿Cuánto tiempo guardáis mis datos? ¿Puedo desactivar el almacenamiento?",
-          a: "El historial de conversaciones se guarda sin límite de tiempo por defecto; en Settings puedes hacer que se borre solo pasado un plazo, a partir de 30 días. La copia que sirve para entregar los eventos a tu sistema borra el contenido de los mensajes a los 30 días por defecto. El almacenamiento no se puede desactivar del todo, pero puedes borrar los datos de un cliente cuando quieras, por número de teléfono.",
+          a: "El historial de conversaciones se guarda sin límite de tiempo por defecto; en Ajustes puedes hacer que se borre solo pasado un plazo, a partir de 30 días. La copia que sirve para entregar los eventos a tu sistema borra el contenido de los mensajes a los 30 días por defecto. También puedes hacer que Eccos no guarde tus conversaciones: un propietario puede activar «Solo reenvío» en Ajustes. No se guardan conversaciones, contactos ni archivos, y el contenido de cada mensaje se borra cuando tu servidor lo confirma, o a las 72 horas. Los identificadores, estados, horas y códigos de error se conservan entre 30 y 90 días. En ese modo no funcionan las difusiones, los envíos programados ni las conversaciones de la consola: https://docs.eccos.chat/relay-only. Puedes borrar los datos de un cliente cuando quieras, por número de teléfono.",
         },
       ],
     },
@@ -262,7 +263,7 @@ export const FAQ_PAGE: Record<Locale, FaqGroup[]> = {
         esSelfHost,
         {
           q: "Si más adelante paso a autoalojarlo, ¿tengo que volver a registrar mis números?",
-          a: "No. El número y la cuenta de WhatsApp Business siguen siendo tuyos, así que los conectas a tu propia instalación con tu propia app de Meta, sin volver a registrar el número. El historial de conversaciones no se mueve solo: expórtalo de Eccos Cloud antes de irte. Los pasos están en https://eccos.chat/migrate.",
+          a: "No. El número y la cuenta de WhatsApp Business siguen siendo tuyos, así que los conectas a tu propia instalación con tu propia app de Meta, sin volver a registrar el número. Un número en coexistencia necesita la versión para Cloudflare Workers y que tu app de Meta esté aprobada para ello. El historial de conversaciones no se mueve solo: expórtalo de Eccos Cloud antes de irte. Los pasos están en https://eccos.chat/migrate.",
         },
         esMetaApp,
       ],

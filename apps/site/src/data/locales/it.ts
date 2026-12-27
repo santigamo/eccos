@@ -12,6 +12,7 @@ const metaDoc =
   "https://developers.facebook.com/docs/whatsapp/embedded-signup/custom-flows/onboarding-business-app-users";
 const price = PRICING.firstNumber;
 const setupHours = PRICING.setupWindowHours;
+const pauseDays = PRICING.unstartedPauseDays;
 const usd = (n: number) => `${String(n).replace(".", ",")} $`;
 
 const copy: Copy = {
@@ -25,7 +26,7 @@ const copy: Copy = {
     "Console per l'operatore con stato, registri di messaggi ed eventi e coda di inoltro",
     "Cancellazione per numero ai sensi dell'articolo 17 del GDPR",
     "Server MCP su https://mcp.eccos.chat/mcp: Claude, ChatGPT, Muse, Claude Code o Codex configurano e controllano il tuo WhatsApp al posto tuo, con il tuo accesso e senza superare il tuo ruolo",
-    "Gira come un singolo binario Bun, in Docker o interamente su Cloudflare Workers + Durable Objects, senza database né code esterni",
+    "Gira per intero su Cloudflare Workers + Durable Objects, o come gateway più piccolo per un solo numero in un singolo binario Bun o in Docker, senza database né code esterni",
     "Licenza MIT e self-hosted: la tua app Meta, il tuo token, la tua infrastruttura",
   ],
   isNot: [
@@ -46,7 +47,7 @@ const copy: Copy = {
     },
     {
       q: "Quanto costa Eccos e cosa pago a Meta?",
-      a: `Eccos Cloud si paga per numero collegato: ${first.monthly} € al mese il primo numero, +${extra.monthly} € per i numeri da 2 a 5, ${mid.monthly} € fissi da 6 a 15, ${high.monthly} € fissi da 16 a 50 e +${beyond.plusPerNumber} € per ogni numero oltre il 50, IVA esclusa. I messaggi sono illimitati in tutti i piani ed Eccos non li conta mai; Meta addebita direttamente a ogni azienda i messaggi che fa pagare, con il metodo di pagamento di quell'azienda. Ti registri e colleghi il tuo primo numero senza carta, e paghi solo quando funziona: quando ne viene consegnato il primo messaggio o il tuo software riceve il primo messaggio. Da quel momento hai ${setupHours} ore per completare la configurazione e abbonarti. Se non arriva mai a funzionare, non paghi nulla. Un secondo numero richiede l'abbonamento e puoi disdire quando vuoi, con effetto a fine periodo. Pagamento e fatture li gestisce Creem, il merchant of record. Il self-hosting è gratis con licenza MIT.`,
+      a: `Eccos Cloud si paga per numero collegato: ${first.monthly} € al mese il primo numero, +${extra.monthly} € per i numeri da 2 a 5, ${mid.monthly} € fissi da 6 a 15, ${high.monthly} € fissi da 16 a 50 e +${beyond.plusPerNumber} € per ogni numero oltre il 50, IVA esclusa. I messaggi sono illimitati in tutti i piani ed Eccos non li conta mai; Meta addebita direttamente a ogni azienda i messaggi che fa pagare, con il metodo di pagamento di quell'azienda. Ti registri e colleghi il tuo primo numero senza carta, e paghi solo quando funziona: quando ne viene consegnato il primo messaggio o il tuo software riceve il primo messaggio. Da quel momento hai ${setupHours} ore per completare la configurazione e abbonarti. Se non arriva mai a funzionare, non paghi nulla. Un numero che ${pauseDays} giorni dopo il collegamento non ha ancora iniziato a funzionare viene messo in pausa, con un avviso due giorni prima. Un secondo numero richiede l'abbonamento e puoi disdire quando vuoi, con effetto a fine periodo. Pagamento e fatture li gestisce Creem, il merchant of record. Il self-hosting è gratis con licenza MIT.`,
     },
     {
       q: "Eccos è un fornitore ufficiale dell'API di WhatsApp Business?",
@@ -58,7 +59,7 @@ const copy: Copy = {
     },
     {
       q: "Posso ospitare Eccos da solo o passare da Eccos Cloud al mio server?",
-      a: "Sì, entrambe le cose. Eccos ha licenza MIT e gira come un singolo binario Bun, in Docker o interamente su Cloudflare Workers con Durable Objects, senza database né code esterni. L'uscita da Eccos Cloud è documentata passo per passo su https://eccos.chat/migrate, compreso ciò che non si può esportare.",
+      a: "Sì, entrambe le cose. Eccos ha licenza MIT e non richiede database né code esterni. Completo lo hai su Cloudflare Workers con Durable Objects; il binario Bun, anche in Docker, è un gateway più piccolo per un solo numero, che invia, riceve e inoltra, senza console. L'uscita da Eccos Cloud è documentata passo per passo su https://eccos.chat/migrate, compreso ciò che non si può esportare.",
     },
     {
       q: "Conservate i miei messaggi?",
@@ -92,7 +93,7 @@ const faqPage: FaqGroup[] = [
       },
       {
         q: "Posso provare Eccos prima di pagare?",
-        a: `Sì. Collega prima il tuo numero e paga solo quando funziona. Ti registri e colleghi il tuo primo numero senza carta. Funziona quando ne viene consegnato il primo messaggio, o quando il tuo software riceve il primo messaggio da Eccos. Da quel momento hai ${setupHours} ore per completare la configurazione e abbonarti; se non lo fai, il numero resta in pausa finché non ti abboni, e nel frattempo i messaggi in arrivo vengono conservati. Se non arriva mai a funzionare, non paghi nulla. Un secondo numero richiede l'abbonamento. Puoi disdire quando vuoi dalla sezione fatturazione della console.`,
+        a: `Sì. Collega prima il tuo numero e paga solo quando funziona. Ti registri e colleghi il tuo primo numero senza carta. Funziona quando ne viene consegnato il primo messaggio, o quando il tuo software riceve il primo messaggio da Eccos. Da quel momento hai ${setupHours} ore per completare la configurazione e abbonarti; se non lo fai, il numero resta in pausa finché non ti abboni, e nel frattempo i messaggi in arrivo vengono conservati. Se non arriva mai a funzionare, non paghi nulla. Un numero che ${pauseDays} giorni dopo il collegamento non ha ancora iniziato a funzionare viene messo in pausa, con un avviso due giorni prima. Un secondo numero richiede l'abbonamento. Puoi disdire quando vuoi dalla sezione fatturazione della console.`,
       },
       compare,
     ],
@@ -166,7 +167,7 @@ const faqPage: FaqGroup[] = [
       },
       {
         q: "Più persone possono usare un numero, o posso gestire più aziende?",
-        a: "Sì, entrambe le cose. Inviti il tuo team in uno spazio di lavoro, con permessi diversi, e tutti leggono e rispondono alle stesse conversazioni nella console, mentre il telefono continua a funzionare con la coexistence. Per più aziende, crea uno spazio di lavoro per ciascuna: ognuno vede solo i propri numeri, conversazioni e impostazioni, e passi dall'uno all'altro nella console. Ogni spazio di lavoro ha il proprio abbonamento.",
+        a: "Sì, entrambe le cose. Inviti il tuo team in uno spazio di lavoro, con permessi diversi, e tutti leggono e rispondono alle stesse conversazioni nella console, mentre il telefono continua a funzionare con la coexistence. Per più aziende, crea uno spazio di lavoro per ciascuna: ognuno vede solo i propri numeri, conversazioni e impostazioni, e passi dall'uno all'altro nella console. Ogni spazio di lavoro ha il proprio abbonamento. Una piattaforma o un'agenzia può anche tenere i numeri di tutti i suoi clienti in un solo account: https://docs.eccos.chat/platforms",
       },
     ],
   },
@@ -176,15 +177,15 @@ const faqPage: FaqGroup[] = [
     items: [
       {
         q: "Firmate un accordo sul trattamento dei dati ai sensi dell'articolo 28 del GDPR?",
-        a: `Sì. Su Eccos Cloud la tua azienda è il titolare del trattamento ed Eccos il responsabile, ai sensi dell'articolo 28 del GDPR. L'accordo è disponibile su richiesta a ${SITE.email}.`,
+        a: `Sì. Su Eccos Cloud la tua azienda è il titolare del trattamento ed Eccos il responsabile, ai sensi dell'articolo 28 del GDPR. L'accordo è l'allegato alle condizioni del servizio e si accetta insieme a esse: https://eccos.chat/terms`,
       },
       {
         q: "Dove sono archiviati i miei dati e chi altro li tratta?",
-        a: "Eccos Cloud archivia i dati nella giurisdizione dell'Unione Europea di Cloudflare. I fornitori che li trattano per noi sono Cloudflare (hosting), Sentry (report di errori, senza contenuto dei messaggi) e Hetzner (un server di riserva in Germania che si limita a inoltrare il traffico e non ne archivia nulla). Ogni messaggio passa anche dall'API WhatsApp di Meta, che tratta i messaggi nei suoi data center, per impostazione predefinita negli Stati Uniti; la tua azienda ha un proprio account e un proprio contratto con Meta, quindi Meta è il tuo fornitore, non un sub-responsabile di Eccos. L'elenco completo è nell'informativa sulla privacy, su https://eccos.chat/privacy.",
+        a: "Eccos Cloud archivia i dati nella giurisdizione dell'Unione Europea di Cloudflare. I fornitori che li trattano per noi sono Cloudflare (hosting), Sentry (report di errori, senza contenuto dei messaggi) e Hetzner (un server di riserva in Germania che si limita a inoltrare il traffico e non ne archivia nulla). Ogni messaggio passa anche dall'API WhatsApp di Meta, che tratta i messaggi nei suoi data center, per impostazione predefinita negli Stati Uniti; la tua azienda ha un proprio account e un proprio contratto con Meta, quindi Meta è il tuo fornitore, non un sub-responsabile di Eccos. L'elenco completo dei sub-responsabili e i tempi di conservazione sono nell'allegato alle condizioni del servizio, su https://eccos.chat/terms.",
       },
       {
         q: "Per quanto tempo conservate i miei dati, e posso disattivare l'archiviazione?",
-        a: "La cronologia delle conversazioni viene conservata senza limiti di tempo per impostazione predefinita; in Impostazioni puoi farla cancellare automaticamente dopo un periodo, da 30 giorni in su. La copia usata per consegnare gli eventi al tuo sistema elimina il contenuto dei messaggi dopo 30 giorni per impostazione predefinita. L'archiviazione non si può disattivare del tutto, ma puoi cancellare in qualsiasi momento i dati di un cliente, per numero di telefono.",
+        a: "La cronologia delle conversazioni viene conservata senza limiti di tempo per impostazione predefinita; in Impostazioni puoi farla cancellare automaticamente dopo un periodo, da 30 giorni in su. La copia usata per consegnare gli eventi al tuo sistema elimina il contenuto dei messaggi dopo 30 giorni per impostazione predefinita. Puoi anche fare in modo che Eccos non conservi le tue conversazioni: un proprietario può attivare «Solo inoltro» in Impostazioni. Non vengono conservati conversazioni, contatti né file, e il contenuto di ogni messaggio viene eliminato quando il tuo server lo conferma, o dopo 72 ore. Identificativi, stati, orari e codici di errore restano da 30 a 90 giorni. In questa modalità non funzionano gli invii di massa, gli invii programmati né le conversazioni della console: https://docs.eccos.chat/relay-only. Puoi cancellare in qualsiasi momento i dati di un cliente, per numero di telefono.",
       },
     ],
   },
@@ -195,7 +196,7 @@ const faqPage: FaqGroup[] = [
       selfHost,
       {
         q: "Se passo al self-hosting più avanti, devo registrare di nuovo i miei numeri?",
-        a: "No. Il numero e l'account WhatsApp Business restano tuoi, quindi li colleghi alla tua installazione tramite la tua app Meta, senza registrare di nuovo il numero. La cronologia delle conversazioni non si sposta da sola: esportala da Eccos Cloud prima di andartene. I passaggi sono su https://eccos.chat/migrate.",
+        a: "No. Il numero e l'account WhatsApp Business restano tuoi, quindi li colleghi alla tua installazione tramite la tua app Meta, senza registrare di nuovo il numero. Un numero in coexistence richiede la versione per Cloudflare Workers e una tua app Meta approvata a questo scopo. La cronologia delle conversazioni non si sposta da sola: esportala da Eccos Cloud prima di andartene. I passaggi sono su https://eccos.chat/migrate.",
       },
       metaApp,
     ],
@@ -304,11 +305,11 @@ export const it: FullLocaleContent = {
     },
     selfHost: {
       h2: "Quanto costa ospitarlo da te",
-      html: `Niente a Eccos: il codice è lo stesso e la licenza è ${SITE.license}. Su Cloudflare paghi il piano Workers da 5 $ al mese richiesto dai Durable Objects, e fino a circa mezzo milione di eventi al mese quel canone è tutta la spesa. Gira anche come singolo binario Bun o in Docker su qualsiasi server. In self-hosting porti la tua app Meta; su Eccos Cloud usi la nostra, già approvata. Il codice e le guide sono su <a href="${SITE.repo}" rel="noreferrer">GitHub</a>.`,
+      html: `Niente a Eccos: il codice è lo stesso e la licenza è ${SITE.license}. Su Cloudflare paghi il piano Workers da 5 $ al mese richiesto dai Durable Objects, e fino a circa mezzo milione di eventi al mese quel canone è tutta la spesa. C'è anche il binario Bun, o Docker, per qualsiasi server: un gateway più piccolo per un solo numero, che invia, riceve e inoltra, senza console. In self-hosting porti la tua app Meta; su Eccos Cloud usi la nostra, già approvata. Il codice e le guide sono su <a href="${SITE.repo}" rel="noreferrer">GitHub</a>.`,
     },
     pay: {
       h2: "Quando paghi e come disdire",
-      html: `Collega prima il tuo numero e paga solo quando funziona. Ti registri e colleghi il tuo primo numero senza carta. Funziona quando ne viene consegnato il primo messaggio o il tuo software riceve il primo messaggio da Eccos, e da quel momento hai ${setupHours} ore per completare la configurazione e abbonarti; altrimenti il numero resta in pausa finché non ti abboni. Se non arriva mai a funzionare, non paghi nulla. Un secondo numero richiede l'abbonamento. Puoi disdire quando vuoi, con effetto alla fine del periodo pagato. Pagamento e fatture li gestisce Creem come merchant of record. Le condizioni complete sono nei <a href="/terms">termini</a>.`,
+      html: `Collega prima il tuo numero e paga solo quando funziona. Ti registri e colleghi il tuo primo numero senza carta. Funziona quando ne viene consegnato il primo messaggio o il tuo software riceve il primo messaggio da Eccos, e da quel momento hai ${setupHours} ore per completare la configurazione e abbonarti; altrimenti il numero resta in pausa finché non ti abboni. Se non arriva mai a funzionare, non paghi nulla. Un numero che ${pauseDays} giorni dopo il collegamento non ha ancora iniziato a funzionare viene messo in pausa, con un avviso due giorni prima. Un secondo numero richiede l'abbonamento. Puoi disdire quando vuoi, con effetto alla fine del periodo pagato. Pagamento e fatture li gestisce Creem come merchant of record. Le condizioni complete sono nei <a href="/terms">termini</a>.`,
       cta: "Crea il tuo account",
     },
   },
@@ -316,13 +317,13 @@ export const it: FullLocaleContent = {
     title: "Coexistence di WhatsApp: l'app Business e l'API sullo stesso numero — Eccos",
     description: `Cos'è la coexistence di WhatsApp, come collegare all'API ufficiale un numero che già usi nell'app WhatsApp Business senza toglierlo dal telefono, cosa riceve il tuo backend e quali limiti pone Meta. Con Eccos, da ${price} € al mese per numero.`,
     h1: "Coexistence di WhatsApp: l'app Business e l'API sullo stesso numero",
-    lede: `La coexistence di WhatsApp è il modo ufficiale di Meta per collegare all'API di WhatsApp Business (la Cloud API) un numero già usato nell'app WhatsApp Business, <strong>senza toglierlo dal telefono</strong>. Il team continua a rispondere a mano dall'app, il tuo software invia e riceve tramite l'API su quello stesso numero, ed Eccos inoltra al tuo backend entrambi i lati della conversazione. Eccos supporta la coexistence in tutti i piani, da ${price} € al mese per numero, e anche in self-hosting.`,
+    lede: `La coexistence di WhatsApp è il modo ufficiale di Meta per collegare all'API di WhatsApp Business (la Cloud API) un numero già usato nell'app WhatsApp Business, <strong>senza toglierlo dal telefono</strong>. Il team continua a rispondere a mano dall'app, il tuo software invia e riceve tramite l'API su quello stesso numero, ed Eccos inoltra al tuo backend entrambi i lati della conversazione. Eccos supporta la coexistence in tutti i piani, da ${price} € al mese per numero, e anche in self-hosting su Cloudflare Workers.`,
     sections: [
       {
         h2: "Come collegare un numero con la coexistence su Eccos",
         items: [
           `Crea il tuo account su <a href="${SITE.signup}">app.eccos.chat</a> e apri <strong>Numeri</strong>.`,
-          "Collega il numero con l'Embedded Signup di Meta e scegli <strong>«I use this number in the WhatsApp Business app»</strong>. L'altra opzione, per i numeri nuovi, toglie dall'app un numero che oggi è su WhatsApp.",
+          "Collega il numero con l'Embedded Signup di Meta e scegli <strong>«Su WhatsApp Business»</strong>. L'altra opzione, per i numeri nuovi, toglie dall'app un numero che oggi è su WhatsApp.",
           "Eccos chiede a Meta la sincronizzazione di contatti e cronologia delle chat entro le 24 ore che Meta concede per farlo, e li archivia insieme al resto delle tue conversazioni.",
           "In <strong>Webhook</strong>, imposta l'URL del tuo backend. Da quel momento riceve tutti gli eventi del numero, firmati con HMAC e con nuovi tentativi.",
         ],

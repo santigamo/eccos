@@ -54,6 +54,7 @@ export default defineConfig({
   test: {
     include: ["tests/worker/**/*.spec.ts"],
     sequence: { sequencer: DurationSequencer },
+    setupFiles: ["./tests/worker-setup.ts"],
     testTimeout: 10_000,
     hookTimeout: 10_000,
     teardownTimeout: 10_000,

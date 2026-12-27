@@ -62,6 +62,10 @@ Every route takes an [API key](/authentication).
 | `POST /v1/wabas/{wabaId}/messages` | [Send a message](/sending-messages) |
 | `POST /v1/wabas/{wabaId}/phones/{phoneNumberId}/messages` | [Send from one number](/sending-messages) |
 | `GET /v1/wabas/{wabaId}/templates` | [List templates](/sending-messages#templates) |
+| `POST /v1/wabas/{wabaId}/templates` | [Create a template](/sending-messages#create-a-template) |
+| `POST /v1/wabas/{wabaId}/templates/{templateId}` | [Edit a template](/sending-messages#edit-a-template) |
+| `DELETE /v1/wabas/{wabaId}/templates/{templateId}` | [Delete a template](/sending-messages#delete-a-template) |
+| `POST /v1/wabas/{wabaId}/template-samples` | [Upload a header sample](/sending-messages#upload-a-header-sample) |
 | `POST /v1/wabas/{wabaId}/broadcasts` | [Create a broadcast](/bulk-sending#create-a-broadcast) |
 | `POST /v1/wabas/{wabaId}/phones/{phoneNumberId}/broadcasts` | [Broadcast from one number](/bulk-sending#create-a-broadcast) |
 | `GET /v1/wabas/{wabaId}/broadcasts` | [List broadcasts](/bulk-sending#follow-it) |

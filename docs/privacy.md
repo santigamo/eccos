@@ -91,6 +91,10 @@ retention model so message content ages out before the operational audit trail d
     The conversation store (`messages`, `contacts`) and the coexistence sync payloads below are
     outside this sweep: the conversation store is the record of the conversation itself, and its
     retention is the workspace's own window, not `CONTENT_RETENTION_DAYS`.
+    A **broadcast** and its recipients (phone numbers, send status and whether each message was
+    delivered, read or failed) are deleted when this window
+    has passed since the broadcast ended (completed, cancelled or halted); one still running is kept, and stops 97 days after
+    it was created.
   - **`DELIVERY_RETENTION_DAYS`** (default **90**): past it, the metadata-only terminal
     `deliveries` rows are deleted entirely.
   - **Coexistence sync payloads have fixed terms.** The raw copy (`sync_payloads` and
@@ -311,12 +315,11 @@ operator account).
   `setSubscriberConfig()` / `resubscribe()`. `getSubscriberConfig()` still never returns the
   secret value — `hasSecret` is its only trace, and the console can reveal only a secret it has
   not yet saved.
-- **Cloud → self-host:** the operator surface's paginated reads are also the migration
-  mechanism. What transfers, what does not, and the full cutover steps are documented on
-  [eccos.chat/migrate](https://eccos.chat/migrate) (guide source:
-  `apps/site/src/page-content/migrate.html`) — the short version: no Meta token, operator secret,
-  `DurableObjectId`/Alarm, or Embedded Signup OAuth connection is ever exportable; re-create
-  them in the new deployment and decommission Cloud only after an end-to-end smoke test.
+- **Cloud → self-host:** a customer takes their data with the export above and the media endpoint
+  (`GET /v1/wabas/<WABA_ID>/media/<mediaId>`). What transfers, what does not, and the cutover steps
+  are documented on [eccos.chat/migrate](https://eccos.chat/migrate) (guide source:
+  `apps/site/src/page-content/migrate.html`). The export carries no Meta token, API key or signing
+  secret; the new deployment uses its own.
 
 **Export / delete (Bun target):**
 - Simpler, because it's a plain file: `DATABASE_PATH` (default `./data/eccos.db`, see
@@ -336,7 +339,6 @@ operator account).
 3. ~~Support data-subject erasure requests without direct DO/SQLite access.~~ **Done** —
    `eraseByPhone` (RPC + `POST /v1/wabas/<WABA_ID>/privacy/erasure`) erases one number and returns evidence
    counts; see §6 — though the operator console has no per-number erasure UI yet (the dashboard
-   currently exposes the subscriber-target settings and resubscribe only). Remaining: a single
-   "export all as JSON" / "purge all now" operator action — the RPC surface still only offers
-   paginated reads, `retryDelivery`, and `eraseByPhone`, no bulk export or full immediate purge.
+   currently exposes the subscriber-target settings and resubscribe only). The export of a WABA
+   exists (§6). Remaining: a single "purge all now" operator action.
    Cloud → self-host cutover is guided by [eccos.chat/migrate](https://eccos.chat/migrate).
