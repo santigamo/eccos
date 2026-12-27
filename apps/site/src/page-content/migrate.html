@@ -40,13 +40,14 @@
     <h2>Step 3: move the number and your software</h2>
     <p>The number and the WhatsApp Business Account stay yours, and Meta keeps billing you directly.</p>
     <div class="note">
-      <p><strong>Cloud keeps forwarding until you remove the number in step 5</strong>, so your server can get each event twice. Give the new deployment a different signing secret, accept both until then, and handle each event once: by <code>messageId</code> for incoming messages and echoes, by <code>transportMessageId</code> and <code>type</code> for statuses. <code>x-idempotency-key</code> names a batch, not an event: do not rely on it here.</p>
+      <p><strong>Without coexistence, Cloud keeps forwarding until you remove the number in step 5</strong>, so your server can get each event twice. Give the new deployment a different signing secret, accept both until then, and handle each event once: by <code>messageId</code> for incoming messages and echoes, by <code>transportMessageId</code> and <code>type</code> for statuses. <code>x-idempotency-key</code> names a batch, not an event: do not rely on it here.</p>
+      <p><strong>With coexistence, Cloud stops receiving and sending as soon as you disconnect Eccos in the app.</strong> Have your deployment, its forwarding URL and your software ready first, and connect the number from your console right after.</p>
     </div>
     <ul>
       <li>In your Meta app, set the webhook callback URL to <code>https://&lt;your-host&gt;/webhooks/meta</code> with your verify token, and subscribe the <code>messages</code> field. Workers uses <a href="https://github.com/santigamo/eccos/blob/main/docs/deployment.md#meta-graph-api-version" rel="noreferrer">more fields</a>, which coexistence needs.</li>
-      <li><strong>Bun:</strong> subscribe your app to your WABA with your token: <code>POST https://graph.facebook.com/v25.0/&lt;WABA_ID&gt;/subscribed_apps</code>.</li>
-      <li><strong>Workers:</strong> connect the number on your deployment. For a coexistence number, first disconnect Eccos in the WhatsApp Business app, then connect it from your own console.</li>
+      <li><strong>Bun:</strong> subscribe your app to your WABA with your token: <code>POST https://graph.facebook.com/v25.0/&lt;WABA_ID&gt;/subscribed_apps</code>. Meta then sends it the events of every number in that WABA.</li>
       <li><strong>Workers:</strong> in your console, under <strong>Webhooks</strong>, set the <strong>Forwarding URL</strong> and the new <strong>Signing secret</strong>. Until there is a URL, events wait in the queue and nothing reaches your server.</li>
+      <li><strong>Workers:</strong> connect the number on your deployment. For a coexistence number, first disconnect Eccos in the WhatsApp Business app, then connect it from your own console.</li>
       <li><strong>Your software:</strong> on Workers, change the host and the API key. On Bun, also send to <code>POST /v1/messages</code> with <code>ECCOS_API_KEY</code>, and expect forwarded batches without <code>wabaId</code>.</li>
       <li><strong>Send retries, before you move traffic:</strong> Bun ignores <code>Idempotency-Key</code>, so a retried send goes out again: change any retry that counts on it. Neither build knows the keys you used on Cloud: do not retry on your deployment a send you first made to Cloud.</li>
     </ul>

@@ -148,7 +148,8 @@ describe("site languages", () => {
     const step = (n: number) => html.match(new RegExp(`<h2>Step ${n}:[\\s\\S]*?</section>`))?.[0] ?? "";
 
     it("says Cloud still forwards, how to drop duplicates and how to tell the new deployment's events", () => {
-      expect(step(3)).toMatch(/Cloud keeps forwarding until you remove the number/);
+      expect(step(3)).toMatch(/Without coexistence, Cloud keeps forwarding until you remove the number/);
+      expect(step(3)).toMatch(/With coexistence, Cloud stops receiving and sending as soon as you disconnect/);
       expect(step(3)).toContain("<code>messageId</code>");
       expect(step(3)).toContain("<code>transportMessageId</code>");
       expect(step(4)).toMatch(/verify with the new secret/);
