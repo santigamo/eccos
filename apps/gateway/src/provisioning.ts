@@ -441,13 +441,17 @@ async function runCoexistenceSync(
 
 /**
  * Before the data plane is configured for an account: when another account owned it last,
- * everything it stored is deleted (`EccosGateway.claimOwner`), then the removal's tombstone goes.
+ * everything it stored is deleted (`EccosGateway.claimOwner`), then the removal's tombstone goes. So is
+ * what an object without an owner on record holds, when this account never had the WABA connected.
  * Webhooks held since this registration go too.
  */
-async function claimDataOwnership(env: Env, { accountId, wabaId, storage }: WabaProvisioningClaim): Promise<void> {
+export async function claimDataOwnership(
+  env: Env,
+  { accountId, wabaId, storage, firstConnection }: Pick<WabaProvisioningClaim, "accountId" | "wabaId" | "storage" | "firstConnection">,
+): Promise<void> {
   const controlPlane = getControlPlaneStub(env);
   const removedOwner = await controlPlane.removedOwnerOfWaba(wabaId);
-  const { wiped } = await getGatewayStubForWaba(env, wabaId).claimOwner(accountId, removedOwner, storage);
+  const { wiped } = await getGatewayStubForWaba(env, wabaId).claimOwner(accountId, removedOwner, storage, firstConnection);
   if (removedOwner !== null) await controlPlane.clearWabaRemoval(wabaId);
   if (wiped) console.log(JSON.stringify({ event: "waba_data_reset", accountId, wabaId }));
 }

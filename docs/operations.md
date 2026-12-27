@@ -774,12 +774,19 @@ webhooks for the old WABA are dropped (answered 200 and ignored), not held.
   the media (`waba_purged`). If **another account** provisions the same WABA, at any time, its first
   provisioning attempt deletes all of it first, forwarding config included, before anything is
   configured (`waba_data_reset`). The data plane stamps its owner (`ops_state.owner_account`) at
-  provisioning, so this holds for later removals too. A Durable Object provisioned before this
-  existed carries no stamp: only a tombstone tells it apart, so a WABA removed before this release
-  and connected by another account would keep its data. Until the purge, the conversation window of the
+  provisioning, so this holds for later removals too. One provisioned before this existed carries no
+  stamp: with no tombstone either, its data is deleted when an account connects the WABA for the first
+  time, and kept when the account that has it reconnects. Until the purge, the conversation window of the
   account that removed it goes on running, for every account that has one, and so do the terms of the forwarding
   buffer and the sync payloads. The first daily pass after deploying this deletes what WABAs already removed hold past
   their account's window; rolling back stops it but brings nothing back.
+- **Removed before removals were recorded:** nothing deletes that data, as the control plane does not know it. The
+  object logs `owner-mismatch` every hour or so while it has a queue; one without a queue logs nothing, so compare the
+  objects of the `EccosGateway` namespace with the `wabas` and `waba_removals` rows. Then call
+  `GatewayRPC.recordWabaRemoval(wabaId, accountId, removedAt)` remotely, with the account that had it and the date in
+  milliseconds. It leaves the tombstone the removal would have, so the cron deletes everything 30 days after that date:
+  **within minutes, and for good, if they have passed**. It refuses a registered WABA, answers `false` when a removal
+  is recorded already, and logs `waba_removal_recorded`.
 - **Unsubscribed, best effort:** after the rows are gone, the gateway sends
   `DELETE /<wabaId>/subscribed_apps` with the token the WABA held, so Meta stops sending its
   webhooks. A refusal (Meta already removed the access, the WABA is deleted) or a timeout is

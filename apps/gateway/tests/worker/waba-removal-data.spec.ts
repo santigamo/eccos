@@ -9,7 +9,7 @@ import { runClaim } from "../../src/provisioning";
 import { GatewayRPC } from "../../src/rpc";
 import { purgeRemovedWabas, purgeWaba } from "../../src/waba-purge";
 import { REMOVAL_GRACE_MS } from "../../src/waba-removals";
-import { holdAlarms } from "./helpers";
+import { holdAlarms, runAlarm } from "./helpers";
 
 const WABA = "WABA_HANDOVER";
 const OLD = "acc-old-owner";
@@ -149,5 +149,101 @@ describe("a removed WABA's data", () => {
     await purgeWaba(env, purge!);
 
     expect(await count("messages")).toBe(1);
+  });
+});
+
+/** As an object written before owners were stamped. */
+const forgetOwner = () => data((i) => i.sql.exec("DELETE FROM ops_state WHERE key = 'owner_account'"));
+
+describe("an object with no owner on record", () => {
+  /** Removed before removals were recorded. */
+  async function orphan(): Promise<void> {
+    await provision(OLD);
+    await useIt(OLD);
+    await rpc().removeAccountWaba(WABA, OLD);
+    await forgetOwner();
+    await cp((i) => i.sql.exec("DELETE FROM waba_removals"));
+  }
+
+  it("is wiped when an account connects the WABA for the first time, its forwarding target alone included", async () => {
+    await orphan();
+    await provision(NEW);
+    expect(await count("messages")).toBe(0);
+    expect(await count("inbound_events")).toBe(0);
+    expect((await getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: NEW, operational: true })).url).toBeNull();
+
+    await rpc().removeAccountWaba(WABA, NEW);
+    await forgetOwner();
+    await cp((i) => i.sql.exec("DELETE FROM waba_removals"));
+    await getGatewayStubForWaba(env, WABA).saveConfig({ SUBSCRIBER_WEBHOOK_URL: "https://new-owner.example/hook" });
+    await provision(OLD);
+    expect((await getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: OLD, operational: true })).url).toBeNull();
+  });
+
+  it("keeps its data when the account that has it connected reconnects, or removes it and comes back", async () => {
+    await provision(OLD);
+    await useIt(OLD);
+    await forgetOwner();
+    // An active WABA's reconnect, then one that Meta disconnected.
+    for (const status of ["active", "disconnected"]) {
+      await forgetOwner();
+      await cp((i) => i.sql.exec("UPDATE wabas SET status = ?, provisioning_fingerprint = NULL", status));
+      await provision(OLD);
+      expect(await count("messages")).toBe(1);
+    }
+    await forgetOwner();
+    await rpc().removeAccountWaba(WABA, OLD);
+    await provision(OLD);
+    expect(await count("messages")).toBe(1);
+  });
+
+  it("keeps the webhooks held for a new WABA while it connects", async () => {
+    await cp((i) => i.beginWabaProvisioning({ accountId: NEW, wabaId: WABA, metaAccessToken: "token-new", callbackUrl: "https://gateway.example/webhooks/meta", phones: [PHONE] }));
+    await getGatewayStubForWaba(env, WABA).hold(
+      PHONE.phoneNumberId,
+      [{ type: "message", from: "34600000009", messageId: "wamid.HELD", at: Date.now(), phoneNumberId: PHONE.phoneNumberId, messageType: "text", text: "hola" }],
+      { accountId: NEW, mode: "full", revision: 0 },
+    );
+    await runClaim(env, (await cp((i) => i.claimWabaProvisioning(NEW, WABA)))!);
+    expect(await data((i) => i.sql.exec("SELECT id FROM messages").toArray())).toEqual([{ id: "wamid.HELD" }]);
+  });
+
+  it("is purged 30 days after its removal once an operator records it, and not before", async () => {
+    await orphan();
+    await purgeRemovedWabas(env);
+    expect(await count("messages")).toBe(1);
+
+    const day = 24 * 3600_000;
+    await expect(rpc().recordWabaRemoval(WABA, OLD, Date.now() - 29 * day)).resolves.toBe(true);
+    await expect(rpc().recordWabaRemoval(WABA, OLD, Date.now() - 31 * day)).resolves.toBe(false);
+    await purgeRemovedWabas(env);
+    expect(await count("messages")).toBe(1);
+
+    await cp((i) => i.sql.exec("DELETE FROM waba_removals"));
+    await rpc().recordWabaRemoval(WABA, OLD, Date.now() - 31 * day);
+    await purgeRemovedWabas(env);
+    expect(await count("messages")).toBe(0);
+    expect(await cp((i) => i.removedOwnerOfWaba(WABA))).toBeNull();
+  });
+
+  it("cannot be recorded as removed while an account has it, or with a date that is not past", async () => {
+    await provision(OLD);
+    await expect(rpc().recordWabaRemoval(WABA, OLD, Date.now() - 1)).rejects.toThrow("is registered");
+    await rpc().removeAccountWaba(WABA, OLD);
+    await cp((i) => i.sql.exec("DELETE FROM waba_removals"));
+    for (const at of [Date.now() + 60_000, 0, Number.NaN]) await expect(rpc().recordWabaRemoval(WABA, OLD, at)).rejects.toThrow("invalid removedAt");
+  });
+
+  it("is reported when its queue goes nowhere, and a removed WABA's is not", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const mismatches = () => warned.mock.calls.filter(([line]) => String(line).includes("owner-mismatch")).length;
+    await provision(OLD);
+    await useIt(OLD);
+    await rpc().removeAccountWaba(WABA, OLD);
+    await runAlarm(getGatewayStubForWaba(env, WABA));
+    expect(mismatches()).toBe(0);
+    await cp((i) => i.sql.exec("DELETE FROM waba_removals"));
+    await runAlarm(getGatewayStubForWaba(env, WABA));
+    expect(mismatches()).toBe(1);
   });
 });

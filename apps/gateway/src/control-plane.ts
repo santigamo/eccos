@@ -426,6 +426,8 @@ export interface WabaProvisioningClaim {
   /** An active WABA's reconnect: its gateway keeps its configuration until the claim wins
    * (`completeWabaProvisioning` writes it then). */
   reprovision: boolean;
+  /** This account never had the WABA connected since it registered it. */
+  firstConnection: boolean;
   storage: StorageStamp;
 }
 
@@ -2877,7 +2879,7 @@ export class EccosControlPlane extends DurableObject<Env> {
              AND (provisioning_lease_until IS NULL OR provisioning_lease_until <= ?)
              ${revisionClause}
             RETURNING account_id, waba_id, status, meta_access_token, callback_url, provisioning_attempts,
-                      provisioning_revision, reprovision, ${COEXISTENCE_COLUMNS}`,
+                      provisioning_revision, reprovision, last_connected_at, ${COEXISTENCE_COLUMNS}`,
           leaseUntil,
           leaseUntil,
           accountId,
@@ -2907,6 +2909,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       // as it stands at the moment it is about to act.
       coexistence: coexistenceOf(claimed, now),
       reprovision: claimed.status === "active",
+      firstConnection: claimed.status !== "active" && claimed.last_connected_at === null,
       storage: storageOf(this.sql, accountId),
     };
   }
@@ -3238,6 +3241,23 @@ export class EccosControlPlane extends DurableObject<Env> {
   /** The account that last removed the WABA, while its data waits for the purge (`waba-removals.ts`). */
   removedOwnerOfWaba(wabaId: string): string | null {
     return removedOwnerOf(this.sql, validateWabaId(wabaId, "wabaId"));
+  }
+
+  /** A removal nobody recorded (`GatewayRPC.recordWabaRemoval`). False when one is recorded already. */
+  recordPastRemoval(accountId: string, wabaId: string, removedAt: number): boolean {
+    const account = this.requireAccount(accountId);
+    const id = validateWabaId(wabaId, "wabaId");
+    if (!Number.isSafeInteger(removedAt) || removedAt <= 0 || removedAt > Date.now()) {
+      throw new Error("invalid removedAt: expected a past time in milliseconds");
+    }
+    return this.ctx.storage.transactionSync(() => {
+      if (this.sql.exec("SELECT 1 FROM wabas WHERE waba_id = ?", id).toArray().length > 0) {
+        throw new Error(`WABA "${id}" is registered: remove it instead`);
+      }
+      if (removedOwnerOf(this.sql, id) !== null) return false;
+      recordRemoval(this.sql, account, id, removedAt);
+      return true;
+    });
   }
 
   clearWabaRemoval(wabaId: string, attempt: number | null = null): void {

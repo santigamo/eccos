@@ -52,7 +52,7 @@ import { exportStream } from "./export-stream";
 import { exportCooldownMs } from "./export-usage";
 import { isSubscriptionRequired, SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { reconcileWabaPhones } from "./phone-reconcile";
-import { reconcilePendingWabas, reconcileWaba } from "./provisioning";
+import { claimDataOwnership, reconcilePendingWabas, reconcileWaba } from "./provisioning";
 import { openLiveMedia } from "./relay-media";
 import { RELAY_ONLY, isRelayOnly, refusesHistorySharing, type StorageStamp } from "./relay-storage";
 import { sha256Hex } from "./encoding";
@@ -773,6 +773,10 @@ async function registerWabaRoute(c: AppContext) {
     if (subscriberUrl || subscriberSecret) {
       const gateway = getGatewayStubForWaba(c.env, result.waba.wabaId);
       try {
+        // Before the target is written: the claim may wipe what an earlier owner left.
+        const waba = await getControlPlane(c.env).getWabaById(result.waba.wabaId);
+        if (waba?.accountId !== accountId) throw new Error("the WABA is no longer registered");
+        await claimDataOwnership(c.env, { ...waba, firstConnection: waba.status !== "active" && waba.lastConnectedAt === null });
         const accountUrl = subscriberUrl ? (await getControlPlane(c.env).accountWebhook(accountId)).url : null;
         await gateway.saveConfig(
           {

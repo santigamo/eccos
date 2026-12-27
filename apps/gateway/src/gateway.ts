@@ -830,11 +830,17 @@ export class EccosGateway extends DurableObject<Env> {
    * removed it), everything stored here goes first: history, contacts, media, held
    * webhooks, scheduled sends, and the forwarding target and secret. `removedOwner` is the
    * control plane's record of the last removal, for objects stamped before this existed.
+   * With neither, what the object holds is another's when this account never connected the WABA.
    */
-  async claimOwner(accountId: string, removedOwner: string | null, storage?: StorageStamp): Promise<{ wiped: boolean }> {
+  async claimOwner(
+    accountId: string,
+    removedOwner: string | null,
+    storage?: StorageStamp,
+    firstConnection = false,
+  ): Promise<{ wiped: boolean }> {
     this.claims++;
     const previous = this.ownerAccount() ?? removedOwner;
-    const wiped = previous !== null && previous !== accountId;
+    const wiped = previous === null ? firstConnection && this.hasBeenUsed() : previous !== accountId;
     if (wiped) await this.wipe();
     this.stampOwner(accountId);
     if (storage) this.adoptStorage(storage);
@@ -896,6 +902,12 @@ export class EccosGateway extends DurableObject<Env> {
   private ownerAccount(): string | null {
     const stamped = this.sql.exec(`SELECT value FROM ops_state WHERE key = 'owner_account'`).toArray()[0]?.value;
     return typeof stamped === "string" ? stamped : null;
+  }
+
+  /** Holds what only comes after a claim: before its first one, a new WABA has at most held webhooks and raw sync payloads. */
+  private hasBeenUsed(): boolean {
+    if (this.getConfigValue("META_WABA_ID")) return true;
+    return ["inbound_events", "messages"].some((table) => this.sql.exec(`SELECT 1 FROM ${table} LIMIT 1`).toArray().length > 0);
   }
 
   private stampOwner(accountId: string): void {
@@ -1007,8 +1019,10 @@ export class EccosGateway extends DurableObject<Env> {
     return { scheduled: count("scheduled_sends", "pending"), broadcasts: count("broadcasts", "running") };
   }
 
-  /** On removal: pending scheduled sends are cancelled and running broadcasts stopped. */
-  async stopOutbound(): Promise<{ scheduled: number; broadcasts: number }> {
+  /** On removal: pending scheduled sends are cancelled and running broadcasts stopped. `owner`, the account
+   * that had it connected, is stamped if nobody was, so it finds its data if it comes back. */
+  async stopOutbound(owner: string | null = null): Promise<{ scheduled: number; broadcasts: number }> {
+    if (owner !== null && this.ownerAccount() === null) this.stampOwner(owner);
     return this.stopSends();
   }
 
@@ -2474,7 +2488,8 @@ export class EccosGateway extends DurableObject<Env> {
       return "retry";
     }
     if (!this.forwardsFor(route)) {
-      this.logWarn("forward", "owner-mismatch");
+      // A removed WABA waits for its purge with its queue: only the others need a look.
+      if (route.owner !== null || route.removedOwner === null) this.logWarn("forward", "owner-mismatch");
       return null;
     }
     if (route.storage) this.adoptStorage(route.storage);
