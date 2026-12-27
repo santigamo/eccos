@@ -40,6 +40,8 @@ Meta WhatsApp Cloud API, so message bodies are Meta's own format
    [statuses](/event-reference) and a `reply` event with what you wrote. The
    [events read](/data-endpoints#events) returns the same events.
 
+Building your own CRM on Supabase? [This guide](/supabase) has the tables and the functions.
+
 Building a product whose customers each connect their own WhatsApp number? See
 [Building a platform on Eccos](/platforms).
 

@@ -10,6 +10,7 @@ const verified = new Date(MARKET.verified).toLocaleDateString("en-GB", {
 });
 const metaDoc =
   "https://developers.facebook.com/docs/whatsapp/embedded-signup/custom-flows/onboarding-business-app-users";
+const usd = (n: number) => `$${n}`;
 const price = PRICING.firstNumber;
 
 export const en: LocaleContent = {
@@ -166,7 +167,63 @@ export const en: LocaleContent = {
       {
         h2: "What it costs",
         paras: [
-          `On Eccos Cloud, €${price} a month for the first number and less for each one after it, with unlimited messages: the replies your team types on the phone are neither counted nor charged. The full tariff is on the <a href="/en/pricing">pricing page</a>.`,
+          `On Eccos Cloud, €${price} a month for the first number and less for each one after it, with unlimited messages: the replies your team types on the phone are neither counted nor charged. The full tariff is on the <a href="/en/pricing">pricing page</a>. How that compares with the other providers is in the <a href="/en/coexistence-providers">comparison</a>.`,
+        ],
+        cta: "Create your account",
+      },
+    ],
+  },
+  providersPage: {
+    title: "WhatsApp coexistence providers compared: prices and limits",
+    description: `Nine providers, and Meta directly, for using the WhatsApp API on a number you keep on your phone. List prices read on each provider's own page on ${verified}, what each is good for and what to check first.`,
+    h1: "WhatsApp coexistence providers compared",
+    lede: `To connect WhatsApp to your own CRM or app <strong>and keep answering from the WhatsApp Business app</strong>, you need a provider that supports <a href="/en/coexistence">coexistence</a>. For one to five numbers, kirim.dev is the cheapest one we found. Eccos costs ${eur(first.monthly)} for the first number, is open source and can be moved to your own server. We make Eccos, so check us too: the sources are linked under the table.`,
+    table: {
+      label: "WhatsApp coexistence providers compared",
+      head: ["Provider", "One number, per month", "Five numbers, per month", "Provider's fee per message", "Worth knowing"],
+      rows: [
+        ["Eccos Cloud", eur(first.monthly), eur(monthlyPrice(5)), "None", "Open source, with a documented move to your own server. Run by one person"],
+        ["kirim.dev", usd(MARKET.kirim.oneUsd), usd(MARKET.kirim.fiveUsd), "None", "The lowest price here for one to five numbers"],
+        ["easyCoexistence", usd(MARKET.easyCoexistence.perNumberUsd), usd(MARKET.easyCoexistence.perNumberUsd * 5), "None", "Connects other channels too"],
+        ["Dualhook", usd(MARKET.dualhook.oneUsd), usd(MARKET.dualhook.fiveUsd), "None", "Meta sends messages straight to your server. Stores none"],
+        ["WAIA Connect", usd(MARKET.waia.oneUsd), usd(MARKET.waia.fiveUsd), "None", "14-day trial without a card"],
+        ["Kapso", "$0, up to 2,000 messages", usd(MARKET.kapso.fiveUsd), "None within the plan's messages", "Team inbox and AI agents included"],
+        ["360dialog", eur(MARKET.dialog360.perNumberEur), eur(MARKET.dialog360.perNumberEur * 5), "None", "24/7 support with a first-response commitment"],
+        ["Telnyx", "No fixed fee", "No fixed fee", usd(MARKET.telnyx.perMessageUsd), "You pay per use"],
+        ["Twilio", "No fixed fee", "No fixed fee", usd(MARKET.twilio.perMessageUsd), "Its sign-up guide asks you to delete the WhatsApp account first: it does not fit if you want to keep the app"],
+        ["Meta directly", "No fixed fee", "No fixed fee", "None", "You have to be a Solution Partner or Tech Provider yourself"],
+      ],
+    },
+    note: `Prices before tax, in the currency each provider publishes, read on ${verified}: <a href="${MARKET.kirim.source}" rel="noreferrer">kirim.dev</a>, <a href="${MARKET.easyCoexistence.source}" rel="noreferrer">easyCoexistence</a>, <a href="${MARKET.dualhook.source}" rel="noreferrer">Dualhook</a>, <a href="${MARKET.waia.source}" rel="noreferrer">WAIA Connect</a>, <a href="${MARKET.kapso.source}" rel="noreferrer">Kapso</a>, <a href="${MARKET.dialog360.source}" rel="noreferrer">360dialog</a>, <a href="${MARKET.telnyx.source}" rel="noreferrer">Telnyx</a>, <a href="${MARKET.twilio.source}" rel="noreferrer">Twilio</a> and its <a href="${MARKET.twilioSignUp}" rel="noreferrer">sign-up guide</a>. Meta's own message fees are extra with all of them.`,
+    sections: [
+      {
+        h2: "Which one fits you",
+        items: [
+          "<strong>The lowest price for a few numbers</strong>: kirim.dev.",
+          `<strong>Open source, data stored in the EU and a way out to your own server</strong>: Eccos. From six to fifteen numbers it costs ${eur(mid.monthly)} in total.`,
+          "<strong>No copy of your messages at the provider</strong>: Dualhook, or Eccos with <a href=\"https://docs.eccos.chat/relay-only\">relay-only</a> turned on.",
+          "<strong>A company with a support team behind it</strong>: 360dialog.",
+          "<strong>An inbox and AI agents ready to use</strong>: Kapso.",
+        ],
+        paras: [],
+      },
+      {
+        h2: "What to ask any provider before you connect",
+        items: [
+          "Do the messages your team types on the phone reach your webhook? Without them your CRM only sees half the conversation.",
+          "Does it import the chat history? Meta allows it only in the first 24 hours after connecting.",
+          "What does it keep, where and for how long?",
+          "How do you leave, and what do you lose when you do?",
+          "Who answers when something breaks, and how fast?",
+        ],
+        paras: [
+          "The limits Meta sets are the same with all of them. They are on the <a href=\"/en/coexistence\">coexistence page</a>.",
+        ],
+      },
+      {
+        h2: "Try it with your own number",
+        paras: [
+          "You connect your first number to Eccos without a card and pay only once it works. If your CRM is on Supabase, there is a <a href=\"https://docs.eccos.chat/supabase\">step-by-step guide</a> with the code.",
         ],
         cta: "Create your account",
       },
