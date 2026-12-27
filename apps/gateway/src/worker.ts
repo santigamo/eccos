@@ -17,6 +17,7 @@ import { findTemplate, listTemplates, TEMPLATE_FIELDS } from "@eccos/core/templa
 import { authenticateRequest, extractApiKey, type RequestAccount } from "./tenant-auth";
 import { getAppConfig, tenantConfig } from "./tenant-config";
 import { watchGraph } from "./token-health";
+import { objectErrorFlags, repeatRead } from "./repeat-read";
 import { withTimeout } from "./with-timeout";
 import { getControlPlaneStub as getControlPlane } from "./control-plane-stub";
 import {
@@ -103,12 +104,12 @@ function accountIdParam(c: { req: { param(name: string): string } }): string {
 /** Ownership only, whatever the WABA's status: erasure and export must reach the content
  * held while it is not active. */
 async function ownsWaba(env: Bindings, account: RequestAccount, wabaId: string): Promise<boolean> {
-  return getControlPlane(env).ownsWaba(account.accountId, wabaId);
+  return repeatRead("ownsWaba", () => getControlPlane(env).ownsWaba(account.accountId, wabaId));
 }
 
 /** As {@link ownsWaba}, for what depends on the storage mode; null when the WABA is not the account's. */
 async function ownedAccess(env: Bindings, account: RequestAccount, wabaId: string): Promise<WabaAccess | null> {
-  const waba = await getControlPlane(env).getWabaById(wabaId);
+  const waba = await repeatRead("getWabaById", () => getControlPlane(env).getWabaById(wabaId));
   return waba?.accountId === account.accountId ? waba : null;
 }
 
@@ -117,7 +118,7 @@ async function ownedWaba(
   account: RequestAccount,
   wabaId: string,
 ): Promise<AccountWaba | null> {
-  return getControlPlane(env).getWaba(account.accountId, wabaId);
+  return repeatRead("getWaba", () => getControlPlane(env).getWaba(account.accountId, wabaId));
 }
 
 /** What a send gets, with HTTP 402, while the account's billing status blocks sends. */
@@ -222,6 +223,7 @@ app.onError((error, c) => {
   logEvent("unhandled_error", correlationId(c), webhook ? 200 : 500, {
     path,
     errorType: error instanceof Error ? error.name : "unknown",
+    ...objectErrorFlags(error),
   });
   if (webhook) return c.json({ ok: true, received: 0 }, 200);
   return c.json({ ok: false, error: "internal error" }, 500);
@@ -895,7 +897,7 @@ app.get("/v1/wabas", async (c) => {
   if (phoneNumberId !== undefined && !PHONE_NUMBER_ID_PATTERN.test(phoneNumberId)) {
     return c.json({ ok: false, error: "invalid phoneNumberId" }, 400);
   }
-  const wabas = await getControlPlane(c.env).listWabas(c.get("account").accountId, { reference, phoneNumberId });
+  const wabas = await repeatRead("listWabas", () => getControlPlane(c.env).listWabas(c.get("account").accountId, { reference, phoneNumberId }));
   noStore(c);
   return c.json({ ok: true, wabas: wabas.map(platformWaba) });
 });
@@ -942,8 +944,8 @@ app.get("/v1/wabas/:wabaId/health", async (c) => {
   const cid = correlationId(c);
   const { accountId } = c.get("account");
   const wabaId = requestedWabaId(c).trim();
-  const waba = await getControlPlane(c.env).getWabaById(wabaId);
-  if (waba?.accountId !== accountId) {
+  const waba = await ownedAccess(c.env, c.get("account"), wabaId);
+  if (!waba) {
     logEvent("waba_health", cid, 404, { wabaId });
     return c.json({ ok: false, error: "WABA is not configured" }, 404);
   }
@@ -977,7 +979,7 @@ async function tenantSendTarget(
     }
   | { ok: false; status: 400 | 402 | 403 | 404; error: string; code?: typeof SUBSCRIPTION_REQUIRED | typeof ACCOUNT_SUSPENDED | typeof WABA_SUSPENDED }
 > {
-  const waba = await getControlPlane(c.env).getWabaForSend(c.get("account").accountId, requestedWabaId(c));
+  const waba = await repeatRead("getWabaForSend", async () => getControlPlane(c.env).getWabaForSend(c.get("account").accountId, requestedWabaId(c)));
   if (waba === ACCOUNT_SUSPENDED) return { ...SEND_SUSPENDED, status: 403 };
   if (waba === WABA_SUSPENDED) return { ...SEND_WABA_SUSPENDED, status: 403 };
   if (waba === SUBSCRIPTION_REQUIRED) return { ...SEND_REFUSED, status: 402 };
@@ -1364,7 +1366,7 @@ async function broadcastStub(c: AppContext) {
   if (!(await ownsWaba(c.env, account, wabaId))) {
     return { error: c.json({ ok: false, error: "WABA is not configured" }, 404) } as const;
   }
-  return { account, stub: getGatewayStubForWaba(c.env, wabaId) } as const;
+  return { account, wabaId, stub: getGatewayStubForWaba(c.env, wabaId) } as const;
 }
 
 app.post("/v1/wabas/:wabaId/broadcasts", createBroadcastRoute);
@@ -1375,13 +1377,13 @@ app.get("/v1/wabas/:wabaId/broadcasts", async (c) => {
   if ("error" in scope) return scope.error;
   const n = Number(c.req.query("limit") ?? 20);
   const limit = Number.isFinite(n) ? Math.min(Math.max(Math.trunc(n), 1), 50) : 20;
-  return c.json({ ok: true, broadcasts: await scope.stub.listBroadcasts(scope.account.accountId, limit) });
+  return c.json({ ok: true, broadcasts: await repeatRead("listBroadcasts", () => getGatewayStubForWaba(c.env, scope.wabaId).listBroadcasts(scope.account.accountId, limit)) });
 });
 
 app.get("/v1/wabas/:wabaId/broadcasts/:broadcastId", async (c) => {
   const scope = await broadcastStub(c);
   if ("error" in scope) return scope.error;
-  const broadcast = await scope.stub.getBroadcast(scope.account.accountId, c.req.param("broadcastId"));
+  const broadcast = await repeatRead("getBroadcast", () => getGatewayStubForWaba(c.env, scope.wabaId).getBroadcast(scope.account.accountId, c.req.param("broadcastId")));
   return broadcast ? c.json({ ok: true, broadcast }) : c.json({ ok: false, error: "broadcast not found" }, 404);
 });
 
@@ -1395,11 +1397,11 @@ app.get("/v1/wabas/:wabaId/broadcasts/:broadcastId/recipients", async (c) => {
   const after = Number(c.req.query("after") ?? -1);
   const n = Number(c.req.query("limit") ?? 500);
   const limit = Number.isFinite(n) ? Math.min(Math.max(Math.trunc(n), 1), 1000) : 500;
-  const recipients = await scope.stub.listBroadcastRecipients(scope.account.accountId, c.req.param("broadcastId"), {
+  const recipients = await repeatRead("listBroadcastRecipients", () => getGatewayStubForWaba(c.env, scope.wabaId).listBroadcastRecipients(scope.account.accountId, c.req.param("broadcastId"), {
     ...(status ? { status: status as RecipientStatus } : {}),
     ...(Number.isSafeInteger(after) && after >= 0 ? { after } : {}),
     limit,
-  });
+  }));
   if (!recipients) return c.json({ ok: false, error: "broadcast not found" }, 404);
   const last = recipients.at(-1);
   return c.json({
@@ -1482,7 +1484,7 @@ app.put("/v1/wabas/:wabaId/phones/:phoneNumberId/scheduled/:key", putScheduledRo
 app.get("/v1/wabas/:wabaId/scheduled/:key", async (c) => {
   const scope = await broadcastStub(c);
   if ("error" in scope) return scope.error;
-  const row = await scope.stub.getScheduled(scope.account.accountId, c.req.param("key"));
+  const row = await repeatRead("getScheduled", () => getGatewayStubForWaba(c.env, scope.wabaId).getScheduled(scope.account.accountId, c.req.param("key")));
   return row ? c.json({ ok: true, scheduled: scheduledJson(row) }) : c.json({ ok: false, error: "scheduled send not found" }, 404);
 });
 
@@ -1507,11 +1509,11 @@ app.get("/v1/wabas/:wabaId/scheduled", async (c) => {
   const after = c.req.query("after");
   const n = Number(c.req.query("limit") ?? 100);
   const limit = Number.isFinite(n) ? Math.min(Math.max(Math.trunc(n), 1), 1000) : 100;
-  const rows = await scope.stub.listScheduledSends(scope.account.accountId, {
+  const rows = await repeatRead("listScheduledSends", () => getGatewayStubForWaba(c.env, scope.wabaId).listScheduledSends(scope.account.accountId, {
     ...(status ? { status: status as ScheduledStatus } : {}),
     ...(after !== undefined && SCHEDULE_KEY.test(after) ? { after } : {}),
     limit,
-  });
+  }));
   const last = rows.at(-1);
   return c.json({
     ok: true,
@@ -1543,7 +1545,7 @@ app.get("/v1/wabas/:wabaId/events", async (c) => {
     logEvent("events_list", cid, 429, { wabaId });
     return c.json({ ok: false, error: "rate limited" }, 429);
   }
-  const page = await getGatewayStubForWaba(c.env, wabaId).listEventsAfter(parsed.query);
+  const page = await repeatRead("listEventsAfter", () => getGatewayStubForWaba(c.env, wabaId).listEventsAfter(parsed.query));
   logEvent("events_list", cid, 200, { wabaId, count: page.events.length, hasMore: page.next !== null });
   noStore(c);
   return c.json({
@@ -1629,7 +1631,7 @@ app.get("/v1/wabas/:wabaId/media/:mediaId", async (c) => {
   if (!waba) return c.json({ ok: false, error: "WABA is not configured" }, 404);
   if (!MEDIA_ID_PATTERN.test(mediaId)) return c.json({ ok: false, error: "media not found" }, 404);
   if (isRelayOnly(waba.storage)) return liveMedia(c, cid, account, mediaId);
-  const state = await getGatewayStubForWaba(c.env, wabaId).mediaState(mediaId);
+  const state = await repeatRead("mediaState", () => getGatewayStubForWaba(c.env, wabaId).mediaState(mediaId));
   const stored = state === "stored" ? await getMedia(c.env.MEDIA, wabaId, mediaId) : null;
   if (!stored) {
     if (state === "pending") {
