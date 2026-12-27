@@ -111,7 +111,7 @@ export const pt: SetupCopy = {
     whatIsBody: (owner: string) =>
       `Um link web que pertence ao seu ${owner}. O Eccos envia a esse link cada nova mensagem de WhatsApp, no momento em que ela chega.`,
     paste: "Cole o endereço aqui.",
-    hint: "O link completo, que começa com https://",
+    hint: "O link público completo, que começa com https://",
     failed: "Não conseguimos salvar esse endereço. Confira se é o link completo e tente de novo.",
     save: "Salvar e testar",
   },

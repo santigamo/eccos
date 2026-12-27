@@ -48,7 +48,7 @@ async function save(url: string): Promise<HTMLElement> {
   return host;
 }
 
-test.each(["https://my-assistant", "http://hooks.example.com/eccos", "https://192.168.1.10/hook"])("%s is not sent, and the console says what to paste", async (url) => {
+test.each(["", "hooks.example.com/eccos", "https://my-assistant", "http://hooks.example.com/eccos", "https://192.168.1.10/hook"])("%s is not sent, and the console says what to paste", async (url) => {
   const host = await save(url);
   expect(sent).toEqual([]);
   expect(host.textContent).toContain("Paste the full address of your server");

@@ -23,6 +23,8 @@ test.each([
   // Part of an address, pasted.
   "https://my-assistant",
   "https://my-assistant./hook",
+  "https://my-assistant../hook",
+  "https://.my-assistant/hook",
   "https://my-assistant:8443/hook",
   "https://my-assistant.123/hook",
 ])("refuses %p", (url) => {

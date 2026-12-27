@@ -163,7 +163,7 @@ export function ForwardingTargetPanel({
           )}
         </FrameHeader>
 
-        <form onSubmit={onSubmit} aria-busy={saving} className="mt-5 flex flex-col gap-4">
+        <form noValidate onSubmit={onSubmit} aria-busy={saving} className="mt-5 flex flex-col gap-4">
           <div>
             <label htmlFor="subscriber-url" className={LABEL_CLASS}>
               {m.target.url}

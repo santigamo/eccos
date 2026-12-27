@@ -112,7 +112,7 @@ export function validateSubscriberUrl(rawUrl: string): string {
   if (isPrivateSubscriberHostname(parsed.hostname)) {
     throw new Error("invalid subscriber URL: private hosts are not allowed");
   }
-  if (!parsed.hostname.startsWith("[") && !parsed.hostname.replace(/\.$/, "").includes(".")) {
+  if (!parsed.hostname.startsWith("[") && !/[^.]\.[^.]/.test(parsed.hostname)) {
     throw new Error("invalid subscriber URL: the host has no domain, as when only part of the address was pasted");
   }
   return value;
