@@ -8,6 +8,7 @@ import { nextBroadcastWake, STALE_SENDING_MS, sweepStaleRecipients } from "../..
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { signPayload } from "@eccos/core/signature";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
+import { BROADCAST_RECIPIENT_STATUSES } from "@eccos/gateway-contract/closed-lists";
 
 let API_KEY = "";
 const BASE = `http://example.com/v1/wabas/${TEST_WABA_ID}/broadcasts`;
@@ -303,6 +304,24 @@ describe("reading and cancelling", () => {
     };
     expect(second.recipients.map((row) => row.seq)).toEqual([2]);
     expect(second.next).toBeUndefined();
+  });
+
+  it("recipients filter by every status of the contract and refuse an unknown one", async () => {
+    mockMeta();
+    const id = await createdId(broadcast(BROADCAST_RECIPIENT_STATUSES.map((_, seq) => `3460000000${seq}`)));
+    await runInDurableObject(gatewayStub(), (instance: EccosGateway) => {
+      for (const [seq, status] of BROADCAST_RECIPIENT_STATUSES.entries()) {
+        instance.sql.exec(`UPDATE broadcast_recipients SET status = ? WHERE seq = ?`, status, seq);
+      }
+    });
+    for (const [seq, status] of BROADCAST_RECIPIENT_STATUSES.entries()) {
+      const res = await get(`/${id}/recipients?status=${status}`);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as { recipients: { seq: number }[] }).recipients.map((row) => row.seq)).toEqual([seq]);
+    }
+    const refused = await get(`/${id}/recipients?status=nope`);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ ok: false, error: "invalid status" });
   });
 
   it("another account's broadcast is not found", async () => {

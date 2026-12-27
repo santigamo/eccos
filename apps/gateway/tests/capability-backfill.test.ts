@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { WabaCapabilities } from "@eccos/gateway-contract";
+import { SEND_BLOCK_CODE_LIST } from "@eccos/gateway-contract/closed-lists";
 import { type CapabilityReview, proposeCapabilities } from "../src/capability-backfill";
 import type { CapabilityFacts } from "../src/capability-evidence";
 import { readinessOf, sendBlockCode, storedErrorBlockCode } from "../src/capabilities";
@@ -79,7 +80,10 @@ describe("the backfill writes only what the evidence shows", () => {
 
 describe("capability rules", () => {
   it("only account and billing codes block sending", () => {
-    for (const code of [10, "2593184", 131042, 131031, 368]) expect(sendBlockCode(code)).toBe(String(code));
+    for (const code of SEND_BLOCK_CODE_LIST) {
+      expect(sendBlockCode(code)).toBe(code);
+      expect(sendBlockCode(Number(code))).toBe(code);
+    }
     for (const code of [131047, 131026, 131049, 132000, 130429, null]) expect(sendBlockCode(code)).toBeNull();
     expect(storedErrorBlockCode(JSON.stringify({ error: { code: 100, error_subcode: 2593184 } }))).toBe("2593184");
     expect(storedErrorBlockCode("not json")).toBeNull();

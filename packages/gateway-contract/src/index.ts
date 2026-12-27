@@ -1,10 +1,12 @@
 import type { ProactiveAlert, ProactiveAlertRef } from "./proactive-alerts";
 import type { BillingStatus } from "./billing-status";
 import type { BroadcastPreflight, CreateBroadcastInput, CreateBroadcastResult } from "./broadcast-create";
+import type { BroadcastRecipientStatus, ConnectFailureCode, ScheduledStatus } from "./closed-lists";
 import type { CopilotDiagnosis } from "./copilot-diagnosis";
 import type { HealthDataAnswer, HealthDataState } from "./health-data";
 
 export type * from "./broadcast-create";
+export type * from "./closed-lists";
 export type * from "./copilot-diagnosis";
 
 /**
@@ -202,7 +204,6 @@ export interface CursorPage<T> {
 }
 
 export type BroadcastStatus = "running" | "completed" | "cancelled" | "halted";
-export type BroadcastRecipientStatus = "queued" | "sending" | "sent" | "failed" | "unknown" | "cancelled";
 
 export interface BroadcastSummary {
   id: string;
@@ -251,7 +252,6 @@ export interface BroadcastDetail {
   recipients: CursorPage<BroadcastRecipientRow>;
 }
 
-export type ScheduledStatus = "pending" | "sending" | "sent" | "failed" | "unknown" | "cancelled";
 export type ScheduledFailure = "rejected" | "expired" | "unknown";
 
 export interface ScheduledSend {
@@ -1040,26 +1040,6 @@ export interface ConnectStartResult {
   state: string;
   expiresAt: number;
 }
-
-/**
- * Why Embedded Signup did not connect a number, as carried back to the console
- * in the return URL. Only this closed vocabulary travels in the query string —
- * a raw Graph error message never lands in browser history. The console owns
- * the operator-facing wording for each code.
- */
-export type ConnectFailureCode =
-  /** The OAuth state expired or did not match; nothing was exchanged. */
-  | "state"
-  /** Meta ended the flow without a code (operator cancelled, or app denied). */
-  | "denied"
-  /** Every candidate WABA already belongs to a different Eccos account. */
-  | "owned"
-  /** The Meta login exposed no WhatsApp Business Account at all. */
-  | "no_waba"
-  /** The account may not add numbers; nothing new was registered. */
-  | "subscription_required"
-  /** Anything else, including Graph failures during the exchange. */
-  | "failed";
 
 /**
  * Query parameters the gateway sets on the console return URL. Success is

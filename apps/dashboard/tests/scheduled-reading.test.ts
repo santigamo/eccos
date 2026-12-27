@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { SCHEDULED_STATUSES } from "@eccos/gateway-contract/closed-lists";
 import {
   normalizeScheduledStatus,
   normalizeScheduleKey,
@@ -12,9 +13,9 @@ import { exactUtc } from "../src/i18n/format";
 import { expiresPhrase, localTime } from "../src/lib/send-at";
 
 describe("normalizeScheduledStatus", () => {
-  test("accepts the six statuses and nothing else", () => {
-    for (const status of ["pending", "sending", "sent", "failed", "unknown", "cancelled"]) {
-      expect(normalizeScheduledStatus(status)).toBe(status as never);
+  test("accepts every status of the contract and nothing else", () => {
+    for (const status of SCHEDULED_STATUSES) {
+      expect(normalizeScheduledStatus(status)).toBe(status);
     }
     expect(normalizeScheduledStatus("queued")).toBeUndefined();
     expect(normalizeScheduledStatus(undefined)).toBeUndefined();

@@ -6,6 +6,7 @@ import type {
   WabaCapabilities,
   WabaReadiness,
 } from "@eccos/gateway-contract";
+import { SEND_BLOCK_CODE_LIST } from "@eccos/gateway-contract/closed-lists";
 import { syncUnavailableReason, type CoexistenceState } from "./coexistence";
 
 /** `at` orders send evidence: Meta's time on a status, the send's own on a refusal. */
@@ -34,11 +35,6 @@ export interface BulkHold {
   blockCode: string | null;
 }
 
-/**
- * Meta's account and billing refusals: the number itself may not send. Recipient, window,
- * template and rate errors (`131047`, `131026`, `131049`, `132000`, `130429`) are not here.
- */
-export const SEND_BLOCK_CODE_LIST = ["10", "2593184", "131042", "131031", "368"] as const;
 const SEND_BLOCK_CODES = new Set<string>(SEND_BLOCK_CODE_LIST);
 
 /** The blocking code among a failed send's codes, or null. */
