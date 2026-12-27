@@ -169,6 +169,7 @@ import {
   type StorageStamp,
 } from "./relay-storage";
 import { purgeBatch } from "./relay-purge";
+import { acknowledgeHistory, hasUnsentHistory, HISTORY_UNSENT_INDEX, historyWaits, queueHistoryBatch } from "./history-forward";
 
 /** OpsAlertEnv: the three optional Telegram HQ secrets (src/ops-alert.ts). */
 interface Env extends OpsAlertEnv, SendRateLimitEnv {
@@ -764,6 +765,9 @@ export class EccosGateway extends DurableObject<Env> {
           phone_number_id TEXT,
           created_at      INTEGER NOT NULL
         );`);
+        // When the subscriber acknowledged an imported message (history-forward.ts); NULL while it has not.
+        ensureColumn("messages", "history_forwarded_at", "INTEGER");
+        this.sql.exec(HISTORY_UNSENT_INDEX);
         this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_wa_at ON messages (wa_id, at);`);
         // The export's order, `(at, rowid)` newest first: its pages seek on this instead of sorting the table.
         this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_at ON messages (at);`);
@@ -1512,7 +1516,7 @@ export class EccosGateway extends DurableObject<Env> {
     });
     if (!urlChanged) return;
     this.resetCircuit("config");
-    if (this.hasPendingDeliveries()) this.wakeNow();
+    this.wakeForwarding();
   }
 
   /** How many times SUBSCRIBER_SECRET has been written; 0 before the first write. */
@@ -1643,7 +1647,12 @@ export class EccosGateway extends DurableObject<Env> {
     if ((owner !== null && owner !== accountId) || this.localTarget()) return;
     this.forwardsTo(url, before);
     this.resetCircuit("config");
-    if (this.hasPendingDeliveries()) this.wakeNow();
+    this.wakeForwarding();
+  }
+
+  /** Wakes the alarm when anything, imported history included, waits to be forwarded. */
+  wakeForwarding(): void {
+    if (this.hasPendingDeliveries() || hasUnsentHistory(this.sql)) this.wakeNow();
   }
 
   private countedUrl(): string | undefined {
@@ -2415,7 +2424,11 @@ export class EccosGateway extends DurableObject<Env> {
     if (storage) this.adoptStorage(storage);
     this.expireContent();
     const { events } = this.heldEvents();
-    if (events === 0) return 0;
+    if (events === 0) {
+      // Imported history not queued yet waited for the pause to end too.
+      this.wakeForwarding();
+      return 0;
+    }
     const now = Date.now();
     this.sql.exec(
       `UPDATE deliveries SET status = 'pending', attempts = 0, last_error = NULL, retry_started_at = NULL, next_attempt_at = ? WHERE status = 'held'`,
@@ -3877,6 +3890,9 @@ export class EccosGateway extends DurableObject<Env> {
     if (syncWake !== null) wakes.push(Date.now() + syncWake);
     // After the batch, and pending ones only when it ran and asked for no wake: then nothing will apply them.
     if (sweeps) this.expireSync(now, hasMode && syncWake === null);
+    const historyWake = hasMode ? await this.runHistoryStep() : null;
+    lap("history");
+    if (historyWake !== null) wakes.push(historyWake);
     const scheduled = hasMode ? await this.runScheduledStep() : { claimed: 0, retryAt: null };
     lap("scheduled");
     if (scheduled.retryAt !== null) wakes.push(scheduled.retryAt);
@@ -3923,6 +3939,25 @@ export class EccosGateway extends DurableObject<Env> {
       );
     }
     if (hasWorkerError) throw workerError;
+  }
+
+  /**
+   * Queues the next batch of imported history (history-forward.ts). Returns when to wake to send it, or null: with
+   * nothing to queue, no timer looks again. Never thrown, as the alarm has yet to be armed.
+   */
+  private async runHistoryStep(): Promise<number | null> {
+    try {
+      if (this.isRelay() || !historyWaits(this.sql)) return null;
+      const route = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
+      if (!this.forwardsFor(route)) return null;
+      if (route.storage) this.adoptStorage(route.storage);
+      if (this.isRelay() || !route.historyEnabled || route.held || !(this.localTarget() ?? route.target)) return null;
+      if (!this.ctx.storage.transactionSync(() => queueHistoryBatch(this.sql, Date.now()))) return null;
+      return Math.max(Date.now(), this.forwardCircuit().openUntil);
+    } catch (error) {
+      this.logWarn("history", "forward-failed", error);
+      return Date.now() + ROUTE_RETRY_MS;
+    }
   }
 
   /** processSyncBatch, but never thrown: the delivery re-arm in alarm() must run whatever
@@ -4127,7 +4162,8 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** Stores one history message. A row already stored keeps its content, except that a
    * media placeholder takes the media reference of the message with the same id, so the
-   * placeholder and the separate media webhook agree whichever arrives first. A message
+   * placeholder and the separate media webhook agree whichever arrives first, and it is
+   * forwarded again even if the placeholder already was (history-forward.ts). A message
    * older than `cutoff` (the workspace window) is not stored. */
   private storeHistoryMessage(message: HistoryMessage, now: number, cutoff: number | null): void {
     if (cutoff !== null && message.at < cutoff) return;
@@ -4150,7 +4186,8 @@ export class EccosGateway extends DurableObject<Env> {
         return;
       }
       this.sql.exec(
-        `UPDATE messages SET type = ?, text = ?, content = ? WHERE id = ? AND origin = 'history' AND type = 'media_placeholder'`,
+        `UPDATE messages SET type = ?, text = ?, content = ?, history_forwarded_at = NULL
+         WHERE id = ? AND origin = 'history' AND type = 'media_placeholder'`,
         message.type,
         message.text,
         message.content,
@@ -4177,7 +4214,7 @@ export class EccosGateway extends DurableObject<Env> {
       `INSERT INTO messages
          (id, wa_id, direction, origin, type, text, content, at, status, target_id, phone_number_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET type = excluded.type, text = excluded.text, content = excluded.content
+       ON CONFLICT(id) DO UPDATE SET type = excluded.type, text = excluded.text, content = excluded.content, history_forwarded_at = NULL
        WHERE messages.origin = 'history' AND messages.type = 'media_placeholder' AND excluded.content IS NOT NULL`,
       stored.id,
       stored.waId,
@@ -4756,14 +4793,17 @@ export class EccosGateway extends DurableObject<Env> {
     // a row that is going to be tried again has not finished, and stamping it
     // would make "last delivery" mean "last attempt".
     if (ok) {
-      this.sql.exec(
-        `UPDATE deliveries SET status='delivered', attempts=?, last_error=NULL, finished_at=?, last_duration_ms=?,
-           payload = CASE WHEN relay = 1 THEN '' ELSE payload END WHERE id=?`,
-        attempts,
-        Date.now(),
-        durationMs,
-        row.id,
-      );
+      this.ctx.storage.transactionSync(() => {
+        this.sql.exec(
+          `UPDATE deliveries SET status='delivered', attempts=?, last_error=NULL, finished_at=?, last_duration_ms=?,
+             payload = CASE WHEN relay = 1 THEN '' ELSE payload END WHERE id=?`,
+          attempts,
+          Date.now(),
+          durationMs,
+          row.id,
+        );
+        acknowledgeHistory(this.sql, row.payload, Date.now());
+      });
     } else if (exhausted) {
       this.sql.exec(
         `UPDATE deliveries SET status='failed', attempts=?, last_error=?, finished_at=?, last_duration_ms=? WHERE id=?`,

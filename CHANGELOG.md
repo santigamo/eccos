@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Imported chat history goes to the webhook
+
+- When a WhatsApp Business app number is connected with coexistence, the past chats Meta sends (up to 180 days, subject
+  to what the business shares and to the workspace's conversation window) go to the forwarding target as
+  `history_message` events, with no API call to make. They are signed and retried like any other batch, one batch at a
+  time, and new messages do not wait for them.
+- Reply to none of them, and upsert by `(wabaId, messageId)`: a message can come twice, for example when its file's
+  details arrive later. They are not in `GET /v1/wabas/{wabaId}/events` and never start the billing clock.
+- On for new workspaces, off for existing ones. `GatewayRPC.setHistoryForwarding` changes it, and turning it on sends
+  what is already stored too. A relay-only workspace stores no history, so it sends none.
+- On an existing install, deploying the gateway adds one column to `accounts` and one to `messages`, with an index over
+  the imported messages not sent yet. No stored row is rewritten.
+
 ### A stopped broadcast leaves no recipient sending
 
 - A recipient whose send was cut by a restart (a deploy does that) stayed `sending` forever, with its template values

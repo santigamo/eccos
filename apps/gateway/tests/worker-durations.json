@@ -30,6 +30,7 @@
   "has-subscriber.spec.ts": 100,
   "health-data.spec.ts": 900,
   "held-webhooks.spec.ts": 1300,
+  "history-forward.spec.ts": 5000,
   "history-sync.spec.ts": 2400,
   "log-joins.spec.ts": 1000,
   "media-store.spec.ts": 900,

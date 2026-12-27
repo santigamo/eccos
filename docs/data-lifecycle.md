@@ -231,6 +231,16 @@ too, so an older history message is never kept. With a window set, a history or 
 deleted. One synced from the phone's address book (`smb_app_state_sync`) may never have had a message: with none, it is
 deleted once the window has passed since its last update in Eccos (`contacts.updated_at`). With no window, nothing is.
 
+**Imported history goes to the subscriber too** (`apps/gateway/src/history-forward.ts`), when the account's
+`history_enabled_at` is set: on for accounts created since it exists, NULL (off) for the older ones, changed with
+`GatewayApi.setHistoryForwarding`. The alarm copies the oldest unsent messages, with the contact's name, into one
+`deliveries` row at a time, always with `relay = 1`, whatever the account's storage mode: the copy is emptied on the 2xx and gone
+after 72 hours otherwise, as in [relay-only](#relay-only-storage). The same 2xx sets `messages.history_forwarded_at`
+on each message sent, and nothing else does. A batch that failed for good keeps the history waiting while it still has
+content; once retried and delivered, or expired, the next one is chosen from the messages left. A placeholder that
+takes its media loses the mark and is sent again, and so is everything a reprocess rebuilds. These batches are not
+`inbound_events` and do not activate billing. An erasure rewrites the queued one like any other batch.
+
 So after ~30 days no relay-buffer content (bodies, phone numbers) exists outside the sync payloads
 and conversation history, and the metadata-only delivery rows remain another ~60 days as
 operational/audit evidence. A redacted
@@ -356,7 +366,7 @@ In `relay`:
 | `send_keys` | The client's key hashed, and the stored answer with its error cut the same way |
 
 These rules go with the row (`deliveries.relay`, `held_webhooks.relay`), not with the account's current mode: what was
-received or waiting in `relay` keeps them after the account goes back to `full`. It is emptied on the 2xx, gone at 72
+received or waiting in `relay` keeps them after the account goes back to `full`, and a batch of imported history has them in `full` too. It is emptied on the 2xx, gone at 72
 hours, and never written to a conversation when it is released, retried or replayed.
 
 A callback that repeats an event queues only its new ones, so delivered content does not come back.

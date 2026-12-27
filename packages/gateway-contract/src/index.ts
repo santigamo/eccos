@@ -577,6 +577,8 @@ export interface PlatformSettings {
 export interface AccountWebhook {
   url: string | null;
   hasSecret: boolean;
+  /** Whether the chat history imported with coexistence is forwarded too. Absent from a gateway that predates it. */
+  historyEnabled?: boolean;
 }
 
 /**
@@ -1751,6 +1753,11 @@ export interface GatewayApi {
     input: SetSubscriberConfigInput,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number; changed: boolean }>;
+  /**
+   * Whether the chat history imported with coexistence goes to the webhook, as `history_message` events. On for new
+   * accounts. Turned on, what is already stored goes out too; turned off, only the batch already queued does.
+   */
+  setHistoryForwarding(enabled: boolean, accountId: string): Promise<{ ok: true; savedAt: number; changed: boolean }>;
   /** The account's platform settings; null when the operator has not enabled it as a platform. */
   getPlatform(accountId: string): Promise<PlatformSettings | null>;
   /**

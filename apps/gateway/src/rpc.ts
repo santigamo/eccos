@@ -667,6 +667,16 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return { ok: true, savedAt: Date.now(), changed };
   }
 
+  /** Turned on, what is already stored starts to go out; a WABA that cannot be reached starts on its next alarm. */
+  async setHistoryForwarding(enabled: boolean, accountId: string): Promise<{ ok: true; savedAt: number; changed: boolean }> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const { changed, wabaIds } = await getControlPlaneStub(this.env).setHistoryForwarding(account, enabled);
+    const woken = await Promise.allSettled(wabaIds.map((wabaId) => this.stubFor(wabaId).wakeForwarding()));
+    const unwoken = woken.filter((result) => result.status === "rejected").length;
+    console.log(JSON.stringify({ level: "info", area: "rpc", event: "history_forwarding_set", accountId: account, enabled, changed, unwoken }));
+    return { ok: true, savedAt: Date.now(), changed };
+  }
+
   async getPlatform(accountId: string): Promise<PlatformSettings | null> {
     return getControlPlaneStub(this.env).platform(requireAccountId(accountId, "accountId is required"));
   }

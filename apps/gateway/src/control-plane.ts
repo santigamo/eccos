@@ -299,6 +299,8 @@ export interface ForwardingRoute {
   removedOwner: string | null;
   held: boolean;
   target: ForwardTarget | null;
+  /** Whether imported history is forwarded too (`history-forward.ts`). */
+  historyEnabled: boolean;
   /** The owner's; null without one. */
   storage: StorageStamp | null;
 }
@@ -1132,6 +1134,8 @@ export class EccosControlPlane extends DurableObject<Env> {
         ["warning_due_at", "INTEGER"],
         ["paused_reason", "TEXT"],
         ["early_access_ends_at", "INTEGER"],
+        // Since when imported history goes to the webhook: set on new accounts, NULL (off) on those that predate it.
+        ["history_enabled_at", "INTEGER"],
       ]) {
         if (!accountColumns.some((row) => row.name === column)) {
           this.sql.exec(`ALTER TABLE accounts ADD COLUMN ${column} ${type}`);
@@ -1279,9 +1283,10 @@ export class EccosControlPlane extends DurableObject<Env> {
       if (existing.length > 0)
         throw new Error(`account "${accountId}" already exists`);
       this.sql.exec(
-        "INSERT INTO accounts (account_id, name, created_at) VALUES (?, ?, ?)",
+        "INSERT INTO accounts (account_id, name, created_at, history_enabled_at) VALUES (?, ?, ?, ?)",
         accountId,
         name,
+        createdAt,
         createdAt,
       );
       this.sql.exec(
@@ -1447,19 +1452,19 @@ export class EccosControlPlane extends DurableObject<Env> {
   /**
    * What one drain of the WABA needs, in one read: who owns it, whether it is operational,
    * the account a pending removal names, whether billing holds forwarding (the rule that
-   * blocks sends), and the account's forwarding target.
+   * blocks sends), and the account's forwarding target and whether imported history goes to it.
    */
   async forwardingRoute(wabaId: string): Promise<ForwardingRoute> {
     const id = validateWabaId(wabaId, "wabaId");
     const removedOwner = removedOwnerOf(this.sql, id);
     const row = this.sql
       .exec(
-        `SELECT w.account_id, w.status, a.webhook_url, a.webhook_secret
+        `SELECT w.account_id, w.status, a.webhook_url, a.webhook_secret, a.history_enabled_at
          FROM wabas w LEFT JOIN accounts a ON a.account_id = w.account_id WHERE w.waba_id = ?`,
         id,
       )
       .toArray()[0];
-    if (!row) return { owner: null, operational: false, removedOwner, held: false, target: null, storage: null };
+    if (!row) return { owner: null, operational: false, removedOwner, held: false, target: null, historyEnabled: false, storage: null };
     const owner = row.account_id as string;
     const url = (row.webhook_url as string | null) ?? null;
     return {
@@ -1468,6 +1473,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       removedOwner,
       held: this.forwardingHeld(owner),
       target: url === null ? null : { url, secret: await this.openWebhookSecret(owner, row.webhook_secret) },
+      historyEnabled: row.history_enabled_at !== null,
       storage: storageOf(this.sql, owner),
     };
   }
@@ -1475,8 +1481,12 @@ export class EccosControlPlane extends DurableObject<Env> {
   /** The account's forwarding target as the console sees it: the secret never leaves. */
   accountWebhook(accountId: string): AccountWebhook {
     const id = this.requireAccount(accountId);
-    const row = this.sql.exec("SELECT webhook_url, webhook_secret FROM accounts WHERE account_id = ?", id).one();
-    return { url: (row.webhook_url as string | null) ?? null, hasSecret: row.webhook_secret !== null };
+    const row = this.sql.exec("SELECT webhook_url, webhook_secret, history_enabled_at FROM accounts WHERE account_id = ?", id).one();
+    return {
+      url: (row.webhook_url as string | null) ?? null,
+      hasSecret: row.webhook_secret !== null,
+      historyEnabled: row.history_enabled_at !== null,
+    };
   }
 
   /**
@@ -1499,11 +1509,30 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (input.url === before && secret === storedSecret) return { changed: false, before, wabaIds: [] };
     const sealed = secret === null ? null : await sealToken(requireTokenEncryptionKey(this.env), accountWebhookAad(id), secret);
     this.sql.exec("UPDATE accounts SET webhook_url = ?, webhook_secret = ? WHERE account_id = ?", input.url, sealed, id);
-    const wabaIds = this.sql
-      .exec("SELECT waba_id FROM wabas WHERE account_id = ? ORDER BY waba_id", id)
+    return { changed: true, before, wabaIds: this.wabaIdsOf(id) };
+  }
+
+  /** Turns the forwarding of imported history on or off. Returns whether it changed and, when turned on, the WABAs to wake. */
+  setHistoryForwarding(accountId: string, enabled: boolean): { changed: boolean; wabaIds: string[] } {
+    const id = this.requireAccount(accountId);
+    if (typeof enabled !== "boolean") throw new Error("enabled must be true or false");
+    const changed =
+      this.sql
+        .exec(
+          "UPDATE accounts SET history_enabled_at = ? WHERE account_id = ? AND (history_enabled_at IS NOT NULL) != ? RETURNING account_id",
+          enabled ? Date.now() : null,
+          id,
+          enabled ? 1 : 0,
+        )
+        .toArray().length > 0;
+    return { changed, wabaIds: changed && enabled ? this.wabaIdsOf(id) : [] };
+  }
+
+  private wabaIdsOf(accountId: string): string[] {
+    return this.sql
+      .exec("SELECT waba_id FROM wabas WHERE account_id = ? ORDER BY waba_id", accountId)
       .toArray()
       .map((row) => row.waba_id as string);
-    return { changed: true, before, wabaIds };
   }
 
   private async openWebhookSecret(accountId: string, stored: unknown): Promise<string | null> {
@@ -1514,11 +1543,12 @@ export class EccosControlPlane extends DurableObject<Env> {
   /** The account's WABAs, and whether its forwarding is still held (`suspended` says when by the operator): what a replay needs. */
   forwardingScope(accountId: string): { held: boolean; suspended: boolean; wabaIds: string[]; storage: StorageStamp } {
     const id = this.requireAccount(accountId);
-    const wabaIds = this.sql
-      .exec("SELECT waba_id FROM wabas WHERE account_id = ? ORDER BY waba_id", id)
-      .toArray()
-      .map((row) => row.waba_id as string);
-    return { held: this.forwardingHeld(id), suspended: suspensionOf(this.sql, id) !== null, wabaIds, storage: storageOf(this.sql, id) };
+    return {
+      held: this.forwardingHeld(id),
+      suspended: suspensionOf(this.sql, id) !== null,
+      wabaIds: this.wabaIdsOf(id),
+      storage: storageOf(this.sql, id),
+    };
   }
 
   /** Billing that blocks sends, or the operator's suspension, holds the account's forwarding. */
@@ -3691,9 +3721,10 @@ export class EccosControlPlane extends DurableObject<Env> {
       const accountId = newId("acc");
       const createdAt = Date.now();
       this.sql.exec(
-        "INSERT INTO accounts (account_id, name, created_at) VALUES (?, ?, ?)",
+        "INSERT INTO accounts (account_id, name, created_at, history_enabled_at) VALUES (?, ?, ?, ?)",
         accountId,
         accountName,
+        createdAt,
         createdAt,
       );
       this.sql.exec(

@@ -1,6 +1,6 @@
 ---
 title: Event reference
-description: "Reference for every webhook event Eccos forwards: statuses, reply, message, echo, message_echo and scheduled_failed, with example payloads."
+description: "Reference for every webhook event Eccos forwards: statuses, reply, message, echo, message_echo, scheduled_failed and history_message, with example payloads."
 ---
 
 Each element of `events` has a `type`. Common fields: `at` (ms since epoch) and, when known,
@@ -139,6 +139,41 @@ sent. `reason` is `rejected` (Meta refused it), `expired` (not sent before `expi
 
 `at` is Eccos's time in milliseconds, not Meta's whole seconds. Deduplicate by
 `(scheduleKey, at)`. `errorCode` and `errorMessage` appear only when Meta answered.
+
+## `history_message`: chats from before the number was connected
+
+When a WhatsApp Business app number is connected with coexistence, Meta sends its past one-to-one
+chats once: up to 180 days, if the business chose to share them. Eccos forwards them as
+`history_message`, in [batches of their own](/webhooks#imported-chat-history).
+
+**Reply to none of them.** They are old messages, and a type of their own so that a bot that
+answers `reply` and `message` ignores them.
+
+```json
+{ "type": "history_message", "direction": "in", "from": "34600000000", "messageId": "wamid.HBgM...", "messageType": "image",
+  "media": { "id": "1234567890", "mimeType": "image/jpeg", "sha256": "ab12...", "caption": "My receipt" },
+  "contactName": "Ana", "at": 1767225600000, "phoneNumberId": "1098765432" }
+```
+
+```json
+{ "type": "history_message", "direction": "echo", "to": "34600000000", "messageId": "wamid.HBgN...", "messageType": "text",
+  "text": "Got it, thanks!", "status": "read", "contactName": "Ana", "at": 1767225660000, "phoneNumberId": "1098765432" }
+```
+
+| Field | Meaning |
+|---|---|
+| `direction` | `in`: the customer sent it, and `from` names them. `echo`: the business sent it from its app, and `to` names the customer. Either can be a BSUID |
+| `messageId` | The message's id. The same message can come twice: upsert by `(wabaId, messageId)`, with the `wabaId` of the batch |
+| `messageType` | `text`, any [`message` type](#message-any-other-incoming-content), or `media_placeholder`: a file whose details Meta sends later. When they arrive the message comes again with its real type and `media` |
+| `at` | When the message was sent, not when it was imported |
+| `text` | The message's text. A file's caption is in `media.caption` |
+| `status` | `echo` only: `sent`, `delivered`, `read` or `failed`, as it was when Eccos queued the batch |
+| `replyTo` | The id of the message it replies to, when Meta says so |
+| `contactName` | The contact's name in the business's address book or, without one there, their WhatsApp profile name |
+
+The other content fields are those of [`message`](#message-any-other-incoming-content): `media`,
+`location`, `reaction`, `originalMessageId` and the rest. Download a file with
+[`GET /v1/wabas/{wabaId}/media/{mediaId}`](/data-endpoints#media-files).
 
 ## Opt-out
 

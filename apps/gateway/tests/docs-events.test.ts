@@ -11,8 +11,8 @@ const typesSource = readFileSync(
   new URL("../../../packages/core/src/types.ts", import.meta.url),
   "utf8",
 );
-// Gateway-originated events are pinned by tests/worker/scheduled.spec.ts.
-const examples = (jsonFences(doc) as Array<Record<string, any>>).filter((e) => e.type !== "scheduled_failed");
+// What the parser does not produce is pinned by tests/worker/scheduled.spec.ts and tests/worker/history-forward.spec.ts.
+const examples = (jsonFences(doc) as Array<Record<string, any>>).filter((e) => e.type !== "scheduled_failed" && e.type !== "history_message");
 
 const sec = (ms: number) => String(ms / 1000);
 const metadata = (ev: Record<string, any>) => ({
