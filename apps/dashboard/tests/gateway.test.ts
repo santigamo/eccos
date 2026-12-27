@@ -253,6 +253,7 @@ const {
   validateRetryFailedInput,
   getSubscriberConfig,
   setSubscriberConfig,
+  setAccountHistory,
   setAccountNotices,
   setAccountWebhook,
   getPlatform,
@@ -2802,13 +2803,17 @@ describe("failure classification (authorization vs. transport)", () => {
   });
 });
 
-describe("setAccountWebhook and setAccountNotices", () => {
+describe("setAccountWebhook, setAccountNotices and setAccountHistory", () => {
   /** A gateway holding `url` as the account's target, recording every write. */
   function accountBinding(url: string | null): unknown[][] {
     const writes: unknown[][] = [];
     withResources({
       getAccountWebhook: async () => ({ url, hasSecret: url !== null }),
       setAccountNotices: async (...args: unknown[]) => {
+        writes.push(args);
+        return args[1];
+      },
+      setAccountHistory: async (...args: unknown[]) => {
         writes.push(args);
         return args[1];
       },
@@ -2895,35 +2900,40 @@ describe("setAccountWebhook and setAccountNotices", () => {
     });
   }
 
-  test("the notices write sends the gateway only the boolean, and audits it without the target", async () => {
-    const writes = accountBinding("https://hooks.example.com/eccos");
-    const lines = await audited(async () => {
-      for (const enabled of [true, false]) {
-        const data = { enabled, url: "https://evil.example.com", secret: "s3cr3t" };
-        expect(await setAccountNotices({ data })).toEqual({ ok: true, data: enabled });
-      }
+  describe.each([
+    ["notices", setAccountNotices],
+    ["history", setAccountHistory],
+  ] as const)("the %s write", (preference, write) => {
+    test("sends the gateway only the boolean, and audits it without the target", async () => {
+      const writes = accountBinding("https://hooks.example.com/eccos");
+      const lines = await audited(async () => {
+        for (const enabled of [true, false]) {
+          const data = { enabled, url: "https://evil.example.com", secret: "s3cr3t" };
+          expect(await write({ data })).toEqual({ ok: true, data: enabled });
+        }
+      });
+      expect(writes).toEqual([
+        ["account-a", true],
+        ["account-a", false],
+      ]);
+      expect(lines).toEqual(
+        ["on", "off"].map((value) =>
+          expect.objectContaining({ action: `account_${preference}_write`, accountId: "account-a", outcome: "success", resource: { [preference]: value } }),
+        ),
+      );
+      expect(JSON.stringify(lines)).not.toContain("example.com");
+      for (const enabled of [undefined, null, "true", 1]) expect(() => write({ data: { enabled } as never })).toThrow(/boolean/);
     });
-    expect(writes).toEqual([
-      ["account-a", true],
-      ["account-a", false],
-    ]);
-    expect(lines).toEqual(
-      ["on", "off"].map((notices) =>
-        expect.objectContaining({ action: "account_notices_write", accountId: "account-a", outcome: "success", resource: { notices } }),
-      ),
-    );
-    expect(JSON.stringify(lines)).not.toContain("example.com");
-    for (const enabled of [undefined, null, "true", 1]) expect(() => setAccountNotices({ data: { enabled } as never })).toThrow(/boolean/);
-  });
 
-  test("the notices write takes the role and step-up, also while only a number's own target can exist", async () => {
-    const writes = accountBinding(null);
-    fakeStepUpRefusal = "reauth-required";
-    expect(await setAccountNotices({ data: { enabled: false } })).toMatchObject({ ok: false, kind: "forbidden", reason: "reauth-required" });
-    fakeStepUpRefusal = null;
-    fakeDeniedActions = new Set(["configure", "administer", "erase"]);
-    expect(await setAccountNotices({ data: { enabled: false } })).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
-    expect(writes).toEqual([]);
+    test("takes the role and step-up, also while only a number's own target can exist", async () => {
+      const writes = accountBinding(null);
+      fakeStepUpRefusal = "reauth-required";
+      expect(await write({ data: { enabled: false } })).toMatchObject({ ok: false, kind: "forbidden", reason: "reauth-required" });
+      fakeStepUpRefusal = null;
+      fakeDeniedActions = new Set(["configure", "administer", "erase"]);
+      expect(await write({ data: { enabled: false } })).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
+      expect(writes).toEqual([]);
+    });
   });
 
   test("before the first number the checklist reads the account's target", async () => {

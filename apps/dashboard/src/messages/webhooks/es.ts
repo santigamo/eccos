@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { plural } from "../../i18n/format";
+import { formatNumber, plural } from "../../i18n/format";
 import type { WebhooksCopy } from "./en";
 
 
@@ -126,9 +126,17 @@ export const es: WebhooksCopy = {
       title: "Avisos de plantillas y números",
       detail: "Una plantilla rechazada, un número desconectado…",
       platform: "Siempre activos en una plataforma.",
-      readOnly: "Solo los propietarios y admins pueden cambiarlo.",
-      guide: "Ver qué llega",
     },
+    history: {
+      title: "Historial importado",
+      detail: "Los chats antiguos que WhatsApp comparte al conectar un número de la app Business.",
+      undelivered: (n) =>
+        plural("es", n, { one: `${formatNumber("es", n)} mensaje de este número no llegó.`, other: `${formatNumber("es", n)} mensajes de este número no llegaron.` }),
+      retry: "Volver a enviar",
+    },
+    readOnly: "Solo los propietarios y admins pueden cambiarlo.",
+    failed: "Ahora mismo no se puede guardar el cambio. Inténtalo de nuevo.",
+    guide: "Ver qué llega",
   },
 
   returnOrigin: {

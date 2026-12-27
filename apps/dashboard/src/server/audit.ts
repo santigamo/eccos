@@ -19,6 +19,7 @@ export type SensitiveAction =
   | "subscriber_config_write"
   /** The workspace's notices turned on or off. Carries only `on` or `off`. */
   | "account_notices_write"
+  | "account_history_write"
   | "resubscribe"
   | "connect_start"
   /** An Embedded Signup code exchanged through the JavaScript-SDK page. */

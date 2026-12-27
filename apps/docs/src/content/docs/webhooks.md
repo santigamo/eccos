@@ -55,7 +55,8 @@ x-idempotency-key: <the batch's key>
 - `x-idempotency-key` is an opaque key, identical on every retry of the same batch, but it
   identifies a batch only. A new batch can re-include events you already received (Meta repeats
   events in its callbacks), and an erasure rewrites queued batches, which changes their key.
-  Deduplicate per event: by `messageId` for incoming messages and echoes, and by
+  Deduplicate per event: by `messageId` for incoming messages and echoes (for `history_message`,
+  [replace what you stored](#imported-chat-history) instead of skipping it), and by
   `(transportMessageId, type)` for statuses, by `(scheduleKey, at)` for `scheduled_failed`, by
   `(wabaId, type, at)` for the `waba_*` notices, and by
   `(wabaId, templateId, language, status, at)` for `template_status`.
@@ -106,6 +107,41 @@ Meta sent it. Meta already refuses sends of a paused or disabled template; Eccos
 its own for one template. Like the other notices, `template_status` is not stored as an event:
 [`GET /v1/wabas/{wabaId}/events`](/data-endpoints#events) does not return it.
 
+## Imported chat history
+
+When you connect a WhatsApp Business app number with coexistence, Meta sends its past one-to-one
+chats once, and Eccos forwards them to your webhook without any API call from you. Each message is
+a [`history_message`](/event-reference#history_message-chats-from-before-the-number-was-connected)
+event, in signed batches that hold nothing else.
+
+- **What comes.** Up to 180 days of chats, subject to what the business chose to share when it
+  connected and to your workspace's conversation history window: a message older than the window is
+  neither stored nor sent. Contacts without messages are not sent; the
+  [export](/data-endpoints#data-endpoints) has them.
+- **Do not reply to them.** They are old conversations. Their own event type keeps them apart from
+  the `reply` and `message` events a bot answers.
+- **Upsert by `(wabaId, messageId)`.** A message can come twice. A file often comes first as
+  `media_placeholder` and again, complete, once Meta sends its details, so let the later one
+  replace the earlier.
+- **Pace.** One batch at a time, of up to 100 messages or 64 KB (a larger message goes alone),
+  oldest first among what has been imported so far. Meta sends the import in several phases, so a
+  later batch can hold older messages. New messages go first, in batches of their own.
+- **Failures.** They never hold up your new messages, and imported chats are not in the Forwarding
+  queue. If your server is not there (no answer, `408`, `429`, `502`, `503` or `504`), Eccos tries the
+  same batch again, up to an hour apart, for 72 hours. If it refuses a batch (any other `3xx` or `4xx`, or
+  another `5xx` six times), Eccos leaves that batch aside and goes on with the next one. After three refused in a
+  row, or those 72 hours, the history stops.
+- **Send it again.** The console's **Webhooks** page says how many messages of the selected number
+  did not arrive. **Send again** there, or saving your forwarding target, sends them.
+- **Paused workspace.** No history is sent while your workspace is paused. It goes on by itself when
+  the pause ends.
+
+An owner or admin turns it on or off in the console, under **Webhooks**, with **Imported history**. It
+is on in new workspaces and off in the ones that existed before this feature. Turned on later, the
+history already stored is sent too. History imported before you set a Forwarding URL is sent once you
+set it. A number whose address for Make, n8n or Zapier you saved in the setup wizard gets none, as with
+[notices](#notices). A [relay-only](/relay-only) workspace stores no history, so it receives none.
+
 ## Acknowledging and retrying
 
 Answer with any `2xx` within **5 seconds**. Anything else (non-2xx, timeout, connection error)
@@ -115,7 +151,7 @@ URL.
 Aim to answer in **under 2 seconds**: store the batch, answer `2xx`, and do the work afterwards
 (a queue or a background job). A slow answer holds up the batches queued behind it.
 
-Every event is also stored, so [`GET /v1/wabas/{wabaId}/events`](/data-endpoints#events) can
+Every live event is also stored, so [`GET /v1/wabas/{wabaId}/events`](/data-endpoints#events) can
 catch you up after your endpoint was down, or replace the webhook if you would rather poll. A
 [relay-only](/relay-only) workspace has no such copy: a batch is gone once you answer `2xx`, or 72 hours after
 it arrived.

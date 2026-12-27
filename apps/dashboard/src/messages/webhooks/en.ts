@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { plural } from "../../i18n/format";
+import { formatNumber, plural } from "../../i18n/format";
 
 
 /** /webhooks: both legs of the plumbing, the forwarding target and the re-subscribe action. */
@@ -128,9 +128,17 @@ export const en = {
       title: "Template and number notices",
       detail: "A rejected template, a disconnected number…",
       platform: "Always on for a platform.",
-      readOnly: "Only owners and admins can change it.",
-      guide: "See what arrives",
     },
+    history: {
+      title: "Imported history",
+      detail: "Past chats that WhatsApp shares when you connect a Business app number.",
+      undelivered: (n: number) =>
+        plural("en", n, { one: `${formatNumber("en", n)} message of this number did not arrive.`, other: `${formatNumber("en", n)} messages of this number did not arrive.` }),
+      retry: "Send again",
+    },
+    readOnly: "Only owners and admins can change it.",
+    failed: "Could not save the change right now. Please try again.",
+    guide: "See what arrives",
   },
 
   /** A platform's return origin: where its connect sessions send customers back. Shown to platforms only. */

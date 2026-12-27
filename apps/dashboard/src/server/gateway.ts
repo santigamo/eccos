@@ -2624,39 +2624,50 @@ export const setAccountWebhook = createServerFn({ method: "POST" })
       }),
   );
 
-export function validateAccountNoticesInput(input: unknown): { enabled: boolean } {
+export function validateEnabledInput(input: unknown): { enabled: boolean } {
   const { enabled } = inputRecord(input);
   if (typeof enabled !== "boolean") throw new Error("enabled must be a boolean");
   return { enabled };
 }
 
-/** Turn the workspace's notices on or off. Always with step-up: a number can forward to its own target when the account has none. */
+/** Always with step-up: a number can forward to its own target when the account has none. */
+async function writeAccountPreference(
+  preference: "notices" | "history",
+  enabled: boolean,
+  write: (gateway: GatewayApi, accountId: string) => Promise<boolean>,
+): Promise<Result<boolean>> {
+  return withGateway(async (gateway) => {
+    const { accountId } = await resolveOrganizationAccount(gateway);
+    const actor = await requireActor("forwarding-target");
+    const audit = (outcome: "success" | "failed") =>
+      auditEvent({
+        action: `account_${preference}_write`,
+        actorUserId: actor.session.userId,
+        organizationId: actor.organizationId,
+        accountId,
+        resource: { [preference]: enabled ? "on" : "off" },
+        outcome,
+      });
+    try {
+      const saved = await write(gateway, accountId);
+      audit("success");
+      return saved;
+    } catch (err) {
+      audit("failed");
+      throw err;
+    }
+  });
+}
+
+/** Turn the workspace's notices on or off. */
 export const setAccountNotices = createServerFn({ method: "POST" })
-  .validator(validateAccountNoticesInput)
-  .handler(
-    ({ data }): Promise<Result<boolean>> =>
-      withGateway(async (gateway) => {
-        const { accountId } = await resolveOrganizationAccount(gateway);
-        const actor = await requireActor("forwarding-target");
-        const audit = (outcome: "success" | "failed") =>
-          auditEvent({
-            action: "account_notices_write",
-            actorUserId: actor.session.userId,
-            organizationId: actor.organizationId,
-            accountId,
-            resource: { notices: data.enabled ? "on" : "off" },
-            outcome,
-          });
-        try {
-          const saved = await gateway.setAccountNotices(accountId, data.enabled);
-          audit("success");
-          return saved;
-        } catch (err) {
-          audit("failed");
-          throw err;
-        }
-      }),
-  );
+  .validator(validateEnabledInput)
+  .handler(({ data }) => writeAccountPreference("notices", data.enabled, (gateway, accountId) => gateway.setAccountNotices(accountId, data.enabled)));
+
+/** Turn the forwarding of imported history on or off. On again, it retries what did not arrive. */
+export const setAccountHistory = createServerFn({ method: "POST" })
+  .validator(validateEnabledInput)
+  .handler(({ data }) => writeAccountPreference("history", data.enabled, (gateway, accountId) => gateway.setAccountHistory(accountId, data.enabled)));
 
 /** The account's platform settings, null when it is not a platform: whether /webhooks shows the return origin. */
 export const getPlatform = createServerFn({ method: "GET" }).handler(

@@ -535,6 +535,7 @@ describe("account-scoped control plane", () => {
         latency: null,
         circuitOpenUntil: null,
         consecutiveFailures: 0,
+        undeliveredHistory: 0,
       });
     });
 

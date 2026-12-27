@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 import { Callout } from "@/components/ui/callout";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FailureView } from "../components/dashboard/failure";
-import { AccountNotices } from "../components/dashboard/account-notices";
+import { BesidesMessages } from "../components/dashboard/besides-messages";
 import { ForwardingTargetPanel } from "../components/dashboard/forwarding-target";
 import { ReturnOriginPanel } from "../components/dashboard/return-origin";
 import { ResubscribeAction } from "../components/dashboard/resubscribe-action";
@@ -167,9 +167,11 @@ function WebhooksPage() {
             // is included: it carries the forwarding flag the setup checklist reads.
             onSaved={() => void invalidateRoutes(router, "/webhooks", rootRouteId)}
           >
-            <AccountNotices
+            <BesidesMessages
               notices={webhook.notices}
               platform={platform.ok ? platform.data !== null : null}
+              history={webhook.history}
+              undelivered={config?.undeliveredHistory ?? 0}
               canChange={rootRole(root)?.canAdminister ?? false}
               onSaved={() => void invalidateRoutes(router, "/webhooks")}
             />

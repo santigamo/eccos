@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { plural } from "../../i18n/format";
+import { formatNumber, plural } from "../../i18n/format";
 import type { WebhooksCopy } from "./en";
 
 
@@ -126,9 +126,17 @@ export const it: WebhooksCopy = {
       title: "Avvisi su modelli e numeri",
       detail: "Un modello rifiutato, un numero scollegato…",
       platform: "Sempre attivi per una piattaforma.",
-      readOnly: "Solo proprietari e admin possono cambiarlo.",
-      guide: "Scopri cosa arriva",
     },
+    history: {
+      title: "Cronologia importata",
+      detail: "Le chat passate che WhatsApp condivide quando colleghi un numero dell'app Business.",
+      undelivered: (n) =>
+        plural("it", n, { one: `${formatNumber("it", n)} messaggio di questo numero non è arrivato.`, other: `${formatNumber("it", n)} messaggi di questo numero non sono arrivati.` }),
+      retry: "Invia di nuovo",
+    },
+    readOnly: "Solo proprietari e admin possono cambiarlo.",
+    failed: "Al momento non è possibile salvare la modifica. Riprova.",
+    guide: "Scopri cosa arriva",
   },
 
   returnOrigin: {

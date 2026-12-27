@@ -3,7 +3,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "b
 import type { ComponentType, ReactNode } from "react";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 
-/** The notices switch on /webhooks, on the page itself: what it shows to whom, and what moving it sends. */
+/** The switches for notices and imported history on /webhooks, on the page itself: what they show to whom, and what moving them sends. */
 
 GlobalRegistrator.register({ url: "http://localhost:3000/webhooks" });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -24,13 +24,18 @@ mock.module("@tanstack/react-router", () => ({
 type Fn = (input?: unknown) => Promise<unknown>;
 const gateway = await import("../src/server/gateway");
 // Mocks are process-global: later files get the real function back.
-const real = gateway.setAccountNotices as unknown as Fn;
-let write: Fn = real;
-mock.module("../src/server/gateway", () => ({ ...gateway, setAccountNotices: (input?: unknown) => write(input) }));
+const real = { notices: gateway.setAccountNotices as unknown as Fn, history: gateway.setAccountHistory as unknown as Fn };
+let write = real;
+mock.module("../src/server/gateway", () => ({
+  ...gateway,
+  setAccountNotices: (input?: unknown) => write.notices(input),
+  setAccountHistory: (input?: unknown) => write.history(input),
+}));
 
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
-const { Route } = await import("../src/routes/webhooks?notices" as "../src/routes/webhooks");
+const { Route } = await import("../src/routes/webhooks?besides" as "../src/routes/webhooks");
+const { StorageModeContext } = await import("../src/lib/storage-mode");
 const Page = (Route as unknown as { component: ComponentType }).component;
 
 let sent: unknown[] = [];
@@ -38,10 +43,11 @@ let unmount: (() => void) | null = null;
 
 beforeEach(() => {
   sent = [];
-  write = async (input) => {
-    sent.push(input);
+  const record = (name: string) => async (input: unknown) => {
+    sent.push([name, (input as { data: { enabled: boolean } }).data.enabled]);
     return { ok: true, data: true };
   };
+  write = { notices: record("notices"), history: record("history") };
 });
 afterEach(() => {
   act(() => unmount?.());
@@ -54,12 +60,15 @@ afterAll(async () => {
   await GlobalRegistrator.unregister();
 });
 
-type Setup = { notices?: boolean; platform?: unknown; canAdminister?: boolean };
+type Setup = { notices?: boolean; history?: boolean; undelivered?: number; relay?: boolean; platform?: unknown; canAdminister?: boolean };
 
-async function page({ notices, platform = { ok: true, data: null }, canAdminister = true }: Setup): Promise<HTMLElement> {
+async function page({ undelivered, relay = false, platform = { ok: true, data: null }, canAdminister = true, ...preferences }: Setup): Promise<HTMLElement> {
   loaderData = {
-    account: { ok: true, data: { url: "https://hooks.example.com/eccos", hasSecret: true, ...(notices === undefined ? {} : { notices }) } },
-    waba: { ok: true, data: null },
+    account: { ok: true, data: { url: "https://hooks.example.com/eccos", hasSecret: true, ...preferences } },
+    waba: {
+      ok: true,
+      data: undelivered === undefined ? null : { url: "https://hooks.example.com/eccos", hasSecret: true, lastForward: null, source: "account", undeliveredHistory: undelivered },
+    },
     platform,
     readAt: 1,
   };
@@ -71,7 +80,13 @@ async function page({ notices, platform = { ok: true, data: null }, canAdministe
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  await act(async () => root.render(<Page />));
+  await act(async () =>
+    root.render(
+      <StorageModeContext.Provider value={relay ? ({ mode: "relay" } as never) : null}>
+        <Page />
+      </StorageModeContext.Provider>,
+    ),
+  );
   unmount = () => root.unmount();
   return host;
 }
@@ -97,7 +112,7 @@ describe("the notices switch", () => {
     );
 
     await press(host);
-    expect(sent).toEqual([{ data: { enabled: !notices } }]);
+    expect(sent).toEqual([["notices", !notices]]);
     expect(state(host)).toBe(String(!notices));
   });
 
@@ -119,19 +134,21 @@ describe("the notices switch", () => {
   });
 
   test.each([
-    ["refused", async () => ({ ok: false, kind: "forbidden", reason: "missing-permission", error: "raw" })],
+    ["refused", async () => ({ ok: false, kind: "forbidden", reason: "missing-permission", error: "server words" })],
+    ["failed", async () => ({ ok: false, kind: "unreachable", error: "server words" })],
     [
       "lost",
       async () => {
-        throw new Error("network down");
+        throw new Error("server words");
       },
     ],
   ] as [string, Fn][])("goes back to what is stored when the write is %s, and says so", async (_name, answer) => {
-    write = answer;
+    write = { ...write, notices: answer };
     const host = await page({ notices: true });
     await press(host);
     expect(state(host)).toBe("true");
     expect([...host.querySelectorAll("output")].some((box) => box.className.includes("destructive") && box.textContent)).toBe(true);
+    expect(host.textContent).not.toContain("server words");
   });
 
   test.each([
@@ -142,5 +159,50 @@ describe("the notices switch", () => {
     expect(host.textContent).toContain("Forwarding URL");
     expect(control(host)).toBeNull();
     expect(host.textContent).not.toContain("Besides messages, send");
+  });
+});
+
+describe("the imported history switch", () => {
+  const retry = (host: HTMLElement) => [...host.querySelectorAll("button")].find((button) => button.textContent === "Send again");
+
+  test.each([true, false])("shows the stored preference (%p) and sends only the other one", async (history) => {
+    const host = await page({ history });
+    expect(state(host)).toBe(String(history));
+    expect(host.textContent).toContain("Imported history");
+    expect([...host.querySelectorAll("a")].find((a) => a.textContent === "See what arrives")?.getAttribute("href")).toBe(
+      "https://docs.eccos.chat/webhooks#imported-chat-history",
+    );
+    await press(host);
+    expect(sent).toEqual([["history", !history]]);
+    expect(state(host)).toBe(String(!history));
+  });
+
+  test("says how many messages did not arrive, and sending them again turns it on again", async () => {
+    const host = await page({ history: true, undelivered: 1200 });
+    expect(host.textContent).toContain("1,200 messages of this number did not arrive.");
+    await act(async () => retry(host)?.click());
+    expect(sent).toEqual([["history", true]]);
+    expect(state(host)).toBe("true");
+  });
+
+  test.each([
+    ["when all arrived", { history: true, undelivered: 0 }],
+    ["while it is off", { history: false, undelivered: 3 }],
+  ])("offers no retry %s", async (_name, setup) => {
+    const host = await page(setup);
+    expect(host.textContent).not.toContain("did not arrive");
+    expect(retry(host)).toBeUndefined();
+  });
+
+  test("tells a role that cannot change the webhook what did not arrive, with no way to retry", async () => {
+    const host = await page({ history: true, undelivered: 3, canAdminister: false });
+    expect(readOnly(host)).toBe(true);
+    expect(host.textContent).toContain("3 messages of this number did not arrive.");
+    expect(retry(host)).toBeUndefined();
+  });
+
+  test("is not shown in a relay-only workspace, which stores no history", async () => {
+    const host = await page({ history: true, relay: true });
+    expect(control(host)).toBeNull();
   });
 });

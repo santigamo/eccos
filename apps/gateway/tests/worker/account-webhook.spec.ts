@@ -135,6 +135,7 @@ describe("the account webhook", () => {
     expect(await rpc().getAccountWebhook(A)).toEqual({
       url: A_URL,
       hasSecret: true,
+      history: true,
       notices: false,
     });
     const stored = await cp(
@@ -163,6 +164,7 @@ describe("the account webhook", () => {
     expect(await rpc().getAccountWebhook(B)).toEqual({
       url: null,
       hasSecret: false,
+      history: true,
       notices: false,
     });
   });

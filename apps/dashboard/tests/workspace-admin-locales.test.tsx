@@ -30,7 +30,7 @@ const { SettingsView } = await import("../src/routes/settings");
 const { ApiKeysView } = await import("../src/routes/api-keys");
 const { AttachTokenPage } = await import("../src/routes/numbers_.attach-token");
 const { FromMetaPanel, ReceiverNotices, ReceiverReference } = await import("../src/routes/webhooks");
-const { AccountNotices } = await import("../src/components/dashboard/account-notices");
+const { BesidesMessages } = await import("../src/components/dashboard/besides-messages");
 const { ForwardingTargetPanel } = await import("../src/components/dashboard/forwarding-target");
 const { InvitationsTable } = await import("../src/components/dashboard/invitations-table");
 const { nextNumberNote, tierNote } = await import("../src/billing/plan");
@@ -227,12 +227,15 @@ describe("/webhooks in Spanish", () => {
     expect(reference).toContain("x-eccos-signature");
   });
 
-  test("the notices switch", () => {
-    const row = text(inLocale("es", <AccountNotices notices platform={false} canChange />));
+  test("the switches for notices and imported history", () => {
+    const row = text(inLocale("es", <BesidesMessages notices platform={false} history undelivered={2} canChange />));
     expect(row).toContain("Además de los mensajes, enviar");
     expect(row).toContain("Avisos de plantillas y números");
     expect(row).toContain("Una plantilla rechazada, un número desconectado…");
     expect(row).toContain("Ver qué llega");
+    expect(row).toContain("Historial importado");
+    expect(row).toContain("2 mensajes de este número no llegaron.");
+    expect(row).toContain("Volver a enviar");
   });
 
   test("the forwarding target form and the paused notice", () => {

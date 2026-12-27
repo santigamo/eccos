@@ -1,6 +1,7 @@
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import { cutSendError, cutSendResult, eventProjection, sendKeyHash } from "./relay-storage";
 import { rememberDeletedPayloads } from "./sync-expiry";
+import { forgetHistoryFailures } from "./history-forward";
 
 // What a WABA's object deletes when its account turns relay-only on, one bounded batch per call.
 // Every step can run twice: a retry goes on from where the last one stopped.
@@ -110,6 +111,7 @@ export function purgeBatch(sql: SqlStorage, revision: number): PurgeBatch {
     left -= gone.length * cost;
   }
 
+  forgetHistoryFailures(sql);
   // With no message left nothing references a media file, those of messages deleted before included.
   const media = sql
     .exec(

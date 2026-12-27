@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Imported chat history goes to the webhook
+
+- When a WhatsApp Business app number is connected with coexistence, the past chats Meta sends (up to 180 days, subject
+  to what the business shares and to the workspace's conversation window) go to the forwarding target as signed
+  `history_message` events, with no API call to make. New messages go first.
+- Reply to none of them, and upsert by `(wabaId, messageId)`: a message can come twice, for example when its file's
+  details arrive later. They are not in `GET /v1/wabas/{wabaId}/events` and never start the billing clock.
+- A server that refuses them never holds up new messages. After three batches refused in a row, or 72 hours with no
+  server, the history stops; the console's Webhooks page says how many messages did not arrive and sends them again.
+- On for new workspaces, off for existing ones, with a switch in the console, under Webhooks. Turning it on sends what is
+  already stored too. A number connected to Make, n8n or Zapier in the setup wizard gets none, and a relay-only
+  workspace stores none.
+- An erasure by phone number now also takes out of the queue the events under the wa_id Meta answered a send to that
+  number with, when it differs from the number typed, and notes that wa_id as erased.
+- On an existing install, deploy the gateway before the console: it adds one column to `accounts` and one to `messages`,
+  with two indexes over the imported messages not sent. No stored row is rewritten.
+
 ### A WABA removed long ago leaves nothing to the next account
 
 - A WABA removed before removals were recorded kept its data, and its forwarding URL, with nobody on record as its

@@ -31,7 +31,7 @@ grouped by in the Query Builder (Workers & Pages → Observability → Investiga
 | `reason` | Meaning |
 |---|---|
 | `no_events` | Nothing in the webhook maps to an event (a field Eccos does not forward, or every message dropped: see `webhook_dropped` and `shape`) |
-| `sync_only` | A coexistence sync webhook (`history`, `smb_app_state_sync`): stored (see `webhook_sync_captured`), nothing to forward live. Expected in bulk while a number imports its history |
+| `sync_only` | A coexistence sync webhook (`history`, `smb_app_state_sync`): stored (see `webhook_sync_captured`), nothing to forward live. The imported messages go out later (`batch_taken`, `batch_failed`). Expected in bulk while a number imports its history |
 | `unknown_waba` | The WABA is not registered in the control plane |
 | `hold_full` | The WABA already holds 5000 events (`pending`, `failed`, or an active one's unknown number) |
 | `phone_not_registered` | The phone number id is not registered under the WABA, and either the WABA is `disconnected` or Graph was asked for its numbers in the last 15 minutes (`waba_phone_reconcile`) |
@@ -80,13 +80,17 @@ The template's text, examples, sample handles and id are never logged.
 | `held_expired` | `ingest` | `wabaId`, `eventCount`: held events older than 3 days, deleted by the retention sweep |
 | `held_release_failed` | `ingest` | `wabaId`, `errorType`: a release failed; the events stay held until the next webhook's ingest retries it, or they expire |
 | `outbound_send` | `rpc` | A console send: `source` (`send_test` for a template test, `send_text` for the composer), then the same fields as the worker's `outbound_send` (no `invalid_target`) |
-| `alarm_step_slow` | `alarm` | `wabaId`, `step`, `ms`: one alarm step took 3 s or more. Logged as the step ends, so an alarm the runtime cancels still leaves the slow steps it completed (not the one still running). Steps: `billingHold`, `drain`, `sweep`, `activation`, `sync`, `scheduled`, `broadcast`, `media`, `rearm` |
+| `alarm_step_slow` | `alarm` | `wabaId`, `step`, `ms`: one alarm step took 3 s or more. Logged as the step ends, so an alarm the runtime cancels still leaves the slow steps it completed (not the one still running). Steps: `billingHold`, `drain`, `sweep`, `activation`, `sync`, `scheduled`, `broadcast`, `media`, `history`, `rearm` |
 | `alarm_slow` | `alarm` | `wabaId`, `totalMs`, the ms of each step above, `wakeArrived` (work landed during the run), `dueMedia`: an alarm that took 5 s or more, logged at its end |
 | `media_batch_start` | `media` | `wabaId`, `dueMedia`: the alarm's media step found this many ids to download. Logged before the token lookup, so also when the token is missing or unavailable |
 | `media_download_start` | `media` | `wabaId`, `mediaId` (Meta's id), `attempt`: logged before each download, so an alarm the runtime cancels mid-download still names the ids it was fetching |
 | `media_download_slow` | `media` | `wabaId`, `mediaId` (Meta's id), `ms`, `state` (`stored`, `failed` or `gone`), `size` (bytes; null when `failed` or `gone`): one media download took 3 s or more |
 | `claim_export` | `export` | `wabaId`, `granted`, `syncMs` (flushing the claim to storage before answering). Compare with the worker's `export.claimMs` |
 | `rpc_scope` | `rpc` | `accountId`, `wabaId` of a console RPC call (Workers Logs adds the RPC method) |
+| `account_history_set` | `rpc` | `accountId`, `enabled`, `unwoken` (WABAs that could not be started; the call then fails, to be tried again): the forwarding of imported history was turned on or off, or retried |
+| `forwarding_resumed` | `rpc` | `accountId`, `wabas`, `unwoken` (as above): a payment or a lifted suspension ended the hold on the account's forwarding, and its WABAs were woken for the imported history that waited. Held rows still wait for the replay |
+| `batch_taken`, `batch_failed` | `history` | `wabaId`, `messages`, `httpStatus` (null without an answer), `durationMs`, and when it failed `refused` (batches in a row), `stopped` (no more is sent until a retry) and `error`: one batch of imported history was sent |
+| `forward-failed` | `history` | `wabaId`, `error`: the next batch of imported history could not be prepared (the control plane did not answer, for example); tried again in a minute |
 | `sync-failed`, `item-skipped`, `history-error`, ... | `history` / `retention` / `media` | `wabaId`, `error` |
 
 ### Cron and the WABA registry (`GatewayRPC`, `scheduled`)

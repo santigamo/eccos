@@ -86,6 +86,10 @@ number, more events are waiting: ask again right away with `after` set to `next`
 `null` you have everything for now; wait a minute or so before asking again. Events are kept for
 30 days by default ([retention](#how-long-eccos-keeps-data)), and an `after` older than that starts at the oldest event still held.
 
+The chat history imported with coexistence is not here:
+[`history_message`](/webhooks#imported-chat-history) goes to your webhook only, and the
+[export](#data-endpoints) has the same messages in `messages`.
+
 A [relay-only](/relay-only) workspace has no events to read: this endpoint answers `409`
 `{"ok":false,"error":"relay_only"}`.
 
@@ -117,7 +121,10 @@ message that arrives during the export can be in one collection and missing from
 The export is for backups and one-off copies, not for polling. A WABA can export once every 15
 minutes. A call inside that window gets `429` with a `Retry-After` header (in seconds) and
 `{"ok":false,"error":"export rate limited","retryAfter":<seconds>}`. To keep up with new events,
-use your [webhook](/webhooks) or read them page by page from [Events](#events).
+use your [webhook](/webhooks) or read them page by page from [Events](#events). You do not need the
+export for the chats imported with coexistence either: up to 180 days of them, subject to what the
+business shares and to your workspace's retention, [go to your webhook](/webhooks#imported-chat-history).
+Upsert those by `(wabaId, messageId)`, since a message can come twice, and reply to none of them.
 
 **Erasure** deletes or redacts what Eccos stores about one customer, named by phone number or BSUID
 in the `phone` field of the JSON body (never in the URL). A phone number is matched on its

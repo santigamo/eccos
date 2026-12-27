@@ -174,6 +174,15 @@ import {
 } from "./relay-storage";
 import type { WabaRegistration } from "./waba-removals";
 import { purgeBatch } from "./relay-purge";
+import {
+  HISTORY_INDEXES,
+  historyDue,
+  nextHistoryBatch,
+  forgetHistoryFailures,
+  restartHistory,
+  settleHistoryBatch,
+  undeliveredHistory,
+} from "./history-forward";
 
 /** OpsAlertEnv: the three optional Telegram HQ secrets (src/ops-alert.ts). */
 interface Env extends OpsAlertEnv, SendRateLimitEnv {
@@ -521,6 +530,8 @@ export class EccosGateway extends DurableObject<Env> {
   /** Bumped only when the URL this WABA forwards to changes, so a failure still in flight to the
    * old one costs its batch nothing. Unlike `circuitGeneration`, a retry or a new secret keeps it. */
   private urlChanges = 0;
+  /** Bumped when the history starts over or the secret changes, so a batch then in flight is not refused for the old settings. */
+  private historyGeneration = 0;
   /** Bumped by every wipe, so a forward that started before one writes nothing after it. */
   private wipes = 0;
   /** Media downloads and R2 deletes under way: a relay-only purge is not done while one could still leave an object. */
@@ -780,6 +791,9 @@ export class EccosGateway extends DurableObject<Env> {
           phone_number_id TEXT,
           created_at      INTEGER NOT NULL
         );`);
+        // Whether the subscriber took an imported message (history-forward.ts).
+        ensureColumn("messages", "history_forwarded_at", "INTEGER");
+        for (const index of HISTORY_INDEXES) this.sql.exec(index);
         this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_wa_at ON messages (wa_id, at);`);
         // The export's order, `(at, rowid)` newest first: its pages seek on this instead of sorting the table.
         this.sql.exec(`CREATE INDEX IF NOT EXISTS idx_messages_at ON messages (at);`);
@@ -1578,10 +1592,9 @@ export class EccosGateway extends DurableObject<Env> {
   /** `accountUrl` as in `setSubscriberConfig`; only read when `entries` has a target. */
   saveConfig(entries: Record<string, string>, accountUrl: string | null = null): void {
     const url = entries.SUBSCRIBER_WEBHOOK_URL;
-    let urlChanged = false;
     this.ctx.storage.transactionSync(() => {
       if (url !== undefined) {
-        urlChanged = this.forwardsTo(url, this.localTarget()?.url ?? accountUrl);
+        this.forwardsTo(url, this.localTarget()?.url ?? accountUrl);
         this.sql.exec("DELETE FROM config WHERE key = ?", SUBSCRIBER_MESSAGES_ONLY_KEY);
       }
       for (const [k, v] of Object.entries(entries)) {
@@ -1589,9 +1602,9 @@ export class EccosGateway extends DurableObject<Env> {
       }
       if ("SUBSCRIBER_SECRET" in entries) this.bumpSubscriberSecretRevision();
     });
-    if (!urlChanged) return;
+    if (url === undefined && !("SUBSCRIBER_SECRET" in entries)) return;
     this.resetCircuit("config");
-    if (this.hasPendingDeliveries()) this.wakeNow();
+    this.wakeForwarding();
   }
 
   /** How many times SUBSCRIBER_SECRET has been written; 0 before the first write. */
@@ -1600,6 +1613,7 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   private bumpSubscriberSecretRevision(): void {
+    this.historyGeneration++;
     this.sql.exec(
       `INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)`,
       SUBSCRIBER_SECRET_REVISION_KEY,
@@ -1629,6 +1643,7 @@ export class EccosGateway extends DurableObject<Env> {
       latency: this.forwardLatency(),
       circuitOpenUntil: circuit.openUntil || null,
       consecutiveFailures: circuit.failures,
+      undeliveredHistory: undeliveredHistory(this.sql),
     };
   }
 
@@ -1716,7 +1731,8 @@ export class EccosGateway extends DurableObject<Env> {
     // A target now exists, so release whatever the drain was holding for want of
     // one (see `alarm()`). Without this the backlog would sit until the next
     // ingest happened to set an alarm, i.e. until the next inbound message.
-    if (url !== null || this.hasPendingDeliveries()) this.wakeNow();
+    if (url !== null) this.wakeNow();
+    else this.wakeForwarding();
   }
 
   /**
@@ -1729,7 +1745,25 @@ export class EccosGateway extends DurableObject<Env> {
     if ((owner !== null && owner !== accountId) || this.localTarget()) return;
     this.forwardsTo(url, before);
     this.resetCircuit("config");
-    if (this.hasPendingDeliveries()) this.wakeNow();
+    this.wakeForwarding();
+  }
+
+  /** Wakes the alarm when anything, imported history included, waits to be forwarded. */
+  wakeForwarding(): void {
+    if (this.hasPendingDeliveries() || historyDue(this.sql) !== null) this.wakeNow();
+  }
+
+  /** Sends the imported history, what the subscriber did not take included. */
+  startHistory(accountId: string): void {
+    const owner = this.ownerAccount();
+    if (owner !== null && owner !== accountId) return;
+    this.restartHistory();
+    this.wakeForwarding();
+  }
+
+  private restartHistory(): void {
+    this.historyGeneration++;
+    restartHistory(this.sql);
   }
 
   private countedUrl(): string | undefined {
@@ -2506,7 +2540,11 @@ export class EccosGateway extends DurableObject<Env> {
     if (storage) this.adoptStorage(storage);
     this.expireContent();
     const { events } = this.heldEvents();
-    if (events === 0) return 0;
+    if (events === 0) {
+      // Imported history waited for the pause to end too.
+      this.wakeForwarding();
+      return 0;
+    }
     const now = Date.now();
     this.sql.exec(
       `UPDATE deliveries SET status = 'pending', attempts = 0, last_error = NULL, retry_started_at = NULL, next_attempt_at = ? WHERE status = 'held'`,
@@ -2529,26 +2567,28 @@ export class EccosGateway extends DurableObject<Env> {
    * resume does not release them (`replayHeld` does).
    *
    * A URL whose change never reached this object, or not yet, is noticed here (`forwardsTo`).
+   * `historyEnabled` is the preference that read saw, for `runHistoryStep`; absent when it read none.
    */
-  private async drainTarget(): Promise<ForwardTarget | "retry" | null> {
-    if (!this.hasPendingDeliveries()) return null;
+  private async drainTarget(): Promise<{ target: ForwardTarget | "retry" | null; historyEnabled?: boolean }> {
+    if (!this.hasPendingDeliveries()) return { target: null };
     const { urlChanges } = this;
     let route: ForwardingRoute;
     try {
       route = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
     } catch (error) {
       this.logWarn("forward", "route-lookup-failed", error);
-      return "retry";
+      return { target: "retry" };
     }
     if (!this.forwardsFor(route)) {
       // A removed WABA waits for its purge with its queue: only the others need a look.
       if (route.owner !== null || route.removedOwner === null) this.logWarn("forward", "owner-mismatch");
-      return null;
+      return { target: null };
     }
+    const { historyEnabled } = route;
     if (route.storage) this.adoptStorage(route.storage);
     if (route.held) {
       this.sql.exec(`UPDATE deliveries SET status = 'held' WHERE status = 'pending'`);
-      return null;
+      return { target: null, historyEnabled };
     }
     const target = this.localTarget() ?? route.target;
     const url = target?.url ?? null;
@@ -2559,7 +2599,7 @@ export class EccosGateway extends DurableObject<Env> {
       // Saved during the read, a newer URL is already noted and this one may be the old.
       if (this.forwardsTo(url, null)) this.resetCircuit("config");
     }
-    return target;
+    return { target, historyEnabled };
   }
 
   /**
@@ -3355,12 +3395,6 @@ export class EccosGateway extends DurableObject<Env> {
           if (pair) keys.add(pair.waId).add(pair.userId);
         }
       }
-      // Recorded first: applying the raw sync payloads left must not bring this customer back.
-      for (const k of keys) {
-        this.sql.exec(`DELETE FROM customer_ids WHERE wa_id = ? OR user_id = ?`, k, k);
-        if (remembers) this.sql.exec(`INSERT OR IGNORE INTO erased_numbers (digits, erased_at) VALUES (?, ?)`, k, Date.now());
-      }
-
       // 2. Outbound messages to that customer: collect wamids, then delete the rows.
       //    `recipient` is caller-supplied and may be formatted ("+34 600-00-00-00"),
       //    so no SQL prefilter is safe here — every row is normalized in JS. Fine at
@@ -3424,6 +3458,22 @@ export class EccosGateway extends DurableObject<Env> {
         counts.outboundMessagesDeleted++;
       }
 
+      // A send is stored under the wa_id Meta answered with, which can differ from the typed number, so the
+      // collected wamids also name those wa_ids, and with them any BSUID known to be theirs.
+      const customers = new Set(keys);
+      for (const wamid of wamids) {
+        const row = this.sql.exec(`SELECT wa_id FROM messages WHERE id = ?`, wamid).toArray()[0];
+        if (row) customers.add(row.wa_id as string);
+      }
+      for (const row of this.sql.exec(`SELECT user_id FROM customer_ids WHERE wa_id IN ${JSON_IDS}`, JSON.stringify([...customers])).toArray()) {
+        customers.add(row.user_id as string);
+      }
+      // Applying the raw sync payloads left must not bring this customer back.
+      for (const k of customers) {
+        this.sql.exec(`DELETE FROM customer_ids WHERE wa_id = ? OR user_id = ?`, k, k);
+        if (remembers) this.sql.exec(`INSERT OR IGNORE INTO erased_numbers (digits, erased_at) VALUES (?, ?)`, k, Date.now());
+      }
+
       // 4. Delivery batches may mix events for several numbers: rewrite each
       //    affected batch keeping the unrelated events.
       for (const row of this.sql
@@ -3436,7 +3486,7 @@ export class EccosGateway extends DurableObject<Env> {
           continue;
         }
         if (!Array.isArray(batch.events)) continue;
-        const kept = batch.events.filter((ev) => !erasureTargetsEvent(ev, keys, wamids));
+        const kept = batch.events.filter((ev) => !erasureTargetsEvent(ev, customers, wamids));
         if (kept.length === batch.events.length) continue;
         if (kept.length > 0) {
           const keptPhoneIds = new Set(
@@ -3465,21 +3515,14 @@ export class EccosGateway extends DurableObject<Env> {
 
       // 4b. Held batches (held-webhooks.ts): a release would bring the customer back.
       for (const batch of held) {
-        const kept = batch.events.filter((ev) => !erasureTargetsEvent(ev, keys, wamids));
+        const kept = batch.events.filter((ev) => !erasureTargetsEvent(ev, customers, wamids));
         if (kept.length === batch.events.length) continue;
         counts.inboundEventsDeleted += batch.events.length - kept.length;
         replaceHeld(this.sql, batch.id, kept);
       }
 
       // 5. The conversation store: every message to or from the customer, and its contact.
-      //    A send is stored under the wa_id Meta answered with, which can differ from
-      //    the typed number, so the collected wamids also name those wa_ids.
-      const waIds = new Set(keys);
-      for (const wamid of wamids) {
-        const row = this.sql.exec(`SELECT wa_id FROM messages WHERE id = ?`, wamid).toArray()[0];
-        if (row) waIds.add(row.wa_id as string);
-      }
-      const waIdList = JSON.stringify([...waIds]);
+      const waIdList = JSON.stringify([...customers]);
       const mediaIds = this.mediaIdsOf(`wa_id IN ${JSON_IDS}`, waIdList);
       const messages = this.sql.exec(`DELETE FROM messages WHERE wa_id IN ${JSON_IDS} RETURNING id`, waIdList).toArray();
       counts.messagesDeleted = messages.length;
@@ -3836,7 +3879,7 @@ export class EccosGateway extends DurableObject<Env> {
      */
     // Read before the target: a URL saved during any await from here on makes this drain's failures void.
     const { urlChanges } = this;
-    const target = await this.drainTarget();
+    const { target, historyEnabled } = await this.drainTarget();
     const forwardTo = target === "retry" ? null : target;
     // Without a mode nothing that could store content or send runs: those steps wait for one.
     const storage = await this.findStorage();
@@ -3983,6 +4026,9 @@ export class EccosGateway extends DurableObject<Env> {
     const media = await this.mediaStep(now, hasMode && !this.isRelay());
     lap("media");
     if (media.wakeAt !== null) wakes.push(media.wakeAt);
+    const historyWake = hasMode && historyEnabled !== false ? await this.runHistoryStep(maxAttempts) : null;
+    lap("history");
+    if (historyWake !== null) wakes.push(historyWake);
     const syncExpiry = nextSyncExpiry(this.sql);
     // One overdue that this sweep kept waits for the next batch, or for the cron's pass.
     if (syncExpiry !== null && (syncExpiry > now || !sweeps)) wakes.push(Math.max(syncExpiry, nextSweepAt));
@@ -4019,6 +4065,68 @@ export class EccosGateway extends DurableObject<Env> {
       );
     }
     if (hasWorkerError) throw workerError;
+  }
+
+  /**
+   * Sends the next batch of imported history (history-forward.ts), once no live batch is due. Returns when to run again;
+   * null when there is nothing to do, so no timer looks again. Never thrown, as the alarm has yet to be armed.
+   */
+  private async runHistoryStep(maxAttempts: number): Promise<number | null> {
+    try {
+      const due = historyDue(this.sql);
+      if (due === null || this.isRelay() || this.targetTakesMessagesOnly()) return null;
+      if (due > Date.now()) return due;
+      const { historyGeneration, wipes } = this;
+      const route = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
+      if (!this.forwardsFor(route)) return null;
+      if (route.storage) this.adoptStorage(route.storage);
+      const target = this.localTarget() ?? route.target;
+      if (route.held) forgetHistoryFailures(this.sql);
+      if (!route.historyEnabled || route.held || !target) return null;
+      const startedAt = Date.now();
+      const { openUntil } = this.forwardCircuit();
+      if (openUntil > startedAt) return openUntil;
+      if (this.sql.exec("SELECT 1 FROM deliveries WHERE status = 'pending' AND next_attempt_at <= ? LIMIT 1", startedAt).toArray().length > 0) {
+        return startedAt;
+      }
+      const cutoff = route.retentionDays === null ? null : conversationCutoff(startedAt, route.retentionDays);
+      const batch = () => (this.isRelay() ? [] : nextHistoryBatch(this.sql, this.wabaIdForOps(), cutoff));
+      const events = batch();
+      if (events.length === 0) return null;
+      const payload = JSON.stringify({ events });
+      const isCurrent = () => this.historyGeneration === historyGeneration && JSON.stringify({ events: batch() }) === payload;
+      const outcome = await this.post(target, payload, isCurrent).catch((error: unknown) => ({
+        ok: false as const,
+        reason: String(error),
+        httpStatus: undefined,
+      }));
+      if (this.wipes !== wipes || this.isRelay()) return null;
+      // The batch or the settings changed under it.
+      if (!outcome || (!outcome.ok && this.historyGeneration !== historyGeneration)) return Date.now();
+      const now = Date.now();
+      const { taken, refused, stopped } = this.ctx.storage.transactionSync(() =>
+        settleHistoryBatch(this.sql, events, outcome.httpStatus ?? null, {
+          now,
+          maxAttempts,
+          backoff: (attempts) => withJitter(backoffMs(attempts)),
+        }),
+      );
+      const line = {
+        area: "history",
+        event: taken ? "batch_taken" : "batch_failed",
+        wabaId: this.wabaIdForOps(),
+        messages: events.length,
+        httpStatus: outcome.httpStatus ?? null,
+        durationMs: now - startedAt,
+      };
+      if (taken) console.log(JSON.stringify({ level: "info", ...line }));
+      else console.warn(JSON.stringify({ level: "warn", ...line, refused, stopped, error: outcome.ok ? null : outcome.reason.slice(0, 200) }));
+      const next = historyDue(this.sql);
+      return next === null ? null : Math.max(next, now);
+    } catch (error) {
+      this.logWarn("history", "forward-failed", error);
+      return Date.now() + ROUTE_RETRY_MS;
+    }
   }
 
   /** processSyncBatch, but never thrown: the delivery re-arm in alarm() must run whatever
@@ -4223,7 +4331,8 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** Stores one history message. A row already stored keeps its content, except that a
    * media placeholder takes the media reference of the message with the same id, so the
-   * placeholder and the separate media webhook agree whichever arrives first. A message
+   * placeholder and the separate media webhook agree whichever arrives first, and it is
+   * forwarded again even if the placeholder already was (history-forward.ts). A message
    * older than `cutoff` (the workspace window) is not stored. */
   private storeHistoryMessage(message: HistoryMessage, now: number, cutoff: number | null): void {
     if (cutoff !== null && message.at < cutoff) return;
@@ -4246,7 +4355,8 @@ export class EccosGateway extends DurableObject<Env> {
         return;
       }
       this.sql.exec(
-        `UPDATE messages SET type = ?, text = ?, content = ? WHERE id = ? AND origin = 'history' AND type = 'media_placeholder'`,
+        `UPDATE messages SET type = ?, text = ?, content = ?, history_forwarded_at = NULL
+         WHERE id = ? AND origin = 'history' AND type = 'media_placeholder'`,
         message.type,
         message.text,
         message.content,
@@ -4273,7 +4383,7 @@ export class EccosGateway extends DurableObject<Env> {
       `INSERT INTO messages
          (id, wa_id, direction, origin, type, text, content, at, status, target_id, phone_number_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET type = excluded.type, text = excluded.text, content = excluded.content
+       ON CONFLICT(id) DO UPDATE SET type = excluded.type, text = excluded.text, content = excluded.content, history_forwarded_at = NULL
        WHERE messages.origin = 'history' AND messages.type = 'media_placeholder' AND excluded.content IS NOT NULL`,
       stored.id,
       stored.waId,
@@ -4363,6 +4473,7 @@ export class EccosGateway extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       assertSyncPayloadsComplete(this.sql);
       this.sql.exec(`DELETE FROM messages WHERE origin = 'history'`);
+      this.restartHistory();
       this.sql.exec(`DELETE FROM conversation_reads WHERE wa_id NOT IN (SELECT wa_id FROM messages)`);
       this.sql.exec(`DELETE FROM history_media`);
       this.sql.exec(`DELETE FROM contacts WHERE source = 'history' AND wa_id NOT IN (SELECT wa_id FROM messages)`);
@@ -4756,8 +4867,22 @@ export class EccosGateway extends DurableObject<Env> {
    * that rejects), and the delivery queue must tell an operator which one happened.
    * Null, sending nothing, when the row changed since the drain read it.
    */
-  private async forwardOne({ id, payload }: DeliveryRow, target: ForwardTarget): Promise<ForwardOutcome | null> {
-    const { url: rawUrl, secret } = target;
+  private forwardOne({ id, payload }: DeliveryRow, target: ForwardTarget): Promise<ForwardOutcome | null> {
+    // An erasure or expiry during the drain took content out of the row: what is left, if anything, goes on the next wake.
+    return this.post(target, payload, () => {
+      const current = this.sql
+        .exec(
+          "SELECT payload FROM deliveries WHERE id = ? AND status = 'pending' AND (relay = 0 OR created_at >= ?)",
+          id,
+          Date.now() - RELAY_CONTENT_MAX_AGE_MS,
+        )
+        .toArray()[0];
+      return current?.payload === payload;
+    });
+  }
+
+  /** One signed POST of a batch. Null, sending nothing, when `isCurrent` says it changed while it was being signed. */
+  private async post({ url: rawUrl, secret }: ForwardTarget, payload: string, isCurrent: () => boolean): Promise<ForwardOutcome | null> {
     let url: string;
     try {
       url = validateSubscriberUrl(rawUrl);
@@ -4779,15 +4904,7 @@ export class EccosGateway extends DurableObject<Env> {
     }
     headers["x-webhook-event"] = batch.events?.[0]?.type ?? "events";
     headers["x-idempotency-key"] = await sha256Hex(payload);
-    // An erasure or expiry during the drain took content out of the row: what is left, if anything, goes on the next wake.
-    const current = this.sql
-      .exec(
-        "SELECT payload FROM deliveries WHERE id = ? AND status = 'pending' AND (relay = 0 OR created_at >= ?)",
-        id,
-        Date.now() - RELAY_CONTENT_MAX_AGE_MS,
-      )
-      .toArray()[0];
-    if (current?.payload !== payload) return null;
+    if (!isCurrent()) return null;
     // "manual", never "follow": validateSubscriberUrl vetted THIS url only, and
     // following a Location would let the subscriber point the gateway anywhere.
     // Not "error" either: workerd rejects it outright ("Invalid redirect
@@ -4944,6 +5061,7 @@ export class EccosGateway extends DurableObject<Env> {
   /** Closes the breaker: the subscriber answered, or the operator saved the target or retried. */
   private resetCircuit(reason: "answered" | "config" | "retry"): void {
     if (reason !== "answered") this.circuitGeneration++;
+    if (reason === "config") this.restartHistory();
     const { failures, openUntil } = this.forwardCircuit();
     if (failures === 0 && openUntil === 0) return;
     this.sql.exec("DELETE FROM ops_state WHERE key = ?", CIRCUIT_KEY);

@@ -234,6 +234,17 @@ too, so an older history message is never kept. With a window set, a history or 
 deleted. One synced from the phone's address book (`smb_app_state_sync`) may never have had a message: with none, it is
 deleted once the window has passed since its last update in Eccos (`contacts.updated_at`). With no window, nothing is.
 
+**Imported history goes to the subscriber too** (`apps/gateway/src/history-forward.ts`), when the account's
+`history_enabled_at` is set: on for accounts created since it exists, NULL (off) for the older ones, changed with
+`GatewayApi.setAccountHistory`. Each alarm reads the oldest unsent messages from `messages`, with the contact's name,
+none older than the workspace's window even if the sweep has yet to delete them, and posts them once no live batch is
+due. No copy is stored: nothing goes into `deliveries` or `inbound_events`, so an erasure, the window and relay-only
+have only `messages` to clean, and it does not activate billing. `messages.history_forwarded_at` is NULL until the
+subscriber takes the message, then the time it did, or `0` when it refused the batch. A placeholder that takes its
+media goes back to NULL and is sent again, and so is everything a reprocess rebuilds. How the last batches failed is one row of
+`ops_state` (`history_forward`), apart from the circuit of live events. While the account's forwarding is held (billing or a
+suspension) nothing is sent; when a payment or `setAccountSuspension` ends the hold, the gateway wakes the account's WABAs.
+
 So after ~30 days no relay-buffer content (bodies, phone numbers) exists outside the sync payloads
 and conversation history, and the metadata-only delivery rows remain another ~60 days as
 operational/audit evidence. A redacted
@@ -447,7 +458,7 @@ number on demand (GDPR Art. 17): `EccosGateway.eraseByPhone(phone)`, exposed to 
 `GatewayRPC.eraseByPhone()` (service binding) and as `POST /v1/wabas/<WABA_ID>/privacy/erasure`
 (`{"phone": "+34..."}`, Bearer account key). It deletes matching `inbound_events` and
 `outbound_messages` rows, rewrites `deliveries` batches to drop the number's events (redacting
-or deleting batches left empty), deletes the WABA's applied raw sync payloads, and returns per-table
+or deleting batches left empty; the number may also be known by the wa_id Meta answered a send to it with, and by that one's BSUIDs), deletes the WABA's applied raw sync payloads, and returns per-table
 counts as erasure evidence (the raw payloads are not counted). Details and
 limitations in [docs/privacy.md](./privacy.md#erasure). In a relay-only account the rows name nobody, so the
 customer is found by the number in Meta's message ids and in what still waits to be delivered, Meta's error text included, and the number is not noted in `erased_numbers` unless

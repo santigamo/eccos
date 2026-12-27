@@ -268,7 +268,9 @@ operator account).
     stored contact; a national short form does not); a BSUID is compared whole, and an event
     matches on its `fromUserId`/`toUserId` as well as `from`/`to`. A phone number and the BSUIDs
     Meta has paired with it (`customer_ids`, or a retained event that names both) are one
-    customer: erasing either erases all of them and forgets the pairing;
+    customer: erasing either erases all of them and forgets the pairing. So is the wa_id Meta answered
+    a send to that number with, when it differs (Brazil's ninth digit): its conversation, its queued
+    events and its BSUIDs go too, while the message sent is still stored;
   - `outbound_messages` rows are matched on `recipient` and deleted; `inbound_events` rows are
     matched on the `from`/`to` inside the normalized event JSON (replies/echoes) and deleted;
   - status events (`delivered`/`read`/`failed`) carry only a Meta message id, no phone — they are
@@ -286,7 +288,7 @@ operator account).
     copy back. The per-table counts do not include them;
   - media details that wait for their message (`history_media`) are deleted when they carry the id of
     an erased message, or of one skipped later because its customer was erased;
-  - the number is recorded in `erased_numbers`, with the BSUIDs that a raw payload still to be applied
+  - the number is recorded in `erased_numbers`, with that wa_id and the BSUIDs that a raw payload still to be applied
     pairs with it, so history and app-state sync data that is still held raw is not written back into
     the store when it is applied.
 

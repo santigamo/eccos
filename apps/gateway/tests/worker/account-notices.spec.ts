@@ -139,7 +139,7 @@ describe("the account's preference", () => {
     await expect(rpc().setAccountNotices(TEST_ACCOUNT_ID, "no" as never)).rejects.toThrow(/boolean/);
     await expect(rpc().setAccountNotices("acc-nobody", true)).rejects.toThrow();
     await setNotices(false);
-    expect(await rpc().getAccountWebhook(TEST_ACCOUNT_ID)).toEqual({ url: SUBSCRIBER_URL, hasSecret: true, notices: false });
+    expect(await rpc().getAccountWebhook(TEST_ACCOUNT_ID)).toEqual({ url: SUBSCRIBER_URL, hasSecret: true, notices: false, history: true });
   });
 });
 

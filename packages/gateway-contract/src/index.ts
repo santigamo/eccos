@@ -566,6 +566,11 @@ export interface SubscriberConfig {
    * account's, or the account's. Null with no target. Absent from a gateway that predates it.
    */
   source?: "waba" | "account" | null;
+  /**
+   * Imported messages the subscriber did not take, and that wait for a retry (`GatewayApi.setAccountHistory`).
+   * Absent from a gateway that predates it.
+   */
+  undeliveredHistory?: number;
 }
 
 /** An account the operator enabled as a platform. `returnOrigin` is where its connect sessions return, null until it sets one. */
@@ -577,6 +582,8 @@ export interface PlatformSettings {
 export interface AccountWebhook {
   url: string | null;
   hasSecret: boolean;
+  /** Whether the chat history imported with coexistence is forwarded too. Absent from a gateway that predates it. */
+  history?: boolean;
   /**
    * Whether the account asked for Eccos's notices (`template_status` and the `waba_*` ones) besides
    * messages. A platform gets them whatever this says. Absent from a gateway that predates it.
@@ -1765,6 +1772,12 @@ export interface GatewayApi {
     input: SetSubscriberConfigInput,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number; changed: boolean }>;
+  /**
+   * Turn the forwarding of imported history on or off ({@link AccountWebhook.history}). On, it also sends what is
+   * already stored, and again what the subscriber did not take ({@link SubscriberConfig.undeliveredHistory}).
+   * Console-only. Returns what is stored.
+   */
+  setAccountHistory(accountId: string, enabled: boolean): Promise<boolean>;
   /**
    * Turn the account's notices on or off ({@link AccountWebhook.notices}), from now on: the ones
    * already queued still go out. Console-only. Returns what is stored.
