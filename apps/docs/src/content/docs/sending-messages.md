@@ -1,6 +1,6 @@
 ---
 title: Sending messages
-description: "Send text, template and media WhatsApp messages with POST /v1/wabas/{wabaId}/messages, and list approved templates."
+description: "Send text, template and media WhatsApp messages with POST /v1/wabas/{wabaId}/messages, and create, edit, delete and list templates."
 ---
 
 ```
@@ -96,8 +96,9 @@ those, add `"parameter_name"` to each parameter. A quick-reply `payload` comes b
 incoming [`reply` event](/event-reference) when the customer taps the button, with `replyTo`
 set to the template's message id.
 
-**Media.** Eccos has no media upload endpoint, and if you connected through Embedded Signup,
-Eccos holds the Meta credentials, so you cannot upload to Meta yourself. Send media by a public HTTPS `link` (as in the header above, or
+**Media.** Eccos has no endpoint to upload media to send (a [header sample](#upload-a-header-sample) is only
+for Meta's review), and if you connected through Embedded Signup, Eccos holds the Meta credentials, so
+you cannot upload to Meta yourself. Send media by a public HTTPS `link` (as in the header above, or
 `{"type":"image","image":{"link":"https://..."}}`); Meta must be able to fetch it without
 authentication. Incoming media arrives as a Meta media id; download the file with
 [`GET /v1/wabas/{wabaId}/media/{mediaId}`](/data-endpoints#media-files).
@@ -207,6 +208,100 @@ Each template has `id`, `name`, `language`, `status` (only `APPROVED` ones can b
 paging cursor, so you get at most `limit` templates. If Meta fails, the answer is
 `502 {"ok":false,"error":...}`.
 
-The console can create text templates (body, optional footer, URL buttons). A template with an
-image header or quick-reply buttons, like the example above, has to be created in Meta's
-WhatsApp Manager and approved by Meta before you can send it.
+### Create a template
+
+```
+POST /v1/wabas/{wabaId}/templates
+```
+
+The body is Meta's own
+[template object](https://developers.facebook.com/docs/whatsapp/business-management-api/message-templates),
+so quick replies, Flow buttons and carousels work. Eccos accepts these top-level fields, answers `400`
+naming any other, and leaves their content to Meta: `name`, `language`, `category`, `components`,
+`parameter_format`, `allow_category_change` and `message_send_ttl_seconds`.
+
+```sh
+curl -X POST https://api.eccos.chat/v1/wabas/$WABA_ID/templates \
+  -H "Authorization: Bearer $ECCOS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "visit_reminder",
+    "language": "en_US",
+    "category": "UTILITY",
+    "components": [
+      { "type": "BODY", "text": "Hi {{1}}, your visit is on {{2}}.",
+        "example": { "body_text": [["Ana", "12 May"]] } },
+      { "type": "BUTTONS", "buttons": [
+        { "type": "QUICK_REPLY", "text": "Confirm" },
+        { "type": "QUICK_REPLY", "text": "Change it" }
+      ] }
+    ]
+  }'
+```
+
+The answer is Meta's, unchanged: `id`, `status` and the `category` Meta assigned. Meta reviews the
+template before you can send it; a [`template_status` notice](/webhooks#template-status-notices) tells
+your webhook the result.
+
+### Edit a template
+
+```
+POST /v1/wabas/{wabaId}/templates/{templateId}
+```
+
+`templateId` is the `id` from the list. Send `category`, `components`, `parameter_format` or
+`message_send_ttl_seconds`; any other field is a `400`, because a template keeps its name and language.
+`components` replaces all the components the template had:
+
+```sh
+curl -X POST https://api.eccos.chat/v1/wabas/$WABA_ID/templates/$TEMPLATE_ID \
+  -H "Authorization: Bearer $ECCOS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"components":[{"type":"BODY","text":"Your visit is tomorrow."}]}'
+```
+
+### Delete a template
+
+```
+DELETE /v1/wabas/{wabaId}/templates/{templateId}
+```
+
+Deletes that one translation; the other languages of the same name stay.
+
+```sh
+curl -X DELETE https://api.eccos.chat/v1/wabas/$WABA_ID/templates/$TEMPLATE_ID \
+  -H "Authorization: Bearer $ECCOS_API_KEY"
+```
+
+An id that is not one of this WABA's templates answers `404` to an edit or a delete, and nothing changes.
+
+### Upload a header sample
+
+```
+POST /v1/wabas/{wabaId}/template-samples
+```
+
+A template with an image, video or document header needs a sample file for Meta's reviewers. Send the
+file itself as the body, with its `Content-Type`: `image/jpeg` or `image/png` up to 5 MB, `video/mp4` up
+to 16 MB, or `application/pdf` up to 16 MB. Eccos does not download it from a URL.
+
+```sh
+curl -X POST https://api.eccos.chat/v1/wabas/$WABA_ID/template-samples \
+  -H "Authorization: Bearer $ECCOS_API_KEY" \
+  -H "Content-Type: image/png" \
+  --data-binary @banner.png
+```
+
+The answer is `{"ok":true,"handle":"4::aW..."}`. Put the handle in the header when you create or edit
+the template: `{"type":"HEADER","format":"IMAGE","example":{"header_handle":["4::aW..."]}}`.
+
+### Errors and limits
+
+These four calls follow the same rules as a send: the WABA must be active, and a paused or suspended
+workspace gets the same [`402` or `403`](/errors-and-rate-limits#errors). They have their own
+[rate limit](/errors-and-rate-limits#rate-limit). A JSON body can be up to 256 KB; a larger one, or a
+file over its limit, is a `413`.
+
+If Meta refuses, the answer is `502 {"ok":false,"error":...}` with Meta's error. With
+`"outcome":"unknown"` as well, Meta may have applied the change: Eccos does not retry, so list the
+templates before you try again. A sample can simply be uploaded again.

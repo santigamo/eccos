@@ -118,7 +118,7 @@ account's forwarding target, which every WABA without its own uses.
 | `CONTENT_RETENTION_DAYS` | `30` (clamped to 7–90) | Content window: past it, `inbound_events`/`outbound_messages` rows are deleted, terminal `deliveries` rows are redacted to metadata-only, and `pending` `deliveries` rows — including events held for want of a forwarding target — are deleted outright |
 | `DELIVERY_RETENTION_DAYS` | `90` | Delivery-audit window: past it, terminal (`delivered`/`failed`) `deliveries` rows are deleted entirely. See [docs/data-lifecycle.md](./data-lifecycle.md#retention-split-content--delivery-windows) |
 | `EXPORT_COOLDOWN_SECONDS` | `900` | Fair-use cooldown of `GET /v1/wabas/<WABA_ID>/export`, per WABA: a second export inside the window gets `429` with `Retry-After`. `0` turns it off. The console's export (`GatewayRPC.exportData()`) is exempt |
-| `HIGH_THROUGHPUT_ACCOUNTS` | `""` | Comma-separated account ids whose sends are limited by `SEND_RATE_LIMITER_HIGH` (600/min per WABA) instead of `SEND_RATE_LIMITER` (60/min). Needs the `SEND_RATE_LIMITER_HIGH` binding in your `ratelimits`; without it the account stays on the standard limit |
+| `HIGH_THROUGHPUT_ACCOUNTS` | `""` | Comma-separated account ids whose sends (and, counted apart, read receipts and template writes by API) are limited by `SEND_RATE_LIMITER_HIGH` (600/min per WABA) instead of `SEND_RATE_LIMITER` (60/min). Needs the `SEND_RATE_LIMITER_HIGH` binding in your `ratelimits`; without it the account stays on the standard limit |
 | `DO_JURISDICTION` | `eu` in the template; unset = no jurisdiction | Optional Durable Object jurisdiction: `eu`, `fedramp`, or `fedramp-high` (Cloudflare has no `us` jurisdiction). Unset/empty = no jurisdiction, i.e. the DO is created wherever the first request lands. An invalid value makes every DO-touching request fail with a clear error instead of being silently ignored |
 
 > **CRITICAL — set `DO_JURISDICTION` before you have production data, and never change it
@@ -143,7 +143,9 @@ All stateful HTTP routes are scoped by WABA, and the WABA must belong to the aut
 |---|---|
 | `POST` | `/v1/wabas/<WABA_ID>/messages` |
 | `POST` | `/v1/wabas/<WABA_ID>/phones/<PHONE_NUMBER_ID>/messages` |
-| `GET` | `/v1/wabas/<WABA_ID>/templates` |
+| `GET`, `POST` | `/v1/wabas/<WABA_ID>/templates` |
+| `POST`, `DELETE` | `/v1/wabas/<WABA_ID>/templates/<TEMPLATE_ID>` |
+| `POST` | `/v1/wabas/<WABA_ID>/template-samples` (needs `META_APP_ID`) |
 | `POST` | `/v1/wabas/<WABA_ID>/privacy/erasure` |
 | `GET` | `/v1/wabas/<WABA_ID>/export` |
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createTemplate, deleteTemplate, editTemplate, findTemplate, listTemplates } from "@eccos/core/templates";
+import { createMetaTemplate, createTemplate, deleteTemplate, editMetaTemplate, editTemplate, findTemplate, getTemplate, listTemplates } from "@eccos/core/templates";
 import type { MetaAppConfig } from "@eccos/core/config-schema";
 
 /**
@@ -326,6 +326,35 @@ describe("editTemplate", () => {
   });
 });
 
+describe("Meta's own template object", () => {
+  const template = { name: "t", parameter_format: "NAMED", components: [{ type: "CAROUSEL", cards: [] }] };
+
+  it.each([
+    ["creates on the WABA", () => createMetaTemplate(CFG, template), "WABA_TEST/message_templates"],
+    ["edits the template's id", () => editMetaTemplate(CFG, "77", template), "77"],
+  ])("%s with the object as given", async (_, call, path) => {
+    const { requests } = stubFetch(created);
+    expect(await call()).toMatchObject({ ok: true });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.url).toBe(`https://graph.facebook.com/v25.0/${path}`);
+    expect(requests[0]?.init?.method).toBe("POST");
+    expect(JSON.parse(String(requests[0]?.init?.body))).toEqual(template);
+  });
+
+  it("does not create without a WABA id", async () => {
+    const { requests } = stubFetch(created);
+    expect(await createMetaTemplate({ ...CFG, META_WABA_ID: undefined }, template)).toMatchObject({ ok: false, status: 0 });
+    expect(requests).toHaveLength(0);
+  });
+});
+
+it("getTemplate reads one id with the named fields", async () => {
+  const { requests } = stubFetch(created);
+  await getTemplate(CFG, "77", ["name", "language"]);
+  expect(requests[0]?.url).toBe("https://graph.facebook.com/v25.0/77?fields=name%2Clanguage");
+  expect(requests[0]?.init?.method).toBe("GET");
+});
+
 describe("listTemplates", () => {
   it("asks for the named fields and filters by name when given", async () => {
     const { requests } = stubFetch(() => Response.json({ data: [] }));
@@ -366,6 +395,11 @@ describe("findTemplate", () => {
     const { requests } = stubFetch(() => page([{ name: "promo_x", language: "es" }], "more"));
     expect(await findTemplate(CFG, "promo", "es", ["name", "language"])).toEqual({ ok: true, template: null });
     expect(requests).toHaveLength(10);
+  });
+
+  it("takes an answer that is no list for a failure, not for a missing template", async () => {
+    stubFetch(() => new Response("<html>"));
+    expect(await findTemplate(CFG, "promo", "es", ["name", "language"])).toEqual({ ok: false, status: 200, error: null });
   });
 
   it("passes a Graph failure through", async () => {
