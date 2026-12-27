@@ -34,18 +34,45 @@ export function addImmediatePurge(sql: SqlStorage): void {
   sql.exec("ALTER TABLE waba_removals ADD COLUMN purge_at INTEGER");
 }
 
+/** The account's current registration of a WABA, as its Durable Object needs to know it. */
+export interface WabaRegistration {
+  /** `created_at` of its row: tells it from one the same account removed before. */
+  registeredAt: number;
+  /** The account never had the WABA connected, before a removal still in its grace period included. */
+  firstConnection: boolean;
+}
+
+export function registrationOf(row: Record<string, SqlStorageValue>): WabaRegistration {
+  return { registeredAt: Number(row.created_at), firstConnection: row.never_connected === 1 && row.last_connected_at === null };
+}
+
+/** On both tables, 1 when the account that registered the WABA never had it connected, so what its object holds may be
+ * another's. 0 on the rows from before the column: they keep their data. */
+export function addNeverConnected(sql: SqlStorage): void {
+  for (const table of ["wabas", "waba_removals"]) {
+    if (sql.exec(`PRAGMA table_info(${table})`).toArray().some((row) => row.name === "never_connected")) continue;
+    sql.exec(`ALTER TABLE ${table} ADD COLUMN never_connected INTEGER NOT NULL DEFAULT 0`);
+  }
+}
+
+/** For a new registration: false when the account is back within the grace period of a WABA it had connected. */
+export function neverConnected(sql: SqlStorage, accountId: string, wabaId: string): boolean {
+  return sql.exec("SELECT 1 FROM waba_removals WHERE waba_id = ? AND account_id = ? AND never_connected = 0", wabaId, accountId).toArray().length === 0;
+}
+
 /**
  * A row still here names an account whose data the object may hold: the next owner's
  * `claimOwner` clears it, and the same owner reconnecting cancels it. So an account
  * removing the WABA before its claim ran leaves the earlier row as it is, except that it is
  * purged at once when either account is relay-only.
  */
-export function recordRemoval(sql: SqlStorage, accountId: string, wabaId: string, now = Date.now()): void {
+export function recordRemoval(sql: SqlStorage, accountId: string, wabaId: string, now = Date.now(), firstConnection = false): void {
   sql.exec(
-    "INSERT INTO waba_removals (waba_id, account_id, removed_at) VALUES (?, ?, ?) ON CONFLICT(waba_id) DO NOTHING",
+    "INSERT INTO waba_removals (waba_id, account_id, removed_at, never_connected) VALUES (?, ?, ?, ?) ON CONFLICT(waba_id) DO NOTHING",
     wabaId,
     accountId,
     now,
+    firstConnection ? 1 : 0,
   );
   sql.exec(
     `UPDATE waba_removals SET purge_at = ? WHERE waba_id = ?

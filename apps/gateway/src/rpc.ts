@@ -1152,6 +1152,20 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return result.ok;
   }
 
+  /**
+   * Operator-only and outside `GatewayApi`: records that `accountId` removed the WABA at `removedAt`, for one
+   * removed before removals were recorded, whose data nothing would ever delete. The cron purges it 30 days
+   * after that date, or at once for a relay-only account, for good. Refuses a registered WABA. See
+   * `docs/operations.md`, "Removing a WABA".
+   */
+  async recordWabaRemoval(wabaId: string, accountId: string, removedAt: number): Promise<boolean> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const id = String(wabaId).trim();
+    const changed = await getControlPlaneStub(this.env).recordPastRemoval(account, id, removedAt);
+    console.log(JSON.stringify({ event: "waba_removal_recorded", accountId: account, wabaId: id, removedAt, changed }));
+    return changed;
+  }
+
   /** The console's removal: the confirmation is the console's own dialog, so an active WABA needs no repeat of its id. */
   async removeAccountWaba(wabaId: string, accountId: string): Promise<RemoveWabaResult> {
     const id = String(wabaId).trim();

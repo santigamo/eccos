@@ -296,7 +296,8 @@ The control plane keeps each WABA's next visit in `retention_passes` until the W
 again on a later run, behind the others due. When the control plane cannot answer the cron, no object is visited. When
 it cannot answer the alarm, conversations stay until a later pass and the forwarding buffer is still pruned, as its
 windows do not depend on the workspace. A WABA removed before removals were recorded (`waba_removals`) is in
-neither list, so the cron does not reach it: its storage has to be found and deleted by hand.
+neither list, so the cron does not reach it until an operator records that removal (`docs/operations.md`,
+"Removing a WABA").
 
 ## Media objects (R2, Workers target)
 
