@@ -260,6 +260,9 @@ curl -X POST https://api.eccos.chat/v1/wabas/$WABA_ID/templates/$TEMPLATE_ID \
   -d '{"components":[{"type":"BODY","text":"Your visit is tomorrow."}]}'
 ```
 
+While Meta is still reviewing the template (`PENDING`), it refuses the edit and you get a `502` with its
+error. Wait for the [`template_status` notice](/webhooks#template-status-notices).
+
 ### Delete a template
 
 ```

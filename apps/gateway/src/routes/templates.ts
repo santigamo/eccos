@@ -213,10 +213,10 @@ async function sampleRoute(c: AppContext): Promise<Response> {
 
 /** Template writes for an account key. Mount after the `/v1` auth: they read the account it sets. */
 export function templateRoutes(): Hono<AppEnv> {
-  const routes = new Hono<AppEnv>();
-  routes.post("/v1/wabas/:wabaId/templates", createRoute);
-  routes.post("/v1/wabas/:wabaId/templates/:templateId", editRoute);
-  routes.delete("/v1/wabas/:wabaId/templates/:templateId", deleteRoute);
-  routes.post("/v1/wabas/:wabaId/template-samples", sampleRoute);
-  return routes;
+  const app = new Hono<AppEnv>();
+  app.post("/v1/wabas/:wabaId/templates", createRoute);
+  app.post("/v1/wabas/:wabaId/templates/:templateId", editRoute);
+  app.delete("/v1/wabas/:wabaId/templates/:templateId", deleteRoute);
+  app.post("/v1/wabas/:wabaId/template-samples", sampleRoute);
+  return app;
 }

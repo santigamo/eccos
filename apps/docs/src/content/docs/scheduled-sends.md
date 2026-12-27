@@ -40,7 +40,7 @@ time.
 - `expiresAt` is optional and defaults to `sendAt` plus one hour. A send that has not gone out by
   then is not sent at all. It must be after `sendAt`, at most 7 days after it, and in the future.
 - `phone_number_id` (or `/v1/wabas/{wabaId}/phones/{phoneNumberId}/scheduled/{key}`) is needed
-  only when the account has more than one number.
+  only when the WhatsApp Business Account has more than one number.
 
 The response is `{ "ok": true, "scheduled": { ... } }` (see [Follow it](#follow-it)):
 
@@ -49,7 +49,8 @@ The response is `{ "ok": true, "scheduled": { ... } }` (see [Follow it](#follow-
 | `201` | Scheduled. |
 | `200` | The key was pending: it was replaced. |
 | `400` | A malformed request: the key, a time, the recipient or the template. |
-| `403` | `account_suspended`: Eccos suspended your workspace. Or `waba_suspended`: Eccos suspended this WhatsApp Business Account only. Contact support. |
+| `402` | The workspace's sending is paused (`code` is `subscription_required`): see [errors](/errors-and-rate-limits#errors). |
+| `403` | `account_suspended`: Eccos suspended your workspace. Or `waba_suspended`: Eccos suspended this WhatsApp Business Account only. Contact support ([santi@eccos.chat](mailto:santi@eccos.chat)). |
 | `404` | The WhatsApp Business Account, or the phone number, is not connected to your account. |
 | `409` | `scheduled_send_not_pending` (with `status`): it was, or may have been, sent. Or `too_many_scheduled_sends`. Or `send_not_verified` / `send_blocked` (with `sendState`): the number cannot send in bulk yet, see [How it is sent](#how-it-is-sent). Or `bulk_paused` (with `reason`): see [Paused for reputation](/bulk-sending#paused-for-reputation). Or `relay_only`: the workspace is [relay-only](/relay-only). |
 | `413` | The request body is over 64 KB. |
@@ -150,8 +151,9 @@ own, and cancelling emits none.
 
 The recipient and the template values are message content. The values are deleted from the
 schedule as soon as the send is attempted, or when it is cancelled or expires. The log of a send
-that was attempted keeps the request, values included, until the [retention window](/data-endpoints)
-ends: in `outbound_messages`, and in the conversation (`messages`) once it was sent. A settled send is deleted with the rest of
-your content when the [retention window](/data-endpoints) passes; a pending one is kept until it
+that was attempted keeps the request, values included, until the
+[retention window](/data-endpoints#how-long-eccos-keeps-data) ends. A sent message also stays in the
+conversation, values included, which that window does not delete. A settled send is deleted with the rest of
+your content when the [retention window](/data-endpoints#how-long-eccos-keeps-data) passes; a pending one is kept until it
 ends. Erasing a customer deletes their scheduled sends too, pending ones included, which are then
 never sent.

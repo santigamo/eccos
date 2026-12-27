@@ -7,11 +7,20 @@ description: "Receive WhatsApp messages and delivery statuses on your own HTTPS 
 
 Set the **Forwarding URL** and **Signing secret** in the console under **Webhooks**. The URL must
 be `https`, without credentials, and not a private or local host. Until a URL is set, events are
-queued, not attempted, and go out when you save one; queued events expire with the retention
-window (30 days by default, 72 hours in a [relay-only](/relay-only) workspace). The target belongs to the workspace: every WABA you connect forwards
-to it, including ones connected after you set it. You can set it before your first number.
-If you set up two-factor authentication, changing or removing it asks for your code. It is set in the console only; the API
-cannot read or change it.
+queued, not attempted, and go out when you save one; queued events expire with the
+[retention window](/data-endpoints#how-long-eccos-keeps-data) (30 days by default, 72 hours in a [relay-only](/relay-only) workspace). The target belongs to the workspace: every WABA you connect forwards
+to it, including ones connected after you set it, unless that WABA has a target of its own. You can
+set it before your first number. If you set up two-factor authentication, changing or removing it
+asks for your code. It is set in the console only; the API cannot read or change it.
+
+A WABA's own target replaces the workspace's URL and signing secret together: it never signs with
+the workspace's secret. The setup wizard's **Connect it to my tool** saves a URL as the own target
+of the WABA you are setting up, for every number on it. It saves no signing secret: one the WABA
+already had of its own is kept, and without one its requests carry no `x-eccos-signature`. To see
+the target, open **Webhooks** with one of its numbers selected:
+it shows as **This number's own target**, and **Use the workspace target** removes it and its
+secret. In the API, [`GET /v1/wabas/{wabaId}/health`](/wabas#health-of-a-waba) answers
+`"target": "waba"` for such a WABA.
 
 ## The request
 
@@ -136,6 +145,16 @@ errors, `5xx` or `429` answers in a row, forwarding pauses for 30 seconds, then 
 queue. When a pause ends a single batch goes out as a test, using one of its attempts. Any other
 answer (a `2xx`, a `3xx`, or a `4xx` other than `429`) resumes normal forwarding, as do changing
 the webhook settings and **Retry**. A `3xx` or a `4xx` other than `429` never pauses forwarding.
+
+## A paused workspace
+
+While the workspace's sending is paused (the [`402`](/errors-and-rate-limits#errors) case), Eccos
+still receives from Meta. When it comes to forward a batch and finds the workspace paused, it holds
+the batch instead. A held batch does not go out by itself when you subscribe again. Once the
+workspace is active, the console's **Numbers** page shows **While you were paused**, where an owner
+or admin presses **Replay N stored events**. A batch not held yet when you subscribe, such as one
+that arrived moments before, is forwarded as usual, like new events. Held content is kept for 30
+days after it arrived, or 72 hours in relay-only, and then deleted.
 
 ## Verifying the signature
 
