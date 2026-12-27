@@ -1,3 +1,4 @@
+import { MEDIA_TYPES } from "@eccos/core/parser";
 import { type ConversationsCopy, en } from "../messages/conversations/en";
 import type { ConversationSummary, CursorPage, MessageRecord } from "../server/gateway";
 import { normalizeCustomerId, shortCustomerId } from "./customer-id";
@@ -10,8 +11,6 @@ import { normalizeSearchWabaId } from "./search";
  * `lib/logs.ts`. The stored `content` is the gateway's normalized JSON; nothing
  * here joins to a live record, so a reading is only ever what was stored.
  */
-
-const MEDIA_TYPES = new Set(["image", "sticker", "audio", "video", "document"]);
 
 /**
  * The `?wabaId=`, `?waId=` and `?q=` a conversations URL carries. A bare id is read as the

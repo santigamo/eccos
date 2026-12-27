@@ -114,7 +114,8 @@ function metaMessageBody(message: Record<string, unknown>): string | null {
   return null;
 }
 
-const MEDIA_TYPES = new Set(["image", "audio", "video", "document", "sticker"]);
+/** The message types whose content is a media asset, held under a key named after the type. */
+export const MEDIA_TYPES: ReadonlySet<string> = new Set(["image", "audio", "video", "document", "sticker"]);
 
 function mediaRef(value: unknown): MediaRef | undefined {
   const media = asRecord(value);

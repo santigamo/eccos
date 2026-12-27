@@ -1,9 +1,7 @@
-import { graphBaseUrl, type MetaAppConfig } from "./config-schema";
-import type { TemplateHeaderMediaFormat } from "./template-rules";
+import { graphBaseUrl, type GraphFailure, type MetaAppConfig } from "./config-schema";
+import type { TemplateContent, TemplateHeaderInput } from "./template-rules";
 
-export type TemplatesResult =
-  | { ok: true; data: unknown }
-  | { ok: false; status: number; error: unknown };
+export type TemplatesResult = { ok: true; data: unknown } | GraphFailure;
 
 async function callGraph(
   cfg: MetaAppConfig,
@@ -55,9 +53,7 @@ export async function listTemplates(
 /** Pages read by {@link findTemplate}: 1,000 rows of one name filter is past any real WABA. */
 const FIND_MAX_PAGES = 10;
 
-export type FindTemplateResult =
-  | { ok: true; template: Record<string, unknown> | null }
-  | { ok: false; status: number; error: unknown };
+export type FindTemplateResult = { ok: true; template: Record<string, unknown> | null } | GraphFailure;
 
 /**
  * One translation of a template, by exact name and language; `template` is null when there is none.
@@ -112,21 +108,14 @@ export async function editMetaTemplate(
  * WABA id and its token. The scope stays the inverse of what "Send test" can
  * build — this layer cannot express a quick-reply, an OTP or an
  * authentication shape. */
-export interface CreateTemplateBody {
+export interface CreateTemplateBody extends Pick<TemplateContent, "bodyText" | "footerText" | "buttons"> {
   name: string;
   language: string;
   category: string;
   /** `handle` is what {@link uploadTemplateSample} returned; Meta refuses a link here. */
-  header?: { format: TemplateHeaderMediaFormat; handle: string };
-  bodyText: string;
+  header?: Extract<TemplateHeaderInput, { handle: string }>;
   /** One example value per positional placeholder, in order. */
-  examples?: string[];
-  /** Static text shown under the body. No placeholders. */
-  footerText?: string;
-  /** URL buttons only, in order (one `BUTTONS` component, at most three). A
-   * `{{n}}` placeholder in `url` makes it dynamic and it then REQUIRES
-   * `exampleUrl`; a static URL carries none. */
-  buttons?: { text: string; url: string; exampleUrl?: string }[];
+  examples?: TemplateContent["bodyExamples"];
 }
 
 /**
