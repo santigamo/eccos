@@ -775,8 +775,7 @@ async function registerWabaRoute(c: AppContext) {
       try {
         const accountUrl = subscriberUrl ? (await getControlPlane(c.env).accountWebhook(accountId)).url : null;
         await gateway.saveRegistrationTarget(
-          accountId,
-          result.waba.status === "active",
+          { accountId, registeredAt: result.waba.createdAt, active: result.waba.status === "active" },
           {
             ...(subscriberUrl ? { SUBSCRIBER_WEBHOOK_URL: subscriberUrl } : {}),
             ...(subscriberSecret ? { SUBSCRIBER_SECRET: subscriberSecret } : {}),

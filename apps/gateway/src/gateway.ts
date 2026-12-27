@@ -172,6 +172,7 @@ import {
   type StorageMode,
   type StorageStamp,
 } from "./relay-storage";
+import type { WabaRegistration } from "./waba-removals";
 import { purgeBatch } from "./relay-purge";
 
 /** OpsAlertEnv: the three optional Telegram HQ secrets (src/ops-alert.ts). */
@@ -502,6 +503,7 @@ export function resolveRetentionDays(env: {
 /** What `POST /v1/accounts/:accountId/wabas` sent for a WABA its account has not claimed yet. */
 interface RegistrationTarget {
   accountId: string;
+  registeredAt: number;
   entries: Record<string, string>;
   accountUrl: string | null;
 }
@@ -837,43 +839,57 @@ export class EccosGateway extends DurableObject<Env> {
    * removed it), everything stored here goes first: history, contacts, media, held
    * webhooks, scheduled sends, and the forwarding target and secret. `removedOwner` is the
    * control plane's record of the last removal, for objects stamped before this existed.
-   * With neither, what the object holds is another's if this is the account's `firstConnection`.
+   * With neither, what the object holds is another's if this is the account's first connection.
    */
   async claimOwner(
     accountId: string,
     removedOwner: string | null,
     storage?: StorageStamp,
-    firstConnection = false,
+    registration?: WabaRegistration,
   ): Promise<{ wiped: boolean }> {
     this.claims++;
     const previous = this.ownerAccount() ?? removedOwner;
-    const wiped = previous === null ? firstConnection && this.hasBeenUsed() : previous !== accountId;
+    const wiped = previous === null ? registration?.firstConnection === true && this.hasBeenUsed() : previous !== accountId;
     if (wiped) await this.wipe();
     this.stampOwner(accountId);
     if (storage) this.adoptStorage(storage);
-    const target = this.registrationTarget();
-    this.sql.exec("DELETE FROM ops_state WHERE key = 'registration_target'");
-    if (target?.accountId === accountId) this.saveConfig(target.entries, target.accountUrl);
+    this.settleRegistrationTarget(accountId, registration);
     return { wiped };
   }
 
   /**
-   * The target sent with a registration. While the account has not claimed this object it waits aside for
-   * `claimOwner`, whose wipe would delete it. An `active` WABA with no owner on record is its account's.
+   * The target sent with a registration. While the account does not own this object it waits aside, as the claim's
+   * wipe would delete it, and one from an older registration never replaces it. An `active` WABA with no owner on
+   * record is its account's.
    */
-  saveRegistrationTarget(accountId: string, active: boolean, entries: Record<string, string>, accountUrl: string | null): void {
+  saveRegistrationTarget(
+    { accountId, registeredAt, active }: { accountId: string; registeredAt: number; active: boolean },
+    entries: Record<string, string>,
+    accountUrl: string | null,
+  ): void {
     const owner = this.ownerAccount();
     if (owner === accountId || (owner === null && active)) {
       this.saveConfig(entries, accountUrl);
       return;
     }
     const waiting = this.registrationTarget();
+    if (waiting && waiting.registeredAt > registeredAt) return;
+    const same = waiting?.accountId === accountId && waiting.registeredAt === registeredAt ? waiting : null;
     const target: RegistrationTarget = {
       accountId,
-      entries: { ...(waiting?.accountId === accountId ? waiting.entries : {}), ...entries },
-      accountUrl,
+      registeredAt,
+      entries: { ...same?.entries, ...entries },
+      accountUrl: "SUBSCRIBER_WEBHOOK_URL" in entries ? accountUrl : (same?.accountUrl ?? null),
     };
     this.sql.exec("INSERT OR REPLACE INTO ops_state (key, value) VALUES ('registration_target', ?)", JSON.stringify(target));
+  }
+
+  /** Once the account owns the object: its target applies if it came with this registration, and none waits any more. */
+  private settleRegistrationTarget(accountId: string, registration: WabaRegistration | null | undefined): void {
+    const target = this.registrationTarget();
+    if (!target) return;
+    this.sql.exec("DELETE FROM ops_state WHERE key = 'registration_target'");
+    if (target.accountId === accountId && target.registeredAt === registration?.registeredAt) this.saveConfig(target.entries, target.accountUrl);
   }
 
   private registrationTarget(): RegistrationTarget | null {
@@ -1012,11 +1028,12 @@ export class EccosGateway extends DurableObject<Env> {
     if (this.ownerAccount() === null) {
       // As `claimOwner` would: the data is the registry's owner's, unless another account removed the WABA
       // before or this one never had it connected: then its claim wipes it.
-      const { owner, removedOwner, firstConnection, storage: current } = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
-      if (this.ownerAccount() === null && owner !== null && (removedOwner ?? owner) === owner && !(firstConnection && this.hasBeenUsed())) {
+      const { owner, removedOwner, registration, storage: current } = await getControlPlaneStub(this.env).forwardingRoute(this.wabaIdForOps());
+      if (this.ownerAccount() === null && owner !== null && (removedOwner ?? owner) === owner && !(registration?.firstConnection && this.hasBeenUsed())) {
         this.stampOwner(owner);
         // Its mode now, so a purge of an older change that arrives late finds itself replaced.
         if (current) this.adoptStorage(current);
+        this.settleRegistrationTarget(owner, registration);
       }
     }
     if (this.ownerAccount() !== storage.accountId) return { state: "waiting", counts: {} };

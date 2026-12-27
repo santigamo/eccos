@@ -110,6 +110,7 @@ import {
   WABA_PURGING_ERROR,
   WABA_REMOVALS_SCHEMA,
   type WabaPurge,
+  type WabaRegistration,
   addImmediatePurge,
   addNeverConnected,
   cancelOwnRemoval,
@@ -118,6 +119,7 @@ import {
   currentPurge,
   neverConnected,
   recordRemoval,
+  registrationOf,
   removedOwnerOf,
 } from "./waba-removals";
 import { STORAGE_COLUMNS, type StorageStamp, storageOf } from "./relay-storage";
@@ -299,8 +301,8 @@ export interface ForwardingRoute {
   /** Active or disconnected: Meta may still deliver, so the WABA still forwards. */
   operational: boolean;
   removedOwner: string | null;
-  /** As in `WabaProvisioningClaim`. */
-  firstConnection: boolean;
+  /** The owner's; null without one. */
+  registration: WabaRegistration | null;
   held: boolean;
   target: ForwardTarget | null;
   /** The owner's; null without one. */
@@ -430,12 +432,9 @@ export interface WabaProvisioningClaim {
   /** An active WABA's reconnect: its gateway keeps its configuration until the claim wins
    * (`completeWabaProvisioning` writes it then). */
   reprovision: boolean;
-  /** This account never had the WABA connected, before a removal still in its grace period included. */
-  firstConnection: boolean;
+  registration: WabaRegistration;
   storage: StorageStamp;
 }
-
-const isFirstConnection = (row: Record<string, SqlStorageValue>) => row.never_connected === 1 && row.last_connected_at === null;
 
 /** Which of the two coexistence syncs a call refers to. */
 export type CoexistenceSyncKind = "contacts" | "history";
@@ -1468,19 +1467,19 @@ export class EccosControlPlane extends DurableObject<Env> {
     const removedOwner = removedOwnerOf(this.sql, id);
     const row = this.sql
       .exec(
-        `SELECT w.account_id, w.status, w.never_connected, w.last_connected_at, a.webhook_url, a.webhook_secret
+        `SELECT w.account_id, w.status, w.created_at, w.never_connected, w.last_connected_at, a.webhook_url, a.webhook_secret
          FROM wabas w LEFT JOIN accounts a ON a.account_id = w.account_id WHERE w.waba_id = ?`,
         id,
       )
       .toArray()[0];
-    if (!row) return { owner: null, operational: false, removedOwner, firstConnection: false, held: false, target: null, storage: null };
+    if (!row) return { owner: null, operational: false, removedOwner, registration: null, held: false, target: null, storage: null };
     const owner = row.account_id as string;
     const url = (row.webhook_url as string | null) ?? null;
     return {
       owner,
       operational: row.status === "active" || row.status === "disconnected",
       removedOwner,
-      firstConnection: isFirstConnection(row),
+      registration: registrationOf(row),
       held: this.forwardingHeld(owner),
       target: url === null ? null : { url, secret: await this.openWebhookSecret(owner, row.webhook_secret) },
       storage: storageOf(this.sql, owner),
@@ -2424,8 +2423,8 @@ export class EccosControlPlane extends DurableObject<Env> {
               provisioning_lease_until, provisioning_revision, provisioning_fingerprint, provisioned_at,
               onboarding_type, coexistence_sync_status, coexistence_sync_deadline_at,
               coexistence_sync_error, contacts_sync_started_at, contacts_sync_request_id,
-              history_sync_started_at, history_sync_request_id)
-           VALUES (?, ?, ?, ?, ?, ?, NULL, 0, 0, NULL, 1, NULL, NULL, ?, ?, ?, NULL, NULL, NULL, NULL, NULL)
+              history_sync_started_at, history_sync_request_id, never_connected)
+           VALUES (?, ?, ?, ?, ?, ?, NULL, 0, 0, NULL, 1, NULL, NULL, ?, ?, ?, NULL, NULL, NULL, NULL, NULL, ?)
            ON CONFLICT(waba_id) DO UPDATE SET
              account_id = excluded.account_id,
              meta_access_token = excluded.meta_access_token,
@@ -2477,6 +2476,7 @@ export class EccosControlPlane extends DurableObject<Env> {
           // `item.createdAt` is rewritten to the row's original creation time on
           // a conflict, so the clock is read here instead of from the item.
           registrationDeadline(item.onboardingType, registeredAt),
+          item.status !== "active" && neverConnected(this.sql, item.accountId, item.wabaId) ? 1 : 0,
           registeredAt,
           registeredAt,
         );
@@ -2888,7 +2888,7 @@ export class EccosControlPlane extends DurableObject<Env> {
              AND (provisioning_lease_until IS NULL OR provisioning_lease_until <= ?)
              ${revisionClause}
             RETURNING account_id, waba_id, status, meta_access_token, callback_url, provisioning_attempts,
-                      provisioning_revision, reprovision, never_connected, last_connected_at, ${COEXISTENCE_COLUMNS}`,
+                      provisioning_revision, reprovision, created_at, never_connected, last_connected_at, ${COEXISTENCE_COLUMNS}`,
           leaseUntil,
           leaseUntil,
           accountId,
@@ -2918,7 +2918,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       // as it stands at the moment it is about to act.
       coexistence: coexistenceOf(claimed, now),
       reprovision: claimed.status === "active",
-      firstConnection: isFirstConnection(claimed),
+      registration: registrationOf(claimed),
       storage: storageOf(this.sql, accountId),
     };
   }
@@ -3166,7 +3166,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const id = validateWabaId(wabaId, "wabaId");
     return this.ctx.storage.transactionSync(() => {
       const row = this.sql
-        .exec("SELECT status, provisioning_lease_until, never_connected, last_connected_at FROM wabas WHERE account_id = ? AND waba_id = ?", account, id)
+        .exec("SELECT status, provisioning_lease_until, created_at, never_connected, last_connected_at FROM wabas WHERE account_id = ? AND waba_id = ?", account, id)
         .toArray()[0];
       if (!row) return null;
       // Only a provisioning attempt holds a lease, re-provisioning an active WABA included.
@@ -3180,7 +3180,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       cancelSubscriberSecretClaims(this.sql, account, id);
       cancelNotices(this.sql, id);
       dropPurge(this.sql, id);
-      recordRemoval(this.sql, account, id, Date.now(), isFirstConnection(row));
+      recordRemoval(this.sql, account, id, Date.now(), registrationOf(row).firstConnection);
       return phones;
     });
   }

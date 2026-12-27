@@ -34,6 +34,18 @@ export function addImmediatePurge(sql: SqlStorage): void {
   sql.exec("ALTER TABLE waba_removals ADD COLUMN purge_at INTEGER");
 }
 
+/** The account's current registration of a WABA, as its Durable Object needs to know it. */
+export interface WabaRegistration {
+  /** `created_at` of its row: tells it from one the same account removed before. */
+  registeredAt: number;
+  /** The account never had the WABA connected, before a removal still in its grace period included. */
+  firstConnection: boolean;
+}
+
+export function registrationOf(row: Record<string, SqlStorageValue>): WabaRegistration {
+  return { registeredAt: Number(row.created_at), firstConnection: row.never_connected === 1 && row.last_connected_at === null };
+}
+
 /** On both tables, 1 when the account that registered the WABA never had it connected, so what its object holds may be
  * another's. 0 on the rows from before the column: they keep their data. */
 export function addNeverConnected(sql: SqlStorage): void {

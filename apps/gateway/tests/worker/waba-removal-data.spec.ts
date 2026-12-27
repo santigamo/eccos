@@ -182,13 +182,13 @@ describe("an object with no owner on record", () => {
       () => getGatewayStubForWaba(env, WABA).saveConfig({ SUBSCRIBER_SECRET: "old-secret" }),
       () => data((i) => void i.sql.exec("INSERT INTO contacts (wa_id, name, source, updated_at) VALUES ('34600000009', 'Ana', 'live', 1)")),
     ];
-    for (const leave of left) {
+    for (const [n, leave] of left.entries()) {
       await leave();
       await provision(NEW);
       expect(await getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: NEW, operational: true })).toMatchObject({ url: null, hasSecret: false });
       expect(await count("contacts")).toBe(0);
       await rpc().removeAccountWaba(WABA, NEW);
-      await data((i) => i.purge(Date.now()));
+      await data((i) => i.purge(n + 1));
       await cp((i) => i.sql.exec("DELETE FROM waba_removals"));
     }
   });
@@ -225,9 +225,9 @@ describe("an object with no owner on record", () => {
       expect(await count("messages")).toBe(1);
     }
     // A failed retry cleared `provisioned_at`, or the row is from before `last_connected_at`.
-    for (const lost of ["provisioned_at", "last_connected_at"]) {
+    for (const lost of ["provisioned_at = NULL, never_connected = 1", "last_connected_at = NULL, never_connected = 0"]) {
       await forgetOwner();
-      await cp((i) => i.sql.exec(`UPDATE wabas SET ${lost} = NULL, never_connected = 0`));
+      await cp((i) => i.sql.exec(`UPDATE wabas SET ${lost}`));
       await rpc().removeAccountWaba(WABA, OLD);
       await provision(OLD);
       expect(await count("messages")).toBe(1);
@@ -241,25 +241,11 @@ describe("an object with no owner on record", () => {
     expect(await count("messages")).toBe(1);
   });
 
-  it("keeps the forwarding target sent with a registration, whoever had the WABA and whenever it is claimed", async () => {
-    const target = { SUBSCRIBER_WEBHOOK_URL: "https://new-owner.example/hook" };
-    const url = async () => (await getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: NEW, operational: true })).url;
+  it("is wiped too when the account registered the WABA with `registerWaba`", async () => {
     await orphan();
-    await register(NEW);
-    // One from an account that no longer has the WABA goes nowhere.
-    await getGatewayStubForWaba(env, WABA).saveRegistrationTarget(OLD, false, { SUBSCRIBER_WEBHOOK_URL: "https://old-owner.example/late" }, null);
-    await getGatewayStubForWaba(env, WABA).saveRegistrationTarget(NEW, false, target, null);
-    await getGatewayStubForWaba(env, WABA).saveRegistrationTarget(NEW, false, { SUBSCRIBER_SECRET: "new-secret" }, null);
+    await cp((i) => i.registerWaba({ accountId: NEW, wabaId: WABA, metaAccessToken: "token-new", callbackUrl: "https://gateway.example/webhooks/meta", phones: [PHONE], provisioningStatus: "pending" }));
     await runClaim(env, (await cp((i) => i.claimWabaProvisioning(NEW, WABA)))!);
-    expect(await url()).toBe(target.SUBSCRIBER_WEBHOOK_URL);
-    expect(await getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: NEW, operational: true })).toMatchObject({ hasSecret: true });
-
-    await getGatewayStubForWaba(env, WABA).saveRegistrationTarget(NEW, true, { SUBSCRIBER_WEBHOOK_URL: "https://new-owner.example/second" }, null);
-    expect(await url()).toBe("https://new-owner.example/second");
-    await getGatewayStubForWaba(env, WABA).saveRegistrationTarget(OLD, false, { SUBSCRIBER_WEBHOOK_URL: "https://old-owner.example/late" }, null);
-    await rpc().removeAccountWaba(WABA, NEW);
-    await provision(NEW);
-    expect(await url()).toBe("https://new-owner.example/second");
+    expect(await count("messages")).toBe(0);
   });
 
   it("keeps the webhooks held for a new WABA while it connects", async () => {
@@ -310,5 +296,68 @@ describe("an object with no owner on record", () => {
     await cp((i) => i.sql.exec("DELETE FROM waba_removals"));
     await runAlarm(getGatewayStubForWaba(env, WABA));
     expect(mismatches()).toBe(1);
+  });
+});
+
+describe("the forwarding target sent with a registration", () => {
+  const URL_1 = "https://new-owner.example/hook";
+  const target = () => getGatewayStubForWaba(env, WABA).getSubscriberConfig({ accountId: NEW, operational: true });
+  const claim = async () => runClaim(env, (await cp((i) => i.claimWabaProvisioning(NEW, WABA)))!);
+  /** Sends one as the admin route does, for the registration the WABA has now unless told otherwise. */
+  async function send(entries: Record<string, string>, from: { accountId?: string; registeredAt?: number; accountUrl?: string } = {}): Promise<void> {
+    const waba = await cp((i) => i.getWabaById(WABA));
+    const registration = { accountId: from.accountId ?? NEW, registeredAt: from.registeredAt ?? waba!.createdAt, active: waba!.status === "active" };
+    await getGatewayStubForWaba(env, WABA).saveRegistrationTarget(registration, entries, from.accountUrl ?? null);
+  }
+
+  it("outlives the wipe of what an earlier owner left, whatever a late request of that owner brings", async () => {
+    await provision(OLD);
+    await useIt(OLD);
+    await rpc().removeAccountWaba(WABA, OLD);
+    // Else the object, still the earlier owner's, takes it at once and the wipe deletes it.
+    await forgetOwner();
+    await register(NEW);
+    const late = () => send({ SUBSCRIBER_WEBHOOK_URL: "https://old-owner.example/late" }, { accountId: OLD, registeredAt: 1 });
+    await late();
+    await send({ SUBSCRIBER_WEBHOOK_URL: URL_1 }, { accountUrl: "https://new-owner.example/account" });
+    await send({ SUBSCRIBER_SECRET: "new-secret" });
+    await late();
+    const waiting = await data((i) => JSON.parse(String(i.sql.exec("SELECT value FROM ops_state WHERE key = 'registration_target'").one().value)));
+    expect(waiting.accountUrl).toBe("https://new-owner.example/account");
+    await claim();
+    expect(await target()).toMatchObject({ url: URL_1, hasSecret: true });
+    expect(await count("messages")).toBe(0);
+
+    await late();
+    await send({ SUBSCRIBER_WEBHOOK_URL: "https://new-owner.example/second" });
+    await rpc().removeAccountWaba(WABA, NEW);
+    await provision(NEW);
+    expect(await target()).toMatchObject({ url: "https://new-owner.example/second" });
+  });
+
+  it("never replaces a newer one the account set once relay-only made the object its own", async () => {
+    await register(NEW);
+    await send({ SUBSCRIBER_WEBHOOK_URL: URL_1, SUBSCRIBER_SECRET: "secret-1" });
+    await rpc().setStorageMode(NEW, "relay");
+    expect(await target()).toMatchObject({ url: URL_1, hasSecret: true });
+    await send({ SUBSCRIBER_WEBHOOK_URL: "https://new-owner.example/second" });
+    await claim();
+    expect(await target()).toMatchObject({ url: "https://new-owner.example/second" });
+  });
+
+  it("never reaches another account", async () => {
+    await register(NEW);
+    await send({ SUBSCRIBER_WEBHOOK_URL: "https://old-owner.example/hook" }, { accountId: OLD });
+    await claim();
+    expect(await target()).toMatchObject({ url: null });
+  });
+
+  it("goes with its registration when the account removes the WABA before it connects", async () => {
+    await register(NEW);
+    await cp((i) => i.sql.exec("UPDATE wabas SET created_at = created_at - 1000"));
+    await send({ SUBSCRIBER_WEBHOOK_URL: "https://abandoned.example/hook", SUBSCRIBER_SECRET: "abandoned" });
+    await rpc().removeAccountWaba(WABA, NEW);
+    await provision(NEW);
+    expect(await target()).toMatchObject({ url: null, hasSecret: false });
   });
 });
