@@ -331,11 +331,11 @@ describe("path B: connect my tool", () => {
     expect(host.textContent).not.toContain("private host");
   });
 
-  test("an address that is not https cannot be saved", async () => {
+  test.each(["http://example.com", "https://my-assistant"])("%s cannot be saved as an address", async (address) => {
     const host = await wizard();
     await press(host, "Connect it to my tool");
     await press(host, "n8n");
-    await type(host.querySelector<HTMLInputElement>('input[type="url"]') as HTMLInputElement, "http://example.com");
+    await type(host.querySelector<HTMLInputElement>('input[type="url"]') as HTMLInputElement, address);
     expect((control(host, "Save and test") as HTMLButtonElement).disabled).toBe(true);
   });
 });

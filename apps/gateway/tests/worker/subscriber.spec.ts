@@ -3,7 +3,6 @@ import { createExecutionContext, runInDurableObject, reset } from "cloudflare:te
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signPayload } from "@eccos/core/signature";
 import type { EccosGateway } from "../../src/gateway";
-import { validateSubscriberUrl } from "../../src/gateway";
 import { GatewayRPC } from "../../src/rpc";
 import type { WhatsAppCallbackEvent } from "@eccos/core/types";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
@@ -25,22 +24,10 @@ function makeRpc() {
 
 describe("subscriber config (feature A)", () => {
   it("rejects insecure and private subscriber URLs", async () => {
-    for (const url of [
-      "http://subscriber.example/hook",
-      "ftp://subscriber.example/hook",
-      "https://127.0.0.1/hook",
-      "https://127.0.0.010/hook",
-      "https://2130706433/hook",
-      "https://[::1]/hook",
-      "https://[::ffff:127.0.0.1]/hook",
-      "https://[fc00::1]/hook",
-      "https://[fe80::1]/hook",
-      "https://192.0.0.1/hook",
-      "https://198.18.0.1/hook",
-      "https://224.0.0.1/hook",
-      "https://user:password@subscriber.example/hook",
-    ]) {
-      expect(() => validateSubscriberUrl(url)).toThrow(/invalid subscriber URL/);
+    // Every case is in packages/core/tests/subscriber-url.test.ts.
+    for (const url of ["http://subscriber.example/hook", "https://127.0.0.1/hook", "https://pasted-in-part"]) {
+      await expect(makeRpc().setSubscriberConfig({ url }, TEST_WABA_ID, TEST_ACCOUNT_ID)).rejects.toThrow(/invalid subscriber URL/);
+      await expect(makeRpc().setAccountWebhook({ url }, TEST_ACCOUNT_ID)).rejects.toThrow(/invalid subscriber URL/);
     }
     await expect(
       makeRpc().setSubscriberConfig({ url: "https://subscriber.example/hook", secret: "s" }, TEST_WABA_ID, TEST_ACCOUNT_ID),

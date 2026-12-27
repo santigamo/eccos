@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### A forwarding URL needs a full domain
+
+- An address pasted in part, such as `https://my-assistant`, is refused when you save it. It used to be saved, and every
+  event sent to it failed. One already saved keeps failing until you change it.
+- The console checks the address before saving and says what is wrong in the user's language.
+
 ### Imported chat history goes to the webhook
 
 - When a WhatsApp Business app number is connected with coexistence, the past chats Meta sends (up to 180 days, subject

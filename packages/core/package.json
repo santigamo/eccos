@@ -13,6 +13,7 @@
     "./scrub": "./src/scrub.ts",
     "./send": "./src/send.ts",
     "./signature": "./src/signature.ts",
+    "./subscriber-url": "./src/subscriber-url.ts",
     "./template-copy": "./src/template-copy.ts",
     "./template-rules": "./src/template-rules.ts",
     "./template-status": "./src/template-status.ts",

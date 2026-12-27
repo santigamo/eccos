@@ -111,7 +111,7 @@ export const es: SetupCopy = {
     whatIsBody: (owner: string) =>
       `Un enlace web que pertenece a tu ${owner}. Eccos envía a ese enlace cada mensaje nuevo de WhatsApp, en el momento en que llega.`,
     paste: "Pega aquí la dirección.",
-    hint: "Debe empezar por https://",
+    hint: "El enlace completo, que empieza por https://",
     failed: "No hemos podido guardar esa dirección. Comprueba que es el enlace completo e inténtalo de nuevo.",
     save: "Guardar y probar",
   },

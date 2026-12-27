@@ -1,3 +1,4 @@
+import { isSubscriberUrl } from "@eccos/core/subscriber-url";
 import { type FormEvent, useId, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { useMessages } from "../../i18n/context";
@@ -40,7 +41,7 @@ export function ToolAddressStep({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field = useId();
-  const valid = /^https:\/\/\S+$/.test(url.trim());
+  const valid = isSubscriberUrl(url);
 
   async function save(event?: FormEvent) {
     event?.preventDefault();

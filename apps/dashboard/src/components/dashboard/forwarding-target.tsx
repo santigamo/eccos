@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { isSubscriberUrl } from "@eccos/core/subscriber-url";
 import { setAccountWebhook, setSubscriberConfig, type AccountWebhook, type Result } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
 import { withStepUp } from "../../lib/step-up";
@@ -127,6 +128,10 @@ export function ForwardingTargetPanel({
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!isSubscriberUrl(url)) {
+      setNotice({ ok: false, text: m.target.invalid });
+      return;
+    }
     const trimmed = secret.trim();
     // `secret` is OMITTED when untouched, never sent as "": the empty string is
     // refused by both this console's validator and the gateway, precisely so a

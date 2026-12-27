@@ -98,6 +98,7 @@ export const en = {
     noTargetBodyRelay: (retention: string) =>
       `The URL on your server where Eccos sends every message and status as it arrives. This workspace keeps no message content, so without a target messages are kept nowhere else: events are held, saving a target sends everything still held, and each event is deleted ${retention}.`,
     url: "Forwarding URL",
+    invalid: "Paste the full address of your server, such as https://example.com/webhook. It must be public and start with https://.",
     secret: "Signing secret",
     keepSecret: "leave blank to keep the stored secret",
     noSecretSet: "no secret set",
