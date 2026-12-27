@@ -1,9 +1,22 @@
-import { Hono, type Context } from "hono";
+import { Hono } from "hono";
 import * as Sentry from "@sentry/cloudflare";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { FILE_HEADERS, getMedia } from "./media-store";
 import { releaseHeldBatches } from "./held-webhooks";
 import { connectRoutes } from "./routes/connect";
+import {
+  SEND_REFUSED,
+  SEND_SUSPENDED,
+  SEND_WABA_SUSPENDED,
+  correlationId,
+  logEvent,
+  requestedWabaId,
+  watched,
+  type AppContext,
+  type AppEnv,
+  type Bindings,
+} from "./routes/shared";
+import { templateRoutes } from "./routes/templates";
 import { constantTimeEqual, verifyMetaSignature } from "@eccos/core/signature";
 import { scrubReport } from "@eccos/core/scrub";
 import {
@@ -16,7 +29,6 @@ import { markRead, metaErrorCodes, sendMessage, sendOutcomeUnknown } from "@ecco
 import { findTemplate, listTemplates, TEMPLATE_FIELDS } from "@eccos/core/templates";
 import { authenticateRequest, extractApiKey, type RequestAccount } from "./tenant-auth";
 import { getAppConfig, tenantConfig } from "./tenant-config";
-import { watchGraph } from "./token-health";
 import { withTimeout } from "./with-timeout";
 import { getControlPlaneStub as getControlPlane } from "./control-plane-stub";
 import {
@@ -36,7 +48,7 @@ import type { EraseByPhoneResult } from "@eccos/gateway-contract";
 import { parseEventsQuery } from "./events-query";
 import { exportStream } from "./export-stream";
 import { exportCooldownMs } from "./export-usage";
-import { isSubscriptionRequired, SEND_REFUSED_ERROR, SUBSCRIPTION_REQUIRED } from "./connect-policy";
+import { isSubscriptionRequired, SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { reconcileWabaPhones } from "./phone-reconcile";
 import { reconcilePendingWabas, reconcileWaba } from "./provisioning";
 import { openLiveMedia } from "./relay-media";
@@ -46,8 +58,8 @@ import { syncCapturesByWaba } from "./sync-capture";
 import { parseAccountUpdates } from "@eccos/core/account-update";
 import { parseAccountAlerts } from "@eccos/core/account-alerts";
 import { parseTemplateStatusUpdates } from "@eccos/core/template-status";
-import { ACCOUNT_SUSPENDED, SUSPENDED_SEND_ERROR, isAccountSuspended } from "./account-suspension";
-import { WABA_SUSPENDED, WABA_SUSPENDED_SEND_ERROR } from "./waba-suspension";
+import { ACCOUNT_SUSPENDED, isAccountSuspended } from "./account-suspension";
+import { WABA_SUSPENDED } from "./waba-suspension";
 import { sendOpsAlert } from "./ops-alert";
 import { checkActiveWabas, checkWaba } from "./meta-check";
 import { runRetentionPasses } from "./retention-pass";
@@ -81,18 +93,9 @@ export const EccosControlPlane = Sentry.instrumentDurableObjectWithSentry(sentry
 export type EccosControlPlane = ControlPlane;
 export { GatewayRPC } from "./rpc";
 
-type Bindings = Env;
-type AppContext = Context<{ Bindings: Bindings; Variables: { account: RequestAccount } }>;
-
-const app = new Hono<{ Bindings: Bindings; Variables: { account: RequestAccount } }>();
+const app = new Hono<AppEnv>();
 
 app.route("/", connectRoutes());
-
-function requestedWabaId(c: { req: { param(name: string): string } }): string {
-  const wabaId = c.req.param("wabaId");
-  if (!wabaId) throw new Error("WABA route is required");
-  return wabaId;
-}
 
 function accountIdParam(c: { req: { param(name: string): string } }): string {
   const accountId = c.req.param("accountId") ?? "";
@@ -119,15 +122,6 @@ async function ownedWaba(
 ): Promise<AccountWaba | null> {
   return getControlPlane(env).getWaba(account.accountId, wabaId);
 }
-
-/** What a send gets, with HTTP 402, while the account's billing status blocks sends. */
-const SEND_REFUSED = { ok: false, error: SEND_REFUSED_ERROR, code: SUBSCRIPTION_REQUIRED } as const;
-
-/** What a send gets, with HTTP 403, while the operator suspends the account. */
-const SEND_SUSPENDED = { ok: false, error: SUSPENDED_SEND_ERROR, code: ACCOUNT_SUSPENDED } as const;
-
-/** As above, while the operator suspends this WABA alone. */
-const SEND_WABA_SUSPENDED = { ok: false, error: WABA_SUSPENDED_SEND_ERROR, code: WABA_SUSPENDED } as const;
 
 /** New broadcasts and scheduled sends while the WABA's bulk sends are paused (`bulk-pause.ts`). */
 function bulkPaused(c: AppContext, waba: AccountWaba): Response | null {
@@ -183,32 +177,6 @@ function phoneSelector(
   const phoneBody = typeof body.phone_number_id === "string" ? body.phone_number_id.trim() || null : null;
   if (phonePath && phoneBody && phonePath !== phoneBody) throw new Error("phone selector mismatch");
   return { phoneNumberId: phonePath ?? phoneBody };
-}
-
-// --- Structured logging ------------------------------------------------------
-//
-// Minimal single-line JSON logs, one per notable route outcome, viewable via
-// `wrangler tail` or the Cloudflare dashboard (Workers Logs / observability is
-// already enabled in wrangler.jsonc). Every line carries a correlation id so a
-// single request can be traced across log lines even without a log pipeline.
-//
-// SAFETY: `meta` may only carry ids, counts, booleans, and enum-like strings
-// (event types, HTTP methods, key names). Never pass message bodies, full
-// phone numbers, tokens, API keys, or signatures — see CLAUDE.md ("never log
-// or write secrets").
-type LogMeta = Record<string, string | number | boolean | null | undefined>;
-
-/** `cf-ray` ties a log line back to the edge request Cloudflare already tracks;
- * falls back to a random id for local/dev requests where the header is absent. */
-function correlationId(c: { req: { header(name: string): string | undefined } }): string {
-  return c.req.header("cf-ray") ?? crypto.randomUUID();
-}
-
-function logEvent(event: string, cid: string, status: number, meta: LogMeta = {}): void {
-  const level = status >= 500 ? "error" : status >= 400 ? "warn" : "info";
-  console.log(
-    JSON.stringify({ time: new Date().toISOString(), level, event, correlationId: cid, status, ...meta }),
-  );
 }
 
 function noStore(c: { header(name: string, value: string): void }): void {
@@ -1046,9 +1014,6 @@ function isSendRecipient(to: string): boolean {
   return /^\+?[0-9][0-9 ().-]*$/.test(to) && digits >= 5 && digits <= 15;
 }
 
-const watched = (c: AppContext, wabaId: string) =>
-  watchGraph(c.env, (work) => c.executionCtx.waitUntil(work), wabaId);
-
 async function sendMessageRoute(c: AppContext) {
   const cid = correlationId(c);
   const account = c.get("account") ?? null;
@@ -1237,6 +1202,7 @@ async function templatesRoute(c: AppContext) {
 }
 
 app.get("/v1/wabas/:wabaId/templates", templatesRoute);
+app.route("/", templateRoutes());
 
 // --- Broadcasts (src/broadcasts.ts) -----------------------------------------
 

@@ -69,13 +69,15 @@ async function storedSample(
   }
 }
 
-/** Counts the bytes: a CDN answer may declare no length. */
-function capped(max: number): TransformStream<Uint8Array, Uint8Array> {
+export class TooLargeError extends Error {}
+
+/** Counts the bytes: a CDN answer or a request may declare no length. */
+export function capped(max: number): TransformStream<Uint8Array, Uint8Array> {
   let seen = 0;
   return new TransformStream({
     transform(chunk, controller) {
       seen += chunk.byteLength;
-      if (seen > max) controller.error(new Error("the sample is too large"));
+      if (seen > max) controller.error(new TooLargeError("too large"));
       else controller.enqueue(chunk);
     },
   });
