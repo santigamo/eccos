@@ -577,6 +577,11 @@ export interface PlatformSettings {
 export interface AccountWebhook {
   url: string | null;
   hasSecret: boolean;
+  /**
+   * Whether the account asked for Eccos's notices (`template_status` and the `waba_*` ones) besides
+   * messages. A platform gets them whatever this says. Absent from a gateway that predates it.
+   */
+  notices?: boolean;
 }
 
 /**
@@ -610,6 +615,15 @@ export interface AccountWebhook {
 export interface SetSubscriberConfigInput {
   url: string | null;
   secret?: string | null;
+}
+
+/**
+ * Write one WABA's own target. `messagesOnly` is a fact about that target: whatever listens there
+ * takes every POST for a customer's message, so nothing else is sent to it. Every write states it:
+ * absent or `false` clears it, and so does removing the target.
+ */
+export interface SetWabaSubscriberInput extends SetSubscriberConfigInput {
+  messagesOnly?: boolean;
 }
 
 export type ResubscribeResult = { ok: true } | { ok: false; error: string };
@@ -1733,7 +1747,7 @@ export interface GatewayApi {
   hasSubscriber(wabaId: string, accountId: string): Promise<boolean>;
   /** `savedAt` is the gateway's clock after the write, comparable with `InboundRow.received_at`. */
   setSubscriberConfig(
-    input: SetSubscriberConfigInput,
+    input: SetWabaSubscriberInput,
     wabaId: string,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number }>;
@@ -1751,6 +1765,11 @@ export interface GatewayApi {
     input: SetSubscriberConfigInput,
     accountId: string,
   ): Promise<{ ok: true; savedAt: number; changed: boolean }>;
+  /**
+   * Turn the account's notices on or off ({@link AccountWebhook.notices}), from now on: the ones
+   * already queued still go out. Console-only. Returns what is stored.
+   */
+  setAccountNotices(accountId: string, enabled: boolean): Promise<boolean>;
   /** The account's platform settings; null when the operator has not enabled it as a platform. */
   getPlatform(accountId: string): Promise<PlatformSettings | null>;
   /**

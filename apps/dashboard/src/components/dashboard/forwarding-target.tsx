@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { setAccountWebhook, setSubscriberConfig, type AccountWebhook, type Result } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
 import { withStepUp } from "../../lib/step-up";
@@ -75,6 +75,7 @@ export function ForwardingTargetPanel({
   override,
   retentionDays,
   onSaved,
+  children,
 }: {
   config: AccountWebhook;
   /** The selected number's own target, which overrides the workspace's. */
@@ -83,6 +84,8 @@ export function ForwardingTargetPanel({
   retentionDays?: number | null;
   /** Called after a write lands, so the route can re-read its loader. */
   onSaved?: () => void;
+  /** What else the target gets, with controls that save on their own: under the form, never in it. */
+  children?: ReactNode;
 }) {
   const m = useMessages(webhooks);
   const e = useMessages(errors);
@@ -211,6 +214,8 @@ export function ForwardingTargetPanel({
             onConfirm={() => void write(() => withStepUp(() => setAccountWebhook({ data: { url: null } })), m.target.removed)}
           />
         ) : null}
+
+        {children}
 
         {override ? (
           <div className="mt-5 border-t border-(--line) pt-4">

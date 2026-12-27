@@ -30,6 +30,7 @@ const { SettingsView } = await import("../src/routes/settings");
 const { ApiKeysView } = await import("../src/routes/api-keys");
 const { AttachTokenPage } = await import("../src/routes/numbers_.attach-token");
 const { FromMetaPanel, ReceiverNotices, ReceiverReference } = await import("../src/routes/webhooks");
+const { AccountNotices } = await import("../src/components/dashboard/account-notices");
 const { ForwardingTargetPanel } = await import("../src/components/dashboard/forwarding-target");
 const { InvitationsTable } = await import("../src/components/dashboard/invitations-table");
 const { nextNumberNote, tierNote } = await import("../src/billing/plan");
@@ -224,6 +225,14 @@ describe("/webhooks in Spanish", () => {
     expect(reference).toContain("Referencia del reenvío");
     expect(reference).toContain("cualquier 2xx");
     expect(reference).toContain("x-eccos-signature");
+  });
+
+  test("the notices switch", () => {
+    const row = text(inLocale("es", <AccountNotices notices platform={false} canChange />));
+    expect(row).toContain("Además de los mensajes, enviar");
+    expect(row).toContain("Avisos de plantillas y números");
+    expect(row).toContain("Una plantilla rechazada, un número desconectado…");
+    expect(row).toContain("Ver qué llega");
   });
 
   test("the forwarding target form and the paused notice", () => {

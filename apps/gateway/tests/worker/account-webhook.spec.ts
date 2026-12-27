@@ -100,8 +100,11 @@ beforeEach(async () => {
   forwarded = [];
   await holdAlarms(getGatewayStubForWaba(env, WABA));
   await cp(async (i) => {
-    await i.createAccount({ accountId: A });
-    await i.createAccount({ accountId: B });
+    for (const accountId of [A, B]) {
+      await i.createAccount({ accountId });
+      // These specs count the event batches; account-notices.spec.ts covers the notices.
+      i.setAccountNotices(accountId, false);
+    }
   });
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = String(input);
@@ -132,6 +135,7 @@ describe("the account webhook", () => {
     expect(await rpc().getAccountWebhook(A)).toEqual({
       url: A_URL,
       hasSecret: true,
+      notices: false,
     });
     const stored = await cp(
       (i) =>
@@ -159,6 +163,7 @@ describe("the account webhook", () => {
     expect(await rpc().getAccountWebhook(B)).toEqual({
       url: null,
       hasSecret: false,
+      notices: false,
     });
   });
 

@@ -386,6 +386,12 @@ visibly distinct:
   `--ghost-fill` with a `--line-strong` edge; hover raises the fill and turns the edge
   `--ghost-edge-hover` (green on dark, ink on light). One primary per view; everything
   else is ghost.
+- **Switches** (`components/ui/switch.tsx`, square, green when on): one setting that saves itself
+  the moment it moves, with no Save button, so it never sits inside a `<form>`. The title names it and
+  a line below says what it covers; the switch sits at the right of both. It moves at once and goes
+  back, with the failure under it, when the write is refused. One the reader cannot move is `readOnly`,
+  never `disabled`: it keeps its tab stop and its state, and a short sentence says why. A choice that
+  goes out with a form is a `Checkbox`.
 - **Table rows**: `hover:bg-(--row-hover)` — visible, quiet. No information exists
   only on hover. A row that **opens something** (the template name on /templates, the
   MESSAGE cell on /messages, the KIND cell on /events) owes

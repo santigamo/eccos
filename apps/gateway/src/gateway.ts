@@ -27,7 +27,7 @@ import type {
   RecentSends,
   RetryDeliveryResult,
   ScheduledCancelResult,
-  SetSubscriberConfigInput,
+  SetWabaSubscriberInput,
   SubscriberConfig,
   SubscriberLatency,
   ThreadView,
@@ -152,7 +152,7 @@ import {
   settleMeta368,
 } from "./capability-evidence";
 import { type UsageFacts, usageFacts } from "./usage-facts";
-import type { PlatformNotice } from "./platform-notices";
+import { discardNotices, type PlatformNotice } from "./platform-notices";
 import { isEventBatch } from "./events-query";
 import {
   cutSendError,
@@ -330,6 +330,8 @@ const ACTIVATION_KEY = "__activation__";
 type NotedActivation = { at: number; trigger: ActivationTrigger; connectedAt: string | null; reported?: true };
 /** Bumped on every write of SUBSCRIBER_SECRET, so a secret claim made before it goes stale. */
 const SUBSCRIBER_SECRET_REVISION_KEY = "__SUBSCRIBER_SECRET_REVISION";
+/** Set while this WABA's own target takes messages only (`SetWabaSubscriberInput.messagesOnly`). */
+const SUBSCRIBER_MESSAGES_ONLY_KEY = "SUBSCRIBER_MESSAGES_ONLY";
 
 /** An `Idempotency-Key`: printable ASCII, no spaces. A UUID fits, and so does any sane client key. */
 export function isIdempotencyKey(key: unknown): key is string {
@@ -1082,12 +1084,14 @@ export class EccosGateway extends DurableObject<Env> {
   /**
    * Queues a platform notice the control plane hands over, as a batch of its own: never an
    * inbound event, and never what activates the account (`isEventBatch`). A repeat of the same
-   * handoff is dropped. False, queuing nothing, when this object holds another account's data.
+   * handoff is dropped, and so is every notice while this WABA's own target takes messages only.
+   * False, queuing nothing, when this object holds another account's data.
    */
   acceptNotice(handoffId: number, accountId: string, notice: PlatformNotice, storage?: StorageStamp): boolean {
     const owner = this.ownerAccount();
     if (owner !== null && owner !== accountId) return false;
     const relay = this.adoptStorage(storage) === "relay";
+    if (this.targetTakesMessagesOnly()) return true;
     const now = Date.now();
     this.ctx.storage.transactionSync(() => {
       const fresh = this.sql
@@ -1509,7 +1513,10 @@ export class EccosGateway extends DurableObject<Env> {
     const url = entries.SUBSCRIBER_WEBHOOK_URL;
     let urlChanged = false;
     this.ctx.storage.transactionSync(() => {
-      if (url !== undefined) urlChanged = this.forwardsTo(url, this.localTarget()?.url ?? accountUrl);
+      if (url !== undefined) {
+        urlChanged = this.forwardsTo(url, this.localTarget()?.url ?? accountUrl);
+        this.sql.exec("DELETE FROM config WHERE key = ?", SUBSCRIBER_MESSAGES_ONLY_KEY);
+      }
       for (const [k, v] of Object.entries(entries)) {
         this.sql.exec(`INSERT OR REPLACE INTO config (key, value) VALUES (?, ?)`, k, v);
       }
@@ -1603,13 +1610,16 @@ export class EccosGateway extends DurableObject<Env> {
 
   /**
    * Write the forwarding target. Each field says one thing and only one thing
-   * (see `SetSubscriberConfigInput`): a `null` `url` REMOVES the target, a
+   * (see `SetWabaSubscriberInput`): a `null` `url` REMOVES the target, a
    * `null` `secret` REMOVES the secret, an absent `secret` keeps the stored one.
    * An empty-string secret is refused rather than quietly read as "keep" —
    * clearing has its own spelling now, so the ambiguity has no reason to exist.
+   * `messagesOnly` is written with every target; one that takes messages only also discards the
+   * notices already here (`discardNotices`), such as the `waba_connected` of a number that had no target
+   * until now: a replay of the held backlog or a retry would send them to it.
    * `accountUrl` is the account's target, which the WABA forwards to without its own.
    */
-  setSubscriberConfig(input: SetSubscriberConfigInput, caller: TargetCaller, accountUrl: string | null): void {
+  setSubscriberConfig(input: SetWabaSubscriberInput, caller: TargetCaller, accountUrl: string | null): void {
     if (!this.targetOwnedBy(caller)) throw new Error(NOT_OWNED_YET);
     const url = input.url === null ? null : validateSubscriberUrl(input.url);
     const secret = input.secret;
@@ -1626,6 +1636,10 @@ export class EccosGateway extends DurableObject<Env> {
       };
       if (url === null) drop("SUBSCRIBER_WEBHOOK_URL");
       else put("SUBSCRIBER_WEBHOOK_URL", url);
+      if (url !== null && input.messagesOnly === true) {
+        put(SUBSCRIBER_MESSAGES_ONLY_KEY, "1");
+        discardNotices(this.sql);
+      } else drop(SUBSCRIBER_MESSAGES_ONLY_KEY);
       if (secret === null) drop("SUBSCRIBER_SECRET");
       else if (secret !== undefined) put("SUBSCRIBER_SECRET", secret);
       if (secret !== undefined) this.bumpSubscriberSecretRevision();
@@ -1685,6 +1699,11 @@ export class EccosGateway extends DurableObject<Env> {
   private localTarget(): ForwardTarget | null {
     const url = this.getConfigValue("SUBSCRIBER_WEBHOOK_URL");
     return url ? { url, secret: this.getConfigValue("SUBSCRIBER_SECRET") } : null;
+  }
+
+  /** A fact about the WABA's own target, so never true without one. */
+  private targetTakesMessagesOnly(): boolean {
+    return this.localTarget() !== null && this.getConfigValue(SUBSCRIBER_MESSAGES_ONLY_KEY) !== null;
   }
 
   /** Replaces only the signing secret, for a redeemed secret claim: the target is left as it is.

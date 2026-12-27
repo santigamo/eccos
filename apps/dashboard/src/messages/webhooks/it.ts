@@ -120,6 +120,17 @@ export const it: WebhooksCopy = {
       "Rimuovere la destinazione di inoltro dello spazio di lavoro? I numeri senza una destinazione propria non inoltrano più nulla, e i loro eventi restano in coda invece di fallire verso una destinazione che non c'è più. Il segreto di firma viene conservato.",
   },
 
+  besides: {
+    heading: "Oltre ai messaggi, invia",
+    notices: {
+      title: "Avvisi su modelli e numeri",
+      detail: "Un modello rifiutato, un numero scollegato…",
+      platform: "Sempre attivi per una piattaforma.",
+      readOnly: "Solo proprietari e admin possono cambiarlo.",
+      guide: "Scopri cosa arriva",
+    },
+  },
+
   returnOrigin: {
     title: "Origine di ritorno",
     body: "Dove tornano i tuoi clienti dopo aver collegato WhatsApp con una sessione di collegamento. Un'origine https, senza percorso: ogni returnUrl che invii deve trovarsi lì.",

@@ -515,6 +515,7 @@ describe("account-scoped control plane", () => {
 
   it("authenticates admin bootstrap and isolates HTTP sends, templates, export, and erasure", async () => {
     const accA = await createAccountHttp("acc-http-a");
+    await cp((i) => i.setAccountNotices(accA.accountId, false));
     const accB = await createAccountHttp("acc-http-b");
     const graph = mockGraph();
     const registeredA = await registerWabaHttp("acc-http-a", "WABA_HTTP_A", "token-a", [
@@ -637,6 +638,7 @@ describe("account-scoped control plane", () => {
 
   it("filters webhooks by WABA and phone registered in the control plane", async () => {
     const account = await createAccountHttp("acc-webhook-http");
+    await cp((i) => i.setAccountNotices(account.accountId, false));
     mockGraph();
     const registration = await registerWabaHttp(account.accountId, "WABA_HOOK_HTTP", "token-hook", [
       { phoneNumberId: "PN_HOOK_HTTP_1", displayPhoneNumber: "+34 600 000 110" },

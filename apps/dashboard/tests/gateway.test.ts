@@ -253,6 +253,7 @@ const {
   validateRetryFailedInput,
   getSubscriberConfig,
   setSubscriberConfig,
+  setAccountNotices,
   setAccountWebhook,
   getPlatform,
   setPlatformReturnOrigin,
@@ -2184,6 +2185,22 @@ describe("getSubscriberConfig / setSubscriberConfig / resubscribe (Webhooks view
     expect(received).toEqual([{ url: "https://new.example.com" }]);
   });
 
+  test("messagesOnly reaches a number's own target as sent, and only as a boolean", async () => {
+    const received: unknown[] = [];
+    withResources({
+      setSubscriberConfig: async (input: unknown) => {
+        received.push(input);
+        return { ok: true };
+      },
+    });
+    for (const messagesOnly of [true, false]) await setSubscriberConfig({ data: { url: "https://new.example.com", messagesOnly } });
+    expect(received).toEqual([
+      { url: "https://new.example.com", messagesOnly: true },
+      { url: "https://new.example.com", messagesOnly: false },
+    ]);
+    expect(() => setSubscriberConfig({ data: { url: "https://new.example.com", messagesOnly: "yes" as never } })).toThrow(/messagesOnly/);
+  });
+
   test("an empty-string secret is REFUSED, not read as 'keep'", () => {
     // THE AMBIGUITY THIS CLOSES. An empty box used to mean "keep", so "I did
     // not touch it" and "I want it gone" were the same request. Clearing has
@@ -2785,12 +2802,16 @@ describe("failure classification (authorization vs. transport)", () => {
   });
 });
 
-describe("setAccountWebhook", () => {
+describe("setAccountWebhook and setAccountNotices", () => {
   /** A gateway holding `url` as the account's target, recording every write. */
   function accountBinding(url: string | null): unknown[][] {
     const writes: unknown[][] = [];
     withResources({
       getAccountWebhook: async () => ({ url, hasSecret: url !== null }),
+      setAccountNotices: async (...args: unknown[]) => {
+        writes.push(args);
+        return args[1];
+      },
       setAccountWebhook: async (...args: unknown[]) => {
         writes.push(args);
         return { ok: true, savedAt: 1, changed: true };
@@ -2873,6 +2894,37 @@ describe("setAccountWebhook", () => {
       expect(writes).toEqual([]);
     });
   }
+
+  test("the notices write sends the gateway only the boolean, and audits it without the target", async () => {
+    const writes = accountBinding("https://hooks.example.com/eccos");
+    const lines = await audited(async () => {
+      for (const enabled of [true, false]) {
+        const data = { enabled, url: "https://evil.example.com", secret: "s3cr3t" };
+        expect(await setAccountNotices({ data })).toEqual({ ok: true, data: enabled });
+      }
+    });
+    expect(writes).toEqual([
+      ["account-a", true],
+      ["account-a", false],
+    ]);
+    expect(lines).toEqual(
+      ["on", "off"].map((notices) =>
+        expect.objectContaining({ action: "account_notices_write", accountId: "account-a", outcome: "success", resource: { notices } }),
+      ),
+    );
+    expect(JSON.stringify(lines)).not.toContain("example.com");
+    for (const enabled of [undefined, null, "true", 1]) expect(() => setAccountNotices({ data: { enabled } as never })).toThrow(/boolean/);
+  });
+
+  test("the notices write takes the role and step-up, also while only a number's own target can exist", async () => {
+    const writes = accountBinding(null);
+    fakeStepUpRefusal = "reauth-required";
+    expect(await setAccountNotices({ data: { enabled: false } })).toMatchObject({ ok: false, kind: "forbidden", reason: "reauth-required" });
+    fakeStepUpRefusal = null;
+    fakeDeniedActions = new Set(["configure", "administer", "erase"]);
+    expect(await setAccountNotices({ data: { enabled: false } })).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
+    expect(writes).toEqual([]);
+  });
 
   test("before the first number the checklist reads the account's target", async () => {
     accountBinding("https://hooks.example.com/eccos");

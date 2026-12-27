@@ -417,7 +417,8 @@ before the date wins), and clears the schedule either way. Billing off, nothing 
 ## Platform permission
 
 A platform connects its own customers' numbers with `POST /v1/connect-sessions`
-(`apps/docs/src/content/docs/connect-sessions.md`) and gets the platform notices. The operator
+(`apps/docs/src/content/docs/connect-sessions.md`) and always gets the [notices](#notices), which
+another account turns on or off itself. The operator
 decides which accounts are platforms, after reviewing the use case, with one call over the same
 remote binding (operator-only, outside `GatewayApi`; see [Billing status](#billing-status) for the
 tool):
@@ -432,6 +433,32 @@ session is created and again when the customer's browser comes back: after a cha
 a disable, a session's browser stays on the gateway's own result page instead of returning (no open
 redirect). Disabling keeps the stored origin for a later enable. Sessions and their notices are
 covered in the threat model, 3.3.
+
+## Notices
+
+An account gets Eccos's notices (`template_status`, `waba_connected`, `waba_disconnected`,
+`waba_suspended`, `waba_unsuspended`) when it is a platform (`accounts.platform_enabled_at`) or has
+them on (`accounts.notices_enabled_at`). Accounts created since that column exists start with them on;
+the earlier ones have `NULL`, off. Owners and admins move the switch in the console's Webhooks screen
+(`GatewayRPC.setAccountNotices`), and the console audits it as `account_notices_write`. The preference
+grants nothing else: connect sessions and the return origin need the platform permission.
+
+A WABA whose own target was saved in the setup wizard for Make, n8n or Zapier holds
+`SUBSCRIBER_MESSAGES_ONLY` in its object's `config`, beside `SUBSCRIBER_WEBHOOK_URL`, and gets no
+notice, on a platform either. Saving that target also discards the notices its object already had
+(`discardNotices`): the pending ones, such as the `waba_connected` of a number that had no target yet, and
+the ones held for billing are deleted, and the delivered and failed ones lose their payload, so neither a
+replay of the held backlog nor a retry sends them. Every write of the WABA's own target
+sets the mark or clears it, and removing the target clears it. Targets saved before the mark existed do
+not have it. If a customer says their flow answers notices as if they were messages, have them save the
+address again in the wizard, or turn the switch off.
+
+A gateway ahead of its console, between the two deploys or after rolling back the console alone, leaves
+unmarked targets on workspaces that have the notices on: a workspace created then is born with them, and
+the older console neither sends `messagesOnly` nor shows the switch. Keep that gap short. Once the new
+console is up, have the workspaces created or set up during it save their Make, n8n or Zapier address again. One that
+is not subscribed yet, or is paused, sees the subscription screen in `/setup` instead of the wizard: have it
+turn the switch off in `/webhooks` until it subscribes.
 
 ## Suspending an account
 
@@ -529,8 +556,9 @@ account suspension answers first, and billing after; lifting one leaves the othe
 Only this call lifts it. It lives in its own table (`waba_suspensions`), so it stays through a
 removal, the purge, a reconnection, a move to another account, a billing change or a lifted bulk
 pause. The account sees that the WABA is suspended (`suspended: true` in `GET /v1/wabas`, the health
-reason), never the reason code. A platform gets a `waba_suspended` or `waba_unsuspended` notice when
-the state changes, not when the reason does nor when a suspended WABA connects again. Each change logs
+reason), never the reason code. An account that gets [notices](#notices) receives `waba_suspended` or
+`waba_unsuspended` when the state changes, not when the reason does nor when a suspended WABA
+connects again. Each change logs
 `waba_suspended` or `waba_unsuspended` with the WABA id and the code (the lifted one, for a lift).
 
 **A new WABA id is not covered.** The suspension is on the WABA id, and a store can move its number to
@@ -807,7 +835,7 @@ mark it, both only on an `active` row:
   `disconnected` (`coexistence_lapsed`) only when every registered number is confirmed dropped; with
   another one connected it stays `active` and the proactive alert names the dropped number. For
   7 days the cron reads a lapsed WABA every hour and reactivates it (`waba_reinstated`, and
-  `waba_connected` for platform accounts) once a number answers `CONNECTED`/`CLOUD_API`, if the plan
+  `waba_connected` for accounts that get [notices](#notices)) once a number answers `CONNECTED`/`CLOUD_API`, if the plan
   allows it. After that only **Re-check**, which reads Meta and never revives a number still
   dropped, or **Reconnect** brings it back. A ban, a removal or a refusal from Meta replaces the
   lapse as its reason.
@@ -839,8 +867,8 @@ that wants a different number removes the disconnected one first, which frees th
 `active`, and if Meta refuses it ends `failed`. A new Embedded Signup of the same WABA (Reconnect)
 re-registers it as `pending` and clears the disconnection.
 
-**Notices.** On an account with the [platform permission](#platform-permission), both sources,
-a lifted ban, and a `coexistence_lapsed` reactivation queue a platform notice (`waba_disconnected`,
+**Notices.** On an account that gets [notices](#notices), both sources,
+a lifted ban, and a `coexistence_lapsed` reactivation queue one (`waba_disconnected`,
 or `waba_connected` after `REINSTATE` or `coexistence_lapsed` recovery) in the same control-plane
 transaction, in `waba_notice_handoffs`; other accounts get
 none. It is handed to the WABA's Durable Object at once and, when that fails (`handoff-failed`

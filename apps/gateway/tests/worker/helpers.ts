@@ -53,6 +53,13 @@ export async function bootstrapAccount(
   return { accountId, wabaId, apiKey: result ?? "ek-account-key" };
 }
 
+/** The account's notices, on for the one `bootstrapAccount` creates: off for a spec that counts what is forwarded. */
+export async function setNotices(enabled: boolean, accountId = TEST_ACCOUNT_ID): Promise<void> {
+  await runInDurableObject(getControlPlaneStub(env), (cp) => {
+    cp.setAccountNotices(accountId, enabled);
+  });
+}
+
 /** Sets what the control plane holds about the WABA's sending (capabilities.ts). */
 export async function setSendState(state: "unverified" | "verified" | "blocked", blockCode: string | null = null, wabaId = TEST_WABA_ID): Promise<void> {
   await runInDurableObject(getControlPlaneStub(env), (cp) => {
