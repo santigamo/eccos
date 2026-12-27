@@ -22,7 +22,8 @@ export type AgentAction = Exclude<GatewayAction, "erase"> | "send";
 
 /**
  * The OAuth scopes the MCP resource advertises, each mapped to the one action it grants
- * (design § 3.2). `offline_access` grants no action and is not listed.
+ * (design § 3.2). The consent page offers them in this order. `offline_access` grants no action
+ * and is not listed.
  */
 export const AGENT_SCOPES = {
   "eccos:view": "view",
@@ -34,13 +35,16 @@ export const AGENT_SCOPES = {
 
 export type AgentScope = keyof typeof AGENT_SCOPES;
 
+/** The scope that gives a grant its refresh token. */
+export const OFFLINE_ACCESS = "offline_access";
+
 /**
  * Every scope a grant may carry: the agent scopes plus `offline_access`, the refresh token that
- * slides for 30 days. The MCP resource advertises the agent scopes only (its library filters
- * `offline_access`); the console's authorization server adds `offline_access` to every
- * authorization request for the MCP resource (design § 3.2).
+ * slides for 30 days. There is none for `erase`. The MCP resource advertises the agent scopes
+ * only (its library filters `offline_access`); the console's authorization server adds
+ * `offline_access` to every authorization request for the MCP resource (design § 3.2).
  */
-export const MCP_SCOPES: readonly string[] = [...Object.keys(AGENT_SCOPES), "offline_access"];
+export const MCP_SCOPES: readonly string[] = [...Object.keys(AGENT_SCOPES), OFFLINE_ACCESS];
 
 /** The organization roles, named by the auth baseline. */
 export type MemberRole = keyof typeof roles;
@@ -48,7 +52,7 @@ export type MemberRole = keyof typeof roles;
 /** Who an MCP request acts as, re-derived by `authorize` on that request and never cached. */
 export interface Actor {
   userId: string;
-  /** The workspace the grant is bound to; the token names it, membership confirms it. */
+  /** The workspace the token names, which an agent's grant is bound to; membership confirms it. */
   organizationId: string;
   /** Resolved through an `active` organization-to-account link on this request. */
   accountId: string;
@@ -152,24 +156,16 @@ export const COPILOT_PATH = "/copilot-mcp";
 export const copilotResource = (mcpResource: string): string => new URL(COPILOT_PATH, mcpResource).href;
 
 /** Who a copilot request acts as, re-derived by `authorizeCopilot` on that request. */
-export interface CopilotActor {
-  userId: string;
-  organizationId: string;
-  /** Resolved through an `active` organization-to-account link on this request. */
-  accountId: string;
-  /** The live role, read on this request. */
-  role: MemberRole;
+export interface CopilotActor extends Pick<Actor, "userId" | "organizationId" | "accountId" | "role" | "timeZone"> {
   /** The Better Auth session the console minted the token for. */
   sessionId: string;
   /** Epoch ms until which that session's step-up stands, or null when it is not fresh now. */
   stepUpUntil: number | null;
-  /** The IANA zone the user's browser last reported in the console, or null. */
-  timeZone: string | null;
 }
 
 export type CopilotAuthorizeResult =
   | { ok: true; actor: CopilotActor; /** The token's `exp`, seconds since the epoch. */ expiresAt: number }
-  | { ok: false; code: "invalid_token" | "not_a_member" | "no_account" };
+  | { ok: false; code: Exclude<AuthorizeRefusalCode, "revoked"> };
 
 export interface ConsoleApi {
   /**
