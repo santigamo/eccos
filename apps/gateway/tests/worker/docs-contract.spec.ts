@@ -518,7 +518,7 @@ describe("idempotency.md table", () => {
 // --- sending-messages.md ---------------------------------------------------------
 
 describe("sending-messages.md", () => {
-  const [success, template, voiceNote] = jsonFences(sendingMd);
+  const [success, template, voiceNote, contactRequest] = jsonFences(sendingMd);
 
   it("keeps the voice-note example as the third json fence, which the pass-through case covers", () => {
     expect(voiceNote).toMatchObject({ type: "audio", audio: { voice: true } });
@@ -553,6 +553,18 @@ describe("sending-messages.md", () => {
       });
     },
   );
+
+  it("forwards the documented contact request to the customer's BSUID", async () => {
+    const meta = mockMeta();
+    expect((await send(contactRequest)).status).toBe(200);
+    const { to, ...message } = contactRequest!;
+    expect(to).toMatch(/^US\.\d+$/);
+    expect(message.interactive).toMatchObject({
+      type: "request_contact_info",
+      action: { name: "request_contact_info" },
+    });
+    expect(metaRequest(meta).body).toEqual({ messaging_product: "whatsapp", recipient: to, ...message });
+  });
 
   it("strips phone_number_id and uses it to pick the number", async () => {
     const meta = mockMeta();

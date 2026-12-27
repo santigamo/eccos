@@ -165,7 +165,9 @@ describe("the workspace step", () => {
   test("a user with one workspace has it chosen without a click, and keeps the list to retry if that fails", async () => {
     const host = await mount(`/oauth/workspace?${SIGNED}`, <OAuthWorkspaceView workspaces={[{ id: "o1", name: "Only" }]} />);
     // No auth server in this DOM test, so the automatic choice fails: proof it was attempted unasked.
-    await act(async () => {});
+    for (let i = 0; i < 100 && !host.textContent?.includes("Could not choose"); i++) {
+      await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 10))));
+    }
     expect(host.textContent).toContain("Could not choose that workspace right now");
     expect(button(host, "Only")).toBeTruthy();
   });

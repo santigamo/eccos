@@ -14,7 +14,7 @@ The body is a Meta Cloud API message object, passed through unchanged except tha
 - **Recipient**: `to` is a phone number (5 to 15 digits; a leading `+` and, inside the number, spaces,
   dots, dashes and parentheses are accepted; a leading `(` is rejected) or a business-scoped user id (BSUID, like `US.13491208655302741918`).
   A BSUID can also be given as `recipient` when `to` is absent. Eccos sends BSUIDs to Meta in the
-  `recipient` field.
+  `recipient` field. See [customers without a visible phone number](#customers-without-a-visible-phone-number).
 - **Which number sends**: if the WABA has exactly one number, nothing else is needed. With several
   numbers you must choose one, either in the URL (second form) or with `"phone_number_id"` in the
   body (Eccos removes this field before calling Meta). If both are given they must match. A
@@ -148,6 +148,52 @@ WhatsApp shows audio in two ways, and the file and `"voice": true` decide which:
 - When the person plays a voice note, Meta's `played` status reaches you as `read`.
 
 See Meta's [audio messages reference](https://developers.facebook.com/documentation/business-messaging/whatsapp/messages/audio-messages).
+
+## Customers without a visible phone number
+
+A customer who uses a WhatsApp username can write to you without showing their phone number. Meta
+then sends a business-scoped user id (BSUID, like `US.13491208655302741918`), and Eccos puts it in
+the event's `from`. To answer, send that value back unchanged as `to`.
+
+If your bot already works with phone numbers, check that it:
+
+- Accepts a `from` that is not a phone number: do not strip its letters or validate it as digits.
+- Keeps `fromUserId` with the customer. Meta includes the phone number when that number and yours
+  have exchanged messages in the last 30 days, or when the customer is in your Meta contact book, so
+  the same person can arrive with either value in `from`.
+- Copes with a new BSUID: Meta changes it when the customer changes their phone number, but not when
+  they change their username.
+- Does not reuse a BSUID in another business portfolio: Meta only accepts it from numbers of the
+  portfolio that received it.
+
+Meta refuses one-tap, zero-tap and copy-code authentication templates sent to a BSUID, with error
+`131062`. Those need the phone number.
+
+**Ask for the phone number** only when you need it, for example to arrange a visit. Inside the
+24-hour window you can ask in the chat, or send Meta's contact request, which shows a button that
+shares the customer's number:
+
+```json
+{
+  "to": "US.13491208655302741918",
+  "type": "interactive",
+  "interactive": {
+    "type": "request_contact_info",
+    "body": { "text": "Share your phone number so we can arrange your visit." },
+    "action": { "name": "request_contact_info" }
+  }
+}
+```
+
+Outside the window, use an approved utility or marketing template with a `REQUEST_CONTACT_INFO`
+button instead.
+
+If the customer taps the button, you receive a [`message` event](/event-reference#message-any-other-incoming-content)
+with `messageType` `contacts`. The number is in `contacts[0].phones[0].phone`, and
+`contacts[0].origin` is `contact_request`. An `origin` of `other` means the customer shared a contact
+on their own, which may be somebody else's. Meta's
+[BSUID guide](https://developers.facebook.com/documentation/business-messaging/whatsapp/business-scoped-user-ids)
+has the full rules.
 
 ## Templates
 
