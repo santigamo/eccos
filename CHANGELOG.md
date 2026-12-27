@@ -8,6 +8,12 @@
   event sent to it failed. One already saved keeps failing until you change it.
 - The console checks the address before saving and says what is wrong in the user's language.
 
+### An erasure covers both forms of a number
+
+- When Meta answers a send with another form of the number than the one typed (Brazil's ninth digit), erasing either
+  form now erases both. Before, the incoming events under Meta's form stayed until their window passed, and so did the
+  sends when the number was given as Meta writes it.
+
 ### Imported chat history goes to the webhook
 
 - When a WhatsApp Business app number is connected with coexistence, the past chats Meta sends (up to 180 days, subject

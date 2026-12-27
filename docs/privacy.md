@@ -269,8 +269,8 @@ operator account).
     matches on its `fromUserId`/`toUserId` as well as `from`/`to`. A phone number and the BSUIDs
     Meta has paired with it (`customer_ids`, or a retained event that names both) are one
     customer: erasing either erases all of them and forgets the pairing. So is the wa_id Meta answered
-    a send to that number with, when it differs (Brazil's ninth digit): its conversation, its queued
-    events and its BSUIDs go too, while the message sent is still stored;
+    a send to that number with, when it differs (Brazil's ninth digit): erasing either form erases
+    both, while the send and its message are still stored;
   - `outbound_messages` rows are matched on `recipient` and deleted; `inbound_events` rows are
     matched on the `from`/`to` inside the normalized event JSON (replies/echoes) and deleted;
   - status events (`delivered`/`read`/`failed`) carry only a Meta message id, no phone — they are
