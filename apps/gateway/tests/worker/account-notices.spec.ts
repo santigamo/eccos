@@ -175,6 +175,45 @@ describe("a number's own target that takes messages only", () => {
     expect(forwarded).toMatchObject([{ url: TOOL_URL, types: ["message"] }]);
   });
 
+  it("does not get the notice held while the account was paused when the backlog is replayed", async () => {
+    await rpc().setAccountWebhook({ url: null }, TEST_ACCOUNT_ID);
+    const billing = (billingStatus: "paused" | "active") => cp((i) => i.setAccountBilling(TEST_ACCOUNT_ID, { billingStatus }));
+    await message("wamid.HELD");
+    await rejectTemplate();
+    await billing("paused");
+    await drain();
+    expect(await rpc().getHeldEvents(TEST_ACCOUNT_ID)).toEqual({ events: 2, messages: 1 });
+
+    await billing("active");
+    await messagesOnly(true);
+    expect(await rpc().replayHeldEvents(TEST_ACCOUNT_ID)).toEqual({ ok: true, replayed: 1 });
+    await drain();
+    expect(forwarded).toMatchObject([{ url: TOOL_URL, types: ["message"] }]);
+  });
+
+  it.each(["failed", "delivered"])("does not get a notice already %s at the previous target when it is retried", async (status) => {
+    await message("wamid.OLD");
+    await rejectTemplate();
+    await drain();
+    await data((i) => i.sql.exec("UPDATE deliveries SET status = ?", status));
+    forwarded = [];
+
+    await messagesOnly(true);
+    const rows = await data((i) => i.sql.exec("SELECT id, phone_number_id FROM deliveries ORDER BY id").toArray());
+    const notice = rows.find((row) => row.phone_number_id === null)!;
+    expect(rows).toHaveLength(2);
+    expect(await rpc().retryDelivery(Number(notice.id), TEST_WABA_ID, TEST_ACCOUNT_ID)).toEqual({ ok: false, previousStatus: status });
+    if (status === "failed") {
+      const window = { from: 0, to: Date.now() };
+      expect(await rpc().retryFailedDeliveries(window, TEST_WABA_ID, TEST_ACCOUNT_ID)).toEqual({ requeued: 1, skippedRedacted: 1 });
+    } else {
+      const event = rows.find((row) => row.phone_number_id !== null)!;
+      expect(await rpc().retryDelivery(Number(event.id), TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ ok: true });
+    }
+    await drain();
+    expect(forwarded).toMatchObject([{ url: TOOL_URL, types: ["message"] }]);
+  });
+
   it.each([
     ["saved again without saying so", () => messagesOnly(undefined), TOOL_URL],
     ["saved again as one that takes everything", () => messagesOnly(false), TOOL_URL],

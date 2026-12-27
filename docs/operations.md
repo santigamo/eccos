@@ -444,11 +444,18 @@ grants nothing else: connect sessions and the return origin need the platform pe
 
 A WABA whose own target was saved in the setup wizard for Make, n8n or Zapier holds
 `SUBSCRIBER_MESSAGES_ONLY` in its object's `config`, beside `SUBSCRIBER_WEBHOOK_URL`, and gets no
-notice, on a platform either. Saving that target also drops the notices still waiting in its queue,
-such as the `waba_connected` of a number that had no target yet. Every write of the WABA's own target
+notice, on a platform either. Saving that target also discards the notices its object already had
+(`discardNotices`): the pending ones, such as the `waba_connected` of a number that had no target yet, and
+the ones held for billing are deleted, and the delivered and failed ones lose their payload, so neither a
+replay of the held backlog nor a retry sends them. Every write of the WABA's own target
 sets the mark or clears it, and removing the target clears it. Targets saved before the mark existed do
 not have it. If a customer says their flow answers notices as if they were messages, have them save the
 address again in the wizard, or turn the switch off.
+
+A gateway ahead of its console, between the two deploys or after rolling back the console alone, leaves
+unmarked targets on workspaces that have the notices on: a workspace created then is born with them, and
+the older console neither sends `messagesOnly` nor shows the switch. Keep that gap short. Once the new
+console is up, have the workspaces created or set up during it save their Make, n8n or Zapier address again.
 
 ## Suspending an account
 

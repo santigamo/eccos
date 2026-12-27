@@ -148,7 +148,7 @@ import {
   settleMeta368,
 } from "./capability-evidence";
 import { type UsageFacts, usageFacts } from "./usage-facts";
-import { dropPendingNotices, type PlatformNotice } from "./platform-notices";
+import { discardNotices, type PlatformNotice } from "./platform-notices";
 import { isEventBatch } from "./events-query";
 import {
   cutSendError,
@@ -1609,8 +1609,9 @@ export class EccosGateway extends DurableObject<Env> {
    * `null` `secret` REMOVES the secret, an absent `secret` keeps the stored one.
    * An empty-string secret is refused rather than quietly read as "keep" —
    * clearing has its own spelling now, so the ambiguity has no reason to exist.
-   * `messagesOnly` is written with every target; one that takes messages only also drops the notices
-   * still waiting, such as the `waba_connected` of a number that had no target until now.
+   * `messagesOnly` is written with every target; one that takes messages only also discards the
+   * notices already here (`discardNotices`), such as the `waba_connected` of a number that had no target
+   * until now: a replay of the held backlog or a retry would send them to it.
    * `accountUrl` is the account's target, which the WABA forwards to without its own.
    */
   setSubscriberConfig(input: SetWabaSubscriberInput, caller: TargetCaller, accountUrl: string | null): void {
@@ -1632,7 +1633,7 @@ export class EccosGateway extends DurableObject<Env> {
       else put("SUBSCRIBER_WEBHOOK_URL", url);
       if (url !== null && input.messagesOnly === true) {
         put(SUBSCRIBER_MESSAGES_ONLY_KEY, "1");
-        dropPendingNotices(this.sql);
+        discardNotices(this.sql);
       } else drop(SUBSCRIBER_MESSAGES_ONLY_KEY);
       if (secret === null) drop("SUBSCRIBER_SECRET");
       else if (secret !== undefined) put("SUBSCRIBER_SECRET", secret);

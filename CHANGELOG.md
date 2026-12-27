@@ -9,11 +9,15 @@
   longer only for platforms. New workspaces get them; existing ones turn them on in the console, under Webhooks.
   Platforms keep getting them always.
 - A webhook in a new workspace must filter by `type`, since a batch can hold a notice instead of an event.
-- A number connected to Make, n8n or Zapier in the setup wizard gets messages only. Addresses saved before this
-  release are not marked: save them again in the wizard if the workspace turns the notices on.
+- A number connected to Make, n8n or Zapier in the setup wizard gets messages only, and saving that address discards
+  the notices it had queued, held or failed. Addresses saved before this release are not marked: save them again in
+  the wizard before the workspace turns the notices on.
 - Connect sessions and the return origin still need the platform permission.
 - On an existing install: deploy the gateway before the console. A console ahead of its gateway hides the switch,
   and an address it saves for Make, n8n or Zapier is not marked. Roll back in the reverse order.
+- Deploy the console right after the gateway. While the gateway is ahead, also during a rollback, a new workspace has
+  the notices on, but the older console shows no switch and does not mark the address it saves for Make, n8n or Zapier,
+  so that flow gets notices. Once the new console is up, those addresses must be saved again in the wizard.
 
 ### A stopped broadcast leaves no recipient sending
 

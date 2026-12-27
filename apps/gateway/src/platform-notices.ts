@@ -1,4 +1,5 @@
 import type { WabaDisconnectReason } from "@eccos/gateway-contract";
+import { REDACTED_PAYLOAD } from "./retention";
 
 // Platform notices tell the account's webhook that a WABA connected or disconnected, that the
 // operator suspended it or lifted that, or that Meta changed one of its templates' status. They are not `WhatsAppCallbackEvent`s: the control plane
@@ -54,13 +55,17 @@ const NOTICE_TYPES: Record<PlatformNotice["type"], true> = {
   template_status: true,
 };
 
-/** On a WABA's object: drops the notices still waiting in `deliveries`, never a batch of events. */
-export function dropPendingNotices(sql: SqlStorage): void {
-  sql.exec(
-    `DELETE FROM deliveries WHERE status = 'pending' AND phone_number_id IS NULL
-       AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.events[0].type') END IN (SELECT value FROM json_each(?))`,
-    JSON.stringify(Object.keys(NOTICE_TYPES)),
-  );
+/**
+ * On a WABA's object: leaves no notice in `deliveries` that could still go out, never touching a batch
+ * of events. The ones waiting or held for billing go; a finished one stays in the log without its
+ * payload, which is what every retry refuses.
+ */
+export function discardNotices(sql: SqlStorage): void {
+  const isNotice = `phone_number_id IS NULL
+    AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.events[0].type') END IN (SELECT value FROM json_each(?))`;
+  const types = JSON.stringify(Object.keys(NOTICE_TYPES));
+  sql.exec(`DELETE FROM deliveries WHERE status IN ('pending', 'held') AND ${isNotice}`, types);
+  sql.exec(`UPDATE deliveries SET payload = ? WHERE status IN ('delivered', 'failed') AND ${isNotice}`, REDACTED_PAYLOAD, types);
 }
 
 /** Queues the notice when the account is a platform or has notices on; true when it did. */

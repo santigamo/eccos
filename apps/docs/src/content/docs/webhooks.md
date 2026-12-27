@@ -67,10 +67,17 @@ Who gets them:
   queued still go out, and earlier changes are not sent. If you set up two-factor authentication,
   moving it asks for your code once a forwarding URL is set.
 - **[Platforms](/platforms)** always get them.
-- **A number you connected to Make, n8n or Zapier in the setup wizard** gets WhatsApp events only,
-  whatever the switch says and on a platform too, because those flows usually treat every request as
-  a customer's message. Your other numbers are not affected. If you paste such an address as the workspace's
-  Forwarding URL instead, turn the switch off or filter by `type` in the flow.
+- **A number whose address for Make, n8n or Zapier you saved in the setup wizard since this setting
+  exists** gets WhatsApp events only, whatever the switch says and on a platform too, because those
+  flows usually treat every request as a customer's message. Saving it also discards that number's
+  earlier notices: the queued ones are not sent, and the failed ones cannot be retried. Your other
+  numbers are not affected. If you paste such an address as the workspace's Forwarding URL instead,
+  turn the switch off or filter by `type` in the flow.
+
+**Numbers connected before this setting existed.** Eccos does not know which of them send to Make, n8n
+or Zapier, so those flows get the notices too when the workspace has them on. Before you turn the switch
+on, or now if it is already on, save each address again: select the number in the console, open `/setup`,
+choose **Connect it to my tool**, pick the tool and paste the same address.
 
 ## Template status notices
 
