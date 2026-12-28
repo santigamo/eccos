@@ -19,6 +19,7 @@ const SCOPE_CHANGES = [
   "routes/invitations.tsx",
   "routes/workspaces.new.tsx",
   "lib/follow-sign-in.ts",
+  "lib/shown-workspace.ts",
 ];
 
 /** Full navigations that keep the principal and the workspace, or leave a page the widget never loads on. */

@@ -6,10 +6,13 @@
 
 - With another workspace opened in a second tab, saving the workspace's webhook, creating an API key, connecting a
   number, the notices and history switches, replaying held events, the platform's return address and paying acted on
-  that other workspace. The console now changes nothing and asks to reload the page. The history window, relay-only
-  and health data already did, but not once the first tab had been in the background for a while: now they do too.
+  that other workspace. The console now changes nothing and asks to reload the page, as the history window, relay-only
+  and health data already did.
+- A tab left on the first workspace loads again when you come back to it, in the workspace you moved to. With an unsaved
+  template or broadcast, the browser asks first. Before, half of the page changed and the rest did not, so an action
+  could reach a number of the other workspace.
 - The support copilot no longer opens on the other tab's workspace.
-- A tab open since before this release is asked to reload once on those actions.
+- A tab open since before this release is asked to reload once on those actions, and its copilot does not open.
 
 ### A forwarding URL needs a full domain
 

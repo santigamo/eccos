@@ -25,7 +25,6 @@ import { StorageModePanel } from "../components/dashboard/storage-mode";
 import { TwoFactorPanel } from "../components/dashboard/two-factor";
 import { WorkspacePanel, type WorkspaceView } from "../components/dashboard/workspace-panel";
 import { RoleNote } from "../components/dashboard/role-note";
-import { useShownWorkspace } from "../lib/shown-workspace";
 import { CONFIG_STALE_MS } from "../lib/route-stale";
 import { type ConnectedAgents, listConnectedAgents } from "../agent-access";
 import { ConnectedAgentsPanel } from "../components/dashboard/connected-agents";
@@ -58,7 +57,6 @@ function SettingsPage() {
   const root = useLoaderData({ from: "__root__" });
   const [retention, billing, connectedAgents, membersWithoutTwoFactor] = Route.useLoaderData();
   const router = useRouter();
-  const shown = useShownWorkspace();
   const state = root.ok ? root.data : null;
   const accountId =
     state?.stage === "ready"
@@ -67,7 +65,7 @@ function SettingsPage() {
         ? state.resources.account?.accountId
         : undefined;
   const role = rootRole(root);
-  const workspace = root.user ? activeWorkspace(root.user.workspaces, shown.organizationId) : null;
+  const workspace = root.user ? activeWorkspace(root.user.workspaces, root.user.activeWorkspaceId) : null;
   return (
     <SettingsView
       rootFailure={root.ok ? null : root}

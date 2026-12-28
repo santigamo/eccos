@@ -44,7 +44,7 @@ import { normalizeSearchWabaId } from "../lib/search"
 import { PRE_WORKSPACE_ROUTES, hasWabaScope, requirementSatisfied } from "../lib/scope-requirements"
 import type { Bootstrap } from "../lib/bootstrap"
 import { rootRole } from "../lib/root-role"
-import { ShownWorkspaceProvider } from "../lib/shown-workspace"
+import { ShownWorkspaceContext, sameWorkspace, showRoot } from "../lib/shown-workspace"
 import { StorageModeContext } from "../lib/storage-mode"
 import { THEME_STORAGE_KEY, syncThemeColor } from "../lib/theme"
 import { SupportEmail } from "../components/dashboard/failure-action"
@@ -161,7 +161,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
       // A failed read asks nobody to accept, and never blocks the console.
       getContract().catch(() => null),
     ])
-    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, storageMode, healthData, locale, timeZone, copilot, contract }
+    return sameWorkspace({ ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, storageMode, healthData, locale, timeZone, copilot, contract })
   },
   head: () => ({
     meta: [
@@ -324,7 +324,6 @@ function RootComponent() {
   const setupWindow = state.ok ? setupWindowFor(state.data) : null
   const chrome = rootChrome(state, pathname)
   const router = useRouter()
-  // The alerts' own: both come from the same root read.
   const organizationId = state.user?.activeWorkspaceId
   // Held by the gateway, then the root reloads so the next page's banner agrees.
   const dismissAlert = async (alert: ProactiveAlert) => {
@@ -345,6 +344,7 @@ function RootComponent() {
       </>
     ) : null
   useRootRefresh()
+  useEffect(() => showRoot(state), [state])
   useEffect(() => watchUnhandledSignIn(window), [])
   const storedZone = state.user ? state.user.timeZone : undefined
   const detectZone = useCallback(
@@ -357,7 +357,7 @@ function RootComponent() {
     <LocaleProvider initial={state.locale} onChange={state.user ? rememberLocale : undefined}>
     <TimeZoneProvider initial={state.timeZone} onDetect={detectZone}>
     <SupportEmail.Provider value={state.deployment.supportEmail}>
-    <ShownWorkspaceProvider current={state.user?.activeWorkspaceId ?? null}>
+    <ShownWorkspaceContext.Provider value={organizationId ?? null}>
     <StorageModeContext.Provider value={state.storageMode}>
     <ContractContext.Provider value={state.contract}>
     <RootDocument
@@ -400,7 +400,7 @@ function RootComponent() {
     </RootDocument>
     </ContractContext.Provider>
     </StorageModeContext.Provider>
-    </ShownWorkspaceProvider>
+    </ShownWorkspaceContext.Provider>
     </SupportEmail.Provider>
     </TimeZoneProvider>
     </LocaleProvider>

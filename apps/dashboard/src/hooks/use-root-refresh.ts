@@ -4,13 +4,15 @@ import { useEffect, useMemo } from "react"
 import { useRouter } from "@tanstack/react-router"
 import { PUBLIC_PATHS } from "../auth/redirect-target"
 import { invalidateRoutes, rootRouteId } from "../lib/invalidate"
+import { WORKSPACE_KEY } from "../lib/shown-workspace"
 import { singleFlight } from "./use-live-refresh"
 
 /** How long the bootstrap display (stage, identity, flags) is trusted as-is. */
 export const ROOT_STALE_MS = 30_000
 
 /**
- * Refreshes the root when the tab comes back to the foreground after `staleMs`.
+ * Refreshes the root when the tab comes back to the foreground after `staleMs`, or as
+ * soon as it is seen once another tab shows another workspace.
  * Never on a public auth page: an anonymous visitor has nothing to refresh, and
  * the gate would answer the reads with a jump to bare /signin, wiping a
  * half-filled form, a reset-password token or a `?redirect=`.
@@ -24,15 +26,25 @@ export function watchRootFreshness(
   staleMs = ROOT_STALE_MS,
   now: () => number = Date.now,
 ): () => void {
+  let moved = false
   const check = () => {
     if (PUBLIC_PATHS.has(pathname())) return
-    if (doc.visibilityState === "visible" && now() - loadedAt() > staleMs) void refresh()
+    if (doc.visibilityState !== "visible" || !(moved || now() - loadedAt() > staleMs)) return
+    moved = false
+    void refresh()
+  }
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== WORKSPACE_KEY) return
+    moved = true
+    check()
   }
   win.addEventListener("focus", check)
   doc.addEventListener("visibilitychange", check)
+  win.addEventListener("storage", onStorage)
   return () => {
     win.removeEventListener("focus", check)
     doc.removeEventListener("visibilitychange", check)
+    win.removeEventListener("storage", onStorage)
   }
 }
 
