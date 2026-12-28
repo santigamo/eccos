@@ -10,6 +10,7 @@ const verified = new Date(MARKET.verified).toLocaleDateString("pt-BR", {
 });
 const metaDoc =
   "https://developers.facebook.com/docs/whatsapp/embedded-signup/custom-flows/onboarding-business-app-users";
+const usd = (n: number) => `US$ ${String(n).replace(".", ",")}`;
 const price = PRICING.firstNumber;
 const setupHours = PRICING.setupWindowHours;
 const pauseDays = PRICING.unstartedPauseDays;
@@ -360,7 +361,63 @@ export const pt: FullLocaleContent = {
       {
         h2: "Quanto custa",
         paras: [
-          `No Eccos Cloud, ${eur(price)} por mês pelo primeiro número e menos por cada um adicional, com mensagens ilimitadas: as respostas que a equipe digita no celular não são contadas nem cobradas. A tarifa completa está em <a href="/pt/pricing">preços</a>.`,
+          `No Eccos Cloud, ${eur(price)} por mês pelo primeiro número e menos por cada um adicional, com mensagens ilimitadas: as respostas que a equipe digita no celular não são contadas nem cobradas. A tarifa completa está em <a href="/pt/pricing">preços</a>. Como isso fica diante dos outros provedores está no <a href="/pt/coexistence-providers">comparativo</a>.`,
+        ],
+        cta: "Criar sua conta",
+      },
+    ],
+  },
+  providersPage: {
+    title: "Provedores de coexistência no WhatsApp: comparativo de preços e limites",
+    description: `Nove provedores, e a Meta diretamente, para usar a API do WhatsApp em um número que continua no seu celular. Preços de tabela lidos na página de cada um em ${verified}, para que serve cada um e o que verificar antes.`,
+    h1: "Provedores de coexistência no WhatsApp, comparados",
+    lede: `Para conectar o WhatsApp ao seu próprio CRM ou aplicativo <strong>e continuar respondendo pelo app WhatsApp Business</strong>, você precisa de um provedor que ofereça <a href="/pt/coexistence">coexistência</a>. De um a cinco números, o mais barato que encontramos é o kirim.dev. O Eccos custa ${eur(first.monthly)} pelo primeiro número, é de código aberto e pode ir para o seu próprio servidor. O Eccos é feito por nós, então confira a gente também: os links das fontes estão abaixo da tabela.`,
+    table: {
+      label: "Comparativo de provedores de coexistência no WhatsApp",
+      head: ["Provedor", "Um número, por mês", "Cinco números, por mês", "Tarifa do provedor por mensagem", "Vale saber"],
+      rows: [
+        ["Eccos Cloud", eur(first.monthly), eur(monthlyPrice(5)), "Nenhuma", "Código aberto, com um guia para levá-lo ao seu servidor. É mantido por uma só pessoa"],
+        ["kirim.dev", usd(MARKET.kirim.oneUsd), usd(MARKET.kirim.fiveUsd), "Nenhuma", "O menor preço desta tabela de um a cinco números"],
+        ["easyCoexistence", usd(MARKET.easyCoexistence.perNumberUsd), usd(MARKET.easyCoexistence.perNumberUsd * 5), "Nenhuma", "Conecta outros canais também"],
+        ["Dualhook", usd(MARKET.dualhook.oneUsd), usd(MARKET.dualhook.fiveUsd), "Nenhuma", "A Meta envia as mensagens direto ao seu servidor. Não guarda nenhuma"],
+        ["WAIA Connect", usd(MARKET.waia.oneUsd), usd(MARKET.waia.fiveUsd), "Nenhuma", "14 dias de teste sem cartão"],
+        ["Kapso", "US$ 0, até 2.000 mensagens", usd(MARKET.kapso.fiveUsd), "Nenhuma dentro das mensagens do plano", "Inclui caixa de entrada para a equipe e agentes de IA"],
+        ["360dialog", eur(MARKET.dialog360.perNumberEur), eur(MARKET.dialog360.perNumberEur * 5), "Nenhuma", "Suporte 24/7 com compromisso de primeira resposta"],
+        ["Telnyx", "Sem mensalidade fixa", "Sem mensalidade fixa", usd(MARKET.telnyx.perMessageUsd), "Você paga pelo uso"],
+        ["Twilio", "Sem mensalidade fixa", "Sem mensalidade fixa", usd(MARKET.twilio.perMessageUsd), "O guia de cadastro pede para excluir antes a conta do WhatsApp: não serve se você quer manter o app"],
+        ["Meta diretamente", "Sem mensalidade fixa", "Sem mensalidade fixa", "Nenhuma", "Você mesmo precisa ser Solution Partner ou Tech Provider"],
+      ],
+    },
+    note: `Preços sem impostos, na moeda que cada provedor publica, lidos em ${verified}: <a href="${MARKET.kirim.source}" rel="noreferrer">kirim.dev</a>, <a href="${MARKET.easyCoexistence.source}" rel="noreferrer">easyCoexistence</a>, <a href="${MARKET.dualhook.source}" rel="noreferrer">Dualhook</a>, <a href="${MARKET.waia.source}" rel="noreferrer">WAIA Connect</a>, <a href="${MARKET.kapso.source}" rel="noreferrer">Kapso</a>, <a href="${MARKET.dialog360.source}" rel="noreferrer">360dialog</a>, <a href="${MARKET.telnyx.source}" rel="noreferrer">Telnyx</a>, <a href="${MARKET.twilio.source}" rel="noreferrer">Twilio</a> e o seu <a href="${MARKET.twilioSignUp}" rel="noreferrer">guia de cadastro</a>. O que a Meta cobra pelas mensagens é à parte com todos.`,
+    sections: [
+      {
+        h2: "Qual serve para você",
+        items: [
+          "<strong>O menor preço para poucos números</strong>: kirim.dev.",
+          `<strong>Código aberto, dados guardados na UE e saída para o seu próprio servidor</strong>: Eccos. De seis a quinze números, custa ${eur(mid.monthly)} no total.`,
+          "<strong>Nenhuma cópia das suas mensagens no provedor</strong>: Dualhook, ou Eccos com o modo <a href=\"https://docs.eccos.chat/relay-only\">somente reenvio</a> ativado.",
+          "<strong>Uma empresa com equipe de suporte por trás</strong>: 360dialog.",
+          "<strong>Caixa de entrada e agentes de IA prontos para usar</strong>: Kapso.",
+        ],
+        paras: [],
+      },
+      {
+        h2: "O que perguntar a qualquer provedor antes de conectar",
+        items: [
+          "O que a sua equipe digita no celular chega ao seu webhook? Sem isso, o seu CRM só vê metade da conversa.",
+          "Ele importa o histórico de conversas? A Meta só permite isso nas primeiras 24 horas depois de conectar.",
+          "O que ele guarda, onde e por quanto tempo?",
+          "Como você sai, e o que perde ao sair?",
+          "Quem responde quando algo falha, e em quanto tempo?",
+        ],
+        paras: [
+          "Os limites impostos pela Meta são os mesmos com todos. Eles estão na <a href=\"/pt/coexistence\">página de coexistência</a>.",
+        ],
+      },
+      {
+        h2: "Teste com o seu número",
+        paras: [
+          "Você conecta o primeiro número ao Eccos sem cartão e só paga quando ele funcionar. Se o seu CRM está no Supabase, há um <a href=\"https://docs.eccos.chat/supabase\">guia passo a passo</a> com o código, em inglês.",
         ],
         cta: "Criar sua conta",
       },

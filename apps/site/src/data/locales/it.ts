@@ -359,11 +359,66 @@ export const it: FullLocaleContent = {
       {
         h2: "Quanto costa",
         paras: [
-          `Su Eccos Cloud, ${price} € al mese per il primo numero e meno per ciascuno dei successivi, con messaggi illimitati: le risposte che il tuo team scrive dal telefono non vengono né contate né addebitate. La tariffa completa è nella <a href="/it/pricing">pagina dei prezzi</a>.`,
+          `Su Eccos Cloud, ${price} € al mese per il primo numero e meno per ciascuno dei successivi, con messaggi illimitati: le risposte che il tuo team scrive dal telefono non vengono né contate né addebitate. La tariffa completa è nella <a href="/it/pricing">pagina dei prezzi</a>. Il confronto con gli altri fornitori è nella <a href="/it/coexistence-providers">pagina di confronto</a>.`,
+        ],
+        cta: "Crea il tuo account",
+      },
+    ],
+  },
+  providersPage: {
+    title: "Fornitori di coexistence per WhatsApp: prezzi e limiti a confronto",
+    description: `Nove fornitori, e Meta direttamente, per usare l'API di WhatsApp su un numero che resta sul telefono. Prezzi di listino letti sulla pagina di ciascuno il ${verified}, a cosa serve ognuno e cosa verificare prima.`,
+    h1: "Fornitori di coexistence per WhatsApp a confronto",
+    lede: `Per collegare WhatsApp al tuo CRM o alla tua applicazione <strong>e continuare a rispondere dall'app WhatsApp Business</strong> ti serve un fornitore che supporti la <a href="/it/coexistence">coexistence</a>. Da uno a cinque numeri, il più economico che abbiamo trovato è kirim.dev. Eccos costa ${eur(first.monthly)} per il primo numero, è open source e puoi portarlo sul tuo server. Eccos lo facciamo noi, quindi verifica anche noi: le fonti sono collegate sotto la tabella.`,
+    table: {
+      label: "Confronto tra fornitori di coexistence per WhatsApp",
+      head: ["Fornitore", "Un numero, al mese", "Cinque numeri, al mese", "Tariffa del fornitore per messaggio", "Da sapere"],
+      rows: [
+        ["Eccos Cloud", eur(first.monthly), eur(monthlyPrice(5)), "Nessuna", "Open source, con una guida per portarlo sul tuo server. Lo gestisce una sola persona"],
+        ["kirim.dev", usd(MARKET.kirim.oneUsd), usd(MARKET.kirim.fiveUsd), "Nessuna", "Il prezzo più basso di questa tabella da uno a cinque numeri"],
+        ["easyCoexistence", usd(MARKET.easyCoexistence.perNumberUsd), usd(MARKET.easyCoexistence.perNumberUsd * 5), "Nessuna", "Collega anche altri canali"],
+        ["Dualhook", usd(MARKET.dualhook.oneUsd), usd(MARKET.dualhook.fiveUsd), "Nessuna", "Meta invia i messaggi direttamente al tuo server. Non ne conserva nessuno"],
+        ["WAIA Connect", usd(MARKET.waia.oneUsd), usd(MARKET.waia.fiveUsd), "Nessuna", "14 giorni di prova senza carta"],
+        ["Kapso", "0 $, fino a 2.000 messaggi", usd(MARKET.kapso.fiveUsd), "Nessuna entro i messaggi del piano", "Include una inbox per il team e agenti IA"],
+        ["360dialog", eur(MARKET.dialog360.perNumberEur), eur(MARKET.dialog360.perNumberEur * 5), "Nessuna", "Assistenza 24/7 con un impegno sulla prima risposta"],
+        ["Telnyx", "Nessun canone fisso", "Nessun canone fisso", usd(MARKET.telnyx.perMessageUsd), "Paghi a consumo"],
+        ["Twilio", "Nessun canone fisso", "Nessun canone fisso", usd(MARKET.twilio.perMessageUsd), "La sua guida di attivazione chiede di eliminare prima l'account WhatsApp: non va bene se vuoi tenere l'app"],
+        ["Meta direttamente", "Nessun canone fisso", "Nessun canone fisso", "Nessuna", "Devi essere tu Solution Partner o Tech Provider"],
+      ],
+    },
+    note: `Prezzi al netto delle imposte, nella valuta pubblicata da ciascun fornitore, letti il ${verified}: <a href="${MARKET.kirim.source}" rel="noreferrer">kirim.dev</a>, <a href="${MARKET.easyCoexistence.source}" rel="noreferrer">easyCoexistence</a>, <a href="${MARKET.dualhook.source}" rel="noreferrer">Dualhook</a>, <a href="${MARKET.waia.source}" rel="noreferrer">WAIA Connect</a>, <a href="${MARKET.kapso.source}" rel="noreferrer">Kapso</a>, <a href="${MARKET.dialog360.source}" rel="noreferrer">360dialog</a>, <a href="${MARKET.telnyx.source}" rel="noreferrer">Telnyx</a>, <a href="${MARKET.twilio.source}" rel="noreferrer">Twilio</a> e la sua <a href="${MARKET.twilioSignUp}" rel="noreferrer">guida di attivazione</a>. Le tariffe di Meta sui messaggi sono a parte con tutti.`,
+    sections: [
+      {
+        h2: "Quale fa per te",
+        items: [
+          "<strong>Il prezzo più basso per pochi numeri</strong>: kirim.dev.",
+          `<strong>Open source, dati conservati nell'UE e un'uscita verso il tuo server</strong>: Eccos. Da sei a quindici numeri costa ${eur(mid.monthly)} in totale.`,
+          "<strong>Nessuna copia dei tuoi messaggi presso il fornitore</strong>: Dualhook, oppure Eccos con la modalità <a href=\"https://docs.eccos.chat/relay-only\">solo inoltro</a> attiva.",
+          "<strong>Un'azienda con un team di assistenza alle spalle</strong>: 360dialog.",
+          "<strong>Inbox e agenti IA pronti all'uso</strong>: Kapso.",
+        ],
+        paras: [],
+      },
+      {
+        h2: "Cosa chiedere a qualsiasi fornitore prima di collegarti",
+        items: [
+          "Quello che il tuo team scrive dal telefono arriva al tuo webhook? Senza, il tuo CRM vede solo metà della conversazione.",
+          "Importa la cronologia delle chat? Meta lo permette solo nelle prime 24 ore dopo il collegamento.",
+          "Cosa conserva, dove e per quanto tempo?",
+          "Come te ne vai, e cosa perdi quando lo fai?",
+          "Chi risponde quando qualcosa si rompe, e in quanto tempo?",
+        ],
+        paras: [
+          "I limiti posti da Meta sono gli stessi con tutti. Sono nella <a href=\"/it/coexistence\">pagina sulla coexistence</a>.",
+        ],
+      },
+      {
+        h2: "Provalo con il tuo numero",
+        paras: [
+          "Colleghi il primo numero a Eccos senza carta e paghi solo quando funziona. Se il tuo CRM è su Supabase, c'è una <a href=\"https://docs.eccos.chat/supabase\">guida passo passo</a> con il codice, in inglese.",
         ],
         cta: "Crea il tuo account",
       },
     ],
   },
 };
-

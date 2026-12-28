@@ -50,8 +50,10 @@ const MAX_OBSERVED_AT_MS = 86_400_000;
 const MAX_OBSERVED_COUNT = 10_000;
 const MAX_OBSERVED_DROPPED = 10_000;
 
-export type ObservedMessageShape = "json" | "object" | "string" | "other";
-export type ObservedMessageSource = "popup" | "other" | "none";
+const MESSAGE_SHAPES = ["json", "object", "string", "other"] as const;
+const MESSAGE_SOURCES = ["popup", "other", "none"] as const;
+export type ObservedMessageShape = (typeof MESSAGE_SHAPES)[number];
+export type ObservedMessageSource = (typeof MESSAGE_SOURCES)[number];
 
 /**
  * Deduplicated coarse structural facts for `message` events from a Meta-owned origin (or the attempt's popup)
@@ -489,8 +491,8 @@ export function loginOptions(configId: string, path: ConnectPath): EmbeddedSignu
   };
 }
 
-const OBSERVED_SHAPES: ReadonlySet<string> = new Set<ObservedMessageShape>(["json", "object", "string", "other"]);
-const OBSERVED_SOURCES: ReadonlySet<string> = new Set<ObservedMessageSource>(["popup", "other", "none"]);
+const OBSERVED_SHAPES: ReadonlySet<string> = new Set(MESSAGE_SHAPES);
+const OBSERVED_SOURCES: ReadonlySet<string> = new Set(MESSAGE_SOURCES);
 const OBSERVED_FIELDS: ReadonlySet<string> = new Set([
   "origin",
   "shape",
