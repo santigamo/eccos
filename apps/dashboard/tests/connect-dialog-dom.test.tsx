@@ -581,7 +581,7 @@ describe("the add-number dialog in a real DOM", () => {
     await runFlow(host, { authResponse: null, status: "unknown" });
     await wait(40);
     expect(events).toEqual([
-      { event: "POPUP_CLOSED", closedAfterMs: expect.any(Number), focused: expect.any(Boolean), sdkStatus: "unknown", popupObserved: false, metaEvents: 0 },
+      { event: "POPUP_CLOSED", closedAfterMs: expect.any(Number), focused: expect.any(Boolean), sdkStatus: "unknown", popupObserved: false, metaEvents: 0, organizationId: null },
     ]);
     expect(tracked.find(([n]) => n === "es_abandon")?.[1]).toEqual({ step: "none", events: 0, after: "<10s" });
     delete (window as unknown as { umami?: unknown }).umami;
@@ -718,7 +718,7 @@ describe("the add-number dialog in a real DOM", () => {
     await post("CANCEL", { current_step: "PHONE_NUMBER_SETUP" });
     await act(async () => loginCallback?.({ authResponse: null }));
     await wait(40);
-    expect(events).toContainEqual({ event: "CANCEL", currentStep: "PHONE_NUMBER_SETUP" });
+    expect(events).toContainEqual({ event: "CANCEL", currentStep: "PHONE_NUMBER_SETUP", organizationId: null });
     expect(events).toContainEqual(
       expect.objectContaining({ event: "POPUP_CLOSED", currentStep: "PHONE_NUMBER_SETUP", popupObserved: true, metaEvents: 1 }),
     );
@@ -819,6 +819,7 @@ describe("the add-number dialog in a real DOM", () => {
     expect(events).toHaveLength(3);
     expect(events[1]).toEqual({
       event: "META_MESSAGES",
+      organizationId: null,
       messages: [
         {
           origin: "www.facebook.com",
@@ -834,7 +835,7 @@ describe("the add-number dialog in a real DOM", () => {
         },
       ],
     });
-    expect(events[2]).toMatchObject({ event: "META_MESSAGES", messages: [expect.objectContaining({ errorCode: "3441067" })] });
+    expect(events[2]).toMatchObject({ event: "META_MESSAGES", organizationId: null, messages: [expect.objectContaining({ errorCode: "3441067" })] });
   });
 
   test("success sends one META_MESSAGES healthy baseline and ignores late drops afterward", async () => {

@@ -311,7 +311,7 @@ describe("permissions table", () => {
     resubscribe: {
       action: "configure",
       evidence: [
-        [consoleGateway, `{ action: "resubscribe", wabaId: data?.wabaId, rejectUnknown: true }, (gateway, scope) => gateway.resubscribe(`],
+        [consoleGateway, `{ action: "resubscribe", wabaId: data.wabaId, rejectUnknown: true }, (gateway, scope) => gateway.resubscribe(`],
         [consoleStepUp, `resubscribe: "configure",`],
       ],
     },

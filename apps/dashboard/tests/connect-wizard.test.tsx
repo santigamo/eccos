@@ -862,7 +862,7 @@ describe("Eccos lost Meta's window", () => {
       expect(document.activeElement).toBe(title);
       expect(host.textContent).toContain(TOLD.line);
       expect(host.textContent).toContain(TOLD.detail);
-      expect(recorded).toContainEqual({ event: "LOST_WINDOW_FINISHED" });
+      expect(recorded).toContainEqual({ event: "LOST_WINDOW_FINISHED", organizationId: null });
       expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "finished" }]);
       // Its own line to the founder stands in for the one under every other screen.
       expect(host.textContent).not.toContain("Stuck? Write to Santi");
@@ -920,7 +920,7 @@ describe("Eccos lost Meta's window", () => {
     expect(host.textContent).toContain(connectFlow.en.stuck.stillOpen.line);
     await press(host, connectFlow.en.stuck.stillOpen.action);
     expect(heading(host)).toBe(LOST);
-    expect(recorded).toContainEqual({ event: "LOST_WINDOW_REPORTED" });
+    expect(recorded).toContainEqual({ event: "LOST_WINDOW_REPORTED", organizationId: null });
     expect(tracked).toContainEqual(["es_blocker_picked", { blocker: "lost" }]);
     // Back returns to StuckStep, and Yes, I finished leads through to the other-browser screen + Santi context.
     await press(host, "Back");
@@ -928,7 +928,7 @@ describe("Eccos lost Meta's window", () => {
     await press(host, connectFlow.en.stuck.stillOpen.action);
     await press(host, "Yes, I finished");
     expect(heading(host)).toBe(TOLD.title);
-    expect(recorded).toContainEqual({ event: "LOST_WINDOW_FINISHED" });
+    expect(recorded).toContainEqual({ event: "LOST_WINDOW_FINISHED", organizationId: null });
     await press(host, TOLD.write.action);
     expect(host.textContent).toContain("Closed 45.0 s after opening, no Meta message");
   });

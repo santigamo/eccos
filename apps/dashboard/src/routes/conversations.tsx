@@ -325,6 +325,7 @@ function ConversationListPane({
   }, [patch, patchRow]);
 
   useMarkOpenRead(older.items, canSend ? selectedWaId : undefined, async ({ waId }) => {
+    if (!wabaId) return;
     const result = await markConversation({ data: { wabaId, waId, read: true } });
     if (!result.ok) return;
     older.patch(
@@ -437,6 +438,7 @@ function ConversationThreadPane({
 
   // Leaves the thread first: while it is open, a poll would mark it read again.
   async function markUnread() {
+    if (!wabaId) return;
     navigate({ search: (prev) => ({ ...prev, waId: undefined }) });
     const result = await markConversation({ data: { wabaId, waId, read: false } }).catch(() => null);
     if (!result?.ok) {

@@ -11,7 +11,6 @@ const EXEMPT: Record<string, string> = {
   approveAgentRequest: "names the user's own request, and it the workspace",
   exchangeConnectCode: "spends the state `startConnect` issued, bound to its account",
   confirmCheckout: "names a subscription, read only when it is of the session's account",
-  recordConnectSessionEvent: "telemetry: changes nothing",
   acceptInvitation: "names the invitation, and it the workspace",
   selectOrganization: "names the workspace to move to",
   createOrganization: "makes a new workspace",
@@ -23,7 +22,6 @@ const EXEMPT: Record<string, string> = {
   removeMember: OWN_ROW,
   updateMemberRole: OWN_ROW,
   revokeApiKey: OWN_ROW,
-  dismissProactiveAlert: ID,
   cancelBroadcast: ID,
   createBroadcast: ID,
   cancelScheduled: ID,
@@ -49,15 +47,19 @@ const COMPARES = /requireShownWorkspace\(|organizationId !== |!== data\.organiza
 test("every write compares the workspace on screen with the session's, or says why it need not", async () => {
   const root = join(import.meta.dir, "../src");
   const found = new Map<string, boolean>();
+  let posts = 0;
   for (const file of new Glob("**/*.{ts,tsx}").scanSync(root)) {
-    const source = await Bun.file(join(root, file)).text();
+    const source = (await Bun.file(join(root, file)).text()).replace(/\/\*[\s\S]*?\*\/|(?<!:)\/\/.*/g, "");
+    posts += source.match(/createServerFn\([^)]*"POST"/g)?.length ?? 0;
     // One piece per top-level declaration.
     for (const piece of source.split(/\n(?=(?:export )?(?:const|async function|function) )/)) {
       const name = /^(?:export )?const (\w+) = createServerFn\(\{\s*method: "POST"/.exec(piece)?.[1];
       if (name) found.set(name, COMPARES.test(piece));
     }
   }
-  expect(found.size).toBeGreaterThan(40);
+  // Every one was read, however it is written.
+  expect(found.size).toBe(posts);
+  expect(posts).toBeGreaterThan(40);
   expect([...found].filter(([name, compares]) => !compares && !(name in EXEMPT)).map(([name]) => name)).toEqual([]);
   expect(Object.keys(EXEMPT).filter((name) => found.get(name) !== false)).toEqual([]);
 });

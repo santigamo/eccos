@@ -458,13 +458,12 @@ export function validateConversationListInput(
 }
 
 /** Marking a conversation read or unread: the customer's number or BSUID, and the flag. */
-export function validateMarkConversationInput(input: unknown): { wabaId?: string; waId: string; read: boolean } {
+export function validateMarkConversationInput(input: unknown): { wabaId: string; waId: string; read: boolean } {
   const record = inputRecord(input);
   const waId = normalizeCustomerId(record.waId);
   if (!waId) throw new Error("waId must be a phone number or a BSUID");
   if (typeof record.read !== "boolean") throw new Error("read must be true or false");
-  const wabaId = optionalWabaId(record.wabaId);
-  return { ...(wabaId ? { wabaId } : {}), waId, read: record.read };
+  return { ...validateWabaInput(record), waId, read: record.read };
 }
 
 /** A thread read needs the customer's number (digits or formatted) or BSUID. */
@@ -1483,11 +1482,12 @@ export const connectWithToken = createServerFn({ method: "POST" })
  * origin, a server route must never depend on a client-side check.
  */
 export const recordConnectSessionEvent = createServerFn({ method: "POST" })
-  .validator(validateSessionEvent)
+  .validator((input: unknown) => ({ ...validateSessionEvent(input), ...shownWorkspace(input) }))
   .handler(
     ({ data }): Promise<Result<{ recorded: true }>> =>
       withGateway(async (gateway) => {
         const { actor, accountId } = await adminActorAccount(gateway);
+        requireShownWorkspace(actor, data);
         auditEvent({
           action: "connect_session_event",
           actorUserId: actor.session.userId,
@@ -1937,10 +1937,13 @@ export const getHeldEvents = createServerFn({ method: "GET" }).handler(
  * most every 7 days. `operate`: a viewer must not hide a blocker from everyone else.
  */
 export const dismissProactiveAlert = createServerFn({ method: "POST" })
-  .validator(validateAlertRef)
+  .validator((input: unknown) => ({ ref: validateAlertRef(input), ...shownWorkspace(input) }))
   .handler(
     ({ data }): Promise<Result<boolean>> =>
-      withGateway(async (gateway) => gateway.dismissProactiveAlert((await resolveOrganizationAccount(gateway)).accountId, data), "operate"),
+      withGateway(async (gateway, organizationId) => {
+        requireShownWorkspace({ organizationId }, data);
+        return gateway.dismissProactiveAlert((await resolveOrganizationAccount(gateway)).accountId, data.ref);
+      }, "operate"),
   );
 
 /**
@@ -2312,7 +2315,7 @@ function shownWorkspace(input: unknown): { organizationId: string | null } {
 }
 
 /** Refuses a write whose page shows another workspace than the session's: another tab switched it. */
-function requireShownWorkspace(actor: ActorContext, shown: { organizationId: string | null }): void {
+function requireShownWorkspace(actor: { organizationId?: string }, shown: { organizationId: string | null }): void {
   if (actor.organizationId !== shown.organizationId) throw workspaceChanged();
 }
 
@@ -2618,9 +2621,9 @@ export const setAccountWebhook = createServerFn({ method: "POST" })
     ({ data }): Promise<Result<{ ok: true; savedAt: number; changed: boolean }>> =>
       withGateway(async (gateway) => {
         const { accountId } = await resolveOrganizationAccount(gateway);
-        const existing = (await gateway.getAccountWebhook(accountId)).url !== null;
-        const actor = await requireActor(existing ? "forwarding-target" : "configure");
+        let actor = await requireActor("configure");
         requireShownWorkspace(actor, data);
+        if ((await gateway.getAccountWebhook(accountId)).url !== null) actor = await requireActor("forwarding-target");
         const { wabaId: _wabaId, messagesOnly: _messagesOnly, organizationId: _organizationId, ...input } = data;
         const audit = (outcome: "success" | "failed", changed: boolean | null) =>
           auditEvent({
@@ -2657,8 +2660,8 @@ async function writeAccountPreference(
 ): Promise<Result<boolean>> {
   return withGateway(async (gateway) => {
     const { accountId } = await resolveOrganizationAccount(gateway);
+    requireShownWorkspace(await requireActor("configure"), shown);
     const actor = await requireActor("forwarding-target");
-    requireShownWorkspace(actor, shown);
     const audit = (outcome: "success" | "failed") =>
       auditEvent({
         action: `account_${preference}_write`,
@@ -2745,7 +2748,7 @@ function secretChange(secret: string | null | undefined): string {
 
 /** Rotate the forwarding target. `secret` is only sent when the operator sets it. */
 export const setSubscriberConfig = createServerFn({ method: "POST" })
-  .validator(validateSubscriberInput)
+  .validator((input: unknown) => ({ ...validateSubscriberInput(input), ...validateWabaInput(input) }))
   .handler(
     ({ data }): Promise<Result<{ ok: true; savedAt: number }>> =>
       withScopedGateway(
@@ -2786,10 +2789,10 @@ export const setSubscriberConfig = createServerFn({ method: "POST" })
  * whether Meta accepted the (re)subscription.
  */
 export const resubscribe = createServerFn({ method: "POST" })
-  .validator(validateScopeInput)
+  .validator(validateWabaInput)
   .handler(({ data }): Promise<Result<ResubscribeResult>> =>
     withScopedGateway(
-      { action: "resubscribe", wabaId: data?.wabaId, rejectUnknown: true },
+      { action: "resubscribe", wabaId: data.wabaId, rejectUnknown: true },
       (gateway, scope) => gateway.resubscribe(scope.wabaId, scope.accountId),
     ),
   );

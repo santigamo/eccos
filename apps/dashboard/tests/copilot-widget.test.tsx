@@ -98,7 +98,7 @@ const WIDGET = { scriptUrl: `${ORIGIN}/widget.js`, websiteToken: "wt_test", iden
 
 /** Loads the widget as a browser would: the loader script arrives and fires `load`; `copilot` is what `onReady` reports, if anything. */
 function loadWidget(locale: "en" | "es" | "pt" = "en", copilot: boolean | null = true) {
-  const appended = appendedBy(() => startCopilot(WIDGET, locale));
+  const appended = appendedBy(() => startCopilot(WIDGET, locale, "org-shown"));
   window.Avisso = avisso;
   act(() => void appended[0]?.dispatchEvent(new Event("load")));
   if (copilot !== null) reportReady(copilot);
@@ -167,7 +167,7 @@ describe("getHostToken", () => {
     return { calls, fetcher };
   };
   const code = (fetcher: typeof fetch) =>
-    getHostToken(fetcher).then(
+    getHostToken("org-shown", fetcher).then(
       () => "resolved",
       (error: unknown) => (error instanceof CopilotTokenError ? error.code : "other"),
     );
@@ -183,11 +183,11 @@ describe("getHostToken", () => {
     });
     const { calls, fetcher } = answering(200, { token: "eyJ.host.token", expiresAt: 1 });
     try {
-      expect(await getHostToken(fetcher)).toBe("eyJ.host.token");
+      expect(await getHostToken("org-shown", fetcher)).toBe("eyJ.host.token");
     } finally {
       for (const restore of restores) restore();
     }
-    expect(calls).toEqual([["/api/copilot/token", { method: "POST", credentials: "same-origin", headers: { accept: "application/json" } }]]);
+    expect(calls).toEqual([["/api/copilot/token", { method: "POST", credentials: "same-origin", headers: { accept: "application/json", "x-eccos-workspace": "org-shown" } }]]);
     expect(logged).toEqual([]);
   });
 
@@ -231,7 +231,7 @@ describe("the widget in the page", () => {
     expect(avisso.copilot.mock.invocationCallOrder[0]).toBeLessThan(avisso.identify.mock.invocationCallOrder[0] ?? 0);
     expect(copilotReady()).toBe(false);
 
-    expect(appendedBy(() => startCopilot(WIDGET, "pt"))).toEqual([]);
+    expect(appendedBy(() => startCopilot(WIDGET, "pt", "org-shown"))).toEqual([]);
     expect(avisso.copilot.mock.calls[1]?.[0]).toMatchObject({ locale: "pt-BR" });
 
     const options = avisso.copilot.mock.calls[0]?.[0] as { getHostToken: () => Promise<string> };
@@ -245,7 +245,7 @@ describe("the widget in the page", () => {
   });
 
   test("a reset while the loader downloads leaves it unidentified", () => {
-    const [script] = appendedBy(() => startCopilot(WIDGET, "en"));
+    const [script] = appendedBy(() => startCopilot(WIDGET, "en", "org-shown"));
     window.Avisso = avisso;
     resetClientState();
     act(() => void script?.dispatchEvent(new Event("load")));
