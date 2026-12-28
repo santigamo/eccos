@@ -15,7 +15,7 @@ export type { GatewayAction };
 import { UnauthorizedError } from "./session";
 import { getSessionOnce } from "./request-memo";
 import { getMembershipsOnce, roleAllows } from "./identity";
-import type { StepUpReason } from "@eccos/auth-baseline/step-up";
+import type { ForbiddenReason, Membership } from "@eccos/auth-baseline/tenant";
 
 /**
  * Why an authorization check refused, as a code callers can branch on.
@@ -24,18 +24,8 @@ import type { StepUpReason } from "@eccos/auth-baseline/step-up";
  * UI, a route guard, or a boundary is allowed to switch on, so nobody ever has
  * to match on error strings to tell "you belong to no organization" apart from
  * "your role lacks this action" — or from a transport failure (eccos-k5a).
- *
- * Kept identical to `@eccos/auth-baseline`'s copy of this module.
  */
-export type ForbiddenReason =
-  | "no-organization"
-  | "select-organization"
-  | "not-a-member"
-  | "missing-permission"
-  | StepUpReason
-  /** The page's workspace is not the one the session resolves now (another tab switched it). */
-  | "workspace-changed"
-  | "other";
+export type { ForbiddenReason };
 
 /** Typed error for authenticated-but-forbidden requests (used by route guards
  * wired into responses by eccos-0x0.4). */
@@ -57,10 +47,7 @@ export class ForbiddenError extends Error {
  * recognise and it must never reach the browser. Keeping it out of this type is
  * what stops it leaking into a loader payload, a dropdown, or a URL.
  */
-export interface Membership {
-  id: string;
-  name: string;
-}
+export type { Membership };
 
 /**
  * List the organizations the signed-in user belongs to. Resolved from Better

@@ -7,18 +7,14 @@
  */
 import { renderAccountTemplate } from "./account-layout";
 import { providerTemplateId, type MailTemplate } from "./mail";
-import type { RenderedTemplate } from "./mail-layout";
+import type { RegisteredTemplate } from "./mail-layout";
 import { LOCALES, type Locale } from "../i18n/locales";
 import { mail } from "../messages/mail";
 import type { AccountTemplateKey } from "../messages/mail/en";
 
 export type AuthTemplateName = Extract<MailTemplate, AccountTemplateKey>;
 
-export interface AuthProviderTemplate extends RenderedTemplate {
-  id: string;
-  template: AuthTemplateName;
-  locale: Locale;
-}
+export type AuthProviderTemplate = RegisteredTemplate<AuthTemplateName>;
 
 const NAMES: AuthTemplateName[] = ["verify-email", "reset-password", "invite-member", "two-factor-code", "two-factor-changed"];
 

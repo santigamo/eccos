@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { CONNECT_FAILURE_CODES } from "@eccos/gateway-contract/closed-lists";
 import {
   ConnectOutcome,
   normalizeConnectError,
@@ -26,8 +27,9 @@ function text(html: string): string {
 
 describe("connect outcome search params", () => {
   test("accepts only the codes the gateway can send", () => {
-    for (const code of ["state", "denied", "owned", "no_waba", "failed"]) {
-      expect(normalizeConnectError(code)).toBe(code as never);
+    for (const code of CONNECT_FAILURE_CODES) {
+      expect(normalizeConnectError(code)).toBe(code);
+      expect(normalizeConnectError(` ${code} `)).toBe(code);
     }
     // A hand-edited or stale URL must not reach the copy lookup.
     expect(normalizeConnectError("javascript:alert(1)")).toBeUndefined();
@@ -58,8 +60,7 @@ describe("ConnectOutcome", () => {
   });
 
   test("every failure code says something an operator can act on", () => {
-    const codes = ["state", "denied", "owned", "no_waba", "failed"] as const;
-    for (const code of codes) {
+    for (const code of CONNECT_FAILURE_CODES) {
       const body = text(render({ connectError: code }));
       expect(body.length).toBeGreaterThan(20);
       // The console owns the wording; a raw provider error never reaches here.

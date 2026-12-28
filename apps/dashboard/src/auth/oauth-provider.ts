@@ -30,6 +30,7 @@ import { cimd } from "@better-auth/cimd";
 import { getCurrentAuthEndpointContext } from "@better-auth/core/context";
 import { mcp } from "@better-auth/mcp";
 import type { ClientMetadataResourceFetch } from "@better-auth/oauth-provider";
+import { MCP_SCOPES, OFFLINE_ACCESS } from "@eccos/console-contract";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { jwt } from "better-auth/plugins";
@@ -38,16 +39,6 @@ import { auditEvent } from "../server/audit";
 import { CLIENT_METADATA_MAX_BYTES, clientMetadataRefusal } from "./client-metadata-limits";
 import { MAX_LIVE_GRANTS, otherLiveGrants, withdrawCodes } from "./oauth-grants";
 import { refreshFamilyPerWorkspace } from "./refresh-family";
-
-/** The scopes a grant may carry (design §3.2). There is none for `erase`. */
-export const MCP_SCOPES = [
-  "eccos:view",
-  "eccos:operate",
-  "eccos:send",
-  "eccos:configure",
-  "eccos:administer",
-  "offline_access",
-];
 
 /** The access-token claim naming the grant's workspace (organization id). */
 export const WORKSPACE_CLAIM = "https://eccos.chat/workspace";
@@ -296,8 +287,6 @@ type AuthorizeContext = { path?: string; request?: Request; query?: Record<strin
 const isInitialAuthorize = (ctx: AuthorizeContext) =>
   ctx.path === AUTHORIZE_PATH && (!ctx.request || new URL(ctx.request.url).pathname.endsWith(AUTHORIZE_PATH));
 
-const OFFLINE_ACCESS = "offline_access";
-
 /** `scope` with `offline_access` appended, or undefined when it is not a non-empty scope string lacking it. */
 function withOfflineAccess(scope: unknown): string | undefined {
   const scopes = typeof scope === "string" ? scope.split(" ").filter(Boolean) : [];
@@ -383,7 +372,7 @@ export function oauthAuthorizationServer(config: { baseURL: string; mcpResource:
         loginPage: "/signin",
         signup: { page: "/signup" },
         consentPage: "/oauth/consent",
-        scopes: MCP_SCOPES,
+        scopes: [...MCP_SCOPES],
         // Every grant acts as a person: no client_credentials (no user, no workspace).
         grantTypes: ["authorization_code", "refresh_token"],
         accessTokenExpiresIn: 600,

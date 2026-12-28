@@ -48,6 +48,7 @@
  */
 
 import { graphBaseUrl, type CoreConfig } from "@eccos/core/config-schema";
+import type { CoexistenceSyncKind } from "../coexistence";
 import { MetaGraphError } from "./connect-api";
 
 type MetaGraphConfig = Pick<CoreConfig, "META_GRAPH_VERSION">;
@@ -58,11 +59,8 @@ type MetaGraphConfig = Pick<CoreConfig, "META_GRAPH_VERSION">;
  */
 export const SMB_APP_DATA_EDGE = "smb_app_data";
 
-/** What a sync request asks Meta to synchronise. */
-export type SmbAppDataSyncType = "contacts" | "history";
-
 /** Meta's `sync_type` values, verbatim from the onboarding guide's curl examples. */
-export const SMB_APP_DATA_SYNC_TYPE: Record<SmbAppDataSyncType, string> = {
+export const SMB_APP_DATA_SYNC_TYPE: Record<CoexistenceSyncKind, string> = {
   contacts: "smb_app_state_sync",
   history: "history",
 };
@@ -110,7 +108,7 @@ async function postSmbAppDataSync(
   cfg: MetaGraphConfig,
   phoneNumberId: string,
   token: string,
-  syncType: SmbAppDataSyncType,
+  syncType: CoexistenceSyncKind,
 ): Promise<SmbAppDataSyncAccepted> {
   const res = await fetch(
     `${graphBaseUrl(cfg)}/${encodeURIComponent(phoneNumberId)}/${SMB_APP_DATA_EDGE}`,

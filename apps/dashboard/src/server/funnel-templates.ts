@@ -5,18 +5,13 @@
  * the console's transactional shell.
  */
 import { providerTemplateId, type MailTemplate } from "../auth/mail";
-import { renderTemplate, type RenderedTemplate } from "../auth/mail-layout";
-import { LOCALES, type Locale } from "../i18n/locales";
+import { renderTemplate, type RegisteredTemplate } from "../auth/mail-layout";
+import { LOCALES } from "../i18n/locales";
 import { mail } from "../messages/mail";
 
 export type FunnelTemplateName = Extract<MailTemplate, `funnel-${string}`>;
 
-export interface ProviderTemplate extends RenderedTemplate {
-  /** The name registered with the provider: the template's own for English, suffixed with the language otherwise. */
-  id: string;
-  template: FunnelTemplateName;
-  locale: Locale;
-}
+export type ProviderTemplate = RegisteredTemplate<FunnelTemplateName>;
 
 /** How each email ends: the plain notes, the day-12 warning and the alert are signed with a name, the others with its title. */
 const SIGNOFF = {

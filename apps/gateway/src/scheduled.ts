@@ -14,6 +14,7 @@ import type {
   ScheduledSend,
   ScheduledStatus,
 } from "@eccos/gateway-contract";
+import { SCHEDULED_STATUSES as SCHEDULED_STATUS_LIST } from "@eccos/gateway-contract/closed-lists";
 import { isRecipient, parseTemplate, recipientKey, STALE_SENDING_MS } from "./broadcasts";
 import type { StorageStamp } from "./relay-storage";
 
@@ -26,14 +27,7 @@ export const SCHEDULE_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
 
 export type { ScheduledFailure, ScheduledSend, ScheduledStatus };
 
-export const SCHEDULED_STATUSES: ReadonlySet<string> = new Set<ScheduledStatus>([
-  "pending",
-  "sending",
-  "sent",
-  "failed",
-  "unknown",
-  "cancelled",
-]);
+export const SCHEDULED_STATUSES: ReadonlySet<string> = new Set(SCHEDULED_STATUS_LIST);
 
 export interface ScheduledRequest {
   to: string;
