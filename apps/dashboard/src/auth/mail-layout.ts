@@ -5,6 +5,7 @@
  */
 import type { Locale } from "../i18n/locales";
 import type { Block, TemplateCopy } from "../messages/mail/en";
+import type { MailTemplate } from "./mail";
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
 const P = `font-family:${FONT};font-size:15px;line-height:1.6;color:#3d4744;`;
@@ -54,6 +55,14 @@ export interface RenderedTemplate {
   subject: string;
   body_text: string;
   body_html: string;
+}
+
+/** One template in one language, as registered with the provider. */
+export interface RegisteredTemplate<Name extends MailTemplate> extends RenderedTemplate {
+  /** The name registered with the provider: the template's own for English, suffixed with the language otherwise. */
+  id: string;
+  template: Name;
+  locale: Locale;
 }
 
 function textOf(block: Block, urlVar: string): string {

@@ -7,7 +7,9 @@
  * set:html (links, <strong>, <code>); everything else is plain text.
  */
 
-export type Locale = "es" | "en" | "it" | "pt";
+import type { LOCALES } from "./locales";
+
+export type Locale = (typeof LOCALES)[number];
 
 export interface FaqItem {
   q: string;
@@ -110,6 +112,19 @@ export interface CoexistencePageCopy {
   sections: CoexistenceSection[];
 }
 
+/** /coexistence-providers: other providers' facts come from their own pages, on MARKET.verified. */
+export interface ProvidersPageCopy {
+  title: string;
+  description: string;
+  h1: string;
+  /** html */
+  lede: string;
+  table: Table;
+  /** html */
+  note: string;
+  sections: CoexistenceSection[];
+}
+
 export interface FaqPageText {
   title: string;
   description: string;
@@ -125,6 +140,7 @@ export interface LocaleContent {
   landing: { title: string; description: string };
   pricingPage: PricingPageCopy;
   coexistencePage: CoexistencePageCopy;
+  providersPage: ProvidersPageCopy;
   faqPageText: FaqPageText;
 }
 

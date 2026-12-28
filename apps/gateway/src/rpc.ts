@@ -47,6 +47,7 @@ import { broadcastPreflight, createConsoleBroadcast } from "./broadcast-rpc";
 import type { BulkPauseLift } from "./bulk-pause";
 import { bulkRefusal, type CapabilityEvidence, type KnownCapabilities } from "./capabilities";
 import type { CapabilityReview } from "./capability-backfill";
+import type { CoexistenceSyncKind } from "./coexistence";
 import type { UsageReview } from "./usage-facts";
 import { RELAY_ONLY, type StorageStamp, isRelayOnly } from "./relay-storage";
 import { setStorageMode } from "./storage-mode";
@@ -162,7 +163,7 @@ function logOperatorSyncAction(
   event: string,
   accountId: string,
   wabaId: string,
-  syncKind: "contacts" | "history",
+  syncKind: CoexistenceSyncKind,
   changed: boolean,
 ): void {
   console.log(JSON.stringify({ event, accountId, wabaId, syncKind, changed }));
@@ -1104,7 +1105,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   async resetUnconfirmedCoexistenceSync(
     wabaId: string,
     accountId: string,
-    syncKind: "contacts" | "history",
+    syncKind: CoexistenceSyncKind,
   ): Promise<boolean> {
     const account = requireAccountId(accountId, "accountId is required");
     try {
@@ -1125,7 +1126,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   async settleCoexistenceSyncNotPermitted(
     wabaId: string,
     accountId: string,
-    syncKind: "contacts" | "history",
+    syncKind: CoexistenceSyncKind,
   ): Promise<boolean> {
     const account = requireAccountId(accountId, "accountId is required");
     const changed = await getControlPlaneStub(this.env).settleCoexistenceSyncNotPermitted(

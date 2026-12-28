@@ -1,6 +1,6 @@
 import { metaErrorCodes } from "@eccos/core/send";
+import { SEND_BLOCK_CODE_LIST } from "@eccos/gateway-contract/closed-lists";
 import type { ProactiveAlert, ProactiveAlertCategory, ProactiveAlertRef } from "@eccos/gateway-contract/proactive-alerts";
-import { SEND_BLOCK_CODE_LIST } from "./capabilities";
 import { firstDisconnectedPhone, hasDisconnectedPhone } from "./phone-status";
 
 /**

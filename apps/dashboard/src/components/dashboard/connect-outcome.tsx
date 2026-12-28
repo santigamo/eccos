@@ -1,5 +1,6 @@
 import { useEffect } from "react";
-import type { ConnectFailureCode } from "@eccos/gateway-contract";
+import type { ConnectFailureCode, ConnectReturnParams } from "@eccos/gateway-contract";
+import { CONNECT_FAILURE_CODES } from "@eccos/gateway-contract/closed-lists";
 import { track, whenUmamiReady } from "@/lib/analytics";
 import { useMessages } from "@/i18n/context";
 import { errors } from "@/messages/errors";
@@ -11,24 +12,12 @@ import { cn } from "@/lib/utils";
  * nothing at all, because the connected number appears in the table below and a
  * green banner would only be noise (docs/DASHBOARD-DESIGN.md, reporting rule 1).
  */
-export type ConnectOutcomeSearch = {
-  connectError?: ConnectFailureCode;
-  connectSkipped?: number;
-};
-
-const CONNECT_FAILURE_CODES = new Set<string>([
-  "state",
-  "denied",
-  "owned",
-  "no_waba",
-  "subscription_required",
-  "failed",
-]);
+export type ConnectOutcomeSearch = ConnectReturnParams;
 
 export function normalizeConnectError(value: unknown): ConnectFailureCode | undefined {
   if (typeof value !== "string") return undefined;
   const normalized = value.trim();
-  return CONNECT_FAILURE_CODES.has(normalized) ? (normalized as ConnectFailureCode) : undefined;
+  return CONNECT_FAILURE_CODES.find((code) => code === normalized);
 }
 
 export function normalizeConnectSkipped(value: unknown): number | undefined {

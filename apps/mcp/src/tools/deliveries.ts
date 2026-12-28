@@ -8,10 +8,12 @@ import { cursorInput, cursorOf, isoInput, timeInput, trafficWaba, wabaIdInput } 
 import { relayOnlyNote, withNote } from "./storage";
 import { isoAt, isoTime } from "./time";
 
+export const FORWARD_STATUSES = ["pending", "delivered", "failed", "held"] as const;
+
 const deliveryRow = z.object({
   id: z.number(),
   phoneNumberId: z.string().nullable(),
-  status: z.enum(["pending", "delivered", "failed", "held"]).describe("held: kept while the workspace is paused for billing."),
+  status: z.enum(FORWARD_STATUSES).describe("held: kept while the workspace is paused for billing."),
   attempts: z.number(),
   lastHttpStatus: z.number().nullable().describe("The webhook's answer on the last failed attempt."),
   error: z.enum(["http_error", "timeout", "unreachable"]).nullable(),
@@ -81,7 +83,7 @@ export const deliveriesList = defineTool({
   ].join(" "),
   inputSchema: z.object({
     wabaId: wabaIdInput,
-    status: z.enum(["pending", "delivered", "failed", "held"]).optional(),
+    status: z.enum(FORWARD_STATUSES).optional(),
     cursor: cursorInput,
     limit: z.number().int().min(1).max(50).default(20),
   }),

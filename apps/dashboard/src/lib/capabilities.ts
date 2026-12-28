@@ -1,4 +1,5 @@
 import type { AccountWabaResource, BulkSendRefusal, OwnerBusiness } from "@eccos/gateway-contract";
+import { SEND_BLOCK_CODE_LIST } from "@eccos/gateway-contract/closed-lists";
 import type { StatusTone as Tone } from "../ui";
 import type { SendOutcome } from "./setup-test";
 import { type CapabilityCopy, en } from "../messages/capabilities/en";
@@ -10,7 +11,7 @@ type Waba = Pick<AccountWabaResource, "status" | "readiness" | "capabilities">;
 export const BILLING_GUIDE = "https://docs.eccos.chat/connect-troubleshooting#sending-fails-with-10-or-2593184";
 export const META_BILLING = "https://business.facebook.com/billing_hub/accounts";
 
-export const BLOCK_CODES: ReadonlySet<string> = new Set(["10", "2593184", "131042", "131031", "368"]);
+export const BLOCK_CODES: ReadonlySet<string> = new Set(SEND_BLOCK_CODE_LIST);
 
 export type BlockKind = "credit_line" | "payment" | "restricted";
 
