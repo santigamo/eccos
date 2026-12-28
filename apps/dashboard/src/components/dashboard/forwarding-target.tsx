@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { isSubscriberUrl } from "@eccos/core/subscriber-url";
 import { setAccountWebhook, setSubscriberConfig, type AccountWebhook, type Result } from "../../server/gateway";
+import { useShownWorkspace } from "../../lib/shown-workspace";
 import { failureCopy } from "../../lib/failure";
 import { withStepUp } from "../../lib/step-up";
 import { useRelay } from "../../lib/storage-mode";
@@ -94,6 +95,7 @@ export function ForwardingTargetPanel({
   const [url, setUrl] = useState(config.url ?? "");
   const [secret, setSecret] = useState("");
   const [reveal, setReveal] = useState(false);
+  const shown = useShownWorkspace();
   const [saving, setSaving] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
@@ -137,7 +139,7 @@ export function ForwardingTargetPanel({
     // refused by both this console's validator and the gateway, precisely so a
     // blank box cannot silently mean two things.
     const input = { url: url.trim(), ...(trimmed ? { secret: trimmed } : {}) };
-    void write(() => withStepUp(() => setAccountWebhook({ data: input })), m.target.saved);
+    void write(() => withStepUp(() => setAccountWebhook({ data: { ...input, ...shown } })), m.target.saved);
   }
 
   const hasTarget = config.url !== null;
@@ -216,7 +218,7 @@ export function ForwardingTargetPanel({
           <RemoveTargetConfirm
             busy={saving}
             onCancel={() => setConfirmingRemove(false)}
-            onConfirm={() => void write(() => withStepUp(() => setAccountWebhook({ data: { url: null } })), m.target.removed)}
+            onConfirm={() => void write(() => withStepUp(() => setAccountWebhook({ data: { url: null, ...shown } })), m.target.removed)}
           />
         ) : null}
 

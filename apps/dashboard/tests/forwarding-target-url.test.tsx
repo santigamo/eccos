@@ -18,6 +18,7 @@ mock.module("../src/server/gateway", () => ({ ...gateway, setAccountWebhook: (in
 
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
+const { ShownWorkspaceContext } = await import("../src/lib/shown-workspace");
 const { ForwardingTargetPanel } = await import("../src/components/dashboard/forwarding-target?url" as "../src/components/dashboard/forwarding-target");
 
 let unmount: (() => void) | null = null;
@@ -41,7 +42,11 @@ async function save(url: string): Promise<HTMLElement> {
   document.body.append(host);
   const root = createRoot(host);
   unmount = () => root.unmount();
-  await act(async () => root.render(<ForwardingTargetPanel config={{ url, hasSecret: false }} />));
+  await act(async () => root.render(
+      <ShownWorkspaceContext.Provider value="org-shown">
+        <ForwardingTargetPanel config={{ url, hasSecret: false }} />
+      </ShownWorkspaceContext.Provider>,
+    ));
   await act(async () => {
     host.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   });
@@ -56,6 +61,6 @@ test.each(["", "hooks.example.com/eccos", "https://my-assistant", "http://hooks.
 
 test("a full address is saved, without the spaces around it", async () => {
   const host = await save(" https://hooks.example.com/eccos ");
-  expect(sent).toEqual([{ url: "https://hooks.example.com/eccos" }]);
+  expect(sent).toEqual([{ url: "https://hooks.example.com/eccos", organizationId: "org-shown" }]);
   expect(host.textContent).toContain("Saved. Forwarding target updated.");
 });

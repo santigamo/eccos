@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { parseReturnOrigin } from "@eccos/core/return-origin";
 import { setPlatformReturnOrigin, type PlatformSettings, type Result } from "../../server/gateway";
+import { useShownWorkspace } from "../../lib/shown-workspace";
 import { failureCopy } from "../../lib/failure";
 import { withStepUp } from "../../lib/step-up";
 import { useMessages } from "../../i18n/context";
@@ -25,6 +26,7 @@ function ReturnOriginForm({ origin, onSaved }: { origin: string | null; onSaved?
   const m = useMessages(webhooks).returnOrigin;
   const e = useMessages(errors);
   const [value, setValue] = useState(origin ?? "");
+  const shown = useShownWorkspace();
   const [saving, setSaving] = useState(false);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -57,7 +59,7 @@ function ReturnOriginForm({ origin, onSaved }: { origin: string | null; onSaved?
       setNotice({ ok: false, text: m.invalid });
       return;
     }
-    void write(() => withStepUp(() => setPlatformReturnOrigin({ data: { origin: parsed } })), m.saved);
+    void write(() => withStepUp(() => setPlatformReturnOrigin({ data: { origin: parsed, ...shown } })), m.saved);
   }
 
   return (
@@ -105,7 +107,7 @@ function ReturnOriginForm({ origin, onSaved }: { origin: string | null; onSaved?
             message={m.confirmRemove}
             action={m.remove}
             onCancel={() => setConfirmingRemove(false)}
-            onConfirm={() => void write(() => withStepUp(() => setPlatformReturnOrigin({ data: { origin: null } })), m.removed)}
+            onConfirm={() => void write(() => withStepUp(() => setPlatformReturnOrigin({ data: { origin: null, ...shown } })), m.removed)}
           />
         ) : null}
 

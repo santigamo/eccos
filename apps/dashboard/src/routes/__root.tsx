@@ -44,6 +44,7 @@ import { normalizeSearchWabaId } from "../lib/search"
 import { PRE_WORKSPACE_ROUTES, hasWabaScope, requirementSatisfied } from "../lib/scope-requirements"
 import type { Bootstrap } from "../lib/bootstrap"
 import { rootRole } from "../lib/root-role"
+import { ShownWorkspaceContext } from "../lib/shown-workspace"
 import { StorageModeContext } from "../lib/storage-mode"
 import { THEME_STORAGE_KEY, syncThemeColor } from "../lib/theme"
 import { SupportEmail } from "../components/dashboard/failure-action"
@@ -355,6 +356,7 @@ function RootComponent() {
     <LocaleProvider initial={state.locale} onChange={state.user ? rememberLocale : undefined}>
     <TimeZoneProvider initial={state.timeZone} onDetect={detectZone}>
     <SupportEmail.Provider value={state.deployment.supportEmail}>
+    <ShownWorkspaceContext.Provider value={state.user?.activeWorkspaceId ?? null}>
     <StorageModeContext.Provider value={state.storageMode}>
     <ContractContext.Provider value={state.contract}>
     <RootDocument
@@ -397,6 +399,7 @@ function RootComponent() {
     </RootDocument>
     </ContractContext.Provider>
     </StorageModeContext.Provider>
+    </ShownWorkspaceContext.Provider>
     </SupportEmail.Provider>
     </TimeZoneProvider>
     </LocaleProvider>

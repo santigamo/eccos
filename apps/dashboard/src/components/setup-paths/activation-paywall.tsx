@@ -81,7 +81,7 @@ export function ActivationPaywall({ proof, numbers, canManage, activation, onCon
               <Button
                 type="button"
                 disabled={busy}
-                onClick={() => void leaveTo(() => startCheckout())}
+                onClick={() => void leaveTo(startCheckout)}
                 className="h-11 w-full text-[15px] leading-5 font-semibold"
               >
                 {m.paywall.start(euros)}

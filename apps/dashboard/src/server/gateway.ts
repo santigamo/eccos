@@ -1227,12 +1227,13 @@ function connectReturnTo(request: Request): string {
 }
 
 
-export const startConnect = createServerFn({ method: "POST" }).handler(
-  (): Promise<Result<ConnectStartResult>> =>
+export const startConnect = createServerFn({ method: "POST" }).validator(shownWorkspace).handler(
+  ({ data }): Promise<Result<ConnectStartResult>> =>
     withGateway(async (gateway) => {
       // Embedded Signup is an admin+ mutation without step-up (contract §4); the
       // account comes from the organization link. The state it issues lives 2 hours.
       const actor = await requireActor("administer");
+      requireShownWorkspace(actor, data);
       const request = getRequest();
       const returnTo = connectReturnTo(request);
       let link = await gateway.getOrganizationAccountLink(actor.organizationId);
@@ -1437,11 +1438,12 @@ export function validateTokenConnectInput(input: unknown): { token: string; waba
  * which carries identifiers and a failure code only.
  */
 export const connectWithToken = createServerFn({ method: "POST" })
-  .validator(validateTokenConnectInput)
+  .validator((input: unknown) => ({ ...validateTokenConnectInput(input), ...shownWorkspace(input) }))
   .handler(
     ({ data }): Promise<Result<ManualConnectResult>> =>
       withGateway(async (gateway) => {
         const { actor, accountId } = await adminActorAccount(gateway);
+        requireShownWorkspace(actor, data);
         const result = await gateway.connectWabaWithToken(accountId, data.token, data.wabaId);
         // NO token, and nothing derived from one. `candidates` is counted, not
         // listed, because the count is what makes the line legible; the WABA
@@ -1515,11 +1517,12 @@ export interface ConnectLinkView {
  * make one (contract §4): the link lets its bearer add a number to this account.
  */
 export const openConnectLink = createServerFn({ method: "POST" })
-  .validator((input: unknown) => ({ fresh: inputRecord(input ?? {}).fresh === true }))
+  .validator((input: unknown) => ({ fresh: inputRecord(input ?? {}).fresh === true, ...shownWorkspace(input) }))
   .handler(
     ({ data }): Promise<Result<ConnectLinkView>> =>
       withGateway(async (gateway) => {
         const { actor, accountId } = await adminActorAccount(gateway);
+        requireShownWorkspace(actor, data);
         const current = data.fresh ? null : await gateway.getConnectLink(accountId);
         // A live link whose creator may no longer connect resolves for nobody: replace it too.
         const dead =
@@ -1600,11 +1603,12 @@ export function gatewayOriginOrNull(): Promise<string | null> {
 /** Issue an `ek_` key. The raw key crosses this boundary once, in the return
  * value, and never reaches a log or audit line. */
 export const issueApiKey = createServerFn({ method: "POST" })
-  .validator(validateIssueKeyInput)
+  .validator((input: unknown) => ({ ...validateIssueKeyInput(input), ...shownWorkspace(input) }))
   .handler(
     ({ data }): Promise<Result<IssuedApiKey>> =>
       withGateway(async (gateway) => {
         const { actor, accountId } = await adminActorAccount(gateway);
+        requireShownWorkspace(actor, data);
         const issued = await gateway.issueApiKey(accountId, data.label);
         auditEvent({
           action: "api_key_issue",
@@ -1867,7 +1871,7 @@ export const getThreadView = createServerFn({ method: "GET" })
 export const markConversation = createServerFn({ method: "POST" })
   .validator(validateMarkConversationInput)
   .handler(({ data }): Promise<Result<void>> =>
-    withScopedData({ action: "operate", wabaId: data.wabaId }, (gateway, org) =>
+    withScopedData({ action: "operate", wabaId: data.wabaId, rejectUnknown: true }, (gateway, org) =>
       gateway.markConversation(org, { waId: data.waId, read: data.read }),
     ),
   );
@@ -1944,10 +1948,11 @@ export const dismissProactiveAlert = createServerFn({ method: "POST" })
  * or admin): a late backlog can make the customer's tool answer real people
  * hours later, which is the account's call, not an operator's.
  */
-export const replayHeldEvents = createServerFn({ method: "POST" }).handler(
-  (): Promise<Result<ReplayHeldResult>> =>
+export const replayHeldEvents = createServerFn({ method: "POST" }).validator(shownWorkspace).handler(
+  ({ data }): Promise<Result<ReplayHeldResult>> =>
     withGateway(async (gateway) => {
       const { actor, accountId } = await adminActorAccount(gateway);
+      requireShownWorkspace(actor, data);
       const result = await gateway.replayHeldEvents(accountId);
       auditEvent({
         action: "held_replay",
@@ -2300,6 +2305,17 @@ export const getStorageMode = createServerFn({ method: "GET" }).handler(
     }),
 );
 
+/** As `validateShownWorkspace`, for writes older tabs send without it: they are told to reload instead of failing. */
+function shownWorkspace(input: unknown): { organizationId: string | null } {
+  const { organizationId } = inputRecord(input ?? {});
+  return { organizationId: typeof organizationId === "string" && organizationId ? organizationId : null };
+}
+
+/** Refuses a write whose page shows another workspace than the session's: another tab switched it. */
+function requireShownWorkspace(actor: ActorContext, shown: { organizationId: string | null }): void {
+  if (actor.organizationId !== shown.organizationId) throw workspaceChanged();
+}
+
 /** The page's workspace: a check against the session's, never the tenant's source. */
 function validateShownWorkspace(input: unknown): { organizationId: string } {
   const { organizationId } = inputRecord(input);
@@ -2497,11 +2513,12 @@ export const confirmCheckout = createServerFn({ method: "POST" })
       }),
   );
 
-export const startCheckout = createServerFn({ method: "POST" }).handler(
-  (): Promise<Result<{ url: string }>> =>
+export const startCheckout = createServerFn({ method: "POST" }).validator(shownWorkspace).handler(
+  ({ data }): Promise<Result<{ url: string }>> =>
     withGateway(async (gateway) => {
       const billing = requireBilling();
       const { actor, accountId } = await adminActorAccount(gateway);
+      requireShownWorkspace(actor, data);
       const successUrl = billingReturnUrl(env.BETTER_AUTH_URL, getRequest().url);
       const { url } = await checkoutUrl(billing, { accountId, email: actor.session.email, successUrl });
       auditEvent({
@@ -2515,11 +2532,12 @@ export const startCheckout = createServerFn({ method: "POST" }).handler(
     }),
 );
 
-export const openPortal = createServerFn({ method: "POST" }).handler(
-  (): Promise<Result<{ url: string }>> =>
+export const openPortal = createServerFn({ method: "POST" }).validator(shownWorkspace).handler(
+  ({ data }): Promise<Result<{ url: string }>> =>
     withGateway(async (gateway) => {
       const billing = requireBilling();
-      const { accountId } = await adminActorAccount(gateway);
+      const { actor, accountId } = await adminActorAccount(gateway);
+      requireShownWorkspace(actor, data);
       return { url: await portalUrl(billing, accountId) };
     }),
 );
@@ -2595,14 +2613,15 @@ export const getDeployment = createServerFn({ method: "GET" }).handler(async ():
  * number's events, so it takes step-up (`forwarding-target`, a fresh code for a user with two-factor); the first one does not.
  */
 export const setAccountWebhook = createServerFn({ method: "POST" })
-  .validator(validateSubscriberInput)
+  .validator((input: unknown) => ({ ...validateSubscriberInput(input), ...shownWorkspace(input) }))
   .handler(
     ({ data }): Promise<Result<{ ok: true; savedAt: number; changed: boolean }>> =>
       withGateway(async (gateway) => {
         const { accountId } = await resolveOrganizationAccount(gateway);
         const existing = (await gateway.getAccountWebhook(accountId)).url !== null;
         const actor = await requireActor(existing ? "forwarding-target" : "configure");
-        const { wabaId: _wabaId, messagesOnly: _messagesOnly, ...input } = data;
+        requireShownWorkspace(actor, data);
+        const { wabaId: _wabaId, messagesOnly: _messagesOnly, organizationId: _organizationId, ...input } = data;
         const audit = (outcome: "success" | "failed", changed: boolean | null) =>
           auditEvent({
             action: "subscriber_config_write",
@@ -2633,12 +2652,13 @@ export function validateEnabledInput(input: unknown): { enabled: boolean } {
 /** Always with step-up: a number can forward to its own target when the account has none. */
 async function writeAccountPreference(
   preference: "notices" | "history",
-  enabled: boolean,
+  { enabled, ...shown }: { enabled: boolean; organizationId: string | null },
   write: (gateway: GatewayApi, accountId: string) => Promise<boolean>,
 ): Promise<Result<boolean>> {
   return withGateway(async (gateway) => {
     const { accountId } = await resolveOrganizationAccount(gateway);
     const actor = await requireActor("forwarding-target");
+    requireShownWorkspace(actor, shown);
     const audit = (outcome: "success" | "failed") =>
       auditEvent({
         action: `account_${preference}_write`,
@@ -2661,13 +2681,13 @@ async function writeAccountPreference(
 
 /** Turn the workspace's notices on or off. */
 export const setAccountNotices = createServerFn({ method: "POST" })
-  .validator(validateEnabledInput)
-  .handler(({ data }) => writeAccountPreference("notices", data.enabled, (gateway, accountId) => gateway.setAccountNotices(accountId, data.enabled)));
+  .validator((input: unknown) => ({ ...validateEnabledInput(input), ...shownWorkspace(input) }))
+  .handler(({ data }) => writeAccountPreference("notices", data, (gateway, accountId) => gateway.setAccountNotices(accountId, data.enabled)));
 
 /** Turn the forwarding of imported history on or off. On again, it retries what did not arrive. */
 export const setAccountHistory = createServerFn({ method: "POST" })
-  .validator(validateEnabledInput)
-  .handler(({ data }) => writeAccountPreference("history", data.enabled, (gateway, accountId) => gateway.setAccountHistory(accountId, data.enabled)));
+  .validator((input: unknown) => ({ ...validateEnabledInput(input), ...shownWorkspace(input) }))
+  .handler(({ data }) => writeAccountPreference("history", data, (gateway, accountId) => gateway.setAccountHistory(accountId, data.enabled)));
 
 /** The account's platform settings, null when it is not a platform: whether /webhooks shows the return origin. */
 export const getPlatform = createServerFn({ method: "GET" }).handler(
@@ -2688,12 +2708,13 @@ export function validateReturnOriginInput(input: unknown): { origin: string | nu
  * else, so it takes step-up (`return-origin`); the first one does not.
  */
 export const setPlatformReturnOrigin = createServerFn({ method: "POST" })
-  .validator(validateReturnOriginInput)
+  .validator((input: unknown) => ({ ...validateReturnOriginInput(input), ...shownWorkspace(input) }))
   .handler(
     ({ data }): Promise<Result<string | null>> =>
       withGateway(async (gateway) => {
         const { accountId } = await resolveOrganizationAccount(gateway);
         let actor = await requireActor("configure");
+        requireShownWorkspace(actor, data);
         const platform = await gateway.getPlatform(accountId);
         if (platform === null) throw new ForbiddenError("platform access is not enabled for this workspace");
         if (platform.returnOrigin !== null) actor = await requireActor("return-origin");

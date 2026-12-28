@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AUTH_ERROR_BANNER_CLASS } from "../auth/auth-page";
+import { useShownWorkspace } from "../../lib/shown-workspace";
 import { linkIsLive, linkStatusLine } from "../../lib/connect-link/status";
 import { failureCopy } from "../../lib/failure";
 import { followSignIn } from "../../lib/follow-sign-in";
@@ -71,6 +72,7 @@ export function ConnectLinkPanel({
 }) {
   const m = useMessages(numbers).link;
   const e = useMessages(errors);
+  const { organizationId } = useShownWorkspace();
   const [view, setView] = useState<Result<ConnectLinkView> | null>(null);
   // Only the call that makes a link returns its address: Eccos keeps a hash.
   const [url, setUrl] = useState<string | null>(null);
@@ -99,12 +101,12 @@ export function ConnectLinkPanel({
       setPending(true);
       try {
         if (confirm && !(await promptStepUp(confirm))) return;
-        let next = await load({ data: { fresh } });
+        let next = await load({ data: { fresh, organizationId } });
         const reason = stepUpReason(next);
         // Replacing a link is a deliberate act: ask for the code at once and keep the current link on screen.
         if (reason && fresh && !confirm) {
           if (!(await promptStepUp(reason))) return;
-          next = await load({ data: { fresh } });
+          next = await load({ data: { fresh, organizationId } });
         }
         apply(next, fresh);
       } catch (err) {
@@ -117,7 +119,7 @@ export function ConnectLinkPanel({
         setPending(false);
       }
     },
-    [apply, load],
+    [apply, load, organizationId],
   );
   useEffect(() => void request(false), [request]);
 

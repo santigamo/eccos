@@ -17,7 +17,7 @@ installServerFnMocks({ env: { BETTER_AUTH_URL: "http://localhost:3000" } });
 const gateway = await import("../src/server/gateway");
 const real = {
   getEmbeddedSignupConfig: gateway.getEmbeddedSignupConfig as () => Promise<unknown>,
-  startConnect: gateway.startConnect as () => Promise<unknown>,
+  startConnect: gateway.startConnect as (input?: unknown) => Promise<unknown>,
   exchangeConnectCode: gateway.exchangeConnectCode as (input: unknown) => Promise<unknown>,
   recordConnectSessionEvent: gateway.recordConnectSessionEvent as (input: unknown) => Promise<unknown>,
   getConnectReadiness: gateway.getConnectReadiness as () => Promise<unknown>,
@@ -30,7 +30,7 @@ let stubs = { ...real };
 mock.module("../src/server/gateway", () => ({
   ...gateway,
   getEmbeddedSignupConfig: () => stubs.getEmbeddedSignupConfig(),
-  startConnect: () => stubs.startConnect(),
+  startConnect: (input?: unknown) => stubs.startConnect(input),
   exchangeConnectCode: (input: unknown) => stubs.exchangeConnectCode(input),
   recordConnectSessionEvent: (input: unknown) => stubs.recordConnectSessionEvent(input),
   getConnectReadiness: () => stubs.getConnectReadiness(),

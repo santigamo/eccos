@@ -379,7 +379,7 @@ describe("permissions table", () => {
     },
     replayHeldEvents: {
       action: "administer",
-      evidence: [[consoleGateway, `const { actor, accountId } = await adminActorAccount(gateway); const result = await gateway.replayHeldEvents(accountId);`]],
+      evidence: [[consoleGateway, `const { actor, accountId } = await adminActorAccount(gateway); requireShownWorkspace(actor, data); const result = await gateway.replayHeldEvents(accountId);`]],
     },
     getBilling: {
       action: "administer",

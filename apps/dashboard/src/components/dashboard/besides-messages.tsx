@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useId, useState } from "react";
 import { type Result, setAccountHistory, setAccountNotices } from "../../server/gateway";
+import { useShownWorkspace } from "../../lib/shown-workspace";
 import { failureCopy, loaderFailure } from "../../lib/failure";
 import { withStepUp } from "../../lib/step-up";
 import { useRelay } from "../../lib/storage-mode";
@@ -41,6 +42,7 @@ export function BesidesMessages({
 }) {
   const m = useMessages(webhooks).besides;
   const relay = useRelay();
+  const shown = useShownWorkspace();
   const showsNotices = notices !== undefined && platform !== null;
   // A relay-only workspace stores no history.
   const showsHistory = history !== undefined && !relay;
@@ -57,7 +59,7 @@ export function BesidesMessages({
           guide={NOTICES_GUIDE_URL}
           stored={platform || notices}
           locked={platform ? m.notices.platform : readOnly}
-          write={(enabled) => setAccountNotices({ data: { enabled } })}
+          write={(enabled) => setAccountNotices({ data: { enabled, ...shown } })}
           onSaved={onSaved}
         />
       ) : null}
@@ -68,7 +70,7 @@ export function BesidesMessages({
           guide={HISTORY_GUIDE_URL}
           stored={history}
           locked={readOnly}
-          write={(enabled) => setAccountHistory({ data: { enabled } })}
+          write={(enabled) => setAccountHistory({ data: { enabled, ...shown } })}
           onSaved={onSaved}
         >
           {(turnOn, saving) =>

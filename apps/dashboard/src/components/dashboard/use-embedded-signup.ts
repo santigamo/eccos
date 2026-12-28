@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useShownWorkspace } from "../../lib/shown-workspace";
 import { followSignIn } from "../../lib/follow-sign-in";
 import {
   CONNECT_RETURN_PATH,
@@ -185,6 +186,7 @@ export function useEmbeddedSignup({
   /** A clean connect stays on this page (`live.connected`) instead of reloading /numbers. */
   stayOnConnect?: boolean;
 }) {
+  const shown = useShownWorkspace();
   /** The path whose flow is opening, or null. */
   const [starting, setStarting] = useState<ConnectPath | null>(null);
   /** What the customer is told. One live region carries all of it. */
@@ -529,7 +531,7 @@ export function useEmbeddedSignup({
       setLive((now) => ({ ...now, openedAt: now.openedAt ?? Date.now() }));
       track("es_popup_open");
     }
-    started = startConnect().then(
+    started = startConnect({ data: shown }).then(
       (handoff) => {
         if (handoff.ok) return handoff;
         fail((m) => failureCopy(handoff, m.failure).detail);
@@ -594,7 +596,7 @@ export function useEmbeddedSignup({
           setError(config.ok ? sdkRequired : (m) => failureCopy(config, m.failure).detail);
           return;
         }
-        const handoff = await startConnect();
+        const handoff = await startConnect({ data: shown });
         if (attempt.current !== mine) return;
         if (!handoff.ok) {
           setError((m) => failureCopy(handoff, m.failure).detail);

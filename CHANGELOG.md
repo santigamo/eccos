@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Changes stay in the workspace on screen
+
+- With another workspace opened in a second tab, saving the workspace's webhook, creating an API key, connecting a
+  number, the notices and history switches, replaying held events, the platform's return address and paying acted on
+  that other workspace. The console now changes nothing and asks to reload the page, as the history window, relay-only
+  and health data already did.
+- A tab open since before this release is asked to reload once on those actions.
+
 ### A forwarding URL needs a full domain
 
 - An address pasted in part, such as `https://my-assistant`, is refused when you save it. It used to be saved, and every
