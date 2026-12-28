@@ -1,6 +1,7 @@
 // Where visits and sign-ups come from, read from Umami's anonymous events.
 
 export interface UmamiEvent {
+  id: string;
   sessionId: string;
   createdAt: string;
   hostname: string;
@@ -82,7 +83,7 @@ export function countChannels(events: UmamiEvent[]): Map<string, Map<string, Cha
 
 export interface Account {
   createdAt: string;
-  /** Created with Google, from the sign-up page or the sign-in one. */
+  /** Created with Google rather than the form. */
   google: boolean;
   verified: boolean;
   connected: boolean;
@@ -98,33 +99,40 @@ export interface AccountCount {
 
 const CLOCK_SKEW_MS = 20_000;
 /** The form creates the account at once; Google's own screens come first. */
-const FORM_MS = 90_000;
-const GOOGLE_MS = 10 * 60_000;
+const FORM_MS = 30_000;
+const GOOGLE_MS = 3 * 60_000;
 
 /**
- * New accounts by the channel of the session that signed up, matched by time.
- * None or several sessions at that moment is `unmatched`, never a guess.
+ * New accounts by the channel of the session that signed up, matched by time and method.
+ * `googleSubmits` holds the ids of the submits made with Google, which also creates accounts from
+ * the sign-in page. Several sessions for an account, or accounts for a submit, is `unmatched`.
  */
-export function countAccounts(events: UmamiEvent[], accounts: Account[]): Map<string, AccountCount> {
+export function countAccounts(
+  events: UmamiEvent[],
+  accounts: Account[],
+  googleSubmits: ReadonlySet<string>,
+): Map<string, AccountCount> {
   const sessions = bySession(events);
-  const submits = events.filter((event) => event.eventName === "signup_submit" || event.eventName === "signin_submit");
-  const channels = new Map<string, AccountCount>();
-  for (const account of accounts) {
+  const formSubmits = events.filter((event) => event.eventName === "signup_submit" && !googleSubmits.has(event.id));
+  const viaGoogle = events.filter((event) => googleSubmits.has(event.id));
+
+  const matches = accounts.map((account) => {
     const created = Date.parse(account.createdAt);
-    const candidates = new Set(
-      submits
-        .filter((event) => account.google || event.eventName === "signup_submit")
-        .filter((event) => {
-          const before = created - Date.parse(event.createdAt);
-          return before >= -CLOCK_SKEW_MS && before <= (account.google ? GOOGLE_MS : FORM_MS);
-        })
-        .map((event) => event.sessionId),
-    );
-    const [sessionId] = candidates;
-    const session = candidates.size === 1 && sessionId ? sessions.get(sessionId) : undefined;
-    const channel = session
-      ? channelOf(session.filter((event) => Date.parse(event.createdAt) <= created + CLOCK_SKEW_MS))
-      : "unmatched";
+    const submits = (account.google ? viaGoogle : formSubmits).filter((event) => {
+      const before = created - Date.parse(event.createdAt);
+      return before >= -CLOCK_SKEW_MS && before <= (account.google ? GOOGLE_MS : FORM_MS);
+    });
+    const oneSession = new Set(submits.map((event) => event.sessionId)).size === 1;
+    const distance = (event: UmamiEvent) => Math.abs(created - Date.parse(event.createdAt));
+    const submit = submits.toSorted((a, b) => distance(a) - distance(b))[0];
+    return { account, submit: oneSession ? submit : undefined };
+  });
+
+  const channels = new Map<string, AccountCount>();
+  for (const { account, submit } of matches) {
+    const shared = matches.filter((match) => match.submit === submit).length > 1;
+    const before = submit && !shared ? sessions.get(submit.sessionId)?.filter((e) => e.createdAt <= submit.createdAt) : undefined;
+    const channel = before ? channelOf(before) : "unmatched";
     const count = channels.get(channel) ?? { accounts: 0, verified: 0, connected: 0, paying: 0 };
     channels.set(channel, count);
     count.accounts++;

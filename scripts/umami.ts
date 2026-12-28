@@ -21,8 +21,7 @@ async function umami<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** Every event of the site, the docs and the console since `start`. */
-export async function umamiEvents(start: Date): Promise<UmamiEvent[]> {
+async function logIn(): Promise<string> {
   const { UMAMI_USER, UMAMI_PASS } = process.env;
   if (!UMAMI_USER || !UMAMI_PASS) throw new Error("Set UMAMI_USER and UMAMI_PASS");
   const { token } = await umami<{ token: string }>("/auth/login", {
@@ -30,26 +29,41 @@ export async function umamiEvents(start: Date): Promise<UmamiEvent[]> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ username: UMAMI_USER, password: UMAMI_PASS }),
   });
+  return token;
+}
 
-  const endAt = Date.now();
-  const eventsPage = (page: number) => {
-    const query = new URLSearchParams({
-      startAt: String(start.getTime()),
-      endAt: String(endAt),
-      page: String(page),
-      pageSize: String(PAGE_SIZE),
-    });
-    return umami<{ data: UmamiEvent[]; count: number; pageSize: number }>(`/websites/${WEBSITE_ID}/events?${query}`, {
-      headers: { authorization: `Bearer ${token}` },
-    });
-  };
+let session: Promise<string> | undefined;
 
-  const first = await eventsPage(1);
-  const events = first.data;
+/** Every row of a paged website endpoint since `start`. */
+async function rows<T>(endpoint: string, start: Date, params: Record<string, string> = {}): Promise<T[]> {
+  session ??= logIn();
+  const headers = { authorization: `Bearer ${await session}` };
+  const range = { ...params, startAt: String(start.getTime()), endAt: String(Date.now()), pageSize: String(PAGE_SIZE) };
+  const fetchPage = (page: number) =>
+    umami<{ data: T[]; count: number; pageSize: number }>(
+      `/websites/${WEBSITE_ID}/${endpoint}?${new URLSearchParams({ ...range, page: String(page) })}`,
+      { headers },
+    );
+
+  const first = await fetchPage(1);
+  const all = first.data;
   const pages = Math.ceil(first.count / (first.pageSize || PAGE_SIZE));
   for (let page = 2; page <= pages; page += PARALLEL) {
-    const batch = Array.from({ length: Math.min(PARALLEL, pages - page + 1) }, (_, i) => eventsPage(page + i));
-    for (const { data } of await Promise.all(batch)) events.push(...data);
+    const batch = Array.from({ length: Math.min(PARALLEL, pages - page + 1) }, (_, i) => fetchPage(page + i));
+    for (const { data } of await Promise.all(batch)) all.push(...data);
   }
-  return events;
+  return all;
+}
+
+/** Every event of the site, the docs and the console since `start`. */
+export const umamiEvents = (start: Date) => rows<UmamiEvent>("events", start);
+
+/** The ids of the sign-up and sign-in submits made with Google. Submits from before that button carry no method. */
+export async function googleSubmits(start: Date): Promise<Set<string>> {
+  const submits = await Promise.all(
+    ["signup_submit", "signin_submit"].map((eventName) =>
+      rows<{ eventId: string; propertyValues: string[] }>("event-data-pivot", start, { eventName }),
+    ),
+  );
+  return new Set(submits.flat().flatMap((submit) => (submit.propertyValues.includes("google") ? [submit.eventId] : [])));
 }

@@ -34,7 +34,7 @@ This applies if you use the console, contract Eccos Cloud, visit the website or 
 | **Help emails:** if you cannot connect a number, when it starts working or when you cancel | Helping you and improving | Legitimate interest (f) | While the account exists |
 | **Security:** attempts per IP address and a log of sensitive actions, with your identifier and without your email | Protecting the service | Legitimate interest (f) | Logs: 7 days |
 | **Technical errors:** message, stack trace, method and path. If your browser fails, Sentry receives the report from your IP address | Finding and fixing faults | Legitimate interest (f) | Up to 90 days |
-| **Use of the website and the console** (section 4) | Understanding and improving the product | Legitimate interest (f) | 25 months at most |
+| **Use of the website and the console** (section 4) | Understanding how people find us and improving the product | Legitimate interest (f) | 25 months at most |
 | **Emails you write to us** | Answering you | Steps prior to the contract (b) or legitimate interest (f) | As long as the matter lasts and the law requires |
 
 The account cannot be deleted from the console: ask for it at santi@eccos.chat.

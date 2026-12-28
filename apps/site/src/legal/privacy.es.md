@@ -34,7 +34,7 @@ Esto se aplica si usas la consola, contratas Eccos Cloud, visitas la web o nos e
 | **Correos de ayuda:** si no consigues conectar un número, cuando empieza a funcionar o cuando cancelas | Ayudarte y mejorar | Interés legítimo (f) | Mientras exista la cuenta |
 | **Seguridad:** intentos por dirección IP y registro de acciones sensibles, con tu identificador y sin tu correo | Proteger el servicio | Interés legítimo (f) | Registros: 7 días |
 | **Errores técnicos:** mensaje, traza, método y ruta. Si falla tu navegador, Sentry recibe el informe desde tu dirección IP | Encontrar y arreglar fallos | Interés legítimo (f) | Hasta 90 días |
-| **Uso de la web y la consola** (apartado 4) | Entender y mejorar el producto | Interés legítimo (f) | 25 meses como máximo |
+| **Uso de la web y la consola** (apartado 4) | Entender cómo nos conocen y mejorar el producto | Interés legítimo (f) | 25 meses como máximo |
 | **Correos que nos escribes** | Responderte | Medidas previas al contrato (b) o interés legítimo (f) | Lo que dure el asunto y exija la ley |
 
 La cuenta no se puede borrar desde la consola: pídelo a santi@eccos.chat.

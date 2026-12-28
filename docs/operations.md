@@ -1111,10 +1111,15 @@ What the numbers miss:
 A sign-up here is a form sent, not a verified account.
 
 `bun run ops:channel-accounts` counts accounts instead: per channel, how many were created in those
-weeks, verified their email, have an active number today and pay for it. It matches each account to
-the session that sent the sign-up form, or pressed Google on either page, just before it was created.
-With none or several at that moment it is `unmatched`: so are blocked trackers, Do Not Track and our
-own accounts. It also needs `apps/dashboard/wrangler.production.jsonc` and the remote binding of
+weeks, verified their email, are connected and pay. `connected` is an active WABA today, even with
+sends paused; `paying` is that and an `active` or `past_due` subscription, so not `cancelled` or
+`open`. People invited to a workspace are left out.
+
+It matches each account to the session that sent the form, or pressed Google on either page, just
+before it was created. With none, or more than one possible match, it is `unmatched`: so are blocked
+trackers and Do Not Track. Set `ANALYTICS_EXCLUDE_USER_IDS`, a comma-separated list like the
+console's secret, to leave out our own accounts and anyone who objects to the analytics (privacy
+policy 8.2). It also needs `apps/dashboard/wrangler.production.jsonc` and the remote binding of
 [Usage](#usage).
 
 The privacy policy (4.2) covers relating the two. Keep it to the totals it prints: store no channel
