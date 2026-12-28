@@ -3,6 +3,9 @@ import starlight from "@astrojs/starlight";
 import starlightLinksValidator from "starlight-links-validator";
 import starlightLlmsTxt from "starlight-llms-txt";
 
+// Same Umami website and `?nostats` opt-out as eccos.chat (apps/site/src/layouts/SiteLayout.astro).
+const OPT_OUT = `(function(){try{var m=/[?&]nostats(?:=([^&]*))?(?=&|$)/.exec(location.search);if(!m)return;if(m[1]==="0"||m[1]==="false")localStorage.removeItem("umami.disabled");else localStorage.setItem("umami.disabled","1")}catch(e){}})();`;
+
 export default defineConfig({
   site: "https://docs.eccos.chat",
   output: "static",
@@ -19,6 +22,17 @@ export default defineConfig({
         {
           tag: "link",
           attrs: { rel: "preload", href: "/assets/fonts/InterVariable.woff2", as: "font", type: "font/woff2", crossorigin: "" },
+        },
+        { tag: "script", content: OPT_OUT },
+        {
+          tag: "script",
+          attrs: {
+            defer: true,
+            src: "https://analytics.imsanti.dev/script.js",
+            "data-website-id": "907a5d9e-193a-43d7-a84e-cc73aba4df99",
+            "data-domains": "docs.eccos.chat",
+            "data-do-not-track": "true",
+          },
         },
       ],
       social: [{ icon: "github", label: "GitHub", href: "https://github.com/santigamo/eccos" }],

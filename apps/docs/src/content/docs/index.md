@@ -13,7 +13,7 @@ Meta WhatsApp Cloud API, so message bodies are Meta's own format
 
 ## Getting started
 
-1. Sign up at `app.eccos.chat`.
+1. Sign up at [app.eccos.chat](https://app.eccos.chat/signup).
 2. **Numbers**: connect a WhatsApp number with Meta Embedded Signup. Under **Where is your
    number?**, choose **In WhatsApp Business** to keep using the app on your phone alongside the API
    (coexistence), or **It's a new number**. The second option takes a number

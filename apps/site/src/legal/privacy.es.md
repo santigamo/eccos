@@ -1,6 +1,6 @@
 # Política de Privacidad de Eccos
 
-Versión 1.1, publicada el 24 de diciembre de 2026.
+Versión 1.2, publicada el 28 de diciembre de 2026.
 
 Este texto te informa. No es un contrato y no tienes que aceptarlo.
 
@@ -45,7 +45,7 @@ La cuenta no se puede borrar desde la consola: pídelo a santi@eccos.chat.
 
 4.2. En la consola te identifica un código seudónimo, un hash de tu identificador de usuario. No unimos ese código con las visitas que hiciste sin haber entrado en tu cuenta. Hasta el 24 de diciembre de 2026 sí las uníamos al registrarte o entrar, y esos datos se borran cuando acaba su plazo.
 
-4.3. No medimos los navegadores que envían «Do Not Track». También puedes desactivarlo en cada sitio abriendo https://eccos.chat/?nostats y https://app.eccos.chat/?nostats.
+4.3. No medimos los navegadores que envían «Do Not Track». También puedes desactivarlo en cada sitio abriendo https://eccos.chat/?nostats, https://docs.eccos.chat/?nostats y https://app.eccos.chat/?nostats.
 
 ## 5. Meta, cuando conectas un número
 
