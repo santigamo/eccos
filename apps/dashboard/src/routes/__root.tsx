@@ -44,7 +44,7 @@ import { normalizeSearchWabaId } from "../lib/search"
 import { PRE_WORKSPACE_ROUTES, hasWabaScope, requirementSatisfied } from "../lib/scope-requirements"
 import type { Bootstrap } from "../lib/bootstrap"
 import { rootRole } from "../lib/root-role"
-import { ShownWorkspaceContext, sameWorkspace, showRoot } from "../lib/shown-workspace"
+import { ShownWorkspaceContext, sameWorkspace, sessionMoved, showRoot } from "../lib/shown-workspace"
 import { StorageModeContext } from "../lib/storage-mode"
 import { THEME_STORAGE_KEY, syncThemeColor } from "../lib/theme"
 import { SupportEmail } from "../components/dashboard/failure-action"
@@ -113,6 +113,10 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // before routing for every request, so anonymous page loads are redirected
     // to /signin before this runs. Server functions fail closed in
     // src/auth/server-auth.ts. Public routes are also handled there.
+    //
+    // After another tab's switch nothing loads into this page, nor redirects it by the other
+    // workspace: the document loads again. Without the hash, which alone would not load it.
+    if (sessionMoved()) throw redirect({ href: location.pathname + location.searchStr, reloadDocument: true })
     const root = matches.find((m) => m.routeId === rootRouteId)
     const held = root?.status === "success" && !root.invalid ? (root.loaderData as RootState | undefined) : undefined
     if (held) return redirectFor(location, held)

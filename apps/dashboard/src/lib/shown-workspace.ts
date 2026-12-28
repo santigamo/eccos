@@ -16,21 +16,34 @@ interface RootRead {
   user?: { activeWorkspaceId: string | null } | null;
 }
 
-/** Where each tab leaves the workspace it shows, so the others look at once (`watchRootFreshness`). */
+/** Where each tab leaves the workspace it shows, for the others. */
 export const WORKSPACE_KEY = "eccos-workspace";
 let shownRoot: RootRead | undefined;
 
 /** What the browser shows now, from the root's component. */
 export function showRoot(root: RootRead): void {
+  // A user that could not be read is not another one.
+  if (!root.user) return;
   shownRoot = root;
   try {
-    if (root.user?.activeWorkspaceId) localStorage.setItem(WORKSPACE_KEY, root.user.activeWorkspaceId);
+    if (root.user.activeWorkspaceId) localStorage.setItem(WORKSPACE_KEY, root.user.activeWorkspaceId);
   } catch {}
 }
 
+/** Another tab shows another workspace: the session's is no longer this page's. */
+export function sessionMoved(): boolean {
+  const shown = shownRoot?.user?.activeWorkspaceId;
+  if (!shown) return false;
+  try {
+    return (localStorage.getItem(WORKSPACE_KEY) ?? shown) !== shown;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The root never changes workspace under a page: when another tab moved the session, this one loads again. The page
- * keeps what it shows meanwhile, and for good when the user stays to save a draft.
+ * The root never changes workspace under a page: this one loads again and keeps what it shows meanwhile. For what
+ * `sessionMoved` could not tell the root's guard: no storage, or a switch still loading in the other tab.
  */
 export function sameWorkspace<T extends RootRead>(read: T): T {
   const shown = shownRoot?.user?.activeWorkspaceId;

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { OAUTH_PAGES } from "../src/auth/pending-authorization";
 import { PUBLIC_PATHS } from "../src/auth/redirect-target";
 import { watchRootFreshness } from "../src/hooks/use-root-refresh";
 import { WORKSPACE_KEY } from "../src/lib/shown-workspace";
@@ -60,12 +61,12 @@ describe("watchRootFreshness", () => {
     expect(refreshes).toBe(0);
   });
 
-  test("never refreshes on a public auth page, so a reset token or half-filled form survives", () => {
+  test("never refreshes on a public auth page or an OAuth step, so a reset token or half-filled form survives", () => {
     const t = target("visible");
     let refreshes = 0;
     let path = "/reset-password";
     watchRootFreshness(t.win, t.doc, () => 0, () => path, () => refreshes++, 30_000, () => 999_999);
-    for (const page of PUBLIC_PATHS) {
+    for (const page of [...PUBLIC_PATHS, ...OAUTH_PAGES]) {
       path = page;
       t.fire("focus");
       t.fire("visibilitychange");
