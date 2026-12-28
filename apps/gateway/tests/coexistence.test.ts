@@ -16,6 +16,7 @@ import {
   verifiedOnboardingTypeFrom,
   syncUnavailableError,
   syncUnavailableMarker,
+  syncUnavailableReason,
 } from "../src/coexistence";
 
 const ONBOARDED_AT = 1_800_000_000_000;
@@ -316,6 +317,19 @@ describe("a verified non-coexistence number owes nothing", () => {
         now: ONBOARDED_AT + 1_000,
       }),
     ).toBe("initiated");
+  });
+});
+
+describe("the refusal stored in a request id", () => {
+  test.each(["already_synced", "history_sharing_off", "not_permitted"] as const)("%s is read back, with or without Meta's answer", (reason) => {
+    expect(syncUnavailableReason(syncUnavailableMarker(reason))).toBe(reason);
+    expect(syncUnavailableReason(syncUnavailableMarker(reason, "Meta #10: no permission"))).toBe(reason);
+  });
+
+  test("a marker with an unknown reason is not a refusal", () => {
+    for (const requestId of ["unavailable:", "unavailable:rate_limited", "unavailable:rate_limited|Meta #4: too many calls"]) {
+      expect(syncUnavailableReason(requestId)).toBeNull();
+    }
   });
 });
 

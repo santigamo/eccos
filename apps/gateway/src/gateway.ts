@@ -9,24 +9,28 @@ import { findTemplate } from "@eccos/core/templates";
 import type { EventOrigin, WhatsAppCallbackEvent } from "@eccos/core/types";
 import type {
   ConversationSummary,
+  ConversationOpts,
   CopilotSendError,
   CursorPage,
+  DeliveryListOpts,
   DeliveryRecord,
   EraseByPhoneResult,
   ErasureCounts,
   GatewayExport,
-  Health,
-  HealthSignals,
   HeldEvents,
+  CustomerIdRecord,
+  InboundListOpts,
   InboundRow,
   MessageDirection,
   MessageRecord,
   OperatorCounts,
+  OutboundListOpts,
   OutboundRow,
   OutboundSource,
   OutboundTrailEvent,
   RecentSends,
   RetryDeliveryResult,
+  RetryFailedResult,
   ScheduledCancelResult,
   SetWabaSubscriberInput,
   SubscriberConfig,
@@ -154,7 +158,7 @@ import {
 } from "./capability-evidence";
 import { type UsageFacts, usageFacts } from "./usage-facts";
 import { discardNotices, type PlatformNotice } from "./platform-notices";
-import { isEventBatch } from "./events-query";
+import { type EventsQuery, isEventBatch } from "./events-query";
 import {
   cutSendError,
   cutSendResult,
@@ -1709,7 +1713,7 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** Events with an id above `after`, oldest first. `next` is set only when another page waits.
    * Ids grow with `received_at`, so `since` becomes an id bound and every page stays a seek. */
-  listEventsAfter(opts: { after?: number; since?: number; type?: string; limit: number }): EventPage {
+  listEventsAfter(opts: EventsQuery): EventPage {
     let after = opts.after ?? 0;
     if (opts.since !== undefined) {
       const first = this.sql
@@ -1756,9 +1760,7 @@ export class EccosGateway extends DurableObject<Env> {
    * batch — correct, and deliberate: an event that has no delivery is neither
    * waiting nor forwarded nor failed, so it belongs in none of those views.
    */
-  listInbound(
-    opts: { limit?: number; before?: number; type?: string; deliveryStatus?: string; to?: string } = {},
-  ): InboundRow[] {
+  listInbound(opts: Omit<InboundListOpts, "wabaId"> = {}): InboundRow[] {
     const where = ["e.id < ?"];
     const params: unknown[] = [opts.before ?? Number.MAX_SAFE_INTEGER];
     if (opts.to !== undefined) {
@@ -1827,9 +1829,7 @@ export class EccosGateway extends DurableObject<Env> {
     return rows;
   }
 
-  listOutbound(
-    opts: { limit?: number; before?: number; status?: string; outcome?: "undelivered"; to?: string } = {},
-  ): OutboundRow[] {
+  listOutbound(opts: Omit<OutboundListOpts, "wabaId"> = {}): OutboundRow[] {
     const customer = opts.to === undefined ? undefined : this.customerMatch(opts.to);
     if (customer === null) return [];
     if (opts.outcome === "undelivered") {
@@ -2056,7 +2056,7 @@ export class EccosGateway extends DurableObject<Env> {
   /** One page of a conversation. The query runs newest-first so the cursor walks
    * backwards; the page is returned oldest-first. `(at, rowid)` orders the page, and
    * the cursor carries both, so messages sharing a second are never skipped. */
-  getConversation(opts: { waId: string; limit?: number; cursor?: string }): CursorPage<MessageRecord> {
+  getConversation(opts: Omit<ConversationOpts, "wabaId">): CursorPage<MessageRecord> {
     const limit = clampPage(opts.limit);
     const after = decodeCursor(opts.cursor);
     const rows = this.sql
@@ -2082,7 +2082,7 @@ export class EccosGateway extends DurableObject<Env> {
    * is not a system notice names the number and opens the window. With none, the
    * reply uses the newest number named on the returned page and no window is open.
    */
-  getThreadView(opts: { waId: string; limit?: number; cursor?: string }): ThreadView {
+  getThreadView(opts: Omit<ConversationOpts, "wabaId">): ThreadView {
     const page = this.getConversation(opts);
     const waId = this.customerKey(waIdOf(opts.waId));
     const name = this.sql.exec(`SELECT name FROM contacts WHERE wa_id = ?`, waId).toArray()[0]?.name;
@@ -2173,7 +2173,7 @@ export class EccosGateway extends DurableObject<Env> {
     return rows;
   }
 
-  listDeliveries(opts: { status?: string; limit?: number; before?: number } = {}): DeliveryRecord[] {
+  listDeliveries(opts: Omit<DeliveryListOpts, "wabaId"> = {}): DeliveryRecord[] {
     const before = opts.before ?? Number.MAX_SAFE_INTEGER;
     const limit = clampPage(opts.limit);
     const cols = "id, phone_number_id, status, attempts, last_error, next_attempt_at, created_at, finished_at, payload";
@@ -2311,7 +2311,7 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** `accountTarget`: the account has a target, which this WABA uses unless it has its own. */
-  getHealth(accountTarget = false): { health: Health; signals: HealthSignals } {
+  getHealth(accountTarget = false): ReturnType<typeof deriveHealth> {
     const now = Date.now();
     const hasTarget = accountTarget || this.localTarget() !== null;
     return deriveHealth(readHealthEvidence(this.sql, hasTarget, this.forwardCircuit(), now), now);
@@ -2361,7 +2361,7 @@ export class EccosGateway extends DurableObject<Env> {
    * Count and update run in one synchronous turn, so the reported number is the
    * number moved. One alarm wake; the drain takes ALARM_BATCH rows at a time.
    */
-  retryFailedDeliveries(from: number, to: number, storage?: StorageStamp): { requeued: number; skippedRedacted: number } {
+  retryFailedDeliveries(from: number, to: number, storage?: StorageStamp): RetryFailedResult {
     if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) {
       throw new Error("invalid retry window: from and to must be epoch ms with from <= to");
     }
@@ -2402,7 +2402,7 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** What the drain holds while the account is paused (`held` rows): every event, and the incoming messages among them. */
   /** The relay's health and held events for `caller`, or null when this object's data is not theirs. */
-  healthFor(caller: TargetCaller, hasTarget: boolean): { relay: { health: Health; signals: HealthSignals }; held: HeldEvents } | null {
+  healthFor(caller: TargetCaller, hasTarget: boolean): { relay: ReturnType<typeof deriveHealth>; held: HeldEvents } | null {
     if (!this.targetOwnedBy(caller)) return null;
     return { relay: this.getHealth(hasTarget), held: this.heldEvents() };
   }
@@ -3689,7 +3689,7 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** Records that a BSUID belongs to a phone number, and moves a conversation already
    * stored under the BSUID into the phone's, so one customer is one conversation. */
-  private learnCustomerPair(pair: { waId: string; userId: string } | null): void {
+  private learnCustomerPair(pair: CustomerIdRecord | null): void {
     if (!pair) return;
     const known = this.sql.exec(`SELECT wa_id FROM customer_ids WHERE user_id = ?`, pair.userId).toArray()[0];
     if (known?.wa_id === pair.waId) return;

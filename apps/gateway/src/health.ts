@@ -70,7 +70,7 @@ export function wabaHealth(
   account: { held: boolean; suspended: boolean },
   wabaSuspended: boolean,
   bulkPaused: boolean,
-  relay: { health: Health; signals: HealthSignals } | null,
+  relay: ReturnType<typeof deriveHealth> | null,
 ): { health: Health; reason: WabaHealthReason | null } {
   if (status === "failed" || status === "disconnected") return { health: "unhealthy", reason: "not_connected" };
   if (status === "pending" || relay === null) return { health: "degraded", reason: "setting_up" };

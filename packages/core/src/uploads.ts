@@ -1,18 +1,16 @@
-import { graphBaseUrl, type MetaAppConfig } from "./config-schema";
+import { graphBaseUrl, type GraphFailure, type MetaAppConfig } from "./config-schema";
 
 export interface UploadFile {
   mimeType: string;
   bytes: ArrayBuffer;
 }
 
-type Failure = { ok: false; status: number; error: unknown };
-
 /** Upload a template header's review sample through Meta's Resumable Upload API, which is addressed to the app. */
 export async function uploadTemplateSample(
   cfg: MetaAppConfig,
   appId: string,
   file: UploadFile,
-): Promise<{ ok: true; handle: string } | Failure> {
+): Promise<{ ok: true; handle: string } | GraphFailure> {
   const query = new URLSearchParams({
     file_name: fileName(file.mimeType),
     file_length: String(file.bytes.byteLength),
@@ -35,7 +33,7 @@ export async function uploadMessageMedia(
   cfg: MetaAppConfig,
   phoneNumberId: string,
   file: UploadFile,
-): Promise<{ ok: true; id: string } | Failure> {
+): Promise<{ ok: true; id: string } | GraphFailure> {
   const form = new FormData();
   form.set("messaging_product", "whatsapp");
   form.set("type", file.mimeType);
@@ -54,7 +52,7 @@ async function postGraph(
   path: string,
   headers: Record<string, string>,
   body?: ArrayBuffer | FormData,
-): Promise<{ ok: true; data: unknown } | Failure> {
+): Promise<{ ok: true; data: unknown } | GraphFailure> {
   try {
     const res = await (cfg.fetch ?? fetch)(`${graphBaseUrl(cfg)}/${path}`, {
       method: "POST",

@@ -1,17 +1,13 @@
-import type { ProvisioningStatus, SendState, WabaCapabilities } from "@eccos/gateway-contract";
+import type { SendState } from "@eccos/gateway-contract";
 import type { CapabilityEvidence } from "./capabilities";
 import type { CapabilityFacts } from "./capability-evidence";
+import type { WabaCapabilityRow } from "./control-plane";
 
 // The one-time backfill of WABAs connected before capabilities existed
 // (docs/operations.md#number-capabilities). Pure: the operator script prints it, and
 // `--apply` writes `evidence` only, so a number without evidence stays for the operator.
 
-export interface CapabilityReview {
-  accountId: string;
-  wabaId: string;
-  status: ProvisioningStatus;
-  capabilities: WabaCapabilities;
-  coexistenceRefused: boolean;
+export interface CapabilityReview extends WabaCapabilityRow {
   /** Null when the WABA's Durable Object could not be read. */
   facts: CapabilityFacts | null;
 }

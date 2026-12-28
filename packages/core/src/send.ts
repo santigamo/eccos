@@ -1,10 +1,10 @@
 import { isBsuid } from "./bsuid";
-import { graphBaseUrl, type MetaAppConfig } from "./config-schema";
+import { graphBaseUrl, type GraphFailure, type MetaAppConfig } from "./config-schema";
 
 export type SendResult =
   /** `waId` is the number Meta resolved the recipient to (the BSUID for a BSUID send); null if the response omits it. */
   | { ok: true; id: string; waId: string | null }
-  | { ok: false; status: number; error: unknown };
+  | GraphFailure;
 
 /**
  * Send a message through the Meta Cloud API. `body` is the caller-supplied Meta
@@ -33,7 +33,7 @@ export async function sendMessage(
 export async function markRead(
   cfg: MetaAppConfig,
   body: Record<string, unknown>,
-): Promise<{ ok: true } | Extract<SendResult, { ok: false }>> {
+): Promise<{ ok: true } | GraphFailure> {
   const answer = await postToMessages(cfg, body);
   if (!answer.ok) return answer;
   const { status, json } = answer;
@@ -43,7 +43,7 @@ export async function markRead(
 async function postToMessages(
   cfg: MetaAppConfig,
   body: Record<string, unknown>,
-): Promise<{ ok: true; status: number; json: unknown } | Extract<SendResult, { ok: false }>> {
+): Promise<{ ok: true; status: number; json: unknown } | GraphFailure> {
   const phoneNumberId = cfg.META_PHONE_NUMBER_ID;
   if (!phoneNumberId) {
     return { ok: false, status: 0, error: "META_PHONE_NUMBER_ID is not configured" };

@@ -66,6 +66,14 @@ describe("every template, in every language", () => {
     expect(new Set(ALL.map((t) => t.id)).size).toBe(ALL.length);
   });
 
+  test("every account email in the catalog is registered, in every language", () => {
+    const catalog: string[] = Object.keys(mail.en.accountTemplates).sort();
+    for (const locale of LOCALES) {
+      const registered: string[] = AUTH_TEMPLATES.filter((t) => t.locale === locale).map((t) => t.template);
+      expect(registered.sort()).toEqual(catalog);
+    }
+  });
+
   test("each uses exactly the variables the console sends", () => {
     for (const t of ALL) {
       const declared = [...TEMPLATE_VARIABLES[t.template]].sort();

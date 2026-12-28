@@ -43,25 +43,11 @@ import {
   providerTemplateId,
   recipientDomain,
   TEMPLATE_VARIABLES,
+  type MailEnv,
   type MailSender,
   type MailTemplateMessage,
   type SendOutcome,
 } from "./mail";
-
-/** Env bindings/secrets the adapter reads. Both are Worker secrets. */
-export interface ReccadoMailEnv {
-  /** Worker secret. */
-  RECCADO_API_KEY?: string;
-  /**
-   * Full message endpoint, e.g.
-   * `https://<host>/v1/mailboxes/<mailboxId>/transactional/messages`.
-   * A Worker secret rather than a var: it carries the provider host, and
-   * `apps/dashboard/wrangler.jsonc` lives in a public repo.
-   */
-  RECCADO_ENDPOINT?: string;
-  /** Sent as Reply-To when set, so a reply to a no-reply sender reaches support. */
-  SUPPORT_EMAIL?: string;
-}
 
 /**
  * The provider enforces a 100 KB body cap. We check it before sending so an
@@ -98,7 +84,7 @@ export class ReccadoMailSender implements MailSender {
   private readonly endpoint: string;
   private readonly replyTo: string | undefined;
 
-  constructor(env: ReccadoMailEnv) {
+  constructor(env: MailEnv) {
     const apiKey = env.RECCADO_API_KEY?.trim();
     if (!apiKey) {
       // Fail closed: a configured-but-unkeyed deployment must not boot.

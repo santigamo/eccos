@@ -21,7 +21,8 @@
 
 /** The header formats the console can fill from a link. LOCATION is not one of
  * them: it carries latitude/longitude/name/address rather than an asset. */
-export type TemplateHeaderMediaFormat = "image" | "video" | "document";
+const HEADER_MEDIA_FORMATS = ["image", "video", "document"] as const;
+export type TemplateHeaderMediaFormat = (typeof HEADER_MEDIA_FORMATS)[number];
 
 export type TemplateHeaderMedia =
   /** Public `https://` URL. Fetched by Meta, never by Eccos. */
@@ -309,7 +310,7 @@ export function analyzeTemplate(row: TemplateRow): TemplateSendability {
  * name), dynamic URL button values, and a media header link. */
 export interface TemplateValues {
   body?: string[] | Record<string, string>;
-  buttons?: { index: number; text: string; parameterName?: string }[];
+  buttons?: TemplateSendRequest["buttonParams"];
   headerMedia?: TemplateHeaderMedia;
 }
 
@@ -752,7 +753,11 @@ export interface TemplateContent {
   header?: TemplateHeaderInput;
   bodyText: string;
   bodyExamples?: string[];
+  /** Static text shown under the body. No placeholders. */
   footerText?: string;
+  /** URL buttons only, in order (one `BUTTONS` component, at most three). A
+   * `{{n}}` placeholder in `url` makes it dynamic and it then REQUIRES
+   * `exampleUrl`; a static URL carries none. */
   buttons?: { text: string; url: string; exampleUrl?: string }[];
 }
 
@@ -927,7 +932,6 @@ function validateHeaderMedia(value: unknown): TemplateHeaderMedia | null {
   return { format, link };
 }
 
-const HEADER_MEDIA_FORMATS: TemplateHeaderMediaFormat[] = ["image", "video", "document"];
 /** Meta's own cap is far higher; this is a sanity bound on operator input. */
 const MAX_HEADER_LINK_LENGTH = 2048;
 export const MAX_FILE_NAME_LENGTH = 240;

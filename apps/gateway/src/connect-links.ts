@@ -1,4 +1,10 @@
-import type { ConnectLinkSettlement, ConnectLinkSummary } from "@eccos/gateway-contract";
+import type {
+  ConnectLinkGrant,
+  ConnectLinkSettled,
+  ConnectLinkSettlement,
+  ConnectLinkSummary,
+  IssuedConnectLink,
+} from "@eccos/gateway-contract";
 import { sha256Hex, toBase64Url } from "./encoding";
 
 /**
@@ -43,13 +49,8 @@ CREATE INDEX IF NOT EXISTS idx_connect_links_account ON connect_links (account_i
 
 type Row = Record<string, unknown>;
 
-export interface ConnectLinkRow {
-  /** The selector: names the link to the gateway without being able to open it. */
-  linkId: string;
-  accountId: string;
-  creatorUserId: string;
-  state: "active" | "expired" | "used" | "revoked";
-}
+/** `linkId` is the selector: it names the link to the gateway without being able to open it. */
+export type ConnectLinkRow = Pick<ConnectLinkGrant, "linkId" | "accountId" | "creatorUserId" | "state">;
 
 function stateOf(row: Row, now: number): ConnectLinkRow["state"] {
   if (row.used_at !== null) return "used";
@@ -99,7 +100,7 @@ export async function issueConnectLink(
   creatorUserId: string,
   replace: boolean,
   now = Date.now(),
-): Promise<{ token: string; expiresAt: number } | "exists"> {
+): Promise<IssuedConnectLink | "exists"> {
   const selector = toBase64Url(crypto.getRandomValues(new Uint8Array(8)));
   const secret = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
   const hash = await sha256Hex(secret);
@@ -200,7 +201,7 @@ export function settleConnectLink(
   claimId: string,
   outcome: ConnectLinkSettlement,
   now = Date.now(),
-): { notify: boolean; state: ConnectLinkSummary["state"] | "revoked" } | null {
+): ConnectLinkSettled | null {
   const [selector = "", nonce = ""] = claimId.split(".");
   const row = bySelector(sql, selector);
   if (!row) return null;
