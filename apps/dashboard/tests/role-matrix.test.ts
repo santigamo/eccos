@@ -7,6 +7,7 @@ import { describe, expect, test } from "bun:test";
 import * as baseline from "@eccos/auth-baseline/permissions";
 import { roleAllows } from "../src/auth/identity";
 import * as consolePermissions from "../src/auth/permissions";
+import { ROLE_OPTIONS } from "../src/lib/member-roles";
 
 describe("the console's role matrix is the auth baseline's", () => {
   test.each(["GATEWAY_ACTIONS", "ac", "roles", "owner", "admin", "operator", "viewer"] as const)(
@@ -15,6 +16,14 @@ describe("the console's role matrix is the auth baseline's", () => {
       expect<unknown>(consolePermissions[name]).toBe(baseline[name]);
     },
   );
+});
+
+describe("the roles the console offers", () => {
+  test("every role of the baseline can be given, and owner never", () => {
+    const offered: string[] = [...ROLE_OPTIONS].sort();
+    const givable: string[] = Object.keys(baseline.roles).filter((role) => role !== "owner").sort();
+    expect(offered).toEqual(givable);
+  });
 });
 
 describe("refused actions", () => {

@@ -22,24 +22,10 @@
 import { isLocale, type Locale } from "../i18n/locales";
 import { AUTH_LINK_EXPIRY } from "../lib/auth-link-expiry";
 import { sha256Hex } from "../lib/sha256";
+import type { AccountTemplateKey, MailTemplateKey } from "../messages/mail/en";
 
 /** The transactional templates registered with the provider. */
-export type MailTemplate =
-  | "verify-email"
-  | "reset-password"
-  | "invite-member"
-  | "two-factor-code"
-  | "two-factor-changed"
-  | "connect-link-connected"
-  | "connect-link-failed"
-  | "funnel-recovery"
-  | "funnel-activated"
-  | "funnel-window-ending"
-  | "funnel-paused"
-  | "funnel-never-activated"
-  | "funnel-activation-nudge"
-  | "funnel-alert"
-  | "funnel-cancelled";
+export type MailTemplate = AccountTemplateKey | "connect-link-connected" | "connect-link-failed" | MailTemplateKey;
 
 /**
  * Declared variable sets, ONE CONSTANT PER TEMPLATE.
@@ -414,6 +400,6 @@ export interface MailEnv {
    * `apps/dashboard/wrangler.jsonc` is in a public repo.
    */
   RECCADO_ENDPOINT?: string;
-  /** Var: the support address, sent as Reply-To on auth mail when set. */
+  /** Var: the support address, sent as Reply-To on auth mail when set, so a reply to a no-reply sender reaches support. */
   SUPPORT_EMAIL?: string;
 }
