@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { countChannels, type UmamiEvent } from "../../../scripts/channels";
+import { type Account, countAccounts, countChannels, type UmamiEvent } from "../../../scripts/channels";
 
 const at = (sessionId: string, event: Partial<UmamiEvent> = {}): UmamiEvent => ({
+  id: crypto.randomUUID(),
   sessionId,
   createdAt: "2026-12-23T10:00:00.000Z",
   hostname: "eccos.chat",
@@ -52,5 +53,65 @@ describe("countChannels", () => {
   test("a session counts in the week it began, Sunday included", () => {
     const events = [at("a", { createdAt: "2026-12-27T23:59:00.000Z" }), at("a", { ...signup, createdAt: "2026-12-28T00:01:00.000Z" })];
     expect([...countChannels(events).keys()]).toEqual(["2026-12-21"]);
+  });
+});
+
+describe("countAccounts", () => {
+  const account = (time: string, created: Partial<Account> = {}): Account => ({
+    createdAt: `2026-12-23T${time}.000Z`,
+    google: false,
+    verified: false,
+    connected: false,
+    paying: false,
+    ...created,
+  });
+  const google = { ...signup, id: "google" };
+  const channels = (events: UmamiEvent[], ...accounts: Account[]) =>
+    Object.fromEntries([...countAccounts(events, accounts, new Set(["google"]))].map(([name, count]) => [name, count.accounts]));
+  const fromChatGPT = at("a", { urlQuery: "utm_source=chatgpt.com" });
+  const chatGPT = [fromChatGPT, at("a", signup)];
+
+  test("adds up what the accounts of a channel went on to do", () => {
+    const events = [...chatGPT, at("a", { ...signup, createdAt: "2026-12-23T12:00:00.000Z" })];
+    const accounts = [
+      account("10:05:02", { verified: true, connected: true, paying: true }),
+      account("12:00:02", { verified: true, connected: true }),
+      account("12:30:00"),
+    ];
+    expect(Object.fromEntries(countAccounts(events, accounts, new Set()))).toEqual({
+      ChatGPT: { accounts: 2, verified: 2, connected: 2, paying: 1 },
+      unmatched: { accounts: 1, verified: 0, connected: 0, paying: 0 },
+    });
+  });
+
+  test("matches only a submit just before the account, give or take the clocks", () => {
+    expect(channels(chatGPT, account("10:04:45"))).toEqual({ ChatGPT: 1 });
+    expect(channels(chatGPT, account("10:04:30"))).toEqual({ unmatched: 1 });
+    expect(channels(chatGPT, account("10:05:31"))).toEqual({ unmatched: 1 });
+  });
+
+  test("a source seen after signing up is not what brought the account", () => {
+    const later = at("a", { createdAt: "2026-12-23T10:05:01.000Z", referrerDomain: "github.com" });
+    expect(channels([at("a", signup), later], account("10:05:02"))).toEqual({ "unknown: console": 1 });
+  });
+
+  test("Google goes with Google, from either page, and takes longer than the form", () => {
+    for (const eventName of ["signup_submit", "signin_submit"]) {
+      const events = [fromChatGPT, at("a", { ...google, eventName })];
+      expect(channels(events, account("10:07:59", { google: true }))).toEqual({ ChatGPT: 1 });
+      expect(channels(events, account("10:08:01", { google: true }))).toEqual({ unmatched: 1 });
+      expect(channels(events, account("10:05:02"))).toEqual({ unmatched: 1 });
+    }
+    expect(channels(chatGPT, account("10:05:02", { google: true }))).toEqual({ unmatched: 1 });
+    const signin = at("a", { ...signup, eventName: "signin_submit" });
+    expect(channels([fromChatGPT, signin], account("10:05:02"))).toEqual({ unmatched: 1 });
+  });
+
+  test("a repeated submit is one session; two sessions, or two accounts for one submit, are not guessed", () => {
+    expect(channels([...chatGPT, at("a", signup)], account("10:05:02"))).toEqual({ ChatGPT: 1 });
+    expect(channels([...chatGPT, at("b", signup)], account("10:05:02"))).toEqual({ unmatched: 1 });
+    expect(channels(chatGPT, account("10:05:02"), account("10:05:20"))).toEqual({ unmatched: 2 });
+    const again = at("a", { ...signup, createdAt: "2026-12-23T10:05:15.000Z" });
+    expect(channels([...chatGPT, again], account("10:05:02"), account("10:05:17"))).toEqual({ ChatGPT: 2 });
   });
 });

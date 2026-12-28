@@ -1101,14 +1101,29 @@ the site in the same session: someone passed them the link, or they had seen Ecc
 
 What the numbers miss:
 
-- A new account made with Google from `/signin` counts as a sign-in, so its session is left out.
+- A new account made with Google from `/signin` counts as a sign-in, so its session is left out here
+  (`ops:channel-accounts` counts it).
 - A customer already signed in to the console who opens the site or the docs counts as a visit.
 - A tagged link straight to the console shows as `0/1` if they sign up, and not at all if they leave.
 - Umami keeps a session for a calendar month and it counts in the week it began, so a past week can
   still gain sign-ups. In the first week shown, a session that began earlier may have lost its source.
 
-It counts anonymous sessions only. Never join them to an account, by time, device or `distinctId`:
-the privacy policy (4.2) says we do not. A sign-up here is a form sent, not a verified account.
+A sign-up here is a form sent, not a verified account.
+
+`bun run ops:channel-accounts` counts accounts instead: per channel, how many were created in those
+weeks, verified their email, are connected and pay. `connected` is an active WABA today, even with
+sends paused; `paying` is that and an `active` or `past_due` subscription, so not `cancelled` or
+`open`. People invited to a workspace are left out.
+
+It matches each account to the session that sent the form, or pressed Google on either page, just
+before it was created. With none, or more than one possible match, it is `unmatched`: so are blocked
+trackers and Do Not Track. Set `ANALYTICS_EXCLUDE_USER_IDS`, a comma-separated list like the
+console's secret, to leave out our own accounts and anyone who objects to the analytics (privacy
+policy 8.2). It also needs `apps/dashboard/wrangler.production.jsonc` and the remote binding of
+[Usage](#usage).
+
+The privacy policy (4.2) covers relating the two. Keep it to the totals it prints: store no channel
+per account.
 
 ## Follow-ups
 
