@@ -1,3 +1,4 @@
+import type { TemplateStatusUpdate } from "@eccos/core/template-status";
 import type { WabaDisconnectReason } from "@eccos/gateway-contract";
 import { REDACTED_PAYLOAD } from "./retention";
 
@@ -26,16 +27,8 @@ export type PlatformNotice =
   | { type: "waba_disconnected"; at: number; reason: WabaDisconnectReason }
   /** The operator's suspension of the WABA (`waba-suspension.ts`). Its reason is never told. */
   | { type: "waba_suspended" | "waba_unsuspended"; at: number }
-  | {
-      type: "template_status";
-      at: number;
-      templateId: string;
-      name: string;
-      language: string;
-      /** Meta's event, verbatim: `APPROVED`, `REJECTED`, `PAUSED`, `DISABLED`, `FLAGGED`... */
-      status: string;
-      reason?: string;
-    };
+  /** `status` is Meta's event, verbatim. */
+  | ({ type: "template_status"; at: number } & Omit<TemplateStatusUpdate, "wabaId" | "at">);
 
 export const WABA_NOTICE_HANDOFFS_SCHEMA = `CREATE TABLE IF NOT EXISTS waba_notice_handoffs (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,

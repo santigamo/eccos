@@ -11,7 +11,7 @@ import { type UploadFile, uploadTemplateSample } from "@eccos/core/uploads";
 import type { UploadTemplateSampleInput } from "@eccos/gateway-contract";
 
 export type HeaderSample =
-  | { ok: true; header?: { format: TemplateHeaderMediaFormat; handle: string } }
+  | { ok: true; header?: Extract<TemplateHeaderInput, { handle: string }> }
   | { ok: false; code: "sample_unavailable" }
   | { ok: false; code: "graph"; status: number; error: unknown };
 

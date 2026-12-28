@@ -1,7 +1,13 @@
 import { isBsuid } from "@eccos/core/bsuid";
 import type { TemplateCopy } from "@eccos/core/template-copy";
 import type { MessageContent, WhatsAppCallbackEvent } from "@eccos/core/types";
-import type { MessageDirection, MessageOrigin, MessageRecord, MessageStatus } from "@eccos/gateway-contract";
+import type {
+  CustomerIdRecord,
+  MessageDirection,
+  MessageOrigin,
+  MessageRecord,
+  MessageStatus,
+} from "@eccos/gateway-contract";
 
 /** One row of the `messages` table, as the write paths produce it. */
 export interface NewMessage {
@@ -21,7 +27,7 @@ export interface NewMessage {
 /** A status callback: the message it names and the status it moves that message to. */
 export interface StatusUpdate {
   id: string;
-  status: "sent" | "delivered" | "read" | "failed";
+  status: MessageStatus;
   error: string | null;
 }
 
@@ -46,7 +52,7 @@ export function waIdOf(id: string): string {
 }
 
 /** The phone number and BSUID one event names for the same customer; null unless it names both. */
-export function customerPairOf(ev: WhatsAppCallbackEvent): { waId: string; userId: string } | null {
+export function customerPairOf(ev: WhatsAppCallbackEvent): CustomerIdRecord | null {
   const [id, userId] =
     ev.type === "reply" || ev.type === "message"
       ? [ev.from, ev.fromUserId]
@@ -57,7 +63,7 @@ export function customerPairOf(ev: WhatsAppCallbackEvent): { waId: string; userI
 }
 
 /** A phone/BSUID pair, when `id` is a phone number and `userId` a BSUID. */
-export function pairOf(id: unknown, userId: unknown): { waId: string; userId: string } | null {
+export function pairOf(id: unknown, userId: unknown): CustomerIdRecord | null {
   if (typeof id !== "string" || typeof userId !== "string" || isBsuid(id) || !isBsuid(userId)) return null;
   const waId = waIdOf(id);
   return waId === "" ? null : { waId, userId };
