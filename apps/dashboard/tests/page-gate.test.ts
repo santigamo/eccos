@@ -13,6 +13,7 @@ import {
   serverFnSignIn,
   signInRedirect,
 } from "../src/auth/page-gate";
+import { installAnalyticsHooks } from "../src/lib/analytics";
 
 const ORIGIN = "https://app.eccos.chat";
 const SERVER_FN_ACCEPT = "application/x-tss-framed, application/x-ndjson, application/json";
@@ -42,6 +43,18 @@ describe("signInRedirect", () => {
     const res = signInRedirect(new Request(`${ORIGIN}/numbers?wabaId=1`));
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe("/signin?redirect=%2Fnumbers%3FwabaId%3D1");
+  });
+
+  test("the visit's source and the analytics opt-out stay where the tracker reads them", () => {
+    const location = (path: string) => signInRedirect(new Request(`${ORIGIN}${path}`)).headers.get("location");
+    expect(location("/?utm_source=chatgpt.com&wabaId=1")).toBe(
+      "/signin?redirect=%2F%3Futm_source%3Dchatgpt.com%26wabaId%3D1&utm_source=chatgpt.com",
+    );
+    const optOut = new URL(location("/?nostats") ?? "", ORIGIN);
+    const stored: string[] = [];
+    const win = { location: optOut, localStorage: { setItem: (key: string) => stored.push(key) } };
+    installAnalyticsHooks(win as unknown as Window, "hook");
+    expect(stored).toEqual(["umami.disabled"]);
   });
 
   test("a non-page path gets a bare /signin", () => {

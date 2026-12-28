@@ -1081,6 +1081,27 @@ or `none`. Someone who only reads the inbox and answers from the WhatsApp Busine
 only `lastSession` hints at it. The output holds organization names and ids, never phone numbers
 or content: keep it off shared disks.
 
+## Channels
+
+`scripts/ops-channels.ts` prints, per week and channel, how many new visitors came to eccos.chat
+and docs.eccos.chat and how many sessions sent the sign-up form (`visits/sign-ups`):
+
+```bash
+bun run ops:channels        # 8 weeks; `-- 12` for 12
+```
+
+It reads Umami with `UMAMI_USER` and `UMAMI_PASS` (a view-only account is enough), from the
+environment or `~/.config/umami-api/env`. A session's channel is its first `utm_source` or outside
+referrer. Umami's own channels count ChatGPT as direct, because it sends a `utm_source` and no
+referrer. Sessions that sign in without signing up, and the towns that are only a data center, are
+left out.
+
+`unknown: site` came to a page of ours with no source. `unknown: console` signed up with no visit to
+the site in the same session: someone passed them the link, or they had seen Eccos on another device.
+
+It counts anonymous sessions only. Never join them to an account, by time, device or `distinctId`:
+the privacy policy (4.2) says we do not. A sign-up here is a form sent, not a verified account.
+
 ## Follow-ups
 
 - No alerting is wired up (no email/Slack/PagerDuty on sustained `readiness_check` 503s or a

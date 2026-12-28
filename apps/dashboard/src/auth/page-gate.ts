@@ -57,8 +57,15 @@ export function signInRedirect(request: Request): Response {
   const url = new URL(request.url);
   const location = OAUTH_PAGES.has(url.pathname)
     ? withPendingAuthorization("/signin", url.search)
-    : signInHref(`${url.pathname}${url.search}`);
+    : withAnalyticsParams(signInHref(`${url.pathname}${url.search}`), url.searchParams);
   return new Response(null, { status: 302, headers: { location, ...NO_STORE } });
+}
+
+/** The tracker on /signin reads only its own query: inside `redirect` the visit's source and `?nostats` are lost. */
+function withAnalyticsParams(href: string, search: URLSearchParams): string {
+  const kept = new URLSearchParams([...search].filter(([key]) => key === "nostats" || key.startsWith("utm_")));
+  if (kept.size === 0) return href;
+  return `${href}${href.includes("?") ? "&" : "?"}${kept}`;
 }
 
 /**

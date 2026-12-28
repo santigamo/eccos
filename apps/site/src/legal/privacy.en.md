@@ -45,7 +45,7 @@ The account cannot be deleted from the console: ask for it at santi@eccos.chat.
 
 4.2. In the console you are identified by a pseudonymous code, a hash of your user identifier. We do not link that code to the visits you made without being signed in. Until 24 December 2026 we did link them when you signed up or signed in, and that data is deleted when its period ends.
 
-4.3. We do not measure browsers that send "Do Not Track". You can also turn it off on each site by opening https://eccos.chat/?nostats and https://app.eccos.chat/?nostats.
+4.3. We do not measure browsers that send "Do Not Track". You can also turn it off on each site by opening https://eccos.chat/?nostats, https://docs.eccos.chat/?nostats and https://app.eccos.chat/?nostats.
 
 ## 5. Meta, when you connect a number
 
