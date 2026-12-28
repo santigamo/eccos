@@ -6,7 +6,7 @@
  * `src/messages/mail`.
  */
 import type { Locale } from "../i18n/locales";
-import type { AccountCommon, AccountTemplateCopy } from "../messages/mail/en";
+import type { AccountCommon, AccountTemplateCopy, AccountTemplateKey } from "../messages/mail/en";
 import type { RenderedTemplate } from "./mail-layout";
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
@@ -53,7 +53,7 @@ ${notice}<br><br>
 ${tagline}
 </td></tr>`;
 
-export type AccountKind = "verify-email" | "reset-password" | "invite-member" | "two-factor-code" | "two-factor-changed";
+export type AccountKind = AccountTemplateKey;
 
 export function renderAccountTemplate(kind: AccountKind, copy: AccountTemplateCopy, common: AccountCommon, locale: Locale): RenderedTemplate {
   const urlVar = kind === "invite-member" ? "accept_url" : "url";

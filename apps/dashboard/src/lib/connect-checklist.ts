@@ -4,8 +4,8 @@ import type { ExclusiveBlocker } from "./connect-trouble";
 export const CHECKS = ["admin", "app", "meta-ai", "page", "provider"] as const;
 export type Check = (typeof CHECKS)[number];
 
-export type Answer = "yes" | "no" | "unsure";
-export const ANSWERS: readonly Answer[] = ["yes", "no", "unsure"];
+export const ANSWERS = ["yes", "no", "unsure"] as const;
+export type Answer = (typeof ANSWERS)[number];
 export type Answers = Partial<Record<Check, Answer>>;
 
 /** Checks with a fix card of their own; the others explain themselves in one line. */

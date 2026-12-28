@@ -42,6 +42,8 @@
  * testable on its own; the HTTP shape lives in `src/meta/smb-app-data.ts`.
  */
 
+import type { CoexistenceResource, CoexistenceSyncStatus, WabaOnboardingType } from "@eccos/gateway-contract";
+
 /**
  * How a WABA came to be registered. `coexistence` means the WhatsApp Business
  * app onboarding flow; `standard` is every other path (the admin registration
@@ -58,7 +60,7 @@
  * for and the verification is what came of it, and an onboarding where they
  * disagree is precisely the case an operator needs to be able to see.
  */
-export type WabaOnboardingType = "standard" | "coexistence";
+export type { WabaOnboardingType };
 
 export const WABA_ONBOARDING_TYPES: readonly WabaOnboardingType[] = [
   "standard",
@@ -132,65 +134,40 @@ export const NOT_COEXISTENCE_ERROR =
   "Meta reports this number is not a WhatsApp Business app (coexistence) number, so the contacts and message-history syncs were not requested; the number works as an ordinary Cloud API number";
 
 /**
- * Where a WABA stands on the coexistence synchronisation Meta requires.
+ * Where a WABA stands on the coexistence synchronisation Meta requires; the
+ * contract says what each state means.
  *
- * - `not_applicable` — not a coexistence onboarding; nothing is owed.
- * - `pending` — owed, not yet initiated, and the window is still open.
- * - `initiated` — both contacts and message history have been initiated.
- * - `unconfirmed` — a sync was issued and Meta never confirmed it. Terminal:
- *   each sync is allowed once, so it cannot be safely retried.
- * - `unavailable` — every sync is settled and Meta refused at least one
- *   (see `SyncUnavailableReason`). Terminal, and not a
- *   failure: the number works, the refused data is just not coming.
- * - `not_coexistence` — Eccos recorded a coexistence onboarding and Meta says
- *   the number is not one, so nothing was issued and nothing is owed. Terminal,
- *   but *not* a failure: the number is a working Cloud API number.
- * - `expired` — the 24-hour window closed with the history sync not initiated.
- *   Terminal: Meta's remedy is offboarding the customer.
+ * In `unavailable` (see `SyncUnavailableReason`) the number works and the refused
+ * data is just not coming; in `not_coexistence` it is a working Cloud API number.
  */
-export type CoexistenceSyncStatus =
-  | "not_applicable"
-  | "pending"
-  | "initiated"
-  | "unconfirmed"
-  | "unavailable"
-  | "not_coexistence"
-  | "expired";
+export type { CoexistenceSyncStatus };
 
 /**
  * Durable coexistence state of one WABA.
  *
- * The two timestamps are `*StartedAt`, not `*SyncedAt`, and the distinction is
- * the whole safety property. Meta allows each sync exactly once per phone
+ * The two timestamps are `*StartedAt`, not `*SyncedAt` (epoch ms, null while the
+ * request has never been *issued*), and the distinction is the whole safety property. Meta allows each sync exactly once per phone
  * number; a second attempt is error `2593107` (maximum syncs exceeded), which
  * Meta says can only be redone through offboarding and a new onboarding. So
  * the moment Eccos is *about to* call is the moment it records — before the
  * request goes out — and a recorded start is never re-attempted,
  * whatever the response was or failed to be. Acceptance is the separate fact,
- * carried by the request id Meta returns.
+ * carried by the request id Meta returns, its support reference for the sync.
+ *
+ * `verifiedOnboardingType` is sticky once written: it is a fact about a completed
+ * onboarding, not a status that moves.
  */
-export interface CoexistenceState {
-  onboardingType: WabaOnboardingType;
-  /**
-   * The onboarding Meta says the number actually has, or null while it has not
-   * been read yet. Sticky once written: it is a fact about a completed
-   * onboarding, not a status that moves.
-   */
-  verifiedOnboardingType: WabaOnboardingType | null;
-  status: CoexistenceSyncStatus;
-  /** Epoch ms by which message history must have been initiated; null when nothing is owed. */
-  deadlineAt: number | null;
-  /** Epoch ms the contacts sync request was *issued*; null while it never has been. */
-  contactsStartedAt: number | null;
-  /** Meta's support reference for the accepted contacts sync, or null. */
-  contactsRequestId: string | null;
-  /** Epoch ms the message-history sync request was *issued*; null while it never has been. */
-  historyStartedAt: number | null;
-  /** Meta's support reference for the accepted history sync, or null. */
-  historyRequestId: string | null;
-  /** Last failure reason for the sync step, or null. */
-  error: string | null;
-}
+export type CoexistenceState = CoexistenceResource;
+
+/** Which of the two coexistence syncs a call refers to. */
+export type CoexistenceSyncKind = "contacts" | "history";
+
+/** What has been issued and what Meta answered, for an onboarding of this type. */
+type IssuedSyncs = Pick<
+  CoexistenceState,
+  "onboardingType" | "contactsStartedAt" | "contactsRequestId" | "historyStartedAt" | "historyRequestId"
+>;
+type VerifiedSyncs = IssuedSyncs & Partial<Pick<CoexistenceState, "verifiedOnboardingType">>;
 
 /**
  * Meta's window: message-history synchronisation must be initiated within 24
@@ -303,16 +280,9 @@ export class HistorySyncWindowExpiredError extends Error {
  *  - nothing issued and the window gone → `expired`;
  *  - otherwise still `pending`.
  */
-export function coexistenceSyncStatus(input: {
-  onboardingType: WabaOnboardingType;
-  verifiedOnboardingType?: WabaOnboardingType | null;
-  contactsStartedAt: number | null;
-  contactsRequestId: string | null;
-  historyStartedAt: number | null;
-  historyRequestId: string | null;
-  deadlineAt: number | null;
-  now: number;
-}): CoexistenceSyncStatus {
+export function coexistenceSyncStatus(
+  input: VerifiedSyncs & Pick<CoexistenceState, "deadlineAt"> & { now: number },
+): CoexistenceSyncStatus {
   if (input.onboardingType !== "coexistence") return "not_applicable";
   const contactsDone = input.contactsRequestId !== null;
   const historyDone = input.historyRequestId !== null;
@@ -344,14 +314,7 @@ export function coexistenceSyncStatus(input: {
  * later attempt short-circuits here, rather than re-asking Meta a question that
  * has already been answered.
  */
-export function coexistenceSyncOutstanding(state: {
-  onboardingType: WabaOnboardingType;
-  verifiedOnboardingType?: WabaOnboardingType | null;
-  contactsStartedAt: number | null;
-  contactsRequestId: string | null;
-  historyStartedAt: number | null;
-  historyRequestId: string | null;
-}): boolean {
+export function coexistenceSyncOutstanding(state: VerifiedSyncs): boolean {
   if (state.onboardingType !== "coexistence") return false;
   if (state.verifiedOnboardingType === "standard") return false;
   const pendingContacts = state.contactsStartedAt === null;
@@ -363,19 +326,15 @@ export function coexistenceSyncOutstanding(state: {
  * True when a request was issued and never confirmed — the state that must fail
  * the WABA terminally rather than back off into another attempt.
  */
-export function coexistenceSyncSpentUnconfirmed(state: {
-  onboardingType: WabaOnboardingType;
-  contactsStartedAt: number | null;
-  contactsRequestId: string | null;
-  historyStartedAt: number | null;
-  historyRequestId: string | null;
-}): boolean {
+export function coexistenceSyncSpentUnconfirmed(state: IssuedSyncs): boolean {
   if (state.onboardingType !== "coexistence") return false;
   return (
     (state.contactsStartedAt !== null && state.contactsRequestId === null) ||
     (state.historyStartedAt !== null && state.historyRequestId === null)
   );
 }
+
+const SYNC_UNAVAILABLE_REASONS = ["already_synced", "history_sharing_off", "not_permitted"] as const;
 
 /**
  * Why Meta refused a sync in a way that settles it: `already_synced` is
@@ -384,13 +343,7 @@ export function coexistenceSyncSpentUnconfirmed(state: {
  * permission refusal (`#10`, `#200`-`#299`), recorded by the saga or by an
  * operator.
  */
-export type SyncUnavailableReason = "already_synced" | "history_sharing_off" | "not_permitted";
-
-const SYNC_UNAVAILABLE_REASONS: readonly SyncUnavailableReason[] = [
-  "already_synced",
-  "history_sharing_off",
-  "not_permitted",
-];
+export type SyncUnavailableReason = (typeof SYNC_UNAVAILABLE_REASONS)[number];
 
 /**
  * A refusal is stored in the sync's request-id column under this prefix, so a

@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { GATEWAY_ACTIONS, roles } from "@eccos/auth-baseline/permissions";
-import { AGENT_SCOPES, MCP_SCOPES, copilotResource, type AgentAction, type AuthorizeResult, type MemberRole } from "../src/index";
+import {
+  AGENT_SCOPES,
+  MCP_SCOPES,
+  copilotResource,
+  type AgentAction,
+  type AuthorizeResult,
+  type CopilotActor,
+  type CopilotAuthorizeResult,
+  type MemberRole,
+} from "../src/index";
 
 describe("console contract vocabulary", () => {
   test("every agent action is granted by exactly one scope", () => {
@@ -31,10 +40,26 @@ describe("console contract vocabulary", () => {
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 const rolesExact: Equal<MemberRole, "owner" | "admin" | "operator" | "viewer"> = true;
 const actionsExact: Equal<AgentAction, "view" | "operate" | "send" | "configure" | "administer"> = true;
+const copilotActorExact: Equal<
+  CopilotActor,
+  {
+    userId: string;
+    organizationId: string;
+    accountId: string;
+    role: MemberRole;
+    sessionId: string;
+    stepUpUntil: number | null;
+    timeZone: string | null;
+  }
+> = true;
+const copilotRefusalsExact: Equal<
+  Extract<CopilotAuthorizeResult, { ok: false }>["code"],
+  "invalid_token" | "not_a_member" | "no_account"
+> = true;
 // @ts-expect-error erase is never an agent action
 const erase: AgentAction = "erase";
 // @ts-expect-error a refusal carries no actor
 const refusedWithActor: AuthorizeResult = { ok: false, code: "revoked", actor: {} };
 // @ts-expect-error refusals are named by code
 const refusedByReason: AuthorizeResult = { ok: false, reason: "revoked" };
-void [rolesExact, actionsExact, erase, refusedWithActor, refusedByReason];
+void [rolesExact, actionsExact, copilotActorExact, copilotRefusalsExact, erase, refusedWithActor, refusedByReason];

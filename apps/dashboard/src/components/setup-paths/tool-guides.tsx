@@ -2,10 +2,9 @@ import { CodeXmlIcon, type LucideIcon, PlugIcon } from "lucide-react";
 import type { Choice } from "./choice-list";
 import type { SetupCopy } from "../../messages/setup";
 
-export type Tool = "make" | "n8n" | "zapier" | "other";
-
 /** What each tool's guide says lives in messages/setup; what never changes with the language lives here. */
-export const TOOL_IDS: Tool[] = ["make", "n8n", "zapier", "other"];
+export const TOOL_IDS = ["make", "n8n", "zapier", "other"] as const;
+export type Tool = (typeof TOOL_IDS)[number];
 
 const ICONS: Record<Tool, LucideIcon> = { make: PlugIcon, n8n: PlugIcon, zapier: PlugIcon, other: CodeXmlIcon };
 

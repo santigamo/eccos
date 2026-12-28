@@ -1,5 +1,7 @@
 import { graphBaseUrl, type CoreConfig } from "@eccos/core/config-schema";
 import { GRAPH_CODE_OAUTH } from "@eccos/core/send";
+import type { PhoneNumberOnboardingEvidence } from "../coexistence";
+import type { PhoneQualityRead } from "../phone-quality";
 
 type MetaAppConfig = Pick<CoreConfig, "META_GRAPH_VERSION" | "META_APP_SECRET" | "META_APP_ID">;
 type MetaGraphConfig = Pick<CoreConfig, "META_GRAPH_VERSION">;
@@ -175,16 +177,11 @@ export async function listPhoneNumbers(
  * Throws `MetaGraphError` on a non-2xx. The caller must treat a throw as "not
  * known yet" and try again later; it must never treat it as a verdict.
  */
-export interface PhoneNumberOnboarding {
-  isOnBizApp: boolean | null;
-  platformType: string | null;
-}
-
 export async function getPhoneNumberOnboarding(
   cfg: MetaGraphConfig,
   phoneNumberId: string,
   token: string,
-): Promise<PhoneNumberOnboarding> {
+): Promise<PhoneNumberOnboardingEvidence> {
   const url = `${graphBaseUrl(cfg)}/${encodeURIComponent(phoneNumberId)}?fields=is_on_biz_app%2Cplatform_type`;
   const res = await fetch(url, {
     headers: { authorization: `Bearer ${token}` },
@@ -451,16 +448,7 @@ export async function readPhoneQuality(
   cfg: MetaGraphConfig,
   wabaId: string,
   token: string,
-): Promise<
-  {
-    phoneNumberId: string;
-    rating: string | null;
-    limit: string | null;
-    status: string | null;
-    platformType: string | null;
-    isOnBizApp: boolean | null;
-  }[]
-> {
+): Promise<Required<PhoneQualityRead>[]> {
   const records = await phoneNumberRecords(
     cfg,
     wabaId,

@@ -35,17 +35,18 @@ import { getControlPlaneStub } from "./control-plane-stub";
 import { AWAITING_PHONE_NUMBER_ERROR } from "./provisioning-messages";
 import { SUBSCRIPTION_REQUIRED_ERROR } from "./connect-policy";
 import { checkWaba } from "./meta-check";
-import type { SyncUnavailableReason, WabaOnboardingType } from "./coexistence";
+import type { CoexistenceSyncKind, SyncUnavailableReason, WabaOnboardingType } from "./coexistence";
 import type {
   AccountWaba,
   CoexistenceSyncProgress,
   PhoneRecord,
   ProvisioningFailure,
+  ProvisioningFailureKind,
   WabaProvisioningClaim,
 } from "./control-plane";
 import type { ProvisioningStatus } from "@eccos/gateway-contract";
 
-type ProvisioningStage = "configuration" | "meta" | "gateway" | "coexistence";
+type ProvisioningStage = Extract<ProvisioningFailureKind, "configuration" | "meta" | "gateway" | "coexistence">;
 
 /**
  * Raised when a WABA is connected and subscribed but has no business phone
@@ -97,7 +98,7 @@ function metaAnswer(error: unknown): string | undefined {
 function logSyncFailure(
   claim: WabaProvisioningClaim,
   phoneNumberId: string,
-  syncKind: "contacts" | "history",
+  syncKind: CoexistenceSyncKind,
   error: unknown,
 ): void {
   const meta = error instanceof MetaGraphError ? error : null;
