@@ -10,14 +10,7 @@ export const PHONE_QUALITY_COLUMNS = {
 } as const;
 
 /** One number as Graph's `phone_numbers` edge gives it. */
-export interface PhoneQualityRead {
-  phoneNumberId: string;
-  rating: string | null;
-  limit: string | null;
-  status?: string | null;
-  platformType?: string | null;
-  isOnBizApp?: boolean | null;
-}
+export type PhoneQualityRead = Omit<PhoneQuality, "updatedAt">;
 
 /** Stores the read for the WABA's registered numbers; returns the ratings stored. */
 export function storeQuality(sql: SqlStorage, wabaId: string, read: PhoneQualityRead[], now: number): (string | null)[] {
