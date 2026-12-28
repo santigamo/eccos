@@ -5,11 +5,10 @@
 //   bun run ops:usage
 import { execFileSync } from "node:child_process";
 import { getPlatformProxy } from "wrangler";
+import type { GatewayRPC } from "../apps/gateway/src/rpc.ts";
 import { type UsageReview, type UsageWeek, usageProfile } from "../apps/gateway/src/usage-facts.ts";
 
-interface Operator {
-  reviewUsage(): Promise<UsageReview[]>;
-}
+type Operator = Pick<GatewayRPC, "reviewUsage">;
 
 interface Organization {
   id: string;

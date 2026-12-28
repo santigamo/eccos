@@ -1,0 +1,12 @@
+{
+  // The operator scripts, typed against GatewayRPC: they need the Workers types `wrangler types`
+  // generates first. The deploy preflight has its own config (tsconfig.preflight.json): it imports
+  // console code that needs DOM, which clashes with those types.
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["bun"],
+    "allowImportingTsExtensions": true
+  },
+  "include": ["**/*.ts", "../apps/gateway/worker-configuration.d.ts", "../apps/gateway/src/env.d.ts"],
+  "exclude": ["check-production-config.ts"]
+}
