@@ -1,4 +1,5 @@
-import { providerTemplateId } from "../auth/mail";
+import { providerTemplateId, type MailTemplate } from "../auth/mail";
+import type { RegisteredTemplate } from "../auth/mail-layout";
 import { LOCALES, type Locale } from "../i18n/locales";
 import { connectLink } from "../messages/connect-link";
 
@@ -14,18 +15,12 @@ const cell = (top: number, size: number, color: string, extra = "") =>
 const html = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/·/g, "&middot;");
 const plain = (text: string) => text.replace(/ · /g, " - ");
 
-type Kind = "connected" | "failed";
+type KindOf<Name> = Name extends `connect-link-${infer K}` ? K : never;
+type Kind = KindOf<MailTemplate>;
 /** The placeholder holding the sentence the console writes: what to do, or why it failed. */
 const SENTENCE: Record<Kind, string> = { connected: "note", failed: "reason" };
 
-export interface ConnectLinkTemplate {
-  id: string;
-  template: "connect-link-connected" | "connect-link-failed";
-  locale: Locale;
-  subject: string;
-  body_text: string;
-  body_html: string;
-}
+export type ConnectLinkTemplate = RegisteredTemplate<Extract<MailTemplate, `connect-link-${string}`>>;
 
 function render(locale: Locale, kind: Kind): ConnectLinkTemplate {
   const { mail } = connectLink[locale];

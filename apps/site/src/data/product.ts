@@ -163,6 +163,12 @@ export const PAGES: { url: string; title: string; answers: string }[] = [
       "What WhatsApp coexistence is, how to connect a number that is already in the WhatsApp Business app, what your backend receives, and Meta's requirements and limits.",
   },
   {
+    url: "https://eccos.chat/en/coexistence-providers",
+    title: "WhatsApp coexistence providers compared (English; Spanish at /coexistence-providers)",
+    answers:
+      "List prices for one and five numbers at nine providers that offer the WhatsApp API, and at Meta directly, which ones keep the WhatsApp Business app working, which one fits each case and what to ask before connecting.",
+  },
+  {
     url: "https://eccos.chat/en/faq",
     title: "Eccos FAQ (English; Spanish at /faq)",
     answers:
@@ -182,6 +188,12 @@ export const PAGES: { url: string; title: string; answers: string }[] = [
     url: "https://eccos.chat/it/coexistence",
     title: "WhatsApp coexistence (Italian; English at /en/coexistence)",
     answers: "The same coexistence guide in Italian.",
+  },
+  {
+    url: "https://eccos.chat/it/coexistence-providers",
+    title: "WhatsApp coexistence providers compared (Italian; English at /en/coexistence-providers)",
+    answers:
+      "The same comparison in Italian.",
   },
   {
     url: "https://eccos.chat/it/faq",
@@ -204,6 +216,12 @@ export const PAGES: { url: string; title: string; answers: string }[] = [
     answers: "The same coexistence guide in Portuguese.",
   },
   {
+    url: "https://eccos.chat/pt/coexistence-providers",
+    title: "WhatsApp coexistence providers compared (Portuguese; English at /en/coexistence-providers)",
+    answers:
+      "The same comparison in Portuguese.",
+  },
+  {
     url: "https://eccos.chat/pt/faq",
     title: "Eccos FAQ (Portuguese; English at /en/faq)",
     answers: "The same pre-sales FAQ in Portuguese.",
@@ -213,6 +231,12 @@ export const PAGES: { url: string; title: string; answers: string }[] = [
     title: "Eccos Cloud API documentation",
     answers:
       "Authentication, sending messages and templates, idempotency, errors and rate limits, bulk and scheduled sends, webhooks and the event reference.",
+  },
+  {
+    url: "https://docs.eccos.chat/supabase",
+    title: "WhatsApp in your own CRM with Supabase",
+    answers:
+      "Tables, a signed webhook, a function to reply and a check that keeps an assistant quiet when a person answers, for a CRM you build on Supabase while the number stays on the phone.",
   },
   {
     url: "https://docs.eccos.chat/mcp",

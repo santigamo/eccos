@@ -10,7 +10,8 @@ import { type TemplatesCopy, en } from "../messages/templates/en";
 import type { StatusTone } from "../ui";
 import { ruleMessage } from "./template-rule-copy";
 
-export type HeaderFormat = "IMAGE" | "VIDEO" | "DOCUMENT" | "LOCATION";
+const MEDIA_FORMATS = ["IMAGE", "VIDEO", "DOCUMENT", "LOCATION"] as const;
+export type HeaderFormat = (typeof MEDIA_FORMATS)[number];
 
 export type TemplateHeader =
   | { format: "TEXT"; text: string }
@@ -68,7 +69,7 @@ const BUTTON_KINDS: Record<string, ButtonKind> = {
   FLOW: "flow",
 };
 
-const HEADER_FORMATS = new Set<string>(["IMAGE", "VIDEO", "DOCUMENT", "LOCATION"]);
+const HEADER_FORMATS: ReadonlySet<string> = new Set(MEDIA_FORMATS);
 
 function str(value: unknown): string {
   return typeof value === "string" ? value : "";

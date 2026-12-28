@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { BROADCAST_RECIPIENT_STATUSES } from "@eccos/gateway-contract/closed-lists";
 import {
   broadcastPace,
   broadcastState,
@@ -73,8 +74,10 @@ describe("first run", () => {
 });
 
 describe("search normalizers", () => {
-  test("recipient status: one of the six, else undefined", () => {
-    expect(normalizeRecipientStatus("failed")).toBe("failed");
+  test("recipient status: every one of the contract's, else undefined", () => {
+    for (const status of BROADCAST_RECIPIENT_STATUSES) {
+      expect(normalizeRecipientStatus(status)).toBe(status);
+    }
     expect(normalizeRecipientStatus("delivered")).toBeUndefined();
     expect(normalizeRecipientStatus(3)).toBeUndefined();
   });

@@ -1,6 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SCHEDULED_STATUSES } from "@eccos/gateway-contract/closed-lists";
 import type { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import type { EccosGateway } from "../../src/gateway";
@@ -105,6 +106,13 @@ describe("readScheduled", () => {
     await expect(rpc().readScheduled({ ...org, wabaId: "WABA_OTHER", rejectUnknown: true }, {})).rejects.toThrow(
       /WABA "WABA_OTHER" is not owned by account/,
     );
+  });
+
+  it("filters by every status of the contract", async () => {
+    for (const status of SCHEDULED_STATUSES) await put(status, Date.now() + HOUR, status);
+    for (const status of SCHEDULED_STATUSES) {
+      expect(keys(await rpc().readScheduled(org, { status }))).toEqual([status]);
+    }
   });
 
   it("throws on a bad status or cursor, and an unknown cursor yields an empty page", async () => {
