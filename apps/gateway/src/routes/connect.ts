@@ -16,7 +16,8 @@ import { ACCOUNT_SUSPENDED, isAccountSuspended } from "../account-suspension";
 import { isWabaPurging } from "../waba-removals";
 import { constantTimeEqual } from "@eccos/core/signature";
 import type {
-  ConnectFailureCode,
+  ConnectExchangeResult,
+  ConnectSessionResult,
   ConnectStartResult,
   ProvisioningStatus,
   WabaOnboardingType,
@@ -81,31 +82,12 @@ export function oauthStateIsValid(queryState: string | null, cookieState: string
   return constantTimeEqual(queryState, cookieState);
 }
 
-type ConnectedPhone = {
-  waba_id: string;
-  phone_number_id: string;
-  display_phone_number: string;
-};
-
 export type MultiExchangeResult =
-  | {
-      ok: true;
-      waba_id: string;
-      phone_number_id: string;
-      display_phone_number: string;
-      connected: ConnectedPhone[];
-      status: ProvisioningStatus;
-      warnings?: string[];
-      subscriptionRequired?: true;
-    }
-  | {
-      ok: false;
-      error: string;
-      code: ConnectFailureCode;
-      partial?: true;
+  | Extract<ConnectExchangeResult, { ok: true }>
+  | (Omit<Extract<ConnectExchangeResult, { ok: false }>, "ownerOrganizationIds"> & {
       /** With `owned`: the WABAs another Eccos account holds. RPC only, never public HTTP. */
       ownedWabaIds?: string[];
-    };
+    });
 
 function escapeHtml(value: string): string {
   return value
@@ -343,7 +325,7 @@ export async function startConnectSession(
   accountId: string,
   publicOrigin: string,
   input: { reference: string; returnUrl: string },
-): Promise<{ url: string; sessionId: string; expiresAt: number }> {
+): Promise<Omit<Extract<ConnectSessionResult, { ok: true }>, "ok">> {
   const sessionId = `cs_${crypto.randomUUID().replaceAll("-", "")}`;
   const { url, expiresAt } = await startConnectForAccount(env, accountId, publicOrigin, input.returnUrl, {
     id: sessionId,

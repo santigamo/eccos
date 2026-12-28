@@ -66,6 +66,9 @@ export type MetaAppConfig = {
   fetch?: typeof fetch;
 };
 
+/** The failure every Graph helper returns, whatever it returns on success. */
+export type GraphFailure = { ok: false; status: number; error: unknown };
+
 export function parseCoreConfig(env: Record<string, string | undefined>): CoreConfig {
   const parsed = coreSchema.safeParse(clean(env));
   if (!parsed.success) {

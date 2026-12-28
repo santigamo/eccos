@@ -7,7 +7,9 @@
  * set:html (links, <strong>, <code>); everything else is plain text.
  */
 
-export type Locale = "es" | "en" | "it" | "pt";
+import type { LOCALES } from "./locales";
+
+export type Locale = (typeof LOCALES)[number];
 
 export interface FaqItem {
   q: string;

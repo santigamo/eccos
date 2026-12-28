@@ -2,39 +2,37 @@ import { createExecutionContext, waitOnExecutionContext } from "cloudflare:test"
 import { env } from "cloudflare:workers";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { MCP_SCOPES } from "@eccos/console-contract";
-import type { Actor, ActorRef, AgentAction, AuthorizeResult, BillingLink, BillingResult, ElevationResult } from "@eccos/console-contract";
+import type { Actor, AgentAction } from "@eccos/console-contract";
 import type { AccountResources, AccountWabaResource } from "@eccos/gateway-contract";
 import { expect } from "vitest";
 import app from "../../src/index";
-import type { AccountFixture, ConnectLinkIssue, GatewayCall } from "../stubs/gateway";
+import type { ConsoleRPC } from "../stubs/console";
+import type { GatewayRPC } from "../stubs/gateway";
 
 export const RESOURCE = "https://mcp.example.test/mcp";
 export const METADATA_URL = "https://mcp.example.test/.well-known/oauth-protected-resource/mcp";
 export const ALL_SCOPES = [...MCP_SCOPES];
 
-interface ConsoleControls {
-  reset(): Promise<void>;
-  grant(token: string, result: AuthorizeResult): Promise<void>;
-  revoke(token: string): Promise<void>;
-  approve(actor: Pick<ActorRef, "userId" | "clientId" | "organizationId">, until: number): Promise<void>;
-  setBilling(accountId: string, billing: BillingResult): Promise<void>;
-  setBillingLink(accountId: string, method: "startCheckout" | "openBillingPortal", link: BillingLink): Promise<void>;
-  billingLinkCalls(): Promise<{ method: string; actor: ActorRef }[]>;
-  refuseElevation(refusal: ElevationResult | null): Promise<void>;
-  failAuthorize(message: string | null): Promise<void>;
-  billingCalls(): Promise<ActorRef[]>;
-  authorizeCalls(): Promise<{ resource: string; token: string }[]>;
-  elevationCalls(): Promise<{ actor: ActorRef; tool: string }[]>;
-}
+/** The stubs' test controls, as the bindings reach them. */
+type ConsoleControls = Pick<
+  ConsoleRPC,
+  | "reset"
+  | "grant"
+  | "grantCopilot"
+  | "copilotCalls"
+  | "revoke"
+  | "approve"
+  | "setBilling"
+  | "setBillingLink"
+  | "billingLinkCalls"
+  | "refuseElevation"
+  | "failAuthorize"
+  | "billingCalls"
+  | "authorizeCalls"
+  | "elevationCalls"
+>;
 
-interface GatewayControls {
-  reset(): Promise<void>;
-  seed(accountId: string, fixture: AccountFixture): Promise<void>;
-  fail(method: string, message: string): Promise<void>;
-  calls(): Promise<GatewayCall[]>;
-  connectLinkIssues(): Promise<ConnectLinkIssue[]>;
-  claimTokens(): Promise<string[]>;
-}
+type GatewayControls = Pick<GatewayRPC, "reset" | "seed" | "fail" | "calls" | "connectLinkIssues" | "claimTokens">;
 
 export const consoleStub = (env as unknown as { CONSOLE: ConsoleControls }).CONSOLE;
 export const gatewayStub = (env as unknown as { GATEWAY: GatewayControls }).GATEWAY;

@@ -1,3 +1,4 @@
+import type { IssuedSecretClaim, SecretClaimRequest } from "@eccos/gateway-contract";
 import { sha256Hex, toBase64Url } from "./encoding";
 
 /**
@@ -47,7 +48,7 @@ export const SECRET_CLAIMS_ADDED_COLUMNS = ["secret_revision", "cancelled_at", "
 export type SecretClaimRow = Record<string, unknown>;
 
 export interface SecretClaimIntent {
-  kind: "api_key" | "subscriber_secret";
+  kind: SecretClaimRequest["kind"];
   label: string | null;
   wabaId: string | null;
   creatorUserId: string;
@@ -66,7 +67,7 @@ export async function createSecretClaim(
   accountId: string,
   intent: SecretClaimIntent,
   now = Date.now(),
-): Promise<{ claimId: string; token: string; expiresAt: number } | "too_many_pending"> {
+): Promise<IssuedSecretClaim | "too_many_pending"> {
   const selector = toBase64Url(crypto.getRandomValues(new Uint8Array(8)));
   const secret = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
   const hash = await sha256Hex(secret);

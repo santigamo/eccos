@@ -11,6 +11,7 @@
  * what WENT OUT (a message), and never mix the two hops in one sentence.
  */
 
+import { MEDIA_TYPES } from "@eccos/core/parser";
 import { en, type LogsCopy } from "../messages/logs/en";
 
 /** The em-dash the grid uses wherever a cell has nothing to say. */
@@ -71,11 +72,6 @@ export interface RequestReading {
   values: RequestValue[];
 }
 
-/** The media kinds whose stored body the console reads. Listed rather than
- * derived: `interactive`, `location`, `contacts` and `reaction` have shapes
- * this does not pretend to summarise, and their raw body is right there. */
-const MEDIA_KINDS = ["image", "video", "audio", "document", "sticker"];
-
 /**
  * WHAT WAS SENT, read out of the stored Meta body.
  *
@@ -100,7 +96,9 @@ export function requestReading(request: string, slots: LogsCopy["slots"] = en.sl
   };
   if (reading.kind === "template") readTemplateSend(body.template, reading, slots);
   else if (reading.kind === "text") reading.text = asText(asRecord(body.text)?.body);
-  else if (MEDIA_KINDS.includes(reading.kind)) readMediaSend(asRecord(body[reading.kind]), reading, slots);
+  // Of the other kinds only media is read: `interactive`, `location`, `contacts` and `reaction`
+  // have shapes this does not pretend to summarise, and their raw body is right there.
+  else if (MEDIA_TYPES.has(reading.kind)) readMediaSend(asRecord(body[reading.kind]), reading, slots);
   return reading;
 }
 

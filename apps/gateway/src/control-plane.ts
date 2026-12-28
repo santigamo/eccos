@@ -3,12 +3,18 @@ import type {
   AccountFunnel,
   AccountBilling,
   AccountBillingInput,
+  AccountKeyResource,
+  AccountPhoneResource,
+  AccountResources as ContractAccountResources,
+  AccountSummary,
+  AccountWabaResource,
   BilledAccount,
   ConnectLinkClaim,
   ConnectLinkGrant,
   ConnectLinkSettled,
   ConnectLinkSettlement,
   ConnectLinkSummary,
+  IssuedApiKey,
   IssuedConnectLink,
   IssuedSecretClaim,
   OwnerBusiness,
@@ -91,6 +97,7 @@ import {
   HISTORY_SYNC_EXPIRED_ERROR,
   SYNC_UNCONFIRMED_ERROR,
   type CoexistenceState,
+  type CoexistenceSyncKind,
   type CoexistenceSyncStatus,
   type WabaOnboardingType,
 } from "./coexistence";
@@ -178,10 +185,7 @@ import type {
   BulkPauseReason,
   PhoneQuality,
   SendState,
-  WabaCapabilities,
   WabaDisconnectReason,
-  WabaDisconnection,
-  WabaReadiness,
 } from "@eccos/gateway-contract";
 import {
   type BulkHold,
@@ -243,31 +247,14 @@ const ORGANIZATION_ID_MAX_LENGTH = 128;
 /** An OAuth client id or a client metadata URL: printable, no spaces. */
 const CLIENT_ID_PATTERN = /^[\x21-\x7E]{1,256}$/;
 
-/** Public shape of an account; never carries credentials. */
-export interface AccountRecord {
-  accountId: string;
-  name: string;
-  createdAt: number;
-  billingStatus: BillingStatus;
-  canAddNumber: boolean;
-  funnel: AccountFunnel;
-}
-
-/** Stored API-key row. `hash` is SHA-256 of the raw key — never the key itself. */
-export interface AccountAuth {
-  keyId: string;
-  accountId: string;
-  label: string | null;
-  hash: string;
-  createdAt: number;
-  revokedAt: number | null;
-}
+/**
+ * Public shape of an account; never carries credentials. `Required` because the contract's
+ * optional fields are optional only for an older gateway: this one always sends them.
+ */
+export type AccountRecord = Required<AccountSummary>;
 
 /** One registered phone number under a WABA. */
-export interface PhoneRecord {
-  phoneNumberId: string;
-  displayPhoneNumber: string;
-}
+export type PhoneRecord = Omit<AccountPhoneResource, "wabaId">;
 
 /** Owned WABA registration: account_id + credentials + phones. */
 export interface AccountWaba {
@@ -313,54 +300,35 @@ export interface ForwardingRoute {
   storage: StorageStamp | null;
 }
 
-/** Ownership metadata of a WABA — every credential is excluded. */
-export interface WabaAccess {
-  accountId: string;
-  wabaId: string;
-  callbackUrl: string | null;
-  createdAt: number;
-  provisionedAt: number | null;
-  /** When its last successful connection finished, a reconnect of an active WABA included. */
-  lastConnectedAt: number | null;
-  status: ProvisioningStatus;
+/**
+ * Ownership metadata of a WABA — every credential is excluded. `Required` as in `AccountRecord`.
+ * `reference` is set once, by `PATCH /v1/wabas/{wabaId}` or by a connect session.
+ */
+export interface WabaAccess extends Required<AccountWabaResource> {
   /** By the operator (`waba-suspension.ts`). Never why: this record reaches the account. */
   suspended: boolean;
-  provisioningError: string | null;
-  /** The platform's own id for this WABA, set once by `PATCH /v1/wabas/{wabaId}` or a connect session. */
-  reference: string | null;
   /** The connect session of the WABA's last connection, when it came through one. */
   sessionId: string | null;
-  /** Unix ms of the Meta token's expiry as last read: 0 never expires, null never read. */
-  tokenExpiresAt: number | null;
   tokenDataAccessExpiresAt: number | null;
-  phones: PhoneRecord[];
-  coexistence: CoexistenceState;
-  disconnection: WabaDisconnection | null;
-  readiness: WabaReadiness;
-  capabilities: WabaCapabilities;
-  /** The portfolio that owns it, as Meta last reported it; null until read. */
-  ownerBusiness: OwnerBusiness | null;
   storage: StorageStamp;
 }
 
-export interface WabaCapabilityRow {
-  accountId: string;
-  wabaId: string;
-  status: ProvisioningStatus;
-  capabilities: WabaCapabilities;
+/** Fails to compile when `Provided` lacks, or makes optional, any field of `Contract`. */
+type Provides<Contract, Provided extends Required<Contract>> = Provided;
+export type ContractFieldsProvided = [
+  Provides<AccountSummary, AccountRecord>,
+  Provides<AccountWabaResource, WabaAccess>,
+];
+
+export interface WabaCapabilityRow extends Pick<WabaAccess, "accountId" | "wabaId" | "status" | "capabilities"> {
   /** A coexistence sync was refused with a permission error. */
   coexistenceRefused: boolean;
 }
 
-export interface CreateAccountResult {
-  account: Omit<AccountRecord, "billingStatus" | "canAddNumber" | "funnel">;
-  apiKey: string;
-  keyId: string;
-}
+export type IssueApiKeyResult = IssuedApiKey;
 
-export interface IssueApiKeyResult {
-  keyId: string;
-  apiKey: string;
+export interface CreateAccountResult extends IssueApiKeyResult {
+  account: Omit<AccountRecord, "billingStatus" | "canAddNumber" | "funnel">;
 }
 
 export interface RegisterWabaInput {
@@ -440,22 +408,18 @@ export interface WabaProvisioningClaim {
   storage: StorageStamp;
 }
 
-/** Which of the two coexistence syncs a call refers to. */
-export type CoexistenceSyncKind = "contacts" | "history";
-
-/** Coexistence acceptances recorded alongside a provisioning attempt's outcome. */
-export interface CoexistenceSyncProgress {
-  contactsRequestId: string | null;
-  historyRequestId: string | null;
-  /**
-   * What Meta reported the onboarding actually was, or null while the saga has
-   * not managed to read it. Sticky in storage: it only ever moves from null to
-   * a value, so a later attempt that cannot reach Meta never erases an answer
-   * an earlier one already got.
-   */
-  verifiedOnboardingType: WabaOnboardingType | null;
-  error: string | null;
-}
+/**
+ * Coexistence acceptances recorded alongside a provisioning attempt's outcome.
+ *
+ * `verifiedOnboardingType` is null while the saga has not managed to read what
+ * Meta reports the onboarding actually was. Sticky in storage: it only ever
+ * moves from null to a value, so a later attempt that cannot reach Meta never
+ * erases an answer an earlier one already got.
+ */
+export type CoexistenceSyncProgress = Pick<
+  CoexistenceState,
+  "contactsRequestId" | "historyRequestId" | "verifiedOnboardingType" | "error"
+>;
 
 interface PreparedWaba {
   accountId: string;
@@ -525,18 +489,11 @@ export function addPlatformPermission(sql: SqlStorage): void {
   sql.exec("UPDATE accounts SET platform_enabled_at = ? WHERE platform_return_origin IS NOT NULL", Date.now());
 }
 
-export interface ApiKeySummary {
-  keyId: string;
-  label: string | null;
-  createdAt: number;
-  revokedAt: number | null;
-}
+export type ApiKeySummary = AccountKeyResource;
 
-export interface AccountResources {
+export interface AccountResources extends ContractAccountResources {
   account: AccountRecord | null;
-  keys: ApiKeySummary[];
   wabas: WabaAccess[];
-  phones: Array<PhoneRecord & { wabaId: string }>;
 }
 
 function validateWabaId(wabaId: string, field: string): string {

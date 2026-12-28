@@ -44,7 +44,7 @@ const actorOf = (actor: CopilotActor): McpActor => ({
 });
 
 interface ActionSpec {
-  confirm: "none" | "single";
+  confirm: NonNullable<CopilotTool["confirm"]>;
   description: string;
   /** The result fields the host gets: identifiers and counts, never `detail`, `nextTool` or Meta's text. */
   keep: string[];

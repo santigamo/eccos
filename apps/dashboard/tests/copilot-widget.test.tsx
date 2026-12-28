@@ -48,12 +48,7 @@ const env = (over: Record<string, string | undefined> = {}) => ({ ...ON, ...over
 const ORIGIN = "https://widget.avisso.test";
 const HASH = "927afd021de3f412131f7bdaa2d77fdda296a50986dd2eef9567c5517f76a017";
 
-interface FakeAvisso {
-  identify: ReturnType<typeof mock>;
-  copilot: ReturnType<typeof mock>;
-  open: ReturnType<typeof mock>;
-  reset: ReturnType<typeof mock>;
-}
+type FakeAvisso = Record<keyof NonNullable<Window["Avisso"]>, ReturnType<typeof mock>>;
 let avisso: FakeAvisso;
 let root: ReturnType<typeof createRoot> | null = null;
 let container: HTMLElement;

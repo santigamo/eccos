@@ -9,6 +9,11 @@ import { unstable_readConfig as readConfig } from "wrangler";
 import { OAUTH_CLIENT_CLEANUP_CRON } from "../apps/dashboard/src/auth/oauth-client-cleanup";
 import { contractTerms } from "../apps/dashboard/src/lib/contract";
 
+// wrangler's Config resolves to `any` here (its types need a package it does not install), so
+// callbacks name the fields they read.
+type ServiceBinding = { binding: string; service: string; entrypoint?: string };
+type RateLimitBinding = { name: string; namespace_id: string };
+
 const root = join(import.meta.dir, "..");
 const errors: string[] = [];
 
@@ -62,7 +67,7 @@ if (dashboard) {
       "dashboard CONTRACT_VERSION is set but the contract is incomplete, so the console would keep it off: it needs a text version (up to 128 characters), https CONTRACT_URL_EN and CONTRACT_URL_ES, and CONTRACT_APPLIES_FROM as YYYY-MM-DD",
     );
   }
-  const id = dashboard.d1_databases.find((db) => db.binding === "DB")?.database_id ?? "";
+  const id = dashboard.d1_databases.find((db: { binding: string; database_id?: string }) => db.binding === "DB")?.database_id ?? "";
   if (!id || /^[0-]+$/.test(id)) errors.push("dashboard DB database_id is missing or the template placeholder");
 }
 
@@ -93,7 +98,7 @@ if (gateway && dashboard) {
     );
   }
   const funnelMail = gateway.services?.some(
-    (service) => service.binding === "FUNNEL_MAIL" && service.service === dashboard.name && service.entrypoint === "FunnelMailRPC",
+    (service: ServiceBinding) => service.binding === "FUNNEL_MAIL" && service.service === dashboard.name && service.entrypoint === "FunnelMailRPC",
   );
   // A warning, not an error: the binding can only come once the console exports FunnelMailRPC
   // (docs/deployment.md#funnel-release).
@@ -111,7 +116,7 @@ if (gateway && dashboard) {
   if (billing && gateway.vars.PROACTIVE_ALERTS_ENABLED === undefined) {
     errors.push('gateway billing is on but vars has no PROACTIVE_ALERTS_ENABLED: set "false" (or "true"), since keep_vars keeps a deleted value live');
   }
-  if (billing && !(dashboard.triggers.crons ?? []).some((cron) => cron !== OAUTH_CLIENT_CLEANUP_CRON)) {
+  if (billing && !(dashboard.triggers.crons ?? []).some((cron: string) => cron !== OAUTH_CLIENT_CLEANUP_CRON)) {
     errors.push(
       `dashboard billing is on but triggers.crons has no trigger besides the hourly "${OAUTH_CLIENT_CLEANUP_CRON}": the daily reconcile would never run`,
     );
@@ -135,20 +140,20 @@ if (mcp && dashboard && gateway) {
     if (mcp.vars[name] !== consoleOrigin) errors.push(`mcp ${name} must equal the dashboard BETTER_AUTH_URL "${consoleOrigin}", got "${mcp.vars[name]}"`);
   }
   const bound = (binding: string, service: string, entrypoint: string) =>
-    mcp.services?.some((s) => s.binding === binding && s.service === service && s.entrypoint === entrypoint);
+    mcp.services?.some((s: ServiceBinding) => s.binding === binding && s.service === service && s.entrypoint === entrypoint);
   if (!bound("CONSOLE", dashboard.name ?? "", "ConsoleRPC")) errors.push(`mcp services needs CONSOLE bound to "${dashboard.name}" (entrypoint ConsoleRPC)`);
   if (!bound("GATEWAY", gateway.name ?? "", "GatewayRPC")) errors.push(`mcp services needs GATEWAY bound to "${gateway.name}" (entrypoint GatewayRPC)`);
   const host = url?.hostname ?? "";
-  const patterns = (mcp.routes ?? []).map((route) => (typeof route === "string" ? route : route.pattern));
+  const patterns: string[] = (mcp.routes ?? []).map((route: string | { pattern: string }) => (typeof route === "string" ? route : route.pattern));
   // The whole host: discovery lives under /.well-known, next to /mcp.
   if (!patterns.some((pattern) => pattern === host || pattern === `${host}/*`)) {
     errors.push(`mcp routes serve no route for all of "${host}" (the MCP_RESOURCE host, or "${host}/*"): clients could not reach it`);
   }
   if (mcp.workers_dev !== false) errors.push("mcp workers_dev must be false: the server answers only its MCP_RESOURCE host");
-  if (!(mcp.ratelimits ?? []).some((limit) => limit.name === "MCP_RATE_LIMITER")) {
+  if (!(mcp.ratelimits ?? []).some((limit: RateLimitBinding) => limit.name === "MCP_RATE_LIMITER")) {
     errors.push("mcp ratelimits has no MCP_RATE_LIMITER: every request would fail");
   }
-  const taken = new Set((gateway.ratelimits ?? []).map((limit) => limit.namespace_id));
+  const taken = new Set((gateway.ratelimits ?? []).map((limit: RateLimitBinding) => limit.namespace_id));
   for (const limit of mcp.ratelimits ?? []) {
     if (taken.has(limit.namespace_id)) errors.push(`mcp rate limit namespace_id ${limit.namespace_id} is the gateway's too: they would share counters`);
   }

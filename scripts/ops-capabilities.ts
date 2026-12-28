@@ -4,13 +4,10 @@
 //   bun run ops:capabilities            # read-only table
 //   bun run ops:capabilities --apply    # writes evidence-backed values only
 import { getPlatformProxy } from "wrangler";
-import type { CapabilityEvidence, KnownCapabilities } from "../apps/gateway/src/capabilities.ts";
 import { type CapabilityReview, proposeCapabilities } from "../apps/gateway/src/capability-backfill.ts";
+import type { GatewayRPC } from "../apps/gateway/src/rpc.ts";
 
-interface Operator {
-  reviewWabaCapabilities(): Promise<CapabilityReview[]>;
-  applyWabaCapabilities(wabaId: string, evidence: CapabilityEvidence, suspect: boolean): Promise<KnownCapabilities | null>;
-}
+type Operator = Pick<GatewayRPC, "reviewWabaCapabilities" | "applyWabaCapabilities">;
 
 const flag = process.argv[2];
 if (flag !== undefined && flag !== "--apply") {
