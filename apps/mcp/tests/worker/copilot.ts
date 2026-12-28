@@ -6,12 +6,7 @@ import { consoleStub, fetcher, newToken } from "./helpers";
 
 export const COPILOT_URL = "https://mcp.example.test/copilot-mcp";
 
-const controls = consoleStub as unknown as {
-  grantCopilot(token: string, result: CopilotAuthorizeResult): Promise<void>;
-  copilotCalls(): Promise<{ resource: string; token: string }[]>;
-};
-
-export const copilotCalls = () => controls.copilotCalls();
+export const copilotCalls = () => consoleStub.copilotCalls();
 
 let sequence = 0;
 
@@ -32,7 +27,7 @@ export function copilotActor(overrides: Partial<CopilotActor> = {}): CopilotActo
 /** A host token the stub console resolves to `result` (by default, `actor`). */
 export async function copilotToken(actor: CopilotActor, result?: CopilotAuthorizeResult): Promise<string> {
   const token = newToken();
-  await controls.grantCopilot(token, result ?? { ok: true, actor, expiresAt: Math.floor(Date.now() / 1000) + 1200 });
+  await consoleStub.grantCopilot(token, result ?? { ok: true, actor, expiresAt: Math.floor(Date.now() / 1000) + 1200 });
   return token;
 }
 

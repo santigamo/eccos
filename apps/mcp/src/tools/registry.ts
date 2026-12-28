@@ -17,7 +17,7 @@ import {
   inputResponse,
 } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { type AuditResource, auditEvent } from "../audit";
+import { type AuditResource, type McpAuditEvent, auditEvent } from "../audit";
 import { isoAt } from "./time";
 import { CONSOLE_METHODS, type ClientsFor, type OneAction, LEAST_ROLE, forbiddenMessage, gatewayFor, methodsFor } from "../permissions";
 
@@ -214,7 +214,7 @@ function approvalResult(tool: string, request: ElevationRequest, zone: string | 
   );
 }
 
-function declinedResult(tool: string, action: "decline" | "cancel") {
+function declinedResult(tool: string, action: z.infer<typeof elevationDeclined>["action"]) {
   const message =
     action === "decline"
       ? `The person declined to approve sensitive actions for this agent. Do not retry ${tool} unless they ask you to; calling it again asks for approval again.`
@@ -233,7 +233,7 @@ function declaresUrlElicitation(ctx: ServerContext): boolean {
 type Outcome = {
   result: ReturnType<typeof structured> | ReturnType<typeof errorText> | ReturnType<typeof inputRequired>;
   value?: Record<string, unknown>;
-  audit?: { outcome: "success" | "denied" | "failed"; detail: string | null };
+  audit?: Pick<McpAuditEvent, "outcome" | "detail">;
   noted?: AuditResource;
 };
 

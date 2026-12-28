@@ -1,4 +1,4 @@
-import type { AccountWabaResource, CoexistenceResource, WabaHealthReason } from "@eccos/gateway-contract";
+import type { AccountWabaResource, CoexistenceResource, CopilotSyncCode, WabaHealthReason } from "@eccos/gateway-contract";
 import { z } from "zod";
 import { reconnectAdvice, whyDisconnected } from "./disconnect";
 import { subscriptionNeeded } from "./billing";
@@ -13,8 +13,6 @@ const zoned = (iso: string | null, zone: string | null) => {
   return Number.isFinite(ms) ? isoAt(ms, zone) : null;
 };
 
-const UNAVAILABLE_REASON = /^unavailable:(already_synced|history_sharing_off|not_permitted)(?:\||$)/;
-
 const REFUSED = "not imported: Meta refused the import for this number. The number receives messages; if sending fails with Meta error 10 or 2593184, the person should check Meta billing for a credit line left by a previous provider.";
 
 const SYNC_NOUN = {
@@ -27,7 +25,9 @@ const REASON_COPY = {
     "not imported: Meta allows that import once per number, and it was already used. To repeat it, the person should contact Eccos support.",
   history_sharing_off: "not imported: history sharing was off in the app when the number was connected.",
   not_permitted: REFUSED,
-} as const;
+} as const satisfies Partial<Record<CopilotSyncCode, string>>;
+
+const UNAVAILABLE_REASON = new RegExp(`^unavailable:(${Object.keys(REASON_COPY).join("|")})(?:\\||$)`);
 
 /** The console's `syncUnavailableCopy` (lib/provisioning-copy.ts): one sentence per sync Meta refused. */
 function syncUnavailable(coexistence: CoexistenceResource): string {

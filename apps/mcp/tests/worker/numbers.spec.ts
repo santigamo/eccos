@@ -214,6 +214,42 @@ describe("numbers_list", () => {
     });
   });
 
+  /** A live coexistence WABA whose stored request ids say which imports Meta refused. */
+  const refused = (wabaId: string, contactsRequestId: string | null, historyRequestId: string | null) => {
+    const waba = activeWaba(wabaId, "acct-a", [`${wabaId}-phone`]);
+    waba.coexistence = { ...waba.coexistence, onboardingType: "coexistence", status: "unavailable", contactsRequestId, historyRequestId };
+    return waba;
+  };
+
+  const details = async () => {
+    const client = await connect(await grantToken(owner()));
+    const { wabas } = (await call(client, "numbers_list")).structuredContent as { wabas: { detail: string }[] };
+    await client.close();
+    return wabas.map((waba) => waba.detail);
+  };
+
+  it.each([
+    ["already_synced", "not imported: Meta allows that import once per number, and it was already used. To repeat it, the person should contact Eccos support."],
+    ["history_sharing_off", "not imported: history sharing was off in the app when the number was connected."],
+    [
+      "not_permitted",
+      "not imported: Meta refused the import for this number. The number receives messages; if sending fails with Meta error 10 or 2593184, the person should check Meta billing for a credit line left by a previous provider.",
+    ],
+  ])("says why an import was refused as %s, with or without Meta's answer after it", async (reason, copy) => {
+    await seedA(refused("waba-1", `unavailable:${reason}`, null), refused("waba-2", null, `unavailable:${reason}|(#100) answer from Meta`));
+
+    expect(await details()).toEqual([
+      `Live. Its WhatsApp Business app contacts were ${copy}`,
+      `Live. Its WhatsApp Business app chat history was ${copy}`,
+    ]);
+  });
+
+  it("points at support for a refusal reason it does not know, a longer one included", async () => {
+    await seedA(refused("waba-1", "unavailable:something_else", "unavailable:already_synced_twice|(#100) answer from Meta"));
+
+    expect(await details()).toEqual(["Live. Some WhatsApp Business app data was not imported. The person should contact Eccos support."]);
+  });
+
   it("says when a live number cannot send in bulk yet, or Meta refuses its sends", async () => {
     const unverified = activeWaba("waba-1", "acct-a", ["111"]);
     unverified.readiness = "send_unverified";
