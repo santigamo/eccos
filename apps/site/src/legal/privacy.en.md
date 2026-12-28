@@ -1,6 +1,6 @@
 # Eccos Privacy Policy
 
-Version 1.1, published on 24 December 2026.
+Version 1.2, published on 28 December 2026.
 
 This text informs you. It is not a contract and you do not have to accept it.
 

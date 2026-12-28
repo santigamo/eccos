@@ -63,7 +63,7 @@ export function signInRedirect(request: Request): Response {
 
 /** The tracker on /signin reads only its own query: inside `redirect` the visit's source and `?nostats` are lost. */
 function withAnalyticsParams(href: string, search: URLSearchParams): string {
-  const kept = new URLSearchParams([...search].filter(([key]) => key === "nostats" || key.startsWith("utm_")));
+  const kept = new URLSearchParams([...search].filter(([key]) => key === "nostats" || key.toLowerCase().startsWith("utm_")));
   if (kept.size === 0) return href;
   return `${href}${href.includes("?") ? "&" : "?"}${kept}`;
 }

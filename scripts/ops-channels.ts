@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Which channels bring new visitors and sign-ups, by week (docs/operations.md#channels). Read-only.
+// Which channels bring visits and sign-ups, by week (docs/operations.md#channels). Read-only.
 //   bun run ops:channels [-- weeks]
 import { type ChannelCount, countChannels, type UmamiEvent } from "./channels.ts";
 
@@ -37,14 +37,14 @@ const eventsPage = (page: number) => {
     page: String(page),
     pageSize: String(PAGE_SIZE),
   });
-  return umami<{ data: UmamiEvent[]; count: number }>(`/websites/${WEBSITE_ID}/events?${query}`, {
+  return umami<{ data: UmamiEvent[]; count: number; pageSize: number }>(`/websites/${WEBSITE_ID}/events?${query}`, {
     headers: { authorization: `Bearer ${token}` },
   });
 };
 
 const first = await eventsPage(1);
 const events = first.data;
-const pages = Math.ceil(first.count / PAGE_SIZE);
+const pages = Math.ceil(first.count / first.pageSize);
 for (let page = 2; page <= pages; page += PARALLEL) {
   const batch = Array.from({ length: Math.min(PARALLEL, pages - page + 1) }, (_, i) => eventsPage(page + i));
   for (const { data } of await Promise.all(batch)) events.push(...data);

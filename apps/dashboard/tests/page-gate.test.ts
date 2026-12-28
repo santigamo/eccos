@@ -50,6 +50,8 @@ describe("signInRedirect", () => {
     expect(location("/?utm_source=chatgpt.com&wabaId=1")).toBe(
       "/signin?redirect=%2F%3Futm_source%3Dchatgpt.com%26wabaId%3D1&utm_source=chatgpt.com",
     );
+    expect(location("/robots.txt?UTM_Source=x")).toBe("/signin?UTM_Source=x");
+    expect(location("/oauth/consent?utm_source=x")).toBe("/signin");
     const optOut = new URL(location("/?nostats") ?? "", ORIGIN);
     const stored: string[] = [];
     const win = { location: optOut, localStorage: { setItem: (key: string) => stored.push(key) } };

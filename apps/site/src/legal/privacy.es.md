@@ -1,6 +1,6 @@
 # Política de Privacidad de Eccos
 
-Versión 1.1, publicada el 24 de diciembre de 2026.
+Versión 1.2, publicada el 28 de diciembre de 2026.
 
 Este texto te informa. No es un contrato y no tienes que aceptarlo.
 

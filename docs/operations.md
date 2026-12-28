@@ -1083,8 +1083,8 @@ or content: keep it off shared disks.
 
 ## Channels
 
-`scripts/ops-channels.ts` prints, per week and channel, how many new visitors came to eccos.chat
-and docs.eccos.chat and how many sessions sent the sign-up form (`visits/sign-ups`):
+`scripts/ops-channels.ts` prints, per week and channel, how many sessions visited eccos.chat or
+docs.eccos.chat and how many sent the sign-up form (`visits/sign-ups`):
 
 ```bash
 bun run ops:channels        # 8 weeks; `-- 12` for 12
@@ -1098,6 +1098,14 @@ left out.
 
 `unknown: site` came to a page of ours with no source. `unknown: console` signed up with no visit to
 the site in the same session: someone passed them the link, or they had seen Eccos on another device.
+
+What the numbers miss:
+
+- A new account made with Google from `/signin` counts as a sign-in, so its session is left out.
+- A customer already signed in to the console who opens the site or the docs counts as a visit.
+- A tagged link straight to the console shows as `0/1` if they sign up, and not at all if they leave.
+- Umami keeps a session for a calendar month and it counts in the week it began, so a past week can
+  still gain sign-ups. In the first week shown, a session that began earlier may have lost its source.
 
 It counts anonymous sessions only. Never join them to an account, by time, device or `distinctId`:
 the privacy policy (4.2) says we do not. A sign-up here is a form sent, not a verified account.

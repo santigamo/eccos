@@ -1,4 +1,4 @@
-// Where new visitors and sign-ups come from, read from Umami's anonymous events.
+// Where visits and sign-ups come from, read from Umami's anonymous events.
 
 export interface UmamiEvent {
   sessionId: string;
@@ -24,14 +24,14 @@ const OWN_STEPS = /(^|\.)(eccos\.chat|creem\.io)$|^accounts\.google\./;
 const CHANNELS: [string, RegExp][] = [
   ["ChatGPT", /(^|\.)(chatgpt|openai)\.com$/],
   ["other AI", /(^|\.)(perplexity\.ai|claude\.ai|meta\.ai|gemini\.google\.com|copilot\.microsoft\.com)$/],
-  ["search", /^((www|cn)\.)?(google\.[a-z.]+|bing\.com)$|(^|\.)(duckduckgo\.com|search\.brave\.com|ecosia\.org|yahoo\.com|qwant\.com)$/],
-  ["X", /^(t\.co|x\.com|x|twitter)$/],
+  ["search", /^((www|cn)\.)?(google\.[a-z.]+|bing\.com)$|(^|\.)(duckduckgo\.com|search\.brave\.com|ecosia\.org|search\.yahoo\.com|qwant\.com)$/],
+  ["X", /^(t\.co|x|twitter)$|(^|\.)(x|twitter)\.com$/],
   ["GitHub", /^(github\.com|github)$/],
 ];
 
 function source(event: UmamiEvent): string | undefined {
-  const utm = new URLSearchParams(event.urlQuery ?? "").get("utm_source");
-  return [utm, event.referrerDomain].map((s) => s?.toLowerCase()).find((s) => s && !OWN_STEPS.test(s));
+  const utm = new URLSearchParams(event.urlQuery?.toLowerCase()).get("utm_source") ?? "";
+  return [utm, event.referrerDomain?.toLowerCase() ?? ""].find((s) => s && !OWN_STEPS.test(s));
 }
 
 /** The Monday (UTC) of the event's week. */

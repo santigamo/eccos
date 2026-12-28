@@ -19,7 +19,8 @@ describe("countChannels", () => {
     const events = [
       at("a", { ...signup, urlQuery: "utm_source=eccos.chat&utm_medium=landing", referrerDomain: "eccos.chat" }),
       at("a", { ...signup, eventName: null, referrerDomain: "accounts.google.com" }),
-      at("a", { urlQuery: "utm_source=chatgpt.com" }),
+      at("a", { ...signup, eventName: "signin_submit", referrerDomain: "creem.io" }),
+      at("a", { hostname: "docs.eccos.chat", urlQuery: "UTM_Source=chatgpt.com" }),
     ];
     expect(week(events)).toEqual({ ChatGPT: { visits: 1, signups: 1 } });
   });
@@ -32,10 +33,10 @@ describe("countChannels", () => {
   });
 
   test("names each channel, and any other referrer by its domain", () => {
-    const channels = ["l.meta.ai", "google.com", "google.com.br", "bing.com", "t.co", "github.com", "mail.google.com"].map(
+    const channels = ["l.meta.ai", "google.com", "google.com.br", "bing.com", "t.co", "twitter.com", "github.com", "mail.google.com", "mail.yahoo.com"].map(
       (referrerDomain) => Object.keys(week([at("a", { referrerDomain })]))[0],
     );
-    expect(channels).toEqual(["other AI", "search", "search", "search", "X", "GitHub", "mail.google.com"]);
+    expect(channels).toEqual(["other AI", "search", "search", "search", "X", "X", "GitHub", "mail.google.com", "mail.yahoo.com"]);
   });
 
   test("leaves out data centers, the console's own use and visitors who sign in", () => {
