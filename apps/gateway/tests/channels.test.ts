@@ -20,7 +20,7 @@ describe("countChannels", () => {
       at("a", { ...signup, urlQuery: "utm_source=eccos.chat&utm_medium=landing", referrerDomain: "eccos.chat" }),
       at("a", { ...signup, eventName: null, referrerDomain: "accounts.google.com" }),
       at("a", { ...signup, eventName: "signin_submit", referrerDomain: "creem.io" }),
-      at("a", { hostname: "docs.eccos.chat", urlQuery: "UTM_Source=chatgpt.com" }),
+      at("a", { hostname: "docs.eccos.chat", urlQuery: "UTM_Source=chatgpt.com", createdAt: "2026-12-23T10:06:00.000Z" }),
     ];
     expect(week(events)).toEqual({ ChatGPT: { visits: 1, signups: 1 } });
   });

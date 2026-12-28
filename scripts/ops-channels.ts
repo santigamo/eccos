@@ -44,7 +44,7 @@ const eventsPage = (page: number) => {
 
 const first = await eventsPage(1);
 const events = first.data;
-const pages = Math.ceil(first.count / first.pageSize);
+const pages = Math.ceil(first.count / (first.pageSize || PAGE_SIZE));
 for (let page = 2; page <= pages; page += PARALLEL) {
   const batch = Array.from({ length: Math.min(PARALLEL, pages - page + 1) }, (_, i) => eventsPage(page + i));
   for (const { data } of await Promise.all(batch)) events.push(...data);
