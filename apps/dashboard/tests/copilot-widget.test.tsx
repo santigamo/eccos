@@ -41,6 +41,7 @@ const { StuckStep } = await import("../src/components/connect-wizard/stuck-step"
 const { TroubleStep } = await import("../src/components/connect-wizard/trouble-step");
 const { BlockedResult } = await import("../src/components/numbers/check-result");
 const { OpenWorkspace } = await import("../src/components/dashboard/open-workspace");
+const { WORKSPACE_KEY, showRoot } = await import("../src/lib/shown-workspace");
 const { resetOnSignedOutReload } = await import("../src/lib/signed-out-reload");
 const { createMemoryHistory, createRootRoute, createRoute, createRouter, redirect } = await import("@tanstack/react-router");
 
@@ -335,11 +336,17 @@ describe("the widget in the page", () => {
       await router.navigate({ to: "/old" });
       await router.navigate({ to: "/away" });
       await router.navigate({ to: "/invitations" });
+      // Another tab switched: the same load is now into another workspace.
+      showRoot({ user: { activeWorkspaceId: "org-a" } });
+      localStorage.setItem(WORKSPACE_KEY, "org-b");
+      await router.navigate({ to: "/old" });
     } finally {
+      showRoot({ user: { activeWorkspaceId: null } });
+      localStorage.removeItem(WORKSPACE_KEY);
       Object.defineProperty(window.location, "replace", { configurable: true, value: replace });
     }
     // Another site's /signin is not this console's: no reset.
-    expect(order).toEqual(["load /numbers", "load https://other.example/signin", "reset", "load /signin?redirect=%2Finvitations"]);
+    expect(order).toEqual(["load /numbers", "load https://other.example/signin", "reset", "load /signin?redirect=%2Finvitations", "reset", "load /numbers"]);
   });
 
   test("a workspace switch resets Avisso before the reload", async () => {
