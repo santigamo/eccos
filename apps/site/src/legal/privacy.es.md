@@ -1,6 +1,6 @@
 # Política de Privacidad de Eccos
 
-Versión 1.2, publicada el 28 de diciembre de 2026.
+Versión 1.3, publicada el 28 de diciembre de 2026.
 
 Este texto te informa. No es un contrato y no tienes que aceptarlo.
 
@@ -43,7 +43,7 @@ La cuenta no se puede borrar desde la consola: pídelo a santi@eccos.chat.
 
 4.1. Medimos las páginas visitadas y los pasos del registro y de la conexión con Umami, en un servidor nuestro y sin cookies. No le enviamos tu nombre, tu correo, números de teléfono ni mensajes.
 
-4.2. En la consola te identifica un código seudónimo, un hash de tu identificador de usuario. No unimos ese código con las visitas que hiciste sin haber entrado en tu cuenta. Hasta el 24 de diciembre de 2026 sí las uníamos al registrarte o entrar, y esos datos se borran cuando acaba su plazo.
+4.2. En la consola te identifica un código seudónimo. Podemos relacionar los datos de uso de la web y de la consola con tu cuenta, también los anteriores a esta versión, para entender cómo nos conocen y usan Eccos nuestros usuarios.
 
 4.3. No medimos los navegadores que envían «Do Not Track». También puedes desactivarlo en cada sitio abriendo https://eccos.chat/?nostats, https://docs.eccos.chat/?nostats y https://app.eccos.chat/?nostats.
 

@@ -1,6 +1,6 @@
 # Eccos Privacy Policy
 
-Version 1.2, published on 28 December 2026.
+Version 1.3, published on 28 December 2026.
 
 This text informs you. It is not a contract and you do not have to accept it.
 
@@ -43,7 +43,7 @@ The account cannot be deleted from the console: ask for it at santi@eccos.chat.
 
 4.1. We measure the pages visited and the steps of signing up and connecting with Umami, on a server of ours and without cookies. We do not send it your name, your email, phone numbers or messages.
 
-4.2. In the console you are identified by a pseudonymous code, a hash of your user identifier. We do not link that code to the visits you made without being signed in. Until 24 December 2026 we did link them when you signed up or signed in, and that data is deleted when its period ends.
+4.2. In the console you are identified by a pseudonymous code. We may relate the data on the use of the website and the console to your account, including data from before this version, to understand how our users find and use Eccos.
 
 4.3. We do not measure browsers that send "Do Not Track". You can also turn it off on each site by opening https://eccos.chat/?nostats, https://docs.eccos.chat/?nostats and https://app.eccos.chat/?nostats.
 

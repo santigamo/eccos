@@ -41,25 +41,34 @@ function week(createdAt: string): string {
   return day.toISOString().slice(0, 10);
 }
 
-/** Visits and sign-ups by week, then channel. A session counts once, in the week it began. */
-export function countChannels(events: UmamiEvent[]): Map<string, Map<string, ChannelCount>> {
-  const sessions = Map.groupBy(
+function bySession(events: UmamiEvent[]): Map<string, UmamiEvent[]> {
+  return Map.groupBy(
     events.toSorted((a, b) => a.createdAt.localeCompare(b.createdAt)),
     (event) => event.sessionId,
   );
+}
+
+const visitedSite = (session: UmamiEvent[]) => session.some((event) => PUBLIC_HOSTS.has(event.hostname));
+
+/** What first brought the session, or where it began when nothing says. */
+function channelOf(session: UmamiEvent[]): string {
+  const from = session.map(source).find(Boolean);
+  if (!from) return `unknown: ${visitedSite(session) ? "site" : "console"}`;
+  return CHANNELS.find(([, pattern]) => pattern.test(from))?.[0] ?? from;
+}
+
+/** Visits and sign-ups by week, then channel. A session counts once, in the week it began. */
+export function countChannels(events: UmamiEvent[]): Map<string, Map<string, ChannelCount>> {
   const weeks = new Map<string, Map<string, ChannelCount>>();
-  for (const session of sessions.values()) {
+  for (const session of bySession(events).values()) {
     const first = session[0];
     if (!first || DATA_CENTERS.has(first.city ?? "")) continue;
-    const visited = session.some((event) => PUBLIC_HOSTS.has(event.hostname));
+    const visited = visitedSite(session);
     const signedUp = session.some((event) => event.eventName === "signup_submit");
     const returning = session.some((event) => event.eventName === "signin_submit" || event.eventName === "signed_in");
     if (!signedUp && (!visited || returning)) continue;
 
-    const from = session.map(source).find(Boolean);
-    const channel = from
-      ? (CHANNELS.find(([, pattern]) => pattern.test(from))?.[0] ?? from)
-      : `unknown: ${visited ? "site" : "console"}`;
+    const channel = channelOf(session);
     const key = week(first.createdAt);
     const channels = weeks.get(key) ?? new Map<string, ChannelCount>();
     weeks.set(key, channels);
@@ -69,4 +78,59 @@ export function countChannels(events: UmamiEvent[]): Map<string, Map<string, Cha
     if (signedUp) count.signups++;
   }
   return weeks;
+}
+
+export interface Account {
+  createdAt: string;
+  /** Created with Google, from the sign-up page or the sign-in one. */
+  google: boolean;
+  verified: boolean;
+  connected: boolean;
+  paying: boolean;
+}
+
+export interface AccountCount {
+  accounts: number;
+  verified: number;
+  connected: number;
+  paying: number;
+}
+
+const CLOCK_SKEW_MS = 20_000;
+/** The form creates the account at once; Google's own screens come first. */
+const FORM_MS = 90_000;
+const GOOGLE_MS = 10 * 60_000;
+
+/**
+ * New accounts by the channel of the session that signed up, matched by time.
+ * None or several sessions at that moment is `unmatched`, never a guess.
+ */
+export function countAccounts(events: UmamiEvent[], accounts: Account[]): Map<string, AccountCount> {
+  const sessions = bySession(events);
+  const submits = events.filter((event) => event.eventName === "signup_submit" || event.eventName === "signin_submit");
+  const channels = new Map<string, AccountCount>();
+  for (const account of accounts) {
+    const created = Date.parse(account.createdAt);
+    const candidates = new Set(
+      submits
+        .filter((event) => account.google || event.eventName === "signup_submit")
+        .filter((event) => {
+          const before = created - Date.parse(event.createdAt);
+          return before >= -CLOCK_SKEW_MS && before <= (account.google ? GOOGLE_MS : FORM_MS);
+        })
+        .map((event) => event.sessionId),
+    );
+    const [sessionId] = candidates;
+    const session = candidates.size === 1 && sessionId ? sessions.get(sessionId) : undefined;
+    const channel = session
+      ? channelOf(session.filter((event) => Date.parse(event.createdAt) <= created + CLOCK_SKEW_MS))
+      : "unmatched";
+    const count = channels.get(channel) ?? { accounts: 0, verified: 0, connected: 0, paying: 0 };
+    channels.set(channel, count);
+    count.accounts++;
+    if (account.verified) count.verified++;
+    if (account.connected) count.connected++;
+    if (account.paying) count.paying++;
+  }
+  return channels;
 }

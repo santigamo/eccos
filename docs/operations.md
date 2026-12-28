@@ -1101,14 +1101,24 @@ the site in the same session: someone passed them the link, or they had seen Ecc
 
 What the numbers miss:
 
-- A new account made with Google from `/signin` counts as a sign-in, so its session is left out.
+- A new account made with Google from `/signin` counts as a sign-in, so its session is left out here
+  (`ops:channel-accounts` counts it).
 - A customer already signed in to the console who opens the site or the docs counts as a visit.
 - A tagged link straight to the console shows as `0/1` if they sign up, and not at all if they leave.
 - Umami keeps a session for a calendar month and it counts in the week it began, so a past week can
   still gain sign-ups. In the first week shown, a session that began earlier may have lost its source.
 
-It counts anonymous sessions only. Never join them to an account, by time, device or `distinctId`:
-the privacy policy (4.2) says we do not. A sign-up here is a form sent, not a verified account.
+A sign-up here is a form sent, not a verified account.
+
+`bun run ops:channel-accounts` counts accounts instead: per channel, how many were created in those
+weeks, verified their email, have an active number today and pay for it. It matches each account to
+the session that sent the sign-up form, or pressed Google on either page, just before it was created.
+With none or several at that moment it is `unmatched`: so are blocked trackers, Do Not Track and our
+own accounts. It also needs `apps/dashboard/wrangler.production.jsonc` and the remote binding of
+[Usage](#usage).
+
+The privacy policy (4.2) covers relating the two. Keep it to the totals it prints: store no channel
+per account.
 
 ## Follow-ups
 

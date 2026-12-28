@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { countChannels, type UmamiEvent } from "../../../scripts/channels";
+import { type Account, countAccounts, countChannels, type UmamiEvent } from "../../../scripts/channels";
 
 const at = (sessionId: string, event: Partial<UmamiEvent> = {}): UmamiEvent => ({
   sessionId,
@@ -52,5 +52,38 @@ describe("countChannels", () => {
   test("a session counts in the week it began, Sunday included", () => {
     const events = [at("a", { createdAt: "2026-12-27T23:59:00.000Z" }), at("a", { ...signup, createdAt: "2026-12-28T00:01:00.000Z" })];
     expect([...countChannels(events).keys()]).toEqual(["2026-12-21"]);
+  });
+});
+
+describe("countAccounts", () => {
+  const account = (created: Partial<Account> = {}): Account => ({
+    createdAt: "2026-12-23T10:05:02.000Z",
+    google: false,
+    verified: true,
+    connected: false,
+    paying: false,
+    ...created,
+  });
+  const totals = (events: UmamiEvent[], accounts: Account[]) => Object.fromEntries(countAccounts(events, accounts));
+  const fromChatGPT = [at("a", { urlQuery: "utm_source=chatgpt.com" }), at("a", signup)];
+
+  test("an account belongs to the channel of the session that sent the form", () => {
+    const later = at("a", { createdAt: "2026-12-23T11:00:00.000Z", referrerDomain: "github.com" });
+    expect(totals([...fromChatGPT, later], [account({ connected: true, paying: true })])).toEqual({
+      ChatGPT: { accounts: 1, verified: 1, connected: 1, paying: 1 },
+    });
+    expect(Object.keys(totals([at("b", signup), { ...later, sessionId: "b" }], [account()]))).toEqual(["unknown: console"]);
+  });
+
+  test("Google creates accounts from the sign-in page, and takes longer than the form", () => {
+    const events = [at("a", { referrerDomain: "google.com" }), at("a", { ...signup, eventName: "signin_submit" })];
+    const createdAt = "2026-12-23T10:09:00.000Z";
+    expect(Object.keys(totals(events, [account({ google: true, createdAt })]))).toEqual(["search"]);
+    expect(Object.keys(totals(events, [account()]))).toEqual(["unmatched"]);
+    expect(Object.keys(totals(fromChatGPT, [account({ createdAt })]))).toEqual(["unmatched"]);
+  });
+
+  test("two sessions signing up at once is unmatched, not a guess", () => {
+    expect(Object.keys(totals([...fromChatGPT, at("b", signup)], [account()]))).toEqual(["unmatched"]);
   });
 });
