@@ -39,6 +39,7 @@ export default defineConfig({
           attrs: { rel: "preload", href: "/assets/fonts/InterVariable.woff2", as: "font", type: "font/woff2", crossorigin: "" },
         },
         { tag: "meta", attrs: { property: "og:image", content: "https://eccos.chat/assets/banner.jpg" } },
+        { tag: "meta", attrs: { property: "og:image:alt", content: "Eccos, an open-source WhatsApp gateway" } },
         { tag: "script", content: OPT_OUT },
         {
           tag: "script",

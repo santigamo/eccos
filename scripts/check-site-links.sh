@@ -105,8 +105,8 @@ for file in glob.glob("**/*.html", recursive=True):
         length = len(html.unescape(m.group(1))) if m else 0
         if not 50 <= length <= 160:
             bad.append(f"{file}: description has {length} characters, not 50 to 160")
-        if 'property="og:image"' not in src:
-            bad.append(f"{file}: no og:image")
+        if not re.search(r'<meta property="og:image" content="https://[^"]+"', src):
+            bad.append(f"{file}: no og:image with an absolute URL")
     alts = re.findall(r'<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"', src)
     if not alts:
         continue

@@ -247,7 +247,7 @@ export const pt: FullLocaleContent = {
   landing: {
     title: "Eccos · gateway de código aberto para a API do WhatsApp Business",
     description:
-      "Gateway de código aberto sobre a API oficial do WhatsApp Business. A partir de € 5 por mês por número, sem tarifa por mensagem e sem largar o celular.",
+      "Gateway de código aberto sobre a API oficial do WhatsApp Business. A partir de € 5 por mês por número, sem tarifa por mensagem e sem sair do app no celular.",
   },
   faqPageText: {
     title: "Perguntas frequentes sobre o Eccos: preço, Meta, API e GDPR",
@@ -260,7 +260,7 @@ export const pt: FullLocaleContent = {
   pricingPage: {
     title: "Preços do Eccos: API do WhatsApp Business a partir de € 5 por número, sem custo por mensagem",
     description:
-      `Eccos Cloud: ${eur(first.monthly)} por mês o primeiro número de WhatsApp, ${eur(monthlyPrice(5))} cinco e ${eur(monthlyPrice(10))} dez, mensagens ilimitadas. Comparado com Twilio, 360dialog e a Cloud API.`,
+      `Eccos Cloud: ${eur(first.monthly)}/mês pelo primeiro número de WhatsApp, ${eur(monthlyPrice(5))} por cinco e ${eur(monthlyPrice(10))} por dez, mensagens ilimitadas. Comparado com Twilio, 360dialog e a Cloud API.`,
     h1: "Preços do Eccos: a API do WhatsApp Business por número, sem custo por mensagem",
     lede: `O Eccos Cloud custa <strong>${eur(first.monthly)} por mês pelo primeiro número de WhatsApp</strong>, ${eur(monthlyPrice(5))} por cinco e ${eur(monthlyPrice(10))} por dez. As mensagens são ilimitadas em todos os planos: o Eccos não cobra tarifa por mensagem nem aplica margem sobre as tarifas da Meta, e a Meta cobra diretamente de cada empresa as próprias conversas. Hospedar você mesmo o mesmo código, com licença ${SITE.license}, é grátis.`,
     tariff: {
