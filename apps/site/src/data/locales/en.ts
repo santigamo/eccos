@@ -53,19 +53,20 @@ export const en: LocaleContent = {
   landing: {
     title: "Eccos · open-source WhatsApp Business API gateway, priced per number",
     description:
-      "An open-source WhatsApp gateway on the official WhatsApp Business API (Meta Cloud API). Flat price per connected number from €5 a month, no per-message fee or markup, coexistence with the WhatsApp Business app built in. Self-host it free, or let us run it.",
+      "Open-source gateway on the official WhatsApp Business API. From €5 a month per number, no per-message fee, and the number keeps working on your phone.",
   },
   faqPageText: {
     title: "Eccos FAQ: pricing, Meta, the API and GDPR",
     description:
-      "Answers to what people ask before signing up for Eccos: what the price includes, what Meta charges, when you start paying, coexistence with the WhatsApp Business app, the API, webhooks and GDPR.",
+      "What the Eccos price includes, what Meta charges, when you start paying, coexistence with the WhatsApp Business app, the API, webhooks and GDPR.",
     h1: "Frequently asked questions",
     ledeBefore: "What people ask us before connecting a number, grouped by topic. If your question is not here, write to ",
     topics: "Topics",
   },
   pricingPage: {
     title: "Eccos pricing: WhatsApp Business API from €5 per number, no per-message fees",
-    description: `Eccos Cloud costs €${first.monthly} a month for the first WhatsApp number, €${monthlyPrice(5)} for five and €${monthlyPrice(10)} for ten, with unlimited messages and no markup on Meta's fees. Self-hosting is free. Compared with Twilio, 360dialog and the Cloud API used directly.`,
+    description:
+      `Eccos Cloud: €${first.monthly} a month for the first WhatsApp number, €${monthlyPrice(5)} for five, €${monthlyPrice(10)} for ten, unlimited messages. Compared with Twilio, 360dialog and the Cloud API.`,
     h1: "Eccos pricing: the WhatsApp Business API per number, with no per-message fees",
     lede: `Eccos Cloud costs <strong>${eur(first.monthly)} a month for the first WhatsApp number</strong>, ${eur(monthlyPrice(5))} for five and ${eur(monthlyPrice(10))} for ten. Messages are unlimited on every plan: Eccos charges no per-message fee and adds no markup to Meta's fees, and Meta bills each business directly for its own conversations. Self-hosting the same ${SITE.license}-licensed code is free.`,
     tariff: {
@@ -123,7 +124,8 @@ export const en: LocaleContent = {
   },
   coexistencePage: {
     title: "WhatsApp coexistence: the Business app and the API on one number — Eccos",
-    description: `What WhatsApp coexistence is, how to connect a number you already use in the WhatsApp Business app to the official API without taking it off the phone, what your backend receives and the limits Meta sets. With Eccos, from €${price} a month per number.`,
+    description:
+      `Connect a number you already use in the WhatsApp Business app to the official API without taking it off the phone: how it works and Meta's limits.`,
     h1: "WhatsApp coexistence: the Business app and the API on one number",
     lede: `WhatsApp coexistence is Meta's official way to connect a number that is already used in the WhatsApp Business app to the WhatsApp Business API (the Cloud API) <strong>without taking it off the phone</strong>. The team keeps answering by hand in the app, your software sends and receives through the API on that same number, and Eccos forwards both sides of the conversation to your backend. Eccos supports coexistence on every plan, from €${price} a month per number, and self-hosted on Cloudflare Workers too.`,
     sections: [
@@ -175,7 +177,8 @@ export const en: LocaleContent = {
   },
   providersPage: {
     title: "WhatsApp coexistence providers compared: prices and limits",
-    description: `Nine providers, and Meta directly, for using the WhatsApp API on a number you keep on your phone. List prices read on each provider's own page on ${verified}, what each is good for and what to check first.`,
+    description:
+      `Nine providers for using the WhatsApp API on a number you keep on your phone: list prices as of ${verified}, limits and what to check first.`,
     h1: "WhatsApp coexistence providers compared",
     lede: `To connect WhatsApp to your own CRM or app <strong>and keep answering from the WhatsApp Business app</strong>, you need a provider that supports <a href="/en/coexistence">coexistence</a>. For one to five numbers, kirim.dev is the cheapest one we found. Eccos costs ${eur(first.monthly)} for the first number, is open source and can be moved to your own server. We make Eccos, so check us too: the sources are linked under the table.`,
     table: {

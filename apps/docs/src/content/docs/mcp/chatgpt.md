@@ -1,5 +1,5 @@
 ---
-title: Eccos in ChatGPT
+title: WhatsApp in ChatGPT with Eccos
 description: "Add Eccos to ChatGPT on the web as a custom MCP server, check which plan you need, sign in to your workspace, and ask ChatGPT to set up and check your WhatsApp."
 ---
 

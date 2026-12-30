@@ -81,6 +81,7 @@
       },
       "devDependencies": {
         "@astrojs/check": "^0.9.12",
+        "@astrojs/sitemap": "^3.7.4",
       },
     },
     "apps/gateway": {

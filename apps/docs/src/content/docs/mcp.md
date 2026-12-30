@@ -1,5 +1,5 @@
 ---
-title: AI agents (MCP)
+title: WhatsApp MCP server for AI agents
 description: "Connect an AI assistant such as Claude, ChatGPT or Codex to Eccos over MCP: what it can and cannot do, the scopes you grant, approving sensitive actions, claiming an API key, what reaches the model provider, revoking, and the tool catalog."
 ---
 

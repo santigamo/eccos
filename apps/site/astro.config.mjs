@@ -1,30 +1,10 @@
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
 import sitemap from "@astrojs/sitemap";
+import { lastModified as gitLastModified } from "../../scripts/last-modified.mjs";
 
 const here = fileURLToPath(new URL("./", import.meta.url));
-const BUILD_DATE = new Date();
-
-/**
- * When the served document last changed, taken from git rather than from file
- * mtimes — a fresh clone rewrites mtimes to checkout time, which would tell a
- * crawler that every page changed on every deploy. Falls back to the build date
- * if git is unavailable wherever the build runs.
- */
-function lastModified(...paths) {
-  try {
-    const out = execFileSync("git", ["log", "-1", "--format=%cI", "--", ...paths], {
-      cwd: here,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    if (out) return new Date(out);
-  } catch {
-    // No git (or no history for these paths): the build date is the honest answer.
-  }
-  return BUILD_DATE;
-}
+const lastModified = (...paths) => gitLastModified(here, ...paths);
 
 // Every page renders through the layout, and the landings also render the FAQ
 // out of the product data — so a change to those changes the document a crawler
@@ -58,6 +38,7 @@ for (const locale of LOCALES) {
   );
   LASTMOD[`${prefix}/pricing`] = lastModified(content, "src/components/PricingPage.astro", "src/data/facts.ts", ...SHELL);
   LASTMOD[`${prefix}/coexistence`] = lastModified(content, "src/components/CoexistencePage.astro", "src/data/facts.ts", ...SHELL);
+  LASTMOD[`${prefix}/coexistence-providers`] = lastModified(content, "src/components/ProvidersPage.astro", "src/data/facts.ts", ...SHELL);
   LASTMOD[`${prefix}/faq`] = lastModified(content, "src/components/FaqPage.astro", "src/data/faq.ts", "src/data/product.ts", ...SHELL);
 }
 Object.assign(LASTMOD, {
@@ -93,7 +74,8 @@ export default defineConfig({
     sitemap({
       i18n: {
         defaultLocale: DEFAULT_LOCALE,
-        locales: { es: "es-ES", en: "en-US", it: "it-IT", pt: "pt-BR" },
+        // The same codes as the pages' own hreflang.
+        locales: Object.fromEntries(LOCALES.map((l) => [l, l])),
       },
       // /llms.txt is a brief for answer engines, and /terms/<version> is a fixed address: the current text again, or an old one.
       filter: (page) => !page.endsWith("/llms.txt") && !/\/terms\/\d/.test(page),

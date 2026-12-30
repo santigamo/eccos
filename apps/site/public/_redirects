@@ -1,0 +1,5 @@
+# The Spanish site has no prefix; people and links guess /es.
+/es / 301
+/es/privacy /privacy/es 301
+/es/terms /terms/es 301
+/es/* /:splat 301

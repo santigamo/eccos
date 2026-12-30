@@ -75,9 +75,10 @@ done
 # Language wiring: every page that has alternates declares the full set
 # (es, en, it, pt, x-default; the legal texts, en, es and x-default), each pointing at a page that exists; the page
 # itself is one of them, its canonical is its own alternate, <html lang> is its
-# language, and every JSON-LD block parses.
+# language, and every JSON-LD block parses. Every page but the 404 has a sharing
+# image and a description a search result shows whole.
 if ! python3 - <<'PY'
-import glob, json, os, re, sys
+import glob, html, json, os, re, sys
 LANGS = ["es", "en", "it", "pt"]
 bad = []
 sets = {}
@@ -99,6 +100,13 @@ for file in glob.glob("**/*.html", recursive=True):
             json.loads(block)
         except ValueError as err:
             bad.append(f"{file}: invalid JSON-LD ({err})")
+    if file != "404.html":
+        m = re.search(r'<meta name="description" content="([^"]*)"', src)
+        length = len(html.unescape(m.group(1))) if m else 0
+        if not 50 <= length <= 160:
+            bad.append(f"{file}: description has {length} characters, not 50 to 160")
+        if not re.search(r'<meta property="og:image" content="https://[^"]+"', src):
+            bad.append(f"{file}: no og:image with an absolute URL")
     alts = re.findall(r'<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"', src)
     if not alts:
         continue
