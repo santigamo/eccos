@@ -36,8 +36,4 @@ export interface ProactiveAlert {
 }
 
 /** What a dismiss names: the alert raised at `raisedAt`, so a later raise shows again. */
-export interface ProactiveAlertRef {
-  category: ProactiveAlertCategory;
-  wabaId: string | null;
-  raisedAt: number;
-}
+export type ProactiveAlertRef = Pick<ProactiveAlert, "category" | "wabaId" | "raisedAt">;

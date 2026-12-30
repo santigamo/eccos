@@ -1,3 +1,4 @@
+import type { PauseReason } from "./index";
 import type { ProactiveAlert } from "./proactive-alerts";
 
 /**
@@ -33,7 +34,7 @@ export type FunnelMailInput =
       organizationId: string;
       accountId: string;
       pausedAt: number;
-      reason: "window_ended" | "never_activated";
+      reason: Exclude<PauseReason, "early_access_ended">;
     }
   | {
       /** Day 2 after the first number connected, never activated: a test message is a minute away. Skipped once the account has subscribed. */

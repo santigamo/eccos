@@ -14,9 +14,11 @@ import type {
   ConnectLinkSettled,
   ConnectLinkSettlement,
   ConnectLinkSummary,
+  EnsuredOrganizationAccount,
   IssuedApiKey,
   IssuedConnectLink,
   IssuedSecretClaim,
+  OrganizationAccountLink,
   OwnerBusiness,
   PlatformSettings,
   ProvisioningStatus,
@@ -3717,10 +3719,10 @@ export class EccosControlPlane extends DurableObject<Env> {
   async ensureOrganizationAccount(
     organizationId: string,
     name?: string,
-  ): Promise<{ accountId: string; status: "active" | "existing" }> {
+  ): Promise<EnsuredOrganizationAccount> {
     const orgId = validateOrganizationId(organizationId);
     const accountName = validateLabel(name ?? null, "name") ?? "";
-    let result: { accountId: string; status: "active" | "existing" } | null = null;
+    let result: EnsuredOrganizationAccount | null = null;
     this.ctx.storage.transactionSync(() => {
       const existing = this.sql
         .exec(
@@ -3776,9 +3778,7 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /** Read the one-to-one organization link. `pending`/`disabled` links are
    * returned as-is so callers fail closed; unknown organizations return null. */
-  getOrganizationAccountLink(
-    organizationId: string,
-  ): { accountId: string; status: "active" | "pending" | "disabled" } | null {
+  getOrganizationAccountLink(organizationId: string): OrganizationAccountLink | null {
     const orgId = validateOrganizationId(organizationId);
     const row = this.sql
       .exec(
@@ -3789,7 +3789,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     if (!row) return null;
     return {
       accountId: row.account_id as string,
-      status: row.status as "active" | "pending" | "disabled",
+      status: row.status as OrganizationAccountLink["status"],
     };
   }
 

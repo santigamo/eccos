@@ -13,5 +13,8 @@
     "./forward-failure": "./src/forward-failure.ts",
     "./proactive-alerts": "./src/proactive-alerts.ts",
     "./health-data": "./src/health-data.ts"
+  },
+  "dependencies": {
+    "@eccos/core": "workspace:*"
   }
 }

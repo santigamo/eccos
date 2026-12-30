@@ -438,4 +438,41 @@ describe("GatewayRPC.sendTemplateTest", () => {
       ],
     });
   });
+
+  it.each([
+    ["a link", { format: "image", link: "https://cdn.e.cc/a.png" }, { type: "image", image: { link: "https://cdn.e.cc/a.png" } }],
+    [
+      "an uploaded file",
+      { format: "document", id: "900", filename: "menu.pdf" },
+      { type: "document", document: { id: "900", filename: "menu.pdf" } },
+    ],
+  ])("never sends Meta a field outside the narrow shape, with %s in the header", async (_case, headerMedia, parameter) => {
+    const unknown = { type: "text", components: [{ type: "carousel" }], caption: "free text", context: { message_id: "wamid.X" } };
+    const fetchSpy = mockSendOk();
+    const result = await makeRpc().sendTemplateTest(
+      input({
+        ...unknown,
+        text: { body: "free text" },
+        bodyParams: ["Ada"],
+        buttonParams: [{ index: 0, text: "T-4", sub_type: "flow", ...unknown }],
+        headerMedia: { ...headerMedia, ...unknown },
+      }),
+      TEST_ACCOUNT_ID,
+    );
+    expect(result).toMatchObject({ ok: true });
+    expect(JSON.parse(String(fetchSpy.mock.calls[0]![1]?.body))).toEqual({
+      messaging_product: "whatsapp",
+      to: "34600000011",
+      type: "template",
+      template: {
+        name: "hello_world",
+        language: { code: "en_US" },
+        components: [
+          { type: "header", parameters: [parameter] },
+          { type: "body", parameters: [{ type: "text", text: "Ada" }] },
+          { type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: "T-4" }] },
+        ],
+      },
+    });
+  });
 });

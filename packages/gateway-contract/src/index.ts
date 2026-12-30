@@ -1,13 +1,21 @@
+import type {
+  TemplateDraft,
+  TemplateEdit,
+  TemplateHeaderMediaFormat,
+  TemplateSendRequest,
+} from "@eccos/core/template-rules";
 import type { ProactiveAlert, ProactiveAlertRef } from "./proactive-alerts";
 import type { BillingStatus } from "./billing-status";
 import type { BroadcastPreflight, CreateBroadcastInput, CreateBroadcastResult } from "./broadcast-create";
 import type { BroadcastRecipientStatus, ConnectFailureCode, ScheduledStatus } from "./closed-lists";
 import type { CopilotDiagnosis } from "./copilot-diagnosis";
 import type { HealthDataAnswer, HealthDataState } from "./health-data";
+import type { ScopeMode } from "./select-waba";
 
 export type * from "./broadcast-create";
 export type * from "./closed-lists";
 export type * from "./copilot-diagnosis";
+export type { TemplateHeaderInput, TemplateHeaderMedia, TemplateHeaderMediaFormat } from "@eccos/core/template-rules";
 
 /**
  * Single source of truth for the Eccos gateway operator RPC surface.
@@ -15,7 +23,8 @@ export type * from "./copilot-diagnosis";
  * Both the gateway Worker (which `implements GatewayApi` on its `GatewayRPC`
  * entrypoint) and the dashboard Worker (which calls the `GATEWAY` service
  * binding) depend on this types-only package, so the contract can never drift
- * between the two. No runtime code, no dependencies.
+ * between the two. No runtime code. The template inputs come from `@eccos/core`,
+ * types only; core never imports this package.
  */
 
 export type Health = "healthy" | "degraded" | "unhealthy";
@@ -1017,6 +1026,18 @@ export interface OrganizationAccountContext {
   resources: AccountResources;
 }
 
+/** What provisioning an organization's account answers: `active` when this call created it, `existing` otherwise. */
+export interface EnsuredOrganizationAccount {
+  accountId: string;
+  status: "active" | "existing";
+}
+
+/** The one-to-one organization→account link; only an `active` one gives access. */
+export interface OrganizationAccountLink {
+  accountId: string;
+  status: "active" | "pending" | "disabled";
+}
+
 /** Organization-scoped read selector. `organizationId` is the one the console's
  * auth layer validated; the gateway resolves the account and enforces WABA
  * ownership itself with `selectWaba` (`@eccos/gateway-contract/select-waba`). */
@@ -1026,7 +1047,7 @@ export interface ScopedOrg {
   /** Refuse a WABA the account does not own instead of falling back. */
   rejectUnknown?: boolean;
   /** Defaults to `"active"`. */
-  mode?: "active" | "any";
+  mode?: ScopeMode;
 }
 
 /** A read result plus the scope the gateway resolved for it. */
@@ -1283,7 +1304,7 @@ export type ManualConnectFailureCode =
 /**
  * Outcome of connecting a WABA from a token the operator pasted (eccos-up9).
  *
- * The success branch mirrors {@link ConnectExchangeResult}'s: the same
+ * The success branch is {@link ConnectExchangeResult}'s: the same
  * registration path produced it, so the console renders both the same way. The
  * failure branch carries the closed code plus, for `multiple`, the choice that
  * resolves it.
@@ -1292,18 +1313,7 @@ export type ManualConnectFailureCode =
  * not summarised. It goes in and only identifiers come back.
  */
 export type ManualConnectResult =
-  | {
-      ok: true;
-      waba_id: string;
-      phone_number_id: string;
-      display_phone_number: string;
-      connected: ConnectedPhoneResource[];
-      status: ProvisioningStatus;
-      /** WABAs the token could see but that belong to another account. */
-      warnings?: string[];
-      /** Some numbers were new and the account may not add numbers; they were left out. */
-      subscriptionRequired?: true;
-    }
+  | Extract<ConnectExchangeResult, { ok: true }>
   | {
       ok: false;
       code: ManualConnectFailureCode;
@@ -1315,76 +1325,30 @@ export type ManualConnectResult =
     };
 
 /** One variable's fill for a DYNAMIC URL button, at send time. */
-export interface ButtonUrlParam {
-  /** 0-based slot of the URL button in the template's BUTTONS component. */
-  index: number;
-  /** Substitution for the placeholder (`{{n}}`) inside that button's URL. */
-  text: string;
-  /** A NAMED template's placeholder name (`order_id` for `{{order_id}}`), sent
-   * as `parameter_name`. Absent for a positional `{{1}}`. */
-  parameterName?: string;
-}
+export type ButtonUrlParam = NonNullable<TemplateSendRequest["buttonParams"]>[number];
 
-/**
- * One console-originated template send (the "Send test" sheet).
- *
- * Deliberately NOT a generic "send any Meta body over the binding": the gateway
- * builds the Meta message itself from these validated fields, so a compromised
- * console session can only ever produce a template send, never a freeform spam
- * pipe. Widening this shape is a security decision, not a convenience one.
- */
 /**
  * Where a send came from, stored on its outbound row for the operator's usage read
  * (`bun run ops:usage`). Never sent to Meta nor forwarded.
  */
 export type OutboundSource = "api" | "console_reply" | "console_test" | "mcp" | "broadcast" | "scheduled";
 
-export interface SendTemplateTestInput {
+/**
+ * One console-originated template send (the "Send test" sheet): core's
+ * {@link TemplateSendRequest} plus where it goes. A field added there is accepted
+ * here; read its note on widening first.
+ */
+export interface SendTemplateTestInput extends TemplateSendRequest {
   wabaId: string;
   phoneNumberId: string;
   /** A phone number as digits only (the console normalizes before it ever reaches
    * the binding), or a BSUID (`US.1349…`), which the gateway sends as Meta's `recipient`. */
   to: string;
-  templateName: string;
-  languageCode: string;
-  /** Positional {{1}}..{{n}} body values, in order. */
-  bodyParams?: string[];
-  /** A NAMED template's body values by parameter name (`{ customer_name: "Ana" }`);
-   * each is sent with its `parameter_name`. Never together with `bodyParams`. */
-  bodyValues?: Record<string, string>;
-  /** One entry per DYNAMIC URL button the template carries. `index` is the
-   * 0-based slot of that URL button in the template's BUTTONS component;
-   * `text` fills its `{{n}}` placeholder. Typed only, never a passthrough:
-   * the gateway builds Meta's button payload itself, so a compromised
-   * console session can still only produce a template send, never a
-   * freeform component. Widening this shape is a security decision, not a
-   * convenience one. */
-  buttonParams?: ButtonUrlParam[];
-  /** The asset for a template whose HEADER is IMAGE, VIDEO or DOCUMENT.
-   * Required for such a template and forbidden for any other: Meta answers
-   * 132000 either way round.
-   *
-   * Typed like {@link buttonParams} and for the same reason — a closed set of
-   * formats and one https link or uploaded file, never a passthrough component.
-   * `link` is a public URL that **Meta** fetches at send time. Eccos never
-   * dereferences it, so there is no request Eccos can be talked into making on
-   * someone's behalf. */
-  headerMedia?: TemplateHeaderMedia;
   /** One per send intent: a retry with the same key never sends twice (24 h). */
   idempotencyKey?: string;
   /** `mcp` for the MCP server. Absent means `console_test`. */
   source?: "mcp";
 }
-
-/** The header formats the console can fill from a link. LOCATION is not one of
- * them: it carries latitude/longitude/name/address rather than an asset. */
-export type TemplateHeaderMediaFormat = "image" | "video" | "document";
-
-export type TemplateHeaderMedia =
-  /** Public `https://` URL. Fetched by Meta, never by Eccos. */
-  | { format: TemplateHeaderMediaFormat; link: string }
-  /** From {@link GatewayApi.uploadHeaderMedia}, for the same number. `filename` is what a document shows in the chat. */
-  | { format: TemplateHeaderMediaFormat; id: string; filename?: string };
 
 /**
  * Closed failure vocabulary for a test send — the console owns the wording per
@@ -1493,12 +1457,6 @@ export type SendTextResult =
   | { ok: true; messageId: string; sendState?: SendState }
   | { ok: false; code: SendTextFailureCode; detail: string | null };
 
-/** A media header with its review sample: a handle from {@link GatewayApi.uploadTemplateSample}, or
- * the sample a template of the same WABA already has, which the gateway copies. */
-export type TemplateHeaderInput =
-  | { format: TemplateHeaderMediaFormat; handle: string }
-  | { format: TemplateHeaderMediaFormat; sampleOf: { name: string; language: string } };
-
 export interface UploadTemplateSampleInput {
   wabaId: string;
   format: TemplateHeaderMediaFormat;
@@ -1509,22 +1467,6 @@ export interface UploadTemplateSampleInput {
 /** `detail` is null when Meta did not answer. */
 export type UploadTemplateSampleResult = { ok: true; handle: string } | { ok: false; detail: string | null };
 
-/**
- * One console-authored message template (the "New template" sheet).
- *
- * Narrow for the same reason as {@link SendTemplateTestInput}: the gateway
- * builds the Graph `components[]` itself from these validated fields, so a
- * compromised console session can only ever author an optional media header, a
- * body, an optional static footer, and up to three URL buttons with their
- * example URLs — never a quick-reply, an OTP, a carousel or an authentication
- * template. Widening this shape is a security decision,
- * not a convenience one.
- *
- * The scope is also the intersection with what the console can SEND: every
- * draft this accepts must come back from Meta as a row `analyzeTemplate`
- * classifies `ready`, or the console would author templates its own "Send test"
- * sheet refuses.
- */
 export interface UploadHeaderMediaInput extends UploadTemplateSampleInput {
   /** The number that will send it. */
   phoneNumberId: string;
@@ -1536,27 +1478,13 @@ export type UploadHeaderMediaResult =
   | { ok: true; id: string }
   | { ok: false; detail: string | null; code?: "account_suspended" | "waba_suspended" | "subscription_required" };
 
-export interface CreateTemplateInput {
+/**
+ * One console-authored message template (the "New template" sheet): core's
+ * {@link TemplateDraft} on one WABA. A field added there is accepted here; read
+ * its note on widening first.
+ */
+export interface CreateTemplateInput extends TemplateDraft {
   wabaId: string;
-  /** Meta's charset: `^[a-z0-9_]{1,512}$`. Names are unique per name+language. */
-  name: string;
-  /** `en` / `es` / `en_US` / `pt_BR`. */
-  language: string;
-  /** AUTHENTICATION is deliberately absent: it is preset content plus OTP
-   * buttons, a different creation shape entirely. */
-  category: "MARKETING" | "UTILITY";
-  header?: TemplateHeaderInput;
-  /** 1..1024 characters, positional `{{1}}..{{n}}` placeholders only. */
-  bodyText: string;
-  /** One example value per `{{n}}`, in order. Meta requires an example for
-   * every parameter, and they are what its reviewers read. */
-  bodyExamples?: string[];
-  /** Static footer shown under the body. Text only — no placeholders. */
-  footerText?: string;
-  /** URL buttons only, in order (one `BUTTONS` component, at most three).
-   * A URL that carries a `{{n}}` placeholder is dynamic and REQUIRES
-   * `exampleUrl`; a static URL needs no example. */
-  buttons?: { text: string; url: string; exampleUrl?: string }[];
 }
 
 /**
@@ -1589,19 +1517,11 @@ export type CreateTemplateResult =
   | { ok: false; code: CreateTemplateFailureCode; detail: string | null };
 
 /**
- * Replace the content of one template ("Edit").
- *
- * The same narrow content as {@link CreateTemplateInput}, for the same reason:
- * the gateway builds the Graph `components[]` itself. `name` and `language`
- * cannot change (Meta does not allow it); they identify the translation, and
- * the gateway checks that `templateId` is that translation on this WABA before
- * editing, because Meta's edit call is addressed to the template id alone.
+ * Replace the content of one template ("Edit"): core's {@link TemplateEdit} on
+ * one WABA. A field added there is accepted here; read its note on widening first.
  */
-export interface EditTemplateInput extends Omit<CreateTemplateInput, "category"> {
-  /** Graph template id (`hsm_id`), digits only. */
-  templateId: string;
-  /** Omit to keep the category. Meta refuses a category change on an APPROVED template. */
-  category?: CreateTemplateInput["category"];
+export interface EditTemplateInput extends TemplateEdit {
+  wabaId: string;
 }
 
 export type EditTemplateFailureCode =
@@ -2040,14 +1960,12 @@ export interface GatewayApi {
   ensureOrganizationAccount(
     organizationId: string,
     name?: string,
-  ): Promise<{ accountId: string; status: "active" | "existing" }>;
+  ): Promise<EnsuredOrganizationAccount>;
   /** Renames the account, following a workspace rename. */
   setAccountName(accountId: string, name: string): Promise<void>;
   /** Read the one-to-one organization→account link (contract §2). Unknown
    * organization → null; `pending`/`disabled` links fail closed upstream. */
-  getOrganizationAccountLink(
-    organizationId: string,
-  ): Promise<{ accountId: string; status: "active" | "pending" | "disabled" } | null>;
+  getOrganizationAccountLink(organizationId: string): Promise<OrganizationAccountLink | null>;
 
   /** Conversation retention in days for the account; null keeps them forever. */
   getConversationRetention(accountId: string): Promise<number | null>;

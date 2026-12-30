@@ -104,6 +104,7 @@ import type {
   DeleteTemplateResult,
   DeliveryListOpts,
   DeliveryRecord,
+  EnsuredOrganizationAccount,
   EraseByPhoneResult,
   GatewayExport,
   GatewayApi,
@@ -115,6 +116,7 @@ import type {
   MediaObject,
   MediaRequest,
   MessageRecord,
+  OrganizationAccountLink,
   OutboundListOpts,
   OutboundRow,
   OutboundSource,
@@ -1825,16 +1827,13 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
   async ensureOrganizationAccount(
     organizationId: string,
     name?: string,
-  ): Promise<{ accountId: string; status: "active" | "existing" }> {
+  ): Promise<EnsuredOrganizationAccount> {
     return getControlPlaneStub(this.env).ensureOrganizationAccount(organizationId, name);
   }
 
   /** Read the organization→account link. Unknown org → null; pending/disabled
    * links are returned so callers fail closed (contract §10). */
-  async getOrganizationAccountLink(organizationId: string): Promise<{
-    accountId: string;
-    status: "active" | "pending" | "disabled";
-  } | null> {
+  async getOrganizationAccountLink(organizationId: string): Promise<OrganizationAccountLink | null> {
     return getControlPlaneStub(this.env).getOrganizationAccountLink(organizationId);
   }
 

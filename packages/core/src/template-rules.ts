@@ -27,7 +27,8 @@ export type TemplateHeaderMediaFormat = (typeof HEADER_MEDIA_FORMATS)[number];
 export type TemplateHeaderMedia =
   /** Public `https://` URL. Fetched by Meta, never by Eccos. */
   | { format: TemplateHeaderMediaFormat; link: string }
-  /** A file uploaded to Meta for the sending number. `filename` is what a document shows in the chat. */
+  /** A file uploaded to Meta for the sending number (the gateway's `uploadHeaderMedia`). `filename` is
+   * what a document shows in the chat. */
   | { format: TemplateHeaderMediaFormat; id: string; filename?: string };
 
 /** What a send of one template must fill. */
@@ -740,18 +741,23 @@ const MAX_BUTTON_URL_INDEX = 9;
 export type TemplateCategory = "MARKETING" | "UTILITY";
 
 /**
- * A media header and the sample Meta reviews: a file just uploaded (`handle`), or the one a template
- * of the same WABA already carries (`sampleOf`). Meta takes a handle once uploaded but only gives
+ * A media header and the sample Meta reviews: a file just uploaded (`handle`, from the gateway's
+ * `uploadTemplateSample`), or the one a template of the same WABA already carries (`sampleOf`), which
+ * the gateway copies. Meta takes a handle once uploaded but only gives
  * back a link, so keeping a sample means naming where it is.
  */
 export type TemplateHeaderInput =
   | { format: TemplateHeaderMediaFormat; handle: string }
   | { format: TemplateHeaderMediaFormat; sampleOf: { name: string; language: string } };
 
-/** The content half of a console-authored template, shared by create and edit. */
+/** The content half of a console-authored template, shared by create and edit. Part of the
+ * gateway's RPC input: see {@link TemplateDraft} before adding a field. */
 export interface TemplateContent {
   header?: TemplateHeaderInput;
+  /** 1..1024 characters, positional `{{1}}..{{n}}` placeholders only. */
   bodyText: string;
+  /** One example value per `{{n}}`, in order. Meta requires an example for
+   * every parameter, and they are what its reviewers read. */
   bodyExamples?: string[];
   /** Static text shown under the body. No placeholders. */
   footerText?: string;
@@ -761,27 +767,102 @@ export interface TemplateContent {
   buttons?: { text: string; url: string; exampleUrl?: string }[];
 }
 
+/**
+ * One console-authored message template (the "New template" sheet).
+ *
+ * This is the gateway's RPC input too: `CreateTemplateInput` in
+ * `@eccos/gateway-contract` is this type plus the WABA, so a field added here
+ * reaches that contract by itself.
+ *
+ * Narrow for the same reason as {@link TemplateSendRequest}: the gateway
+ * builds the Graph `components[]` itself from these validated fields, so a
+ * compromised console session can only ever author an optional media header, a
+ * body, an optional static footer, and up to three URL buttons with their
+ * example URLs — never a quick-reply, an OTP, a carousel or an authentication
+ * template. Widening this shape is a security decision,
+ * not a convenience one.
+ *
+ * The scope is also the intersection with what the console can SEND: every
+ * draft this accepts must come back from Meta as a row `analyzeTemplate`
+ * classifies `ready`, or the console would author templates its own "Send test"
+ * sheet refuses.
+ */
 export interface TemplateDraft extends TemplateContent {
+  /** Meta's charset: `^[a-z0-9_]{1,512}$`. Names are unique per name+language. */
   name: string;
+  /** `en` / `es` / `en_US` / `pt_BR`. */
   language: string;
+  /** AUTHENTICATION is deliberately absent: it is preset content plus OTP
+   * buttons, a different creation shape entirely. */
   category: TemplateCategory;
 }
 
-/** One translation's new content. `category` is absent to keep the current one. */
+/**
+ * One translation's new content ("Edit").
+ *
+ * This is the gateway's RPC input too (`EditTemplateInput` in
+ * `@eccos/gateway-contract` is this type plus the WABA), with the same narrow
+ * content as {@link TemplateDraft}, for the same reason: the gateway builds the
+ * Graph `components[]` itself. Widening this shape is a security decision, not a
+ * convenience one.
+ *
+ * `name` and `language` cannot change (Meta does not allow it); they identify
+ * the translation, and the gateway checks that `templateId` is that translation
+ * on this WABA before editing, because Meta's edit call is addressed to the
+ * template id alone.
+ */
 export interface TemplateEdit extends TemplateContent {
+  /** Graph template id (`hsm_id`), digits only. */
   templateId: string;
   name: string;
   language: string;
+  /** Omit to keep the category. Meta refuses a category change on an APPROVED template. */
   category?: TemplateCategory;
 }
 
-/** What a test send asks of the template: which one, and the values that fill it. */
+/**
+ * What a test send asks of the template: which one, and the values that fill it.
+ *
+ * This is the gateway's RPC input too: `SendTemplateTestInput` and
+ * `ScheduleSendInput` in `@eccos/gateway-contract` extend this type, so a field
+ * added here reaches that contract by itself.
+ *
+ * Deliberately NOT a generic "send any Meta body over the binding": the gateway
+ * builds the Meta message itself from these validated fields, so a compromised
+ * console session can only ever produce a template send, never a freeform spam
+ * pipe. Widening this shape is a security decision, not a convenience one.
+ */
 export interface TemplateSendRequest {
   templateName: string;
   languageCode: string;
+  /** Positional {{1}}..{{n}} body values, in order. */
   bodyParams?: string[];
+  /** A NAMED template's body values by parameter name (`{ customer_name: "Ana" }`);
+   * each is sent with its `parameter_name`. Never together with `bodyParams`. */
   bodyValues?: Record<string, string>;
-  buttonParams?: { index: number; text: string; parameterName?: string }[];
+  /** One entry per DYNAMIC URL button the template carries. Typed only, never a
+   * passthrough: the gateway builds Meta's button payload itself, so a
+   * compromised console session can still only produce a template send, never a
+   * freeform component. Widening this shape is a security decision, not a
+   * convenience one. */
+  buttonParams?: {
+    /** 0-based slot of the URL button in the template's BUTTONS component. */
+    index: number;
+    /** Substitution for the placeholder (`{{n}}`) inside that button's URL. */
+    text: string;
+    /** A NAMED template's placeholder name (`order_id` for `{{order_id}}`), sent
+     * as `parameter_name`. Absent for a positional `{{1}}`. */
+    parameterName?: string;
+  }[];
+  /** The asset for a template whose HEADER is IMAGE, VIDEO or DOCUMENT.
+   * Required for such a template and forbidden for any other: Meta answers
+   * 132000 either way round.
+   *
+   * Typed like {@link buttonParams} and for the same reason — a closed set of
+   * formats and one https link or uploaded file, never a passthrough component.
+   * `link` is a public URL that **Meta** fetches at send time. Eccos never
+   * dereferences it, so there is no request Eccos can be talked into making on
+   * someone's behalf. */
   headerMedia?: TemplateHeaderMedia;
 }
 
