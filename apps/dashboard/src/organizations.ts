@@ -12,7 +12,7 @@ import { getRequest } from "@tanstack/react-start/server";
 import { z } from "zod";
 import * as Sentry from "@sentry/cloudflare";
 import { env } from "cloudflare:workers";
-import type { GatewayApi } from "@eccos/gateway-contract";
+import type { GatewayApi, OrganizationAccountLink } from "@eccos/gateway-contract";
 import type { Failure } from "./server/gateway";
 import { auditEvent } from "./server/audit";
 import { getAuthForRequest } from "./auth/request-auth";
@@ -40,7 +40,7 @@ export interface OrganizationView {
   name: string;
   role: string | null;
   accountId: string | null;
-  linkStatus: "active" | "pending" | "disabled" | null;
+  linkStatus: OrganizationAccountLink["status"] | null;
 }
 
 export interface PendingInvitationView {

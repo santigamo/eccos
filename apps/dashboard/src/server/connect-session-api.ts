@@ -125,12 +125,9 @@ export async function handleConnectSession(action: string, body: unknown, caller
   }
 }
 
-type ConnectSessionEnv = {
+type ConnectSessionEnv = Parameters<typeof embeddedSignupConfig>[0] & {
   GATEWAY: ConnectSessionDeps["gateway"];
   DB: D1Database;
-  META_APP_ID?: string;
-  META_ES_CONFIG_ID?: string;
-  META_GRAPH_VERSION?: string;
 };
 
 const MINUTE_MS = 60 * 1000;

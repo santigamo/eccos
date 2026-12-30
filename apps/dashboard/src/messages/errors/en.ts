@@ -6,29 +6,27 @@ import type {
 import type { ForbiddenReason } from "../../auth/tenant";
 import { plural } from "../../i18n/format";
 import type { ConnectReadinessCode } from "../../server/gateway";
-import type { FailureAction } from "../../lib/failure";
-
-type FailureEntry = { title: string; detail: string; action?: FailureAction };
+import type { FailureAction, FailureCopy } from "../../lib/failure";
 
 const CREDIT_LINE = {
   title: "Sending unavailable for this number",
   detail:
     "Meta does not allow sending from this number, usually because a previous provider's payment method is still attached.",
   action: { label: "Numbers: How to fix", to: "numbers" },
-} satisfies FailureEntry;
+} satisfies FailureCopy;
 
 const WINDOW_CLOSED = {
   title: "Outside the 24-hour window",
   detail:
     "More than 24 hours have passed since the customer's last message, so only an approved template can be sent.",
-} satisfies FailureEntry;
+} satisfies FailureCopy;
 
 const TEMPLATE_NOT_FOUND = {
   title: "Template not available",
   detail:
     "The template has no approved version in this language.",
   action: { label: "Go to Templates", to: "templates" },
-} satisfies FailureEntry;
+} satisfies FailureCopy;
 
 /**
  * What the console says about a code the gateway or a server function returned.
@@ -197,7 +195,7 @@ export const en = {
         "Meta did not give a reason. If the problem continues, contact Eccos support.",
       action: { label: "Contact Eccos support", to: "support" },
     },
-  } satisfies Record<SendTestFailureCode | SendTextFailureCode, FailureEntry>,
+  } satisfies Record<SendTestFailureCode | SendTextFailureCode, FailureCopy>,
 
   /** A refused template creation, keyed on the gateway's code; Meta's sentence only for `graph`. */
   createTemplate: {
@@ -385,7 +383,7 @@ export const en = {
           "Meta permanently disabled this template after several pauses. A new template with different content is needed.",
         action: { label: "Go to Templates", to: "templates" },
       },
-    } satisfies Record<string, FailureEntry>,
+    } satisfies Record<string, FailureCopy>,
     /** A code the console has no copy for: Meta's own sentence, or one of these. */
     unknown: {
       title: "Message could not be sent",

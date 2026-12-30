@@ -12,6 +12,7 @@ import {
   isDynamicUrl,
   URL_VARIABLE,
   type DraftButton,
+  type TemplateCategory,
   type TemplateHeaderInput,
   type TemplateHeaderMediaFormat,
 } from "@eccos/core/template-rules";
@@ -20,7 +21,7 @@ import { ruleMessage } from "./template-rule-copy";
 
 /** AUTHENTICATION is absent by design: those templates are preset content plus
  * OTP buttons, a different creation shape, not a missing option. */
-export type TemplateCategory = "MARKETING" | "UTILITY";
+export type { TemplateCategory };
 
 export const CATEGORIES: TemplateCategory[] = ["UTILITY", "MARKETING"];
 

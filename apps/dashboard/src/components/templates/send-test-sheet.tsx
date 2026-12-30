@@ -27,17 +27,14 @@ import { unsupportedReason } from "../../lib/template-rule-copy";
 import { previewBody, type TemplateSendability, type TemplateVariables } from "@eccos/core/template-rules";
 import { statusTag, type TemplateView } from "../../lib/template-view";
 import { WhatsAppPreview } from "./whatsapp-preview";
-import type { ButtonUrlParam, TemplateHeaderMedia } from "@eccos/gateway-contract";
+import type { AccountPhoneResource, ButtonUrlParam, TemplateHeaderMedia } from "@eccos/gateway-contract";
 import { forAnotherNumber, headerImageOf, headerMediaOf, type HeaderValue, NO_HEADER } from "../../lib/header-media";
 import { SendMediaField } from "./send-media-field";
 import { formatCustomerId } from "../../lib/customer-id";
 import { runSend, sendKeyed, type SendGate, type SendPhase } from "../../lib/send-gate";
 import { StatusTag } from "../../ui";
 
-export interface SendTestPhone {
-  phoneNumberId: string;
-  displayPhoneNumber: string;
-}
+export type SendTestPhone = Pick<AccountPhoneResource, "phoneNumberId" | "displayPhoneNumber">;
 
 interface SendTestFormProps {
   wabaId: string;

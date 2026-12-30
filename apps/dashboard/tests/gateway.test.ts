@@ -1,3 +1,4 @@
+import type { ScopedOrg } from "@eccos/gateway-contract";
 import { HEALTH_DATA_LIMIT } from "@eccos/gateway-contract/health-data";
 import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
@@ -68,7 +69,7 @@ type Binding = NonNullable<typeof gatewayBinding>;
 function bridgeLegacyMocks(binding: typeof gatewayBinding): typeof gatewayBinding {
   if (!binding) return binding;
   const b = binding;
-  type Org = { organizationId: string; wabaId?: string; rejectUnknown?: boolean; mode?: "active" | "any" };
+  type Org = ScopedOrg;
   const context = async (organizationId: unknown) => {
     let link = (await b.getOrganizationAccountLink!(organizationId)) as
       | { accountId: string; status: string }

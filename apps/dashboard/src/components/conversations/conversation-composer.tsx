@@ -6,6 +6,7 @@ import { type ErrorCopy, en as errorsEn } from "../../messages/errors/en";
 import { errors } from "../../messages/errors";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
+import type { SendTextInput } from "@eccos/gateway-contract";
 import { XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -21,14 +22,7 @@ import { SendTemplateSheet } from "./send-template-sheet";
 
 /** The server function the composer sends through, typed as the composer calls it. */
 type SendText = (input: {
-  data: {
-    wabaId: string;
-    phoneNumberId: string;
-    to: string;
-    text: string;
-    idempotencyKey: string;
-    replyToMessageId?: string;
-  };
+  data: Omit<SendTextInput, "source" | "idempotencyKey"> & Required<Pick<SendTextInput, "idempotencyKey">>;
 }) => Promise<Result<SendTextResult>>;
 
 export type ReplyOutcome =

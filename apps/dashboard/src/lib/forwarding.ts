@@ -1,4 +1,4 @@
-import type { LastForward, SubscriberConfig } from "@eccos/gateway-contract";
+import type { DeliveryRecord, LastForward, SubscriberConfig } from "@eccos/gateway-contract";
 import { en, type LogsCopy } from "../messages/logs/en";
 import { eventKindNoun } from "./logs";
 
@@ -180,7 +180,7 @@ export interface DeliveryMoment {
 }
 
 export function deliveryMoment(
-  record: { status: string; finished_at: number | null; next_attempt_at: number },
+  record: Pick<DeliveryRecord, "status" | "finished_at" | "next_attempt_at">,
   hasForwardingTarget: boolean,
 ): DeliveryMoment {
   if (record.finished_at !== null) return { label: "finished", at: record.finished_at };

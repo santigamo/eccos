@@ -89,12 +89,12 @@ export function readWindow(fromInput: string, toInput: string, m: LogsCopy["retr
 }
 
 export type RetryFailedNotice =
-  | { ok: true; requeued: number; skippedRedacted: number }
+  | ({ ok: true } & RetryFailedResult)
   | { ok: false; title: string; detail: string };
 
 /** What the server function takes. Matches the validator in `server/gateway.ts`. */
 export type RetryFailedSender = (arg: {
-  data: { wabaId: string; from: number; to: number };
+  data: { wabaId: string } & RetryFailedWindow;
 }) => Promise<Result<RetryFailedResult>>;
 
 /**
@@ -136,7 +136,7 @@ export async function submitRetryFailed(
 /** The lines the result is read in: what was queued, and, only when there is
  * something to say, what could not be. */
 export function retryResultLines(
-  result: { requeued: number; skippedRedacted: number },
+  result: RetryFailedResult,
   m: LogsCopy["retryFailed"] = en.retryFailed,
 ): {
   headline: string;
