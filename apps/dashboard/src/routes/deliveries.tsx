@@ -25,7 +25,14 @@ import { FailureView } from "../components/dashboard/failure";
 import { RelayNotice } from "../components/dashboard/relay-notice";
 import { listDeliveries, retryDelivery } from "../server/gateway";
 import type { DeliveryRecord } from "../server/gateway";
-import { FORWARD_MAX_ATTEMPTS, batchEventSummary, deliveryMoment, forwardReading, targetMissing } from "../lib/forwarding";
+import {
+  FORWARD_MAX_ATTEMPTS,
+  batchEventSummary,
+  deliveryMoment,
+  forwardReading,
+  targetMissing,
+  type DeliveryMoment,
+} from "../lib/forwarding";
 import { EMPTY_CELL } from "../lib/logs";
 import { normalizeSearchBefore, normalizeSearchStatus, normalizeSearchWabaId } from "../lib/search";
 import { FILTER_BAR, Page, StatusTag, Time } from "../ui";
@@ -219,7 +226,7 @@ function deliveryColumns(m: LogsCopy, hasForwardingTarget: boolean, showPhone = 
 /** The word that names which moment the timestamp is. `unknown` renders the
  * em-dash: the row finished and the console does not know when (a batch written
  * before `finished_at` existed), which is not the same as having no moment. */
-function momentWord(m: LogsCopy, label: "finished" | "next" | "held" | "unknown"): string {
+function momentWord(m: LogsCopy, label: DeliveryMoment["label"]): string {
   return label === "unknown" ? EMPTY_CELL : m.deliveries.moment[label];
 }
 

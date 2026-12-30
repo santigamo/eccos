@@ -303,12 +303,9 @@ export async function handleConnectLink(
   }
 }
 
-type ConnectLinkEnv = MailEnv & {
+type ConnectLinkEnv = MailEnv & Parameters<typeof embeddedSignupConfig>[0] & {
   GATEWAY: ConnectLinkDeps["gateway"];
   DB: D1Database;
-  META_APP_ID?: string;
-  META_ES_CONFIG_ID?: string;
-  META_GRAPH_VERSION?: string;
 };
 
 const MINUTE_MS = 60 * 1000;

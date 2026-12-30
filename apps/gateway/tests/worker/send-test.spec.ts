@@ -446,6 +446,7 @@ describe("GatewayRPC.sendTemplateTest", () => {
       { format: "document", id: "900", filename: "menu.pdf" },
       { type: "document", document: { id: "900", filename: "menu.pdf" } },
     ],
+    ["an uploaded image without a file name", { format: "image", id: "900" }, { type: "image", image: { id: "900" } }],
   ])("never sends Meta a field outside the narrow shape, with %s in the header", async (_case, headerMedia, parameter) => {
     const unknown = { type: "text", components: [{ type: "carousel" }], caption: "free text", context: { message_id: "wamid.X" } };
     const fetchSpy = mockSendOk();

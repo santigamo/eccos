@@ -1,4 +1,4 @@
-import type { AccountSummary, PauseReason } from "@eccos/gateway-contract";
+import type { AccountFunnel, AccountSummary } from "@eccos/gateway-contract";
 import { daysUntil } from "../billing/dates";
 import { weekdayTime as formatWeekdayTime } from "../i18n/format";
 import { type SetupCopy, en } from "../messages/setup/en";
@@ -15,11 +15,7 @@ type WindowCopy = SetupCopy["window"];
  *   activation, day 14 for one that never activated, or the end of early access
  *   the operator scheduled (`pauseReason: "early_access_ended"`).
  */
-export interface SetupWindow {
-  activatedAt: number | null;
-  pausesAt: number | null;
-  pauseReason: PauseReason | null;
-}
+export type SetupWindow = Pick<AccountFunnel, "activatedAt" | "pausesAt" | "pauseReason">;
 
 export function setupWindowOf(account: AccountSummary | null | undefined): SetupWindow {
   const funnel = account?.funnel;

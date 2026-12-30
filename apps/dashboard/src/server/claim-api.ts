@@ -1,4 +1,4 @@
-import type { GatewayApi } from "@eccos/gateway-contract";
+import type { GatewayApi, SecretClaimRefusal } from "@eccos/gateway-contract";
 import { CLAIM_API } from "../lib/claim";
 import { mayElevate, readGrant } from "./agent-grants";
 import { type AttemptLimiter, attemptLimiter } from "./attempt-limit";
@@ -19,7 +19,7 @@ export interface ClaimDeps {
   failures: AttemptLimiter;
 }
 
-export type ClaimError = "bad_request" | "too_many" | "gone" | "cancelled" | "write_failed";
+export type ClaimError = SecretClaimRefusal | "bad_request" | "too_many";
 
 /** A token is 55 characters; the form or JSON around it is far under this. */
 const BODY_LIMIT = 1024;

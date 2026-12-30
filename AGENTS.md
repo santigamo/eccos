@@ -103,6 +103,7 @@ cannot happen.
 | The docs' Supabase guide verifies signatures with the webhooks page's code and stores every message and status event | `apps/gateway/tests/docs-supabase.test.ts` |
 | The public docs' route table lists every public /v1 route the gateway registers | `apps/gateway/tests/docs-routes.test.ts` |
 | The gateway enforces the core template rules for every GatewayRPC caller, with the console's messages | `apps/dashboard/tests/template-rules-agreement.test.ts`, `apps/gateway/tests/worker/create-template.spec.ts`, `apps/gateway/tests/worker/send-test.spec.ts` |
+| A field outside the narrow shape of a template create, edit or test send never reaches Meta, since a field added to core's types reaches the RPC contract by itself | `apps/gateway/tests/worker/create-template.spec.ts`, `apps/gateway/tests/worker/send-test.spec.ts` |
 | A hung gateway Workers test fails within a minute, naming its file | `apps/gateway/tests/stall-watchdog.ts`, a reporter in `apps/gateway/vitest.config.ts` |
 | A gateway Workers test leaves no data to the next one, even when one of its objects stopped | `apps/gateway/tests/worker/reset.spec.ts`, over `apps/gateway/tests/worker-setup.ts` |
 | Gateway Workers tests never reach the network | `outboundService` in `apps/gateway/vitest.config.ts` answers 503 |
@@ -142,6 +143,9 @@ cannot happen.
 | Every secret the console displays carries `data-avisso-mask`, so the support widget's screenshot covers it | `apps/dashboard/tests/avisso-mask.test.tsx` |
 | No ops alert on Telegram carries a customer's id, name or number: `sendOpsAlert` takes the ids apart from the text and logs them under the alert's reference | `apps/gateway/tests/worker/ops-alert.spec.ts` fires every caller that has ids |
 | No phone number, query string, clicked element or console line reaches Sentry | `packages/core/tests/scrub.test.ts`, `apps/gateway/tests/sentry.test.ts`, `apps/dashboard/tests/sentry.test.ts`, `apps/dashboard/tests/sentry-worker.test.ts` |
+| The contract's four closed lists keep their members and order | `packages/gateway-contract/tests/closed-lists.test.ts` |
+| The console enforces the auth baseline's role matrix, not a copy of it | `apps/dashboard/tests/role-matrix.test.ts` |
+| `bun run typecheck` covers every TypeScript script in `scripts/` | `apps/gateway/tests/scripts-typecheck.test.ts` |
 | `packages/core` stays free of HTTP and DB code | Prose only (see Rules) |
 | No secrets in the repository | Prose only (see Rules) |
 

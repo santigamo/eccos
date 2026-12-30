@@ -13,7 +13,7 @@ import { billingEnabled } from "../billing/config";
 import { billingFor, type Billing } from "../billing/context";
 import { selectWaba, type ScopeMode } from "@eccos/gateway-contract/select-waba";
 import { blocksSends } from "@eccos/gateway-contract/billing-status";
-import { HEALTH_DATA_LIMIT, HEALTH_DATA_WINDOWS } from "@eccos/gateway-contract/health-data";
+import { HEALTH_DATA_LIMIT, HEALTH_DATA_WINDOWS, type HealthDataState } from "@eccos/gateway-contract/health-data";
 import type { ProactiveAlert } from "@eccos/gateway-contract/proactive-alerts";
 import { validateAlertRef } from "../lib/proactive-alerts";
 import { linkPeople } from "./connect-link-people";
@@ -96,6 +96,7 @@ import type {
   IssuedApiKey,
   ManualConnectResult,
   MessageRecord,
+  OrganizationAccountContext,
   ThreadView,
   OutboundListOpts,
   OutboundRow,
@@ -962,16 +963,9 @@ async function withGateway<T>(
 /** The gateway's refusal crosses the service binding as an error with only its message. */
 const isHealthLimitError = (err: unknown) => err instanceof Error && err.message === HEALTH_DATA_LIMIT;
 
-type ResolvedScope = {
-  wabaId: string;
-  accountId: string;
-  resources: AccountResources;
-};
+type ResolvedScope = ScopedRead<unknown>["scope"];
 
-type ResolvedAccount = {
-  accountId: string;
-  resources: AccountResources;
-};
+type ResolvedAccount = OrganizationAccountContext;
 
 const accountsByRequest = new WeakMap<Headers, { organizationId: string; account: Promise<ResolvedAccount> }>();
 
@@ -2384,10 +2378,8 @@ export const setStorageMode = createServerFn({ method: "POST" })
   );
 
 /** `canAnswer`: only an owner may; the server refuses either way. `viewer` is the signed-in user, who dismisses the notice for themselves. */
-export interface HealthDataView {
-  healthNumber: boolean;
-  answer: { handles: boolean; at: number } | null;
-  needsWindow: boolean;
+export interface HealthDataView extends Pick<HealthDataState, "healthNumber" | "needsWindow"> {
+  answer: Pick<NonNullable<HealthDataState["answer"]>, "handles" | "at"> | null;
   canAnswer: boolean;
   viewer: string;
 }

@@ -1,5 +1,5 @@
 import { isBsuid } from "@eccos/core/bsuid";
-import type { ScheduledSend, ScheduleSendFailureCode } from "@eccos/gateway-contract";
+import type { ScheduledSend, ScheduleSendResult } from "@eccos/gateway-contract";
 import type { BulkSendRefusal } from "@eccos/gateway-contract";
 import type { Locale } from "../i18n/locales";
 import { type ScheduledCopy, en } from "../messages/scheduled/en";
@@ -141,11 +141,7 @@ export function shortWhen(at: number, timeZone?: string, locale: Locale = "en"):
 
 /** What a refused schedule says. Nothing is ever partly scheduled, so each line says so. */
 export function scheduleFailureCopy(
-  failure: {
-    code: ScheduleSendFailureCode;
-    detail: string | null;
-    existing?: ScheduledSend;
-    templateStatus?: string;
+  failure: Omit<Extract<ScheduleSendResult, { ok: false }>, "ok"> & {
     /** The sender, so a refusal for the number opens its Test sending sheet. */
     phoneNumberId?: string;
   },

@@ -1,3 +1,4 @@
+import type { AccountFunnel } from "@eccos/gateway-contract";
 import type { DashboardState } from "../server/gateway";
 
 /**
@@ -5,10 +6,7 @@ import type { DashboardState } from "../server/gateway";
  * end of its 72h window, from `AccountSummary.funnel` (unix ms). It reaches the
  * console as `billing.activation` on the root state; absent means not activated.
  */
-export interface Activation {
-  activatedAt: number;
-  pausesAt: number;
-}
+export type Activation = { [K in "activatedAt" | "pausesAt"]: NonNullable<AccountFunnel[K]> };
 
 /** The activation of a workspace still without a subscription; null once it pays, or before it activates. */
 export function pendingActivation(state: DashboardState): Activation | null {

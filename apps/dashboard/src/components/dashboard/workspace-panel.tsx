@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import type { MembershipRole } from "../../auth/identity";
 import { renameWorkspace } from "../../organizations";
 import { failureCopy, type FailureCopy } from "../../lib/failure";
 import { useMessages } from "../../i18n/context";
@@ -15,12 +16,7 @@ import { ERROR_CLASS, MACHINE_CLASS } from "./plain-table";
 import { Row, Rows, SectionFrame, SettingsSection } from "./settings-section";
 import { StatusTag } from "../../ui";
 
-export interface WorkspaceView {
-  id: string;
-  name: string;
-  /** Better Auth's role string; may hold several comma-separated roles. */
-  role: string;
-}
+export type WorkspaceView = MembershipRole;
 
 export function WorkspacePanel({
   accountId,
