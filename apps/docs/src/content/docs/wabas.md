@@ -35,8 +35,8 @@ that reference, and `phoneNumberId` keeps the WABA that holds that number.
 | `awaiting_phone_number` | `pending` | Connected with no business phone number yet; add one in WhatsApp Manager |
 | `meta_subscription_failed` | `pending`, `failed` | Meta refused to subscribe Eccos to the WABA's webhooks |
 | `coexistence_failed` | `pending`, `failed` | The WhatsApp Business app sync could not be started |
-| `coexistence_expired` | `failed` | The 24-hour history sync window closed; write to support ([santi@eccos.chat](mailto:santi@eccos.chat)) before connecting again |
-| `coexistence_unconfirmed` | `failed` | Meta never confirmed a sync that can only be asked once; write to support ([santi@eccos.chat](mailto:santi@eccos.chat)), who can finish the connection. Do not connect the number again, here or in another workspace |
+| `coexistence_expired` | `failed` | The 24-hour history sync window closed; write to support ([support@eccos.chat](mailto:support@eccos.chat)) before connecting again |
+| `coexistence_unconfirmed` | `failed` | Meta never confirmed a sync that can only be asked once; write to support ([support@eccos.chat](mailto:support@eccos.chat)), who can finish the connection. Do not connect the number again, here or in another workspace |
 | `reconnect_required` | `failed` | Connect the number again |
 | `setup_failed` | `pending`, `failed` | Any other setup failure |
 | `account_deleted`, `partner_removed`, `app_uninstalled`, `account_disabled`, `not_found`, `token_invalid`, `no_permission` | `disconnected` | Meta's cause |

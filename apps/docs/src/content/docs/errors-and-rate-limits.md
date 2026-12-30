@@ -56,13 +56,13 @@ are not forwarded to your webhook until an owner or admin [replays them](/webhoo
 A `403` with `account_suspended` answers every send of a workspace Eccos suspended for a policy
 reason, whatever its subscription: messages, broadcasts, scheduled sends and template writes. Nothing
 reaches Meta, events are kept but not pushed to your webhook, and no number can be connected. Contact
-support ([santi@eccos.chat](mailto:santi@eccos.chat)).
+support ([support@eccos.chat](mailto:support@eccos.chat)).
 
 A `403` with `waba_suspended` answers every send of one WABA that Eccos suspended for a policy reason:
 messages, read receipts, broadcasts, scheduled sends and template writes. Nothing reaches Meta. The
 WABA still receives, its events still reach your webhook, and your other WABAs keep sending. Removing
 it or connecting it again does not lift the suspension. Contact support
-([santi@eccos.chat](mailto:santi@eccos.chat)).
+([support@eccos.chat](mailto:support@eccos.chat)).
 
 Eccos does not validate the message itself (template name, parameters, media). Meta does, and
 its verdict comes back as a `502`.
