@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import listing from "../../server.json";
 import { TOOLS as REGISTRY } from "../../src/tools";
 import { connect, grantToken, makeActor, resetStubs } from "./helpers";
 
@@ -13,19 +14,19 @@ const TOOLS = {
   connect_session_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
   connect_link_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   deliveries_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  deliveries_retry_failed: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  deliveries_retry_failed: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   delivery_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   delivery_retry: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-  held_events_replay: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  held_events_replay: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   messages_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   number_recheck: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   numbers_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-  number_reference_set: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  number_reference_set: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   number_health_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   template_create: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
   template_delete: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-  template_edit: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-  template_send_test: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  template_edit: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+  template_send_test: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   templates_list: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
   webhook_get: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   webhook_resubscribe: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -43,6 +44,14 @@ describe("tool inventory", () => {
       expect(tool.description?.length ?? 0).toBeGreaterThan(120);
       expect(tool.outputSchema).toBeDefined();
     }
+  });
+
+  it("introduces itself as the listing in server.json does", async () => {
+    const client = await connect(await grantToken(makeActor()));
+    const info = client.getServerVersion();
+    await client.close();
+
+    expect(info).toEqual({ name: "eccos", title: listing.title, version: listing.version, websiteUrl: listing.websiteUrl, icons: listing.icons });
   });
 
   it("gives every tool's success output a detail and a nextTool", () => {

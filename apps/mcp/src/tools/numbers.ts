@@ -437,7 +437,7 @@ export const numberReferenceSet = defineTool({
     reference: z.string().describe("1 to 128 printable ASCII characters; spaces around it are trimmed."),
   }),
   outputSchema: z.object({ wabaId: z.string(), reference: z.string(), detail: z.string(), nextTool: z.string().nullable() }),
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   audit: (input, output) => ({ wabaId: output?.wabaId ?? input.wabaId ?? null }),
   run: async (input, actor, deps, trail) => {
     const { gateway } = deps.for("configure");

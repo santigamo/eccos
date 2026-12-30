@@ -1,6 +1,6 @@
 {
   "name": "@eccos/mcp",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Eccos MCP server: Streamable HTTP at /mcp, authorized per request by the console's ConsoleRPC.",
   "type": "module",
   "private": true,

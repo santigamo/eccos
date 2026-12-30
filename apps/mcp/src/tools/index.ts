@@ -1,4 +1,5 @@
 import { McpServer, type ServerContext, createRequestStateCodec } from "@modelcontextprotocol/server";
+import listing from "../../server.json";
 import { auditEvent } from "../audit";
 import { apiKeyCreate, apiKeyRevoke, apiKeysList } from "./api-keys";
 import { billingGet } from "./billing";
@@ -117,7 +118,7 @@ export function createServer(
   };
   const listed = registry.filter((tool) => toolActions(tool).every((action) => actor.actions.includes(action)));
   const server = new McpServer(
-    { name: "eccos", version: "0.1.0" },
+    { name: "eccos", title: listing.title, version: listing.version, websiteUrl: listing.websiteUrl, icons: listing.icons },
     { instructions: instructions(listed.some((tool) => tool.name === workspaceGet.name)), ...(codec ? { requestState: { verify } } : {}) },
   );
   const deps = {
