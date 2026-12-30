@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { OAUTH_PAGES } from "../src/auth/pending-authorization";
 import { PUBLIC_PATHS } from "../src/auth/redirect-target";
 import { watchRootFreshness } from "../src/hooks/use-root-refresh";
+import { WORKSPACE_KEY } from "../src/lib/shown-workspace";
 
 function target(visibility: DocumentVisibilityState) {
-  const handlers: Record<string, Array<() => void>> = {};
+  const handlers: Record<string, Array<(event?: unknown) => void>> = {};
   const on = (type: string, fn: () => void) => {
     handlers[type] = [...(handlers[type] ?? []), fn];
   };
@@ -13,8 +15,8 @@ function target(visibility: DocumentVisibilityState) {
   return {
     win: { addEventListener: on, removeEventListener: off } as unknown as Window,
     doc: { visibilityState: visibility, addEventListener: on, removeEventListener: off } as unknown as Document,
-    fire: (type: string) => {
-      for (const h of handlers[type] ?? []) h();
+    fire: (type: string, event?: unknown) => {
+      for (const h of handlers[type] ?? []) h(event);
     },
   };
 }
@@ -34,6 +36,19 @@ describe("watchRootFreshness", () => {
     expect(refreshes).toBe(2);
   });
 
+  test("another tab's workspace is looked at once this one is seen, without waiting", () => {
+    const t = target("hidden");
+    let refreshes = 0;
+    watchRootFreshness(t.win, t.doc, () => 0, () => "/numbers", () => refreshes++, 30_000, () => 1_000);
+    t.fire("storage", { key: "umami.disabled" });
+    t.fire("storage", { key: WORKSPACE_KEY });
+    expect(refreshes).toBe(0);
+    (t.doc as { visibilityState: string }).visibilityState = "visible";
+    t.fire("visibilitychange");
+    t.fire("focus");
+    expect(refreshes).toBe(1);
+  });
+
   test("a hidden tab does not refresh, and cleanup detaches", () => {
     const t = target("hidden");
     let refreshes = 0;
@@ -46,12 +61,12 @@ describe("watchRootFreshness", () => {
     expect(refreshes).toBe(0);
   });
 
-  test("never refreshes on a public auth page, so a reset token or half-filled form survives", () => {
+  test("never refreshes on a public auth page or an OAuth step, so a reset token or half-filled form survives", () => {
     const t = target("visible");
     let refreshes = 0;
     let path = "/reset-password";
     watchRootFreshness(t.win, t.doc, () => 0, () => path, () => refreshes++, 30_000, () => 999_999);
-    for (const page of PUBLIC_PATHS) {
+    for (const page of [...PUBLIC_PATHS, ...OAUTH_PAGES]) {
       path = page;
       t.fire("focus");
       t.fire("visibilitychange");

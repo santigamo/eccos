@@ -49,7 +49,7 @@ export function SubscriptionNotice({
           {reconnect ? ` ${m.reconnect(billing, canSend)}` : null}
         </p>
         {billing && canManage ? (
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void leaveTo(() => startCheckout())}>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void leaveTo(startCheckout)}>
             {billingActionLabel(subscribed, m)}
           </Button>
         ) : null}
@@ -85,7 +85,7 @@ export function SendingNotice({
           {sendingPausedNotice(billing, canManage, heldMessages, m)}
         </p>
         {billing && canManage ? (
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void leaveTo(() => startCheckout())}>
+          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void leaveTo(startCheckout)}>
             {billingActionLabel(subscribed, m)}
           </Button>
         ) : null}
@@ -123,7 +123,7 @@ export function SubscriptionGate({
         </FrameHeader>
         {canManage ? (
           <div className="pt-5">
-            <Button type="button" disabled={busy} onClick={() => void leaveTo(() => startCheckout())}>
+            <Button type="button" disabled={busy} onClick={() => void leaveTo(startCheckout)}>
               {billingActionLabel(subscribed, m)}
             </Button>
           </div>

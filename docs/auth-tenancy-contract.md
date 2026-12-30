@@ -478,7 +478,8 @@ anfitrión" v2.
   a 20-minute HS256 JWT with `typ: "copilot+jwt"`: `sub` (user), `org` (the workspace the session
   resolves, §5), `sid` (the Better Auth session), `aud` (`/copilot-mcp` on `MCP_RESOURCE`'s origin,
   never `/mcp`'s), `jti`. `COPILOT_TOKEN_SECRET` (a console secret, at least 32 bytes) signs it and
-  never leaves the console. The path exists only while `COPILOT_ENABLED` is `"true"`; the
+  never leaves the console. The page sends the workspace it shows (`x-eccos-workspace`); when it is
+  not the session's, `403 { error: "workspace-changed" }`. The path exists only while `COPILOT_ENABLED` is `"true"`; the
   production config must state the var (`keep_vars`).
 - **Widget.** With the copilot on and `AVISSO_ORIGIN`, `AVISSO_WEBSITE_TOKEN` and
   `AVISSO_HMAC_SECRET` set, a signed-in user inside a workspace loads Avisso's `widget.js`. The root

@@ -1,5 +1,5 @@
 import { HEALTH_DATA_LIMIT } from "@eccos/gateway-contract/health-data";
-import { afterAll, afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 import { installServerFnMocks } from "./helpers/server-fn-mocks";
 import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { UnauthorizedError } from "../src/auth/session";
@@ -258,6 +258,9 @@ const {
   setAccountWebhook,
   getPlatform,
   setPlatformReturnOrigin,
+  replayHeldEvents,
+  startCheckout,
+  openPortal,
   validateReturnOriginInput,
   hasForwardingTarget,
   hasAccountWebhook,
@@ -315,6 +318,7 @@ const {
   cancelScheduled,
   scheduleSend,
   dismissProactiveAlert,
+  recordConnectSessionEvent,
 } = await import("../src/server/gateway");
 
 afterEach(() => {
@@ -681,7 +685,7 @@ describe("session bootstrap (auth-aware state)", () => {
         return { url: "https://gateway.example/connect?state=one-time", state: "one-time", expiresAt: 2 };
       },
     });
-    const result = await startConnect();
+    const result = await startConnect({ data: { organizationId: ORG_ID } });
     expect(result).toEqual({
       ok: true,
       data: {
@@ -1460,10 +1464,10 @@ describe("broadcasts", () => {
       },
     });
     const ref = { category: "send_blocked", wabaId: "1001", raisedAt: 1_700_000_000_000 } as const;
-    expect(await dismissProactiveAlert({ data: ref })).toEqual({ ok: true, data: true });
+    expect(await dismissProactiveAlert({ data: { ...ref, organizationId: ORG_ID } })).toEqual({ ok: true, data: true });
     expect(calls).toEqual([["account-a", ref]]);
     fakeDeniedActions = new Set(["operate"]);
-    expect(await dismissProactiveAlert({ data: ref })).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
+    expect(await dismissProactiveAlert({ data: { ...ref, organizationId: ORG_ID } })).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
     expect(calls).toHaveLength(1);
   });
 
@@ -2138,7 +2142,7 @@ describe("getSubscriberConfig / setSubscriberConfig / resubscribe (Webhooks view
         return { ok: true };
       },
     });
-    const res = await setSubscriberConfig({ data: { url: "https://new.example.com", secret: "s3cr3t" } });
+    const res = await setSubscriberConfig({ data: { wabaId: "waba-a", url: "https://new.example.com", secret: "s3cr3t" } });
     expect(res).toEqual({ ok: true, data: { ok: true } });
     expect(received).toEqual([{ url: "https://new.example.com", secret: "s3cr3t" }]);
   });
@@ -2155,7 +2159,7 @@ describe("getSubscriberConfig / setSubscriberConfig / resubscribe (Webhooks view
         return { ok: true };
       },
     });
-    const res = await setSubscriberConfig({ data: { url: null } });
+    const res = await setSubscriberConfig({ data: { wabaId: "waba-a", url: null } });
     expect(res).toEqual({ ok: true, data: { ok: true } });
     // No `secret` key at all: removing a target keeps the stored secret, so
     // re-pointing at a receiver does not quietly change what it must verify.
@@ -2170,7 +2174,7 @@ describe("getSubscriberConfig / setSubscriberConfig / resubscribe (Webhooks view
         return { ok: true };
       },
     });
-    await setSubscriberConfig({ data: { url: "https://new.example.com", secret: null } });
+    await setSubscriberConfig({ data: { wabaId: "waba-a", url: "https://new.example.com", secret: null } });
     expect(received).toEqual([{ url: "https://new.example.com", secret: null }]);
   });
 
@@ -2182,7 +2186,7 @@ describe("getSubscriberConfig / setSubscriberConfig / resubscribe (Webhooks view
         return { ok: true };
       },
     });
-    await setSubscriberConfig({ data: { url: "https://new.example.com" } });
+    await setSubscriberConfig({ data: { wabaId: "waba-a", url: "https://new.example.com" } });
     expect(received).toEqual([{ url: "https://new.example.com" }]);
   });
 
@@ -2194,12 +2198,12 @@ describe("getSubscriberConfig / setSubscriberConfig / resubscribe (Webhooks view
         return { ok: true };
       },
     });
-    for (const messagesOnly of [true, false]) await setSubscriberConfig({ data: { url: "https://new.example.com", messagesOnly } });
+    for (const messagesOnly of [true, false]) await setSubscriberConfig({ data: { wabaId: "waba-a", url: "https://new.example.com", messagesOnly } });
     expect(received).toEqual([
       { url: "https://new.example.com", messagesOnly: true },
       { url: "https://new.example.com", messagesOnly: false },
     ]);
-    expect(() => setSubscriberConfig({ data: { url: "https://new.example.com", messagesOnly: "yes" as never } })).toThrow(/messagesOnly/);
+    expect(() => setSubscriberConfig({ data: { wabaId: "waba-a", url: "https://new.example.com", messagesOnly: "yes" as never } })).toThrow(/messagesOnly/);
   });
 
   test("an empty-string secret is REFUSED, not read as 'keep'", () => {
@@ -2209,13 +2213,13 @@ describe("getSubscriberConfig / setSubscriberConfig / resubscribe (Webhooks view
     // that used to mean two things — as the gateway does.
     withResources({ setSubscriberConfig: async () => ({ ok: true }) });
     expect(() =>
-      setSubscriberConfig({ data: { url: "https://new.example.com", secret: "   " } }),
+      setSubscriberConfig({ data: { wabaId: "waba-a", url: "https://new.example.com", secret: "   " } }),
     ).toThrow(/pass null to remove it/);
   });
 
   test("an empty url is still refused: removal is null, never a blank field", () => {
     withResources({ setSubscriberConfig: async () => ({ ok: true }) });
-    expect(() => setSubscriberConfig({ data: { url: "" } })).toThrow(
+    expect(() => setSubscriberConfig({ data: { wabaId: "waba-a", url: "" } })).toThrow(
       /url must be a non-empty string/,
     );
   });
@@ -2277,26 +2281,26 @@ describe("getSubscriberConfig / setSubscriberConfig / resubscribe (Webhooks view
         throw new Error("write failed");
       },
     });
-    const res = await setSubscriberConfig({ data: { url: "https://new.example.com" } });
+    const res = await setSubscriberConfig({ data: { wabaId: "waba-a", url: "https://new.example.com" } });
     expect(res).toEqual(unreachable("write failed"));
   });
 
   test("resubscribe reachable + Meta accepted", async () => {
     withResources({ resubscribe: async () => ({ ok: true }) });
-    const res = await resubscribe();
+    const res = await resubscribe({ data: { wabaId: "waba-a" } });
     expect(res).toEqual({ ok: true, data: { ok: true } });
   });
 
   test("resubscribe reachable but Meta rejected: inner error is preserved", async () => {
     withResources({ resubscribe: async () => ({ ok: false, error: "callback URL not verified" }) });
-    const res = await resubscribe();
+    const res = await resubscribe({ data: { wabaId: "waba-a" } });
     expect(res).toEqual({ ok: true, data: { ok: false, error: "callback URL not verified" } });
   });
 
   test("resubscribe unreachable: missing binding yields the graceful error shape", async () => {
     withResources({});
     gatewayBinding = undefined;
-    const res = await resubscribe();
+    const res = await resubscribe({ data: { wabaId: "waba-a" } });
     expect(res).toEqual(unreachable(UNCONFIGURED_ERROR));
   });
 });
@@ -2486,7 +2490,7 @@ describe("connectWithToken (pasted-token panel on Settings)", () => {
         };
       },
     });
-    const res = await connectWithToken({ data: { token: TOKEN } });
+    const res = await connectWithToken({ data: { organizationId: ORG_ID, token: TOKEN } });
     expect(res.ok).toBe(true);
     // The browser supplies the token; the account is never its to pick, and one
     // submit is exactly one crossing of the binding.
@@ -2505,7 +2509,7 @@ describe("connectWithToken (pasted-token panel on Settings)", () => {
       },
     });
     fakeDeniedActions = new Set(["administer"]);
-    const res = await connectWithToken({ data: { token: TOKEN } });
+    const res = await connectWithToken({ data: { organizationId: ORG_ID, token: TOKEN } });
     expect(res).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
     expect(called).toBe(false);
   });
@@ -2519,7 +2523,7 @@ describe("connectWithToken (pasted-token panel on Settings)", () => {
       },
     });
     fakeSessionHeaders = null;
-    const res = await connectWithToken({ data: { token: TOKEN } });
+    const res = await connectWithToken({ data: { organizationId: ORG_ID, token: TOKEN } });
     expect(res).toMatchObject({ ok: false, kind: "unauthenticated" });
     expect(called).toBe(false);
   });
@@ -2592,7 +2596,7 @@ describe("connectWithToken (pasted-token panel on Settings)", () => {
         return { ok: false, code: "no_phone", detail: null };
       },
     });
-    await connectWithToken({ data: { token: TOKEN, wabaId: "100000000000001" } });
+    await connectWithToken({ data: { organizationId: ORG_ID, token: TOKEN, wabaId: "100000000000001" } });
     // The id the operator typed reaches the gateway verbatim: it is what the
     // token is proven against, not a filter applied after discovery.
     expect(calls).toEqual([["account-a", TOKEN, "100000000000001"]]);
@@ -2613,7 +2617,7 @@ describe("connectWithToken (pasted-token panel on Settings)", () => {
       emitted.push(String(line));
     };
     try {
-      await connectWithToken({ data: { token: TOKEN, wabaId: "100000000000001" } });
+      await connectWithToken({ data: { organizationId: ORG_ID, token: TOKEN, wabaId: "100000000000001" } });
     } finally {
       console.info = original;
     }
@@ -2634,7 +2638,7 @@ describe("connectWithToken (pasted-token panel on Settings)", () => {
     withResources({
       connectWabaWithToken: async () => ({ ok: false, code: "foreign_app", detail: null }),
     });
-    const res = await connectWithToken({ data: { token: TOKEN } });
+    const res = await connectWithToken({ data: { organizationId: ORG_ID, token: TOKEN } });
     expect(res).toEqual({ ok: true, data: { ok: false, code: "foreign_app", detail: null } });
   });
 
@@ -2662,7 +2666,7 @@ describe("connectWithToken (pasted-token panel on Settings)", () => {
       emitted.push(String(line));
     };
     try {
-      await connectWithToken({ data: { token: TOKEN } });
+      await connectWithToken({ data: { organizationId: ORG_ID, token: TOKEN } });
     } finally {
       console.info = original;
     }
@@ -2695,7 +2699,7 @@ describe("connectWithToken (pasted-token panel on Settings)", () => {
       emitted.push(String(line));
     };
     try {
-      await connectWithToken({ data: { token: TOKEN } });
+      await connectWithToken({ data: { organizationId: ORG_ID, token: TOKEN } });
     } finally {
       console.info = original;
     }
@@ -2709,7 +2713,7 @@ describe("connectWithToken (pasted-token panel on Settings)", () => {
   test("unreachable: missing binding yields the graceful error shape", async () => {
     withResources({});
     gatewayBinding = undefined;
-    const res = await connectWithToken({ data: { token: TOKEN } });
+    const res = await connectWithToken({ data: { organizationId: ORG_ID, token: TOKEN } });
     expect(res).toEqual(unreachable(UNCONFIGURED_ERROR));
   });
 });
@@ -2779,7 +2783,7 @@ describe("failure classification (authorization vs. transport)", () => {
       listInbound: async () => [],
     });
     fakeDeniedActions = new Set(["configure"]);
-    const res = await resubscribe();
+    const res = await resubscribe({ data: { wabaId: "waba-a" } });
     expect(res).toEqual({
       ok: false,
       kind: "forbidden",
@@ -2844,7 +2848,7 @@ describe("setAccountWebhook, setAccountNotices and setAccountHistory", () => {
     fakeStepUpRefusal = "reauth-required";
     let res: unknown;
     const lines = await audited(async () => {
-      res = await setAccountWebhook({ data: { url: "https://hooks.example.com/eccos", secret: "s3cr3t" } });
+      res = await setAccountWebhook({ data: { organizationId: ORG_ID, url: "https://hooks.example.com/eccos", secret: "s3cr3t" } });
     });
     expect(res).toEqual({ ok: true, data: { ok: true, savedAt: 1, changed: true } });
     expect(writes).toEqual([[{ url: "https://hooks.example.com/eccos", secret: "s3cr3t" }, "account-a"]]);
@@ -2865,7 +2869,7 @@ describe("setAccountWebhook, setAccountNotices and setAccountHistory", () => {
       const writes = accountBinding("https://old.example.com/hook");
       fakeStepUpRefusal = reason;
       for (const url of ["https://new.example.com/hook", null]) {
-        expect(await setAccountWebhook({ data: { url } })).toEqual({ ok: false, kind: "forbidden", reason, error: "step-up required" });
+        expect(await setAccountWebhook({ data: { organizationId: ORG_ID, url } })).toEqual({ ok: false, kind: "forbidden", reason, error: "step-up required" });
       }
       expect(writes).toEqual([]);
     });
@@ -2874,7 +2878,7 @@ describe("setAccountWebhook, setAccountNotices and setAccountHistory", () => {
   test("an operator is refused even for the first target", async () => {
     const writes = accountBinding(null);
     fakeDeniedActions = new Set(["configure", "administer", "erase"]);
-    expect(await setAccountWebhook({ data: { url: "https://new.example.com/hook" } })).toMatchObject({
+    expect(await setAccountWebhook({ data: { organizationId: ORG_ID, url: "https://new.example.com/hook" } })).toMatchObject({
       ok: false,
       kind: "forbidden",
       reason: "missing-permission",
@@ -2894,7 +2898,7 @@ describe("setAccountWebhook, setAccountNotices and setAccountHistory", () => {
       });
       fakeStepUpRefusal = reason;
       for (const url of ["https://new.example.com/hook", null]) {
-        expect(await setSubscriberConfig({ data: { url } })).toEqual({ ok: false, kind: "forbidden", reason, error: "step-up required" });
+        expect(await setSubscriberConfig({ data: { wabaId: "waba-a", url } })).toEqual({ ok: false, kind: "forbidden", reason, error: "step-up required" });
       }
       expect(writes).toEqual([]);
     });
@@ -2908,7 +2912,7 @@ describe("setAccountWebhook, setAccountNotices and setAccountHistory", () => {
       const writes = accountBinding("https://hooks.example.com/eccos");
       const lines = await audited(async () => {
         for (const enabled of [true, false]) {
-          const data = { enabled, url: "https://evil.example.com", secret: "s3cr3t" };
+          const data = { organizationId: ORG_ID, enabled, url: "https://evil.example.com", secret: "s3cr3t" };
           expect(await write({ data })).toEqual({ ok: true, data: enabled });
         }
       });
@@ -2928,10 +2932,10 @@ describe("setAccountWebhook, setAccountNotices and setAccountHistory", () => {
     test("takes the role and step-up, also while only a number's own target can exist", async () => {
       const writes = accountBinding(null);
       fakeStepUpRefusal = "reauth-required";
-      expect(await write({ data: { enabled: false } })).toMatchObject({ ok: false, kind: "forbidden", reason: "reauth-required" });
+      expect(await write({ data: { organizationId: ORG_ID, enabled: false } })).toMatchObject({ ok: false, kind: "forbidden", reason: "reauth-required" });
       fakeStepUpRefusal = null;
       fakeDeniedActions = new Set(["configure", "administer", "erase"]);
-      expect(await write({ data: { enabled: false } })).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
+      expect(await write({ data: { organizationId: ORG_ID, enabled: false } })).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
       expect(writes).toEqual([]);
     });
   });
@@ -2941,6 +2945,54 @@ describe("setAccountWebhook, setAccountNotices and setAccountHistory", () => {
     expect(await hasAccountWebhook()).toBe(true);
     accountBinding(null);
     expect(await hasAccountWebhook()).toBe(false);
+  });
+});
+
+describe("a write whose page shows another workspace than the session's", () => {
+  const TOKEN = `EAAG${"x".repeat(60)}`;
+  type Shown = { organizationId?: string };
+  const writes: [string, (shown: Shown) => Promise<unknown>][] = [
+    ["startConnect", (shown) => startConnect({ data: shown })],
+    ["connectWithToken", (shown) => connectWithToken({ data: { token: TOKEN, ...shown } })],
+    ["openConnectLink", (shown) => openConnectLink({ data: { fresh: true, ...shown } })],
+    ["issueApiKey", (shown) => issueApiKey({ data: shown })],
+    ["replayHeldEvents", (shown) => replayHeldEvents({ data: shown })],
+    ["startCheckout", (shown) => startCheckout({ data: shown })],
+    ["openPortal", (shown) => openPortal({ data: shown })],
+    ["setAccountWebhook", (shown) => setAccountWebhook({ data: { url: "https://hooks.example.com/eccos", ...shown } })],
+    ["setAccountNotices", (shown) => setAccountNotices({ data: { enabled: true, ...shown } })],
+    ["setAccountHistory", (shown) => setAccountHistory({ data: { enabled: true, ...shown } })],
+    ["setPlatformReturnOrigin", (shown) => setPlatformReturnOrigin({ data: { origin: null, ...shown } })],
+    ["dismissProactiveAlert", (shown) => dismissProactiveAlert({ data: { category: "connect_failed", wabaId: null, raisedAt: 1, ...shown } })],
+    ["recordConnectSessionEvent", (shown) => recordConnectSessionEvent({ data: { event: "ERROR", errorCode: "524126", ...shown } })],
+  ];
+
+  test.each(writes)("%s changes nothing and asks for a reload, also from a tab that sends no workspace", async (_name, write) => {
+    const env = workerEnv as { CREEM_API_KEY?: string; CREEM_WEBHOOK_SECRET?: string; CREEM_PRODUCT_ID?: string };
+    Object.assign(env, { CREEM_API_KEY: "creem_test_key", CREEM_WEBHOOK_SECRET: "whsec", CREEM_PRODUCT_ID: "prod_1" });
+    const reached: string[] = [];
+    const record = (name: string) => async () => void reached.push(name);
+    withResources({
+      getAccountWebhook: async () => ({ url: "https://old.example.com/eccos", hasSecret: false }),
+      getPlatform: async () => ({ returnOrigin: "https://old.example.com" }),
+      ...Object.fromEntries(
+        ["startConnectForAccountId", "connectWabaWithToken", "getConnectLink", "issueConnectLink", "issueApiKey", "replayHeldEvents", "setAccountWebhook", "setAccountNotices", "setAccountHistory", "setPlatformReturnOrigin", "dismissProactiveAlert", "recordConnectFailure"].map(
+          (name) => [name, record(name)],
+        ),
+      ),
+    });
+    // Nobody is asked for a code first, only to be refused.
+    fakeStepUpRefusal = "reauth-required";
+    const fetched = spyOn(globalThis, "fetch");
+    try {
+      for (const shown of [{ organizationId: "org-other-tab" }, {}]) {
+        expect(await write(shown)).toMatchObject({ ok: false, kind: "forbidden", reason: "workspace-changed" });
+      }
+      expect([reached, fetched.mock.calls]).toEqual([[], []]);
+    } finally {
+      fetched.mockRestore();
+      for (const key of ["CREEM_API_KEY", "CREEM_WEBHOOK_SECRET", "CREEM_PRODUCT_ID"] as const) delete env[key];
+    }
   });
 });
 
@@ -2984,7 +3036,7 @@ describe("setPlatformReturnOrigin", () => {
     fakeStepUpRefusal = "reauth-required";
     let res: unknown;
     const lines = await audited(async () => {
-      res = await setPlatformReturnOrigin({ data: { origin: " https://app.example.com " } });
+      res = await setPlatformReturnOrigin({ data: { organizationId: ORG_ID, origin: " https://app.example.com " } });
     });
     expect(res).toEqual({ ok: true, data: "https://app.example.com" });
     expect(writes).toEqual([["account-a", "https://app.example.com"]]);
@@ -3004,7 +3056,7 @@ describe("setPlatformReturnOrigin", () => {
       const writes = platformBinding("https://old.example.com");
       fakeStepUpRefusal = reason;
       for (const origin of ["https://new.example.com", null]) {
-        expect(await setPlatformReturnOrigin({ data: { origin } })).toEqual({ ok: false, kind: "forbidden", reason, error: "step-up required" });
+        expect(await setPlatformReturnOrigin({ data: { organizationId: ORG_ID, origin } })).toEqual({ ok: false, kind: "forbidden", reason, error: "step-up required" });
       }
       expect(writes).toEqual([]);
     });
@@ -3013,7 +3065,7 @@ describe("setPlatformReturnOrigin", () => {
   test("an operator is refused even for the first origin", async () => {
     const writes = platformBinding(null);
     fakeDeniedActions = new Set(["configure", "administer", "erase"]);
-    expect(await setPlatformReturnOrigin({ data: { origin: "https://app.example.com" } })).toMatchObject({
+    expect(await setPlatformReturnOrigin({ data: { organizationId: ORG_ID, origin: "https://app.example.com" } })).toMatchObject({
       ok: false,
       kind: "forbidden",
       reason: "missing-permission",
@@ -3027,7 +3079,7 @@ describe("setPlatformReturnOrigin", () => {
       getPlatform: async () => null,
       setPlatformReturnOrigin: async (...args: unknown[]) => writes.push(args),
     });
-    expect(await setPlatformReturnOrigin({ data: { origin: "https://app.example.com" } })).toMatchObject({ ok: false, kind: "forbidden" });
+    expect(await setPlatformReturnOrigin({ data: { organizationId: ORG_ID, origin: "https://app.example.com" } })).toMatchObject({ ok: false, kind: "forbidden" });
     expect(writes).toEqual([]);
   });
 
@@ -3045,12 +3097,12 @@ describe("setPlatformReturnOrigin", () => {
 
 describe("step-up rows of the capability matrix", () => {
   const steppedUp: Array<[string, () => Promise<{ ok: boolean }>]> = [
-    ["openConnectLink", () => openConnectLink({ data: { fresh: true } })],
+    ["openConnectLink", () => openConnectLink({ data: { organizationId: ORG_ID, fresh: true } })],
     ["setConversationRetention", () => setConversationRetention({ data: { days: 90, organizationId: ORG_ID } })],
     ["setStorageMode", () => setStorageMode({ data: { mode: "relay", organizationId: ORG_ID } })],
     ["setHealthData", () => setHealthData({ data: { handles: true, days: 30, organizationId: ORG_ID } })],
     ["setHealthData", () => setHealthData({ data: { handles: false, days: null, organizationId: ORG_ID } })],
-    ["resubscribe", () => resubscribe()],
+    ["resubscribe", () => resubscribe({ data: { wabaId: "waba-a" } })],
     ["removeNumber", () => removeNumber({ data: { wabaId: "waba-a" } })],
   ];
 
@@ -3097,16 +3149,16 @@ describe("step-up rows of the capability matrix", () => {
   test("connecting a number needs no step-up, only the admin role", async () => {
     const reached = mutationBinding();
     fakeStepUpRefusal = "reauth-required";
-    await startConnect();
-    await connectWithToken({ data: { token: `EAAG${"x".repeat(60)}` } });
+    await startConnect({ data: { organizationId: ORG_ID } });
+    await connectWithToken({ data: { organizationId: ORG_ID, token: `EAAG${"x".repeat(60)}` } });
     expect(reached).toEqual(["startConnect", "connectWithToken"]);
   });
 
   test("the first forwarding target and API keys need no step-up, only the role", async () => {
     const reached = mutationBinding();
     fakeStepUpRefusal = "reauth-required";
-    await setSubscriberConfig({ data: { url: "https://new.example.com" } });
-    await issueApiKey({ data: {} });
+    await setSubscriberConfig({ data: { wabaId: "waba-a", url: "https://new.example.com" } });
+    await issueApiKey({ data: { organizationId: ORG_ID } });
     await revokeApiKey({ data: { keyId: "key_a1" } });
     expect(reached).toEqual(["setSubscriberConfig", "issueApiKey", "revokeApiKey"]);
   });
@@ -3115,8 +3167,8 @@ describe("step-up rows of the capability matrix", () => {
     mutationBinding();
     fakeDeniedActions = new Set(["configure", "administer"]);
     for (const call of [
-      () => setSubscriberConfig({ data: { url: "https://new.example.com" } }),
-      () => issueApiKey({ data: {} }),
+      () => setSubscriberConfig({ data: { wabaId: "waba-a", url: "https://new.example.com" } }),
+      () => issueApiKey({ data: { organizationId: ORG_ID } }),
       () => revokeApiKey({ data: { keyId: "key_a1" } }),
     ]) {
       expect(await call()).toMatchObject({ reason: "missing-permission" });
@@ -3181,7 +3233,7 @@ describe("listApiKeys / issueApiKey / revokeApiKey (Settings, API keys)", () => 
     const calls: unknown[][] = [];
     keyBinding(calls);
     expect(await listApiKeys()).toMatchObject({ ok: true, data: [{ keyId: "key_a1" }] });
-    expect(await issueApiKey({ data: { label: " prod ", accountId: "account-b" } })).toEqual({
+    expect(await issueApiKey({ data: { organizationId: ORG_ID, label: " prod ", accountId: "account-b" } })).toEqual({
       ok: true,
       data: { keyId: "key_new", apiKey: RAW_KEY },
     });
@@ -3202,7 +3254,7 @@ describe("listApiKeys / issueApiKey / revokeApiKey (Settings, API keys)", () => 
     fakeDeniedActions = new Set(["administer", "erase"]);
     for (const res of [
       await listApiKeys(),
-      await issueApiKey({ data: {} }),
+      await issueApiKey({ data: { organizationId: ORG_ID } }),
       await revokeApiKey({ data: { keyId: "key_a1" } }),
     ]) {
       expect(res).toMatchObject({ ok: false, kind: "forbidden", reason: "missing-permission" });
@@ -3214,7 +3266,7 @@ describe("listApiKeys / issueApiKey / revokeApiKey (Settings, API keys)", () => 
     const calls: unknown[][] = [];
     keyBinding(calls);
     fakeSessionHeaders = null;
-    expect(await issueApiKey({ data: {} })).toMatchObject({ ok: false, kind: "unauthenticated" });
+    expect(await issueApiKey({ data: { organizationId: ORG_ID } })).toMatchObject({ ok: false, kind: "unauthenticated" });
     expect(calls).toEqual([]);
   });
 
@@ -3226,7 +3278,7 @@ describe("listApiKeys / issueApiKey / revokeApiKey (Settings, API keys)", () => 
       emitted.push(String(line));
     };
     try {
-      await issueApiKey({ data: { label: "prod" } });
+      await issueApiKey({ data: { organizationId: ORG_ID, label: "prod" } });
       await revokeApiKey({ data: { keyId: "key_a1" } });
     } finally {
       console.info = original;
@@ -3290,7 +3342,7 @@ describe("openConnectLink (Numbers, connection link)", () => {
   test("makes the first link for the session's account and creator, with the token in the fragment", async () => {
     const calls: unknown[][] = [];
     linkBinding(calls, null);
-    expect(await openConnectLink({ data: { fresh: false, accountId: "account-b" } })).toEqual({
+    expect(await openConnectLink({ data: { organizationId: ORG_ID, fresh: false, accountId: "account-b" } })).toEqual({
       ok: true,
       data: {
         link: { state: "pending", expiresAt: 7, connectedPhone: null, creatorUserId: "user-1" },
@@ -3307,7 +3359,7 @@ describe("openConnectLink (Numbers, connection link)", () => {
     for (const current of [LIVE, { ...LIVE, state: "connected", connectedPhone: "+34 600" }]) {
       const calls: unknown[][] = [];
       linkBinding(calls, current);
-      expect(await openConnectLink({ data: { fresh: false } })).toEqual({ ok: true, data: { link: current, url: null } });
+      expect(await openConnectLink({ data: { organizationId: ORG_ID, fresh: false } })).toEqual({ ok: true, data: { link: current, url: null } });
       expect(calls).toEqual([["get", "account-a"]]);
     }
   });
@@ -3315,12 +3367,12 @@ describe("openConnectLink (Numbers, connection link)", () => {
   test("replaces an expired link, and any link when asked for a new one", async () => {
     const expired: unknown[][] = [];
     linkBinding(expired, { ...LIVE, state: "expired" });
-    expect(await openConnectLink({ data: { fresh: false } })).toMatchObject({ ok: true, data: { url: expect.any(String) } });
+    expect(await openConnectLink({ data: { organizationId: ORG_ID, fresh: false } })).toMatchObject({ ok: true, data: { url: expect.any(String) } });
     expect(expired.map((call) => call[0])).toEqual(["get", "issue"]);
 
     const fresh: unknown[][] = [];
     linkBinding(fresh, LIVE);
-    await openConnectLink({ data: { fresh: true } });
+    await openConnectLink({ data: { organizationId: ORG_ID, fresh: true } });
     expect(fresh).toEqual([["issue", "account-a", "user-1", true]]);
   });
 
@@ -3328,11 +3380,11 @@ describe("openConnectLink (Numbers, connection link)", () => {
     fakeStepUpRefusal = "reauth-required";
     const read: unknown[][] = [];
     linkBinding(read, LIVE);
-    expect(await openConnectLink({ data: { fresh: false } })).toEqual({ ok: true, data: { link: LIVE, url: null } });
+    expect(await openConnectLink({ data: { organizationId: ORG_ID, fresh: false } })).toEqual({ ok: true, data: { link: LIVE, url: null } });
 
     const made: unknown[][] = [];
     linkBinding(made, null);
-    expect(await openConnectLink({ data: { fresh: false } })).toMatchObject({ ok: false, reason: "reauth-required" });
+    expect(await openConnectLink({ data: { organizationId: ORG_ID, fresh: false } })).toMatchObject({ ok: false, reason: "reauth-required" });
     expect(made).toEqual([["get", "account-a"]]);
   });
 
@@ -3345,7 +3397,7 @@ describe("openConnectLink (Numbers, connection link)", () => {
         return "exists";
       },
     });
-    expect(await openConnectLink({ data: { fresh: false } })).toEqual({ ok: true, data: { link: LIVE, url: null } });
+    expect(await openConnectLink({ data: { organizationId: ORG_ID, fresh: false } })).toEqual({ ok: true, data: { link: LIVE, url: null } });
   });
 
   test("replaces a live link whose creator may no longer connect: it resolves for nobody", async () => {
@@ -3353,7 +3405,7 @@ describe("openConnectLink (Numbers, connection link)", () => {
       const calls: unknown[][] = [];
       linkBinding(calls, { ...LIVE, creatorUserId: "user-gone" });
       creatorRole = role;
-      expect(await openConnectLink({ data: { fresh: false } })).toMatchObject({
+      expect(await openConnectLink({ data: { organizationId: ORG_ID, fresh: false } })).toMatchObject({
         ok: true,
         data: { link: { state: "pending", creatorUserId: "user-1" }, url: expect.any(String) },
       });
@@ -3365,7 +3417,7 @@ describe("openConnectLink (Numbers, connection link)", () => {
     const calls: unknown[][] = [];
     linkBinding(calls, null);
     fakeDeniedActions = new Set(["administer", "erase"]);
-    expect(await openConnectLink({ data: { fresh: true } })).toMatchObject({ ok: false, kind: "forbidden" });
+    expect(await openConnectLink({ data: { organizationId: ORG_ID, fresh: true } })).toMatchObject({ ok: false, kind: "forbidden" });
     expect(calls).toEqual([]);
 
     fakeDeniedActions = new Set();
@@ -3375,7 +3427,7 @@ describe("openConnectLink (Numbers, connection link)", () => {
       emitted.push(String(line));
     };
     try {
-      await openConnectLink({ data: { fresh: true } });
+      await openConnectLink({ data: { organizationId: ORG_ID, fresh: true } });
     } finally {
       console.info = original;
     }
@@ -3877,7 +3929,8 @@ describe("listConversations / getConversation (Conversations view)", () => {
   });
 
   test("markConversation takes a phone number or BSUID and a strict boolean", () => {
-    expect(validateMarkConversationInput({ waId: "+1 (555) 010-0001", read: true })).toEqual({
+    expect(validateMarkConversationInput({ waId: "+1 (555) 010-0001", read: true, wabaId: "waba-a" })).toEqual({
+      wabaId: "waba-a",
       waId: "15550100001",
       read: true,
     });
@@ -3886,9 +3939,10 @@ describe("listConversations / getConversation (Conversations view)", () => {
       waId: "US.13491208655302741918",
       read: false,
     });
-    expect(() => validateMarkConversationInput({ waId: "abc", read: true })).toThrow(/waId must be/);
-    expect(() => validateMarkConversationInput({ waId: "15550100001", read: "yes" })).toThrow(/read must be true or false/);
-    expect(() => validateMarkConversationInput({ waId: "15550100001" })).toThrow(/read must be true or false/);
+    expect(() => validateMarkConversationInput({ waId: "15550100001", read: true })).toThrow(/wabaId is required/);
+    expect(() => validateMarkConversationInput({ wabaId: "waba-a", waId: "abc", read: true })).toThrow(/waId must be/);
+    expect(() => validateMarkConversationInput({ wabaId: "waba-a", waId: "15550100001", read: "yes" })).toThrow(/read must be true or false/);
+    expect(() => validateMarkConversationInput({ wabaId: "waba-a", waId: "15550100001" })).toThrow(/read must be true or false/);
   });
 
   test("marking a conversation is an operator's act: a viewer is refused before the gateway is touched", async () => {
@@ -3919,7 +3973,7 @@ describe("listConversations / getConversation (Conversations view)", () => {
       ok: true,
       data: undefined,
     });
-    expect(seen).toEqual([[{ organizationId: ORG_ID, wabaId: "waba-a", rejectUnknown: undefined, mode: undefined }, { waId: "15550100001", read: false }]]);
+    expect(seen).toEqual([[{ organizationId: ORG_ID, wabaId: "waba-a", rejectUnknown: true, mode: undefined }, { waId: "15550100001", read: false }]]);
   });
 });
 

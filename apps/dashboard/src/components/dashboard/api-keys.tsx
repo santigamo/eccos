@@ -6,6 +6,7 @@ import {
   type IssuedApiKey,
   type Result,
 } from "../../server/gateway";
+import { useShownWorkspace } from "../../lib/shown-workspace";
 import { curlCommand, gatewayUrl, wabaPath } from "../../lib/curl";
 import { failureCopy } from "../../lib/failure";
 import { useMessages } from "../../i18n/context";
@@ -48,6 +49,7 @@ export function ApiKeysPanel({
 }) {
   const m = useMessages(apiKeys);
   const e = useMessages(errors);
+  const shown = useShownWorkspace();
   const [label, setLabel] = useState("");
   const [creating, setCreating] = useState(false);
   const [issued, setIssued] = useState<IssuedApiKey | null>(null);
@@ -59,7 +61,7 @@ export function ApiKeysPanel({
     setCreating(true);
     setError(null);
     try {
-      const res = await issueApiKey({ data: { label } });
+      const res = await issueApiKey({ data: { label, ...shown } });
       if (!res.ok) {
         setError(failureCopy(res, e.failure).detail);
         return;

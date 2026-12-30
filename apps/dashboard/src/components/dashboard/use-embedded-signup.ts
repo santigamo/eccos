@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useShownWorkspace } from "../../lib/shown-workspace";
 import { followSignIn } from "../../lib/follow-sign-in";
 import {
   CONNECT_RETURN_PATH,
@@ -185,6 +186,7 @@ export function useEmbeddedSignup({
   /** A clean connect stays on this page (`live.connected`) instead of reloading /numbers. */
   stayOnConnect?: boolean;
 }) {
+  const { organizationId } = useShownWorkspace();
   /** The path whose flow is opening, or null. */
   const [starting, setStarting] = useState<ConnectPath | null>(null);
   /** What the customer is told. One live region carries all of it. */
@@ -243,7 +245,7 @@ export function useEmbeddedSignup({
         const observed = target.collector.record(event.origin, event.data, source, parsed !== null);
         if (observed && !parsed) {
           target.collector.late(
-            (summary) => void recordConnectSessionEvent({ data: { event: "META_MESSAGES", ...summary } }).catch(() => {}),
+            (summary) => void recordConnectSessionEvent({ data: { event: "META_MESSAGES", ...summary, organizationId } }).catch(() => {}),
             abandonDelayMsRef.current,
             () => target.attempt === attempt.current,
           );
@@ -275,7 +277,7 @@ export function useEmbeddedSignup({
           if (mine.cancelled && !mine.postCloseFinish) {
             mine.postCloseFinish = true;
             if (mine.attempt === attempt.current) {
-              void recordConnectSessionEvent({ data: { event: "LOST_WINDOW_FINISHED" } }).catch(() => {});
+              void recordConnectSessionEvent({ data: { event: "LOST_WINDOW_FINISHED", organizationId } }).catch(() => {});
             }
           }
         }
@@ -298,7 +300,7 @@ export function useEmbeddedSignup({
       trackSessionEvent(parsed);
       // Telemetry must never break the flow the operator is in the middle of. Meta can report an
       // error before `startConnect` stored the attempt the gateway charges it to.
-      const record = () => void recordConnectSessionEvent({ data: parsed }).catch(() => {});
+      const record = () => void recordConnectSessionEvent({ data: { ...parsed, organizationId } }).catch(() => {});
       if (parsed.errorCode && pendingStart.current) void pendingStart.current.catch(() => null).then(record);
       else record();
     }
@@ -308,7 +310,7 @@ export function useEmbeddedSignup({
       current.current?.collector.close();
       current.current?.focus.stop();
     };
-  }, []);
+  }, [organizationId]);
 
   /**
    * Between `FB.login` and its callback this hook holds the `message` listener
@@ -461,7 +463,7 @@ export function useEmbeddedSignup({
         const facts = closeFacts(mySession.openedAt, response.status, mySession.observed === true, mySession.focus.read());
         mySession.collector.close((summary) => {
           void recordConnectSessionEvent({
-            data: { event: "META_MESSAGES", ...facts, metaEvents: mySession.count, ...summary },
+            data: { event: "META_MESSAGES", ...facts, metaEvents: mySession.count, ...summary, organizationId },
           }).catch(() => {});
         });
         if (isCurrent()) {
@@ -489,7 +491,7 @@ export function useEmbeddedSignup({
         const observed = mySession.collector.take();
         track("es_abandon", { step: step ?? "none", events: count, after: secondsBucket(closed.closedAfterMs) });
         void recordConnectSessionEvent({
-          data: { event: "POPUP_CLOSED", ...(step ? { currentStep: step } : {}), ...closed, metaEvents: count, ...observed },
+          data: { event: "POPUP_CLOSED", ...(step ? { currentStep: step } : {}), ...closed, metaEvents: count, ...observed, organizationId },
         }).catch(() => {});
       }, abandonDelayMs);
       if (!isCurrent()) return;
@@ -529,7 +531,7 @@ export function useEmbeddedSignup({
       setLive((now) => ({ ...now, openedAt: now.openedAt ?? Date.now() }));
       track("es_popup_open");
     }
-    started = startConnect().then(
+    started = startConnect({ data: { organizationId } }).then(
       (handoff) => {
         if (handoff.ok) return handoff;
         fail((m) => failureCopy(handoff, m.failure).detail);
@@ -594,7 +596,7 @@ export function useEmbeddedSignup({
           setError(config.ok ? sdkRequired : (m) => failureCopy(config, m.failure).detail);
           return;
         }
-        const handoff = await startConnect();
+        const handoff = await startConnect({ data: { organizationId } });
         if (attempt.current !== mine) return;
         if (!handoff.ok) {
           setError((m) => failureCopy(handoff, m.failure).detail);

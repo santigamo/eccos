@@ -6,7 +6,7 @@ import { resolveSession } from "../auth/session";
 import { ForbiddenError, requirePermission } from "../auth/tenant";
 import { type AttemptLimiter, attemptLimiter } from "./attempt-limit";
 import { auditEvent } from "./audit";
-import { COPILOT_TOKEN_API } from "../lib/copilot";
+import { COPILOT_TOKEN_API, SHOWN_WORKSPACE_HEADER } from "../lib/copilot";
 import { type CopilotKey, copilotKey, signCopilotToken } from "./copilot-jwt";
 
 /**
@@ -75,6 +75,7 @@ export async function mintCopilotToken(request: Request, deps: CopilotMintDeps):
     if (error instanceof ForbiddenError) return json({ error: error.reason }, 403);
     throw error;
   }
+  if (request.headers.get(SHOWN_WORKSPACE_HEADER) !== organizationId) return json({ error: "workspace-changed" }, 403);
   const link = await deps.gateway.getOrganizationAccountLink(organizationId);
   if (link?.status !== "active") return json({ error: "no_account" }, 403);
   const { accountId } = link;

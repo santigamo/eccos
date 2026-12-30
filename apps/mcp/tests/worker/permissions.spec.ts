@@ -311,7 +311,7 @@ describe("permissions table", () => {
     resubscribe: {
       action: "configure",
       evidence: [
-        [consoleGateway, `{ action: "resubscribe", wabaId: data?.wabaId, rejectUnknown: true }, (gateway, scope) => gateway.resubscribe(`],
+        [consoleGateway, `{ action: "resubscribe", wabaId: data.wabaId, rejectUnknown: true }, (gateway, scope) => gateway.resubscribe(`],
         [consoleStepUp, `resubscribe: "configure",`],
       ],
     },
@@ -379,7 +379,7 @@ describe("permissions table", () => {
     },
     replayHeldEvents: {
       action: "administer",
-      evidence: [[consoleGateway, `const { actor, accountId } = await adminActorAccount(gateway); const result = await gateway.replayHeldEvents(accountId);`]],
+      evidence: [[consoleGateway, `const { actor, accountId } = await adminActorAccount(gateway); requireShownWorkspace(actor, data); const result = await gateway.replayHeldEvents(accountId);`]],
     },
     getBilling: {
       action: "administer",

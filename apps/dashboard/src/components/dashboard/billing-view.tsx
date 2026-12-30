@@ -138,7 +138,7 @@ function PortalButton({ children, variant = "outline", big }: { children: string
         type="button"
         variant={variant}
         disabled={busy}
-        onClick={() => void leaveTo(() => openPortal())}
+        onClick={() => void leaveTo(openPortal)}
         className={big ? cn(BIG, variant === "default" && "font-semibold") : "h-9 px-3.5 text-sm"}
       >
         {children}
@@ -155,7 +155,7 @@ function CheckoutButton({ euros }: { euros: number }) {
   const { busy, error, leaveTo } = useBillingRedirect();
   return (
     <div className="shrink-0">
-      <Button type="button" disabled={busy} onClick={() => void leaveTo(() => startCheckout())} className={cn(BIG, "font-semibold")}>
+      <Button type="button" disabled={busy} onClick={() => void leaveTo(startCheckout)} className={cn(BIG, "font-semibold")}>
         {m.startPrice(formatEuros(locale, euros))}
       </Button>
       <BillingError error={error} />
@@ -346,7 +346,7 @@ function SecondaryCheckout() {
   const { busy, error, leaveTo } = useBillingRedirect();
   return (
     <div className="shrink-0">
-      <Button type="button" variant="outline" disabled={busy} onClick={() => void leaveTo(() => startCheckout())} className={BIG}>
+      <Button type="button" variant="outline" disabled={busy} onClick={() => void leaveTo(startCheckout)} className={BIG}>
         {m.startSubscription}
       </Button>
       <BillingError error={error} />

@@ -44,6 +44,7 @@ import { normalizeSearchWabaId } from "../lib/search"
 import { PRE_WORKSPACE_ROUTES, hasWabaScope, requirementSatisfied } from "../lib/scope-requirements"
 import type { Bootstrap } from "../lib/bootstrap"
 import { rootRole } from "../lib/root-role"
+import { ShownWorkspaceContext, sameWorkspace, sessionMoved, showRoot } from "../lib/shown-workspace"
 import { StorageModeContext } from "../lib/storage-mode"
 import { THEME_STORAGE_KEY, syncThemeColor } from "../lib/theme"
 import { SupportEmail } from "../components/dashboard/failure-action"
@@ -112,6 +113,10 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
     // before routing for every request, so anonymous page loads are redirected
     // to /signin before this runs. Server functions fail closed in
     // src/auth/server-auth.ts. Public routes are also handled there.
+    //
+    // After another tab's switch nothing loads into this page, nor redirects it by the other
+    // workspace: the document loads again. Without the hash, which alone would not load it.
+    if (sessionMoved()) throw redirect({ href: location.pathname + location.searchStr, reloadDocument: true })
     const root = matches.find((m) => m.routeId === rootRouteId)
     const held = root?.status === "success" && !root.invalid ? (root.loaderData as RootState | undefined) : undefined
     if (held) return redirectFor(location, held)
@@ -160,7 +165,7 @@ export const Route = createRootRouteWithContext<{ bootstrap: Bootstrap<RootState
       // A failed read asks nobody to accept, and never blocks the console.
       getContract().catch(() => null),
     ])
-    return { ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, storageMode, healthData, locale, timeZone, copilot, contract }
+    return sameWorkspace({ ...state, user, hasForwardingTarget: forwardingTarget, analytics, deployment, heldMessages, storageMode, healthData, locale, timeZone, copilot, contract })
   },
   head: () => ({
     meta: [
@@ -323,16 +328,16 @@ function RootComponent() {
   const setupWindow = state.ok ? setupWindowFor(state.data) : null
   const chrome = rootChrome(state, pathname)
   const router = useRouter()
+  const organizationId = state.user?.activeWorkspaceId
   // Held by the gateway, then the root reloads so the next page's banner agrees.
   const dismissAlert = async (alert: ProactiveAlert) => {
-    const result = await dismissProactiveAlert({ data: alertRef(alert) })
+    const result = await dismissProactiveAlert({ data: { ...alertRef(alert), organizationId } })
     if (result.ok) void router.invalidate()
     // `false` from the gateway means it was already gone (cleared, or dismissed elsewhere): stays hidden.
     return result.ok
   }
   const alerts = state.ok && "alerts" in state.data ? (state.data.alerts ?? []) : []
   const canDismiss = state.ok && "canOperate" in state.data && state.data.canOperate
-  const organizationId = state.user?.activeWorkspaceId
   const health = asksHealthData(state.healthData) && organizationId ? <HealthDataNotice viewer={state.healthData.viewer} organizationId={organizationId} /> : null
   const notice =
     paused || alerts.length || health ? (
@@ -343,6 +348,7 @@ function RootComponent() {
       </>
     ) : null
   useRootRefresh()
+  useEffect(() => showRoot(state), [state])
   useEffect(() => watchUnhandledSignIn(window), [])
   const storedZone = state.user ? state.user.timeZone : undefined
   const detectZone = useCallback(
@@ -355,6 +361,7 @@ function RootComponent() {
     <LocaleProvider initial={state.locale} onChange={state.user ? rememberLocale : undefined}>
     <TimeZoneProvider initial={state.timeZone} onDetect={detectZone}>
     <SupportEmail.Provider value={state.deployment.supportEmail}>
+    <ShownWorkspaceContext.Provider value={organizationId ?? null}>
     <StorageModeContext.Provider value={state.storageMode}>
     <ContractContext.Provider value={state.contract}>
     <RootDocument
@@ -397,6 +404,7 @@ function RootComponent() {
     </RootDocument>
     </ContractContext.Provider>
     </StorageModeContext.Provider>
+    </ShownWorkspaceContext.Provider>
     </SupportEmail.Provider>
     </TimeZoneProvider>
     </LocaleProvider>

@@ -57,7 +57,7 @@ export function SetupWindowStrip({ window, canManage, now: initial }: { window: 
         </span>
       </p>
       {canManage ? (
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void leaveTo(() => startCheckout())} className="text-[13px]">
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void leaveTo(startCheckout)} className="text-[13px]">
           {m.startSubscription}
         </Button>
       ) : null}

@@ -38,7 +38,7 @@ function NoticeBox({ notice }: { notice: Notice | null }) {
  * A ghost, like every other control on that page: the one primary belongs to
  * the forwarding target's Save.
  */
-export function ResubscribeAction({ wabaId }: { wabaId?: string }) {
+export function ResubscribeAction({ wabaId }: { wabaId: string }) {
   const m = useMessages(webhooks).resubscribe;
   const e = useMessages(errors);
   const [running, setRunning] = useState(false);

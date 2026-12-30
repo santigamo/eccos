@@ -62,7 +62,8 @@ const mintDeps = (mints = 100) => ({
 });
 const authDeps = (overrides = {}) => ({ db: d1(), gateway: gateway as never, key, now: () => now, ...overrides });
 
-function mint(headers: Record<string, string> = { cookie: flow.cookie, origin: BASE_URL }, method = "POST", deps = mintDeps()) {
+function mint(sent: Record<string, string> = { cookie: flow.cookie, origin: BASE_URL }, method = "POST", deps = mintDeps()) {
+  const headers = { "x-eccos-workspace": flow.ref.organizationId, ...sent };
   return mintCopilotToken(new Request(`${BASE_URL}/api/copilot/token`, { method, headers }), deps);
 }
 
@@ -98,6 +99,14 @@ describe("POST /api/copilot/token", () => {
       },
       expiresAt,
     });
+  });
+
+  test("a page that shows another workspace, or says none, gets no token and spends no session", async () => {
+    for (const shown of ["org-other-tab", ""]) {
+      const response = await mint({ cookie: flow.cookie, origin: BASE_URL, "x-eccos-workspace": shown });
+      expect([response.status, await response.json()]).toEqual([403, { error: "workspace-changed" }]);
+    }
+    expect(flow.db.query(`SELECT COUNT(*) AS n FROM "copilotSession"`).get()).toEqual({ n: 0 });
   });
 
   test("the actor carries the user's stored zone, and drops one the runtime does not know", async () => {
