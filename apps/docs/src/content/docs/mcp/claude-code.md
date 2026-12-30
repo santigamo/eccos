@@ -1,5 +1,5 @@
 ---
-title: Eccos in Claude Code
+title: WhatsApp in Claude Code with Eccos
 description: "Add the Eccos MCP server to Claude Code, sign in, keep sends behind a prompt, and let Claude write a new API key to .env without seeing it."
 ---
 

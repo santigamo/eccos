@@ -1,5 +1,5 @@
 ---
-title: Eccos in the Codex CLI
+title: WhatsApp in the Codex CLI with Eccos
 description: "Add the Eccos MCP server to the Codex CLI, sign in, approve every write, and let Codex write a new API key to .env without seeing it."
 ---
 

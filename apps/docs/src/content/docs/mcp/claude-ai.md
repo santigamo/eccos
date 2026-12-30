@@ -1,5 +1,5 @@
 ---
-title: Eccos in Claude
+title: WhatsApp in Claude with Eccos
 description: "Add Eccos to Claude on the web and Claude Desktop as a custom connector, sign in to your workspace, and ask Claude to set up and check your WhatsApp."
 ---
 
