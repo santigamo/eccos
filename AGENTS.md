@@ -103,7 +103,6 @@ cannot happen.
 | The docs' Supabase guide verifies signatures with the webhooks page's code and stores every message and status event | `apps/gateway/tests/docs-supabase.test.ts` |
 | The public docs' route table lists every public /v1 route the gateway registers | `apps/gateway/tests/docs-routes.test.ts` |
 | The gateway enforces the core template rules for every GatewayRPC caller, with the console's messages | `apps/dashboard/tests/template-rules-agreement.test.ts`, `apps/gateway/tests/worker/create-template.spec.ts`, `apps/gateway/tests/worker/send-test.spec.ts` |
-| Template restated types match `packages/gateway-contract`, optional fields included | `apps/dashboard/src/lib/template-contract-drift.ts`, run by `bun run typecheck:dashboard` |
 | A hung gateway Workers test fails within a minute, naming its file | `apps/gateway/tests/stall-watchdog.ts`, a reporter in `apps/gateway/vitest.config.ts` |
 | A gateway Workers test leaves no data to the next one, even when one of its objects stopped | `apps/gateway/tests/worker/reset.spec.ts`, over `apps/gateway/tests/worker-setup.ts` |
 | Gateway Workers tests never reach the network | `outboundService` in `apps/gateway/vitest.config.ts` answers 503 |

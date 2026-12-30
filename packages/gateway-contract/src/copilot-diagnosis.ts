@@ -1,4 +1,4 @@
-import type { CoexistenceSyncStatus, SendState, WabaOnboardingType } from "./index";
+import type { CoexistenceSyncStatus, OwnerBusiness, SendState, WabaOnboardingType } from "./index";
 
 /** Meta's code and subcode for a Graph error, never its message. */
 export interface CopilotErrorCode {
@@ -53,7 +53,7 @@ export interface CopilotDiagnosis {
     country: CopilotRead<string | null>;
     currency: CopilotRead<string | null>;
     timezoneId: CopilotRead<string | null>;
-    owner: CopilotRead<{ id: string; name: string | null } | null>;
+    owner: CopilotRead<OwnerBusiness | null>;
     /** Managed on behalf of another business rather than owned by the customer. */
     onBehalfOf: CopilotRead<boolean>;
     health: CopilotRead<CopilotHealthEntity[] | null>;

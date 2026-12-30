@@ -78,6 +78,55 @@ const CONSOLE_REFUSED: Record<string, unknown>[] = [
   { footerText: "x".repeat(61) },
 ];
 
+/** Fields outside the narrow shape, put at the root and inside every nested object. */
+const UNKNOWN = { components: [{ type: "CAROUSEL" }], allow_category_change: true, parameter_format: "NAMED" };
+const WITH_UNKNOWN = {
+  ...UNKNOWN,
+  footerText: "Eccos",
+  buttons: [
+    { text: "Track", url: "https://e.cc/t/{{1}}", exampleUrl: "https://e.cc/t/T-4", type: "OTP", ...UNKNOWN },
+    { text: "Help", url: "https://e.cc/help", type: "QUICK_REPLY", ...UNKNOWN },
+  ],
+};
+const HEADERS_WITH_UNKNOWN: [string, Record<string, unknown>][] = [
+  ["a handle", { format: "image", handle: "4::aW", link: "https://e.cc/a.png", ...UNKNOWN }],
+  ["a sampleOf", { format: "image", ...UNKNOWN, sampleOf: { name: "promo", language: "es", ...UNKNOWN } }],
+];
+/** All that Meta may get of {@link WITH_UNKNOWN} under either header. */
+const NARROW_COMPONENTS = [
+  { type: "HEADER", format: "IMAGE", example: { header_handle: ["4::aW"] } },
+  { type: "BODY", text: "Hi {{1}}, your order is on its way.", example: { body_text: [["Ada"]] } },
+  { type: "FOOTER", text: "Eccos" },
+  {
+    type: "BUTTONS",
+    buttons: [
+      { type: "URL", text: "Track", url: "https://e.cc/t/{{1}}", example: ["https://e.cc/t/T-4"] },
+      { type: "URL", text: "Help", url: "https://e.cc/help" },
+    ],
+  },
+];
+
+/** Meta with the edited template and the `sampleOf` one, whose sample uploads again as `4::aW`. */
+function mockMetaWithSample() {
+  const sample = "https://scontent.whatsapp.net/sample.png";
+  const header = { type: "HEADER", format: "IMAGE", example: { header_handle: [sample] } };
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (request, init) => {
+    const url = String(request);
+    if (url === sample) return new Response(new Uint8Array([137, 80]), { headers: { "content-type": "image/png" } });
+    if (url.includes("/uploads?")) return Response.json({ id: "upload:S1" });
+    if (url.includes("/upload:S1")) return Response.json({ h: "4::aW" });
+    if ((init?.method ?? "GET") === "GET") {
+      return Response.json({
+        data: [
+          { id: "555", name: "order_update", language: "en_US" },
+          { id: "77", name: "promo", language: "es", components: [header] },
+        ],
+      });
+    }
+    return Response.json({ id: "555", status: "PENDING", category: "UTILITY", success: true });
+  });
+}
+
 /** A Graph mock that refuses with one of Meta's own error envelopes. */
 function mockGraphError(
   error: { code?: number; error_subcode?: number; message?: string },
@@ -331,6 +380,20 @@ describe("GatewayRPC.createTemplate", () => {
     ).rejects.toThrow("button url is at most 2000 characters");
     expect(writes(fetchSpy)).toHaveLength(0);
   });
+
+  it.each(HEADERS_WITH_UNKNOWN)("never sends Meta a field outside the narrow shape, with %s", async (_case, header) => {
+    const fetchSpy = mockMetaWithSample();
+    const result = await makeRpc().createTemplate(draft({ ...WITH_UNKNOWN, header }), TEST_ACCOUNT_ID);
+    expect(result).toMatchObject({ ok: true });
+    const [url, init] = fetchSpy.mock.calls.at(-1)!;
+    expect(String(url)).toMatch(new RegExp(`/${TEST_WABA_ID}/message_templates$`));
+    expect(JSON.parse(String(init?.body))).toEqual({
+      name: "order_update",
+      language: "en_US",
+      category: "UTILITY",
+      components: NARROW_COMPONENTS,
+    });
+  });
 });
 
 describe("GatewayRPC.deleteTemplate", () => {
@@ -517,6 +580,15 @@ describe("GatewayRPC.editTemplate", () => {
       makeRpc().editTemplate(edit({ buttons: [{ text: "Go", url: `https://e.cc/${"x".repeat(2000)}` }] }), TEST_ACCOUNT_ID),
     ).rejects.toThrow("button url is at most 2000 characters");
     expect(writes(fetchSpy)).toHaveLength(0);
+  });
+
+  it.each(HEADERS_WITH_UNKNOWN)("never sends Meta a field outside the narrow shape, with %s", async (_case, header) => {
+    const fetchSpy = mockMetaWithSample();
+    const result = await makeRpc().editTemplate(edit({ ...WITH_UNKNOWN, header }), TEST_ACCOUNT_ID);
+    expect(result).toEqual({ ok: true });
+    const [url, init] = fetchSpy.mock.calls.at(-1)!;
+    expect(String(url)).toMatch(/\/555$/);
+    expect(JSON.parse(String(init?.body))).toEqual({ components: NARROW_COMPONENTS });
   });
 
   it("throws on a malformed id or category", async () => {
