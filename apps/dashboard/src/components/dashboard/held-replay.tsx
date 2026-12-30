@@ -4,6 +4,7 @@ import { RotateCcwIcon } from "lucide-react";
 import type { HeldEvents } from "@eccos/gateway-contract";
 import { Button } from "@/components/ui/button";
 import { type Failure, replayHeldEvents } from "../../server/gateway";
+import { useShownWorkspace } from "../../lib/shown-workspace";
 import { failureCopy } from "../../lib/failure";
 import { BillingError } from "./billing-redirect";
 import { useMessages } from "../../i18n/context";
@@ -24,6 +25,7 @@ export function HeldReplay({
   canReplay: boolean;
   onReplayed?: () => void | Promise<void>;
 }) {
+  const shown = useShownWorkspace();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<"stillPaused" | "failed" | Failure | null>(null);
   const m = useMessages(numbers).held;
@@ -34,7 +36,7 @@ export function HeldReplay({
     setBusy(true);
     setError(null);
     try {
-      const res = await replayHeldEvents();
+      const res = await replayHeldEvents({ data: shown });
       if (!res.ok) setError(res);
       else if (!res.data.ok) setError("stillPaused");
       else await onReplayed?.();

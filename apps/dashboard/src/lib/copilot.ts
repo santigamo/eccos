@@ -5,6 +5,8 @@ import { type CopilotWidget, getCopilotWidget } from "../server/copilot-widget";
 /** Browser side of the Avisso widget: load it once, identify, hand it host tokens, reset it. */
 
 export const COPILOT_TOKEN_API = "/api/copilot/token";
+/** The workspace the page shows: the mint refuses when the session's is another. */
+export const SHOWN_WORKSPACE_HEADER = "x-eccos-workspace";
 
 /** The loader's API (Avisso #11): `onReady` reports whether the copilot can open, on every change. */
 interface AvissoApi {
@@ -48,13 +50,13 @@ export class CopilotTokenError extends Error {
  * `getHostToken` for `Avisso.copilot`: the token, or a rejection whose `code` the loader shows
  * (`hostTokenCode`). The token itself is never logged.
  */
-export async function getHostToken(fetcher: typeof fetch = fetch): Promise<string> {
+export async function getHostToken(workspace: string | null, fetcher: typeof fetch = fetch): Promise<string> {
   let response: Response;
   try {
     response = await fetcher(COPILOT_TOKEN_API, {
       method: "POST",
       credentials: "same-origin",
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json", ...(workspace ? { [SHOWN_WORKSPACE_HEADER]: workspace } : {}) },
     });
   } catch {
     throw new CopilotTokenError("failed");
@@ -69,6 +71,7 @@ let script: HTMLScriptElement | null = null;
 let loaded = false;
 let ready = false;
 let locale: Locale = "en";
+let shownWorkspace: string | null = null;
 const listeners = new Set<() => void>();
 
 const avisso = () => (typeof window === "undefined" ? undefined : window.Avisso);
@@ -80,7 +83,7 @@ function setReady(next: boolean) {
 
 function setOptions() {
   avisso()?.copilot({
-    getHostToken: () => getHostToken(),
+    getHostToken: () => getHostToken(shownWorkspace),
     locale: AVISSO_LOCALES[locale],
     onReady: ({ copilot }) => {
       if (copilot !== ready) setReady(copilot);
@@ -103,8 +106,9 @@ export function loadCopilotWidget(): Promise<CopilotWidget | null> {
  * a later call only changes the copilot's language. The entry points show only while the loader's
  * `onReady` last said the copilot can open: a loader without it (before Avisso #11) shows none.
  */
-export function startCopilot(widget: CopilotWidget, next: Locale): void {
+export function startCopilot(widget: CopilotWidget, next: Locale, workspace: string | null): void {
   locale = next;
+  shownWorkspace = workspace;
   if (script) {
     if (loaded) setOptions();
     return;

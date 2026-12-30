@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { track } from "../../lib/analytics";
+import { useShownWorkspace } from "../../lib/shown-workspace";
 import { useLocale, useMessages } from "../../i18n/context";
 import { errors } from "../../messages/errors";
 import type { ConnectPath } from "../../lib/embedded-signup";
@@ -64,6 +65,7 @@ export function ConnectWizard({
   popupWatchdogMs?: number;
   abandonDelayMs?: number;
 }) {
+  const shown = useShownWorkspace();
   const signup = useEmbeddedSignup({
     blocked,
     closed,
@@ -153,8 +155,8 @@ export function ConnectWizard({
     track("es_blocker_picked", { blocker: picked });
     if (picked === "other") setWriting(true);
     // Recorded so whoever looks into the number sees a late-severed window or finished flow.
-    if (picked === "lost") void recordConnectSessionEvent({ data: { event: "LOST_WINDOW_REPORTED" } }).catch(() => {});
-    if (picked === "finished") void recordConnectSessionEvent({ data: { event: "LOST_WINDOW_FINISHED" } }).catch(() => {});
+    if (picked === "lost") void recordConnectSessionEvent({ data: { event: "LOST_WINDOW_REPORTED", ...shown } }).catch(() => {});
+    if (picked === "finished") void recordConnectSessionEvent({ data: { event: "LOST_WINDOW_FINISHED", ...shown } }).catch(() => {});
     const screen = PICKED_SCREEN[picked];
     if (screen) show(screen);
   }

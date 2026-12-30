@@ -2,13 +2,15 @@ import { useEffect, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import { useLocale, useMessages } from "../i18n/context";
 import { copilotReady, onCopilotReady, openCopilot, startCopilot } from "../lib/copilot";
+import { useShownWorkspace } from "../lib/shown-workspace";
 import { copilot } from "../messages/copilot";
 import type { CopilotWidget as Widget } from "../server/copilot-widget";
 
 /** Loads the Avisso widget for the signed-in user and keeps the copilot in the console's language. */
 export function CopilotWidget({ widget }: { widget: Widget }) {
   const { locale } = useLocale();
-  useEffect(() => startCopilot(widget, locale), [widget, locale]);
+  const { organizationId } = useShownWorkspace();
+  useEffect(() => startCopilot(widget, locale, organizationId), [widget, locale, organizationId]);
   return null;
 }
 

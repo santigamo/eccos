@@ -1,3 +1,4 @@
+import { useShownWorkspace } from "../../lib/shown-workspace";
 import { followSignIn } from "../../lib/follow-sign-in";
 import { useState, type FormEvent } from "react";
 import { CONNECT_RETURN_PATH, connectWithToken } from "../../server/gateway";
@@ -69,6 +70,7 @@ import { cn } from "@/lib/utils";
 export function TokenConnectPanel() {
   const m = useMessages(attachToken).panel;
   const e = useMessages(errors);
+  const shown = useShownWorkspace();
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +94,7 @@ export function TokenConnectPanel() {
     setBusy(true);
     setError(null);
     try {
-      const res = await connectWithToken({ data: { token, ...(selector ? { wabaId: selector } : {}) } });
+      const res = await connectWithToken({ data: { token, ...shown, ...(selector ? { wabaId: selector } : {}) } });
       if (!res.ok) {
         setError(failureCopy(res, e.failure).detail);
         return;

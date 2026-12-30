@@ -146,6 +146,15 @@ async function fill(wabaId: string): Promise<void> {
   });
 }
 
+const emptyTables = (wabaId: string) =>
+  data(wabaId, (i) =>
+    i.sql
+      .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name != 'sqlite_sequence'")
+      .toArray()
+      .filter(({ name }) => i.sql.exec(`SELECT 1 FROM ${name} LIMIT 1`).toArray().length === 0)
+      .map(({ name }) => name),
+  );
+
 beforeEach(async () => {
   logged = [];
   forwarded = [];
@@ -185,18 +194,29 @@ afterEach(async () => {
   await reset();
 });
 
+describe("an erasure by phone", () => {
+  // `fill` leaves the customer in every table: a new one fails until it is filled there, and then here if the erasure misses it.
+  it("leaves the customer in no table or file but the ones said here", async () => {
+    await fill(TEST_WABA_ID);
+    expect(await emptyTables(TEST_WABA_ID)).toEqual([]);
+    expect(await stub(TEST_WABA_ID).eraseByPhone(PHONE)).toMatchObject({ ok: true });
+    const left = ["broadcasts", "erased_numbers", "history_media", "send_keys"];
+    expect(await traces(TEST_WABA_ID)).toEqual(left.map((table) => `${TEST_WABA_ID}.${table}`));
+    // The text every recipient of a broadcast gets, and a file's caption whose message never came: neither names anybody.
+    expect(await storedTraces([PHONE, BSUID, NAME], { waba: TEST_WABA_ID })).toEqual([
+      // Keeps the raw sync payloads left from bringing the customer back.
+      "waba.erased_numbers",
+      // The client's own idempotency key, until it expires (eccos-hbmx).
+      "waba.send_keys",
+    ]);
+  });
+});
+
 describe("turning relay-only on", () => {
   it("leaves no phone, name or text of either WABA, and both still send, receive and forward", async () => {
     for (const wabaId of [TEST_WABA_ID, SECOND]) await fill(wabaId);
     for (const wabaId of [TEST_WABA_ID, SECOND]) {
-      const empty = await data(wabaId, (i) =>
-        i.sql
-          .exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\' AND name != 'sqlite_sequence'")
-          .toArray()
-          .filter(({ name }) => i.sql.exec(`SELECT 1 FROM ${name} LIMIT 1`).toArray().length === 0)
-          .map(({ name }) => name),
-      );
-      expect(empty).toEqual([]);
+      expect(await emptyTables(wabaId)).toEqual([]);
       expect(await env.MEDIA.head(`waba/${wabaId}/media/9001`)).not.toBeNull();
     }
     expect(await rpc().previewStorageMode(TEST_ACCOUNT_ID)).toEqual({ scheduledSends: 2, runningBroadcasts: 2 });

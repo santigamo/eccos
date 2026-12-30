@@ -5,19 +5,21 @@ import { billing } from "../../messages/billing";
 import { errors } from "../../messages/errors";
 import type { Result } from "../../server/gateway";
 import { failureCopy } from "../../lib/failure";
+import { useShownWorkspace } from "../../lib/shown-workspace";
 
 /** Leaves for Creem (a checkout or the portal), or says why it could not. */
 export function useBillingRedirect() {
   const m = useMessages(billing);
   const e = useMessages(errors);
+  const shown = useShownWorkspace();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function leaveTo(target: () => Promise<Result<{ url: string }>>) {
+  async function leaveTo(target: (page: { data: typeof shown }) => Promise<Result<{ url: string }>>) {
     setBusy(true);
     setError(null);
     try {
-      const res = await target();
+      const res = await target({ data: shown });
       if (res.ok) {
         window.location.assign(res.data.url);
         return;

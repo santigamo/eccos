@@ -444,9 +444,11 @@ export function FromMetaPanel({
           <ReferenceRow label={m.callbackUrl} value={callbackUrl} mono />
           <ReferenceRow label={m.connectedAt} value={<Time at={connectedAt} />} mono />
         </dl>
-        <div className="mt-5">
-          <ResubscribeAction wabaId={wabaId} />
-        </div>
+        {wabaId ? (
+          <div className="mt-5">
+            <ResubscribeAction wabaId={wabaId} />
+          </div>
+        ) : null}
       </FramePanel>
     </Frame>
   );

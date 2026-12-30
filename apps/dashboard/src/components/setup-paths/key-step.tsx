@@ -1,5 +1,6 @@
 import { type FormEvent, useId, useState } from "react";
 import { Input } from "@/components/ui/input";
+import { useShownWorkspace } from "../../lib/shown-workspace";
 import { useMessages } from "../../i18n/context";
 import { friendlyFailure } from "../../lib/failure";
 import { errors } from "../../messages/errors";
@@ -12,6 +13,7 @@ import { BackAction, PrimaryAction, Rail, WizardCard, WizardFooter, WizardHeadin
 export function KeyStep({ onIssued, onBack }: { onIssued: (apiKey: string) => void; onBack: () => void }) {
   const m = useMessages(setup).key;
   const e = useMessages(errors);
+  const shown = useShownWorkspace();
   const [label, setLabel] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,7 +25,7 @@ export function KeyStep({ onIssued, onBack }: { onIssued: (apiKey: string) => vo
     setBusy(true);
     setError(null);
     try {
-      const res = await issueApiKey({ data: { label: label.trim() || undefined } });
+      const res = await issueApiKey({ data: { label: label.trim() || undefined, ...shown } });
       if (res.ok) onIssued(res.data.apiKey);
       else setError(friendlyFailure(res, m.failed, e.failure));
     } finally {

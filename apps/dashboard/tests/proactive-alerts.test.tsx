@@ -165,7 +165,7 @@ function loadCopilot(ready: boolean) {
     return node;
   }) as typeof document.head.appendChild;
   try {
-    startCopilot({ scriptUrl: "https://widget.avisso.test/widget.js", websiteToken: "wt_test", identify: { id: "user_1", hash: "h" } }, "en");
+    startCopilot({ scriptUrl: "https://widget.avisso.test/widget.js", websiteToken: "wt_test", identify: { id: "user_1", hash: "h" } }, "en", "org-shown");
   } finally {
     document.head.appendChild = append;
   }
