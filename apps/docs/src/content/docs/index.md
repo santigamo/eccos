@@ -1,5 +1,5 @@
 ---
-title: Eccos Cloud API
+title: WhatsApp API on Eccos Cloud
 description: "Send WhatsApp messages over HTTP and receive incoming messages and delivery statuses on your own webhook with the Eccos Cloud API."
 ---
 

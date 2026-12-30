@@ -1,7 +1,20 @@
 import { defineConfig } from "astro/config";
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import sitemap from "@astrojs/sitemap";
 import starlight from "@astrojs/starlight";
 import starlightLinksValidator from "starlight-links-validator";
 import starlightLlmsTxt from "starlight-llms-txt";
+import { lastModified } from "../../scripts/last-modified.mjs";
+
+const here = fileURLToPath(new URL("./", import.meta.url));
+
+/** The page's source, `/mcp/codex` -> `src/content/docs/mcp/codex.md`. */
+function source(url) {
+  const file = `src/content/docs/${new URL(url).pathname.replace(/^\/|\/$/g, "") || "index"}.md`;
+  if (!existsSync(here + file)) throw new Error(`no source for ${url}`);
+  return file;
+}
 
 // Same Umami website and `?nostats` opt-out as eccos.chat (apps/site/src/layouts/SiteLayout.astro).
 const OPT_OUT = `(function(){try{var m=/[?&]nostats(?:=([^&]*))?(?=&|$)/.exec(location.search);if(!m)return;if(m[1]==="0"||m[1]==="false")localStorage.removeItem("umami.disabled");else localStorage.setItem("umami.disabled","1")}catch(e){}})();`;
@@ -12,6 +25,8 @@ export default defineConfig({
   trailingSlash: "never",
   build: { format: "directory" },
   integrations: [
+    // Starlight adds its own sitemap, with no lastmod, unless there is one already.
+    sitemap({ serialize: (item) => ({ ...item, lastmod: lastModified(here, source(item.url)).toISOString() }) }),
     starlight({
       title: "Eccos Docs",
       description:
@@ -23,6 +38,8 @@ export default defineConfig({
           tag: "link",
           attrs: { rel: "preload", href: "/assets/fonts/InterVariable.woff2", as: "font", type: "font/woff2", crossorigin: "" },
         },
+        { tag: "meta", attrs: { property: "og:image", content: "https://eccos.chat/assets/banner.jpg" } },
+        { tag: "meta", attrs: { property: "og:image:alt", content: "Eccos, an open-source WhatsApp gateway" } },
         { tag: "script", content: OPT_OUT },
         {
           tag: "script",

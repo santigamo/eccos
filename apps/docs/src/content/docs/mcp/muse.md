@@ -1,5 +1,5 @@
 ---
-title: Eccos in Meta Muse
+title: WhatsApp in Meta Muse with Eccos
 description: "Use Eccos from Meta Muse: where the Eccos connector stands in Muse's catalog, how to try it today as a custom connector, how Muse asks before acting, and the API key route for a Muse assistant that sends and receives WhatsApp."
 ---
 

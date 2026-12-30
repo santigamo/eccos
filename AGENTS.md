@@ -117,6 +117,7 @@ cannot happen.
 | The link duration the screens and the emails quote is one table | `apps/dashboard/tests/mail-locale.test.ts` |
 | The copilot's playbook keeps the console's fix card ids and Meta codes | `apps/dashboard/tests/copilot-playbook-ids.test.ts` |
 | The site's four languages keep the same sections, prices, links and hreflang set | `apps/gateway/tests/site-i18n.test.ts`, `scripts/check-site-links.sh` |
+| Every page of the site has a sharing image and a description of 50 to 160 characters | `scripts/check-site-links.sh` |
 | The site's FAQ, in every language, never again says storage cannot be turned off or that the data processing agreement is on request | `apps/gateway/tests/site-i18n.test.ts` |
 | The Cloud to self-host guide says when Cloud stops forwarding, with coexistence and without, sets the Workers forwarding target, says Bun ignores `Idempotency-Key` and downloads new media before removing numbers | `apps/gateway/tests/site-i18n.test.ts` |
 | A connect session's link opens the console's SDK page, the only path that can connect a WhatsApp Business app number | `apps/gateway/tests/worker/connect-sessions.spec.ts`; `scripts/check-production-config.ts` checks `CONSOLE_PUBLIC_URL` |
