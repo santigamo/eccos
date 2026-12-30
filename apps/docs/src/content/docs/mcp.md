@@ -166,8 +166,8 @@ Results always carry `detail` and `nextTool`, which say what to do next. Start w
 that need a person's [approval](#approving-sensitive-actions) before they run.
 
 "Kind" says what a tool does to your workspace, in Meta Muse's terms. **Read** only looks:
-nothing changes. **Write** changes something in Eccos or at Meta that is not in use and can be
-redone: a new template, a re-check, one failed forward, a renewed Meta subscription.
+nothing changes. **Write** makes a small change that replaces nothing: a new template, a re-check,
+one failed forward sent again to your webhook, a renewed Meta subscription.
 A host may let you allow these once for all. **Sensitive write** is consequential or cannot be
 undone: it sends a real WhatsApp message (Meta charges for it), deletes something, replaces a
 template's content, makes or revokes a credential, makes a link that connects a number, sets a

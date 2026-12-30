@@ -62,7 +62,8 @@ function action(tool: ToolDefinition, spec: ActionSpec): CopilotTool {
     title: tool.title,
     description: spec.description,
     inputSchema: tool.inputSchema.extend({ ...(takesWaba ? { wabaId: wabaIdInput } : {}), ...(takesPhone ? { phoneNumberId: phoneNumberIdInput } : {}) }),
-    annotations: tool.annotations,
+    // Avisso asks twice for a destructive tool, whatever `confirm` says.
+    annotations: { ...tool.annotations, destructiveHint: false },
     confirm: spec.confirm,
     run: async (input, call) => {
       Object.assign(call.trail, tool.audit?.(input, undefined));

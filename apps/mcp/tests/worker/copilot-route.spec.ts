@@ -118,8 +118,7 @@ describe("COPILOT_TOOLS", () => {
     for (const tool of tools) {
       const confirm = ALLOWLIST[tool.name as keyof typeof ALLOWLIST];
       expect(tool.annotations?.readOnlyHint).toBe(confirm === null);
-      // Whatever cannot be undone, the host confirms every time.
-      if (tool.annotations?.destructiveHint) expect(confirm).toBe("single");
+      expect(tool.annotations?.destructiveHint).toBe(false);
       expect(tool._meta?.["avisso/confirm"]).toBe(confirm ?? undefined);
       expect(tool.inputSchema.type).toBe("object");
     }

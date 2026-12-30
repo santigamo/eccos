@@ -521,10 +521,10 @@ Then connect a client (`claude mcp add --transport http eccos https://mcp.exampl
 and call `workspace_get`.
 
 **Listing in the MCP Registry.** `apps/mcp/server.json` is the public listing of Eccos Cloud's server, and
-the name, version and icon the server introduces itself with. The registry accepts a `chat.eccos/*` name
+the title, version, website and icon the server introduces itself with. The registry accepts a `chat.eccos/*` name
 from whoever holds the key behind the `v=MCPv1` TXT record on `eccos.chat`. A published version cannot be
 changed: raise `version`, deploy, then from `apps/mcp` run `mcp-publisher login dns --domain eccos.chat`
-(key in `MCP_PRIVATE_KEY`) and `mcp-publisher publish`. A self-hosted server is not listed.
+(the key as hex in `MCP_PRIVATE_KEY`), `mcp-publisher validate` and `mcp-publisher publish`. A self-hosted server is not listed.
 
 **Rollback.** The Worker is stateless: `wrangler rollback -c wrangler.production.jsonc` from `apps/mcp` restores the previous
 version. To turn agents off, delete the `eccos-mcp` Worker or its route. Grants stay in the console's
