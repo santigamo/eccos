@@ -8,9 +8,10 @@ beforeEach(resetStubs);
  * name, title, description, inputSchema and annotations to the model on every turn: 25,395 with the
  * six message and delivery tools. outputSchema stays on the wire for typed and code-mode clients
  * (design § 4), so the full tools/list is held to a looser ceiling: 53,028 then. Raise a ceiling
- * only for a reason a tool's caller needs.
+ * only for a reason a tool's caller needs. The prompt's rose by 1,100 for the title repeated in
+ * annotations, where Claude's directory looks for it.
  */
-const PROMPT_CEILING = 25_500;
+const PROMPT_CEILING = 26_600;
 const TOTAL_CEILING = 58_500;
 const TOOL_CEILING = 3_900;
 

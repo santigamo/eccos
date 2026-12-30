@@ -350,7 +350,8 @@ export function registerTool(
       description: tool.description,
       inputSchema: tool.inputSchema,
       outputSchema,
-      annotations: tool.annotations,
+      // Claude's directory reads the title here, not the one above.
+      annotations: { title: tool.title, ...tool.annotations },
     },
     async (input: Record<string, unknown>, ctx: ServerContext) => {
       const { result, value, audit, noted } = await invoke(tool, input, actor, deps, ctx, step);

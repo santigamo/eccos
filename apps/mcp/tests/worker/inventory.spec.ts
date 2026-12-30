@@ -39,8 +39,10 @@ describe("tool inventory", () => {
     const { tools } = await client.listTools();
     await client.close();
 
-    expect(Object.fromEntries(tools.map((tool) => [tool.name, tool.annotations]).sort())).toEqual(TOOLS);
+    expect(Object.fromEntries(tools.map(({ name, annotations: { title: _, ...hints } = {} }) => [name, hints]).sort())).toEqual(TOOLS);
     for (const tool of tools) {
+      expect(tool.title).toBeTruthy();
+      expect(tool.annotations?.title).toBe(tool.title);
       expect(tool.description?.length ?? 0).toBeGreaterThan(120);
       expect(tool.outputSchema).toBeDefined();
     }
