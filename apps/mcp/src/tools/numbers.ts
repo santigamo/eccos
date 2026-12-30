@@ -25,7 +25,7 @@ const REASON_COPY = {
     "not imported: Meta allows that import once per number, and it was already used. To repeat it, the person should contact Eccos support.",
   history_sharing_off: "not imported: history sharing was off in the app when the number was connected.",
   not_permitted: REFUSED,
-} as const satisfies Partial<Record<CopilotSyncCode, string>>;
+} as const satisfies Record<Exclude<CopilotSyncCode, "not_started" | "accepted" | "unconfirmed">, string>;
 
 const UNAVAILABLE_REASON = new RegExp(`^unavailable:(${Object.keys(REASON_COPY).join("|")})(?:\\||$)`);
 

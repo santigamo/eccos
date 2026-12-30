@@ -26,6 +26,7 @@ jobs:
             *.tsbuildinfo
             apps/*/*.tsbuildinfo
             packages/*/*.tsbuildinfo
+            scripts/*.tsbuildinfo
           key: tsc-${{ github.job }}-${{ github.sha }}
           restore-keys: tsc-${{ github.job }}-
       - run: bun run lint

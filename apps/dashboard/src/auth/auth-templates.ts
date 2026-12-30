@@ -8,7 +8,7 @@
 import { renderAccountTemplate } from "./account-layout";
 import { providerTemplateId, type MailTemplate } from "./mail";
 import type { RegisteredTemplate } from "./mail-layout";
-import { LOCALES, type Locale } from "../i18n/locales";
+import { LOCALES } from "../i18n/locales";
 import { mail } from "../messages/mail";
 import type { AccountTemplateKey } from "../messages/mail/en";
 
