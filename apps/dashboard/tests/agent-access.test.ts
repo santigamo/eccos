@@ -37,7 +37,7 @@ afterEach(() => {
   requestHeaders = new Headers();
 });
 
-async function pendingRequest(now = Date.now()) {
+async function pendingRequest(now = Date.now(), args = '{"label":"production"}') {
   const flow = await connectAgent({
     env: fakeEnv,
     setHeaders: (headers) => {
@@ -50,7 +50,7 @@ async function pendingRequest(now = Date.now()) {
     d1,
     flow.ref,
     "api_key_create",
-    '{"label":"production"}',
+    args,
     now,
   );
   return { ...flow, d1, requestId };
@@ -72,6 +72,17 @@ describe("approving an elevation", () => {
     expect(await access.getAgentApproval({ data: { requestId } })).toEqual({ state: "gone" });
   });
 
+  test("shows each argument as JSON, with the characters that hide or reorder text escaped", async () => {
+    const { requestId } = await pendingRequest(undefined, JSON.stringify({ label: " a\u202eb\u200b", empty: "", replace: "true" }));
+    expect(await access.getAgentApproval({ data: { requestId } })).toMatchObject({
+      args: [
+        { name: "label", value: '" a\\u{202e}b\\u{200b}"' },
+        { name: "empty", value: '""' },
+        { name: "replace", value: '"true"' },
+      ],
+    });
+  });
+
   test("with a second factor, a stale one is refused; proved, the grant is elevated for 24 hours", async () => {
     const { db, d1, ref, requestId } = await pendingRequest();
     expect(await access.getAgentApproval({ data: { requestId } })).toEqual({
@@ -79,7 +90,7 @@ describe("approving an elevation", () => {
       clientName: "Agent",
       workspaceName: "Shop",
       tool: "api_key_create",
-      args: [{ name: "label", value: "production" }],
+      args: [{ name: "label", value: '"production"' }],
     });
     enrollTotp(db, "owner@corp.test");
     db.query('UPDATE session SET "stepUpAt" = NULL').run();

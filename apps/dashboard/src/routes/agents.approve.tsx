@@ -109,7 +109,7 @@ export function ApproveView({
               {view.args.map(({ name, value }) => (
                 <Fragment key={name}>
                   <dt className="font-mono text-muted-foreground">{name}</dt>
-                  <dd className="m-0 font-mono break-all">{value}</dd>
+                  <dd className="m-0 font-mono break-all whitespace-pre-wrap">{value}</dd>
                 </Fragment>
               ))}
             </dl>

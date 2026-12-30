@@ -243,11 +243,11 @@ const denied = (result: Outcome["result"], detail: string): Outcome => ({ result
  * The step-up guard (design § 3.3). Elevation is read only from this request's actor. Without
  * it, a client that declares URL elicitation is sent to the approval page once, with the request
  * id and the tool sealed into `requestState`; the SDK refuses a forged or expired state before
- * this runs. The retry must carry a state for this tool and for the request still pending;
- * then a decline or cancel ends the call, and an accept without an approval falls through to
- * the structured result every other client gets. The console answers without a request when a
- * person approved this one call: that approval is spent, so the call runs. Without a sealing key there is no URL
- * elicitation at all: the structured result works for every client.
+ * this runs. The retry must carry a state for this tool; then a decline or cancel ends the call.
+ * The console answers without a request when a person approved this one call: that approval is
+ * spent, so the call runs. Otherwise the state must be for the request still pending, and an
+ * accept without an approval falls through to the structured result every other client gets.
+ * Without a sealing key there is no URL elicitation at all: the structured result works for every client.
  */
 async function guard(
   tool: ToolDefinition,
@@ -264,18 +264,17 @@ async function guard(
   const state = codec ? ctx.mcpReq.requestState<ElevationState>() : undefined;
   const retry = codec !== null && (answer.kind !== "missing" || state !== undefined);
   if (retry && state?.tool !== tool.name) return denied(errorText(STALE_STATE(tool.name)), "request_state_mismatch");
+  // Before the console is asked, which would spend an approval of this call that does not run.
+  if (retry && answer.kind === "elicit" && answer.action !== "accept") {
+    return denied(declinedResult(tool.name, answer.action), answer.action === "decline" ? "elevation_declined" : "elevation_cancelled");
+  }
 
   const elevation = await step.console.requestElevation(actorRef(actor), tool.name, JSON.stringify(input));
   if (!elevation.ok) return denied(errorText(ELEVATION_REFUSED[elevation.code]), elevation.code);
   const { request } = elevation;
 
-  if (retry) {
-    if (request && state?.requestId !== request.requestId) return denied(errorText(STALE_STATE(tool.name)), "request_state_mismatch");
-    if (answer.kind === "elicit" && answer.action !== "accept") {
-      return denied(declinedResult(tool.name, answer.action), answer.action === "decline" ? "elevation_declined" : "elevation_cancelled");
-    }
-  }
   if (!request) return null;
+  if (retry && state?.requestId !== request.requestId) return denied(errorText(STALE_STATE(tool.name)), "request_state_mismatch");
   if (!retry && declaresUrlElicitation(ctx)) {
     if (codec) {
       return {

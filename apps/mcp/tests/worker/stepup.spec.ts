@@ -219,7 +219,7 @@ describe("URL-mode elicitation", () => {
     expect(result.structuredContent).toEqual({ status: "rotated", wabaId: "waba-1" });
   });
 
-  it.each(["accept", "decline"] as const)("approved for this call only, then %s in the client", async (action) => {
+  it.each(["accept", "decline", "cancel"] as const)("approved for this call only, then %s in the client: only a call that runs spends it", async (action) => {
     const actor = makeActor();
     const client = await connect(await grantToken(actor), {
       target: fixtureApp,
@@ -229,10 +229,13 @@ describe("URL-mode elicitation", () => {
         return { action };
       },
     });
-    const result = await client.callTool({ name: "fixture_secret_rotate", arguments: ARGS });
+    const call = () => client.callTool({ name: "fixture_secret_rotate", arguments: ARGS });
+    const first = await call();
+    const second = action === "accept" ? null : await call();
     await client.close();
 
-    expect(result.structuredContent).toMatchObject({ status: action === "accept" ? "rotated" : "elevation_declined" });
+    expect(first.structuredContent).toMatchObject({ status: action === "accept" ? "rotated" : "elevation_declined" });
+    if (second) expect(second.structuredContent).toMatchObject({ status: "rotated" });
   });
 
   it("a 2025-era client that declares URL elicitation still gets the structured result", async () => {
@@ -386,7 +389,7 @@ describe("sealed requestState", () => {
     await consoleStub.approve(actor, Date.now() - 1);
     await prompt(token);
     const { result } = await rpc(
-      await postMcp(rawCall("fixture_secret_rotate", { requestState, inputResponses: declined }, 3), { token, target: fixtureApp }),
+      await postMcp(rawCall("fixture_secret_rotate", { requestState, inputResponses: { elevation: { action: "accept" } } }, 3), { token, target: fixtureApp }),
     );
 
     expect(result).toMatchObject({ isError: true, content: [{ type: "text", text: expect.stringContaining("does not match a pending approval request") }] });

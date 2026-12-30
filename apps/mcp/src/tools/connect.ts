@@ -189,8 +189,8 @@ export const connectSessionCreate = defineTool({
     "returnUrl?session=<sessionId>, with &connectError=<code> on failure. The url is for that customer only and as sensitive as a password.",
   ].join(" "),
   inputSchema: z.object({
-    reference: z.string().describe("The platform's id for the customer: 1 to 128 printable ASCII characters."),
-    returnUrl: z.string().describe("Where the customer lands afterwards: https, on the return origin set in the console's Webhooks screen."),
+    reference: z.string().max(128).describe("The platform's id for the customer: 1 to 128 printable ASCII characters."),
+    returnUrl: z.string().max(1024).describe("Where the customer lands afterwards: https, on the return origin set in the console's Webhooks screen."),
   }),
   outputSchema: z.object({
     sessionId: z.string(),

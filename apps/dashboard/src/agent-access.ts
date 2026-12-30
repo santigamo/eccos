@@ -58,10 +58,15 @@ async function openRequestOf(userId: string, requestId: string) {
   return row && row.userId === userId && row.elevatedUntil === null && row.onceUntil === null && row.expiresAt > Date.now() ? row : null;
 }
 
+/** Characters that hide or reorder text: an argument must not read as another one. */
+const DECEPTIVE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+const escaped = (character: string) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`;
+
+/** Each argument as JSON, so an empty string, spaces and `"false"` read as what they are. */
 const argsOf = (json: string) =>
   json === ""
     ? null
-    : Object.entries(JSON.parse(json) as Record<string, unknown>).map(([name, value]) => ({ name, value: typeof value === "string" ? value : JSON.stringify(value) }));
+    : Object.entries(JSON.parse(json) as Record<string, unknown>).map(([name, value]) => ({ name, value: JSON.stringify(value).replace(DECEPTIVE, escaped) }));
 
 export const getAgentApproval = createServerFn({ method: "GET" })
   .validator((input: unknown) => requestInput.parse(input))
