@@ -51,9 +51,11 @@ off unless their secrets are set: Sentry error reports and Telegram operator ale
 `ANALYTICS_SCRIPT_URL` and `ANALYTICS_WEBSITE_ID` are set (dashboard `vars`; see
 [`docs/deployment.md`](deployment.md)). When on, the browser loads that Umami tracker and sends
 pageviews and funnel events whose properties are enums and Meta error codes, plus a pseudonymous
-user id (first 16 hex chars of SHA-256 of `eccos:` + the user id) on signed-in pages. A visit made
-before signing in is never linked to that id. Every query parameter except
-`utm_*` is stripped from the URL and referrer before sending. Users listed in
+user id (first 16 hex chars of SHA-256 of `eccos:` + the user id) on signed-in pages. The tracker
+does not link a visit made before signing in to that id. For Eccos Cloud,
+`scripts/ops-channel-accounts.ts` relates the two by time when it runs: it prints totals by channel
+and stores nothing. Every query parameter except `utm_*` is stripped from the URL and referrer
+before sending. Users listed in
 `ANALYTICS_EXCLUDE_USER_IDS` never load the tracker. Both are empty in the checked-in
 `wrangler.jsonc`, and with either one empty nothing is rendered.
 

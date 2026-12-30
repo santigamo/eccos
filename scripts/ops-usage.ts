@@ -3,10 +3,10 @@
 // profile its last four weeks show (docs/operations.md#usage). Read-only. Runs under Node: Bun
 // hangs on the remote proxy. Needs apps/dashboard/wrangler.production.jsonc for the auth D1.
 //   bun run ops:usage
-import { execFileSync } from "node:child_process";
 import { getPlatformProxy } from "wrangler";
 import type { GatewayRPC } from "../apps/gateway/src/rpc.ts";
 import { type UsageReview, type UsageWeek, usageProfile } from "../apps/gateway/src/usage-facts.ts";
+import { authRows } from "./auth-db.ts";
 
 type Operator = Pick<GatewayRPC, "reviewUsage">;
 
@@ -19,12 +19,6 @@ interface Organization {
 const ORGANIZATIONS = `SELECT o.id, o.name, MAX(s.createdAt) AS lastSession FROM organization o
   LEFT JOIN member m ON m.organizationId = o.id LEFT JOIN session s ON s.userId = m.userId GROUP BY o.id`;
 
-function organizations(): Organization[] {
-  const config = new URL("../apps/dashboard/wrangler.production.jsonc", import.meta.url).pathname;
-  const args = ["wrangler", "d1", "execute", "eccos-auth", "--remote", "-c", config, "--json", "--command", ORGANIZATIONS];
-  return JSON.parse(execFileSync("bunx", args, { encoding: "utf8" }))[0].results;
-}
-
 const sent = (week: UsageWeek | undefined, ...sources: (keyof UsageWeek["sent"])[]) =>
   sources.reduce((n, source) => n + (week?.sent[source] ?? 0), 0);
 
@@ -34,7 +28,7 @@ const proxy = await getPlatformProxy<{ GATEWAY: Operator }>({
   persist: false,
 });
 try {
-  const byId = new Map(organizations().map((org) => [org.id, org]));
+  const byId = new Map(authRows<Organization>(ORGANIZATIONS).map((org) => [org.id, org]));
   // RPC results arrive as proxy stubs; JSON reads their fields.
   const reviews = JSON.parse(JSON.stringify(await proxy.env.GATEWAY.reviewUsage())) as UsageReview[];
   console.table(

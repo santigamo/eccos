@@ -1,6 +1,6 @@
 # Eccos Privacy Policy
 
-Version 1.1, published on 24 December 2026.
+Version 1.3, published on 28 December 2026.
 
 This text informs you. It is not a contract and you do not have to accept it.
 
@@ -34,7 +34,7 @@ This applies if you use the console, contract Eccos Cloud, visit the website or 
 | **Help emails:** if you cannot connect a number, when it starts working or when you cancel | Helping you and improving | Legitimate interest (f) | While the account exists |
 | **Security:** attempts per IP address and a log of sensitive actions, with your identifier and without your email | Protecting the service | Legitimate interest (f) | Logs: 7 days |
 | **Technical errors:** message, stack trace, method and path. If your browser fails, Sentry receives the report from your IP address | Finding and fixing faults | Legitimate interest (f) | Up to 90 days |
-| **Use of the website and the console** (section 4) | Understanding and improving the product | Legitimate interest (f) | 25 months at most |
+| **Use of the website and the console** (section 4) | Understanding how people find us and improving the product | Legitimate interest (f) | 25 months at most |
 | **Emails you write to us** | Answering you | Steps prior to the contract (b) or legitimate interest (f) | As long as the matter lasts and the law requires |
 
 The account cannot be deleted from the console: ask for it at santi@eccos.chat.
@@ -43,9 +43,9 @@ The account cannot be deleted from the console: ask for it at santi@eccos.chat.
 
 4.1. We measure the pages visited and the steps of signing up and connecting with Umami, on a server of ours and without cookies. We do not send it your name, your email, phone numbers or messages.
 
-4.2. In the console you are identified by a pseudonymous code, a hash of your user identifier. We do not link that code to the visits you made without being signed in. Until 24 December 2026 we did link them when you signed up or signed in, and that data is deleted when its period ends.
+4.2. In the console you are identified by a pseudonymous code. We may relate the data on the use of the website and the console to your account, including data from before this version, to understand how our users find and use Eccos.
 
-4.3. We do not measure browsers that send "Do Not Track". You can also turn it off on each site by opening https://eccos.chat/?nostats and https://app.eccos.chat/?nostats.
+4.3. We do not measure browsers that send "Do Not Track". You can also turn it off on each site by opening https://eccos.chat/?nostats, https://docs.eccos.chat/?nostats and https://app.eccos.chat/?nostats.
 
 ## 5. Meta, when you connect a number
 

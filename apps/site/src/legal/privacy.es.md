@@ -1,6 +1,6 @@
 # Política de Privacidad de Eccos
 
-Versión 1.1, publicada el 24 de diciembre de 2026.
+Versión 1.3, publicada el 28 de diciembre de 2026.
 
 Este texto te informa. No es un contrato y no tienes que aceptarlo.
 
@@ -34,7 +34,7 @@ Esto se aplica si usas la consola, contratas Eccos Cloud, visitas la web o nos e
 | **Correos de ayuda:** si no consigues conectar un número, cuando empieza a funcionar o cuando cancelas | Ayudarte y mejorar | Interés legítimo (f) | Mientras exista la cuenta |
 | **Seguridad:** intentos por dirección IP y registro de acciones sensibles, con tu identificador y sin tu correo | Proteger el servicio | Interés legítimo (f) | Registros: 7 días |
 | **Errores técnicos:** mensaje, traza, método y ruta. Si falla tu navegador, Sentry recibe el informe desde tu dirección IP | Encontrar y arreglar fallos | Interés legítimo (f) | Hasta 90 días |
-| **Uso de la web y la consola** (apartado 4) | Entender y mejorar el producto | Interés legítimo (f) | 25 meses como máximo |
+| **Uso de la web y la consola** (apartado 4) | Entender cómo nos conocen y mejorar el producto | Interés legítimo (f) | 25 meses como máximo |
 | **Correos que nos escribes** | Responderte | Medidas previas al contrato (b) o interés legítimo (f) | Lo que dure el asunto y exija la ley |
 
 La cuenta no se puede borrar desde la consola: pídelo a santi@eccos.chat.
@@ -43,9 +43,9 @@ La cuenta no se puede borrar desde la consola: pídelo a santi@eccos.chat.
 
 4.1. Medimos las páginas visitadas y los pasos del registro y de la conexión con Umami, en un servidor nuestro y sin cookies. No le enviamos tu nombre, tu correo, números de teléfono ni mensajes.
 
-4.2. En la consola te identifica un código seudónimo, un hash de tu identificador de usuario. No unimos ese código con las visitas que hiciste sin haber entrado en tu cuenta. Hasta el 24 de diciembre de 2026 sí las uníamos al registrarte o entrar, y esos datos se borran cuando acaba su plazo.
+4.2. En la consola te identifica un código seudónimo. Podemos relacionar los datos de uso de la web y de la consola con tu cuenta, también los anteriores a esta versión, para entender cómo nos conocen y usan Eccos nuestros usuarios.
 
-4.3. No medimos los navegadores que envían «Do Not Track». También puedes desactivarlo en cada sitio abriendo https://eccos.chat/?nostats y https://app.eccos.chat/?nostats.
+4.3. No medimos los navegadores que envían «Do Not Track». También puedes desactivarlo en cada sitio abriendo https://eccos.chat/?nostats, https://docs.eccos.chat/?nostats y https://app.eccos.chat/?nostats.
 
 ## 5. Meta, cuando conectas un número
 
