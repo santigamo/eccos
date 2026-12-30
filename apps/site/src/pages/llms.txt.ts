@@ -34,7 +34,8 @@ const body = `# Eccos
 
 ${en.features.map((f) => `- ${f}`).join("\n")}
 - Source: ${SITE.repo} (${SITE.license} licence)
-- Provider: ${SITE.provider}, ${SITE.location} — ${SITE.email}
+- Provider: ${SITE.provider}, ${SITE.location} — ${SITE.providerEmail}
+- Support: ${SITE.email}
 
 ## What Eccos is not
 

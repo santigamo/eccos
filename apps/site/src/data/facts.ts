@@ -17,6 +17,8 @@ export const SITE = {
   signup: "https://app.eccos.chat/signup",
   email: "support@eccos.chat",
   provider: "Santiago García Monsalve",
+  /** The operator's own address, as in the legal pages. */
+  providerEmail: "santi@eccos.chat",
   location: "Manresa (Barcelona), Spain",
   license: "MIT",
   licenseUrl: "https://github.com/santigamo/eccos/blob/main/LICENSE",

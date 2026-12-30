@@ -21,7 +21,8 @@ docs). Eccos carries the **Community** label:
 **Team or Enterprise**
 
 An Owner presses **Connect for your team** on the same page, which adds Eccos for the organization.
-Everyone else then presses **Connect to Claude**. Each person signs in to Eccos with their own account.
+Until then, members may see **Request** instead. Each person, the Owner included, then presses
+**Connect to Claude** and signs in to Eccos with their own account.
 
 **If you self-host Eccos,** the directory entry is not yours: it connects to Eccos Cloud. Add your own
 MCP server's URL as a [custom connector](https://claude.com/docs/connectors/custom/add-unlisted).

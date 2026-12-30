@@ -16,7 +16,7 @@ role there allows.
 
 | Assistant | For | Guide |
 | --- | --- | --- |
-| Claude (claude.ai and Claude Desktop) | Business owners and teams | [Claude](/mcp/claude-ai) |
+| Claude (web, desktop and mobile) | Business owners and teams | [Claude](/mcp/claude-ai) |
 | ChatGPT | Business owners and teams | [ChatGPT](/mcp/chatgpt) |
 | Meta Muse | Business owners and teams | [Muse](/mcp/muse) |
 | Claude Code | Developers | [Claude Code](/mcp/claude-code) |
