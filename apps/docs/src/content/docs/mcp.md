@@ -166,12 +166,12 @@ Results always carry `detail` and `nextTool`, which say what to do next. Start w
 that need a person's [approval](#approving-sensitive-actions) before they run.
 
 "Kind" says what a tool does to your workspace, in Meta Muse's terms. **Read** only looks:
-nothing changes. **Write** changes something in Eccos or at Meta that is not in use and can be
-redone: a new or rejected template, a re-check, one failed forward, a renewed Meta subscription.
+nothing changes. **Write** makes a small change that replaces nothing: a new template, a re-check,
+one failed forward sent again to your webhook, a renewed Meta subscription.
 A host may let you allow these once for all. **Sensitive write** is consequential or cannot be
-undone: it sends a real WhatsApp message (Meta charges for it), deletes something, makes or
-revokes a credential, makes a link that connects a number, sets a reference
-for good, or forwards many stored events at once. A host asks you every time.
+undone: it sends a real WhatsApp message (Meta charges for it), deletes something, replaces a
+template's content, makes or revokes a credential, makes a link that connects a number, sets a
+reference for good, or forwards many stored events at once. A host asks you every time.
 
 ### Setup
 
@@ -198,7 +198,7 @@ for good, or forwards many stored events at once. A host asks you every time.
 | --- | --- | --- | --- | --- |
 | `templates_list` | view | No | Read | Templates with Meta's status and why one was rejected, paged and filtered by name |
 | `template_create` | configure + view | No | Write | Submits a new template to Meta for review; a media header copies the sample of an existing template |
-| `template_edit` | configure + view | No | Write | Replaces the content of one REJECTED or PAUSED translation and sends it back to review; an APPROVED one is edited in the console |
+| `template_edit` | configure + view | No | Sensitive write | Replaces the content of one REJECTED or PAUSED translation and sends it back to review; an APPROVED one is edited in the console |
 | `template_delete` | configure + view | No | Sensitive write | Deletes one translation of a template at Meta |
 | `template_send_test` | send + view | No | Sensitive write | Sends an approved template to one phone |
 

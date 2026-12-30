@@ -39,6 +39,8 @@ url = "https://mcp.eccos.chat/mcp"
 default_tools_approval_mode = "writes"
 ```
 
+`codex exec` has nobody to ask, so a tool that needs approval fails there.
+
 ## Sensitive actions and API keys
 
 A sensitive action (the connection link, a connect session, creating or revoking an API key,

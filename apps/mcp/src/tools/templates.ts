@@ -378,6 +378,7 @@ export const templateEdit = defineTool({
   name: "template_edit",
   action: "configure",
   stepUp: false,
+  sensitive: true,
   title: "Edit a message template",
   description: [
     "Replaces the whole content of one translation of a REJECTED or PAUSED template (anything left out is removed; keep a media",
@@ -400,8 +401,8 @@ export const templateEdit = defineTool({
     detail: z.string(),
     nextTool: z.string().nullable(),
   }),
-  // It overwrites a template that is not in use (rejected or paused); the same edit again changes nothing more.
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  // It overwrites the whole template; the same edit again changes nothing more.
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   audit: (input, output) => ({
     wabaId: output?.wabaId ?? input.wabaId ?? null,
     template: input.name,
@@ -598,7 +599,7 @@ export const templateSendTest = defineTool({
     detail: z.string(),
     nextTool: z.string().nullable(),
   }),
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   audit: (input, output) => ({
     wabaId: output?.wabaId ?? input.wabaId ?? null,
     phoneNumberId: output?.phoneNumberId ?? input.phoneNumberId ?? null,

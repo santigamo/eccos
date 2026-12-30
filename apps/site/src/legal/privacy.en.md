@@ -1,6 +1,6 @@
 # Eccos Privacy Policy
 
-Version 1.3, published on 28 December 2026.
+Version 1.4, published on 30 December 2026.
 
 This text informs you. It is not a contract and you do not have to accept it.
 
@@ -58,6 +58,7 @@ When you open the wizard to connect a number, or the page of a connection link, 
 - **Hetzner** (Germany): the analytics server and the one we use when Cloudflare is blocked in Spain.
 - **Creem** (Armitage Labs OÜ, Estonia): sells the subscriptions and processes your payment data as controller. It can use providers from outside the European Economic Area, with standard contractual clauses.
 - **Google** (Google Ireland Limited), if you sign in with its account: it processes your data as controller and can do so on servers around the world.
+- **The provider of an AI assistant** you connect, such as Anthropic, OpenAI or Meta: it receives what the assistant looks up or does in Eccos on your instructions. Today that includes your user identifier, role and time zone; your numbers, templates, settings and billing status; the names of your API keys, but not the keys; the links to connect a number, approve an action or collect a key; and the phone numbers or WhatsApp identifiers and the metadata of messages, but not the content of conversations. It processes them under your agreement with it and may do so outside the European Economic Area. You choose the permissions when you connect the assistant and can revoke it at any time in the console.
 - **Telegram:** notifies us of problems with the service. It receives only the type of problem and how many times it happens, with no data about clients or people.
 
 The transfers to Cloudflare and Sentry in the United States are based on the European Commission's standard contractual clauses and, while they remain certified, on the EU-U.S. Data Privacy Framework. You can ask us for a copy of the safeguards.

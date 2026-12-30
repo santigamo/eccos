@@ -30,8 +30,9 @@ To end access, revoke the agent in the console under **Settings > Connected agen
 ## Sensitive actions and API keys
 
 A sensitive action (the connection link, a connect session, creating or revoking an API key,
-`webhook_resubscribe`) first returns an approval link. Open it, approve it (with your authenticator app if you set up two-factor),
-then ask Claude to run the same call again
+`webhook_resubscribe`) first shows a prompt with an approval link. Open it, approve it (with your
+authenticator app if you set up two-factor), and go back: Claude carries on. Nobody can answer the
+prompt in `claude -p`, so approve these from an interactive session
 ([approving sensitive actions](/mcp#approving-sensitive-actions)).
 
 A new API key comes back as a one-time claim with a command that writes `ECCOS_API_KEY` to `.env`,

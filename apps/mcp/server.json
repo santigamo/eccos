@@ -1,0 +1,11 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "chat.eccos/whatsapp",
+  "title": "Eccos",
+  "description": "Set up and check WhatsApp on Meta's official API: numbers, templates, test sends and webhooks.",
+  "version": "1.0.0",
+  "websiteUrl": "https://eccos.chat",
+  "icons": [{ "src": "https://eccos.chat/assets/avatar.png", "mimeType": "image/png", "sizes": ["512x512"] }],
+  "repository": { "url": "https://github.com/santigamo/eccos", "source": "github", "subfolder": "apps/mcp" },
+  "remotes": [{ "type": "streamable-http", "url": "https://mcp.eccos.chat/mcp" }]
+}

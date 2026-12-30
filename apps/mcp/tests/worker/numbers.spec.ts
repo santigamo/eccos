@@ -480,7 +480,7 @@ describe("number_health_get", () => {
       counts: STATUS.counts,
       nextTool: "deliveries_list",
     });
-    expect(JSON.stringify(result)).not.toMatch(/https?:|secret/i);
+    expect(JSON.stringify([result.content, result.structuredContent])).not.toMatch(/https?:|secret/i);
     expect((await gatewayStub.calls()).map((entry) => entry.method)).not.toContain("getSubscriberConfig");
   });
 

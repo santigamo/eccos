@@ -243,7 +243,7 @@ export const deliveriesRetryFailed = defineTool({
     detail: z.string(),
     nextTool: z.string().nullable(),
   }),
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   audit: (input, output) => ({ wabaId: output?.wabaId ?? input.wabaId ?? null, from: isoInput(input.from), to: isoInput(input.to) }),
   run: async (input, actor, deps, trail) => {
     const { gateway } = deps.for("operate");
@@ -287,7 +287,7 @@ export const heldEventsReplay = defineTool({
   ].join(" "),
   inputSchema: z.object({}),
   outputSchema: z.object({ status: z.literal("queued"), replayed: z.number(), detail: z.string(), nextTool: z.string().nullable() }),
-  annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+  annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   reads: [],
   audit: (_input, output) => ({ replayed: output?.replayed ?? null }),
   run: async (_input, actor, deps, trail) => {
