@@ -13,7 +13,6 @@ const OUTBOUND_STATUSES = ["sent", "failed"] as const;
 /** Rows read per gateway call while filtering here, and how many calls one page may take. */
 const SCAN_PAGE = 100;
 const SCAN_PAGES = 5;
-const TITLE_MAX = 200;
 
 const messageRow = z.object({
   id: z.number(),
@@ -42,7 +41,6 @@ const record = (value: unknown): Record<string, unknown> | null =>
 
 const text = (value: unknown): string | null => (typeof value === "string" ? value : typeof value === "number" ? String(value) : null);
 
-const clip = (value: string | null) => (value === null ? null : value.slice(0, TITLE_MAX));
 
 function parsed(json: string | null): Record<string, unknown> | null {
   if (!json) return null;
@@ -79,6 +77,10 @@ function inbound(row: InboundRow, zone: string | null): MessageRow {
   };
 }
 
+/** Meta's clock has seconds, so a sent and a delivered can tie, and either may arrive first. */
+const RECEIPTS = ["sent", "delivered", "read", "failed"];
+const byReceipt = (a: { at: number; type: string }, b: { at: number; type: string }) => a.at - b.at || RECEIPTS.indexOf(a.type) - RECEIPTS.indexOf(b.type);
+
 /** The request's type and template name, never its parameters; Meta's error code and title, never its message or details. */
 function outbound(row: OutboundRow, zone: string | null): MessageRow {
   const request = parsed(row.request);
@@ -96,9 +98,9 @@ function outbound(row: OutboundRow, zone: string | null): MessageRow {
     at: isoAt(row.created_at, zone),
     status: row.status,
     errorCode,
-    errorTitle: clip(text(error?.error_user_title)) ?? metaErrorTitle(errorCode),
+    errorTitle: metaErrorTitle(errorCode),
     template: text(template?.name),
-    trail: (row.trail ?? []).map((event) => ({ type: event.type, at: isoAt(event.at, zone), errorCode: event.errorCode })),
+    trail: [...(row.trail ?? [])].sort(byReceipt).map((event) => ({ type: event.type, at: isoAt(event.at, zone), errorCode: event.errorCode })),
     deliveryId: null,
     forwardStatus: null,
   };
@@ -137,9 +139,9 @@ export const messagesList = defineTool({
   stepUp: false,
   title: "List messages and their status",
   description: [
-    "Lists one WABA's inbound events or outbound sends, newest first: type, wamid, the customer's number, Meta's status trail and errors, and",
-    "for inbound events the forward to the webhook. Metadata only: no message text, media or payloads. After template_send_test, pass",
-    "direction outbound and its messageId to follow delivery.",
+    "Lists one WABA's inbound events or outbound sends, newest first: type, wamid, the customer's number, Meta's status trail and errors,",
+    "and for inbound events the forward to the webhook. Metadata only: no message text, media or payloads. Direction outbound with a",
+    "messageId follows the delivery of one send.",
   ].join(" "),
   inputSchema: z.object({
     wabaId: wabaIdInput,

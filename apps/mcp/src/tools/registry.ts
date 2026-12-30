@@ -205,7 +205,7 @@ function approvalResult(tool: string, request: ElevationRequest, zone: string | 
     {
       status: "approval_required",
       reason: "elevation_required",
-      message: `A person must approve sensitive actions for this agent. Ask them to open the link, then call ${tool} again with the same arguments.`,
+      message: `A person must approve this. Ask them to open the link, where they can approve only this call, with exactly these arguments, or every sensitive action for 24 hours. Then call ${tool} again with the same arguments.`,
       approvalUrl: request.url,
       expiresAt: isoAt(request.expiresAt, zone),
       retry: { tool, when: "after_approval", sameArguments: true },
@@ -217,7 +217,7 @@ function approvalResult(tool: string, request: ElevationRequest, zone: string | 
 function declinedResult(tool: string, action: z.infer<typeof elevationDeclined>["action"]) {
   const message =
     action === "decline"
-      ? `The person declined to approve sensitive actions for this agent. Do not retry ${tool} unless they ask you to; calling it again asks for approval again.`
+      ? `The person declined to approve this. Do not retry ${tool} unless they ask you to; calling it again asks for approval again.`
       : `The person closed the approval prompt without answering. Call ${tool} again with the same arguments when they are ready to approve.`;
   return structured({ status: "elevation_declined", action, message } satisfies z.input<typeof elevationDeclined>, true);
 }
@@ -245,11 +245,13 @@ const denied = (result: Outcome["result"], detail: string): Outcome => ({ result
  * id and the tool sealed into `requestState`; the SDK refuses a forged or expired state before
  * this runs. The retry must carry a state for this tool and for the request still pending;
  * then a decline or cancel ends the call, and an accept without an approval falls through to
- * the structured result every other client gets. Without a sealing key there is no URL
+ * the structured result every other client gets. The console answers without a request when a
+ * person approved this one call: that approval is spent, so the call runs. Without a sealing key there is no URL
  * elicitation at all: the structured result works for every client.
  */
 async function guard(
   tool: ToolDefinition,
+  input: Record<string, unknown>,
   actor: McpActor,
   deps: ToolDeps,
   ctx: ServerContext,
@@ -263,23 +265,25 @@ async function guard(
   const retry = codec !== null && (answer.kind !== "missing" || state !== undefined);
   if (retry && state?.tool !== tool.name) return denied(errorText(STALE_STATE(tool.name)), "request_state_mismatch");
 
-  const elevation = await step.console.requestElevation(actorRef(actor), tool.name);
+  const elevation = await step.console.requestElevation(actorRef(actor), tool.name, JSON.stringify(input));
   if (!elevation.ok) return denied(errorText(ELEVATION_REFUSED[elevation.code]), elevation.code);
   const { request } = elevation;
 
   if (retry) {
-    if (state?.requestId !== request.requestId) return denied(errorText(STALE_STATE(tool.name)), "request_state_mismatch");
+    if (request && state?.requestId !== request.requestId) return denied(errorText(STALE_STATE(tool.name)), "request_state_mismatch");
     if (answer.kind === "elicit" && answer.action !== "accept") {
       return denied(declinedResult(tool.name, answer.action), answer.action === "decline" ? "elevation_declined" : "elevation_cancelled");
     }
-  } else if (declaresUrlElicitation(ctx)) {
+  }
+  if (!request) return null;
+  if (!retry && declaresUrlElicitation(ctx)) {
     if (codec) {
       return {
         result: inputRequired({
           inputRequests: {
             [ELEVATION_INPUT]: inputRequired.elicitUrl({
               url: request.url,
-              message: "Approve sensitive actions for this agent in the Eccos console, then come back here.",
+              message: "Approve this action, or all sensitive actions for 24 hours, in the Eccos console, then come back here.",
             }),
           },
           requestState: await codec.mint({ requestId: request.requestId, tool: tool.name }, ctx),
@@ -310,7 +314,7 @@ async function invoke(
     },
   };
   try {
-    const guarded = await guard(tool, actor, deps, ctx, step);
+    const guarded = await guard(tool, input, actor, deps, ctx, step);
     if (guarded) return guarded;
     const value = await tool.run(input, actor, deps, trail);
     return { result: structured(value), value, audit: { outcome: "success", detail }, noted };

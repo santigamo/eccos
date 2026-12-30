@@ -65,6 +65,19 @@ describe("messages_list", () => {
     expect(await callsOf("listOutbound")).toEqual([]);
   });
 
+  it("puts a delivered after the sent of the same second, whichever arrived first", async () => {
+    const traffic = trafficFixture();
+    const at = T0 + 60_000;
+    const receipt = (type: string) => ({ type, at, errorCode: null, deliveryStatus: null, deliveryAttempts: null });
+    for (const row of traffic.outbound?.["waba-1"] ?? []) row.trail = [receipt("delivered"), receipt("sent")];
+    await gatewayStub.seed("acct-a", traffic);
+    const client = await connect(await grantToken(viewer()));
+    const found = await list(client, { direction: "outbound", messageId: "wamid.OUT1" });
+    await client.close();
+
+    expect(found.detail).toBe(`Latest receipt: delivered at ${new Date(at).toISOString()}.`);
+  });
+
   it("lists inbound events with the customer's number and their forward, pointing at a failed forward", async () => {
     await gatewayStub.seed("acct-a", trafficFixture());
     const client = await connect(await grantToken(viewer()));

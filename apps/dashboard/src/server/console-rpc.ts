@@ -26,7 +26,7 @@ import { highestRole, roleAllows } from "../auth/identity";
 import { WORKSPACE_CLAIM } from "../auth/oauth-provider";
 import { billingReturnUrl, billingState, checkoutUrl, portalUrl } from "../billing/account";
 import { type Billing, billingFor } from "../billing/context";
-import { type GrantRef, mayElevate, openElevationRequest, readGrant } from "./agent-grants";
+import { type GrantRef, mayElevate, openElevationRequest, readGrant, spendOnceApproval } from "./agent-grants";
 import { auditEvent } from "./audit";
 import { authorizeCopilot } from "./copilot-authorize";
 import { copilotKey } from "./copilot-jwt";
@@ -55,7 +55,7 @@ function actionsOf(role: string, scope: string[]): AgentAction[] {
 }
 
 type Live =
-  | { ok: true; role: MemberRole; accountId: string; elevatedUntil: number | null; scopes: string[]; timeZone: string | null }
+  | { ok: true; role: MemberRole; accountId: string; workspaceName: string | null; elevatedUntil: number | null; scopes: string[]; timeZone: string | null }
   | { ok: false; code: GrantRefusalCode };
 
 /**
@@ -71,7 +71,7 @@ async function liveGrant(deps: ConsoleDeps, grant: GrantRef, check: { accountId?
   const link = await deps.gateway.getOrganizationAccountLink(grant.organizationId);
   if (link?.status !== "active" || (check.accountId !== undefined && link.accountId !== check.accountId)) return { ok: false, code: "no_account" };
   // An elevation stands only while its user is still owner or admin.
-  return { ok: true, role, accountId: link.accountId, elevatedUntil: mayElevate(role) ? state.elevatedUntil : null, scopes: state.consent.scopes, timeZone: state.timeZone };
+  return { ok: true, role, accountId: link.accountId, workspaceName: state.workspaceName, elevatedUntil: mayElevate(role) ? state.elevatedUntil : null, scopes: state.consent.scopes, timeZone: state.timeZone };
 }
 
 const nonEmpty = (value: unknown): value is string => typeof value === "string" && value !== "";
@@ -101,18 +101,19 @@ export async function authorize(deps: ConsoleDeps, resource: string, token: stri
   const scope = (typeof payload.scope === "string" ? payload.scope.split(" ").filter(Boolean) : []).filter((name) => live.scopes.includes(name));
   return {
     ok: true,
-    actor: { ...grant, accountId: live.accountId, role: live.role, actions: actionsOf(live.role, scope), elevatedUntil: live.elevatedUntil, timeZone: live.timeZone },
+    actor: { ...grant, accountId: live.accountId, workspaceName: live.workspaceName, role: live.role, actions: actionsOf(live.role, scope), elevatedUntil: live.elevatedUntil, timeZone: live.timeZone },
     audience: resource,
     expiresAt: Number(payload.exp),
     scope,
   };
 }
 
-export async function requestElevation(deps: ConsoleDeps, actor: ActorRef, tool: string): Promise<ElevationResult> {
+export async function requestElevation(deps: ConsoleDeps, actor: ActorRef, tool: string, args = ""): Promise<ElevationResult> {
   const live = await liveGrant(deps, actor, { accountId: actor.accountId });
   if (!live.ok) return live;
   if (!mayElevate(live.role) || !TOOL_NAME.test(tool)) return { ok: false, code: "forbidden" };
-  const opened = await openElevationRequest(deps.db, actor, tool, deps.now?.());
+  if (await spendOnceApproval(deps.db, actor, tool, args, deps.now?.())) return { ok: true, request: null };
+  const opened = await openElevationRequest(deps.db, actor, tool, args, deps.now?.());
   if (opened.created) {
     auditEvent({
       action: "agent_elevation_request",
@@ -192,8 +193,8 @@ export class ConsoleRPC extends WorkerEntrypoint<Cloudflare.Env> implements Cons
   authorize(resource: string, token: string) {
     return authorize(consoleDeps(this.env), resource, token);
   }
-  requestElevation(actor: ActorRef, tool: string) {
-    return requestElevation(consoleDeps(this.env), actor, tool);
+  requestElevation(actor: ActorRef, tool: string, args?: string) {
+    return requestElevation(consoleDeps(this.env), actor, tool, args);
   }
   getBilling(actor: ActorRef) {
     return getBilling(consoleDeps(this.env), actor);

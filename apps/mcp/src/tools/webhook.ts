@@ -18,7 +18,7 @@ export const webhookGet = defineTool({
   title: "Get the webhook target",
   description: [
     "Returns where Eccos forwards a WABA's incoming events (the URL in force and whose it is), whether forwards are signed, and the last",
-    "forward; before any WABA, or without wabaId on several, the account's webhook. Use it to see why events are not arriving. Only an",
+    "forward; before any WABA, or without wabaId on several, the account's webhook. Useful to see why events are not arriving. Only an",
     "owner or admin changes the webhook, on the console's Webhooks screen.",
   ].join(" "),
   inputSchema: z.object({
@@ -89,7 +89,7 @@ export const webhookGet = defineTool({
       },
       detail:
         config.url === null
-          ? `No webhook target is set, so incoming events wait in the queue. ${SET_IN_CONSOLE}`
+          ? `No webhook is set, so events are kept, not forwarded, until one is. ${SET_IN_CONSOLE}`
           : `Events are forwarded to ${where}${signing(config.hasSecret)}`,
       nextTool: null,
     };

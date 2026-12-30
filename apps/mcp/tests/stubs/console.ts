@@ -29,7 +29,8 @@ interface State {
   authorizeCalls: { resource: string; token: string }[];
   elevations: Map<string, number>;
   pending: Map<string, ElevationRequest>;
-  elevationCalls: { actor: ActorRef; tool: string }[];
+  onceApproved: Set<string>;
+  elevationCalls: { actor: ActorRef; tool: string; args: string }[];
   billing: Map<string, BillingResult>;
   elevationRefusal: ElevationResult | null;
   billingCalls: ActorRef[];
@@ -45,6 +46,7 @@ const fresh = (): State => ({
   authorizeCalls: [],
   elevations: new Map(),
   pending: new Map(),
+  onceApproved: new Set(),
   elevationCalls: [],
   billing: new Map(),
   elevationRefusal: null,
@@ -58,6 +60,7 @@ let state = fresh();
 
 const grantKey = (actor: Pick<ActorRef, "userId" | "clientId" | "organizationId">) =>
   `${actor.userId}:${actor.clientId}:${actor.organizationId}`;
+const callKey = (actor: Parameters<typeof grantKey>[0], tool: string, args: string) => `${grantKey(actor)}:${tool}:${args}`;
 
 export class ConsoleRPC extends WorkerEntrypoint implements ConsoleApi {
   async authorizeCopilot(resource: string, token: string): Promise<CopilotAuthorizeResult> {
@@ -76,10 +79,11 @@ export class ConsoleRPC extends WorkerEntrypoint implements ConsoleApi {
     return { ...result, actor: { ...result.actor, elevatedUntil } };
   }
 
-  async requestElevation(actor: ActorRef, tool: string): Promise<ElevationResult> {
-    state.elevationCalls.push({ actor, tool });
+  async requestElevation(actor: ActorRef, tool: string, args: string): Promise<ElevationResult> {
+    state.elevationCalls.push({ actor, tool, args });
     if (state.elevationRefusal) return state.elevationRefusal;
-    const key = grantKey(actor);
+    const key = callKey(actor, tool, args);
+    if (state.onceApproved.delete(key)) return { ok: true, request: null };
     const open = state.pending.get(key);
     if (open && open.expiresAt > Date.now()) return { ok: true, request: open };
     const requestId = crypto.randomUUID();
@@ -129,6 +133,13 @@ export class ConsoleRPC extends WorkerEntrypoint implements ConsoleApi {
   async approve(actor: Pick<ActorRef, "userId" | "clientId" | "organizationId">, until: number): Promise<void> {
     const key = grantKey(actor);
     state.elevations.set(key, until);
+    for (const call of state.pending.keys()) if (call.startsWith(`${key}:`)) state.pending.delete(call);
+  }
+
+  /** What a person approving only that call does. */
+  async approveOnce(actor: Pick<ActorRef, "userId" | "clientId" | "organizationId">, tool: string, args: string): Promise<void> {
+    const key = callKey(actor, tool, args);
+    state.onceApproved.add(key);
     state.pending.delete(key);
   }
 
@@ -161,7 +172,7 @@ export class ConsoleRPC extends WorkerEntrypoint implements ConsoleApi {
     return state.authorizeCalls;
   }
 
-  async elevationCalls(): Promise<{ actor: ActorRef; tool: string }[]> {
+  async elevationCalls(): Promise<{ actor: ActorRef; tool: string; args: string }[]> {
     return state.elevationCalls;
   }
 }

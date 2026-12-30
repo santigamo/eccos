@@ -103,7 +103,7 @@ describe("webhook_get", () => {
       source: null,
       hasSecret: false,
       lastForward: null,
-      detail: "No webhook target is set, so incoming events wait in the queue. A workspace owner or admin sets it on the console's Webhooks screen.",
+      detail: "No webhook is set, so events are kept, not forwarded, until one is. A workspace owner or admin sets it on the console's Webhooks screen.",
     });
   });
 

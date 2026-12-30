@@ -34,6 +34,7 @@ const CODE_OF: Partial<Record<string, CopilotErrorCode>> = {
 const actorOf = (actor: CopilotActor): McpActor => ({
   userId: actor.userId,
   organizationId: actor.organizationId,
+  workspaceName: null,
   accountId: actor.accountId,
   role: actor.role,
   actions: Object.values(AGENT_SCOPES).filter((action) => roleHolds(actor.role, action)),

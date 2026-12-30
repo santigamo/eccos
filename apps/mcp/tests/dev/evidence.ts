@@ -63,6 +63,7 @@ const { accountId, keyId } = (await control(
 const actor = {
   userId: "user-evidence",
   organizationId: "org-evidence",
+  workspaceName: "Evidence Co",
   accountId,
   role: "owner",
   actions: ["view", "operate", "send", "configure", "administer"],

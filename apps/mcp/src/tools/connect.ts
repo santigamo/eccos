@@ -69,7 +69,7 @@ export const connectLinkGet = defineTool({
   title: "Get the connection link's status",
   description: [
     "Says where this workspace's connection link stands (none, pending, opened, connected with its number, unconfirmed or expired) and who",
-    "made it. Use it after connect_link_create to follow the person's progress. It never returns the link itself.",
+    "made it, to follow the person's progress. It never returns the link itself.",
   ].join(" "),
   inputSchema: z.object({}),
   outputSchema: z.object({
@@ -108,9 +108,9 @@ export const connectLinkCreate = defineTool({
   sensitive: true,
   title: "Create the link to connect a WhatsApp number",
   description: [
-    "Makes this workspace's single-use connection link, valid 7 days, that a person opens in a browser to connect a WhatsApp number through",
-    "Meta's Embedded Signup; you cannot complete it yourself. Give the url to whoever manages the business's WhatsApp and treat it like a",
-    "password. Only the call that makes it returns the url: when a link exists, nothing is made (status exists) unless replace is true.",
+    "Makes this workspace's single-use connection link, valid 7 days. A person opens it in a browser to connect a WhatsApp number through",
+    "Meta's Embedded Signup. It works for whoever holds it, so it is as sensitive as a password. The url is returned only when the link is",
+    "made: when one exists, nothing is made (status exists) unless replace is true.",
   ].join(" "),
   inputSchema: z.object({
     replace: z.boolean().default(false).describe("Make a new link even if one exists, and stop the old one."),
@@ -184,9 +184,9 @@ export const connectSessionCreate = defineTool({
   sensitive: true,
   title: "Create a connect session for a platform's customer",
   description: [
-    "For a workspace Eccos enabled as a platform: makes a one-time, short-lived link the platform's customer opens to connect their WhatsApp",
-    "number. Every WABA it connects gets reference unless it has one, and the customer comes back to returnUrl?session=<sessionId>, with",
-    "&connectError=<code> on failure. Give the url to that customer only and treat it like a password.",
+    "For a workspace Eccos enabled as a platform: makes a one-time, short-lived link the platform's customer opens to connect their",
+    "WhatsApp number. Every WABA it connects gets reference unless it has one, and the customer comes back to",
+    "returnUrl?session=<sessionId>, with &connectError=<code> on failure. The url is for that customer only and as sensitive as a password.",
   ].join(" "),
   inputSchema: z.object({
     reference: z.string().describe("The platform's id for the customer: 1 to 128 printable ASCII characters."),

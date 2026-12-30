@@ -22,6 +22,7 @@ type ConsoleControls = Pick<
   | "copilotCalls"
   | "revoke"
   | "approve"
+  | "approveOnce"
   | "setBilling"
   | "setBillingLink"
   | "billingLinkCalls"
@@ -55,6 +56,7 @@ export function makeActor(overrides: Partial<Actor> = {}): Actor {
   return {
     userId: `user-${sequence}`,
     organizationId: "org-a",
+    workspaceName: "Shop",
     accountId: "acct-a",
     role: "owner",
     actions: ["view", "operate", "send", "configure", "administer"] satisfies AgentAction[],

@@ -209,14 +209,14 @@ export const workspaceGet = defineTool({
   stepUp: false,
   title: "Get the workspace and its setup checklist",
   description: [
-    "Call this first. Returns who you act as (user, role, time zone), storageMode, the actions this connection allows, whether sensitive actions are approved",
-    "(elevatedUntil) and the setup checklist: subscription, number, webhook, API key, approved template. nextTool is the next step's tool;",
-    "call it again after each step.",
+    "Returns the workspace's state: its name, who this connection acts as (user, role, time zone), storageMode, the actions it allows,",
+    "whether sensitive actions are approved (elevatedUntil) and the setup checklist, with its next step: subscription, number, webhook, API",
+    "key, approved template. The starting point for any question about the workspace.",
   ].join(" "),
   inputSchema: z.object({}),
   outputSchema: z.object({
     actingAs: z.object({ userId: z.string(), role: z.enum(["owner", "admin", "operator", "viewer"]) }),
-    workspace: z.object({ organizationId: z.string() }),
+    workspace: z.object({ organizationId: z.string(), name: z.string().nullable().describe("What people call it; say this, not the id.") }),
     scopes: z.array(z.string()),
     actions: z.array(z.enum(["view", "operate", "send", "configure", "administer"])),
     elevatedUntil: z.string().nullable(),
@@ -286,7 +286,7 @@ export const workspaceGet = defineTool({
     const uncheckedNote = unchecked > 0 ? ` ${plural(unchecked, "active WABA was", "active WABAs were")} not checked: see the webhook and template steps.` : "";
     return {
       actingAs: { userId: actor.userId, role: actor.role },
-      workspace: { organizationId: actor.organizationId },
+      workspace: { organizationId: actor.organizationId, name: actor.workspaceName ?? null },
       scopes: actor.scope,
       actions: actor.actions,
       elevatedUntil: actor.elevatedUntil !== null && isElevated(actor) ? isoAt(actor.elevatedUntil, actor.timeZone) : null,

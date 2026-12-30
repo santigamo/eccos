@@ -54,6 +54,8 @@ export interface Actor {
   userId: string;
   /** The workspace the token names, which an agent's grant is bound to; membership confirms it. */
   organizationId: string;
+  /** The workspace's name, read on this request; null when it could not be read. */
+  workspaceName: string | null;
   /** Resolved through an `active` organization-to-account link on this request. */
   accountId: string;
   /** The live role, read on this request. */
@@ -111,9 +113,12 @@ export interface ElevationRequest {
   expiresAt: number;
 }
 
-/** `forbidden`: the user's live role does not allow it. */
+/**
+ * `request: null`: a person approved this one call, and the answer spent that approval, so the
+ * caller runs it now. `forbidden`: the user's live role does not allow it.
+ */
 export type ElevationResult =
-  | { ok: true; request: ElevationRequest }
+  | { ok: true; request: ElevationRequest | null }
   | { ok: false; code: GrantRefusalCode | "forbidden" };
 
 /** The workspace's billing as Settings shows it, read from the control plane only. */
@@ -183,11 +188,12 @@ export interface ConsoleApi {
   authorize(resource: string, token: string): Promise<AuthorizeResult>;
 
   /**
-   * Open an approval request for this grant, or return the one already pending, so every
-   * step-up call made while it is pending carries the same URL. `tool` is the tool that asked,
-   * shown to the person on the approval page.
+   * Spend the approval a person gave this one call, or open an approval request for it, or return
+   * the one already pending, so repeating the call carries the same URL. `tool` and `args` (its
+   * arguments as JSON) are the call, shown to the person on the approval page; an approval for
+   * one call covers no other tool or arguments.
    */
-  requestElevation(actor: ActorRef, tool: string): Promise<ElevationResult>;
+  requestElevation(actor: ActorRef, tool: string, args: string): Promise<ElevationResult>;
 
   /** The workspace's billing. Admin or owner only, as in the console. */
   getBilling(actor: ActorRef): Promise<BillingResult>;

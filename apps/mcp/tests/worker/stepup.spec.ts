@@ -42,7 +42,7 @@ describe("structured approval result", () => {
       status: "approval_required",
       reason: "elevation_required",
       message:
-        "A person must approve sensitive actions for this agent. Ask them to open the link, then call fixture_secret_rotate again with the same arguments.",
+        "A person must approve this. Ask them to open the link, where they can approve only this call, with exactly these arguments, or every sensitive action for 24 hours. Then call fixture_secret_rotate again with the same arguments.",
       approvalUrl: expect.stringMatching(APPROVAL_URL),
       expiresAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/),
       retry: { tool: "fixture_secret_rotate", when: "after_approval", sameArguments: true },
@@ -53,6 +53,7 @@ describe("structured approval result", () => {
       {
         actor: { userId: actor.userId, organizationId: actor.organizationId, accountId: actor.accountId, clientId: actor.clientId },
         tool: "fixture_secret_rotate",
+        args: JSON.stringify(ARGS),
       },
     ]);
     await client.close();
@@ -81,6 +82,21 @@ describe("structured approval result", () => {
     expect(result.structuredContent).toEqual({ status: "rotated", wabaId: "waba-1" });
     expect(textOf(result)).toEqual(result.structuredContent);
     expect(await consoleStub.elevationCalls()).toEqual([]);
+  });
+
+  it("runs a call approved on its own once, and only with the arguments approved", async () => {
+    const actor = makeActor();
+    const client = await connect(await grantToken(actor), { target: fixtureApp });
+    const call = async (args: Record<string, unknown>) =>
+      (await client.callTool({ name: "fixture_secret_rotate", arguments: args })).structuredContent as { status: string };
+    expect((await call(ARGS)).status).toBe("approval_required");
+    await consoleStub.approveOnce(actor, "fixture_secret_rotate", JSON.stringify(ARGS));
+
+    expect((await call({ ...ARGS, wabaId: "waba-2" })).status).toBe("approval_required");
+    // The order the client sends the arguments in does not matter.
+    expect((await call({ secretValue: ARGS.secretValue, wabaId: ARGS.wabaId })).status).toBe("rotated");
+    expect((await call(ARGS)).status).toBe("approval_required");
+    await client.close();
   });
 
   it("does not run when authorize reports an elevation that has already lapsed", async () => {
@@ -131,7 +147,7 @@ describe("URL-mode elicitation", () => {
       {
         mode: "url",
         url: expect.stringMatching(APPROVAL_URL),
-        message: "Approve sensitive actions for this agent in the Eccos console, then come back here.",
+        message: "Approve this action, or all sensitive actions for 24 hours, in the Eccos console, then come back here.",
       },
     ]);
     expect(result.isError).toBe(true);
@@ -139,7 +155,7 @@ describe("URL-mode elicitation", () => {
       status: "elevation_declined",
       action: "decline",
       message:
-        "The person declined to approve sensitive actions for this agent. Do not retry fixture_secret_rotate unless they ask you to; calling it again asks for approval again.",
+        "The person declined to approve this. Do not retry fixture_secret_rotate unless they ask you to; calling it again asks for approval again.",
     });
     expect(textOf(result)).toEqual(result.structuredContent);
     expect(await validates(client, "fixture_secret_rotate", result.structuredContent)).toBe(true);
@@ -201,6 +217,22 @@ describe("URL-mode elicitation", () => {
     expect(approvalUrl).toMatch(APPROVAL_URL);
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toEqual({ status: "rotated", wabaId: "waba-1" });
+  });
+
+  it.each(["accept", "decline"] as const)("approved for this call only, then %s in the client", async (action) => {
+    const actor = makeActor();
+    const client = await connect(await grantToken(actor), {
+      target: fixtureApp,
+      capabilities: urlCapable,
+      onElicit: async () => {
+        await consoleStub.approveOnce(actor, "fixture_secret_rotate", JSON.stringify(ARGS));
+        return { action };
+      },
+    });
+    const result = await client.callTool({ name: "fixture_secret_rotate", arguments: ARGS });
+    await client.close();
+
+    expect(result.structuredContent).toMatchObject({ status: action === "accept" ? "rotated" : "elevation_declined" });
   });
 
   it("a 2025-era client that declares URL elicitation still gets the structured result", async () => {

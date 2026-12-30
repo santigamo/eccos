@@ -7,7 +7,7 @@ beforeEach(resetStubs);
 const PINNED = [
   {
     name: "deliveries_list",
-    description: "Lists one WABA's forwards of events to the workspace's webhook, newest first: status, attempts, the last HTTP status or error, times and the event types carried. Metadata only: no payloads. Use it to see why events do not reach the webhook.",
+    description: "Lists one WABA's forwards of events to the workspace's webhook, newest first: status, attempts, the last HTTP status or error, times and the event types carried. Metadata only: no payloads. Useful to see why events do not reach the webhook.",
     inputSchema: {
       type: "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -50,9 +50,9 @@ const PINNED = [
                 type: "object",
                 propertyNames: { type: "string" },
                 additionalProperties: { type: "number" },
-                description: "Count by event type.",
+                description: "Count by event type; empty when Eccos no longer keeps them: expired, erased or relay-only.",
               },
-              retryable: { type: "boolean", description: "False once its events are gone." },
+              retryable: { type: "boolean", description: "True for a failed forward whose events Eccos still keeps." },
             },
             required: [
               "id",
@@ -80,7 +80,7 @@ const PINNED = [
   },
   {
     name: "delivery_get",
-    description: "Returns one forward of events to the webhook: status, attempts, the last HTTP status or error, times, and the wamids it carried, to look up with messages_list. Metadata only: no payload.",
+    description: "Returns one forward of events to the webhook: status, attempts, the last HTTP status or error, times, and the wamids of the messages it carried. Metadata only: no payload.",
     inputSchema: {
       type: "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -120,9 +120,9 @@ const PINNED = [
               type: "object",
               propertyNames: { type: "string" },
               additionalProperties: { type: "number" },
-              description: "Count by event type.",
+              description: "Count by event type; empty when Eccos no longer keeps them: expired, erased or relay-only.",
             },
-            retryable: { type: "boolean", description: "False once its events are gone." },
+            retryable: { type: "boolean", description: "True for a failed forward whose events Eccos still keeps." },
             messageIds: { type: "array", items: { type: "string" } },
           },
           required: [
@@ -150,7 +150,7 @@ const PINNED = [
   },
   {
     name: "messages_list",
-    description: "Lists one WABA's inbound events or outbound sends, newest first: type, wamid, the customer's number, Meta's status trail and errors, and for inbound events the forward to the webhook. Metadata only: no message text, media or payloads. After template_send_test, pass direction outbound and its messageId to follow delivery.",
+    description: "Lists one WABA's inbound events or outbound sends, newest first: type, wamid, the customer's number, Meta's status trail and errors, and for inbound events the forward to the webhook. Metadata only: no message text, media or payloads. Direction outbound with a messageId follows the delivery of one send.",
     inputSchema: {
       type: "object",
       "$schema": "https://json-schema.org/draft/2020-12/schema",

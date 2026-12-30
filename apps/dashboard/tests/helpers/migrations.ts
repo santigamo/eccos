@@ -5,7 +5,7 @@ const MIGRATIONS = new URL("../../migrations/", import.meta.url);
 
 /** The console's own table, for a schema Better Auth's getMigrations built. */
 export function applyAgentElevation(db: Database): void {
-  db.exec(readFileSync(new URL("0009_agent_elevation.sql", MIGRATIONS), "utf8"));
+  for (const file of ["0009_agent_elevation.sql", "0013_agent_approve_once.sql"]) db.exec(readFileSync(new URL(file, MIGRATIONS), "utf8"));
 }
 
 /** The console's own table, for a schema Better Auth's getMigrations built. */

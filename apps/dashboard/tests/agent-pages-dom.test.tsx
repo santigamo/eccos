@@ -91,19 +91,43 @@ describe("the claim page", () => {
 });
 
 describe("the approval page", () => {
+  const view = {
+    state: "pending" as const,
+    clientName: "Claude",
+    workspaceName: "Shop",
+    tool: "api_key_revoke",
+    args: [{ name: "keyId", value: "key_1" }],
+  };
+
   test("has a pending state while the request loads", () => {
     expect(approveOptions.pendingComponent).toBeDefined();
   });
 
   test("says until when once approved", async () => {
-    const view = { state: "pending" as const, clientName: "Claude", workspaceName: "Shop", tool: "api_key_create" };
     const host = await mount("/agents/approve", <ApproveView view={view} approve={async () => ({ ok: true, until: UNTIL })} />);
-    await act(async () => buttonIn(host, "Approve for 24 hours").click());
+    await act(async () => buttonIn(host, "Approve all for 24 hours").click());
     expect(host.textContent).toMatch(/until 14 Dec 2026\D+\d{2}:42\./);
   });
 
+  test("shows the arguments and approves only that call", async () => {
+    const asked: boolean[] = [];
+    const approve = async (once: boolean) => {
+      asked.push(once);
+      return { ok: true as const, until: UNTIL };
+    };
+    const host = await mount("/agents/approve", <ApproveView view={view} approve={approve} />);
+    expect(host.querySelector("dl")?.textContent).toBe("keyIdkey_1");
+    await act(async () => buttonIn(host, "Approve only this action").click());
+    expect(asked).toEqual([true]);
+    expect(host.textContent).toContain("may run this action once");
+  });
+
+  test("offers only 24 hours when the arguments were not kept", async () => {
+    const host = await mount("/agents/approve", <ApproveView view={{ ...view, args: null }} approve={async () => ({ ok: true, until: UNTIL })} />);
+    expect([...host.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Approve all for 24 hours"]);
+  });
+
   test("mentions the authenticator code only to a user who set up two-factor", async () => {
-    const view = { state: "pending" as const, clientName: "Claude", workspaceName: "Shop", tool: "api_key_create" };
     const approve = async () => ({ ok: true as const, until: UNTIL });
     const without = await mount("/agents/approve", <ApproveView view={view} approve={approve} />);
     expect(without.textContent).not.toContain("authenticator code");
