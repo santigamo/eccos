@@ -15,8 +15,9 @@ function steps(script: string): string[] {
   return parts.flatMap((part) => steps(part.slice("bun run ".length)));
 }
 
+const ci = readFileSync(`${root}.github/workflows/ci.yml`, "utf8");
+
 it("CI runs every step of bun run check, once", () => {
-  const ci = readFileSync(`${root}.github/workflows/ci.yml`, "utf8");
   // A sharded step runs its script once across the matrix: each job takes one --shard of it.
   const shard = " --shard=${{ matrix.shard }}/${{ strategy.job-total }}";
   const ciSteps = [...ci.matchAll(/^\s+(?:- )?run: bun run (\S+)(.*)$/gm)].flatMap((m) => {
@@ -24,4 +25,13 @@ it("CI runs every step of bun run check, once", () => {
     return steps(String(m[1]));
   });
   expect(ciSteps.sort()).toEqual(steps("check").sort());
+});
+
+it("CI caches the scripts' tsc state in the jobs that run bun run typecheck, and in no other", () => {
+  const jobs = ci.slice(ci.indexOf("\njobs:\n")).split(/^(?= {2}[\w-]+:$)/m).slice(1);
+  const jobsWith = (line: RegExp) => jobs.filter((job) => line.test(job)).map((job) => job.trim().split(":")[0]);
+  // Anchored at the end of the line: typecheck:dashboard does not compile scripts/.
+  const typechecking = jobsWith(/^ +(?:- )?run: bun run typecheck$/m);
+  expect(typechecking).not.toEqual([]);
+  expect(jobsWith(/^ +scripts\/\*\.tsbuildinfo$/m)).toEqual(typechecking);
 });
