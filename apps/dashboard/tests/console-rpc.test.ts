@@ -87,6 +87,7 @@ describe("authorize", () => {
         ...ref,
         role: "owner",
         actions: ["view", "send", "administer"],
+        workspaceName: "Shop",
         elevatedUntil: null,
         timeZone: null,
       },
@@ -317,22 +318,27 @@ describe("authorize: what is not an access token", () => {
   });
 });
 
-describe("requestElevation", () => {
-  test("one pending request per grant; once approved, authorize reports it until it lapses", async () => {
-    const { d1, deps, token, ref, resource } = await connectedAgent();
-    const first = await rpc.requestElevation(deps, ref, "connect_link_create");
-    const second = await rpc.requestElevation(deps, ref, "api_key_create");
-    if (!first.ok || !second.ok) throw new Error("refused");
-    expect(second.request.requestId).toBe(first.request.requestId);
-    expect(first.request.url).toBe(
-      `${BASE_URL}/agents/approve?request=${first.request.requestId}`,
-    );
+const KEY_CALL: [tool: string, args: string] = ["api_key_create", '{"label":"production"}'];
 
-    const until = await approveElevationRequest(d1, first.request.requestId);
+/** The approval request a call opened, or the one it found pending. */
+async function opened(deps: Parameters<typeof rpc.requestElevation>[0], ref: Parameters<typeof rpc.requestElevation>[1], call: [string, string]) {
+  const result = await rpc.requestElevation(deps, ref, ...call);
+  if (!result.ok || !result.request) throw new Error("no request");
+  return result.request;
+}
+
+describe("requestElevation", () => {
+  test("one pending request per call; once approved for 24 hours, authorize reports it until it lapses", async () => {
+    const { d1, deps, token, ref, resource } = await connectedAgent();
+    const first = await opened(deps, ref, KEY_CALL);
+    expect((await opened(deps, ref, KEY_CALL)).requestId).toBe(first.requestId);
+    expect((await opened(deps, ref, ["api_key_create", '{"label":"other"}'])).requestId).not.toBe(first.requestId);
+    expect(first.url).toBe(`${BASE_URL}/agents/approve?request=${first.requestId}`);
+
+    const until = await approveElevationRequest(d1, first.requestId, false);
     expect(until).toBeGreaterThan(Date.now());
-    expect(
-      await approveElevationRequest(d1, first.request.requestId),
-    ).toBeNull();
+    expect(await approveElevationRequest(d1, first.requestId, false)).toBeNull();
+    expect(await approveElevationRequest(d1, first.requestId, true)).toBeNull();
     const elevated = await rpc.authorize(deps, resource, token);
     expect(elevated.ok && elevated.actor.elevatedUntil).toBe(until!);
     expect((await readGrant(d1, ref, until! + 1)).elevatedUntil).toBeNull();
@@ -340,26 +346,22 @@ describe("requestElevation", () => {
 
   test("parallel requests store one pending row; an expired one is replaced", async () => {
     const { db, d1, deps, ref } = await connectedAgent();
-    const [a, b] = await Promise.all([
-      rpc.requestElevation(deps, ref, "api_key_create"),
-      rpc.requestElevation(deps, ref, "connect_link_create"),
-    ]);
-    if (!a.ok || !b.ok) throw new Error("refused");
-    expect(b.request.requestId).toBe(a.request.requestId);
+    const [a, b] = await Promise.all([opened(deps, ref, KEY_CALL), opened(deps, ref, KEY_CALL)]);
+    expect(b.requestId).toBe(a.requestId);
     expect(db.query(`SELECT count(*) AS n FROM "agentElevation"`).get()).toEqual({ n: 1 });
 
-    const later = await openElevationRequest(d1, ref, "api_key_create", a.request.expiresAt + 1);
+    const later = await openElevationRequest(d1, ref, ...KEY_CALL, a.expiresAt + 1);
     expect(later.created).toBe(true);
-    expect(later.requestId).not.toBe(a.request.requestId);
+    expect(later.requestId).not.toBe(a.requestId);
     expect(db.query(`SELECT count(*) AS n FROM "agentElevation"`).get()).toEqual({ n: 1 });
   });
 
   test("the hourly cleanup drops expired requests, lapsed elevations and rows of a grant that is gone", async () => {
     const { db, d1, ref } = await connectedAgent();
     const now = Date.now();
-    const pending = await openElevationRequest(d1, ref, "api_key_create", now);
-    await approveElevationRequest(d1, pending.requestId, now);
-    const fresh = await openElevationRequest(d1, ref, "api_key_create", now);
+    const pending = await openElevationRequest(d1, ref, ...KEY_CALL, now);
+    await approveElevationRequest(d1, pending.requestId, false, now);
+    const fresh = await openElevationRequest(d1, ref, ...KEY_CALL, now);
     const rows = () => (db.query(`SELECT "id" FROM "agentElevation" ORDER BY "id"`).all() as { id: string }[]).map((r) => r.id).sort();
     await deleteUnusedOAuthClients(d1, now);
     expect(rows()).toEqual([pending.requestId, fresh.requestId].sort());
@@ -368,17 +370,50 @@ describe("requestElevation", () => {
     await deleteUnusedOAuthClients(d1, now + 25 * 3600_000);
     expect(rows()).toEqual([]);
 
-    await openElevationRequest(d1, ref, "api_key_create", now);
+    await openElevationRequest(d1, ref, ...KEY_CALL, now);
     db.query(`DELETE FROM "oauthConsent"`).run();
     await deleteUnusedOAuthClients(d1, now);
     expect(rows()).toEqual([]);
   });
 
+  test("an approval for one call runs that call once, with those arguments, and elevates nothing", async () => {
+    const { db, d1, deps, token, ref, resource } = await connectedAgent();
+    const { requestId } = await opened(deps, ref, KEY_CALL);
+    const until = await approveElevationRequest(d1, requestId, true);
+    expect(until! - Date.now()).toBeLessThanOrEqual(10 * 60_000);
+    const live = await rpc.authorize(deps, resource, token);
+    expect(live.ok && live.actor.elevatedUntil).toBeNull();
+
+    expect((await opened(deps, ref, ["api_key_create", '{"label":"other"}'])).requestId).not.toBe(requestId);
+    expect((await opened(deps, ref, ["api_key_revoke", KEY_CALL[1]])).requestId).not.toBe(requestId);
+    const spent = await Promise.all([rpc.requestElevation(deps, ref, ...KEY_CALL), rpc.requestElevation(deps, ref, ...KEY_CALL)]);
+    expect(spent.filter((result) => result.ok && result.request === null)).toHaveLength(1);
+    expect((await opened(deps, ref, KEY_CALL)).requestId).not.toBe(requestId);
+
+    const lapsed = await opened(deps, ref, KEY_CALL);
+    await approveElevationRequest(d1, lapsed.requestId, true, Date.now() - 11 * 60_000);
+    expect((await opened(deps, ref, KEY_CALL)).requestId).not.toBe(lapsed.requestId);
+    await deleteUnusedOAuthClients(d1);
+    expect(db.query(`SELECT 1 FROM "agentElevation" WHERE "id" = ?`).get(lapsed.requestId)).toBeNull();
+  });
+
+  test("an approval for one call is not spent once its user is below admin", async () => {
+    const { db, d1, deps, ref } = await connectedAgent();
+    await approveElevationRequest(d1, (await opened(deps, ref, KEY_CALL)).requestId, true);
+    db.query("UPDATE member SET role = 'operator'").run();
+    expect(await rpc.requestElevation(deps, ref, ...KEY_CALL)).toEqual({ ok: false, code: "forbidden" });
+  });
+
+  test("arguments too long to show can only be approved with the rest", async () => {
+    const { d1, deps, ref } = await connectedAgent();
+    const long = await opened(deps, ref, ["connect_session_create", JSON.stringify({ returnUrl: "x".repeat(2000) })]);
+    expect(await approveElevationRequest(d1, long.requestId, true)).toBeNull();
+    expect(await approveElevationRequest(d1, long.requestId, false)).not.toBeNull();
+  });
+
   test("an approved elevation stops counting once its user is below admin", async () => {
     const { db, d1, deps, token, ref, resource } = await connectedAgent();
-    const opened = await rpc.requestElevation(deps, ref, "api_key_create");
-    if (!opened.ok) throw new Error("refused");
-    await approveElevationRequest(d1, opened.request.requestId);
+    await approveElevationRequest(d1, (await opened(deps, ref, KEY_CALL)).requestId, false);
     db.query("UPDATE member SET role = 'operator'").run();
     const demoted = await rpc.authorize(deps, resource, token);
     expect(demoted.ok && demoted.actor.elevatedUntil).toBeNull();

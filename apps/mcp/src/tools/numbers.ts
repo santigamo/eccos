@@ -150,9 +150,9 @@ export const numbersList = defineTool({
   stepUp: false,
   title: "List connected WhatsApp numbers",
   description: [
-    "Lists the workspace's WhatsApp Business accounts (WABAs) and their phone numbers: provisioning status, what each number has proven",
-    "(readiness, capabilities), the platform's reference, coexistence and token expiry. Each WABA's detail says what its state means and",
-    "nextTool what to call. Use it to follow a new connection and to find the wabaId and phoneNumberId other tools take.",
+    "Lists the workspace's WhatsApp Business accounts (WABAs) and their phone numbers: ids, provisioning status, what each number has",
+    "proven (readiness, capabilities), the platform's reference, coexistence and token expiry. Each WABA's detail says what its state",
+    "means. Useful to follow a new connection and to find a wabaId or phoneNumberId.",
   ].join(" "),
   inputSchema: z.object({
     reference: z.string().trim().min(1).max(128).optional().describe("Only the WABA with this platform reference."),
@@ -227,8 +227,8 @@ export const numberRecheck = defineTool({
   stepUp: false,
   title: "Re-check a WhatsApp number's setup",
   description: [
-    "Re-runs Eccos's setup of one WABA now: its Meta webhook subscription and the phone numbers added in WhatsApp Manager. Use it when",
-    "numbers_list shows the WABA pending, failed or without a number; Eccos also retries on its own every few minutes. Safe to repeat.",
+    "Re-runs Eccos's setup of one WABA now: its Meta webhook subscription and the phone numbers added in WhatsApp Manager. For a WABA that",
+    "is pending, failed or without a number; Eccos also retries on its own every few minutes. Safe to repeat.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput }),
   outputSchema: z.object({
@@ -305,7 +305,7 @@ const HEALTH_DETAIL: Record<WabaHealthReason | "healthy", string> = {
   forwarding_held: "Unhealthy: the workspace is paused or closed for billing, so events are kept, not forwarded, until it is resumed.",
   bulk_paused:
     "Degraded: broadcasts and scheduled sends are paused (bulkPause): quality_red while Meta rates a number RED, meta_368 after Meta restricted the account, until Eccos lifts it. Messages to one person still go out.",
-  no_target: "Degraded: no webhook is set, so events are stored but not forwarded. A workspace owner or admin sets one on the console's Webhooks screen.",
+  no_target: "Degraded: no webhook is set, so events are kept, not forwarded, until one is. A workspace owner or admin sets one on the console's Webhooks screen.",
 };
 
 const counter = z.record(z.string(), z.number());
@@ -329,7 +329,7 @@ export const numberHealthGet = defineTool({
   description: [
     "Returns the health (healthy, degraded or unhealthy) of one active or disconnected WABA and why: where its events go, the last forward,",
     "events held, whether it may send, a bulk pause and each number's Meta quality rating and limit, plus its inbound, outbound and forward",
-    "counters. Use it to confirm a number works after setup, or to see why events are not arriving. For a pending or failed WABA, use numbers_list.",
+    "counters. Useful to confirm a number works after setup, or to see why events are not arriving.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput }),
   outputSchema: z.object({

@@ -43,7 +43,7 @@ describe("workspace_get", () => {
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toEqual({
       actingAs: { userId: actor.userId, role: "admin" },
-      workspace: { organizationId: "org-a" },
+      workspace: { organizationId: "org-a", name: "Shop" },
       scopes: ["eccos:view", "eccos:administer", "offline_access"],
       actions: ["view", "administer"],
       elevatedUntil: null,

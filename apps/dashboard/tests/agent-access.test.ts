@@ -37,7 +37,7 @@ afterEach(() => {
   requestHeaders = new Headers();
 });
 
-async function pendingRequest(now = Date.now()) {
+async function pendingRequest(now = Date.now(), args = '{"label":"production"}') {
   const flow = await connectAgent({
     env: fakeEnv,
     setHeaders: (headers) => {
@@ -50,6 +50,7 @@ async function pendingRequest(now = Date.now()) {
     d1,
     flow.ref,
     "api_key_create",
+    args,
     now,
   );
   return { ...flow, d1, requestId };
@@ -58,9 +59,28 @@ async function pendingRequest(now = Date.now()) {
 describe("approving an elevation", () => {
   test("a user without two-factor approves without a code", async () => {
     const { d1, ref, requestId } = await pendingRequest();
-    const approved = await access.approveAgentRequest({ data: { requestId } });
+    const approved = await access.approveAgentRequest({ data: { requestId, once: false } });
     expect(approved.ok).toBe(true);
     expect((await readGrant(d1, ref)).elevatedUntil).toBe(approved.ok ? approved.until : -1);
+  });
+
+  test("approving only the call answers the request and elevates nothing", async () => {
+    const { d1, ref, requestId } = await pendingRequest();
+    const approved = await access.approveAgentRequest({ data: { requestId, once: true } });
+    expect(approved.ok && approved.until - Date.now()).toBeLessThanOrEqual(10 * 60_000);
+    expect((await readGrant(d1, ref)).elevatedUntil).toBeNull();
+    expect(await access.getAgentApproval({ data: { requestId } })).toEqual({ state: "gone" });
+  });
+
+  test("shows each argument as JSON, with the characters that hide or reorder text escaped", async () => {
+    const { requestId } = await pendingRequest(undefined, JSON.stringify({ label: " a\u202eb\u200b", empty: "", replace: "true" }));
+    expect(await access.getAgentApproval({ data: { requestId } })).toMatchObject({
+      args: [
+        { name: "label", value: '" a\\u{202e}b\\u{200b}"' },
+        { name: "empty", value: '""' },
+        { name: "replace", value: '"true"' },
+      ],
+    });
   });
 
   test("with a second factor, a stale one is refused; proved, the grant is elevated for 24 hours", async () => {
@@ -70,24 +90,25 @@ describe("approving an elevation", () => {
       clientName: "Agent",
       workspaceName: "Shop",
       tool: "api_key_create",
+      args: [{ name: "label", value: '"production"' }],
     });
     enrollTotp(db, "owner@corp.test");
     db.query('UPDATE session SET "stepUpAt" = NULL').run();
-    expect(await access.approveAgentRequest({ data: { requestId } })).toEqual({
+    expect(await access.approveAgentRequest({ data: { requestId, once: false } })).toEqual({
       ok: false,
       reason: "reauth-required",
     });
     expect((await readGrant(d1, ref)).elevatedUntil).toBeNull();
 
     enrollTotp(db, "owner@corp.test");
-    const approved = await access.approveAgentRequest({ data: { requestId } });
+    const approved = await access.approveAgentRequest({ data: { requestId, once: false } });
     expect(approved.ok && approved.until - Date.now()).toBeGreaterThan(
       23 * 3600_000,
     );
     expect((await readGrant(d1, ref)).elevatedUntil).toBe(
       approved.ok ? approved.until : -1,
     );
-    expect(await access.approveAgentRequest({ data: { requestId } })).toEqual({
+    expect(await access.approveAgentRequest({ data: { requestId, once: false } })).toEqual({
       ok: false,
       reason: "gone",
     });
@@ -97,7 +118,7 @@ describe("approving an elevation", () => {
     const { db, requestId } = await pendingRequest();
     enrollTotp(db, "owner@corp.test");
     db.query("UPDATE member SET role = 'operator'").run();
-    expect(await access.approveAgentRequest({ data: { requestId } })).toEqual({
+    expect(await access.approveAgentRequest({ data: { requestId, once: false } })).toEqual({
       ok: false,
       reason: "forbidden",
     });
@@ -115,7 +136,7 @@ describe("approving an elevation", () => {
     );
     enrollTotp(db2, "owner@corp.test");
     expect(
-      await access.approveAgentRequest({ data: { requestId: expired } }),
+      await access.approveAgentRequest({ data: { requestId: expired, once: false } }),
     ).toEqual({ ok: false, reason: "gone" });
   });
 });
@@ -125,7 +146,7 @@ describe("approving an elevation, refused", () => {
     const { db, d1, ref, requestId } = await pendingRequest();
     enrollTotp(db, "owner@corp.test");
     db.query(`UPDATE session SET "stepUpAt" = ?`).run(new Date(Date.now() - 16 * 60_000).toISOString());
-    expect(await access.approveAgentRequest({ data: { requestId } })).toEqual({ ok: false, reason: "reauth-required" });
+    expect(await access.approveAgentRequest({ data: { requestId, once: false } })).toEqual({ ok: false, reason: "reauth-required" });
     expect((await readGrant(d1, ref)).elevatedUntil).toBeNull();
   });
 
@@ -133,7 +154,7 @@ describe("approving an elevation, refused", () => {
     const { db, requestId } = await pendingRequest();
     enrollTotp(db, "owner@corp.test");
     db.query(`DELETE FROM "oauthConsent"`).run();
-    expect(await access.approveAgentRequest({ data: { requestId } })).toEqual({ ok: false, reason: "gone" });
+    expect(await access.approveAgentRequest({ data: { requestId, once: false } })).toEqual({ ok: false, reason: "gone" });
   });
 });
 
@@ -141,7 +162,7 @@ describe("Connected agents", () => {
   test("lists the grant, ends its elevation, and revoke removes it", async () => {
     const { db, d1, ref, requestId } = await pendingRequest();
     enrollTotp(db, "owner@corp.test");
-    await access.approveAgentRequest({ data: { requestId } });
+    await access.approveAgentRequest({ data: { requestId, once: false } });
 
     const listed = await access.listConnectedAgents();
     expect(listed).toEqual({
@@ -161,7 +182,7 @@ describe("Connected agents", () => {
   test("End and Revoke from a tab showing another workspace are refused, and change nothing", async () => {
     const { db, d1, ref, requestId } = await pendingRequest();
     enrollTotp(db, "owner@corp.test");
-    await access.approveAgentRequest({ data: { requestId } });
+    await access.approveAgentRequest({ data: { requestId, once: false } });
     const stale = { clientId: ref.clientId, organizationId: "org-the-tab-showed" };
     await expect(access.endAgentElevation({ data: stale })).rejects.toThrow("session moved");
     await expect(access.revokeConnectedAgent({ data: stale })).rejects.toThrow("session moved");
@@ -173,7 +194,7 @@ describe("Connected agents", () => {
   test("an elevation is not shown once its user may no longer elevate", async () => {
     const { db, requestId } = await pendingRequest();
     enrollTotp(db, "owner@corp.test");
-    await access.approveAgentRequest({ data: { requestId } });
+    await access.approveAgentRequest({ data: { requestId, once: false } });
     db.query("UPDATE member SET role = 'operator'").run();
     const listed = await access.listConnectedAgents();
     expect(listed.agents[0]?.elevatedUntil).toBeNull();

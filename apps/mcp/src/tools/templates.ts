@@ -195,7 +195,7 @@ export const templatesList = defineTool({
   title: "List message templates",
   description: [
     "Lists one WABA's message templates as Meta reports them: id, name, language, review status, rejection reason, quality and components.",
-    "testSend says whether template_send_test can send each one and which parameters it needs. Filter by status or name to keep it short.",
+    "testSend says whether each one can be sent as a test and which parameters it needs. The status and name filters keep the list short.",
   ].join(" "),
   inputSchema: z.object({
     wabaId,
@@ -381,8 +381,8 @@ export const templateEdit = defineTool({
   sensitive: true,
   title: "Edit a message template",
   description: [
-    "Replaces the whole content of one translation of a REJECTED or PAUSED template (anything left out is removed; keep a media",
-    "header with sampleOf naming the template itself); its name and language stay, and Meta limits how often. The edit goes back to review. Use it to fix a REJECTED template instead of creating a new name. An",
+    "Replaces the whole content of one translation of a REJECTED or PAUSED template: anything left out is removed, and a media header stays",
+    "with sampleOf naming the template itself. Its name and language stay, and Meta limits how often. The edit goes back to review. An",
     "APPROVED template may be in use, so it is edited in the Eccos console, not here.",
   ].join(" "),
   inputSchema: z.object({
@@ -464,8 +464,8 @@ export const templateDelete = defineTool({
   sensitive: true,
   title: "Delete a message template",
   description: [
-    "Deletes one translation of a template at Meta; its other languages stay. It cannot be undone: sends that use it fail, and Meta locks",
-    "the name in that language for 30 days. Confirm with the person first. To fix a template, use template_edit.",
+    "Deletes one translation of a template at Meta; its other languages stay. It cannot be undone: sends of it fail, and Meta locks",
+    "the name in that language for 30 days. A REJECTED or PAUSED template can be edited instead.",
   ].join(" "),
   inputSchema: z.object({
     wabaId,
@@ -561,9 +561,9 @@ export const templateSendTest = defineTool({
   sensitive: true,
   title: "Send a template to one recipient",
   description: [
-    "Sends one APPROVED template as a real WhatsApp message to one person. It reaches a real phone and Meta charges the business: send only",
-    "to a number the person gave you for testing, and confirm first. templates_list's testSend says which parameters it needs. Pass a new",
-    "idempotencyKey per message and reuse it on a retry. Success means Meta accepted it; receipts arrive at the webhook.",
+    "Sends one APPROVED template as a real WhatsApp message to one phone, as a test, and Meta charges the business for it. Meant for a",
+    "number the person gave for testing. The template's testSend says which parameters it needs. A retry with the same idempotencyKey does",
+    "not send twice; a new message takes a new one. Success means Meta accepted it; receipts arrive at the webhook.",
   ].join(" "),
   inputSchema: z.object({
     wabaId,

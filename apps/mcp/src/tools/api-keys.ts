@@ -16,8 +16,8 @@ export const apiKeysList = defineTool({
   stepUp: false,
   title: "List API keys and pending claims",
   description: [
-    "Lists this workspace's /v1 API keys (never their values) and its pending claims: keys made by api_key_create that nobody has",
-    "claimed yet, with when each expires. A key made by claim appears once it is claimed.",
+    "Lists this workspace's /v1 API keys (never their values) and its pending claims: keys an agent asked for that nobody has claimed yet,",
+    "with when each expires. A key made by claim appears once it is claimed.",
   ].join(" "),
   inputSchema: z.object({}),
   outputSchema: z.object({
@@ -94,9 +94,9 @@ export const apiKeyCreate = defineTool({
   sensitive: true,
   title: "Create an API key",
   description: [
-    "Makes a /v1 API key, delivered by a one-time claim so it never passes through you: run the returned command (it writes ECCOS_API_KEY",
-    "to .env) or give the link to a person, within 10 minutes. No key exists until it is claimed. When you can do neither, a workspace",
-    "owner or admin creates the key on the console's API keys page instead.",
+    "Makes a /v1 API key, delivered by a one-time claim, so its value never appears in the conversation. The result holds a link for a",
+    "person and a terminal command that writes ECCOS_API_KEY to .env; one of them works, once, within 10 minutes. No key exists until it is",
+    "claimed. A workspace owner or admin can also create one on the console's API keys page.",
   ].join(" "),
   inputSchema: z.object({
     label: z.string().trim().max(MAX_LABEL_LENGTH).optional().describe('e.g. "production server".'),
@@ -139,8 +139,8 @@ export const apiKeyRevoke = defineTool({
   sensitive: true,
   title: "Revoke an API key",
   description: [
-    "Revokes one API key at once and for good: every /v1 call with it is refused. Use it when a key leaked, or when a claim you made was",
-    "already claimed by someone else.",
+    "Revokes one API key at once and for good: every /v1 call with it is refused. For a key that leaked, or one claimed by the wrong",
+    "person.",
   ].join(" "),
   inputSchema: z.object({
     keyId: z

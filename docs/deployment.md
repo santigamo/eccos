@@ -488,7 +488,7 @@ off logs `url_elicitation_unavailable`. For `wrangler dev`, copy `apps/mcp/.dev.
 
 The MCP server calls `ConsoleRPC` and recent `GatewayRPC` methods, so deploy it last:
 
-1. Auth D1 migrations, `0010_copilot_session.sql` included:
+1. Auth D1 migrations, `0013_agent_approve_once.sql` included:
    `cd apps/dashboard && wrangler d1 migrations apply eccos-auth --remote -c wrangler.production.jsonc`
 2. Gateway: `bun run deploy`
 3. Console, with `MCP_RESOURCE` set: `scripts/deploy-dashboard.sh`

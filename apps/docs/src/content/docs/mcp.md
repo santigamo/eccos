@@ -90,9 +90,14 @@ from the [kind](#tool-catalog) an assistant's host uses to decide when to ask yo
 - **Who approves:** the person the assistant acts for, and only if they are an owner or admin of the
   workspace. If they set up two-factor authentication in the console, they confirm with their
   authenticator app. Nobody can approve for another person's assistant.
-- **How long:** 24 hours, for all five of these tools for that assistant in that workspace. End it sooner
-  in **Settings > Connected agents** with **End sensitive actions**. Losing the owner or admin role
-  ends it too.
+- **What you approve:** the page shows the tool and the arguments the assistant asked with, and you
+  choose:
+  - **Approve only this action:** the assistant can run that call once, with exactly those arguments,
+    in the next 10 minutes. Trying it uses the approval up, even if the call then fails.
+  - **Approve all for 24 hours:** all five of these tools, for that assistant in that workspace. End it
+    sooner in **Settings > Connected agents** with **End sensitive actions**.
+
+  Losing the owner or admin role ends either one.
 - **How the link reaches you**, depending on the client:
   - A client that supports MCP URL prompts shows the approval link in its own window. Approve, go
     back, and the client carries on.
@@ -179,7 +184,7 @@ reference for good, or forwards many stored events at once. A host asks you ever
 
 | Tool | Scopes | Approval | Kind | What it does |
 | --- | --- | --- | --- | --- |
-| `workspace_get` | view | No | Read | Who the assistant acts as and in which time zone, what it may do, whether the workspace is [relay-only](/relay-only), and the setup checklist: subscription, number, webhook, API key, approved template |
+| `workspace_get` | view | No | Read | Who the assistant acts as and in which time zone, the workspace's name, what it may do, whether the workspace is [relay-only](/relay-only), and the setup checklist: subscription, number, webhook, API key, approved template |
 | `connect_link_create` | administer | Yes | Sensitive write | Makes the single-use link, valid 7 days, that a person opens to connect a WhatsApp number |
 | `connect_link_get` | administer | No | Read | Where the connection link stands: pending, opened, connected, unconfirmed or expired |
 | `connect_session_create` | administer | Yes | Sensitive write | Starts a connect session for a platform's customer, with your reference |

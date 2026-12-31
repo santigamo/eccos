@@ -55,8 +55,9 @@ WHERE ("clientDiscoveryId" IS NULL OR "clientDiscoveryId" = 'cimd')
 
 /** `?1` now in epoch ms: the console's own table keeps times that way. */
 const DELETE_STALE_ELEVATIONS = `DELETE FROM "agentElevation"
-WHERE ("elevatedUntil" IS NULL AND "expiresAt" <= ?1)
+WHERE ("elevatedUntil" IS NULL AND "onceUntil" IS NULL AND "expiresAt" <= ?1)
    OR "elevatedUntil" <= ?1
+   OR "onceUntil" <= ?1
    OR NOT EXISTS (SELECT 1 FROM "oauthConsent" c
      WHERE c."userId" = "agentElevation"."userId" AND c."clientId" = "agentElevation"."clientId"
        AND c."referenceId" = "agentElevation"."organizationId")`;

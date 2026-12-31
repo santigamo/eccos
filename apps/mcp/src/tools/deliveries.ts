@@ -20,8 +20,8 @@ const deliveryRow = z.object({
   createdAt: z.string(),
   finishedAt: z.string().nullable(),
   nextAttemptAt: z.string().nullable(),
-  events: z.record(z.string(), z.number()).describe("Count by event type."),
-  retryable: z.boolean().describe("False once its events are gone."),
+  events: z.record(z.string(), z.number()).describe("Count by event type; empty when Eccos no longer keeps them: expired, erased or relay-only."),
+  retryable: z.boolean().describe("True for a failed forward whose events Eccos still keeps."),
 });
 
 type Delivery = z.infer<typeof deliveryRow>;
@@ -36,9 +36,6 @@ function eventsOf(payload: string): Record<string, unknown>[] | null {
     return null;
   }
 }
-
-/** What emptied a forward: retention, or relay-only's shorter rules. */
-const removed = (note: string) => (note ? "Eccos no longer keeps" : "retention removed");
 
 /** Metadata only: the batch's event types are counted, its events never returned. */
 function delivery(row: DeliveryRecord, zone: string | null): Delivery {
@@ -59,7 +56,7 @@ function delivery(row: DeliveryRecord, zone: string | null): Delivery {
     finishedAt: isoTime(row.finished_at, zone),
     nextAttemptAt: row.status === "pending" ? isoAt(row.next_attempt_at, zone) : null,
     events,
-    retryable: row.payload !== "",
+    retryable: row.status === "failed" && row.payload !== "",
   };
 }
 
@@ -78,8 +75,8 @@ export const deliveriesList = defineTool({
   stepUp: false,
   title: "List webhook forwards",
   description: [
-    "Lists one WABA's forwards of events to the workspace's webhook, newest first: status, attempts, the last HTTP status or error, times and",
-    "the event types carried. Metadata only: no payloads. Use it to see why events do not reach the webhook.",
+    "Lists one WABA's forwards of events to the workspace's webhook, newest first: status, attempts, the last HTTP status or error, times",
+    "and the event types carried. Metadata only: no payloads. Useful to see why events do not reach the webhook.",
   ].join(" "),
   inputSchema: z.object({
     wabaId: wabaIdInput,
@@ -107,7 +104,7 @@ export const deliveriesList = defineTool({
     const next = rows.length === input.limit && last ? String(last.id) : null;
     const fact = withNote(`${deliveries.length} forward${deliveries.length === 1 ? "" : "s"} on WABA ${waba.wabaId}.${next ? " Pass nextCursor for older ones." : ""}`, note);
     const steps = [
-      ...(deliveries.some((row) => row.status === "failed" && row.retryable) ? [RETRY, RETRY_WINDOW] : []),
+      ...(deliveries.some((row) => row.retryable) ? [RETRY, RETRY_WINDOW] : []),
       ...(deliveries.some((row) => row.status === "held") ? [REPLAY] : []),
     ];
     return { wabaId: waba.wabaId, deliveries, nextCursor: next, ...(steps.length > 0 ? offer(deps, actor, fact, ...steps) : { detail: fact, nextTool: null }) };
@@ -119,8 +116,10 @@ export const deliveryGet = defineTool({
   action: "view",
   stepUp: false,
   title: "Get one webhook forward",
-  description:
-    "Returns one forward of events to the webhook: status, attempts, the last HTTP status or error, times, and the wamids it carried, to look up with messages_list. Metadata only: no payload.",
+  description: [
+    "Returns one forward of events to the webhook: status, attempts, the last HTTP status or error, times, and the wamids of the messages",
+    "it carried. Metadata only: no payload.",
+  ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput, deliveryId }),
   outputSchema: z.object({
     wabaId: z.string(),
@@ -146,12 +145,12 @@ export const deliveryGet = defineTool({
       ),
     ];
     const fact: Record<Delivery["status"], string> = {
-      delivered: "The webhook answered 2xx.",
+      delivered: row.payload === "" ? "The webhook answered 2xx. Eccos no longer keeps its events." : "The webhook answered 2xx.",
       pending: found.attempts === 0 ? "Queued; nothing has been tried yet, or no webhook is set." : "Waiting to be tried again.",
-      failed: found.retryable ? "Every attempt failed." : `Every attempt failed, and ${removed(note)} its events, so it cannot be retried.`,
+      failed: found.retryable ? "Every attempt failed." : `Every attempt failed, and Eccos no longer keeps its events, so it cannot be retried.`,
       held: "Kept while the workspace is paused for billing.",
     };
-    const step = found.status === "failed" && found.retryable ? RETRY : found.status === "held" ? REPLAY : null;
+    const step = found.retryable ? RETRY : found.status === "held" ? REPLAY : null;
     const detail = withNote(fact[found.status], note);
     return {
       wabaId: waba.wabaId,
@@ -167,8 +166,8 @@ export const deliveryRetry = defineTool({
   stepUp: false,
   title: "Retry one webhook forward",
   description: [
-    "Queues one failed forward to the webhook again. Fix the webhook first; the retry reaches the customer's system. A forward that is",
-    "delivered or still pending is not sent again: that would put a second copy in the customer's system.",
+    "Queues one failed forward again, for when the webhook is fixed; the retry reaches the customer's system. A forward that is delivered",
+    "or still pending is not sent again: that would put a second copy in the customer's system.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput, deliveryId }),
   outputSchema: z.object({
@@ -209,7 +208,7 @@ export const deliveryRetry = defineTool({
     }
     if (!result.ok) {
       const note = await relayOnlyNote(deps, actor);
-      throw new ToolError(withNote(`Forward ${input.deliveryId} cannot be retried: ${removed(note)} its events, so only its metadata remains.`, note), "redacted");
+      throw new ToolError(withNote(`Forward ${input.deliveryId} cannot be retried: Eccos no longer keeps its events, so only its metadata remains.`, note), "redacted");
     }
     const previousStatus = result.previousStatus as string;
     trail.detail(previousStatus);
@@ -231,8 +230,8 @@ export const deliveriesRetryFailed = defineTool({
   sensitive: true,
   title: "Retry failed webhook forwards",
   description: [
-    `Queues again every failed forward of one WABA queued between from and to (at most ${MAX_RETRY_WINDOW_DAYS} days apart), after the webhook was fixed. Each goes out with the same`,
-    "x-idempotency-key; old events reach the customer's system late, so pick the window with the person.",
+    `Queues again every failed forward of one WABA queued between from and to (at most ${MAX_RETRY_WINDOW_DAYS} days apart), for when the`,
+    "webhook is fixed. Each goes out with the same x-idempotency-key. Old events reach the customer's system late.",
   ].join(" "),
   inputSchema: z.object({ wabaId: wabaIdInput, from: timeInput, to: timeInput }),
   outputSchema: z.object({
@@ -261,7 +260,7 @@ export const deliveriesRetryFailed = defineTool({
     const { requeued, skippedRedacted } = await gateway.retryFailedDeliveries({ from, to }, waba.wabaId, actor.accountId);
     trail.note({ requeued, skippedRedacted });
     const note = skippedRedacted > 0 ? await relayOnlyNote(deps, actor) : "";
-    const skipped = skippedRedacted > 0 ? `; ${skippedRedacted} could not be, as ${removed(note)} their events` : "";
+    const skipped = skippedRedacted > 0 ? `; ${skippedRedacted} could not be, as Eccos no longer keeps their events` : "";
     const fact = withNote(`${requeued} failed forward${requeued === 1 ? "" : "s"} queued again${skipped}.`, note);
     return {
       status: "queued" as const,
@@ -283,7 +282,7 @@ export const heldEventsReplay = defineTool({
   title: "Forward the events held while paused",
   description: [
     "Forwards, oldest first, the events every WABA kept while the workspace was paused for billing. A late backlog can make the customer's",
-    "system answer people hours later: confirm with the person first.",
+    "system answer people hours later.",
   ].join(" "),
   inputSchema: z.object({}),
   outputSchema: z.object({ status: z.literal("queued"), replayed: z.number(), detail: z.string(), nextTool: z.string().nullable() }),

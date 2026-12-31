@@ -128,7 +128,7 @@ describe("delivery_get", () => {
     await client.close();
 
     expect(held).toMatchObject({ nextTool: "held_events_replay", delivery: { messageIds: ["wamid.IN5", "wamid.IN6"] } });
-    expect(redacted).toMatchObject({ detail: "Every attempt failed, and retention removed its events, so it cannot be retried.", nextTool: null, delivery: { messageIds: [] } });
+    expect(redacted).toMatchObject({ detail: "Every attempt failed, and Eccos no longer keeps its events, so it cannot be retried.", nextTool: null, delivery: { messageIds: [] } });
     expect(JSON.stringify([held, redacted])).not.toContain(CONTENT);
   });
 
@@ -218,7 +218,7 @@ describe("delivery_retry", () => {
     await client.close();
 
     expect(missing).toBe("WABA waba-1 has no forward 99. Call deliveries_list to see its ids.");
-    expect(redacted).toBe("Forward 13 cannot be retried: retention removed its events, so only its metadata remains.");
+    expect(redacted).toBe("Forward 13 cannot be retried: Eccos no longer keeps its events, so only its metadata remains.");
     expect(audits().map((line) => [line.outcome, line.detail, line.resource])).toEqual([
       ["failed", "not_found", { wabaId: "waba-1", deliveryId: 99 }],
       ["failed", "redacted", { wabaId: "waba-1", deliveryId: 13 }],
@@ -266,7 +266,7 @@ describe("deliveries_retry_failed", () => {
       wabaId: "waba-1",
       requeued: 1,
       skippedRedacted: 1,
-      detail: "1 failed forward queued again; 1 could not be, as retention removed their events. Call deliveries_list in a minute to see them land.",
+      detail: "1 failed forward queued again; 1 could not be, as Eccos no longer keeps their events. Call deliveries_list in a minute to see them land.",
       nextTool: "deliveries_list",
     });
     expect((await callsOf("retryFailedDeliveries"))[0]?.input).toEqual({ from: T0, to: T0 + 600_000 });
@@ -355,7 +355,7 @@ describe("delivery tools in a relay-only workspace", () => {
     await client.close();
 
     expect(listed).toMatchObject({ deliveries: [{ id: 10, events: {}, retryable: false }], detail: `1 forward on WABA waba-1. ${RELAY_ONLY_NOTE}` });
-    expect(delivered).toMatchObject({ delivery: { messageIds: [] }, detail: `The webhook answered 2xx. ${RELAY_ONLY_NOTE}` });
+    expect(delivered).toMatchObject({ delivery: { messageIds: [] }, detail: `The webhook answered 2xx. Eccos no longer keeps its events. ${RELAY_ONLY_NOTE}` });
     expect(emptied.detail).toBe(`Every attempt failed, and Eccos no longer keeps its events, so it cannot be retried. ${RELAY_ONLY_NOTE}`);
   });
 

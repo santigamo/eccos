@@ -131,6 +131,7 @@ cannot happen.
 | The copilot route serves exactly its allowlist (`COPILOT_TOOLS`), each action with its host confirmation | `apps/mcp/tests/worker/copilot-route.spec.ts` |
 | The production console states `COPILOT_ENABLED`, since `keep_vars` would keep a deleted `"true"` live | `scripts/check-production-config.ts`, run by `bun run deploy` and the deploy scripts |
 | The public MCP tool catalog lists every tool `apps/mcp` ships, with its scopes, approval and kind (Read, Write, Sensitive write) | `apps/mcp/tests/worker/docs-catalog.spec.ts` over `apps/docs/src/content/docs/mcp.md` |
+| An MCP tool's description says what the tool does: it names no other tool and gives the model no orders, as Claude's directory requires; the next step goes in the result's `nextTool` | `apps/mcp/tests/worker/inventory.spec.ts` |
 | The MCP server introduces itself (title, version, icon, website) as its registry listing, `apps/mcp/server.json`, does | `apps/mcp/tests/worker/inventory.spec.ts` |
 | An `apps/mcp` deploy matches the console's `MCP_RESOURCE` and origin, binds both Workers and serves its own host | `scripts/check-production-config.ts --mcp`, run by `scripts/deploy-mcp.sh` |
 | The production console states `CONTRACT_VERSION` (`""` is off), and a version comes with its URLs and date, since `keep_vars` would keep a deleted version live | `scripts/check-production-config.ts`, run by `bun run deploy` and the deploy scripts |

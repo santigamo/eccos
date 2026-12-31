@@ -169,7 +169,8 @@ No scope allows `erase`. No agent path deletes an organization, transfers owners
 role. Sending has its own scope although the console gates it on `operate`, because it spends the
 customer's money with Meta and reaches real people.
 
-For an agent, "**Yes**" in the step-up column means a live **elevation** on the grant. The grant's
+For an agent, "**Yes**" in the step-up column means a live **elevation** on the grant, or an approval
+of that one call (same tool and arguments, single use, 10 minutes). The grant's
 own user, currently an owner or admin, passed the console's step-up (§8: their TOTP code when they
 have one) at consent or on an approval page, and the elevation lasts 24 hours. It is a row in the auth D1, never a claim in the
 token. It ends at its expiry, when the grant is revoked, or when the person ends it under

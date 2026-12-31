@@ -48,6 +48,14 @@ describe("tool inventory", () => {
     }
   });
 
+  it("describes each tool by what it does: no other tool named, no order to the model", () => {
+    for (const { name, description } of REGISTRY) {
+      const others = REGISTRY.filter((tool) => tool.name !== name && description.includes(tool.name)).map((tool) => tool.name);
+      expect([name, others]).toEqual([name, []]);
+      expect(description, name).not.toMatch(/\b(you|your|call (it|this)|use it|run the|confirm (with|first))\b/i);
+    }
+  });
+
   it("introduces itself as the listing in server.json does", async () => {
     const client = await connect(await grantToken(makeActor()));
     const info = client.getServerVersion();

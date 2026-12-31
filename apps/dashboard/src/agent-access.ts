@@ -27,11 +27,21 @@ import {
 } from "./server/agent-grants";
 import { auditEvent } from "./server/audit";
 
-export type ApprovalView = { state: "pending"; clientName: string; workspaceName: string; tool: string } | { state: "gone" };
+export type ApprovalView =
+  | {
+      state: "pending";
+      clientName: string;
+      workspaceName: string;
+      tool: string;
+      /** The arguments the agent asked with, or null when they were not kept and only 24 hours can be approved. */
+      args: { name: string; value: string }[] | null;
+    }
+  | { state: "gone" };
 
 export type ApproveResult = { ok: true; until: number } | { ok: false; reason: StepUpReason | "gone" | "forbidden" };
 
 const requestInput = z.object({ requestId: z.string().uuid() }).strict();
+const approveInput = requestInput.extend({ once: z.boolean() });
 const clientInput = z.object({ clientId: z.string().trim().min(1).max(2048), organizationId: z.string().trim().min(1).max(128) }).strict();
 
 async function signedIn() {
@@ -45,8 +55,18 @@ async function signedIn() {
 /** A request this user may still answer: theirs, unanswered and unexpired. Anyone else's reads as gone. */
 async function openRequestOf(userId: string, requestId: string) {
   const row = await readElevationRequest(env.DB, requestId);
-  return row && row.userId === userId && row.elevatedUntil === null && row.expiresAt > Date.now() ? row : null;
+  return row && row.userId === userId && row.elevatedUntil === null && row.onceUntil === null && row.expiresAt > Date.now() ? row : null;
 }
+
+/** Characters that hide or reorder text: an argument must not read as another one. */
+const DECEPTIVE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
+const escaped = (character: string) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`;
+
+/** Each argument as JSON, so an empty string, spaces and `"false"` read as what they are. */
+const argsOf = (json: string) =>
+  json === ""
+    ? null
+    : Object.entries(JSON.parse(json) as Record<string, unknown>).map(([name, value]) => ({ name, value: JSON.stringify(value).replace(DECEPTIVE, escaped) }));
 
 export const getAgentApproval = createServerFn({ method: "GET" })
   .validator((input: unknown) => requestInput.parse(input))
@@ -59,12 +79,12 @@ export const getAgentApproval = createServerFn({ method: "GET" })
     )
       .bind(row.clientId, row.organizationId)
       .first<{ client: string | null; workspace: string | null }>();
-    return { state: "pending", clientName: names?.client || row.clientId, workspaceName: names?.workspace || row.organizationId, tool: row.tool };
+    return { state: "pending", clientName: names?.client || row.clientId, workspaceName: names?.workspace || row.organizationId, tool: row.tool, args: argsOf(row.arguments) };
   });
 
 /** Only the grant's own user, still owner or admin; with TOTP set up, a code from the last 15 minutes. */
 export const approveAgentRequest = createServerFn({ method: "POST" })
-  .validator((input: unknown) => requestInput.parse(input))
+  .validator((input: unknown) => approveInput.parse(input))
   .handler(async ({ data }): Promise<ApproveResult> => {
     const { userId, session } = await signedIn();
     const row = await openRequestOf(userId, data.requestId);
@@ -88,9 +108,9 @@ export const approveAgentRequest = createServerFn({ method: "POST" })
     }
     const refusal = stepUpRefusal(session as Parameters<typeof stepUpRefusal>[0]);
     if (refusal) return { ok: false, reason: refusal };
-    const until = await approveElevationRequest(env.DB, row.id);
+    const until = await approveElevationRequest(env.DB, row.id, data.once);
     if (until === null) return { ok: false, reason: "gone" };
-    audit("success");
+    audit("success", data.once ? "once" : "all");
     return { ok: true, until };
   });
 

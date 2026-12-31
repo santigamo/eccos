@@ -32,8 +32,8 @@ export const billingGet = defineTool({
   title: "Get the workspace's billing",
   description: [
     "Says whether this workspace can add a WhatsApp number now (connectPolicy open) or needs a subscription first, its billing status, the",
-    "numbers billed and the monthly price in euros. The first number needs no subscription. Call it before connect_link_create, and after",
-    "the person pays.",
+    "numbers billed and the monthly price in euros. The first number needs no subscription. Useful before connecting a number and after a",
+    "payment.",
   ].join(" "),
   inputSchema: z.object({}),
   outputSchema: z.object({
