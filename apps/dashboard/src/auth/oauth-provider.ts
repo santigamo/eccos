@@ -12,7 +12,7 @@
  *   as a JWT with the same key, so it is disabled (`disabledPaths`), and a
  *   session JWT can never pass as an access token.
  * - `mcp()` IS the OAuth provider (`oauthProvider()` is never registered next
- *   to it): tokens are audience-bound to the MCP resource, last 10 minutes,
+ *   to it): tokens are audience-bound to the MCP resource, last an hour,
  *   and carry the workspace the person chose. `resourceSeedScope: "process"`
  *   because `createAuth` runs per request (request-auth.ts), and the default
  *   would re-read the resource table on every one.
@@ -179,7 +179,8 @@ function promptValues(query: Record<string, unknown> | undefined): string[] {
 }
 
 const CONSENT_PATH = "/oauth2/consent";
-const CLIENT_AUTHENTICATED_PATHS = new Set(["/oauth2/token", "/oauth2/revoke"]);
+const TOKEN_PATH = "/oauth2/token";
+const CLIENT_AUTHENTICATED_PATHS = new Set([TOKEN_PATH, "/oauth2/revoke"]);
 const TOO_MANY_GRANTS = `This workspace already has ${MAX_LIVE_GRANTS} connected agents for your account. Revoke one under Settings → Connected agents, then connect again.`;
 
 async function clientExists(clientId: string): Promise<boolean> {
@@ -215,9 +216,11 @@ const authDatabase = (ctx: ConsentContext) => ctx.context.options.database as Pa
  *   tab moved it, and the page sends the person back to the workspace step.
  * - A grant issued is audited (`agent_grant_issue`), after the limit check:
  *   person, workspace, client and the accepted scopes, never the code.
- * - Token and revocation answer `invalid_client` for a URL client id no
- *   authorization brought in, before Better Auth would try to resolve it
- *   (`cimdFetch` refuses that fetch too, for client ids sent another way).
+ * - Token and revocation refuse a URL client id no authorization brought in,
+ *   before Better Auth would try to resolve it (`cimdFetch` refuses that fetch
+ *   too, for client ids sent another way). Token answers `invalid_grant`: no code
+ *   or refresh token can be that client's, and `invalid_client` reads as its document
+ *   being refused, which is what Muse's connector check reported.
  */
 const grantPolicy = {
   id: "eccos-grant-policy",
@@ -249,6 +252,7 @@ const grantPolicy = {
         handler: createAuthMiddleware(async (ctx) => {
           const clientId = ctx.body?.client_id;
           if (typeof clientId !== "string" || !URL.canParse(clientId) || (await clientExists(clientId))) return;
+          if (ctx.path === TOKEN_PATH) throw invalidGrant();
           throw new APIError("BAD_REQUEST", { error: "invalid_client", error_description: "Unknown client" });
         }),
       },
@@ -296,7 +300,7 @@ function withOfflineAccess(scope: unknown): string | undefined {
 const namesResource = (resource: unknown, mcpResource: string) => [resource].flat().includes(mcpResource);
 
 /**
- * Every MCP grant can renew its 10-minute access token. Better Auth issues a refresh token only
+ * Every MCP grant can renew its one-hour access token. Better Auth issues a refresh token only
  * when the scopes include `offline_access`, which the MCP resource does not advertise (protected
  * resources should not), so a client that follows the spec's scope selection never asks for it.
  * The authorization request for the MCP resource is given it before Better Auth signs the query,
@@ -375,7 +379,8 @@ export function oauthAuthorizationServer(config: { baseURL: string; mcpResource:
         scopes: [...MCP_SCOPES],
         // Every grant acts as a person: no client_credentials (no user, no workspace).
         grantTypes: ["authorization_code", "refresh_token"],
-        accessTokenExpiresIn: 600,
+        // Muse refuses less than an hour. Revoking does not wait for it: every request reads the grant again.
+        accessTokenExpiresIn: 3600,
         // The fallback to CIMD that Cursor and 2025-era clients need (design §3.4).
         // The provider's default limit caps registrations per address.
         allowDynamicClientRegistration: true,
