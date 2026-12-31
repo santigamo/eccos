@@ -17,8 +17,8 @@ computer used to run them. A self-hosted installation is its operator's responsi
 3. **Isolation.** Every request checks which account a number belongs to. A change that touches this
    carries a test with two accounts.
 4. **Encryption.** TLS in transit, provider encryption at rest, and AES-256-GCM for Meta tokens.
-   Credentials never appear in a URL, an analytics event or an AI tool's description, and a tool result
-   carries one only when the person asks for it.
+   Credentials never appear in analytics or in an AI tool's description. An API key reaches an AI
+   assistant only through a single-use claim.
 5. **Changes.** Code reaches production from `main`, after the CI checks pass. Secrets never enter the
    repository; GitHub blocks a push that contains one it recognises.
 6. **Vulnerabilities.** GitHub alerts on vulnerable dependencies. The clock starts at the alert or report:
