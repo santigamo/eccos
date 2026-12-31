@@ -77,15 +77,15 @@ file" button in the dashboard for DO SQLite (unlike D1, which has `wrangler d1 e
 Practical options, in order of effort:
 
 - **Rely on Cloudflare's durability** for protection against host/disk failure — this is the
-  baseline and requires no action. It does **not** protect against application-level mistakes
-  (a bad delivery loop, an operator action that deletes data, a bug that corrupts rows).
+  baseline and requires no action. For application-level mistakes (a bad delivery loop, an operator
+  action that deletes data, a bug that corrupts rows), see
+  [Restoring to a point in time](#restoring-to-a-point-in-time).
 - **Application-level export**: since the operator console (`apps/dashboard`) already reads
   the gateway over the `GatewayRPC` binding (`listInbound`, `listOutbound`, `listDeliveries`,
   `getConfig`, which filters private values), the same RPC surface can be scripted (e.g. a small `wrangler` /
   `fetch`-based tool, or a scheduled Worker) to page through those methods and write a JSON/
   JSONL snapshot to external storage (R2, or just downloaded locally). This repo does not
-  ship that export script today — treat it as a follow-up if point-in-time backups of the
-  Workers target become a requirement.
+  ship that export script today. It would be the only copy older than 30 days, or outside Cloudflare.
 - **A dangling `inbound_events.delivery_id` is expected, not corruption.** The column points at
   the forwarding batch that carried an event, and the two tables age out on *different* windows
   (content vs delivery-audit) — so a surviving event can name a batch that is already gone, and a
@@ -95,7 +95,8 @@ Practical options, in order of effort:
 
 #### Restoring to a point in time
 
-Cloudflare keeps 30 days of history of each Durable Object's SQLite storage and of the auth D1. A
+Cloudflare keeps 30 days of history of each Durable Object's SQLite storage and of the auth D1 (7 days of
+D1 on its free plan). A
 restore replaces the whole database in place and returns a bookmark that undoes it. Media in R2 has no
 such history.
 
@@ -120,7 +121,7 @@ What it taught:
 - A database a few minutes old has no history yet, and right after a restore a time can lead back to the
   damaged state. Use the bookmark then.
 - **A restore brings back what was erased since.** Apply again every erasure by phone and every WABA
-  removal made after the chosen point.
+  removal made after the chosen point, and never go back past the moment an account turned relay-only on.
 
 ### Bun target (`bun:sqlite` file)
 

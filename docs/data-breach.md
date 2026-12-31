@@ -14,13 +14,22 @@ first. Being unsure of the details never delays a notice: send what is known and
 - Cut off what may be exposed. Do it at once, before waiting for any customer:
   - **API key:** revoke it, then ask the customer to create another.
   - **Console sessions:** delete the rows of `session` in the auth D1, one user's or all of them.
+  - **An AI assistant's access:** revoke it under Connected agents, or delete its rows of
+    `oauthRefreshToken` and `oauthConsent`. Deleting sessions does not end it. A token already issued
+    lasts up to 10 minutes.
   - **`BETTER_AUTH_SECRET`:** replace it only if it leaked, and not through the plural
-    `BETTER_AUTH_SECRETS`, which keeps accepting the old one. It also encrypts the second factors and
-    the keys that sign AI assistants' tokens, so those have to be set up again.
+    `BETTER_AUTH_SECRETS`, which keeps accepting the old one. It encrypts the second factors and the key
+    that signs assistants' tokens, so in the auth D1, straight after:
+    1. Delete every row of `jwks`. A new key is made at the next use; until then no assistant can renew
+       its access, and tokens signed with the old key are still accepted.
+    2. Delete every row of `twoFactor` and set `twoFactorEnabled` to 0 in `user`. Otherwise whoever had a
+       second factor cannot sign in. Ask them to set it up again.
   - **Meta token:** connecting the number again does not cancel the old token. The customer first
     removes Eccos's access in Meta Business Settings, then connects again.
-  - **Any other secret:** the tables in [deployment.md](./deployment.md) list them all. Replacing
-    `ECCOS_TOKEN_ENCRYPTION_KEY` forces every customer to connect again.
+  - **Any other secret:** `wrangler secret list` in each Worker's folder names them all, and
+    [deployment.md](./deployment.md) says what most of them do. Replacing `ECCOS_TOKEN_ENCRYPTION_KEY`
+    makes every customer connect again and save their webhook signing secret again, and loses the
+    numbers' stored registration PINs.
 - Open an entry in the incident register. It is private and never goes in this repository.
 
 ## 2. Assess
