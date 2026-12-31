@@ -45,7 +45,8 @@ import { scanProactiveAlerts } from "./proactive-alert-scan";
 import { readWabaHealth } from "./waba-health";
 import { bulkRefusal, sendBlockCode } from "./capabilities";
 import { eventCounts, messageDrops, webhookShape, webhookWabaIds, type MessageDrops } from "./webhook-diagnostics";
-import { isIdempotencyKey, sendBodyHash } from "./gateway";
+import { isIdempotencyKey, sendBodyHash, SYNC_MAX_BYTES } from "./gateway";
+import { capped, TooLargeError } from "./template-samples";
 import { validateSubscriberUrl } from "@eccos/core/subscriber-url";
 import type { EraseByPhoneResult } from "@eccos/gateway-contract";
 import { parseEventsQuery } from "./events-query";
@@ -385,11 +386,27 @@ function logAccountAlerts(c: AppContext, cid: string, payload: unknown): number 
   return alerts.length;
 }
 
+/** Anyone can post here, so the body is capped before the signature is checked. Meta's own limit is 3 MB. */
+async function webhookBody(request: Request): Promise<string | null> {
+  if (Number(request.headers.get("content-length") ?? 0) > SYNC_MAX_BYTES) return null;
+  if (!request.body) return "";
+  try {
+    return await new Response(request.body.pipeThrough(capped(SYNC_MAX_BYTES))).text();
+  } catch (error) {
+    if (error instanceof TooLargeError) return null;
+    throw error;
+  }
+}
+
 app.post("/webhooks/meta", async (c) => {
   // Note: logging happens right before each early return so the handler keeps
   // returning quickly — no extra I/O or awaits are added on this path.
   const cid = correlationId(c);
-  const rawBody = await c.req.text();
+  const rawBody = await webhookBody(c.req.raw);
+  if (rawBody === null) {
+    logEvent("webhook_too_large", cid, 413, { maxBytes: SYNC_MAX_BYTES });
+    return c.json({ ok: false, error: "request body is too large" }, 413);
+  }
   let appSecret: string;
   try {
     appSecret = getAppConfig(c.env).META_APP_SECRET;

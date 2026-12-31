@@ -6,7 +6,8 @@ we take security seriously.
 For a deeper, code-grounded write-up of assets, trust boundaries, attack surfaces, and residual
 risks, see [`docs/threat-model.md`](docs/threat-model.md). For what personal data Eccos stores,
 for how long, and how an operator can inspect/export/delete it, see
-[`docs/privacy.md`](docs/privacy.md).
+[`docs/privacy.md`](docs/privacy.md). For the rules Eccos Cloud is run by, see the
+[security policy](docs/security-policy.md) and the [data breach procedure](docs/data-breach.md).
 
 ## Reporting a vulnerability
 

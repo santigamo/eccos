@@ -97,6 +97,8 @@ knowing this surface exists and is unauthenticated, but it does not leak secrets
   `X-Hub-Signature-256` using `constantTimeEqual` — a length check plus an XOR-accumulate loop,
   not `===`, so response timing doesn't leak how many leading bytes matched. Missing/invalid
   signature → `401` before the body is even parsed (`apps/gateway/src/worker.ts`).
+- **Body size:** a body over 20 MB is refused with `413` before the signature check
+  (`webhookBody` in `apps/gateway/src/worker.ts`), whatever `Content-Length` says. Meta's own limit is 3 MB.
 - **`GET /webhooks/meta`** (Meta's subscription challenge) compares `hub.verify_token` to
   `META_WEBHOOK_VERIFY_TOKEN` with `constantTimeEqual` on the Workers target. The separate Bun
   target still uses a direct string comparison.
@@ -212,8 +214,8 @@ the spawning page — which a redirect cannot provide.
 
 **This loads `https://connect.facebook.net/en_US/sdk.js` into the console's origin.** It is the first
 and only third-party script in the console, it runs with full access to that origin, and **there is
-no Content-Security-Policy anywhere in this repository** to constrain it. That is a real, accepted
-exposure, not an oversight; a CSP is separate work with its own blast radius.
+no `script-src` in the console's Content-Security-Policy** to constrain it. That is a real, accepted
+exposure, not an oversight; one is separate work with its own blast radius.
 
 What bounds it today:
 

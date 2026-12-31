@@ -146,6 +146,7 @@ Every line has the same envelope:
   |---|---|---|
   | `webhook_verify` | `GET /webhooks/meta` | Meta's subscription-verify challenge, accepted (200) or rejected (403) |
    | `webhook_signature_invalid` | `POST /webhooks/meta` | `X-Hub-Signature-256` failed to verify (401) |
+   | `webhook_too_large` | `POST /webhooks/meta` | Body over 20 MB, refused before the signature check (413). Meta's own limit is 3 MB |
    | `webhook_invalid_json` | `POST /webhooks/meta` | Body didn't parse as JSON (400) |
    | `webhook_misconfigured` | `POST /webhooks/meta` | Required webhook configuration was unavailable; payload acknowledged without ingestion (200) |
    | `webhook_ignored` | `POST /webhooks/meta` | A batch not stored, or a payload with no event, with its `reason` (200) |
@@ -243,6 +244,8 @@ recent: nothing else stores it. An alert about the platform rather than one WABA
 check's) has no reference; its text names the log event to look for.
 
 ## Incident + rollback runbook
+
+If personal data may be affected, follow [data-breach.md](./data-breach.md) as well.
 
 1. **Detect.** `/health` failing means the Worker itself is down (rare — Cloudflare's platform,
    not your code, usually). `/ready` returning 503, a run of `level:"error"`/`"warn"` lines in

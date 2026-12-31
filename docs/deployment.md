@@ -243,8 +243,9 @@ The widget loads for signed-in users inside a workspace, identified by their use
 email or name). With the flag on, `scripts/check-production-config.ts` requires an https
 `AVISSO_ORIGIN` and an `AVISSO_WEBSITE_TOKEN` in the production config.
 
-The console sends no Content-Security-Policy or Permissions-Policy today, and neither does the
-fallback proxy. Whoever adds one must follow Avisso's integration guide (its CSP section) for the
+The console's Content-Security-Policy (`apps/dashboard/src/server/security-headers.ts`) stops other
+sites from framing it and limits no script, style, connection or frame of its own; there is no
+Permissions-Policy. Whoever adds either limit must follow Avisso's integration guide (its CSP section) for the
 Avisso origin. In short:
 
 - `script-src` (the loader and its screenshot module), `connect-src` (the loader fetches the
@@ -670,7 +671,7 @@ with no console still connects a number with an API key and a browser, exactly a
 
 > **Third-party script.** `https://connect.facebook.net/en_US/sdk.js` is the first and only
 > third-party script in the console. It is loaded when the connect screen mounts (so the click can open Meta's window at once), on the Numbers page alone — but
-> there is no Content-Security-Policy in this repository to constrain it. See
+> the console's Content-Security-Policy has no `script-src` to constrain it. See
 > [docs/threat-model.md](./threat-model.md).
 
 ### Completion states v4 allows that v2 did not
