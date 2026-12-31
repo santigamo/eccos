@@ -14,11 +14,23 @@ export const WABA_RESTORES_SCHEMA = `CREATE TABLE IF NOT EXISTS waba_restores (
   token      TEXT NOT NULL,
   account_id TEXT NOT NULL,
   undo       TEXT NOT NULL,
-  kept       TEXT,
+  starts     INTEGER NOT NULL DEFAULT 0,
   undoing    TEXT,
   outcome    TEXT,
   started_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS waba_restore_parts (
+  waba_id TEXT NOT NULL,
+  ordinal INTEGER NOT NULL,
+  chunk   BLOB NOT NULL,
+  PRIMARY KEY (waba_id, ordinal)
 );`;
+
+/** What is kept goes in parts: a busy WABA's outgrows a row. */
+export const RESTORE_PART_BYTES = 1024 * 1024;
+
+/** Starts a restore may take. One that cannot settle in the time a start has is taken back, not tried for ever. */
+export const MAX_RESTORE_STARTS = 3;
 
 const TOKEN_KEY = "restore_token";
 
@@ -96,7 +108,7 @@ export function putBack(sql: SqlStorage, kept: KeptState, now: number): KeptStat
     else if (Number(row.seq) < seq) sql.exec("UPDATE sqlite_sequence SET seq = ? WHERE name = ?", seq, name);
   }
   // A file downloaded after the point stays if a restored message shows it; the others end in a few days.
-  const shown = new Set(sql.exec("SELECT DISTINCT json_extract(content, '$.media.id') AS id FROM messages").toArray().map((row) => row.id));
+  const shown = new Set(sql.exec("SELECT DISTINCT json_extract(content, '$.media.id') AS id FROM messages WHERE json_extract(content, '$.media.id') IS NOT NULL").toArray().map((row) => row.id));
   for (const id of kept.media) {
     sql.exec(
       `INSERT INTO media (media_id, state, attempts, next_attempt_at, updated_at) VALUES (?, ?, 0, ?, ?)

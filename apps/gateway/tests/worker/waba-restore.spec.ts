@@ -2,12 +2,12 @@ import { env, exports } from "cloudflare:workers";
 import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signPayload } from "@eccos/core/signature";
-import type { EccosControlPlane } from "../../src/control-plane";
+import { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { EccosGateway } from "../../src/gateway";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
 import { GatewayRPC } from "../../src/rpc";
-import { RESTORED_MEDIA_KEEP_MS } from "../../src/waba-restore";
+import { MAX_RESTORE_STARTS, RESTORED_MEDIA_KEEP_MS } from "../../src/waba-restore";
 import { alarmOf, bootstrapAccount, holdAlarms, metaEnvelope, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 /**
@@ -31,7 +31,8 @@ const restore = (bookmark = "point") => rpc().restoreWaba(TEST_WABA_ID, TEST_ACC
 const query = (sql: string) => data((i) => i.sql.exec(sql).toArray());
 const messageIds = async () => (await query("SELECT id FROM messages ORDER BY id")).map((row) => row.id);
 const reply = (from: string, id: string) => ({ type: "reply" as const, from, messageId: id, text: `hello from ${from}`, at: Date.now(), phoneNumberId: "PNID1" });
-const underWay = () => cp((i) => i.pendingRestore(TEST_WABA_ID));
+const outcome = () => cp((i) => i.lastRestore(TEST_WABA_ID)?.outcome);
+const token = () => query("SELECT value FROM ops_state WHERE key = 'restore_token'");
 
 function dump(sql: SqlStorage): Tables {
   const names = sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'").toArray();
@@ -123,7 +124,33 @@ describe("restoring a WABA's data", () => {
     const before = await contents();
     await expect(restore("nowhere")).rejects.toThrow("nothing changed: not_restored");
     expect(await contents()).toEqual(before);
-    expect(await underWay()).toBeNull();
+    expect(await token()).toEqual([]);
+  });
+
+  it("does not take today's data for restored data when the end of a failed restore could not be noted", async () => {
+    await addScheduled("pending", 2);
+    const close = vi.spyOn(EccosControlPlane.prototype, "closeRestore").mockImplementation(() => {
+      throw new Error("the control plane is down");
+    });
+    await expect(restore("nowhere")).rejects.toThrow("still under way");
+    close.mockRestore();
+    expect(await query("SELECT status FROM scheduled_sends")).toEqual([{ status: "pending" }]);
+    expect(await outcome()).toMatchObject({ ok: false });
+    expect(await token()).toEqual([]);
+  });
+
+  it("is not taken back when the control plane noted its end but the answer was lost", async () => {
+    await data((i) => i.ingest([reply(OTHER, "wamid.O")]));
+    await savePoint();
+    await query("DELETE FROM messages");
+    const { closeRestore } = EccosControlPlane.prototype;
+    vi.spyOn(EccosControlPlane.prototype, "closeRestore").mockImplementationOnce(function (this: EccosControlPlane, ...args) {
+      closeRestore.apply(this, args);
+      throw new Error("lost");
+    });
+    expect(await restore()).toMatchObject({ erased: 0 });
+    expect(await messageIds()).toEqual(["wamid.O"]);
+    expect(armed).toEqual(["point"]);
   });
 
   it("brings lost messages back, and nobody erased since", async () => {
@@ -140,7 +167,7 @@ describe("restoring a WABA's data", () => {
     expect(await query("SELECT message_id FROM inbound_events")).toEqual([{ message_id: "wamid.O" }]);
     expect(JSON.stringify(await data((i) => dump(i.sql).deliveries))).not.toContain(PERSON);
     // What was kept names people: only the bookmark that takes the restore back stays.
-    expect(await cp((i) => i.sql.exec("SELECT kept FROM waba_restores").toArray())).toEqual([{ kept: null }]);
+    expect(await cp((i) => i.sql.exec("SELECT * FROM waba_restore_parts").toArray())).toEqual([]);
   });
 
   it("keeps what an erased person wrote later when it is undone, and one erased before the point", async () => {
@@ -150,7 +177,8 @@ describe("restoring a WABA's data", () => {
     });
     await savePoint();
     await data(async (i) => {
-      await i.eraseByPhone(PERSON, undefined, 2);
+      await i.eraseByPhone(PERSON);
+      i.sql.exec("UPDATE erased_numbers SET erased_at = 2 WHERE digits = ?", PERSON);
       // Learned from a sync payload since: the person erased before the point is not erased again.
       i.sql.exec("INSERT INTO erased_numbers (digits, erased_at) VALUES ('ES.1', 1)");
       await i.ingest([reply(PERSON, "wamid.P2")]);
@@ -167,18 +195,55 @@ describe("restoring a WABA's data", () => {
     expect(await messageIds()).toEqual(["wamid.O", "wamid.P2"]);
   });
 
+  it("erases again a person known by a number and an id not paired at that point, even if cut short", async () => {
+    await data((i) => i.ingest([reply(PERSON, "wamid.P"), reply("ES.77", "wamid.B"), reply(OTHER, "wamid.O")]));
+    await savePoint();
+    await data(async (i) => {
+      i.sql.exec("INSERT INTO customer_ids (user_id, wa_id) VALUES ('ES.77', ?)", PERSON);
+      await i.eraseByPhone(PERSON);
+    });
+    expect(await messageIds()).toEqual(["wamid.O"]);
+    // Fails after the erasures, so what they wrote has to go too for the next start to repeat them.
+    const settle = vi.spyOn(EccosGateway.prototype, "pruneExpired").mockImplementationOnce(() => {
+      throw new Error("cut short");
+    });
+    const undo = vi.spyOn(EccosControlPlane.prototype, "undoRestore").mockImplementationOnce(() => {
+      throw new Error("cut short");
+    });
+    expect(await restore()).toMatchObject({ erased: 2 });
+    expect([settle.mock.calls.length, undo.mock.calls.length]).toEqual([2, 1]);
+    expect(await messageIds()).toEqual(["wamid.O"]);
+  });
+
   it("sends nothing twice: pending sends stop without a word, and a retried one finds its key", async () => {
     await addScheduled("pending", 2);
     await addScheduled("sending", 2);
+    await data((i) => {
+      i.sql.exec(
+        `INSERT INTO broadcasts (id, account_id, phone_number_id, template_name, language, status, total, duplicates, rate_per_minute, body_hash, next_send_at, created_at)
+         VALUES ('b', ?, 'PNID1', 'promo', 'es', 'running', 1, 0, 60, 'h', 1, ?)`,
+        TEST_ACCOUNT_ID,
+        Date.now(),
+      );
+      i.sql.exec("INSERT INTO broadcast_recipients (broadcast_id, seq, recipient, status, updated_at) VALUES ('b', 1, ?, 'queued', 1)", OTHER);
+      i.sql.exec(
+        "INSERT INTO deliveries (payload, status, attempts, next_attempt_at, created_at) VALUES (?, 'pending', 0, 1, ?)",
+        JSON.stringify({ events: [{ type: "waba_unsuspended", at: 1 }] }),
+        Date.now(),
+      );
+      i.sql.exec("INSERT INTO held_webhooks (events, event_count, held_at) VALUES ('[]', 1, 1)");
+    });
     await savePoint();
     await data((i) => {
       i.sql.exec("UPDATE scheduled_sends SET status = 'sent'");
       i.sql.exec("INSERT INTO send_keys (account_id, key, body_hash, result, created_at) VALUES (?, 'retried', 'h', '{}', ?)", TEST_ACCOUNT_ID, Date.now());
     });
 
-    expect(await restore()).toMatchObject({ scheduled: 2 });
+    expect(await restore()).toMatchObject({ scheduled: 2, broadcasts: 1 });
+    expect(await query("SELECT * FROM held_webhooks")).toEqual([]);
     await data((i) => alarmOf(i));
     expect(await query("SELECT DISTINCT status FROM scheduled_sends")).toEqual([{ status: "cancelled" }]);
+    expect(await query("SELECT status FROM broadcast_recipients")).toEqual([{ status: "cancelled" }]);
     expect(await query("SELECT key FROM send_keys")).toEqual([{ key: "retried" }]);
     expect(await query("SELECT id FROM deliveries")).toEqual([]);
   });
@@ -232,13 +297,19 @@ describe("restoring a WABA's data", () => {
     await data((i) => i.eraseByPhone(PERSON));
     // The operator's call dies as the object restarts, so nobody asks how it went.
     await getGatewayStubForWaba(env, TEST_WABA_ID)
-      .beginRestore("point", TEST_ACCOUNT_ID, "token")
+      .beginRestore("point", TEST_ACCOUNT_ID, "token", { accountId: TEST_ACCOUNT_ID, mode: "full", revision: 0 })
       .catch(() => {});
-    expect(await underWay()).not.toBeNull();
+    expect(await outcome()).toBeNull();
+
+    const lookup = vi.spyOn(EccosControlPlane.prototype, "pendingRestore").mockImplementation(() => {
+      throw new Error("the control plane is down");
+    });
+    expect(await webhook("wamid.NEW")).toBe(503);
+    lookup.mockRestore();
 
     expect(await webhook("wamid.NEW")).toBe(200);
     expect(await messageIds()).toEqual(["wamid.NEW", "wamid.O"]);
-    expect(await underWay()).toBeNull();
+    expect(await outcome()).toMatchObject({ ok: true });
   });
 
   it.each([
@@ -260,21 +331,53 @@ describe("restoring a WABA's data", () => {
     expect(await contents()).toEqual(before);
   });
 
+  it("undoes itself when the mode changed since, though no write has brought the change", async () => {
+    await data((i) => i.ingest([reply(OTHER, "wamid.O")]));
+    await savePoint();
+    await cp((i) => i.sql.exec("UPDATE accounts SET storage_revision = storage_revision + 2"));
+    await expect(restore()).rejects.toThrow("nothing changed: storage_mode_changed");
+  });
+
+  it("undoes itself when no start gets to settle it", async () => {
+    await data((i) => i.ingest([reply(OTHER, "wamid.O")]));
+    await savePoint();
+    await data((i) => i.ingest([reply(OTHER, "wamid.LATER")]));
+    const settle = vi.spyOn(EccosGateway.prototype as unknown as { settleRestore: () => Promise<never> }, "settleRestore").mockRejectedValue(new Error("out of time"));
+    await expect(restore()).rejects.toThrow("nothing changed: settle_failed");
+    expect(settle).toHaveBeenCalledTimes(MAX_RESTORE_STARTS);
+    expect(await messageIds()).toEqual(["wamid.LATER", "wamid.O"]);
+  });
+
+  it("keeps what outgrows a row", async () => {
+    await savePoint();
+    const result = "ñ😀".repeat(200_000);
+    for (const key of ["a", "b"]) {
+      await data((i) =>
+        i.sql.exec("INSERT INTO send_keys (account_id, key, body_hash, result, created_at) VALUES (?, ?, 'h', ?, ?)", TEST_ACCOUNT_ID, key, result, Date.now()),
+      );
+    }
+    await restore();
+    expect(await data((i) => i.sql.exec("SELECT COUNT(*) AS n FROM send_keys WHERE result = ?", result).one().n)).toBe(2);
+  });
+
   it("undoes itself when it cannot settle, and answers nobody while it cannot undo either", async () => {
     await data((i) => i.ingest([reply(OTHER, "wamid.NOW")]));
     await savePoint();
     await data((i) => i.ingest([reply(OTHER, "wamid.LATER")]));
     const before = await contents();
-    vi.spyOn(EccosGateway.prototype, "pruneConversations").mockResolvedValue(false);
+    vi.spyOn(EccosControlPlane.prototype, "getConversationRetentionDaysForWaba").mockImplementation(() => {
+      throw new Error("the control plane is down");
+    });
     undoFails = true;
 
     await expect(restore()).rejects.toThrow("still under way");
     expect(await webhook("wamid.DURING")).toBe(503);
+    expect(await rpc().getRestorePoint(TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ now: null, last: { outcome: null } });
 
     undoFails = false;
     await query("SELECT 1").catch(() => {});
     expect(await contents()).toEqual(before);
-    expect(await cp((i) => i.lastRestore(TEST_WABA_ID)?.outcome)).toEqual({ ok: false, reason: "settle_failed" });
+    expect(await outcome()).toEqual({ ok: false, reason: "settle_failed" });
   });
 
   it("applies the retention window of today before anyone reads", async () => {

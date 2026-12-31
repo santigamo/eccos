@@ -25,10 +25,10 @@ const proxy = await getPlatformProxy<{ GATEWAY: Operator }>({
 try {
   const gateway = proxy.env.GATEWAY;
   const points = await gateway.getRestorePoint(wabaId, accountId, isBookmark ? undefined : at);
+  console.log("last    ", JSON.stringify(points.last));
   // The bookmark shown is the one restored, whatever the time would answer a moment later.
   const bookmark = isBookmark ? point : points.at;
   if (!bookmark) throw new Error("there is no restore point for that time");
-  console.log("last    ", JSON.stringify(points.last));
   console.log("now     ", points.now);
   console.log("restore ", bookmark);
   if (flag === "--apply") console.log("restored", JSON.stringify(await gateway.restoreWaba(wabaId, accountId, bookmark)));

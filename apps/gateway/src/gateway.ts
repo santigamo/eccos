@@ -993,8 +993,11 @@ export class EccosGateway extends DurableObject<Env> {
    * Restores the object to `bookmark`: notes what must survive, and starts again, where {@link finishRestore}
    * goes on. Never returns, and nothing else runs in the object meanwhile, a send's answer included.
    */
-  async beginRestore(bookmark: string, accountId: string, token: string): Promise<void> {
+  async beginRestore(bookmark: string, accountId: string, token: string, storage: StorageStamp): Promise<void> {
     await this.ctx.blockConcurrencyWhile(async () => {
+      // A change of mode no write has brought here yet: `restoreRefusal` compares it.
+      this.adoptStorage(storage);
+      this.sql.exec("DELETE FROM send_keys WHERE created_at < ?", Date.now() - SEND_KEY_TTL_MS);
       writeRestoreToken(this.sql, null);
       const kept = keptState(this.sql);
       writeRestoreToken(this.sql, token);
@@ -1006,63 +1009,70 @@ export class EccosGateway extends DurableObject<Env> {
     });
   }
 
-  /** On every start, before anything else: settles data just restored, or takes it back. */
+  /**
+   * On every start, before anything else: settles data just restored, or takes it back. A failure here stops the
+   * start, so nobody is answered, and the next one goes on: every step can be repeated.
+   */
   private async finishRestore(): Promise<void> {
     const restore = await this.pendingRestore();
     if (!restore) return;
     const controlPlane = getControlPlaneStub(this.env);
     const wabaId = this.wabaIdForOps();
     if (restoreToken(this.sql) === restore.token) {
-      // Today's data: the restore never happened, or was taken back.
-      writeRestoreToken(this.sql, null);
+      // Today's data: the restore never happened, or was taken back. The token goes last, as without it this would pass for restored data.
       await this.ctx.storage.setAlarm(Date.now());
-      await controlPlane.closeRestore(wabaId, { ok: false, reason: restore.undoing ?? "not_restored" });
+      await controlPlane.closeRestore(wabaId, restore.token, { ok: false, reason: restore.undoing ?? "not_restored" });
+      writeRestoreToken(this.sql, null);
       return;
     }
     if (!restore.undoing) {
-      let reason = restoreRefusal(this.sql, restore);
-      if (!reason) {
-        try {
-          await controlPlane.closeRestore(wabaId, await this.settleRestore(restore));
-          return;
-        } catch (error) {
-          this.logWarn("restore", "settle-failed", error);
-          reason = "settle_failed";
-        }
-      }
-      await controlPlane.undoRestore(wabaId, reason);
+      const outcome = await this.settleRestore(restore);
+      if (outcome.ok) return controlPlane.closeRestore(wabaId, restore.token, outcome);
+      await controlPlane.undoRestore(wabaId, restore.token, outcome.reason);
     }
     await this.armBookmark(restore.undo);
     await this.restart();
   }
 
-  /** What may not come back goes, and what was sent is not sent again. */
-  private async settleRestore({ kept }: PendingRestore): Promise<RestoreOutcome> {
-    const now = Date.now();
-    const { erased, stopped } = this.ctx.storage.transactionSync(() => {
-      this.sql.exec("UPDATE scheduled_sends SET status = 'pending' WHERE status = 'sending'");
-      const stopped = this.stopSends();
-      discardNotices(this.sql);
-      return { stopped, erased: putBack(this.sql, kept, now) };
-    });
-    // Each keeps its own date, so taking this restore back does not repeat it. Media R2 does not delete now is left to the alarm.
-    for (const { digits, erased_at } of erased) await this.eraseByPhone(digits, undefined, erased_at);
-    const { contentDays, deliveryDays } = resolveRetentionDays(this.env);
-    this.pruneExpired(now, contentDays, deliveryDays);
-    if (!(await this.pruneConversations(now))) throw new Error("the retention window could not be read");
-    await this.ctx.storage.setAlarm(now);
-    return { ok: true, erased: erased.length, ...stopped };
+  /** What may not come back goes, and what was sent is not sent again. All or nothing. */
+  private async settleRestore(restore: PendingRestore): Promise<RestoreOutcome> {
+    const refused = restoreRefusal(this.sql, restore);
+    if (refused) return { ok: false, reason: refused };
+    try {
+      const retention = await this.conversationRetention();
+      if (typeof retention === "string") throw new Error("the retention window could not be read");
+      const { contentDays, deliveryDays } = resolveRetentionDays(this.env);
+      const now = Date.now();
+      const outcome = this.ctx.storage.transactionSync(() => {
+        this.sql.exec("UPDATE scheduled_sends SET status = 'pending' WHERE status = 'sending'");
+        const stopped = this.stopSends();
+        discardNotices(this.sql);
+        const erased = putBack(this.sql, restore.kept, now);
+        // Each keeps its own date, so taking this restore back does not repeat it.
+        for (const { digits, erased_at } of erased) this.eraseRows(digits, this.isRelay(), erased_at);
+        this.pruneExpired(now, contentDays, deliveryDays);
+        expireHeld(this.sql, now);
+        if (retention.days !== null) this.pruneConversationsBefore(conversationCutoff(now, retention.days));
+        // The alarm sweeps the rest at once, and deletes the files from R2.
+        this.sql.exec("DELETE FROM config WHERE key = ?", LAST_SWEEP_KEY);
+        return { ok: true as const, erased: erased.length, ...stopped };
+      });
+      await this.ctx.storage.setAlarm(now);
+      return outcome;
+    } catch (error) {
+      this.logWarn("restore", "settle-failed", error);
+      return { ok: false, reason: "settle_failed" };
+    }
   }
 
-  /** A control plane that does not answer three times lets the object start: a restore has just talked to it. */
+  /** Throws when the control plane does not answer: this may be data not settled yet. */
   private async pendingRestore(): Promise<PendingRestore | null> {
     for (let attempt = 1; ; attempt++) {
       try {
         return await getControlPlaneStub(this.env).pendingRestore(this.wabaIdForOps());
       } catch (error) {
-        if (attempt < 3) continue;
-        this.logWarn("restore", "lookup-failed", error);
-        return null;
+        if (attempt === 3) throw error;
+        await scheduler.wait(attempt * 100);
       }
     }
   }
@@ -3335,12 +3345,24 @@ export class EccosGateway extends DurableObject<Env> {
    * need no wamid join. Returns per-table counts so the operator can evidence
    * the erasure.
    */
-  async eraseByPhone(phone: string, storage?: StorageStamp, erasedAt = Date.now()): Promise<EraseByPhoneResult> {
+  async eraseByPhone(phone: string, storage?: StorageStamp): Promise<EraseByPhoneResult> {
     const key = customerKeyOf(phone);
     if (!key) {
       return { ok: false, error: "invalid phone number: expected at least 5 digits or a BSUID" };
     }
-    const relay = this.isRelay(storage);
+    const counts = this.eraseRows(key, this.isRelay(storage), Date.now());
+    // The R2 objects go in the same request, so a successful erasure has deleted
+    // its media. If R2 refuses, the tombstones keep the work queued: the alarm
+    // retries it, and an operator's retry of this call finishes it at once.
+    if (!(await this.purgeErasedMedia())) {
+      this.ctx.storage.setAlarm(Date.now() + MEDIA_RETRY_MS);
+      return { ok: false, error: MEDIA_RETRY_MESSAGE, retryable: true };
+    }
+    return { ok: true, phone: key, counts };
+  }
+
+  /** The erasure's rows, in one transaction; `purgeErasedMedia` then deletes the files. */
+  private eraseRows(key: string, relay: boolean, erasedAt: number): ErasureCounts {
     const counts: ErasureCounts = {
       inboundEventsDeleted: 0,
       outboundMessagesDeleted: 0,
@@ -3559,14 +3581,7 @@ export class EccosGateway extends DurableObject<Env> {
       this.sql.exec(`DELETE FROM conversation_reads WHERE wa_id IN ${JSON_IDS}`, waIdList);
       this.tombstoneUnreferencedMedia(mediaIds);
     });
-    // The R2 objects go in the same request, so a successful erasure has deleted
-    // its media. If R2 refuses, the tombstones keep the work queued: the alarm
-    // retries it, and an operator's retry of this call finishes it at once.
-    if (!(await this.purgeErasedMedia())) {
-      this.ctx.storage.setAlarm(Date.now() + MEDIA_RETRY_MS);
-      return { ok: false, error: MEDIA_RETRY_MESSAGE, retryable: true };
-    }
-    return { ok: true, phone: key, counts };
+    return counts;
   }
 
   /** Arms the alarm for now. Safe to call during alarm(): see `wakeArrived`. */
@@ -4794,20 +4809,20 @@ export class EccosGateway extends DurableObject<Env> {
    * the names of conversations it has removed. An app-state contact is the phone's
    * address book, not a conversation, so it stays with or without messages.
    */
-  /** False when the window could not be read. */
-  async pruneConversations(now: number): Promise<boolean> {
+  async pruneConversations(now: number): Promise<void> {
     const { wipes } = this;
     const retention = await this.conversationRetention();
     // After a wipe the window may be the previous owner's.
-    if (this.wipes !== wipes || typeof retention === "string") return false;
-    if (retention.days === null) return true;
-    const cutoff = conversationCutoff(now, retention.days);
+    if (this.wipes !== wipes || typeof retention === "string" || retention.days === null) return;
+    this.pruneConversationsBefore(conversationCutoff(now, retention.days));
+  }
+
+  private pruneConversationsBefore(cutoff: number): void {
     this.ctx.storage.transactionSync(() => {
       const mediaIds = this.mediaIdsOf(`at < ?`, cutoff);
       applyRules(this.sql, conversationRules(cutoff));
       this.tombstoneUnreferencedMedia(mediaIds);
     });
-    return true;
   }
 
   /** Media ids referenced by the messages matching `where`. Read before the rows go. */

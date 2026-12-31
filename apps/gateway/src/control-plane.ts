@@ -156,7 +156,7 @@ import {
 } from "./platform-notices";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR, SUSPENSION_COLUMNS, suspensionOf, validateSuspensionReason } from "./account-suspension";
-import { type PendingRestore, type RestoreOutcome, WABA_RESTORES_SCHEMA } from "./waba-restore";
+import { MAX_RESTORE_STARTS, type PendingRestore, RESTORE_PART_BYTES, type RestoreOutcome, WABA_RESTORES_SCHEMA } from "./waba-restore";
 import { WABA_SUSPENDED, WABA_SUSPENSIONS_SCHEMA, storeWabaSuspension, wabaSuspensionOf } from "./waba-suspension";
 import { BULK_PAUSE_COLUMNS, type BulkPauseLift, applyQualityPause, bulkPauseOf, isBulkPauseReason, liftPause, pauseFor368 } from "./bulk-pause";
 import {
@@ -2797,40 +2797,57 @@ export class EccosControlPlane extends DurableObject<Env> {
 
   /** Notes a restore of the WABA's object before it happens (`waba-restore.ts`). Throws while another is under way. */
   openRestore(wabaId: string, { token, accountId, undo, kept }: PendingRestore): void {
-    if (this.pendingRestore(wabaId)) throw new Error("a restore of this WABA is already under way");
-    this.sql.exec(
-      "INSERT OR REPLACE INTO waba_restores (waba_id, token, account_id, undo, kept, started_at) VALUES (?, ?, ?, ?, ?, ?)",
-      wabaId,
-      token,
-      accountId,
-      undo,
-      JSON.stringify(kept),
-      Date.now(),
-    );
+    if (this.lastRestore(wabaId)?.outcome === null) throw new Error("a restore of this WABA is already under way");
+    const bytes = new TextEncoder().encode(JSON.stringify(kept));
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM waba_restore_parts WHERE waba_id = ?", wabaId);
+      for (let i = 0; i * RESTORE_PART_BYTES < bytes.length; i++) {
+        const chunk = bytes.slice(i * RESTORE_PART_BYTES, (i + 1) * RESTORE_PART_BYTES);
+        this.sql.exec("INSERT INTO waba_restore_parts (waba_id, ordinal, chunk) VALUES (?, ?, ?)", wabaId, i, chunk.buffer);
+      }
+      this.sql.exec(
+        "INSERT OR REPLACE INTO waba_restores (waba_id, token, account_id, undo, started_at) VALUES (?, ?, ?, ?, ?)",
+        wabaId,
+        token,
+        accountId,
+        undo,
+        Date.now(),
+      );
+    });
   }
 
-  /** What the WABA's object asks each time it starts. */
+  /** What the WABA's object asks each time it starts, which counts the start. */
   pendingRestore(wabaId: string): PendingRestore | null {
     const row = this.sql
-      .exec("SELECT token, account_id, undo, kept, undoing FROM waba_restores WHERE waba_id = ? AND outcome IS NULL", wabaId)
+      .exec(
+        "UPDATE waba_restores SET starts = starts + 1 WHERE waba_id = ? AND outcome IS NULL RETURNING token, account_id, undo, undoing, starts",
+        wabaId,
+      )
       .toArray()[0];
     if (!row) return null;
+    const parts = this.sql.exec("SELECT chunk FROM waba_restore_parts WHERE waba_id = ? ORDER BY ordinal", wabaId).toArray();
+    const decoder = new TextDecoder();
+    const kept = parts.map((part) => decoder.decode(part.chunk as ArrayBuffer, { stream: true })).join("");
     return {
       token: row.token as string,
       accountId: row.account_id as string,
       undo: row.undo as string,
-      kept: JSON.parse(row.kept as string) as PendingRestore["kept"],
-      undoing: row.undoing as string | null,
+      kept: JSON.parse(kept) as PendingRestore["kept"],
+      undoing: (row.undoing as string | null) ?? (Number(row.starts) > MAX_RESTORE_STARTS ? "settle_failed" : null),
     };
   }
 
-  undoRestore(wabaId: string, reason: string): void {
-    this.sql.exec("UPDATE waba_restores SET undoing = ? WHERE waba_id = ? AND outcome IS NULL", reason, wabaId);
+  undoRestore(wabaId: string, token: string, reason: string): void {
+    this.sql.exec("UPDATE waba_restores SET undoing = ? WHERE waba_id = ? AND token = ? AND outcome IS NULL", reason, wabaId, token);
   }
 
   /** What was kept goes: it names people and holds the forwarding secret. The undo bookmark stays on record. */
-  closeRestore(wabaId: string, outcome: RestoreOutcome): void {
-    this.sql.exec("UPDATE waba_restores SET outcome = ?, kept = NULL WHERE waba_id = ? AND outcome IS NULL", JSON.stringify(outcome), wabaId);
+  closeRestore(wabaId: string, token: string, outcome: RestoreOutcome): void {
+    const closed = this.sql
+      .exec("UPDATE waba_restores SET outcome = ? WHERE waba_id = ? AND token = ? AND outcome IS NULL RETURNING 1", JSON.stringify(outcome), wabaId, token)
+      .toArray();
+    if (closed.length === 0) return;
+    this.sql.exec("DELETE FROM waba_restore_parts WHERE waba_id = ?", wabaId);
     console.warn(JSON.stringify({ level: "warn", area: "restore", event: "waba_restore_ended", wabaId, ...outcome }));
   }
 

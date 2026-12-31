@@ -1766,8 +1766,18 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
 
   /** Operator-only and outside `GatewayApi`: the bookmarks {@link restoreWaba} takes, and the WABA's last restore. Changes nothing. */
   async getRestorePoint(wabaId: string, accountId: string, at?: number) {
-    const id = await this.restorable(wabaId, accountId);
-    return { ...(await this.stubFor(id).restorePoint(at)), last: await getControlPlaneStub(this.env).lastRestore(id) };
+    const { wabaId: id } = await this.restorable(wabaId, accountId);
+    let failed: unknown;
+    const point = await this.stubFor(id)
+      .restorePoint(at)
+      .catch((error: unknown) => {
+        failed = error;
+        return { now: null, at: null };
+      });
+    const last = await getControlPlaneStub(this.env).lastRestore(id);
+    // An object that cannot finish a restore answers nobody: then say how it stands.
+    if (failed && last?.outcome !== null) throw failed;
+    return { ...point, last };
   }
 
   /**
@@ -1780,12 +1790,12 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     accountId: string,
     bookmark: string,
   ): Promise<{ undo: string; erased: number; scheduled: number; broadcasts: number }> {
-    const id = await this.restorable(wabaId, accountId);
+    const { wabaId: id, storage } = await this.restorable(wabaId, accountId);
     const token = crypto.randomUUID();
     console.warn(JSON.stringify({ level: "warn", area: "restore", event: "waba_restore_asked", accountId, wabaId: id, bookmark }));
     // The restart breaks this call, so its error means something only if nothing was noted.
     const error = await this.stubFor(id)
-      .beginRestore(bookmark, accountId, token)
+      .beginRestore(bookmark, accountId, token, storage)
       .then(
         () => null,
         (reason: unknown) => reason,
@@ -1805,13 +1815,13 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     throw new Error("the restore is still under way: ask for the restore point until it ends");
   }
 
-  private async restorable(wabaId: string, accountId: string): Promise<string> {
+  private async restorable(wabaId: string, accountId: string): Promise<{ wabaId: string; storage: StorageStamp }> {
     const account = requireAccountId(accountId, "accountId is required");
     const waba = await getControlPlaneStub(this.env).getWabaById(wabaId);
     if (waba?.accountId !== account) throw new Error("this account has no such WABA");
     if (waba.status !== "active" && waba.status !== "disconnected") throw new Error("this WABA is not connected yet");
     if (isRelayOnly(waba.storage)) throw new Error("a relay-only account keeps no history to restore");
-    return waba.wabaId;
+    return waba;
   }
 
   /**
