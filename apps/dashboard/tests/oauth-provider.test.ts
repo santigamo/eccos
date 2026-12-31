@@ -545,6 +545,8 @@ describe("client ID metadata documents", () => {
   for (const [name, path, form, error] of [
     ["token", "/api/auth/oauth2/token", { grant_type: "refresh_token", refresh_token: "x", client_id: CIMD_CLIENT_ID }, "invalid_grant"],
     ["token with a made-up code", "/api/auth/oauth2/token", { grant_type: "authorization_code", code: "x", client_id: CIMD_CLIENT_ID }, "invalid_grant"],
+    ["token with a client id over http", "/api/auth/oauth2/token", { grant_type: "authorization_code", code: "x", client_id: "http://agent.example.com/c.json" }, "invalid_client"],
+    ["token with another grant type", "/api/auth/oauth2/token", { grant_type: "client_credentials", client_id: CIMD_CLIENT_ID }, "unsupported_grant_type"],
     ["revoke", "/api/auth/oauth2/revoke", { token: "x", client_id: CIMD_CLIENT_ID }, "invalid_client"],
   ] as const) {
     test(`${name} never resolves a metadata document the authorization endpoint has not`, async () => {
