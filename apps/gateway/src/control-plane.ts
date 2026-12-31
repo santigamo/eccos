@@ -156,6 +156,7 @@ import {
 } from "./platform-notices";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR, SUSPENSION_COLUMNS, suspensionOf, validateSuspensionReason } from "./account-suspension";
+import { type PendingRestore, RESTORE_PART_BYTES, type RestoreOutcome, WABA_RESTORES_SCHEMA } from "./waba-restore";
 import { WABA_SUSPENDED, WABA_SUSPENSIONS_SCHEMA, storeWabaSuspension, wabaSuspensionOf } from "./waba-suspension";
 import { BULK_PAUSE_COLUMNS, type BulkPauseLift, applyQualityPause, bulkPauseOf, isBulkPauseReason, liftPause, pauseFor368 } from "./bulk-pause";
 import {
@@ -1053,6 +1054,7 @@ export class EccosControlPlane extends DurableObject<Env> {
       this.sql.exec(RETENTION_PASSES_SCHEMA);
       this.sql.exec(STORAGE_PURGES_SCHEMA);
       this.sql.exec(WABA_SUSPENSIONS_SCHEMA);
+      this.sql.exec(WABA_RESTORES_SCHEMA);
       this.sql.exec(META_CHECK_STATE_SCHEMA);
       const secretClaimColumns = this.sql.exec("PRAGMA table_info(secret_claims)").toArray();
       for (const column of SECRET_CLAIMS_ADDED_COLUMNS) {
@@ -2791,6 +2793,67 @@ export class EccosControlPlane extends DurableObject<Env> {
       .toArray()[0];
     if (!row) return null;
     return wabaAccessOf(row, phonesOf(wabaIdN, this.sql), storageOf(this.sql, row.account_id as string));
+  }
+
+  /** Notes a restore of the WABA's object before it happens (`waba-restore.ts`). Throws while another is under way. */
+  openRestore(wabaId: string, { token, accountId, undo, kept }: PendingRestore): void {
+    if (this.lastRestore(wabaId)?.outcome === null) throw new Error("a restore of this WABA is already under way");
+    const bytes = new TextEncoder().encode(JSON.stringify(kept));
+    this.ctx.storage.transactionSync(() => {
+      this.sql.exec("DELETE FROM waba_restore_parts WHERE waba_id = ?", wabaId);
+      for (let i = 0; i * RESTORE_PART_BYTES < bytes.length; i++) {
+        const chunk = bytes.slice(i * RESTORE_PART_BYTES, (i + 1) * RESTORE_PART_BYTES);
+        this.sql.exec("INSERT INTO waba_restore_parts (waba_id, ordinal, chunk) VALUES (?, ?, ?)", wabaId, i, chunk.buffer);
+      }
+      this.sql.exec(
+        "INSERT OR REPLACE INTO waba_restores (waba_id, token, account_id, undo, started_at) VALUES (?, ?, ?, ?, ?)",
+        wabaId,
+        token,
+        accountId,
+        undo,
+        Date.now(),
+      );
+    });
+  }
+
+  /** What the WABA's object asks each time it starts. */
+  pendingRestore(wabaId: string): PendingRestore | null {
+    const row = this.sql
+      .exec("SELECT token, account_id, undo, undoing FROM waba_restores WHERE waba_id = ? AND outcome IS NULL", wabaId)
+      .toArray()[0];
+    if (!row) return null;
+    const parts = this.sql.exec("SELECT chunk FROM waba_restore_parts WHERE waba_id = ? ORDER BY ordinal", wabaId).toArray();
+    const decoder = new TextDecoder();
+    const kept = parts.map((part) => decoder.decode(part.chunk as ArrayBuffer, { stream: true })).join("") + decoder.decode();
+    return {
+      token: row.token as string,
+      accountId: row.account_id as string,
+      undo: row.undo as string,
+      kept: JSON.parse(kept) as PendingRestore["kept"],
+      undoing: row.undoing as string | null,
+    };
+  }
+
+  undoRestore(wabaId: string, token: string, reason: string): void {
+    this.sql.exec("UPDATE waba_restores SET undoing = ? WHERE waba_id = ? AND token = ? AND outcome IS NULL", reason, wabaId, token);
+  }
+
+  /** What was kept goes: it names people and holds the forwarding secret. The undo bookmark stays on record. */
+  closeRestore(wabaId: string, token: string, outcome: RestoreOutcome): void {
+    const closed = this.sql
+      .exec("UPDATE waba_restores SET outcome = ? WHERE waba_id = ? AND token = ? AND outcome IS NULL RETURNING 1", JSON.stringify(outcome), wabaId, token)
+      .toArray();
+    if (closed.length === 0) return;
+    this.sql.exec("DELETE FROM waba_restore_parts WHERE waba_id = ?", wabaId);
+    console.warn(JSON.stringify({ level: "warn", area: "restore", event: "waba_restore_ended", wabaId, ...outcome }));
+  }
+
+  /** The WABA's last restore; `outcome` is null while it is under way. */
+  lastRestore(wabaId: string): { token: string; undo: string; startedAt: number; outcome: RestoreOutcome | null } | null {
+    const row = this.sql.exec("SELECT token, undo, started_at, outcome FROM waba_restores WHERE waba_id = ?", wabaId).toArray()[0];
+    if (!row) return null;
+    const outcome = row.outcome === null ? null : (JSON.parse(row.outcome as string) as RestoreOutcome);
+    return { token: row.token as string, undo: row.undo as string, startedAt: Number(row.started_at), outcome };
   }
 
   /** Whether the plan lets a disconnected WABA's numbers come back. */

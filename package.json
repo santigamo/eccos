@@ -38,6 +38,7 @@
     "lint": "biome lint .",
     "ops:billing": "node scripts/ops-billing.ts",
     "ops:capabilities": "node scripts/ops-capabilities.ts",
+    "ops:restore": "node scripts/ops-restore.ts",
     "ops:usage": "node scripts/ops-usage.ts",
     "ops:channel-accounts": "node --env-file-if-exists=$HOME/.config/umami-api/env scripts/ops-channel-accounts.ts",
     "ops:channels": "node --env-file-if-exists=$HOME/.config/umami-api/env scripts/ops-channels.ts",
