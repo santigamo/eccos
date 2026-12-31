@@ -102,9 +102,10 @@ such history.
 
 - **Auth D1:** `wrangler d1 time-travel restore eccos-auth --timestamp=<RFC 3339>`, from
   `apps/dashboard` with `-c wrangler.production.jsonc`.
-- **A Durable Object** (a WABA's, or the control plane): only its own code can do it, with
-  `ctx.storage.getBookmarkForTime()`, `onNextSessionRestoreBookmark()` and then `ctx.abort()`.
-  **Eccos has no call for this yet**, so a restore today needs a deploy that adds one.
+- **A WABA's Durable Object:** `bun run ops:restore`, which also repeats the erasures and refuses what may
+  not come back ([operations.md](./operations.md#restoring-a-wabas-data)).
+- **The control plane:** only its own code could do it, and it has no call for it: going back would
+  revive revoked keys for every customer.
 
 Rehearsed on 2026-12-31 on a temporary Worker and D1 with test data, then deleted:
 
@@ -117,11 +118,12 @@ Rehearsed on 2026-12-31 on a temporary Worker and D1 with test data, then delete
 What it taught:
 
 - **A time is approximate.** The state restored can be a minute or more older than the time asked for. A
-  bookmark is exact: note one (`getCurrentBookmark()`, `wrangler d1 time-travel info`) before a risky change.
+  bookmark is exact: note one (`GatewayRPC.getRestorePoint`, `wrangler d1 time-travel info`) before a risky change.
 - A database a few minutes old has no history yet, and right after a restore a time can lead back to the
   damaged state. Use the bookmark then.
-- **A restore brings back what was erased since.** Apply again every erasure by phone and every WABA
-  removal made after the chosen point, and never go back past the moment an account turned relay-only on.
+- **A restore brings back what was erased since.** `ops:restore` handles it. Any other restore must apply
+  again every erasure by phone and every WABA removal made after the chosen point, and never go back past
+  the moment an account turned relay-only on.
 
 ### Bun target (`bun:sqlite` file)
 
@@ -452,7 +454,8 @@ on again purges everything, what was stored in between included.
 ### What the purge does not reach
 
 Cloudflare can restore a Durable Object's SQLite storage to any point in the last **30 days** (point-in-time recovery),
-so what the purge deleted from it stays recoverable that way until the 30 days pass. Eccos has no code that does it.
+so what the purge deleted from it stays recoverable that way until the 30 days pass. Eccos
+refuses to restore a point from before the change of mode (`storage_mode_changed`).
 
 ## A removed WABA
 
