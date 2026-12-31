@@ -1,11 +1,32 @@
 import type { ConnectLinkSummary } from "@eccos/gateway-contract";
 import { z } from "zod";
-import { type Step, offer } from "./next";
+import { type Guidance, type Step, offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
 import { isoAt, isoTime } from "./time";
 
 /** The console's public connection page (apps/dashboard lib/connect-link/api.ts). */
 const CONNECT_LINK_PATH = "/connect";
+
+/**
+ * Where a person connects a number themselves: the console's Numbers page, which asks for their own
+ * sign-in, so no approval comes first. It opens the browser's active workspace, so the text names
+ * this connection's.
+ */
+export const connectInConsole = (deps: ToolDeps, actor: McpActor) => {
+  const check = actor.workspaceName ? `, check that the workspace shown is "${actor.workspaceName}"` : "";
+  return `A workspace owner or admin connects a number at ${deps.consoleOrigin}/numbers: give them that address to open in a browser, where they sign in to Eccos${check} and follow Meta's steps. You cannot do it for them.`;
+};
+
+export const AFTER_CONNECTING: Step[] = [
+  { tool: "numbers_list", call: "Once they have, call numbers_list to see the number." },
+  { tool: "connect_link_create", call: "Only if someone without access to this workspace has to connect it, call connect_link_create for a link to send them." },
+];
+
+/** `fact`, then how a person connects a number. No `nextTool`: the next move is theirs, in the browser. */
+export const connectNumber = (deps: ToolDeps, actor: McpActor, fact: string): Guidance => ({
+  detail: offer(deps, actor, `${fact} ${connectInConsole(deps, actor)}`, ...AFTER_CONNECTING).detail,
+  nextTool: null,
+});
 
 const linkState = z.enum(["pending", "opened", "connected", "unconfirmed", "expired"]);
 
@@ -90,10 +111,7 @@ export const connectLinkGet = defineTool({
         expiresAt: null,
         connectedPhone: null,
         createdByYou: null,
-        ...offer(deps, actor, "No connection link was ever made for this workspace.", {
-          tool: "connect_link_create",
-          call: "Call connect_link_create to make one.",
-        }),
+        ...connectNumber(deps, actor, "No connection link was ever made for this workspace."),
       };
     }
     return linkView(link, actor, deps);
@@ -207,7 +225,7 @@ export const connectSessionCreate = defineTool({
       const refused = SESSION_REFUSED[result.code];
       throw new ToolError(
         result.code === "platform_not_enabled"
-          ? offer(deps, actor, refused, { tool: "connect_link_create", call: "To connect a number to this workspace itself, call connect_link_create." }).detail
+          ? connectNumber(deps, actor, `${refused} It can still connect its own number.`).detail
           : refused,
         result.code,
       );

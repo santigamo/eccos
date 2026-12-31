@@ -2,17 +2,19 @@ import type { AccountWabaResource } from "@eccos/gateway-contract";
 import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  METADATA_URL,
   accountResources,
   activeWaba,
   call,
   connect,
+  CONNECT_IN_CONSOLE,
   consoleStub,
   errorOf,
   gatewayStub,
   grantToken,
   listedTools,
   makeActor,
+  METADATA_URL,
+  OR_SEND_A_LINK,
   postMcp,
   resetStubs,
   toolsCall,
@@ -140,14 +142,13 @@ describe("webhook_get", () => {
       source: "account",
       hasSecret: true,
       lastForward: null,
-      detail:
-        "The account's webhook is set, so every number connected later forwards its events there, signed in the x-eccos-signature header. Call connect_link_create and give the person the link to connect a number.",
-      nextTool: "connect_link_create",
+      detail: `The account's webhook is set, so every number connected later forwards its events there, signed in the x-eccos-signature header. ${CONNECT_IN_CONSOLE}${OR_SEND_A_LINK}`,
+      nextTool: null,
     });
     expect(JSON.stringify(result)).not.toContain("whsec_never");
   });
 
-  it("says no webhook is set before any WABA when the account has none, and that a number needs a connection link", async () => {
+  it("says no webhook is set before any WABA when the account has none, and where a number is connected", async () => {
     await gatewayStub.seed("acct-a", { resources: accountResources("acct-a") });
     const client = await connect(await grantToken(operator(), ["eccos:view", "eccos:operate"]));
     const result = await structuredOf(client, "webhook_get");
@@ -157,13 +158,10 @@ describe("webhook_get", () => {
     await owner.close();
 
     expect(result).toMatchObject({ wabaId: null, url: null, source: null, hasSecret: false, nextTool: null });
-    expect(result.detail).toBe(
-      "No webhook is set and no WhatsApp Business account is connected yet. A workspace owner or admin sets it on the console's Webhooks screen. Connecting a number takes a connection link. This connection acts for an operator, and administer needs an admin or above in this workspace. Ask such a person to do this in the Eccos console.",
-    );
-    expect(offered).toMatchObject({ source: null, nextTool: "connect_link_create" });
-    expect(offered.detail).toBe(
-      "No webhook is set and no WhatsApp Business account is connected yet. A workspace owner or admin sets it on the console's Webhooks screen. Call connect_link_create and give the person the link to connect a number.",
-    );
+    const none = `No webhook is set and no WhatsApp Business account is connected yet. A workspace owner or admin sets it on the console's Webhooks screen. ${CONNECT_IN_CONSOLE}`;
+    expect(result.detail).toBe(none);
+    expect(offered).toMatchObject({ source: null, nextTool: null });
+    expect(offered.detail).toBe(`${none}${OR_SEND_A_LINK}`);
   });
 
   it("returns the account's webhook without a wabaId on several WABAs, with or without one set", async () => {

@@ -1,15 +1,17 @@
 import type { Client } from "@modelcontextprotocol/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  METADATA_URL,
   accountResources,
   call,
   connect,
+  CONNECT_IN_CONSOLE,
   consoleStub,
   gatewayStub,
   grantToken,
   listedTools,
   makeActor,
+  METADATA_URL,
+  OR_SEND_A_LINK,
   postMcp,
   resetStubs,
   toolsCall,
@@ -210,8 +212,8 @@ describe("connect_link_get", () => {
       expiresAt: null,
       connectedPhone: null,
       createdByYou: null,
-      detail: "No connection link was ever made for this workspace. Call connect_link_create to make one.",
-      nextTool: "connect_link_create",
+      detail: `No connection link was ever made for this workspace. ${CONNECT_IN_CONSOLE}${OR_SEND_A_LINK}`,
+      nextTool: null,
     });
   });
 
@@ -287,7 +289,7 @@ describe("connect_session_create", () => {
   });
 
   it.each([
-    ["platform_not_enabled", /^This workspace is not enabled as a platform, so it cannot create connect sessions/],
+    ["platform_not_enabled", /^This workspace is not enabled as a platform, so it cannot create connect sessions.* connects a number at http:\/\/localhost:3000\/numbers/],
     ["return_url_not_allowed", /^returnUrl must be an https URL on the workspace's return origin, as set in the console's Webhooks screen\./],
     ["return_origin_not_set", /^This workspace has no return origin yet.*console's Webhooks screen/],
     ["account_suspended", /^Eccos suspended this workspace, so no number can be connected\./],

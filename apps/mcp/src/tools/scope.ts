@@ -1,6 +1,7 @@
 import type { AccountWabaResource } from "@eccos/gateway-contract";
 import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { z } from "zod";
+import { connectNumber } from "./connect";
 import { reconnectAdvice, whyDisconnected } from "./disconnect";
 import { type Step, offer } from "./next";
 import { type McpActor, ToolError, type ToolDeps } from "./registry";
@@ -41,13 +42,7 @@ export async function ownedWaba(
   const refuse = refusal(deps, actor);
   const wabas = listed ?? (await deps.for("view").gateway.listAccountResources(actor.accountId)).wabas;
   if (wabas.length === 0) {
-    throw refuse(
-      "No WhatsApp Business account is connected to this workspace yet.",
-      {
-        tool: "connect_link_create",
-        call: "Call connect_link_create and give the person the link.",
-      },
-    );
+    throw new ToolError(connectNumber(deps, actor, "No WhatsApp Business account is connected to this workspace yet.").detail);
   }
   const ids = wabas.map((waba) => waba.wabaId).sort();
   if (wabaId !== undefined && !ids.includes(wabaId)) {

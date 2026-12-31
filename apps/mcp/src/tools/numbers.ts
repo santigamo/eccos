@@ -1,5 +1,6 @@
 import type { AccountWabaResource, CoexistenceResource, CopilotSyncCode, WabaHealthReason } from "@eccos/gateway-contract";
 import { z } from "zod";
+import { connectNumber } from "./connect";
 import { reconnectAdvice, whyDisconnected } from "./disconnect";
 import { subscriptionNeeded } from "./billing";
 import { type Guidance, type Step, offer } from "./next";
@@ -171,10 +172,7 @@ export const numbersList = defineTool({
     if (wabas.length === 0) {
       return {
         wabas: [],
-        ...offer(deps, actor, "No WhatsApp number is connected.", {
-          tool: "connect_link_create",
-          call: "Call connect_link_create and give the person the link; they connect a number through Embedded Signup.",
-        }),
+        ...connectNumber(deps, actor, "No WhatsApp number is connected."),
       };
     }
     const rows = wabas

@@ -3,7 +3,18 @@ import type { AccountResources } from "@eccos/gateway-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { AgentAction, MemberRole } from "@eccos/console-contract";
 import { RELAY_ONLY_NOTE } from "../../src/tools/storage";
-import { ALL_SCOPES, activeWaba, connect, consoleStub, gatewayStub, grantToken, makeActor, resetStubs } from "./helpers";
+import {
+  activeWaba,
+  ALL_SCOPES,
+  connect,
+  CONNECT_IN_CONSOLE,
+  consoleStub,
+  gatewayStub,
+  grantToken,
+  makeActor,
+  OR_SEND_A_LINK,
+  resetStubs,
+} from "./helpers";
 
 beforeEach(resetStubs);
 
@@ -96,7 +107,8 @@ describe("workspace_get", () => {
           },
         ],
       },
-      detail: "Setup steps left: subscription, number, webhook, api_key, template. Next: the subscription step.",
+      detail:
+        "Setup steps left: subscription, number, webhook, api_key, template. Next, the subscription step: A subscription is required before a number can be connected. A workspace owner or admin subscribes on the console's Billing page (http://localhost:3000/billing), in a browser; you cannot do it for them. Once they have, call billing_get to confirm.",
       nextTool: "billing_get",
     });
   });
@@ -267,10 +279,12 @@ describe("workspace_get", () => {
     await gatewayStub.seed("acct-a", { resources: account("acct-a") });
     await consoleStub.setBilling("acct-a", OPEN);
     const client = await connect(await grantToken(makeActor()));
-    const steps = ((await workspaceGet(client)).structuredContent as { setup: { steps: { nextTool: unknown }[] } }).setup.steps;
+    const result = (await workspaceGet(client)).structuredContent as { detail: string; setup: { steps: { nextTool: unknown }[] } };
     await client.close();
 
-    expect(steps.map((step) => step.nextTool)).toEqual([null, "connect_link_create", null, "api_key_create", null]);
+    expect(result.setup.steps.map((step) => step.nextTool)).toEqual([null, "numbers_list", null, "api_key_create", null]);
+    // The first thing a new person needs is in the summary itself.
+    expect(result.detail).toContain(`Next, the number step: No WhatsApp number is connected. ${CONNECT_IN_CONSOLE}${OR_SEND_A_LINK}`);
   });
 
   it("follows every active WABA, naming the ones without a webhook or an approved template", async () => {
@@ -309,10 +323,8 @@ describe("workspace_get", () => {
       .setup.steps;
     await client.close();
 
-    expect(steps.map((step) => step.nextTool)).toEqual([null, null, null, null, null]);
-    expect(steps.find((step) => step.id === "number")?.detail).toBe(
-      "No WhatsApp number is connected. This connection acts for an operator, and administer needs an admin or above in this workspace. Ask such a person to do this in the Eccos console.",
-    );
+    expect(steps.map((step) => step.nextTool)).toEqual([null, "numbers_list", null, null, null]);
+    expect(steps.find((step) => step.id === "number")?.detail).toBe(`No WhatsApp number is connected. ${CONNECT_IN_CONSOLE}`);
     expect(steps.find((step) => step.id === "api_key")).toMatchObject({ state: "unknown", count: null });
     expect(steps.find((step) => step.id === "api_key")?.detail).toBe(
       "API keys are not shown to this connection. This connection acts for an operator, and administer needs an admin or above in this workspace. Ask such a person to do this in the Eccos console.",

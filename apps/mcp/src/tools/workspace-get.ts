@@ -4,6 +4,7 @@ import { selectWaba } from "@eccos/gateway-contract/select-waba";
 import { z } from "zod";
 import { forbiddenMessage } from "../permissions";
 import { AFTER_SUBSCRIBING, subscribeInConsole } from "./billing";
+import { AFTER_CONNECTING, connectInConsole } from "./connect";
 import { type NextTool, type Step, callable, offer } from "./next";
 import { type McpActor, type ToolDeps, actorRef, defineTool, isElevated } from "./registry";
 import { RELAY_ONLY_NOTE, storageMode, withNote } from "./storage";
@@ -77,7 +78,7 @@ function subscriptionStep(result: BillingResult | null, actor: McpActor, deps: T
 }
 
 /** The console's rule (lib/setup-checklist.ts): done with an active WABA, in progress with any WABA. */
-function numberStep(wabas: AccountWabaResource[], subscription: Draft): Draft {
+function numberStep(wabas: AccountWabaResource[], subscription: Draft, actor: McpActor, deps: ToolDeps): Draft {
   const active = wabas.filter((waba) => waba.status === "active");
   const count = active.reduce((sum, waba) => sum + waba.phones.length, 0);
   if (active.length > 0) {
@@ -93,19 +94,10 @@ function numberStep(wabas: AccountWabaResource[], subscription: Draft): Draft {
       blockedBy: null,
     };
   }
-  return {
-    id: "number",
-    count,
-    state: "todo",
-    fact: "No WhatsApp number is connected.",
-    next: [
-      {
-        tool: "connect_link_create",
-        call: "Call connect_link_create and give the person the link; they connect a number through Embedded Signup.",
-      },
-    ],
-    blockedBy: subscription.state === "todo" ? "subscription" : null,
-  };
+  const none = { id: "number", count, state: "todo" } as const;
+  const fact = "No WhatsApp number is connected.";
+  if (subscription.state === "todo") return { ...none, fact, blockedBy: "subscription" };
+  return { ...none, fact: `${fact} ${connectInConsole(deps, actor)}`, next: AFTER_CONNECTING, blockedBy: null };
 }
 
 /**
@@ -273,7 +265,7 @@ export const workspaceGet = defineTool({
     const subscription = subscriptionStep(billing, actor, deps);
     const steps = [
       subscription,
-      numberStep(resources.wabas, subscription),
+      numberStep(resources.wabas, subscription, actor, deps),
       webhookStep(checked, accountWebhook, note, webhookRest),
       apiKeyStep(keys ? keys.filter((key) => key.revokedAt === null).length : null, actor),
       templateStep(checked, note, rest("templates_list", "see its approved templates")),
@@ -296,7 +288,7 @@ export const workspaceGet = defineTool({
       detail: withNote(
         complete
           ? `Setup is complete${unchecked > 0 ? ` for the ${probed.length} active WABAs checked` : ""}.${uncheckedNote}`
-          : `Setup steps left: ${pending.map((s) => s.id).join(", ")}.${pendingNext ? ` Next: the ${pendingNext.id} step.` : " See each step's detail for who can do it."}${uncheckedNote}`,
+          : `Setup steps left: ${pending.map((s) => s.id).join(", ")}.${pendingNext ? ` Next, the ${pendingNext.id} step: ${pendingNext.detail}` : " See each step's detail for who can do it."}${uncheckedNote}`,
         mode === "relay" ? RELAY_ONLY_NOTE : "",
       ),
       nextTool: next?.nextTool ?? null,

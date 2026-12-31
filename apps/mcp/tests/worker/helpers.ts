@@ -249,3 +249,10 @@ export function errorOf(result: CallResult): string {
 export async function listedTools(client: Client): Promise<string[]> {
   return (await client.listTools()).tools.map((tool) => tool.name).sort();
 }
+
+/** What a tool says when no number is connected: the page a person opens themselves, with no approval first. */
+export const CONNECT_IN_CONSOLE =
+  "A workspace owner or admin connects a number at http://localhost:3000/numbers: give them that address to open in a browser, where they sign in to Eccos, check that the workspace shown is \"Shop\" and follow Meta's steps. You cannot do it for them. Once they have, call numbers_list to see the number.";
+/** Added for a connection that may make a link for someone else. */
+export const OR_SEND_A_LINK =
+  " Only if someone without access to this workspace has to connect it, call connect_link_create for a link to send them.";
