@@ -1,36 +1,31 @@
 ---
 title: WhatsApp in Claude with Eccos
-description: "Add Eccos to Claude on the web and Claude Desktop as a custom connector, sign in to your workspace, and ask Claude to set up and check your WhatsApp."
+description: "Add Eccos to Claude from the connectors directory, sign in to your workspace, and ask Claude to set up and check your WhatsApp on the web, desktop or phone."
 ---
 
-Add Eccos once as a custom connector. It then works in Claude on the web and in Claude Desktop.
+Eccos is in [Claude's connectors directory](https://claude.ai/directory/connectors/eccos). Add it once and it works in Claude on the web, in
+Claude Desktop and in the mobile app.
 
-Source: [Get started with custom connectors using remote MCP](https://support.claude.com/en/articles/11175166-getting-started-with-custom-connectors-using-remote-mcp)
-(Claude Help Center). Custom connectors work on every Claude plan; the Free plan allows one.
-
-These steps follow Claude's help article. We have not yet walked through them against
-`mcp.eccos.chat` ourselves; if a label differs, trust what Claude shows.
+Source: [Get started with connectors](https://claude.com/docs/connectors/getting-started) (Claude
+docs). Eccos carries the **Community** label:
+[what the labels mean](https://claude.com/docs/connectors/verification).
 
 ## Add Eccos
 
-**Pro or Max (your own account)**
+**Your own account**
 
-1. Open **Customize > Connectors**.
-2. Choose **+ Add**, then **Add custom connector**.
-3. Paste `https://mcp.eccos.chat/mcp` and press **Continue**.
-4. Keep the suggested name or call it Eccos.
-5. Under **Sign-in method**, choose **OAuth**, then **Automatic registration (DCR)**.
-6. Press **Add**.
+1. Open [Eccos in the directory](https://claude.ai/directory/connectors/eccos), or search for Eccos in
+   [Claude's connectors](https://claude.ai/customize/connectors).
+2. Press **Connect to Claude** or **Add**, whichever the page shows.
 
 **Team or Enterprise**
 
-Only an Owner or Primary Owner can add a connector for the organization:
+An Owner presses **Connect for your team** on the same page, which adds Eccos for the organization.
+Until then, members may see **Request** instead. Each person, the Owner included, then presses
+**Connect to Claude** and signs in to Eccos with their own account.
 
-1. Open **Organization settings > Connectors** and press **Add**.
-2. Hover over **Custom**, choose **Web**, then follow steps 3 to 6 above.
-
-Everyone else then opens **Customize > Connectors**, finds Eccos (it usually has a **Custom**
-label) and presses **Connect**. Each person signs in to Eccos with their own account.
+**If you self-host Eccos,** the directory entry is not yours: it connects to Eccos Cloud. Add your own
+MCP server's URL as a [custom connector](https://claude.com/docs/connectors/custom/add-unlisted).
 
 ## Sign in
 
@@ -40,16 +35,16 @@ until you revoke it.
 
 ## Use it
 
-In a chat, press **+** at the lower left, choose **Connectors** and switch Eccos on. Then ask in
-your own words, for example:
+In a chat, press **+** in the message box, find Eccos under **Connectors** or **Plugins** and check it
+is on. Then ask in your own words, for example:
 
-- "What's left to set up in Eccos?"
+- "What's my next step in Eccos?"
 - "Give me the link to connect our WhatsApp number."
 - "Create a template to remind patients of their appointment, in Spanish, and tell me when Meta
   approves it."
 - "Send that reminder to my phone, +34 600 000 000, as a test."
 
-Claude asks before it uses a tool; you can choose **Allow always** for the read-only ones. Keep
+Claude can ask before it uses a tool; you can choose **Always allow** for the read-only ones. Keep
 approving each send yourself: it reaches a real phone and Meta charges for it.
 
 When Claude asks for a sensitive action, such as making the connection link, it shows you an

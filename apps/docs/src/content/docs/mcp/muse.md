@@ -12,7 +12,7 @@ Platform).
 
 We have not yet walked through these steps against `mcp.eccos.chat` ourselves, and Meta does not
 say whether a custom connector can open a sign-in page like Eccos's. If Muse shows something
-different, trust what Muse shows, and tell us at santi@eccos.chat.
+different, trust what Muse shows, and tell us at support@eccos.chat.
 
 ## Add Eccos as a custom connector
 

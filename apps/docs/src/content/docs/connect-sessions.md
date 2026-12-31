@@ -10,7 +10,7 @@ back to your site once Meta's signup is done.
 ## Permission
 
 Connect sessions are enabled per account by Eccos: ask support
-([santi@eccos.chat](mailto:santi@eccos.chat)) to enable your account as a platform. Until then, `POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
+([support@eccos.chat](mailto:support@eccos.chat)) to enable your account as a platform. Until then, `POST /v1/connect-sessions` answers `403` `{"ok":false,"error":"platform_not_enabled"}`.
 
 Then set your return origin in the console, under **Webhooks**: the one `https` origin your
 customers come back to, such as `https://app.example.com`, with no path. An owner or admin sets it;
