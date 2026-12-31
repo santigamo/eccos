@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import type { FunnelMailInput } from "@eccos/gateway-contract/funnel-mail";
 import { CaptureMailSender, MailProviderError, TEMPLATE_VARIABLES, type MailSender } from "../src/auth/mail";
 import { funnelDeps, funnelMailSender, funnelRecipients, sendFunnelEmail, type FunnelDeps } from "../src/server/funnel-mail";
+import { NOT_CONNECTED_DELAY_MS, NOT_CONNECTED_FROM, NOT_CONNECTED_WINDOW_MS, runNotConnected } from "../src/server/funnel-not-connected";
 import { noteConnectError, RECOVERY_DELAY_MS, runDueRecoveries, scheduleRecovery } from "../src/server/funnel-recovery";
 
 import { FUNNEL_TEMPLATES } from "../src/server/funnel-templates";
@@ -44,6 +45,7 @@ function deps(overrides: Partial<FunnelDeps> = {}): FunnelDeps {
       getOrganizationAccountLink: async (org: string) => (org === "org_1" ? { accountId: "acc_1", status: "active" } : null),
       listAccountResources: async () => ({ phones }) as never,
       getAccountBilling: async () => ({ billingStatus }) as never,
+      getConnectLink: async () => null,
     },
     ...overrides,
   };
@@ -52,6 +54,7 @@ function deps(overrides: Partial<FunnelDeps> = {}): FunnelDeps {
 beforeEach(() => {
   sqlite = new Database(":memory:");
   sqlite.exec(`create table "user" ("id" text primary key, "name" text, "email" text, "emailVerified" integer, "locale" text, "timeZone" text);
+    create table "organization" ("id" text primary key, "createdAt" text);
     create table "member" ("id" text primary key, "organizationId" text, "userId" text, "role" text);`);
   sqlite.exec(readFileSync(new URL("../migrations/0007_funnel_mail.sql", import.meta.url), "utf8"));
   const user = sqlite.prepare(`insert into "user" values (?, ?, ?, ?, null, null)`);
@@ -199,6 +202,84 @@ describe("idempotency", () => {
     expect(await sendFunnelEmail(deps(), paused)).toEqual({ status: "skipped", reason: "subscribed" });
     billingStatus = "paused";
     expect(await sendFunnelEmail(deps(), paused)).toEqual({ status: "sent", recipients: 2 });
+  });
+});
+
+describe("not connected", () => {
+  const signedUp = (org: string, at: number, ...owners: string[]) => {
+    sqlite.query(`insert into "organization" values (?, ?)`).run(org, new Date(at).toISOString());
+    for (const user of owners) sqlite.query(`insert into "member" values (?, ?, ?, 'owner')`).run(`${org}:${user}`, org, user);
+  };
+  const run = (now: number, wabas: unknown[] = [], linkState: string | null = null) =>
+    runNotConnected(
+      deps({
+        now: () => now,
+        gateway: {
+          getOrganizationAccountLink: async (org: string) => ({ accountId: `acc_${org}`, status: "active" }) as never,
+          listAccountResources: async () => ({ wabas }) as never,
+          getAccountBilling: async () => null as never,
+          getConnectLink: async () => (linkState ? { state: linkState } : null) as never,
+        },
+      }),
+    );
+  const LATER = NOT_CONNECTED_FROM + 30 * 24 * HOUR;
+
+  test("writes once, the day after sign-up, to a workspace that never tried", async () => {
+    signedUp("org_1", LATER);
+    await run(LATER + NOT_CONNECTED_DELAY_MS - 1);
+    expect(mail.sent).toHaveLength(0);
+    await run(LATER + NOT_CONNECTED_DELAY_MS);
+    expect(mail.sent.map((m) => m.to)).toEqual(["marta@clinicanorte.es", "leo@clinicanorte.es"]);
+    expect(mail.sent[0]).toMatchObject({ template: "funnel-not-connected", variables: { name: "Marta", url: "https://console.eccos.chat/numbers" } });
+    await run(LATER + NOT_CONNECTED_DELAY_MS + HOUR);
+    expect(mail.sent).toHaveLength(2);
+  });
+
+  test("starts after the holidays, with who signed up in the week before, and no one older", async () => {
+    signedUp("org_1", NOT_CONNECTED_FROM - 3 * 24 * HOUR);
+    signedUp("org_old", NOT_CONNECTED_FROM - NOT_CONNECTED_WINDOW_MS, "u3");
+    await run(NOT_CONNECTED_FROM - 1);
+    expect(mail.sent).toHaveLength(0);
+    await run(NOT_CONNECTED_FROM);
+    expect(mail.sent.map((m) => m.to)).toEqual(["marta@clinicanorte.es", "leo@clinicanorte.es"]);
+  });
+
+  test("leaves out who tried to connect, in this workspace or another of theirs", async () => {
+    signedUp("org_1", LATER);
+    signedUp("org_2", LATER - 90 * 24 * HOUR, "u1");
+    await scheduleRecovery(d1(sqlite), { accountId: "acc_org_2", organizationId: "org_2" }, LATER);
+    await run(LATER + NOT_CONNECTED_DELAY_MS);
+    expect(mail.sent).toHaveLength(0);
+  });
+
+  test("leaves out a workspace with a WhatsApp account, or with a link waiting to be used", async () => {
+    signedUp("org_1", LATER);
+    await run(LATER + NOT_CONNECTED_DELAY_MS, [{ wabaId: "waba-1" }]);
+    await run(LATER + NOT_CONNECTED_DELAY_MS, [], "pending");
+    await run(LATER + NOT_CONNECTED_DELAY_MS, [], "opened");
+    expect(mail.sent).toHaveLength(0);
+    await run(LATER + NOT_CONNECTED_DELAY_MS, [], "expired");
+    expect(mail.sent).toHaveLength(2);
+  });
+
+  test("writes once to who owns two new workspaces", async () => {
+    signedUp("org_a", LATER, "u3");
+    signedUp("org_b", LATER, "u3");
+    await run(LATER + NOT_CONNECTED_DELAY_MS);
+    await run(LATER + NOT_CONNECTED_DELAY_MS + HOUR);
+    expect(mail.sent.map((m) => m.to)).toEqual(["ana@clinicanorte.es"]);
+  });
+
+  test("a failed send is tried again on the next run", async () => {
+    signedUp("org_1", LATER);
+    const send = mail.sendTemplate.bind(mail);
+    mail.sendTemplate = async () => {
+      throw new MailProviderError("quota_exceeded", "quota");
+    };
+    await run(LATER + NOT_CONNECTED_DELAY_MS);
+    mail.sendTemplate = send;
+    await run(LATER + NOT_CONNECTED_DELAY_MS + HOUR);
+    expect(mail.sent).toHaveLength(2);
   });
 });
 

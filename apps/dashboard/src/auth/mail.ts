@@ -66,6 +66,7 @@ export const CONNECT_LINK_CONNECTED_VARIABLES = ["workspace", "note", "url"] as 
 export const CONNECT_LINK_FAILED_VARIABLES = ["workspace", "reason", "url"] as const;
 /** The funnel emails from Santi (src/server/funnel-templates.ts). Every value is a sentence or a date the console writes. */
 export const FUNNEL_RECOVERY_VARIABLES = ["name", "situation", "url"] as const;
+export const FUNNEL_NOT_CONNECTED_VARIABLES = ["name", "url"] as const;
 export const FUNNEL_ACTIVATED_VARIABLES = ["name", "first_message", "phone", "window_ends", "url"] as const;
 export const FUNNEL_WINDOW_ENDING_VARIABLES = ["name", "window_ends", "url"] as const;
 export const FUNNEL_PAUSED_VARIABLES = ["name", "opening", "url"] as const;
@@ -85,6 +86,7 @@ export const TEMPLATE_VARIABLES: Record<MailTemplate, readonly string[]> = {
   "connect-link-connected": CONNECT_LINK_CONNECTED_VARIABLES,
   "connect-link-failed": CONNECT_LINK_FAILED_VARIABLES,
   "funnel-recovery": FUNNEL_RECOVERY_VARIABLES,
+  "funnel-not-connected": FUNNEL_NOT_CONNECTED_VARIABLES,
   "funnel-activated": FUNNEL_ACTIVATED_VARIABLES,
   "funnel-window-ending": FUNNEL_WINDOW_ENDING_VARIABLES,
   "funnel-paused": FUNNEL_PAUSED_VARIABLES,

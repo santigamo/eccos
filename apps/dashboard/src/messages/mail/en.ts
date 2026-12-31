@@ -18,6 +18,7 @@ export interface TemplateCopy {
 
 export type MailTemplateKey =
   | "funnel-recovery"
+  | "funnel-not-connected"
   | "funnel-activated"
   | "funnel-window-ending"
   | "funnel-paused"
@@ -281,6 +282,18 @@ Eccos - the official WhatsApp Cloud API, on infrastructure you own.
         {
           p: "Hit a snag? Reply to this email and I'll help you myself. And if Eccos was not what you were looking for, it helps me to know that too.",
         },
+      ],
+    },
+    "funnel-not-connected": {
+      subject: "Can I help you connect your number?",
+      blocks: [
+        { p: "Hi {{name}}," },
+        { p: "I'm Santi, I built Eccos. Thanks for giving it a go 😄" },
+        {
+          p: "I saw you haven't connected your WhatsApp number yet. You do it in the browser, ideally on a computer: [open Numbers]({{url}}) and follow the steps. You connect your first number without a card, and you only pay once it works.",
+          text: "I saw you haven't connected your WhatsApp number yet. You do it in the browser, ideally on a computer: open Numbers ({{url}}) and follow the steps. You connect your first number without a card, and you only pay once it works.",
+        },
+        { p: "If it wasn't what you were looking for, it helps me to know that too. What could I do to make it easier for you to use?" },
       ],
     },
     "funnel-activated": {

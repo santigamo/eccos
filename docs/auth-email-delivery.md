@@ -307,8 +307,8 @@ each, ready for `PUT …/transactional/templates`.
 
 **One provider template per language.** English keeps the bare name (`verify-email`); the others
 carry the language (`verify-email-es`, `funnel-paused-pt`). Every language has the same
-variable set as its English one, so `TEMPLATE_VARIABLES` stays one table. Fifteen emails, four
-languages: 60 templates. The funnel's 32 go on the funnel key's allowlist, the other 28 on the auth key's.
+variable set as its English one, so `TEMPLATE_VARIABLES` stays one table. Sixteen emails, four
+languages: 64 templates. The funnel's 36 go on the funnel key's allowlist, the other 28 on the auth key's.
 
 **A language not registered yet does not cost the message.** If the provider answers
 `template_not_found` or `template_not_allowed` for a non-English template, the adapter logs
@@ -329,7 +329,7 @@ degrades to English instead of failing sign-ups.
 > `santi@eccos.chat`). After syncing the one document, update each key's allowlist:
 > `bun run mail:templates -- --allowlist auth` (28 ids: the account mails and the two
 > connection-link mails, in four languages) and
-> `bun run mail:templates -- --allowlist funnel` (the 32 funnel ids).
+> `bun run mail:templates -- --allowlist funnel` (the 36 funnel ids).
 
 **Which language.** The request's (its `eccos-locale` cookie, else a supported language in
 `Accept-Language`), else `user.locale`, else English (`mailLocale` in `src/auth/mail.ts`).
@@ -346,8 +346,8 @@ holder's. Migration `0008_user_locale.sql` adds the column.
 
 ## Funnel emails (eccos-dbb3.4)
 
-Eight emails from Santi to a workspace's **owners and admins with a verified
-address**: `funnel-recovery`, `funnel-activated`, `funnel-window-ending`,
+Nine emails from Santi to a workspace's **owners and admins with a verified
+address**: `funnel-recovery`, `funnel-not-connected`, `funnel-activated`, `funnel-window-ending`,
 `funnel-paused`, `funnel-activation-nudge`, `funnel-never-activated`, `funnel-alert`,
 `funnel-cancelled`. Copy is from Paper "4 · Emails"
 (the day-2 nudge from eccos-vocc.16, the cancellation note from eccos-lvqk); the
@@ -384,6 +384,7 @@ counts as already sent.
 | Email | Who triggers it | When |
 |---|---|---|
 | `funnel-recovery` | the console cron | `startConnect` writes a row due 2 h after the **first** try; Embedded Signup session events with an error code store it as the cause (3441067, 3441069, 3441075, 1690114 get a cause sentence). Every cron run sends due rows, or settles them unsent if the account has a number by then. The cron is hourly, so it lands 2 to 3 h after the try. |
+| `funnel-not-connected` | the console cron | 24 h after a workspace is created, and never once it is a week old, if nobody tried to connect a number: no WhatsApp account, no connection link pending or opened, and no other funnel email in any workspace of its owner. Starts on 4 January 2027 (`NOT_CONNECTED_FROM`) |
 | `funnel-activated` | gateway (dbb3.2) | at activation: first 2xx webhook delivery or first outbound delivered |
 | `funnel-window-ending` | gateway (dbb3.2) | 48 h after activation (24 h left). Skipped unless the account is still `setup` |
 | `funnel-paused` | gateway (dbb3.2) | when it pauses the account: window ended, or day 14 never activated, and never sooner than 24 h after the warning (an account whose deadline passed unwarned gets the warning first, with a date a day out). Skipped unless the account is still `paused` |
