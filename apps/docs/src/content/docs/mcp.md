@@ -235,7 +235,8 @@ reference for good, or forwards many stored events at once. A host asks you ever
 | You say | The assistant uses |
 | --- | --- |
 | "What's left to set up in Eccos?" | `workspace_get` |
-| "Give me the link to connect our WhatsApp number." | `connect_link_create`, then `connect_link_get` |
+| "Connect our WhatsApp number." | `workspace_get`, which gives you the page of Eccos to open; then `numbers_list` |
+| "Give me a link so our agency can connect our number." | `connect_link_create`, then `connect_link_get` |
 | "Is our number connected yet?" | `numbers_list` |
 | "Is WhatsApp working? Are messages arriving?" | `number_health_get` |
 | "Create a Spanish appointment reminder: Hola {{1}}, te recordamos tu cita el {{2}}." | `template_create` |

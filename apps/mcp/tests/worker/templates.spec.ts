@@ -3,7 +3,18 @@ import type { AgentAction } from "@eccos/console-contract";
 import type { AccountResources, AccountWabaResource } from "@eccos/gateway-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AccountFixture } from "../stubs/gateway";
-import { activeWaba, connect, gatewayStub, grantToken, makeActor, postMcp, resetStubs, toolsCall } from "./helpers";
+import {
+  activeWaba,
+  connect,
+  CONNECT_IN_CONSOLE,
+  gatewayStub,
+  grantToken,
+  makeActor,
+  OR_SEND_A_LINK,
+  postMcp,
+  resetStubs,
+  toolsCall,
+} from "./helpers";
 
 const ORDER_UPDATE = {
   id: "900100",
@@ -229,7 +240,7 @@ describe("templates_list", () => {
     expect(chosen.structuredContent).toMatchObject({ wabaId: "waba-a2", templates: [{ name: "spring_promo" }] });
   });
 
-  it("points at connect_link_create when no number is connected, only for a connection that may call it", async () => {
+  it("says where to connect a number when there is none, and names connect_link_create only to a connection that may call it", async () => {
     await gatewayStub.seed("acct-a", { resources: account("acct-a", []) });
     const admin = await as(["view", "administer"]);
     const owner = await call(admin, "templates_list");
@@ -239,10 +250,9 @@ describe("templates_list", () => {
     await viewer.close();
 
     expect(owner.isError).toBe(true);
-    expect(owner.text).toContain("Call connect_link_create");
-    expect(refused.text).toBe(
-      "No WhatsApp Business account is connected to this workspace yet. This connection was not granted the eccos:administer scope that administer needs. Ask the person to connect the agent again and grant it.",
-    );
+    const none = `No WhatsApp Business account is connected to this workspace yet. ${CONNECT_IN_CONSOLE}`;
+    expect(owner.text).toBe(`${none}${OR_SEND_A_LINK}`);
+    expect(refused.text).toBe(none);
   });
 
   it("works on a WABA still waiting for its number, as the console does", async () => {

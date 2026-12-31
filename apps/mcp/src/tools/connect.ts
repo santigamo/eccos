@@ -7,6 +7,18 @@ import { isoAt, isoTime } from "./time";
 /** The console's public connection page (apps/dashboard lib/connect-link/api.ts). */
 const CONNECT_LINK_PATH = "/connect";
 
+/**
+ * Where a person connects a number themselves: the console's Numbers page, which asks for their own
+ * sign-in, so no approval comes first. A link is for sending to someone else.
+ */
+export const connectInConsole = (deps: ToolDeps) =>
+  `A workspace owner or admin connects a number at ${deps.consoleOrigin}/numbers: give them that address to open in a browser, where they sign in to Eccos and follow Meta's steps. You cannot do it for them.`;
+
+export const AFTER_CONNECTING: Step[] = [
+  { tool: "numbers_list", call: "Once they have, call numbers_list to see the number." },
+  { tool: "connect_link_create", call: "Only if someone without access to this workspace has to connect it, call connect_link_create for a link to send them." },
+];
+
 const linkState = z.enum(["pending", "opened", "connected", "unconfirmed", "expired"]);
 
 /** Where a link stands and the steps that move it on; the console's `linkStatusLine`, for an agent. */

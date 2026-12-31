@@ -1,16 +1,18 @@
 import type { AccountWabaResource } from "@eccos/gateway-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 import {
-  METADATA_URL,
   accountResources,
   activeWaba,
   call,
   connect,
+  CONNECT_IN_CONSOLE,
   errorOf,
   gatewayStub,
   grantToken,
   listedTools,
   makeActor,
+  METADATA_URL,
+  OR_SEND_A_LINK,
   postMcp,
   resetStubs,
   toolsCall,
@@ -40,7 +42,7 @@ async function onlyAccountA() {
 }
 
 describe("numbers_list", () => {
-  it("says to make a connection link when nothing is connected", async () => {
+  it("gives the console's page, which needs no approval, when nothing is connected", async () => {
     await seedA();
     const client = await connect(await grantToken(owner()));
     const result = await call(client, "numbers_list");
@@ -49,8 +51,8 @@ describe("numbers_list", () => {
     expect(result.isError).toBeFalsy();
     expect(result.structuredContent).toEqual({
       wabas: [],
-      detail: "No WhatsApp number is connected. Call connect_link_create and give the person the link; they connect a number through Embedded Signup.",
-      nextTool: "connect_link_create",
+      detail: `No WhatsApp number is connected. ${CONNECT_IN_CONSOLE}${OR_SEND_A_LINK}`,
+      nextTool: "numbers_list",
     });
   });
 
@@ -566,9 +568,7 @@ describe("number_health_get", () => {
     const text = errorOf(await call(client, "number_health_get"));
     await client.close();
 
-    expect(text).toBe(
-      "No WhatsApp Business account is connected to this workspace yet. This connection acts for a viewer, and administer needs an admin or above in this workspace. Ask such a person to do this in the Eccos console.",
-    );
+    expect(text).toBe(`No WhatsApp Business account is connected to this workspace yet. ${CONNECT_IN_CONSOLE}`);
   });
 
   it("sends a WABA that is not active to numbers_list", async () => {
