@@ -244,6 +244,8 @@ check's) has no reference; its text names the log event to look for.
 
 ## Incident + rollback runbook
 
+If personal data may be affected, follow [data-breach.md](./data-breach.md) as well.
+
 1. **Detect.** `/health` failing means the Worker itself is down (rare — Cloudflare's platform,
    not your code, usually). `/ready` returning 503, a run of `level:"error"`/`"warn"` lines in
    `wrangler tail`, or the dashboard home page showing `health: "degraded"`/`"unhealthy"`
