@@ -51,7 +51,7 @@ main risks to the people whose data Eccos handles:
 | A customer's API key or session is stolen | Medium | High | Hashed and revocable keys, roles, optional second factor | The second factor is optional |
 | A known flaw in a dependency is exploited | Medium | High | Rule 6 and fixed versions | Flaws not yet published |
 | A customer's AI assistant is tricked into acting | Medium | Medium | Eccos gives it no message text; separate scopes; human approval of delicate actions | Text from its other sources, and an assistant with permission to send |
-| Data is lost | Low | High | 30-day recovery of the databases | No recovery of deleted media files, no second region, and restoring messages needs code Eccos does not have yet |
+| Data is lost | Low | High | 30-day recovery of the databases | No recovery of deleted media files, no second region |
 | The founder is unavailable | Medium | Medium | Open source, export of the data | No substitute |
 
 ## Reporting a vulnerability
