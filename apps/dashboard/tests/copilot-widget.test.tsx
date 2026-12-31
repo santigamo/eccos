@@ -331,15 +331,28 @@ describe("the widget in the page", () => {
     const router = createRouter({ routeTree: rootRoute.addChildren([expired, moved, away]), history: createMemoryHistory({ initialEntries: ["/"] }) });
     resetOnSignedOutReload(router);
     const replace = window.location.replace;
-    Object.defineProperty(window.location, "replace", { configurable: true, value: (href: string) => order.push(`load ${href}`) });
+    let loaded = () => {};
+    Object.defineProperty(window.location, "replace", {
+      configurable: true,
+      value: (href: string) => {
+        order.push(`load ${href}`);
+        loaded();
+      },
+    });
+    // The router never settles a navigation that ends in a full load, since the page is going away.
+    const loadFrom = (to: string) =>
+      new Promise<void>((resolve) => {
+        loaded = resolve;
+        void router.navigate({ to });
+      });
     try {
-      await router.navigate({ to: "/old" });
-      await router.navigate({ to: "/away" });
-      await router.navigate({ to: "/invitations" });
+      await loadFrom("/old");
+      await loadFrom("/away");
+      await loadFrom("/invitations");
       // Another tab switched: the same load is now into another workspace.
       showRoot({ user: { activeWorkspaceId: "org-a" } });
       localStorage.setItem(WORKSPACE_KEY, "org-b");
-      await router.navigate({ to: "/old" });
+      await loadFrom("/old");
     } finally {
       showRoot({ user: { activeWorkspaceId: null } });
       localStorage.removeItem(WORKSPACE_KEY);
