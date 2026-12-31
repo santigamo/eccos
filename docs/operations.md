@@ -575,6 +575,36 @@ but only while that account keeps the WABA: a suspended account can still remove
 account connects it, it sends again. If it must stay stopped whoever connects it, do not roll back
 below this feature: ship the fix on a version that keeps the block by WABA id.
 
+## Restoring a WABA's data
+
+Puts one WABA's messages, contacts and events back as they were at a point of the last 30 days, after a
+bug or a mistake damaged them. **Everything that arrived after that point is lost from Eccos**, and Meta
+does not send it again: weigh that first, and export what matters. Media deleted since does not come
+back. A relay-only account has nothing to restore.
+
+1. Suspend the WABA (`setWabaSuspension`, above), so no send goes out twice.
+2. Look up the point. A time gives the state at that time or up to a few minutes before:
+   ```bash
+   bun run ops:restore <accountId> <wabaId> 2026-12-31T10:00:00Z
+   ```
+3. Run it again with `--apply`. Write down the `undo` it prints: restoring to it takes everything back.
+4. Check the conversations in the console, then lift the suspension.
+
+What the call (`GatewayRPC.restoreWaba`) does besides:
+
+- repeats every erasure of a person made since, so nobody erased comes back;
+- cancels the scheduled sends and stops the broadcasts that were pending then, as they may have gone out
+  since. The customer creates again the ones still wanted;
+- keeps today's settings and forwarding target, and never gives a new row the id of a lost one. A batch
+  that was waiting then is forwarded again, with the same `x-idempotency-key`;
+- undoes itself, with the reason, when the point is from before another account had the WABA
+  (`other_owner`), before its data was deleted for good (`purged_since`) or before the account changed
+  its storage mode (`storage_mode_changed`).
+
+If the call fails halfway, keep the WABA suspended and restore to the `undo` of the
+`waba_restore_started` log line. The control plane (accounts, keys, numbers) has no such call: going
+back there would revive revoked keys for every customer.
+
 ## Bulk pause
 
 A WABA's broadcasts and scheduled sends pause, apart from its `send_state`, when Meta signals damage

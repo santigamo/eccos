@@ -139,6 +139,7 @@ import { watchGraph } from "./token-health";
 import { isPublicConfigKey } from "./private-config-keys";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { ACCOUNT_SUSPENDED } from "./account-suspension";
+import { type KeptState, keptState, putBack, restoreRefusal, type RestoreRefusal } from "./waba-restore";
 import { WABA_SUSPENDED } from "./waba-suspension";
 import type { ActivationTrigger } from "./funnel";
 import { type BulkHold, storedErrorBlockCode } from "./capabilities";
@@ -433,6 +434,8 @@ export class EccosGateway extends DurableObject<Env> {
   private wiping = 0;
   /** Bumped by every claim and purge, so a wipe that a later one overtook stops before it touches what came after. */
   private claims = 0;
+  /** A restore is scheduled for the next start, so this one still holds the data it replaces. */
+  private restoreScheduled = false;
   private templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -970,6 +973,45 @@ export class EccosGateway extends DurableObject<Env> {
       if (replaced()) throw new Error("the storage mode changed during the purge");
     });
     return { state: "done", counts };
+  }
+
+  /** The object's present bookmark and, with `at`, the one it had then or up to a few minutes before. */
+  async restorePoint(at?: number): Promise<{ now: string; at: string | null }> {
+    const { storage } = this.ctx;
+    return { now: await storage.getCurrentBookmark(), at: at === undefined ? null : await storage.getBookmarkForTime(at) };
+  }
+
+  /** Schedules the restore for the next start ({@link restart}) and returns what {@link settleRestore} needs after it. */
+  async beginRestore(bookmark: string): Promise<{ undo: string; kept: KeptState }> {
+    const kept = keptState(this.sql);
+    const undo = await this.ctx.storage.onNextSessionRestoreBookmark(bookmark);
+    this.restoreScheduled = true;
+    return { undo, kept };
+  }
+
+  /** Never returns: the caller's stub breaks with the object. */
+  async restart(): Promise<void> {
+    this.ctx.abort("restarting to restore this WABA's data");
+  }
+
+  /** Right after a restore: sends that were pending then may have gone out since, so they stop, and later erasures run again. */
+  async settleRestore(
+    kept: KeptState,
+  ): Promise<{ ok: true; erased: number; scheduled: number; broadcasts: number } | { ok: false; reason: RestoreRefusal }> {
+    if (this.restoreScheduled) throw new Error("the object has not restarted, so nothing is restored yet");
+    const reason = restoreRefusal(this.sql, kept);
+    if (reason) return { ok: false, reason };
+    const { erased, stopped } = this.ctx.storage.transactionSync(() => {
+      const stopped = this.stopSends();
+      const erased = putBack(this.sql, kept);
+      // What the retention window has passed since goes at once.
+      this.sql.exec("DELETE FROM config WHERE key = ?", LAST_SWEEP_KEY);
+      return { erased, stopped };
+    });
+    // Media that R2 does not delete now is left to the alarm.
+    for (const key of erased) await this.eraseByPhone(key);
+    await this.ctx.storage.setAlarm(Date.now());
+    return { ok: true, erased: erased.length, ...stopped };
   }
 
   /** What `stopSends` would stop, for the account that owns it. */
@@ -3381,7 +3423,14 @@ export class EccosGateway extends DurableObject<Env> {
       // Applying the raw sync payloads left must not bring this customer back.
       for (const k of keys) {
         this.sql.exec(`DELETE FROM customer_ids WHERE wa_id = ? OR user_id = ?`, k, k);
-        if (remembers) this.sql.exec(`INSERT OR IGNORE INTO erased_numbers (digits, erased_at) VALUES (?, ?)`, k, Date.now());
+        // The latest erasure's date, so a restore tells the ones made since (waba-restore.ts).
+        if (remembers) {
+          this.sql.exec(
+            `INSERT INTO erased_numbers (digits, erased_at) VALUES (?, ?) ON CONFLICT(digits) DO UPDATE SET erased_at = excluded.erased_at`,
+            k,
+            Date.now(),
+          );
+        }
       }
 
       // 4. Delivery batches may mix events for several numbers: rewrite each
