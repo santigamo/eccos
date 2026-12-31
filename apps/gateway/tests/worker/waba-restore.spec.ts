@@ -31,6 +31,12 @@ const rpc = () => new GatewayRPC(createExecutionContext(), env);
 const restore = (bookmark = "point") => rpc().restoreWaba(TEST_WABA_ID, TEST_ACCOUNT_ID, bookmark);
 const query = (sql: string) => data((i) => i.sql.exec(sql).toArray());
 const messageIds = async () => (await query("SELECT id FROM messages ORDER BY id")).map((row) => row.id);
+const runAlarm = () =>
+  runInDurableObject(getGatewayStubForWaba(env, TEST_WABA_ID), async (i, state) => {
+    // As the runtime does: the alarm that fires is no longer set.
+    await state.storage.deleteAlarm();
+    await alarm.call(i);
+  });
 const reply = (from: string, id: string) => ({ type: "reply" as const, from, messageId: id, text: `hello from ${from}`, at: Date.now(), phoneNumberId: "PNID1" });
 const outcome = () => cp((i) => i.lastRestore(TEST_WABA_ID)?.outcome);
 const notes = () => query("SELECT key FROM ops_state WHERE key LIKE 'restore%'");
@@ -115,8 +121,9 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  vi.restoreAllMocks();
+  // The alarm stays held until every object is gone.
   await reset();
+  vi.restoreAllMocks();
 });
 
 describe("restoring a WABA's data", () => {
@@ -258,7 +265,7 @@ describe("restoring a WABA's data", () => {
 
     expect(await restore()).toMatchObject({ scheduled: 2, broadcasts: 1 });
     expect(await query("SELECT * FROM held_webhooks")).toEqual([]);
-    await data((i) => alarm.call(i));
+    await runAlarm();
     expect(await query("SELECT DISTINCT status FROM scheduled_sends")).toEqual([{ status: "cancelled" }]);
     expect(await query("SELECT status FROM broadcast_recipients")).toEqual([{ status: "cancelled" }]);
     expect(await query("SELECT key FROM send_keys")).toEqual([{ key: "retried" }]);
@@ -295,7 +302,7 @@ describe("restoring a WABA's data", () => {
 
     await restore();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
-    await data((i) => alarm.call(i));
+    await runAlarm();
     expect(await query("SELECT media_id, state FROM media ORDER BY media_id")).toEqual([
       { media_id: "111", state: "stored" },
       { media_id: "222", state: "erased" },
@@ -305,7 +312,7 @@ describe("restoring a WABA's data", () => {
     expect(await env.MEDIA.head(key("333"))).toBeNull();
 
     await query("UPDATE media SET next_attempt_at = 1 WHERE state = 'erased'");
-    await data((i) => alarm.call(i));
+    await runAlarm();
     expect(await env.MEDIA.head(key("222"))).toBeNull();
     expect(await env.MEDIA.head(key("111"))).not.toBeNull();
   });
