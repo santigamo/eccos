@@ -29,6 +29,13 @@ beforeEach(async () => {
   ACCOUNT_ID = boot.accountId;
 });
 
+it("no other site can frame a connect page", async () => {
+  const page = await exports.default.fetch("https://gateway.example/connect");
+  expect(page.status).toBe(401);
+  expect(page.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  expect(page.headers.get("x-frame-options")).toBe("DENY");
+});
+
 describe("POST /connect/exchange", () => {
   it("registers the WABA + phones under the authenticated account after Meta exchange", async () => {
     const graph = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
