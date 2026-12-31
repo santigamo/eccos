@@ -31,6 +31,7 @@ import { connectSessionApi } from "./server/connect-session-api";
 import { oauthCrossOriginApi } from "./server/oauth-cross-origin";
 import { oauthRequestWithinLimits } from "./server/oauth-request-limits";
 import { funnelDeps } from "./server/funnel-mail";
+import { runNotConnected } from "./server/funnel-not-connected";
 import { runDueRecoveries } from "./server/funnel-recovery";
 
 /**
@@ -132,13 +133,14 @@ const handleFetch: ServerEntry["fetch"] = async (incoming, opts) => {
   return response;
 };
 
-/** Every trigger deletes unused OAuth clients and sends due recovery emails; any trigger but the hourly one also reconciles billing. */
+/** Every trigger deletes unused OAuth clients and sends the recovery and not-connected emails that are due; any trigger but the hourly one also reconciles billing. */
 async function scheduled(controller: ScheduledController): Promise<void> {
   const billing = controller.cron === OAUTH_CLIENT_CLEANUP_CRON ? null : billingFor(env);
   await Promise.all([
     deleteUnusedOAuthClients(env.DB),
     billing && reconcileBilling(billing),
     runDueRecoveries(funnelDeps(env)),
+    runNotConnected(funnelDeps(env)),
   ]);
 }
 

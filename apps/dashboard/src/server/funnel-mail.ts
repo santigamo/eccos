@@ -14,13 +14,14 @@ import { canonicalTimeZone } from "../i18n/time-zones";
 import { mail as mailCopy } from "../messages/mail";
 
 /**
- * A ledger row's kind: the gateway's, plus the console's own recovery email. A proactive alert
+ * A ledger row's kind: the gateway's, plus the console's own recovery and not-connected emails. A proactive alert
  * is one row per raise (`alertLedgerKind`), so the same category may mail again a week later,
  * and a cancellation one per subscription.
  */
 export type FunnelKind =
   | Exclude<FunnelMailInput["kind"], "proactive_alert" | "cancelled">
   | "recovery"
+  | "not_connected"
   | `alert:${string}`
   | `cancelled:${string}`;
 
@@ -32,7 +33,7 @@ export function alertLedgerKind(alert: ProactiveAlert): `alert:${string}` {
 export interface FunnelDeps {
   db: D1Database;
   mail: MailSender;
-  gateway: Pick<GatewayApi, "getOrganizationAccountLink" | "listAccountResources" | "getAccountBilling">;
+  gateway: Pick<GatewayApi, "getOrganizationAccountLink" | "listAccountResources" | "getAccountBilling" | "getConnectLink">;
   /** Null while billing is off. Read only for a cancellation: a half-set billing config throws. */
   creem: () => Pick<Creem, "subscription"> | null;
   /** The console origin every link points at. */

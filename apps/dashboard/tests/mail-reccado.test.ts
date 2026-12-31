@@ -395,6 +395,7 @@ describe("variable sets are exact in both directions", () => {
       "funnel-alert",
       "funnel-cancelled",
       "funnel-never-activated",
+      "funnel-not-connected",
       "funnel-paused",
       "funnel-recovery",
       "funnel-window-ending",

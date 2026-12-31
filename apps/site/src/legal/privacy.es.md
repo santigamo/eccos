@@ -1,6 +1,6 @@
 # Política de Privacidad de Eccos
 
-Versión 1.4, publicada el 30 de diciembre de 2026.
+Versión 1.5, publicada el 31 de diciembre de 2026.
 
 Este texto te informa. No es un contrato y no tienes que aceptarlo.
 
@@ -31,7 +31,7 @@ Esto se aplica si usas la consola, contratas Eccos Cloud, visitas la web o nos e
 | **Asistentes de IA** que conectas y sus permisos | Que funcionen y puedas revocarlos | Contrato (b) | Hasta que los revocas o caducan |
 | **Suscripción:** correo de quien la inicia, identificador de la cuenta, cuántos números tiene, y los identificadores, el estado y los pagos en Creem | Cobrar y gestionar la suscripción | Contrato (b) | Mientras exista la cuenta |
 | **Correos necesarios:** cuenta, seguridad, pagos, pausas y problemas con un número | Prestarte el servicio | Contrato (b) | Mientras exista la cuenta |
-| **Correos de ayuda:** si no consigues conectar un número, cuando empieza a funcionar o cuando cancelas | Ayudarte y mejorar | Interés legítimo (f) | Mientras exista la cuenta |
+| **Correos de ayuda:** si no has conectado un número o no lo consigues, cuando empieza a funcionar o cuando cancelas | Ayudarte y mejorar | Interés legítimo (f) | Mientras exista la cuenta |
 | **Seguridad:** intentos por dirección IP y registro de acciones sensibles, con tu identificador y sin tu correo | Proteger el servicio | Interés legítimo (f) | Registros: 7 días |
 | **Errores técnicos:** mensaje, traza, método y ruta. Si falla tu navegador, Sentry recibe el informe desde tu dirección IP | Encontrar y arreglar fallos | Interés legítimo (f) | Hasta 90 días |
 | **Uso de la web y la consola** (apartado 4) | Entender cómo nos conocen y mejorar el producto | Interés legítimo (f) | 25 meses como máximo |

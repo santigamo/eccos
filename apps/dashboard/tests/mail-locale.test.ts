@@ -45,6 +45,8 @@ const LIVE_ENGLISH: Record<string, string> = {
   "funnel-paused": "554126015318bf62c5d599c473bb45caa6862a6d25e12f83636224fda955f1f9",
   "funnel-never-activated": "1cc50649848acdbf3eb72821fffab7b35787d47bc4d64f55f5007bd51ee96782",
   "funnel-activation-nudge": "082d8f49b787be46b62da22b94cdb770e839e2eccb1a9e3fc28bfd5c0df7b480",
+  // New with the not-connected note (eccos-pvoa): the provider holds it once the templates are synced.
+  "funnel-not-connected": "79cf595517cf4516b99d9e919c5843d77a9a57bad141bd3a0ffd2dcb66819a7d",
   // New with proactive alerts (eccos-vocc.14): the provider holds it once the deploy syncs the templates.
   "funnel-alert": "86d2eaa69803a8e74a99f2fc7091ed9c36342e6c51c817d1b1997f3d82ac16e6",
   // New with the cancellation note (eccos-lvqk): the provider holds it once the deploy syncs the templates.
@@ -62,7 +64,7 @@ const placeholders = (text: string) => [...new Set([...text.matchAll(/\{\{(\w+)\
 
 describe("every template, in every language", () => {
   test("there is one per template and language", () => {
-    expect(ALL).toHaveLength(13 * LOCALES.length);
+    expect(ALL).toHaveLength(14 * LOCALES.length);
     expect(new Set(ALL.map((t) => t.id)).size).toBe(ALL.length);
   });
 
@@ -117,8 +119,8 @@ describe("every template, in every language", () => {
         expect(t.body_text).toContain("{{code}}");
       }
     }
-    // The recovery note and the day-2 nudge link inline, in both parts.
-    for (const t of FUNNEL_TEMPLATES.filter((t) => t.template === "funnel-recovery" || t.template === "funnel-activation-nudge")) {
+    // The recovery and not-connected notes and the day-2 nudge link inline, in both parts.
+    for (const t of FUNNEL_TEMPLATES.filter((t) => ["funnel-recovery", "funnel-not-connected", "funnel-activation-nudge"].includes(t.template))) {
       expect(t.body_html).toContain('<a href="{{url}}"');
       expect(t.body_text).toContain("{{url}}");
     }

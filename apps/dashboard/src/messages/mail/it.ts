@@ -201,6 +201,18 @@ Eccos: l'API ufficiale di WhatsApp Cloud, su un'infrastruttura tua.
         },
       ],
     },
+    "funnel-not-connected": {
+      subject: "Ti aiuto a collegare il tuo numero?",
+      blocks: [
+        { p: "Ciao {{name}}," },
+        { p: "Sono Santi, ho creato Eccos. Grazie per avergli dato una possibilità 😄" },
+        {
+          p: "Ho visto che non hai ancora collegato il tuo numero WhatsApp. Si fa dal browser, meglio da un computer: [apri Numeri]({{url}}) e segui i passaggi. Il primo numero lo colleghi senza carta e paghi solo quando funziona.",
+          text: "Ho visto che non hai ancora collegato il tuo numero WhatsApp. Si fa dal browser, meglio da un computer: apri Numeri ({{url}}) e segui i passaggi. Il primo numero lo colleghi senza carta e paghi solo quando funziona.",
+        },
+        { p: "Se non era quello che cercavi, mi aiuta sapere anche questo. Cosa potrei fare per rendertelo più facile da usare?" },
+      ],
+    },
     "funnel-activated": {
       subject: "Il tuo numero WhatsApp funziona",
       preheader: "Il tuo numero è configurato e funziona.",

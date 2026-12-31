@@ -1,6 +1,6 @@
 # Eccos Privacy Policy
 
-Version 1.4, published on 30 December 2026.
+Version 1.5, published on 31 December 2026.
 
 This text informs you. It is not a contract and you do not have to accept it.
 
@@ -31,7 +31,7 @@ This applies if you use the console, contract Eccos Cloud, visit the website or 
 | **AI assistants** you connect and their permissions | Making them work and letting you revoke them | Contract (b) | Until you revoke them or they expire |
 | **Subscription:** email of the person who starts it, account identifier, how many numbers it has, and the identifiers, the status and the payments in Creem | Charging and managing the subscription | Contract (b) | While the account exists |
 | **Necessary emails:** account, security, payments, pauses and problems with a number | Providing the service | Contract (b) | While the account exists |
-| **Help emails:** if you cannot connect a number, when it starts working or when you cancel | Helping you and improving | Legitimate interest (f) | While the account exists |
+| **Help emails:** if you have not connected a number or cannot, when it starts working or when you cancel | Helping you and improving | Legitimate interest (f) | While the account exists |
 | **Security:** attempts per IP address and a log of sensitive actions, with your identifier and without your email | Protecting the service | Legitimate interest (f) | Logs: 7 days |
 | **Technical errors:** message, stack trace, method and path. If your browser fails, Sentry receives the report from your IP address | Finding and fixing faults | Legitimate interest (f) | Up to 90 days |
 | **Use of the website and the console** (section 4) | Understanding how people find us and improving the product | Legitimate interest (f) | 25 months at most |
