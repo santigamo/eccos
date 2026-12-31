@@ -15,8 +15,8 @@ first. Being unsure of the details never delays a notice: send what is known and
   - **API key:** revoke it, then ask the customer to create another.
   - **Console sessions:** delete the rows of `session` in the auth D1, one user's or all of them.
   - **An AI assistant's access:** revoke it under Connected agents, or delete its rows of
-    `oauthRefreshToken` and `oauthConsent`. Deleting sessions does not end it. A token already issued
-    lasts up to 10 minutes.
+    `oauthRefreshToken` and `oauthConsent`. Deleting sessions does not end it. Without the
+    `oauthConsent` row a token already issued is refused at once; with it, it lasts up to an hour.
   - **`BETTER_AUTH_SECRET`:** replace it only if it leaked, and not through the plural
     `BETTER_AUTH_SECRETS`, which keeps accepting the old one. It encrypts the second factors and the key
     that signs assistants' tokens, so in the auth D1, straight after:

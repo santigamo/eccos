@@ -189,7 +189,7 @@ Connected agents. A demotion needs no handling: the live role check refuses firs
   `set-active` endpoint; the server re-validates membership in that organization before accepting.
   The stored active org is then only a UX default — step 3 of §1 re-derives it server-side anyway.
 - **OAuth access tokens carry no authority of their own.** An access token is a JWT that names a
-  user, a client, and a workspace, and lives 10 minutes. Each request re-reads the grant, the
+  user, a client, and a workspace, and lives an hour. Each request re-reads the grant, the
   membership, the role, and the account link (§1). Revoking a grant under Connected agents deletes
   its consent row **and** revokes its refresh tokens: deleting the consent row alone does not stop
   a refresh.
@@ -312,7 +312,7 @@ endpoints above, so it is indistinguishable from one that was never registered.
 | `POST /oauth2/continue` | Resume the authorization after the workspace step | Same-origin, session. The workspace must be one the user belongs to now, checked on the server: otherwise the answer is the workspace step again; it becomes the consent's reference id |
 | `POST /oauth2/consent` | Accept or deny on the consent page | Same-origin, session. A person holds at most 50 live grants per workspace, codes not yet exchanged included, also under concurrent consents: one more consent gets 400 `access_denied` and no code telling them to revoke an agent under Settings → Connected agents. A client deleted since the workspace step gets 400 `invalid_client`. Consent is never skipped, for any client: every authorization request gets `prompt=consent` before its query is signed, so the consent page comes even when an earlier consent covers the same client, workspace and scopes. `prompt=none` gets `consent_required` at the redirect URI. Consent for a workspace the user has left is refused and stores nothing |
 | `GET /oauth2/public-client`, `GET /oauth2/public-client-prelogin` | The client's name and redirect for the sign-in and consent pages | Same-origin. Public client metadata only |
-| `POST /oauth2/token` | Authorization code exchange and refresh | Public, cross-origin without cookies, body capped at 8 KiB (400 `invalid_request`). PKCE required; refresh tokens rotate, and a replay after the reuse window revokes the family. Access tokens are issued only for the MCP resource, last 10 minutes, and carry the workspace. Refused with RFC 6749's 400 `invalid_grant`, and no reason, when the user is no longer a member of it |
+| `POST /oauth2/token` | Authorization code exchange and refresh | Public, cross-origin without cookies, body capped at 8 KiB (400 `invalid_request`). PKCE required; refresh tokens rotate, and a replay after the reuse window revokes the family. Access tokens are issued only for the MCP resource, last an hour, and carry the workspace. Refused with RFC 6749's 400 `invalid_grant`, and no reason, when the user is no longer a member of it |
 | `POST /oauth2/register` | Dynamic client registration (RFC 7591), the fallback to client ID metadata documents | Public, unauthenticated, cross-origin without cookies, rate-limited per address (5 per 60 s). The body is capped at 8 KiB before parsing, and the stored metadata fields have their own limits (`src/server/oauth-request-limits.ts`); a refusal is RFC 7591's 400 `invalid_client_metadata` or `invalid_redirect_uri`. An hourly cron deletes unused clients; the bound is under "Growth bound" below |
 | `POST /oauth2/revoke` | Token revocation by the client (RFC 7009) | Served. The client sends its id and the token; no session. Body capped at 8 KiB (400 `invalid_request`) |
 | `GET /jwks` | The public half of the signing keys | Public, cross-origin without cookies |
@@ -326,7 +326,8 @@ compatibility flag on the console Worker, `GET` only, no redirects, and a 5 s ti
 document gets the same limits as a registration: 8 KiB (Better Auth itself refuses one over
 5 KB) and the same per-field limits (`src/auth/client-metadata-limits.ts`); one outside them fails
 the authorization with `invalid_client`. Only `oauth2/authorize` brings in a document client it has
-not seen: `oauth2/token` and `oauth2/revoke` refuse an unknown URL client id without fetching it.
+not seen: `oauth2/token` (`invalid_grant`) and `oauth2/revoke` (`invalid_client`) refuse an unknown URL client id
+without fetching it.
 The resolved client is kept as an `oauthClient` row marked with its discovery (`clientDiscoveryId`)
 and rewritten each time the document is fetched again, which token and revocation calls also do.
 The hourly cleanup deletes it under the same rules as a registered client, counting 24 hours from

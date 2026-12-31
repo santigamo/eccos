@@ -6,7 +6,7 @@ export { OFFLINE_ACCESS };
  * The scopes an agent may ask for, in the order the consent page lists them (design §3.2,
  * contract §4 "Agents act through an OAuth grant"); their words live in messages/agents.
  *
- * `offline_access` is not among them: it only lets the agent renew its 10-minute access without
+ * `offline_access` is not among them: it only lets the agent renew its one-hour access without
  * asking again, so the page states it instead of offering a checkbox that would break the agent.
  */
 export const CONSENT_SCOPES: readonly string[] = Object.keys(AGENT_SCOPES);

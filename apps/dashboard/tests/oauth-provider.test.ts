@@ -542,9 +542,12 @@ describe("client ID metadata documents", () => {
     expect(clients(db)).toBe(1);
   });
 
-  for (const [name, path, form] of [
-    ["token", "/api/auth/oauth2/token", { grant_type: "refresh_token", refresh_token: "x", client_id: CIMD_CLIENT_ID }],
-    ["revoke", "/api/auth/oauth2/revoke", { token: "x", client_id: CIMD_CLIENT_ID }],
+  for (const [name, path, form, error] of [
+    ["token", "/api/auth/oauth2/token", { grant_type: "refresh_token", refresh_token: "x", client_id: CIMD_CLIENT_ID }, "invalid_grant"],
+    ["token with a made-up code", "/api/auth/oauth2/token", { grant_type: "authorization_code", code: "x", client_id: CIMD_CLIENT_ID }, "invalid_grant"],
+    ["token with a client id over http", "/api/auth/oauth2/token", { grant_type: "authorization_code", code: "x", client_id: "http://agent.example.com/c.json" }, "invalid_client"],
+    ["token with another grant type", "/api/auth/oauth2/token", { grant_type: "client_credentials", client_id: CIMD_CLIENT_ID }, "unsupported_grant_type"],
+    ["revoke", "/api/auth/oauth2/revoke", { token: "x", client_id: CIMD_CLIENT_ID }, "invalid_client"],
   ] as const) {
     test(`${name} never resolves a metadata document the authorization endpoint has not`, async () => {
       const { auth, db } = await testAuth();
@@ -560,7 +563,7 @@ describe("client ID metadata documents", () => {
         );
         expect(response.status).toBe(400);
         const body = (await response.json()) as { error: string; error_description?: string };
-        expect(body.error).toBe("invalid_client");
+        expect(body.error).toBe(error);
         expect(body.error_description ?? "").not.toMatch(/fetch/i);
         expect(documents.fetched).toEqual([]);
       } finally {
@@ -621,7 +624,7 @@ describe("authorization code with PKCE", () => {
     expect(claims.aud).toBe(RESOURCE);
     expect(claims.iss).toBe(BASE_URL);
     expect(claims[WORKSPACE_CLAIM]).toBe(flow.organizationId);
-    expect(tokens.expires_in).toBe(600);
+    expect(tokens.expires_in).toBe(3600);
     expect(tokens.refresh_token).toBeTruthy();
   });
 
