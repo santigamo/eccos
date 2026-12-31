@@ -17,4 +17,6 @@ export interface Env {
    * uses URL elicitation and every client gets the structured approval result.
    */
   REQUEST_STATE_KEY?: string;
+  /** Public token that proves to Muse's catalog that this host is ours. Unset, nothing is served. */
+  MUSE_CHALLENGE?: string;
 }

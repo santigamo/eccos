@@ -472,6 +472,7 @@ cp -n apps/mcp/wrangler.jsonc apps/mcp/wrangler.production.jsonc
 | `vars.MCP_RESOURCE` | The exact public URL clients connect to, `https://mcp.example.com/mcp`. It is every access token's audience. **It must equal the console's `MCP_RESOURCE`**, or every token is refused |
 | `vars.ISSUER` | The console's bare origin, the same value as the console's `BETTER_AUTH_URL` |
 | `vars.CONSOLE_ORIGIN` | The console's origin again. Links the MCP server hands out (`/connect`, `/claim`) point there |
+| `vars.MUSE_CHALLENGE` | Optional: the token of Muse's "Verify MCP server" step, served as `muse-challenge=<token>` at `/.well-known/muse-challenge/<token>`. It is public |
 
 **Host and Origin.** A request whose `Host` is not the `MCP_RESOURCE` host is refused. A request
 that carries an `Origin` header other than `CONSOLE_ORIGIN` gets `403 Invalid Origin`; MCP clients
