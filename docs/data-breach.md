@@ -20,8 +20,8 @@ first. Being unsure of the details never delays a notice: send what is known and
   - **`BETTER_AUTH_SECRET`:** replace it only if it leaked, and not through the plural
     `BETTER_AUTH_SECRETS`, which keeps accepting the old one. It encrypts the second factors and the key
     that signs assistants' tokens, so in the auth D1, straight after:
-    1. Delete every row of `jwks`. A new key is made at the next use; until then no assistant can renew
-       its access, and tokens signed with the old key are still accepted.
+    1. Delete every row of `jwks`. Before that, no assistant can renew its access and tokens
+       signed with the old key are still accepted. A new key is made at the next use.
     2. Delete every row of `twoFactor` and set `twoFactorEnabled` to 0 in `user`. Otherwise whoever had a
        second factor cannot sign in. Ask them to set it up again.
   - **Meta token:** connecting the number again does not cancel the old token. The customer first

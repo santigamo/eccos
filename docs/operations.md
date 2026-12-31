@@ -585,28 +585,38 @@ bug or a mistake damaged them. **Everything that arrived after that point is los
 does not send it again: weigh that first, and export what matters. Media deleted since does not come
 back. A relay-only account has nothing to restore.
 
-1. Suspend the WABA (`setWabaSuspension`, above), so no send goes out twice.
-2. Look up the point. A time gives the state at that time or up to a few minutes before:
+1. Look up the point. A time gives the state at that time or up to a few minutes before:
    ```bash
    bun run ops:restore <accountId> <wabaId> 2026-12-31T10:00:00Z
    ```
-3. Run it again with `--apply`. Write down the `undo` it prints: restoring to it takes everything back.
-4. Check the conversations in the console, then lift the suspension.
+2. Run it again with `--apply`. Write down the `undo` it prints: restoring to that bookmark takes
+   everything back.
+3. Check the conversations in the console.
 
-What the call (`GatewayRPC.restoreWaba`) does besides:
+**While it runs, a few seconds, the WABA is closed** (`waba_restores` in the control plane): every lookup
+of it fails, so the API and the console answer an error, webhooks answer 503 and Meta sends them again,
+and the alarm waits. Nobody can read or change the restored data before the call (`GatewayRPC.restoreWaba`)
+has settled it:
 
-- repeats every erasure of a person made since, so nobody erased comes back;
-- cancels the scheduled sends and stops the broadcasts that were pending then, as they may have gone out
-  since. The customer creates again the ones still wanted;
-- keeps today's settings and forwarding target, and never gives a new row the id of a lost one. A batch
-  that was waiting then is forwarded again, with the same `x-idempotency-key`;
-- undoes itself, with the reason, when the point is from before another account had the WABA
-  (`other_owner`), before its data was deleted for good (`purged_since`) or before the account changed
-  its storage mode (`storage_mode_changed`).
+- every erasure of a person made since is repeated, so nobody erased comes back. A person erased twice
+  before this existed (2027-01) keeps the first date: repeat that erasure by hand if the point is between the two;
+- the scheduled sends and broadcasts pending then are cancelled, as they may have gone out since. The
+  customer creates again the ones still wanted. An `Idempotency-Key` used since is still known;
+- today's settings, forwarding target and retention window apply, and a new row never takes the id of a
+  lost one;
+- media received after the point is deleted 7 days later, so an undo within them finds it;
+- it undoes itself, with the reason, when the data was not this account's (`other_owner`), was deleted
+  for good since (`purged_since`) or was stored under another mode (`storage_mode_changed`).
 
-If the call fails halfway, keep the WABA suspended and restore to the `undo` of the
-`waba_restore_started` log line. The control plane (accounts, keys, numbers) has no such call: going
-back there would revive revoked keys for every customer.
+A batch or an imported history that was waiting then is forwarded again. A batch keeps its
+`x-idempotency-key`; the history may be grouped differently, so its key may change.
+
+**If it is cut short**, it undoes itself. If that fails too, or the computer that ran it did, the WABA
+stays closed: run `bun run ops:restore <accountId> <wabaId> --undo`, as many times as it takes. Its data is
+then exactly as before. Do it the same day: Meta gives up on a webhook after 7 days.
+
+The control plane (accounts, keys, numbers) has no such call: going back there would revive revoked keys
+for every customer.
 
 ## Bulk pause
 

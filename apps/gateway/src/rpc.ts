@@ -171,6 +171,14 @@ function logOperatorSyncAction(
   console.log(JSON.stringify({ event, accountId, wabaId, syncKind, changed }));
 }
 
+/** Long enough for the calls already on their way to a WABA's object when a restore closes it. */
+const RESTORE_DRAIN_MS = 5_000;
+
+/** Bookmarks, counts and ids only: `undo` is what the operator needs if everything else is lost. */
+function logRestore(event: string, accountId: string, wabaId: string, detail: object): void {
+  console.warn(JSON.stringify({ level: "warn", area: "restore", event, accountId, wabaId, ...detail }));
+}
+
 /** Names the account and WABA an RPC call acts on. Workers Logs adds the RPC method to
  * the line, so console traffic can be attributed to a customer. Ids only. */
 function logScope(accountId: string, wabaId: string): void {
@@ -1764,47 +1772,78 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return getControlPlaneStub(this.env).setWabaSuspension(wabaId, reason);
   }
 
-  /** Operator-only and outside `GatewayApi`: the bookmarks {@link restoreWaba} takes. Changes nothing. */
-  async getRestorePoint(wabaId: string, accountId: string, at?: number): Promise<{ now: string; at: string | null }> {
-    return this.stubFor((await this.restorable(wabaId, accountId)).wabaId).restorePoint(at);
+  /** Operator-only and outside `GatewayApi`: the bookmarks {@link restoreWaba} takes, and the restore under way if one was cut short. */
+  async getRestorePoint(
+    wabaId: string,
+    accountId: string,
+    at?: number,
+  ): Promise<{ now: string; at: string | null; underWay: { undo: string | null; startedAt: number } | null }> {
+    const account = requireAccountId(accountId, "accountId is required");
+    const underWay = await getControlPlaneStub(this.env).restoreUnderWay(account, wabaId);
+    if (!underWay) await this.ownedStub(wabaId, account);
+    return { ...(await this.stubFor(wabaId).restorePoint(at)), underWay };
   }
 
   /**
-   * Operator-only and outside `GatewayApi`: puts a suspended WABA's data back to a bookmark of the
-   * last 30 days, losing what arrived since. `undo` is the bookmark that takes it back. See
-   * `docs/operations.md`, "Restoring a WABA's data".
+   * Operator-only and outside `GatewayApi`: puts a WABA's data back to a bookmark of the last 30 days,
+   * losing what arrived since. The WABA is closed meanwhile (`waba-restore.ts`). `undo` is the bookmark
+   * that takes it back. See `docs/operations.md`, "Restoring a WABA's data".
    */
   async restoreWaba(
     wabaId: string,
     accountId: string,
     bookmark: string,
   ): Promise<{ undo: string; erased: number; scheduled: number; broadcasts: number }> {
-    const waba = await this.restorable(wabaId, accountId);
-    // A send pending at the restored point may have gone out since: the suspension holds it until it is stopped.
-    if (!waba.suspended) throw new Error("suspend the WABA before restoring its data");
-    const log = (event: string, detail: object) =>
-      console.warn(JSON.stringify({ level: "warn", area: "restore", event, accountId: waba.accountId, wabaId: waba.wabaId, ...detail }));
-    const { undo, kept } = await this.stubFor(waba.wabaId).beginRestore(bookmark);
-    log("waba_restore_started", { bookmark, undo });
-    await this.restartObject(waba.wabaId);
-    const settled = await this.stubFor(waba.wabaId).settleRestore(kept);
-    if (!settled.ok) {
-      await this.stubFor(waba.wabaId).beginRestore(undo);
-      await this.restartObject(waba.wabaId);
-      log("waba_restore_undone", { reason: settled.reason });
-      throw new Error(`restore undone: ${settled.reason}`);
+    const account = requireAccountId(accountId, "accountId is required");
+    const controlPlane = getControlPlaneStub(this.env);
+    await controlPlane.closeWabaForRestore(account, wabaId);
+    // The calls that looked the WABA up before it closed end first.
+    await scheduler.wait(RESTORE_DRAIN_MS);
+    const undo = (await this.stubFor(wabaId).restorePoint()).now;
+    await controlPlane.setRestoreUndo(wabaId, undo);
+    logRestore("waba_restore_started", account, wabaId, { bookmark, undo });
+    let failure: string;
+    try {
+      const kept = await this.stubFor(wabaId).armRestore(bookmark);
+      await this.restartObject(wabaId);
+      const settled = await this.stubFor(wabaId).settleRestore(kept, account);
+      if (settled.ok) {
+        const { ok: _, ...counts } = settled;
+        await this.reopen(wabaId);
+        logRestore("waba_restored", account, wabaId, counts);
+        return { undo, ...counts };
+      }
+      failure = settled.reason;
+    } catch (error) {
+      failure = error instanceof Error ? error.message : String(error);
     }
-    const { ok: _, ...counts } = settled;
-    log("waba_restored", counts);
-    return { undo, ...counts };
+    await this.undoWabaRestore(wabaId, account);
+    throw new Error(`restore undone: ${failure}`);
   }
 
-  private async restorable(wabaId: string, accountId: string) {
+  /**
+   * Operator-only and outside `GatewayApi`: takes back a restore cut short and opens the WABA again. Nobody
+   * reached the data meanwhile, so it is exactly as before. Safe to repeat until it answers.
+   */
+  async undoWabaRestore(wabaId: string, accountId: string): Promise<void> {
     const account = requireAccountId(accountId, "accountId is required");
-    const waba = await getControlPlaneStub(this.env).getWabaById(wabaId);
-    if (waba?.accountId !== account) throw new Error("this account has no such WABA");
-    if (isRelayOnly(waba.storage)) throw new Error("a relay-only account keeps no history to restore");
-    return waba;
+    const underWay = await getControlPlaneStub(this.env).restoreUnderWay(account, wabaId);
+    if (!underWay) throw new Error("no restore is under way for this WABA");
+    if (underWay.undo) {
+      // One still armed applies now, as only then can another be armed.
+      await this.restartObject(wabaId);
+      await this.stubFor(wabaId).armRestore(underWay.undo);
+      await this.restartObject(wabaId);
+      await this.stubFor(wabaId).assertRestored();
+    }
+    await this.reopen(wabaId);
+    logRestore("waba_restore_undone", account, wabaId, { undo: underWay.undo });
+  }
+
+  private async reopen(wabaId: string): Promise<void> {
+    await getControlPlaneStub(this.env).reopenWaba(wabaId);
+    // What was due before the restore has no alarm of its own any more.
+    await this.stubFor(wabaId).wakeForwarding();
   }
 
   /** The restart breaks the call that asks for it, so its failure is the expected end. */

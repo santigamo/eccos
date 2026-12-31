@@ -434,8 +434,10 @@ export class EccosGateway extends DurableObject<Env> {
   private wiping = 0;
   /** Bumped by every claim and purge, so a wipe that a later one overtook stops before it touches what came after. */
   private claims = 0;
-  /** A restore is scheduled for the next start, so this one still holds the data it replaces. */
-  private restoreScheduled = false;
+  /** A restore waits for the next start, so this one still holds the data it replaces. */
+  private restoreArmed = false;
+  /** Whether this start has asked if it woke up inside a restore: only then can the alarm find data not settled yet. */
+  private restoreChecked = false;
   private templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -982,11 +984,11 @@ export class EccosGateway extends DurableObject<Env> {
   }
 
   /** Schedules the restore for the next start ({@link restart}) and returns what {@link settleRestore} needs after it. */
-  async beginRestore(bookmark: string): Promise<{ undo: string; kept: KeptState }> {
+  async armRestore(bookmark: string): Promise<KeptState> {
     const kept = keptState(this.sql);
-    const undo = await this.ctx.storage.onNextSessionRestoreBookmark(bookmark);
-    this.restoreScheduled = true;
-    return { undo, kept };
+    await this.ctx.storage.onNextSessionRestoreBookmark(bookmark);
+    this.restoreArmed = true;
+    return kept;
   }
 
   /** Never returns: the caller's stub breaks with the object. */
@@ -994,23 +996,46 @@ export class EccosGateway extends DurableObject<Env> {
     this.ctx.abort("restarting to restore this WABA's data");
   }
 
-  /** Right after a restore: sends that were pending then may have gone out since, so they stop, and later erasures run again. */
+  /** Whether the alarm may touch the data. Asked once per start, as a restore always begins with one. */
+  private async outsideRestore(): Promise<boolean> {
+    if (this.restoreChecked) return true;
+    try {
+      this.restoreChecked = !(await getControlPlaneStub(this.env).isRestoring(this.wabaIdForOps()));
+    } catch (error) {
+      this.logWarn("restore", "lookup-failed", error);
+    }
+    return this.restoreChecked;
+  }
+
+  /** Throws while a restore still waits for the restart. */
+  async assertRestored(): Promise<void> {
+    if (this.restoreArmed) throw new Error("the object has not restarted, so nothing is restored yet");
+  }
+
+  /** After a restore and before anyone else reaches the object: what may not come back goes, and what was sent is not sent again. */
   async settleRestore(
     kept: KeptState,
+    accountId: string,
   ): Promise<{ ok: true; erased: number; scheduled: number; broadcasts: number } | { ok: false; reason: RestoreRefusal }> {
-    if (this.restoreScheduled) throw new Error("the object has not restarted, so nothing is restored yet");
-    const reason = restoreRefusal(this.sql, kept);
+    await this.assertRestored();
+    const reason = restoreRefusal(this.sql, kept, accountId);
     if (reason) return { ok: false, reason };
+    const now = Date.now();
     const { erased, stopped } = this.ctx.storage.transactionSync(() => {
+      this.sql.exec("UPDATE scheduled_sends SET status = 'pending' WHERE status = 'sending'");
       const stopped = this.stopSends();
-      const erased = putBack(this.sql, kept);
-      // What the retention window has passed since goes at once.
-      this.sql.exec("DELETE FROM config WHERE key = ?", LAST_SWEEP_KEY);
-      return { erased, stopped };
+      discardNotices(this.sql);
+      return { stopped, erased: putBack(this.sql, kept, now) };
     });
-    // Media that R2 does not delete now is left to the alarm.
-    for (const key of erased) await this.eraseByPhone(key);
-    await this.ctx.storage.setAlarm(Date.now());
+    for (const { digits, erased_at } of erased) {
+      // Media that R2 does not delete now is left to the alarm.
+      await this.eraseByPhone(digits);
+      // Its own date, so undoing this restore does not take it for a new erasure.
+      this.sql.exec("UPDATE erased_numbers SET erased_at = ? WHERE erased_at >= ?", erased_at, now);
+    }
+    const { contentDays, deliveryDays } = resolveRetentionDays(this.env);
+    this.pruneExpired(now, contentDays, deliveryDays);
+    if (!(await this.pruneConversations(now))) throw new Error("the retention window could not be read");
     return { ok: true, erased: erased.length, ...stopped };
   }
 
@@ -3837,6 +3862,10 @@ export class EccosGateway extends DurableObject<Env> {
      * and turns the gateway `unhealthy`, because that is a real fault.
      */
     // Read before the target: a URL saved during any await from here on makes this drain's failures void.
+    if (!(await this.outsideRestore())) {
+      await this.ctx.storage.setAlarm(Date.now() + ROUTE_RETRY_MS);
+      return;
+    }
     const { urlChanges } = this;
     const { target, historyEnabled } = await this.drainTarget();
     const forwardTo = target === "retry" ? null : target;
@@ -4382,24 +4411,25 @@ export class EccosGateway extends DurableObject<Env> {
    * `items` pair with them, which join the list so that later payloads skip them too. */
   private erasedKeys(items: SyncItem[]): Set<string> {
     while (true) {
-      const erased = new Set(
+      const erased = new Map(
         this.sql
           .exec(
-            `WITH RECURSIVE erased(id) AS (
-               SELECT digits FROM erased_numbers
+            `WITH RECURSIVE erased(id, at) AS (
+               SELECT digits, erased_at FROM erased_numbers
                UNION
-               SELECT CASE c.user_id WHEN erased.id THEN c.wa_id ELSE c.user_id END
+               SELECT CASE c.user_id WHEN erased.id THEN c.wa_id ELSE c.user_id END, erased.at
                FROM erased JOIN customer_ids c ON c.user_id = erased.id OR c.wa_id = erased.id
-             ) SELECT id FROM erased`,
+             ) SELECT id, at FROM erased`,
           )
           .toArray()
-          .map((row) => row.id as string),
+          .map((row) => [row.id as string, Number(row.at)]),
       );
-      if (erased.size === 0) return erased;
       const linked = items.flatMap(syncItemPairs).filter((pair) => erased.has(pair.waId) !== erased.has(pair.userId));
-      if (linked.length === 0) return erased;
-      for (const id of linked.flatMap((pair) => [pair.waId, pair.userId])) {
-        this.sql.exec(`INSERT OR IGNORE INTO erased_numbers (digits, erased_at) VALUES (?, ?)`, id, Date.now());
+      if (linked.length === 0) return new Set(erased.keys());
+      for (const { waId, userId } of linked) {
+        // The date of the erasure it belongs to: a restore must not take it for a later one (waba-restore.ts).
+        const at = erased.get(waId) ?? erased.get(userId) ?? Date.now();
+        for (const id of [waId, userId]) this.sql.exec(`INSERT OR IGNORE INTO erased_numbers (digits, erased_at) VALUES (?, ?)`, id, at);
       }
     }
   }
@@ -4518,7 +4548,7 @@ export class EccosGateway extends DurableObject<Env> {
 
     const next = this.sql
       // Only future retries: a due row the token check skipped must not schedule a past alarm.
-      .exec(`SELECT MIN(next_attempt_at) AS next FROM media WHERE state = 'failed' AND next_attempt_at > ?`, now)
+      .exec(`SELECT MIN(next_attempt_at) AS next FROM media WHERE state IN ('failed', 'erased') AND next_attempt_at > ?`, now)
       .toArray()[0]?.next;
     if (next != null) wakes.push(Number(next));
     return { wakeAt: wakes.length > 0 ? Math.min(...wakes) : null, due: due.length };
@@ -4726,17 +4756,19 @@ export class EccosGateway extends DurableObject<Env> {
    * the names of conversations it has removed. An app-state contact is the phone's
    * address book, not a conversation, so it stays with or without messages.
    */
-  async pruneConversations(now: number): Promise<void> {
+  async pruneConversations(now: number): Promise<boolean> {
     const { wipes } = this;
     const retention = await this.conversationRetention();
     // After a wipe the window may be the previous owner's.
-    if (this.wipes !== wipes || typeof retention === "string" || retention.days === null) return;
+    if (this.wipes !== wipes || typeof retention === "string") return false;
+    if (retention.days === null) return true;
     const cutoff = conversationCutoff(now, retention.days);
     this.ctx.storage.transactionSync(() => {
       const mediaIds = this.mediaIdsOf(`at < ?`, cutoff);
       applyRules(this.sql, conversationRules(cutoff));
       this.tombstoneUnreferencedMedia(mediaIds);
     });
+    return true;
   }
 
   /** Media ids referenced by the messages matching `where`. Read before the rows go. */
@@ -4783,7 +4815,7 @@ export class EccosGateway extends DurableObject<Env> {
   private async purgeErasedMedia(): Promise<boolean> {
     for (;;) {
       const ids = this.sql
-        .exec(`SELECT media_id FROM media WHERE state = 'erased' LIMIT ?`, MEDIA_PURGE_BATCH)
+        .exec(`SELECT media_id FROM media WHERE state = 'erased' AND (next_attempt_at IS NULL OR next_attempt_at <= ?) LIMIT ?`, Date.now(), MEDIA_PURGE_BATCH)
         .toArray()
         .map((row) => String(row.media_id));
       if (ids.length === 0) return true;
