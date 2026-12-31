@@ -115,6 +115,10 @@ Rehearsed on 2026-12-31 on a temporary Worker and D1 with test data, then delete
 | Durable Object, to an exact bookmark | All 20,100 rows came back, in about 1 second |
 | Durable Object, to a time, and undoing it | Both right, in about 1 second |
 
+`ops:restore` was tried in production the same day, on a test number: a message sent after the point was
+gone after restoring to it and back after the undo, and messages, events and conversations matched
+those of each moment. Each took under 7 s, the command's start included.
+
 What it taught:
 
 - **A time is approximate.** The state restored can be a minute or more older than the time asked for. A

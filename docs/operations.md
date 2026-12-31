@@ -589,8 +589,8 @@ back. A relay-only account has nothing to restore.
    ```bash
    bun run ops:restore <accountId> <wabaId> 2026-12-31T10:00:00Z
    ```
-2. Run it again with `--apply`. Write down the `undo` it prints: restoring to that bookmark takes
-   everything back.
+2. Run it again with `--apply`. Write down the `undo` it prints: restoring to that bookmark brings
+   the later data back. It is a restore too, so what the list below cancels stays cancelled.
 3. Check the conversations in the console.
 
 The object restarts to restore itself, and finishes the restore before it answers anyone
@@ -601,6 +601,8 @@ or wait; a webhook that fails is sent again by Meta. On that start:
   before this existed (2027-01) keeps the first date: repeat that erasure by hand if the point is between the two;
 - the scheduled sends and broadcasts pending then are cancelled, as they may have gone out since. The
   customer creates again the ones still wanted. A send's `Idempotency-Key` used since is still known;
+- the platform notices waiting to be forwarded then (a template's status, a number connected or
+  suspended) are dropped, as they are old news;
 - today's settings, forwarding target and retention window apply, and a new row never takes the id of a
   lost one;
 - media received after the point is deleted 7 days later, so an undo within them finds it;
