@@ -204,7 +204,7 @@ Eccos: a API oficial do WhatsApp Cloud, em infraestrutura que é sua.
       subject: "Posso ajudar a conectar seu número?",
       blocks: [
         { p: "Olá {{name}}," },
-        { p: "Sou o Santi, criei o Eccos. Obrigado por dar uma chance a ele 😄" },
+        { p: "Sou o Santi, criei o Eccos. Obrigado por dar uma chance 😄" },
         {
           p: "Vi que você ainda não conectou seu número do WhatsApp. Isso é feito no navegador, de preferência em um computador: [abra Números]({{url}}) e siga os passos. O primeiro número você conecta sem cartão e só paga quando funcionar.",
           text: "Vi que você ainda não conectou seu número do WhatsApp. Isso é feito no navegador, de preferência em um computador: abra Números ({{url}}) e siga os passos. O primeiro número você conecta sem cartão e só paga quando funcionar.",

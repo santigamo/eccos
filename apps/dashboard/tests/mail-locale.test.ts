@@ -46,7 +46,7 @@ const LIVE_ENGLISH: Record<string, string> = {
   "funnel-never-activated": "1cc50649848acdbf3eb72821fffab7b35787d47bc4d64f55f5007bd51ee96782",
   "funnel-activation-nudge": "082d8f49b787be46b62da22b94cdb770e839e2eccb1a9e3fc28bfd5c0df7b480",
   // New with the not-connected note (eccos-pvoa): the provider holds it once the templates are synced.
-  "funnel-not-connected": "4c19b998de340e3d87d1fac0397c092b77791c6319eefea3e594725cf657ac39",
+  "funnel-not-connected": "79cf595517cf4516b99d9e919c5843d77a9a57bad141bd3a0ffd2dcb66819a7d",
   // New with proactive alerts (eccos-vocc.14): the provider holds it once the deploy syncs the templates.
   "funnel-alert": "86d2eaa69803a8e74a99f2fc7091ed9c36342e6c51c817d1b1997f3d82ac16e6",
   // New with the cancellation note (eccos-lvqk): the provider holds it once the deploy syncs the templates.

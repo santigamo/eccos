@@ -252,11 +252,10 @@ describe("not connected", () => {
     expect(mail.sent).toHaveLength(0);
   });
 
-  test("leaves out a workspace with a WhatsApp account, or with a link waiting to be used", async () => {
+  test("leaves out a workspace with a WhatsApp account, or with a link in use", async () => {
     signedUp("org_1", LATER);
     await run(LATER + NOT_CONNECTED_DELAY_MS, [{ wabaId: "waba-1" }]);
-    await run(LATER + NOT_CONNECTED_DELAY_MS, [], "pending");
-    await run(LATER + NOT_CONNECTED_DELAY_MS, [], "opened");
+    for (const state of ["pending", "opened", "connected", "unconfirmed"]) await run(LATER + NOT_CONNECTED_DELAY_MS, [], state);
     expect(mail.sent).toHaveLength(0);
     await run(LATER + NOT_CONNECTED_DELAY_MS, [], "expired");
     expect(mail.sent).toHaveLength(2);

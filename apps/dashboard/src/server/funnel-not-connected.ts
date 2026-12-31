@@ -37,8 +37,8 @@ export async function runNotConnected(deps: FunnelDeps): Promise<void> {
         deps.gateway.listAccountResources(link.accountId),
         deps.gateway.getConnectLink(link.accountId),
       ]);
-      // With a link in someone's hands, the next runs look again.
-      if (wabas.length || connectLink?.state === "pending" || connectLink?.state === "opened") continue;
+      // A link in someone's hands or already used; once it expires unused, the next runs look again.
+      if (wabas.length || (connectLink && connectLink.state !== "expired")) continue;
       written.add(userId);
       await deliver(deps, { accountId: link.accountId, organizationId, kind: "not_connected" }, "funnel-not-connected", () => ({ url: new URL(NUMBERS_PATH, deps.origin).href }));
     } catch (err) {
