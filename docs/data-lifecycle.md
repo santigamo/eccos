@@ -92,10 +92,35 @@ Practical options, in order of effort:
   surviving batch can outlive every event it carried. Every reader treats a missing join as "the
   batch is gone", which is why there is no foreign key. Rows written before the column existed are
   NULL and are never backfilled: there is no honest value to guess.
-- **Restore** means redeploying the Worker (code is stateless) and, if the DO instance itself
-  was lost/recreated, replaying an application-level export back through `ingest()` /
-  `logOutbound()` / `saveConfig()`. There's no "restore a SQLite file" primitive for DO
-  storage.
+
+#### Restoring to a point in time
+
+Cloudflare keeps 30 days of history of each Durable Object's SQLite storage and of the auth D1. A
+restore replaces the whole database in place and returns a bookmark that undoes it. Media in R2 has no
+such history.
+
+- **Auth D1:** `wrangler d1 time-travel restore eccos-auth --timestamp=<RFC 3339>`, from
+  `apps/dashboard` with `-c wrangler.production.jsonc`.
+- **A Durable Object** (a WABA's, or the control plane): only its own code can do it, with
+  `ctx.storage.getBookmarkForTime()`, `onNextSessionRestoreBookmark()` and then `ctx.abort()`.
+  **Eccos has no call for this yet**, so a restore today needs a deploy that adds one.
+
+Rehearsed on 2026-12-31 on a temporary Worker and D1 with test data, then deleted:
+
+| Case | Result |
+|---|---|
+| D1, to a time, after deleted rows and a dropped table | Both came back, in 3 seconds |
+| Durable Object, to an exact bookmark | All 20,100 rows came back, in about 1 second |
+| Durable Object, to a time, and undoing it | Both right, in about 1 second |
+
+What it taught:
+
+- **A time is approximate.** The state restored can be a minute or more older than the time asked for. A
+  bookmark is exact: note one (`getCurrentBookmark()`, `wrangler d1 time-travel info`) before a risky change.
+- A database a few minutes old has no history yet, and right after a restore a time can lead back to the
+  damaged state. Use the bookmark then.
+- **A restore brings back what was erased since.** Apply again every erasure by phone and every WABA
+  removal made after the chosen point.
 
 ### Bun target (`bun:sqlite` file)
 

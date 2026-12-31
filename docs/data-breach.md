@@ -11,10 +11,16 @@ first. Being unsure of the details never delays a notice: send what is known and
 - Stop the leak: roll back the deploy, revoke the key or session, suspend the account, or take the
   route down.
 - Technical logs last 7 days, so export the affected ones at once, to private storage.
-- Rotate what may be exposed:
-  - `BETTER_AUTH_SECRET`: see [auth-hardening.md](./auth-hardening.md#operator-responsibilities).
-  - Meta tokens: the numbers affected have to be connected again.
-  - API keys and signing secrets: their customer has to replace them.
+- Cut off what may be exposed. Do it at once, before waiting for any customer:
+  - **API key:** revoke it, then ask the customer to create another.
+  - **Console sessions:** delete the rows of `session` in the auth D1, one user's or all of them.
+  - **`BETTER_AUTH_SECRET`:** replace it only if it leaked, and not through the plural
+    `BETTER_AUTH_SECRETS`, which keeps accepting the old one. It also encrypts the second factors and
+    the keys that sign AI assistants' tokens, so those have to be set up again.
+  - **Meta token:** connecting the number again does not cancel the old token. The customer first
+    removes Eccos's access in Meta Business Settings, then connects again.
+  - **Any other secret:** the tables in [deployment.md](./deployment.md) list them all. Replacing
+    `ECCOS_TOKEN_ENCRYPTION_KEY` forces every customer to connect again.
 - Open an entry in the incident register. It is private and never goes in this repository.
 
 ## 2. Assess
@@ -25,14 +31,18 @@ first. Being unsure of the details never delays a notice: send what is known and
 - What harm could it do to those people?
 - In which role does Eccos hold the data?
   - **Processor:** messages, contacts and media of a customer's numbers.
+  - **Sub-processor:** the same data, when the customer is a platform or agency acting for others. Eccos
+    tells the platform, and the platform tells its own customers.
   - **Controller:** console accounts, billing and support.
+
+A provider's notice of its own breach starts the clock too, from the moment it is read.
 
 ## 3. Notify
 
 | Who | When | Deadline |
 |---|---|---|
-| The customer (owners and admins of the workspace, or their designated contact) | Their data, held as processor, is affected | Without undue delay. Target: 24 hours |
-| The AEPD, Spain's data protection authority, through its [online form](https://sedeagpd.gob.es/) | Data Eccos controls is affected, unless a risk to people is unlikely | 72 hours |
+| The customer, by email (owners and admins of the workspace, or their designated contact) | Their data, held as processor, is affected | Without undue delay. Target: 24 hours |
+| The AEPD, Spain's data protection authority, through its [breach form](https://www.aepd.es/derechos-y-deberes/cumple-tus-deberes/medidas-de-cumplimiento/brechas-de-datos-personales-notificacion), which needs a valid digital certificate | Data Eccos controls is affected, unless a risk to people is unlikely | Without undue delay, and within 72 hours. Later, with the reasons for the delay |
 | The people affected | Data Eccos controls is affected and the risk to them is high | Without undue delay |
 | Meta, at `vendor-incident@meta.com` | Data received from Meta, or a system that stores it, is affected. Losing it or being unable to reach it counts too | Without undue delay, and within 48 hours |
 
@@ -44,8 +54,9 @@ incident, such as Muse's, follows the same rule.
 For a customer's data, the customer decides whether to notify the authority and the people. Eccos gives
 them the information and help they need. Never tell one customer another's name.
 
-The notice says what happened, the numbers affected, the kinds and approximate number of people and
-records, the likely consequences, what has been done, what to do now, and a contact: `support@eccos.chat`.
+Notices use plain language. Each says what happened, the WhatsApp numbers or accounts affected, the
+kinds and approximate number of people and records, the likely consequences, what has been done, what
+to do now, and a contact: `support@eccos.chat`.
 
 ## 4. Close
 

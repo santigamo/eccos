@@ -9,16 +9,16 @@ computer used to run them. A self-hosted installation is its operator's responsi
 
 ## Rules
 
-1. **Least data.** Eccos stores what the service needs, for the periods in [privacy.md](./privacy.md).
-   Message content, tokens and secrets never reach the logs.
+1. **Least data.** Eccos stores what the service needs, for the periods in the contract (section A.13)
+   and [privacy.md](./privacy.md). Message content, tokens and secrets never reach the logs.
 2. **Least access.** One person has access to production, with a second factor on every provider
    account, a password manager and an encrypted disk. Customer content is read only to provide the
    service, answer a support request, resolve an incident or comply with the law.
 3. **Isolation.** Every request checks which account a number belongs to. A change that touches this
    carries a test with two accounts.
 4. **Encryption.** TLS in transit, provider encryption at rest, and AES-256-GCM for Meta tokens.
-   Credentials never appear in analytics or in an AI tool's description. An API key reaches an AI
-   assistant only through a single-use claim.
+   Credentials never appear in analytics. An API key reaches an AI assistant only through a single-use
+   claim; a connection link, meant to be handed to a person, is returned to the assistant that asks for it.
 5. **Changes.** Code reaches production from `main`, after the CI checks pass. Secrets never enter the
    repository; GitHub blocks a push that contains one it recognises.
 6. **Vulnerabilities.** GitHub alerts on vulnerable dependencies. The clock starts at the alert or report:
@@ -30,12 +30,14 @@ computer used to run them. A self-hosted installation is its operator's responsi
    | Others | The next review of dependencies, at least quarterly |
 
    One that cannot be reached in production, such as a build tool's, may wait, with the reason written down.
-7. **Providers.** Each one that handles customer data has a data processing agreement and is listed in
-   the contract, and receives only what its task needs. The list is reviewed with this policy.
+7. **Sub-processors.** Each provider that processes customers' data on Eccos's behalf has a data
+   processing agreement, is listed in the contract (section A.14) and receives only what its task needs.
+   The list is reviewed with this policy.
 8. **Incidents.** [data-breach.md](./data-breach.md) for personal data, and the
    [runbook](./operations.md#incident--rollback-runbook) for outages.
-9. **Recovery.** Cloudflare keeps 30 days of point-in-time recovery. A restore has never been rehearsed;
-   the first rehearsal is due before the next review.
+9. **Recovery.** Cloudflare can restore the databases to any point of the last 30 days. Media files have
+   no such recovery. The restore is [rehearsed](./data-lifecycle.md#restoring-to-a-point-in-time) once a
+   year, first on 2026-12-31 with test data.
 
 ## Risks
 
@@ -48,8 +50,8 @@ main risks to the people whose data Eccos handles:
 | A provider account of the founder is taken over | Low | High | Second factor, password manager, no shared access | One person holds every key |
 | A customer's API key or session is stolen | Medium | High | Hashed and revocable keys, roles, optional second factor | The second factor is optional |
 | A known flaw in a dependency is exploited | Medium | High | Rule 6 and fixed versions | Flaws not yet published |
-| An AI assistant is tricked by a message | Medium | Medium | Separate scopes, human approval of delicate actions | An assistant with permission to send |
-| Data is lost | Low | High | 30-day recovery | Restores not rehearsed, no second region |
+| A customer's AI assistant is tricked into acting | Medium | Medium | Eccos gives it no message text; separate scopes; human approval of delicate actions | Text from its other sources, and an assistant with permission to send |
+| Data is lost | Low | High | 30-day recovery of the databases | No recovery of deleted media files, no second region, and restoring messages needs code Eccos does not have yet |
 | The founder is unavailable | Medium | Medium | Open source, export of the data | No substitute |
 
 ## Reporting a vulnerability
