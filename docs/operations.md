@@ -593,10 +593,9 @@ back. A relay-only account has nothing to restore.
    everything back.
 3. Check the conversations in the console.
 
-**While it runs, a few seconds, the WABA is closed** (`waba_restores` in the control plane): every lookup
-of it fails, so the API and the console answer an error, webhooks answer 503 and Meta sends them again,
-and the alarm waits. Nobody can read or change the restored data before the call (`GatewayRPC.restoreWaba`)
-has settled it:
+The object restarts to restore itself, and finishes the restore before it answers anyone
+(`waba-restore.ts`), so nobody reads or changes data not settled yet. Calls made during those seconds fail
+or wait; a webhook that fails is sent again by Meta. On that start:
 
 - every erasure of a person made since is repeated, so nobody erased comes back. A person erased twice
   before this existed (2027-01) keeps the first date: repeat that erasure by hand if the point is between the two;
@@ -606,14 +605,14 @@ has settled it:
   lost one;
 - media received after the point is deleted 7 days later, so an undo within them finds it;
 - it undoes itself, with the reason, when the data was not this account's (`other_owner`), was deleted
-  for good since (`purged_since`) or was stored under another mode (`storage_mode_changed`).
+  for good since (`purged_since`) or was stored under another mode (`storage_mode_changed`). Then nothing changes, as when it fails (`settle_failed`).
 
 A batch or an imported history that was waiting then is forwarded again. A batch keeps its
 `x-idempotency-key`; the history may be grouped differently, so its key may change.
 
-**If it is cut short**, it undoes itself. If that fails too, or the computer that ran it did, the WABA
-stays closed: run `bun run ops:restore <accountId> <wabaId> --undo`, as many times as it takes. Its data is
-then exactly as before. Do it the same day: Meta gives up on a webhook after 7 days.
+**If it is cut short**, nothing is left halfway: the control plane keeps what the restore needs
+(`waba_restores`), and the object goes on where it was the next time it starts. The first command shows how
+the last restore ended (`last`), with its `undo`. While the object cannot finish one, it answers nobody.
 
 The control plane (accounts, keys, numbers) has no such call: going back there would revive revoked keys
 for every customer.

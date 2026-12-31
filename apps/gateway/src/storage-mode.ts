@@ -4,7 +4,6 @@ import { getGatewayStubForWaba } from "./gateway-stub";
 import { requireHealthWindow } from "./health-data";
 import { type StorageStamp, storageOf } from "./relay-storage";
 import { purgeRemovedWabas } from "./waba-purge";
-import { WABA_RESTORING } from "./waba-restore";
 import { PURGE_LEASE_MS } from "./waba-removals";
 
 // Turning relay-only on and off. The control plane changes the mode and, in the same transaction,
@@ -56,8 +55,6 @@ export function changeStorageMode(sql: SqlStorage, accountId: string, mode: Stor
   if (mode !== "full" && mode !== "relay") throw new Error("invalid storage mode");
   if (storageOf(sql, accountId).mode === mode) return null;
   if (mode === "full") requireHealthWindow(sql, accountId);
-  const restoring = sql.exec("SELECT 1 FROM waba_restores JOIN wabas USING (waba_id) WHERE account_id = ?", accountId).toArray();
-  if (restoring.length > 0) throw new Error(WABA_RESTORING);
   sql.exec("UPDATE accounts SET storage_mode = ?, storage_revision = storage_revision + 1 WHERE account_id = ?", mode, accountId);
   const storage = storageOf(sql, accountId);
   const wabaIds = sql

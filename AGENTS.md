@@ -124,7 +124,7 @@ cannot happen.
 | A new number is registered with the Cloud API when it connects, and one on the WhatsApp Business app or already working never is | `apps/gateway/tests/worker/phone-registration.spec.ts` |
 | An API key edits or deletes only a template its own WABA lists, and no template write logs its text, id or handles | `apps/gateway/tests/worker/templates-api.spec.ts` |
 | What a removed WABA stored never reaches another account, with or without a record of its owner, and goes 30 days after the removal | `apps/gateway/tests/worker/waba-removal-data.spec.ts` |
-| Restoring a WABA's data brings back nobody erased since, repeats no send, lets nobody in until it is settled, and undoes itself when the data may not come back | `apps/gateway/tests/worker/waba-restore.spec.ts` |
+| Restoring a WABA's data brings back nobody erased since, repeats no send, answers nobody until it is settled, and undoes itself when the data may not come back | `apps/gateway/tests/worker/waba-restore.spec.ts` |
 | No timer pauses an account sooner than 24 h after its warning | `apps/gateway/tests/worker/funnel.spec.ts` |
 | A var deleted from `wrangler.production.jsonc` stays live (`keep_vars`), so billing states `FUNNEL_PAUSES` | `scripts/check-production-config.ts`, run by `bun run deploy` |
 | The production console keeps every compatibility flag its template sets (`global_fetch_strictly_public` bounds the CIMD fetch) | `scripts/check-production-config.ts`, run by `bun run deploy` and the deploy scripts |

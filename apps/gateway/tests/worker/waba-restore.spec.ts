@@ -12,15 +12,17 @@ import { alarmOf, bootstrapAccount, holdAlarms, metaEnvelope, TEST_ACCOUNT_ID, T
 
 /**
  * Cloudflare's point-in-time recovery does not run locally, so the restart stands for it: it loads the
- * tables as they were at the bookmark armed (the real one was rehearsed: docs/data-lifecycle.md).
+ * tables as they were at the bookmark armed and stops the object, which then starts as in production
+ * (the real recovery was rehearsed: docs/data-lifecycle.md).
  */
 type Tables = Record<string, Record<string, SqlStorageValue>[]>;
 
 const PERSON = "34600000001";
 const OTHER = "34600000002";
 let bookmarks: Map<string, Tables>;
-/** Runs between the restart and whatever comes next, where a webhook or an alarm could slip in. */
-let onRestart: () => Promise<void>;
+let armed: string[];
+/** Cloudflare refuses to take a restore back. */
+let undoFails: boolean;
 
 const data = <T>(fn: (instance: EccosGateway) => T | Promise<T>) => runInDurableObject(getGatewayStubForWaba(env, TEST_WABA_ID), fn);
 const cp = <T>(fn: (instance: EccosControlPlane) => T | Promise<T>) => runInDurableObject(getControlPlaneStub(env), fn);
@@ -29,7 +31,7 @@ const restore = (bookmark = "point") => rpc().restoreWaba(TEST_WABA_ID, TEST_ACC
 const query = (sql: string) => data((i) => i.sql.exec(sql).toArray());
 const messageIds = async () => (await query("SELECT id FROM messages ORDER BY id")).map((row) => row.id);
 const reply = (from: string, id: string) => ({ type: "reply" as const, from, messageId: id, text: `hello from ${from}`, at: Date.now(), phoneNumberId: "PNID1" });
-const closed = () => cp((i) => i.isRestoring(TEST_WABA_ID));
+const underWay = () => cp((i) => i.pendingRestore(TEST_WABA_ID));
 
 function dump(sql: SqlStorage): Tables {
   const names = sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'").toArray();
@@ -46,6 +48,9 @@ function load(sql: SqlStorage, tables: Tables): void {
     }
   }
 }
+
+/** Everything but the bookkeeping the alarm of the new start may already have touched. */
+const contents = () => data((i) => ({ ...dump(i.sql), ops_state: [] }));
 
 const savePoint = async (name = "point") => {
   bookmarks.set(name, await data((i) => dump(i.sql)));
@@ -82,31 +87,27 @@ beforeEach(async () => {
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
-  vi.spyOn(scheduler, "wait").mockResolvedValue(undefined);
   bookmarks = new Map();
-  onRestart = async () => {};
-  let armed: Tables | null = null;
-  await data((i) => {
-    const { storage } = (i as unknown as { ctx: DurableObjectState }).ctx;
-    vi.spyOn(storage, "getCurrentBookmark").mockImplementation(async () => {
-      const name = `now-${bookmarks.size}`;
-      bookmarks.set(name, dump(i.sql));
-      return name;
-    });
-    vi.spyOn(storage, "onNextSessionRestoreBookmark").mockImplementation(async (bookmark) => {
-      if (armed) throw new Error("A point-in-time recovery has already been scheduled");
-      const tables = bookmarks.get(bookmark);
-      if (!tables) throw new Error("unknown bookmark");
-      armed = tables;
-      return "before";
-    });
+  armed = [];
+  undoFails = false;
+  let next: Tables | undefined;
+  vi.spyOn(EccosGateway.prototype, "currentBookmark").mockImplementation(async function (this: EccosGateway) {
+    const name = `now-${bookmarks.size}`;
+    bookmarks.set(name, dump(this.sql));
+    return name;
+  });
+  vi.spyOn(EccosGateway.prototype, "armBookmark").mockImplementation(async (bookmark) => {
+    if (undoFails && bookmark !== "point") throw new Error("Cloudflare is down");
+    next = bookmarks.get(bookmark);
+    if (!next) throw new Error("unknown bookmark");
+    armed.push(bookmark);
   });
   vi.spyOn(EccosGateway.prototype, "restart").mockImplementation(async function (this: EccosGateway) {
-    if (armed) load(this.sql, armed);
-    armed = null;
-    Object.assign(this, { restoreArmed: false, restoreChecked: false });
-    await onRestart();
-    throw new Error("restarted");
+    const { ctx } = this as unknown as { ctx: DurableObjectState };
+    if (next) load(this.sql, next);
+    next = undefined;
+    await ctx.storage.sync();
+    ctx.abort("restart");
   });
 });
 
@@ -116,11 +117,13 @@ afterEach(async () => {
 });
 
 describe("restoring a WABA's data", () => {
-  it("is refused for another account, and closes nothing", async () => {
-    await savePoint();
+  it("is refused for another account and for a bookmark that does not exist, and changes nothing", async () => {
+    await data((i) => i.ingest([reply(OTHER, "wamid.O")]));
     await expect(rpc().restoreWaba(TEST_WABA_ID, "another-account", "point")).rejects.toThrow("no such WABA");
-    await expect(rpc().undoWabaRestore(TEST_WABA_ID, TEST_ACCOUNT_ID)).rejects.toThrow("no restore is under way");
-    expect(await closed()).toBe(false);
+    const before = await contents();
+    await expect(restore("nowhere")).rejects.toThrow("nothing changed: not_restored");
+    expect(await contents()).toEqual(before);
+    expect(await underWay()).toBeNull();
   });
 
   it("brings lost messages back, and nobody erased since", async () => {
@@ -136,7 +139,8 @@ describe("restoring a WABA's data", () => {
     expect(await messageIds()).toEqual(["wamid.O"]);
     expect(await query("SELECT message_id FROM inbound_events")).toEqual([{ message_id: "wamid.O" }]);
     expect(JSON.stringify(await data((i) => dump(i.sql).deliveries))).not.toContain(PERSON);
-    expect(await closed()).toBe(false);
+    // What was kept names people: only the bookmark that takes the restore back stays.
+    expect(await cp((i) => i.sql.exec("SELECT kept FROM waba_restores").toArray())).toEqual([{ kept: null }]);
   });
 
   it("keeps what an erased person wrote later when it is undone, and one erased before the point", async () => {
@@ -146,12 +150,19 @@ describe("restoring a WABA's data", () => {
     });
     await savePoint();
     await data(async (i) => {
-      await i.eraseByPhone(PERSON);
+      await i.eraseByPhone(PERSON, undefined, 2);
+      // Learned from a sync payload since: the person erased before the point is not erased again.
+      i.sql.exec("INSERT INTO erased_numbers (digits, erased_at) VALUES ('ES.1', 1)");
       await i.ingest([reply(PERSON, "wamid.P2")]);
     });
 
     const { undo } = await restore();
     expect(await messageIds()).toEqual(["wamid.O"]);
+    expect(await query("SELECT digits, erased_at FROM erased_numbers ORDER BY digits")).toEqual([
+      { digits: PERSON, erased_at: 2 },
+      { digits: OTHER, erased_at: 1 },
+      { digits: "ES.1", erased_at: 1 },
+    ]);
     expect(await restore(undo)).toMatchObject({ erased: 0 });
     expect(await messageIds()).toEqual(["wamid.O", "wamid.P2"]);
   });
@@ -164,57 +175,70 @@ describe("restoring a WABA's data", () => {
       i.sql.exec("UPDATE scheduled_sends SET status = 'sent'");
       i.sql.exec("INSERT INTO send_keys (account_id, key, body_hash, result, created_at) VALUES (?, 'retried', 'h', '{}', ?)", TEST_ACCOUNT_ID, Date.now());
     });
-    onRestart = () => data((i) => alarmOf(i));
 
     expect(await restore()).toMatchObject({ scheduled: 2 });
+    await data((i) => alarmOf(i));
     expect(await query("SELECT DISTINCT status FROM scheduled_sends")).toEqual([{ status: "cancelled" }]);
     expect(await query("SELECT key FROM send_keys")).toEqual([{ key: "retried" }]);
     expect(await query("SELECT id FROM deliveries")).toEqual([]);
   });
 
-  it("keeps today's settings, never reuses a row id, and dates the end of media nothing names", async () => {
+  it("keeps today's settings and never reuses a row id", async () => {
     await data((i) => i.saveConfig({ SUBSCRIBER_WEBHOOK_URL: "https://old.example/hook" }));
     await savePoint();
     const last = await data(async (i) => {
       i.saveConfig({ SUBSCRIBER_WEBHOOK_URL: "https://new.example/hook" });
-      i.sql.exec("INSERT INTO media (media_id, state, attempts, updated_at) VALUES ('987654', 'stored', 0, 1)");
       await i.ingest([reply(OTHER, "wamid.LATER")]);
       return Number(i.sql.exec("SELECT MAX(id) AS id FROM inbound_events").one().id);
     });
-    await env.MEDIA.put(`waba/${TEST_WABA_ID}/media/987654`, "bytes");
 
     await restore();
     expect(await query("SELECT value FROM config WHERE key = 'SUBSCRIBER_WEBHOOK_URL'")).toEqual([{ value: "https://new.example/hook" }]);
     await data((i) => i.ingest([reply(OTHER, "wamid.NEXT")]));
     expect(await query("SELECT id FROM inbound_events")).toEqual([{ id: last + 1 }]);
-
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
-    await data((i) => alarmOf(i));
-    expect(await env.MEDIA.head(`waba/${TEST_WABA_ID}/media/987654`)).not.toBeNull();
-    const [media] = await query("SELECT next_attempt_at FROM media WHERE media_id = '987654'");
-    expect(Number(media?.next_attempt_at) - Date.now()).toBeGreaterThan(RESTORED_MEDIA_KEEP_MS - 60_000);
-    await query("UPDATE media SET next_attempt_at = 1");
-    await data((i) => alarmOf(i));
-    expect(await env.MEDIA.head(`waba/${TEST_WABA_ID}/media/987654`)).toBeNull();
   });
 
-  it("lets nobody in until it is settled: Meta is told to retry, and the alarm waits", async () => {
-    await data((i) => i.ingest([reply(OTHER, "wamid.O")]));
+  it("keeps the file of a message it brings back, and ends the others in seven days", async () => {
+    await data(async (i) => {
+      await i.ingest([reply(OTHER, "wamid.IMAGE")]);
+      i.sql.exec("UPDATE messages SET content = json_object('media', json_object('id', '111'))");
+    });
     await savePoint();
-    let during: { webhook: number; before: Tables; after: Tables } | undefined;
-    onRestart = async () => {
-      const before = await data((i) => dump(i.sql));
-      const status = await webhook("wamid.DURING");
-      await data((i) => alarmOf(i));
-      during = { webhook: status, before, after: await data((i) => dump(i.sql)) };
-      await expect(rpc().getStatus(TEST_WABA_ID, TEST_ACCOUNT_ID)).rejects.toThrow("being restored");
-      await expect(rpc().setStorageMode(TEST_ACCOUNT_ID, "relay")).rejects.toThrow("being restored");
-    };
+    const key = (id: string) => `waba/${TEST_WABA_ID}/media/${id}`;
+    for (const id of ["111", "222"]) {
+      await env.MEDIA.put(key(id), "bytes");
+      await query(`INSERT INTO media (media_id, state, attempts, updated_at) VALUES ('${id}', 'stored', 0, 1)`);
+    }
 
     await restore();
-    expect(during?.webhook).toBe(503);
-    expect(during?.after).toEqual(during?.before);
-    expect(await webhook("wamid.AFTER")).toBe(200);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
+    await data((i) => alarmOf(i));
+    expect(await query("SELECT media_id, state FROM media ORDER BY media_id")).toEqual([
+      { media_id: "111", state: "stored" },
+      { media_id: "222", state: "erased" },
+    ]);
+    expect(await data((i) => (i as unknown as { ctx: DurableObjectState }).ctx.storage.getAlarm())).toBeLessThanOrEqual(Date.now() + RESTORED_MEDIA_KEEP_MS);
+    expect(await env.MEDIA.head(key("222"))).not.toBeNull();
+
+    await query("UPDATE media SET next_attempt_at = 1 WHERE state = 'erased'");
+    await data((i) => alarmOf(i));
+    expect(await env.MEDIA.head(key("222"))).toBeNull();
+    expect(await env.MEDIA.head(key("111"))).not.toBeNull();
+  });
+
+  it("shows data not settled to nobody: whoever comes first starts the object, which settles it", async () => {
+    await data((i) => i.ingest([reply(PERSON, "wamid.P"), reply(OTHER, "wamid.O")]));
+    await savePoint();
+    await data((i) => i.eraseByPhone(PERSON));
+    // The operator's call dies as the object restarts, so nobody asks how it went.
+    await getGatewayStubForWaba(env, TEST_WABA_ID)
+      .beginRestore("point", TEST_ACCOUNT_ID, "token")
+      .catch(() => {});
+    expect(await underWay()).not.toBeNull();
+
+    expect(await webhook("wamid.NEW")).toBe(200);
+    expect(await messageIds()).toEqual(["wamid.NEW", "wamid.O"]);
+    expect(await underWay()).toBeNull();
   });
 
   it.each([
@@ -229,32 +253,31 @@ describe("restoring a WABA's data", () => {
       bookmarks.set("point", dump(i.sql));
       load(i.sql, now);
     });
-    const before = await data((i) => dump(i.sql));
+    const before = await contents();
 
-    await expect(restore()).rejects.toThrow(`restore undone: ${reason}`);
-    expect(await data((i) => dump(i.sql))).toEqual(before);
-    expect(await closed()).toBe(false);
+    await expect(restore()).rejects.toThrow(`nothing changed: ${reason}`);
+    expect(armed).toEqual(["point", expect.stringContaining("now-")]);
+    expect(await contents()).toEqual(before);
   });
 
-  it("stays closed when even the undo fails, until the operator repeats it", async () => {
+  it("undoes itself when it cannot settle, and answers nobody while it cannot undo either", async () => {
     await data((i) => i.ingest([reply(OTHER, "wamid.NOW")]));
     await savePoint();
     await data((i) => i.ingest([reply(OTHER, "wamid.LATER")]));
-    const before = await data((i) => dump(i.sql));
-    vi.spyOn(EccosGateway.prototype, "settleRestore").mockRejectedValue(new Error("lost"));
-    const broken = vi.spyOn(EccosGateway.prototype, "assertRestored").mockRejectedValue(new Error("lost too"));
+    const before = await contents();
+    vi.spyOn(EccosGateway.prototype, "pruneConversations").mockResolvedValue(false);
+    undoFails = true;
 
-    await expect(restore()).rejects.toThrow("lost too");
+    await expect(restore()).rejects.toThrow("still under way");
     expect(await webhook("wamid.DURING")).toBe(503);
-    expect(await rpc().getRestorePoint(TEST_WABA_ID, TEST_ACCOUNT_ID)).toMatchObject({ underWay: { undo: expect.any(String) } });
 
-    broken.mockRestore();
-    await rpc().undoWabaRestore(TEST_WABA_ID, TEST_ACCOUNT_ID);
-    expect(await data((i) => dump(i.sql))).toEqual(before);
-    expect(await webhook("wamid.AFTER")).toBe(200);
+    undoFails = false;
+    await query("SELECT 1").catch(() => {});
+    expect(await contents()).toEqual(before);
+    expect(await cp((i) => i.lastRestore(TEST_WABA_ID)?.outcome)).toEqual({ ok: false, reason: "settle_failed" });
   });
 
-  it("goes back to the retention window of today before anyone reads", async () => {
+  it("applies the retention window of today before anyone reads", async () => {
     await data((i) => i.ingest([{ ...reply(OTHER, "wamid.OLD"), at: Date.now() - 200 * 86_400_000 }]));
     await savePoint();
     await rpc().setConversationRetention(TEST_ACCOUNT_ID, 90);

@@ -131,7 +131,7 @@ import {
   registrationOf,
   removedOwnerOf,
 } from "./waba-removals";
-import { STORAGE_COLUMNS, type StorageStamp, isRelayOnly, storageOf } from "./relay-storage";
+import { STORAGE_COLUMNS, type StorageStamp, storageOf } from "./relay-storage";
 import {
   STORAGE_PURGES_SCHEMA,
   changeStorageMode,
@@ -156,7 +156,7 @@ import {
 } from "./platform-notices";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR, SUSPENSION_COLUMNS, suspensionOf, validateSuspensionReason } from "./account-suspension";
-import { WABA_RESTORES_SCHEMA, WABA_RESTORING } from "./waba-restore";
+import { type PendingRestore, type RestoreOutcome, WABA_RESTORES_SCHEMA } from "./waba-restore";
 import { WABA_SUSPENDED, WABA_SUSPENSIONS_SCHEMA, storeWabaSuspension, wabaSuspensionOf } from "./waba-suspension";
 import { BULK_PAUSE_COLUMNS, type BulkPauseLift, applyQualityPause, bulkPauseOf, isBulkPauseReason, liftPause, pauseFor368 } from "./bulk-pause";
 import {
@@ -1432,7 +1432,6 @@ export class EccosControlPlane extends DurableObject<Env> {
    */
   async forwardingRoute(wabaId: string): Promise<ForwardingRoute> {
     const id = validateWabaId(wabaId, "wabaId");
-    this.assertNotRestoring(id);
     const removedOwner = removedOwnerOf(this.sql, id);
     const row = this.sql
       .exec(
@@ -2381,7 +2380,6 @@ export class EccosControlPlane extends DurableObject<Env> {
   /** Whichever account asks, and without naming the one that removed it. */
   private assertNotPurging(prepared: PreparedWaba[]): void {
     if (prepared.some((item) => currentPurge(this.sql, item.wabaId) !== null)) throw new Error(WABA_PURGING_ERROR);
-    for (const { wabaId } of prepared) this.assertNotRestoring(wabaId);
   }
 
   private assertWabaOwnership(prepared: PreparedWaba[]): void {
@@ -2717,7 +2715,6 @@ export class EccosControlPlane extends DurableObject<Env> {
     const row = this.readWabaRow(accountId, wabaId);
     const status = (row?.status as ProvisioningStatus | undefined) ?? "active";
     if (!row || (status !== "active" && status !== "disconnected")) return null;
-    this.assertNotRestoring(row.waba_id as string);
     return this.hydrateWaba(row);
   }
 
@@ -2788,7 +2785,6 @@ export class EccosControlPlane extends DurableObject<Env> {
   /** Ownership metadata only — never the access token. */
   getWabaById(wabaId: string): WabaAccess | null {
     const wabaIdN = validateWabaId(wabaId, "wabaId");
-    this.assertNotRestoring(wabaIdN);
     const row = this.sql
       .exec(
         `SELECT ${wabaAccessColumnsFor("wabas")} FROM wabas WHERE waba_id = ?`,
@@ -2799,37 +2795,51 @@ export class EccosControlPlane extends DurableObject<Env> {
     return wabaAccessOf(row, phonesOf(wabaIdN, this.sql), storageOf(this.sql, row.account_id as string));
   }
 
-  /** Closes the WABA while its data is restored (`waba-restore.ts`): every lookup of it fails until {@link reopenWaba}. */
-  closeWabaForRestore(accountId: string, wabaId: string): void {
-    const waba = this.getWabaById(wabaId);
-    if (waba?.accountId !== accountId) throw new Error("this account has no such WABA");
-    if (waba.status !== "active" && waba.status !== "disconnected") throw new Error("this WABA is not connected yet");
-    if (isRelayOnly(waba.storage)) throw new Error("a relay-only account keeps no history to restore");
-    this.sql.exec("INSERT INTO waba_restores (waba_id, started_at) VALUES (?, ?)", waba.wabaId, Date.now());
+  /** Notes a restore of the WABA's object before it happens (`waba-restore.ts`). Throws while another is under way. */
+  openRestore(wabaId: string, { token, accountId, undo, kept }: PendingRestore): void {
+    if (this.pendingRestore(wabaId)) throw new Error("a restore of this WABA is already under way");
+    this.sql.exec(
+      "INSERT OR REPLACE INTO waba_restores (waba_id, token, account_id, undo, kept, started_at) VALUES (?, ?, ?, ?, ?, ?)",
+      wabaId,
+      token,
+      accountId,
+      undo,
+      JSON.stringify(kept),
+      Date.now(),
+    );
   }
 
-  setRestoreUndo(wabaId: string, undo: string): void {
-    this.sql.exec("UPDATE waba_restores SET undo = ? WHERE waba_id = ?", undo, wabaId);
-  }
-
-  /** The restore under way for the account's WABA, or null. */
-  restoreUnderWay(accountId: string, wabaId: string): { undo: string | null; startedAt: number } | null {
+  /** What the WABA's object asks each time it starts. */
+  pendingRestore(wabaId: string): PendingRestore | null {
     const row = this.sql
-      .exec("SELECT r.undo, r.started_at FROM waba_restores r JOIN wabas w USING (waba_id) WHERE r.waba_id = ? AND w.account_id = ?", wabaId, accountId)
+      .exec("SELECT token, account_id, undo, kept, undoing FROM waba_restores WHERE waba_id = ? AND outcome IS NULL", wabaId)
       .toArray()[0];
-    return row ? { undo: row.undo as string | null, startedAt: Number(row.started_at) } : null;
+    if (!row) return null;
+    return {
+      token: row.token as string,
+      accountId: row.account_id as string,
+      undo: row.undo as string,
+      kept: JSON.parse(row.kept as string) as PendingRestore["kept"],
+      undoing: row.undoing as string | null,
+    };
   }
 
-  isRestoring(wabaId: string): boolean {
-    return this.sql.exec("SELECT 1 FROM waba_restores WHERE waba_id = ?", wabaId).toArray().length > 0;
+  undoRestore(wabaId: string, reason: string): void {
+    this.sql.exec("UPDATE waba_restores SET undoing = ? WHERE waba_id = ? AND outcome IS NULL", reason, wabaId);
   }
 
-  reopenWaba(wabaId: string): void {
-    this.sql.exec("DELETE FROM waba_restores WHERE waba_id = ?", wabaId);
+  /** What was kept goes: it names people and holds the forwarding secret. The undo bookmark stays on record. */
+  closeRestore(wabaId: string, outcome: RestoreOutcome): void {
+    this.sql.exec("UPDATE waba_restores SET outcome = ?, kept = NULL WHERE waba_id = ? AND outcome IS NULL", JSON.stringify(outcome), wabaId);
+    console.warn(JSON.stringify({ level: "warn", area: "restore", event: "waba_restore_ended", wabaId, ...outcome }));
   }
 
-  private assertNotRestoring(wabaId: string): void {
-    if (this.isRestoring(wabaId)) throw new Error(WABA_RESTORING);
+  /** The WABA's last restore; `outcome` is null while it is under way. */
+  lastRestore(wabaId: string): { token: string; undo: string; startedAt: number; outcome: RestoreOutcome | null } | null {
+    const row = this.sql.exec("SELECT token, undo, started_at, outcome FROM waba_restores WHERE waba_id = ?", wabaId).toArray()[0];
+    if (!row) return null;
+    const outcome = row.outcome === null ? null : (JSON.parse(row.outcome as string) as RestoreOutcome);
+    return { token: row.token as string, undo: row.undo as string, startedAt: Number(row.started_at), outcome };
   }
 
   /** Whether the plan lets a disconnected WABA's numbers come back. */
@@ -3204,7 +3214,6 @@ export class EccosControlPlane extends DurableObject<Env> {
   ): Promise<PhoneRecord[] | null | "provisioning"> {
     const account = this.requireAccount(accountId);
     const id = validateWabaId(wabaId, "wabaId");
-    this.assertNotRestoring(id);
     return this.ctx.storage.transactionSync(() => {
       const row = this.sql
         .exec("SELECT status, provisioning_lease_until, created_at, never_connected, last_connected_at FROM wabas WHERE account_id = ? AND waba_id = ?", account, id)
@@ -3268,7 +3277,7 @@ export class EccosControlPlane extends DurableObject<Env> {
     const failed = new Set<string>();
     let delivered = 0;
     for (const handoff of dueNotices(this.sql, wabaId, now, limit)) {
-      if (failed.has(handoff.wabaId) || this.isRestoring(handoff.wabaId)) continue;
+      if (failed.has(handoff.wabaId)) continue;
       try {
         const accepted = await getGatewayStubForWaba(this.env, handoff.wabaId).acceptNotice(
           handoff.id,

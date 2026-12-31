@@ -139,7 +139,15 @@ import { watchGraph } from "./token-health";
 import { isPublicConfigKey } from "./private-config-keys";
 import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { ACCOUNT_SUSPENDED } from "./account-suspension";
-import { type KeptState, keptState, putBack, restoreRefusal, type RestoreRefusal } from "./waba-restore";
+import {
+  keptState,
+  type PendingRestore,
+  putBack,
+  restoreRefusal,
+  type RestoreOutcome,
+  restoreToken,
+  writeRestoreToken,
+} from "./waba-restore";
 import { WABA_SUSPENDED } from "./waba-suspension";
 import type { ActivationTrigger } from "./funnel";
 import { type BulkHold, storedErrorBlockCode } from "./capabilities";
@@ -434,16 +442,15 @@ export class EccosGateway extends DurableObject<Env> {
   private wiping = 0;
   /** Bumped by every claim and purge, so a wipe that a later one overtook stops before it touches what came after. */
   private claims = 0;
-  /** A restore waits for the next start, so this one still holds the data it replaces. */
-  private restoreArmed = false;
-  /** Whether this start has asked if it woke up inside a restore: only then can the alarm find data not settled yet. */
-  private restoreChecked = false;
   private templateDefinitions = new TemplateDefinitions((name, language) => this.loadTemplateDefinition(name, language));
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
-    ctx.blockConcurrencyWhile(async () => this.initSchema());
+    ctx.blockConcurrencyWhile(async () => {
+      this.initSchema();
+      await this.finishRestore();
+    });
   }
 
   /** Creates or migrates every table. Also run after {@link wipe} empties the storage. */
@@ -979,47 +986,58 @@ export class EccosGateway extends DurableObject<Env> {
 
   /** The object's present bookmark and, with `at`, the one it had then or up to a few minutes before. */
   async restorePoint(at?: number): Promise<{ now: string; at: string | null }> {
-    const { storage } = this.ctx;
-    return { now: await storage.getCurrentBookmark(), at: at === undefined ? null : await storage.getBookmarkForTime(at) };
+    return { now: await this.currentBookmark(), at: at === undefined ? null : await this.ctx.storage.getBookmarkForTime(at) };
   }
 
-  /** Schedules the restore for the next start ({@link restart}) and returns what {@link settleRestore} needs after it. */
-  async armRestore(bookmark: string): Promise<KeptState> {
-    const kept = keptState(this.sql);
-    await this.ctx.storage.onNextSessionRestoreBookmark(bookmark);
-    this.restoreArmed = true;
-    return kept;
+  /**
+   * Restores the object to `bookmark`: notes what must survive, and starts again, where {@link finishRestore}
+   * goes on. Never returns, and nothing else runs in the object meanwhile, a send's answer included.
+   */
+  async beginRestore(bookmark: string, accountId: string, token: string): Promise<void> {
+    await this.ctx.blockConcurrencyWhile(async () => {
+      writeRestoreToken(this.sql, null);
+      const kept = keptState(this.sql);
+      writeRestoreToken(this.sql, token);
+      await this.ctx.storage.sync();
+      const undo = await this.currentBookmark();
+      await getControlPlaneStub(this.env).openRestore(this.wabaIdForOps(), { token, accountId, undo, kept, undoing: null });
+      await this.armBookmark(bookmark);
+      await this.restart();
+    });
   }
 
-  /** Never returns: the caller's stub breaks with the object. */
-  async restart(): Promise<void> {
-    this.ctx.abort("restarting to restore this WABA's data");
-  }
-
-  /** Whether the alarm may touch the data. Asked once per start, as a restore always begins with one. */
-  private async outsideRestore(): Promise<boolean> {
-    if (this.restoreChecked) return true;
-    try {
-      this.restoreChecked = !(await getControlPlaneStub(this.env).isRestoring(this.wabaIdForOps()));
-    } catch (error) {
-      this.logWarn("restore", "lookup-failed", error);
+  /** On every start, before anything else: settles data just restored, or takes it back. */
+  private async finishRestore(): Promise<void> {
+    const restore = await this.pendingRestore();
+    if (!restore) return;
+    const controlPlane = getControlPlaneStub(this.env);
+    const wabaId = this.wabaIdForOps();
+    if (restoreToken(this.sql) === restore.token) {
+      // Today's data: the restore never happened, or was taken back.
+      writeRestoreToken(this.sql, null);
+      await this.ctx.storage.setAlarm(Date.now());
+      await controlPlane.closeRestore(wabaId, { ok: false, reason: restore.undoing ?? "not_restored" });
+      return;
     }
-    return this.restoreChecked;
+    if (!restore.undoing) {
+      let reason = restoreRefusal(this.sql, restore);
+      if (!reason) {
+        try {
+          await controlPlane.closeRestore(wabaId, await this.settleRestore(restore));
+          return;
+        } catch (error) {
+          this.logWarn("restore", "settle-failed", error);
+          reason = "settle_failed";
+        }
+      }
+      await controlPlane.undoRestore(wabaId, reason);
+    }
+    await this.armBookmark(restore.undo);
+    await this.restart();
   }
 
-  /** Throws while a restore still waits for the restart. */
-  async assertRestored(): Promise<void> {
-    if (this.restoreArmed) throw new Error("the object has not restarted, so nothing is restored yet");
-  }
-
-  /** After a restore and before anyone else reaches the object: what may not come back goes, and what was sent is not sent again. */
-  async settleRestore(
-    kept: KeptState,
-    accountId: string,
-  ): Promise<{ ok: true; erased: number; scheduled: number; broadcasts: number } | { ok: false; reason: RestoreRefusal }> {
-    await this.assertRestored();
-    const reason = restoreRefusal(this.sql, kept, accountId);
-    if (reason) return { ok: false, reason };
+  /** What may not come back goes, and what was sent is not sent again. */
+  private async settleRestore({ kept }: PendingRestore): Promise<RestoreOutcome> {
     const now = Date.now();
     const { erased, stopped } = this.ctx.storage.transactionSync(() => {
       this.sql.exec("UPDATE scheduled_sends SET status = 'pending' WHERE status = 'sending'");
@@ -1027,16 +1045,39 @@ export class EccosGateway extends DurableObject<Env> {
       discardNotices(this.sql);
       return { stopped, erased: putBack(this.sql, kept, now) };
     });
-    for (const { digits, erased_at } of erased) {
-      // Media that R2 does not delete now is left to the alarm.
-      await this.eraseByPhone(digits);
-      // Its own date, so undoing this restore does not take it for a new erasure.
-      this.sql.exec("UPDATE erased_numbers SET erased_at = ? WHERE erased_at >= ?", erased_at, now);
-    }
+    // Each keeps its own date, so taking this restore back does not repeat it. Media R2 does not delete now is left to the alarm.
+    for (const { digits, erased_at } of erased) await this.eraseByPhone(digits, undefined, erased_at);
     const { contentDays, deliveryDays } = resolveRetentionDays(this.env);
     this.pruneExpired(now, contentDays, deliveryDays);
     if (!(await this.pruneConversations(now))) throw new Error("the retention window could not be read");
+    await this.ctx.storage.setAlarm(now);
     return { ok: true, erased: erased.length, ...stopped };
+  }
+
+  /** A control plane that does not answer three times lets the object start: a restore has just talked to it. */
+  private async pendingRestore(): Promise<PendingRestore | null> {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await getControlPlaneStub(this.env).pendingRestore(this.wabaIdForOps());
+      } catch (error) {
+        if (attempt < 3) continue;
+        this.logWarn("restore", "lookup-failed", error);
+        return null;
+      }
+    }
+  }
+
+  // Cloudflare's recovery, which does not run locally: tests stand in for these three.
+  async currentBookmark(): Promise<string> {
+    return this.ctx.storage.getCurrentBookmark();
+  }
+
+  async armBookmark(bookmark: string): Promise<void> {
+    await this.ctx.storage.onNextSessionRestoreBookmark(bookmark);
+  }
+
+  async restart(): Promise<void> {
+    this.ctx.abort("restarting to restore this WABA's data");
   }
 
   /** What `stopSends` would stop, for the account that owns it. */
@@ -3294,7 +3335,7 @@ export class EccosGateway extends DurableObject<Env> {
    * need no wamid join. Returns per-table counts so the operator can evidence
    * the erasure.
    */
-  async eraseByPhone(phone: string, storage?: StorageStamp): Promise<EraseByPhoneResult> {
+  async eraseByPhone(phone: string, storage?: StorageStamp, erasedAt = Date.now()): Promise<EraseByPhoneResult> {
     const key = customerKeyOf(phone);
     if (!key) {
       return { ok: false, error: "invalid phone number: expected at least 5 digits or a BSUID" };
@@ -3453,7 +3494,7 @@ export class EccosGateway extends DurableObject<Env> {
           this.sql.exec(
             `INSERT INTO erased_numbers (digits, erased_at) VALUES (?, ?) ON CONFLICT(digits) DO UPDATE SET erased_at = excluded.erased_at`,
             k,
-            Date.now(),
+            erasedAt,
           );
         }
       }
@@ -3862,10 +3903,6 @@ export class EccosGateway extends DurableObject<Env> {
      * and turns the gateway `unhealthy`, because that is a real fault.
      */
     // Read before the target: a URL saved during any await from here on makes this drain's failures void.
-    if (!(await this.outsideRestore())) {
-      await this.ctx.storage.setAlarm(Date.now() + ROUTE_RETRY_MS);
-      return;
-    }
     const { urlChanges } = this;
     const { target, historyEnabled } = await this.drainTarget();
     const forwardTo = target === "retry" ? null : target;
@@ -4424,6 +4461,7 @@ export class EccosGateway extends DurableObject<Env> {
           .toArray()
           .map((row) => [row.id as string, Number(row.at)]),
       );
+      if (erased.size === 0) return new Set();
       const linked = items.flatMap(syncItemPairs).filter((pair) => erased.has(pair.waId) !== erased.has(pair.userId));
       if (linked.length === 0) return new Set(erased.keys());
       for (const { waId, userId } of linked) {
@@ -4756,6 +4794,7 @@ export class EccosGateway extends DurableObject<Env> {
    * the names of conversations it has removed. An app-state contact is the phone's
    * address book, not a conversation, so it stays with or without messages.
    */
+  /** False when the window could not be read. */
   async pruneConversations(now: number): Promise<boolean> {
     const { wipes } = this;
     const retention = await this.conversationRetention();
