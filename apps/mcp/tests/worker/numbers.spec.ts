@@ -57,6 +57,15 @@ describe("numbers_list", () => {
     });
   });
 
+  it("speaks to an admin whose connection may only read, and offers no link", async () => {
+    await seedA();
+    const client = await connect(await grantToken(makeActor({ role: "admin", actions: ["view"] }), ["eccos:view"]));
+    const { detail } = (await call(client, "numbers_list")).structuredContent as { detail: string };
+    await client.close();
+
+    expect(detail).toBe(`No WhatsApp number is connected. ${CONNECT_IN_CONSOLE}`);
+  });
+
   it("asks for no workspace check when the workspace has no name", async () => {
     await seedA();
     const client = await connect(await grantToken(makeActor({ workspaceName: null })));

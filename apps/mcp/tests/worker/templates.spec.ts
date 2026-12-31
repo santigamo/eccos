@@ -245,9 +245,9 @@ describe("templates_list", () => {
     const admin = await as(["view", "administer"]);
     const owner = await call(admin, "templates_list");
     await admin.close();
-    const viewer = await as(["view"]);
-    const refused = await call(viewer, "templates_list");
-    await viewer.close();
+    const viewOnly = await as(["view"]);
+    const refused = await call(viewOnly, "templates_list");
+    await viewOnly.close();
 
     expect(owner.isError).toBe(true);
     const none = `No WhatsApp Business account is connected to this workspace yet. ${CONNECT_IN_CONSOLE}`;
