@@ -347,7 +347,7 @@ filters it from a resource's scopes, so its metadata and `401` challenge carry t
 only. Instead the console's authorization server adds `offline_access` to every authorization
 request for the MCP resource and keeps it through partial consent, so every client gets a
 refresh token whether it asked for one or not. The consent page lets the person untick the agent
-scopes they do not want to delegate. A grant is long-lived: access tokens last 10 minutes and the refresh token
+scopes they do not want to delegate. A grant is long-lived: access tokens last an hour and the refresh token
 slides for 30 days. Nothing in a grant expires early.
 
 A scope says what a grant may *ever* do. It is not what protects the sensitive actions; elevation
@@ -686,7 +686,7 @@ Measured against `docs/threat-model.md`.
 
 | Asset | Where it lives | Protection |
 |---|---|---|
-| OAuth access token | The agent, in transit | 10 minutes, audience-bound to the MCP resource, useless without a live grant, membership and account link |
+| OAuth access token | The agent, in transit | An hour, audience-bound to the MCP resource, useless without a live grant, membership and account link |
 | OAuth refresh token | The agent; hashed in the auth D1 | Rotating; a replay within 30 seconds (`@better-auth/mcp`'s `refreshTokenReuseInterval`) gets the same response again, a later replay revokes the family; revoked together with the consent row |
 | JWT signing key | Auth D1, encrypted with `BETTER_AUTH_SECRET` | The session-JWT route (`/token`) is disabled so a session JWT cannot pass as an access token |
 | Consent rows | Auth D1 | The revocation switch; shown in Settings |

@@ -3,7 +3,7 @@
  * row: a person's consent for one client in one workspace (`referenceId`).
  * It is live only while a token issued under it can still be used: an
  * unrevoked refresh token that has not expired, or a stored access token that
- * has not (MCP access tokens are JWTs and never stored, and last 10 minutes),
+ * has not (MCP access tokens are JWTs and never stored, and last an hour),
  * or an authorization code not yet exchanged that has not expired. Better Auth
  * keeps the code in `verification` until the exchange consumes it, expiring at
  * its configured `codeExpiresIn`. A rotated refresh token is revoked by the
