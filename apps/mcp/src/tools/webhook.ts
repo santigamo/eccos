@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { offer } from "./next";
-import { AFTER_CONNECTING, connectInConsole } from "./connect";
+import { connectNumber } from "./connect";
 import { reconnectAdvice, whyDisconnected } from "./disconnect";
 import { ToolError, defineTool } from "./registry";
 import { ownedWaba, wabaIdInput } from "./scope";
@@ -55,7 +55,7 @@ export const webhookGet = defineTool({
           account.url === null
             ? `No webhook is set and no WhatsApp Business account is connected yet. ${SET_IN_CONSOLE}`
             : `The account's webhook is set, so every number connected later forwards its events there${signing(account.hasSecret)}`;
-        return { ...view, ...offer(deps, actor, `${set} ${connectInConsole(deps)}`, ...AFTER_CONNECTING) };
+        return { ...view, ...connectNumber(deps, actor, set) };
       }
       const ids = wabas.map((waba) => waba.wabaId).sort();
       const fact =

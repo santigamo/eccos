@@ -39,7 +39,7 @@ In a chat, press **+** in the message box, find Eccos under **Connectors** or **
 is on. Then ask in your own words, for example:
 
 - "What's my next step in Eccos?"
-- "Give me the link to connect our WhatsApp number."
+- "Connect our WhatsApp number."
 - "Create a template to remind patients of their appointment, in Spanish, and tell me when Meta
   approves it."
 - "Send that reminder to my phone, +34 600 000 000, as a test."

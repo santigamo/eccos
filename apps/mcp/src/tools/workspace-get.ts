@@ -78,7 +78,7 @@ function subscriptionStep(result: BillingResult | null, actor: McpActor, deps: T
 }
 
 /** The console's rule (lib/setup-checklist.ts): done with an active WABA, in progress with any WABA. */
-function numberStep(wabas: AccountWabaResource[], subscription: Draft, deps: ToolDeps): Draft {
+function numberStep(wabas: AccountWabaResource[], subscription: Draft, actor: McpActor, deps: ToolDeps): Draft {
   const active = wabas.filter((waba) => waba.status === "active");
   const count = active.reduce((sum, waba) => sum + waba.phones.length, 0);
   if (active.length > 0) {
@@ -97,7 +97,7 @@ function numberStep(wabas: AccountWabaResource[], subscription: Draft, deps: Too
   const none = { id: "number", count, state: "todo" } as const;
   const fact = "No WhatsApp number is connected.";
   if (subscription.state === "todo") return { ...none, fact, blockedBy: "subscription" };
-  return { ...none, fact: `${fact} ${connectInConsole(deps)}`, next: AFTER_CONNECTING, blockedBy: null };
+  return { ...none, fact: `${fact} ${connectInConsole(deps, actor)}`, next: AFTER_CONNECTING, blockedBy: null };
 }
 
 /**
@@ -265,7 +265,7 @@ export const workspaceGet = defineTool({
     const subscription = subscriptionStep(billing, actor, deps);
     const steps = [
       subscription,
-      numberStep(resources.wabas, subscription, deps),
+      numberStep(resources.wabas, subscription, actor, deps),
       webhookStep(checked, accountWebhook, note, webhookRest),
       apiKeyStep(keys ? keys.filter((key) => key.revokedAt === null).length : null, actor),
       templateStep(checked, note, rest("templates_list", "see its approved templates")),

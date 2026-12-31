@@ -143,7 +143,7 @@ describe("webhook_get", () => {
       hasSecret: true,
       lastForward: null,
       detail: `The account's webhook is set, so every number connected later forwards its events there, signed in the x-eccos-signature header. ${CONNECT_IN_CONSOLE}${OR_SEND_A_LINK}`,
-      nextTool: "numbers_list",
+      nextTool: null,
     });
     expect(JSON.stringify(result)).not.toContain("whsec_never");
   });
@@ -157,10 +157,10 @@ describe("webhook_get", () => {
     const offered = await structuredOf(owner, "webhook_get");
     await owner.close();
 
-    expect(result).toMatchObject({ wabaId: null, url: null, source: null, hasSecret: false, nextTool: "numbers_list" });
+    expect(result).toMatchObject({ wabaId: null, url: null, source: null, hasSecret: false, nextTool: null });
     const none = `No webhook is set and no WhatsApp Business account is connected yet. A workspace owner or admin sets it on the console's Webhooks screen. ${CONNECT_IN_CONSOLE}`;
     expect(result.detail).toBe(none);
-    expect(offered).toMatchObject({ source: null, nextTool: "numbers_list" });
+    expect(offered).toMatchObject({ source: null, nextTool: null });
     expect(offered.detail).toBe(`${none}${OR_SEND_A_LINK}`);
   });
 

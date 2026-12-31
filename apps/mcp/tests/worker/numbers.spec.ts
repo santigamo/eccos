@@ -52,8 +52,17 @@ describe("numbers_list", () => {
     expect(result.structuredContent).toEqual({
       wabas: [],
       detail: `No WhatsApp number is connected. ${CONNECT_IN_CONSOLE}${OR_SEND_A_LINK}`,
-      nextTool: "numbers_list",
+      nextTool: null,
     });
+  });
+
+  it("asks for no workspace check when the workspace has no name", async () => {
+    await seedA();
+    const client = await connect(await grantToken(makeActor({ workspaceName: null })));
+    const { detail } = (await call(client, "numbers_list")).structuredContent as { detail: string };
+    await client.close();
+
+    expect(detail).toContain("where they sign in to Eccos and follow Meta's steps.");
   });
 
   it("says why a WABA is disconnected and points at a new connection link", async () => {
