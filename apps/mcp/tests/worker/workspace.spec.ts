@@ -7,6 +7,7 @@ import {
   activeWaba,
   ALL_SCOPES,
   connect,
+  ADMIN_CONNECTS_IN_CONSOLE,
   CONNECT_IN_CONSOLE,
   consoleStub,
   gatewayStub,
@@ -324,7 +325,7 @@ describe("workspace_get", () => {
     await client.close();
 
     expect(steps.map((step) => step.nextTool)).toEqual([null, "numbers_list", null, null, null]);
-    expect(steps.find((step) => step.id === "number")?.detail).toBe(`No WhatsApp number is connected. ${CONNECT_IN_CONSOLE}`);
+    expect(steps.find((step) => step.id === "number")?.detail).toBe(`No WhatsApp number is connected. ${ADMIN_CONNECTS_IN_CONSOLE}`);
     expect(steps.find((step) => step.id === "api_key")).toMatchObject({ state: "unknown", count: null });
     expect(steps.find((step) => step.id === "api_key")?.detail).toBe(
       "API keys are not shown to this connection. This connection acts for an operator, and administer needs an admin or above in this workspace. Ask such a person to do this in the Eccos console.",

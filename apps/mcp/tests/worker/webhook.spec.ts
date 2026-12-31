@@ -6,6 +6,7 @@ import {
   activeWaba,
   call,
   connect,
+  ADMIN_CONNECTS_IN_CONSOLE,
   CONNECT_IN_CONSOLE,
   consoleStub,
   errorOf,
@@ -158,10 +159,10 @@ describe("webhook_get", () => {
     await owner.close();
 
     expect(result).toMatchObject({ wabaId: null, url: null, source: null, hasSecret: false, nextTool: null });
-    const none = `No webhook is set and no WhatsApp Business account is connected yet. A workspace owner or admin sets it on the console's Webhooks screen. ${CONNECT_IN_CONSOLE}`;
-    expect(result.detail).toBe(none);
+    const none = "No webhook is set and no WhatsApp Business account is connected yet. A workspace owner or admin sets it on the console's Webhooks screen.";
+    expect(result.detail).toBe(`${none} ${ADMIN_CONNECTS_IN_CONSOLE}`);
     expect(offered).toMatchObject({ source: null, nextTool: null });
-    expect(offered.detail).toBe(`${none}${OR_SEND_A_LINK}`);
+    expect(offered.detail).toBe(`${none} ${CONNECT_IN_CONSOLE}${OR_SEND_A_LINK}`);
   });
 
   it("returns the account's webhook without a wabaId on several WABAs, with or without one set", async () => {

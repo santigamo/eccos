@@ -289,7 +289,7 @@ describe("connect_session_create", () => {
   });
 
   it.each([
-    ["platform_not_enabled", /^This workspace is not enabled as a platform, so it cannot create connect sessions.* connects a number at http:\/\/localhost:3000\/numbers/],
+    ["platform_not_enabled", /^This workspace is not enabled as a platform, so it cannot create connect sessions.* connects the number themselves at http:\/\/localhost:3000\/numbers/],
     ["return_url_not_allowed", /^returnUrl must be an https URL on the workspace's return origin, as set in the console's Webhooks screen\./],
     ["return_origin_not_set", /^This workspace has no return origin yet.*console's Webhooks screen/],
     ["account_suspended", /^Eccos suspended this workspace, so no number can be connected\./],

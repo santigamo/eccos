@@ -250,9 +250,12 @@ export async function listedTools(client: Client): Promise<string[]> {
   return (await client.listTools()).tools.map((tool) => tool.name).sort();
 }
 
-/** What a tool says when no number is connected: the page a person opens themselves, with no approval first. */
-export const CONNECT_IN_CONSOLE =
-  "A workspace owner or admin connects a number at http://localhost:3000/numbers: give them that address to open in a browser, where they sign in to Eccos, check that the workspace shown is \"Shop\" and follow Meta's steps. You cannot do it for them. Once they have, call numbers_list to see the number.";
+const inConsole = (who: string) =>
+  `${who} at http://localhost:3000/numbers: give them that address to open in a browser, best on a computer, where they sign in to Eccos and follow the steps on the page. Tell them it takes about five minutes, with their Facebook login and the phone that has the number at hand. The workspace shown there must be "Shop". You cannot do it for them. Once they have, call numbers_list to see the number.`;
+/** What a tool says to an owner's or admin's agent when no number is connected: the page they open themselves, with no approval first. */
+export const CONNECT_IN_CONSOLE = inConsole("The person you act for connects the number themselves");
+/** The same, for an operator's or viewer's agent. */
+export const ADMIN_CONNECTS_IN_CONSOLE = inConsole("A workspace owner or admin connects the number");
 /** Added for a connection that may make a link for someone else. */
 export const OR_SEND_A_LINK =
   " Only if someone without access to this workspace has to connect it, call connect_link_create for a link to send them.";
