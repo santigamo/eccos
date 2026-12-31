@@ -8,7 +8,7 @@ import { EccosGateway } from "../../src/gateway";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
 import { GatewayRPC } from "../../src/rpc";
 import { MAX_RESTORE_TRIES, RESTORED_MEDIA_KEEP_MS } from "../../src/waba-restore";
-import { alarmOf, bootstrapAccount, holdAlarms, metaEnvelope, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
+import { bootstrapAccount, metaEnvelope, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 /**
  * Cloudflare's point-in-time recovery does not run locally, so the restart stands for it: it loads the
@@ -19,6 +19,7 @@ type Tables = Record<string, Record<string, SqlStorageValue>[]>;
 
 const PERSON = "34600000001";
 const OTHER = "34600000002";
+const { alarm } = EccosGateway.prototype;
 let bookmarks: Map<string, Tables>;
 let armed: string[];
 /** Cloudflare refuses to take a restore back. */
@@ -83,8 +84,9 @@ async function webhook(id: string): Promise<number> {
 }
 
 beforeEach(async () => {
+  // On the prototype, before the first object exists: each restore starts another, whose alarm would run in the middle of a test.
+  vi.spyOn(EccosGateway.prototype, "alarm").mockResolvedValue(undefined);
   await bootstrapAccount();
-  await holdAlarms();
   vi.spyOn(console, "log").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -256,7 +258,7 @@ describe("restoring a WABA's data", () => {
 
     expect(await restore()).toMatchObject({ scheduled: 2, broadcasts: 1 });
     expect(await query("SELECT * FROM held_webhooks")).toEqual([]);
-    await data((i) => alarmOf(i));
+    await data((i) => alarm.call(i));
     expect(await query("SELECT DISTINCT status FROM scheduled_sends")).toEqual([{ status: "cancelled" }]);
     expect(await query("SELECT status FROM broadcast_recipients")).toEqual([{ status: "cancelled" }]);
     expect(await query("SELECT key FROM send_keys")).toEqual([{ key: "retried" }]);
@@ -293,7 +295,7 @@ describe("restoring a WABA's data", () => {
 
     await restore();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
-    await data((i) => alarmOf(i));
+    await data((i) => alarm.call(i));
     expect(await query("SELECT media_id, state FROM media ORDER BY media_id")).toEqual([
       { media_id: "111", state: "stored" },
       { media_id: "222", state: "erased" },
@@ -303,9 +305,22 @@ describe("restoring a WABA's data", () => {
     expect(await env.MEDIA.head(key("333"))).toBeNull();
 
     await query("UPDATE media SET next_attempt_at = 1 WHERE state = 'erased'");
-    await data((i) => alarmOf(i));
+    await data((i) => alarm.call(i));
     expect(await env.MEDIA.head(key("222"))).toBeNull();
     expect(await env.MEDIA.head(key("111"))).not.toBeNull();
+  });
+
+  it("shows again, when undone within seven days, a file that came after the point", async () => {
+    await savePoint();
+    await data(async (i) => {
+      await i.ingest([reply(OTHER, "wamid.IMAGE")]);
+      i.sql.exec("UPDATE messages SET content = json_object('media', json_object('id', '222'))");
+      i.sql.exec("INSERT INTO media (media_id, state, attempts, updated_at) VALUES ('222', 'stored', 0, 1)");
+    });
+    const { undo } = await restore();
+    expect(await query("SELECT state FROM media")).toEqual([{ state: "erased" }]);
+    await restore(undo);
+    expect(await query("SELECT state, next_attempt_at FROM media")).toEqual([{ state: "stored", next_attempt_at: null }]);
   });
 
   it("shows data not settled to nobody: whoever comes first starts the object, which settles it", async () => {
@@ -368,8 +383,6 @@ describe("restoring a WABA's data", () => {
       });
     await expect(restore()).rejects.toThrow("nothing changed: settle_failed");
     expect(settle).toHaveBeenCalledTimes(MAX_RESTORE_TRIES);
-    // The simulator tells the first caller of the last stop.
-    await query("SELECT 1").catch(() => {});
     expect(await messageIds()).toEqual(["wamid.LATER", "wamid.O"]);
   });
 

@@ -600,7 +600,7 @@ or wait; a webhook that fails is sent again by Meta. On that start:
 - every erasure of a person made since is repeated, so nobody erased comes back. A person erased twice
   before this existed (2027-01) keeps the first date: repeat that erasure by hand if the point is between the two;
 - the scheduled sends and broadcasts pending then are cancelled, as they may have gone out since. The
-  customer creates again the ones still wanted. An `Idempotency-Key` used since is still known;
+  customer creates again the ones still wanted. A send's `Idempotency-Key` used since is still known;
 - today's settings, forwarding target and retention window apply, and a new row never takes the id of a
   lost one;
 - media received after the point is deleted 7 days later, so an undo within them finds it;

@@ -452,7 +452,12 @@ export class EccosGateway extends DurableObject<Env> {
     this.sql = ctx.storage.sql;
     ctx.blockConcurrencyWhile(async () => {
       this.initSchema();
-      await this.finishRestore();
+      try {
+        await this.finishRestore();
+      } catch (error) {
+        await this.keepAlarm();
+        throw error;
+      }
     });
   }
 
@@ -1086,10 +1091,7 @@ export class EccosGateway extends DurableObject<Env> {
       try {
         return await getControlPlaneStub(this.env).pendingRestore(this.wabaIdForOps());
       } catch (error) {
-        if (attempt === 3) {
-          await this.keepAlarm();
-          throw error;
-        }
+        if (attempt === 3) throw error;
         await scheduler.wait(attempt * 100);
       }
     }
