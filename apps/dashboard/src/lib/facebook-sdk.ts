@@ -10,9 +10,8 @@
  *
  * ── WHAT THIS MEANS FOR THE CONSOLE ─────────────────────────────────────────
  * `https://connect.facebook.net/en_US/sdk.js` executes with full access to this
- * origin. There is no Content-Security-Policy anywhere in this repository, so
- * nothing constrains it; adding one is deliberately not part of this change,
- * but the exposure is real and is written down in docs/threat-model.md.
+ * origin. The console's Content-Security-Policy has no `script-src`, so nothing
+ * constrains it; the exposure is real and is written down in docs/threat-model.md.
  *
  * The blast radius is kept as small as it can be without a CSP: the script is
  * loaded only on the one page that needs it, when the connect fork mounts (so
