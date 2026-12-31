@@ -72,6 +72,15 @@ function clearOAuthStateCookie(c: ConnectContext): void {
   deleteCookie(c, STATE_COOKIE, { path: "/connect" });
 }
 
+/** The connect pages are never framed by another site. */
+function connectPage(c: ConnectContext, page: string, status: 200 | 202 | 400 | 401 | 502 | 503): Response {
+  c.header("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; object-src 'none'");
+  c.header("X-Frame-Options", "DENY");
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Strict-Transport-Security", "max-age=31536000");
+  return c.html(page, status);
+}
+
 function noStore(c: ConnectContext): void {
   c.header("Cache-Control", "no-store");
 }
@@ -674,7 +683,7 @@ export function connectRoutes() {
       const back = state ? await controlPlane.connectReturn(state) : null;
       const target = back && connectReturnUrl(back.returnTo, { ...(back.sessionId ? { session: back.sessionId } : {}), ...params });
       noStore(c);
-      return target ? c.redirect(target, 303) : c.html(resultPage(result), status);
+      return target ? c.redirect(target, 303) : connectPage(c, resultPage(result), status);
     };
 
     /** A suspended account's link, pre-minted or not, never reaches Meta's exchange. */
@@ -761,7 +770,7 @@ export function connectRoutes() {
         c.req.header("x-api-key") ?? undefined,
       );
       if (!account) {
-        return c.html(connectEntryPage(new URL("/connect/start", c.req.url).href), 401);
+        return connectPage(c, connectEntryPage(new URL("/connect/start", c.req.url).href), 401);
       }
       if (await controlPlane.accountSuspension(account.accountId)) return suspended(null);
       state = crypto.randomUUID();

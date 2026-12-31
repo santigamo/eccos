@@ -143,6 +143,7 @@ cannot happen.
 | A console write to the whole workspace compares the one on screen with the session's, or says in the test why it need not | `apps/dashboard/tests/shown-workspace.test.ts`; what is refused, in `apps/dashboard/tests/gateway.test.ts` |
 | The root never changes workspace under a page: when another tab moved the session, the tab loads again | `apps/dashboard/tests/root-workspace.test.ts`, `apps/dashboard/tests/root-refresh.test.ts` |
 | A new table of a WABA's object is one the erasure by phone was checked against | `apps/gateway/tests/worker/storage-mode.spec.ts` ("an erasure by phone") |
+| No other site can frame the console: every response of its Worker carries the security headers | `apps/dashboard/tests/security-headers.test.ts` |
 | Every secret the console displays carries `data-avisso-mask`, so the support widget's screenshot covers it | `apps/dashboard/tests/avisso-mask.test.tsx` |
 | No ops alert on Telegram carries a customer's id, name or number: `sendOpsAlert` takes the ids apart from the text and logs them under the alert's reference | `apps/gateway/tests/worker/ops-alert.spec.ts` fires every caller that has ids |
 | No phone number, query string, clicked element or console line reaches Sentry | `packages/core/tests/scrub.test.ts`, `apps/gateway/tests/sentry.test.ts`, `apps/dashboard/tests/sentry.test.ts`, `apps/dashboard/tests/sentry-worker.test.ts` |

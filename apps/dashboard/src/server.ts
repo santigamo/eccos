@@ -17,6 +17,7 @@ import { resolveSession } from "./auth/session";
 import { parseMediaPath, serveMedia } from "./server/media";
 import { absolutizeUnfurlTags } from "./server/unfurl";
 import { beginTiming, finishTiming, logPerf } from "./server/timing";
+import { withSecurityHeaders } from "./server/security-headers";
 import { withSigueClientIp, type SigueProxyEnv } from "./server/sigue-proxy";
 import { sentryOptions } from "./lib/sentry";
 import { billingFor } from "./billing/context";
@@ -145,6 +146,6 @@ export { FunnelMailRPC } from "./server/funnel-rpc";
 export { ConsoleRPC } from "./server/console-rpc";
 
 export default Sentry.withSentry(() => sentryOptions, {
-  ...createServerEntry({ fetch: handleFetch }),
+  ...createServerEntry({ fetch: async (request, opts) => withSecurityHeaders(await handleFetch(request, opts)) }),
   scheduled,
 });

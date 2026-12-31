@@ -6,7 +6,7 @@ import { env, exports } from "cloudflare:workers";
 import { createExecutionContext, reset, runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signPayload } from "@eccos/core/signature";
-import type { EccosGateway } from "../../src/gateway";
+import { SYNC_MAX_BYTES, type EccosGateway } from "../../src/gateway";
 import { GatewayRPC } from "../../src/rpc";
 import type { EccosControlPlane } from "../../src/control-plane";
 import { getControlPlaneStub } from "../../src/control-plane-stub";
@@ -257,6 +257,31 @@ describe("webhook log lines", () => {
     await runInDurableObject(gatewayStub(), (i: EccosGateway) => {
       expect(i.sql.exec("SELECT value FROM ops_state WHERE key = 'drop_alert_at'").toArray()).toHaveLength(0);
     });
+  });
+});
+
+describe("webhook body size", () => {
+  const send = (bytes: number, headers: Record<string, string> = {}) => {
+    const chunk = new Uint8Array(1024 * 1024).fill(32);
+    let left = bytes;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (left <= 0) return controller.close();
+        controller.enqueue(chunk.subarray(0, Math.min(left, chunk.byteLength)));
+        left -= chunk.byteLength;
+      },
+    });
+    return exports.default.fetch("http://example.com/webhooks/meta", { method: "POST", headers, body });
+  };
+
+  it("refuses a body over 20 MB before the signature check, without a declared length", async () => {
+    expect((await send(SYNC_MAX_BYTES + 1)).status).toBe(413);
+    expect(lines("webhook_too_large")).toHaveLength(1);
+    expect(lines("webhook_signature_invalid")).toHaveLength(0);
+  });
+
+  it("reads a body of exactly 20 MB, so its signature decides", async () => {
+    expect((await send(SYNC_MAX_BYTES)).status).toBe(401);
   });
 });
 
