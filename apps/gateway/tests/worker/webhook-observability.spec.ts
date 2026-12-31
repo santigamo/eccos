@@ -261,7 +261,7 @@ describe("webhook log lines", () => {
 });
 
 describe("webhook body size", () => {
-  const send = (bytes: number, headers: Record<string, string> = {}) => {
+  const send = (bytes: number) => {
     const chunk = new Uint8Array(1024 * 1024).fill(32);
     let left = bytes;
     const body = new ReadableStream<Uint8Array>({
@@ -271,7 +271,7 @@ describe("webhook body size", () => {
         left -= chunk.byteLength;
       },
     });
-    return exports.default.fetch("http://example.com/webhooks/meta", { method: "POST", headers, body });
+    return exports.default.fetch("http://example.com/webhooks/meta", { method: "POST", body });
   };
 
   it("refuses a body over 20 MB before the signature check, without a declared length", async () => {
