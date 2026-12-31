@@ -16,7 +16,7 @@ role there allows.
 
 | Assistant | For | Guide |
 | --- | --- | --- |
-| Claude (claude.ai and Claude Desktop) | Business owners and teams | [Claude](/mcp/claude-ai) |
+| Claude (web, desktop and mobile) | Business owners and teams | [Claude](/mcp/claude-ai) |
 | ChatGPT | Business owners and teams | [ChatGPT](/mcp/chatgpt) |
 | Meta Muse | Business owners and teams | [Muse](/mcp/muse) |
 | Claude Code | Developers | [Claude Code](/mcp/claude-code) |
@@ -24,6 +24,8 @@ role there allows.
 
 Any other client that speaks MCP over Streamable HTTP with OAuth works the same way: give it the
 server URL and sign in when it asks. Clients register themselves; you need no client id or secret.
+
+**Claude:** Eccos is in [Claude's connectors directory](https://claude.ai/directory/connectors/eccos), so there is no address to paste.
 
 **Meta Muse:** Eccos is not in Muse's connector catalog yet. You can try it today as a custom
 connector, which Meta does not review; see [Muse](/mcp/muse).

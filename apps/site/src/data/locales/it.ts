@@ -25,7 +25,7 @@ const copy: Copy = {
     "Onboarding con Embedded Signup, perché ogni azienda colleghi il proprio numero",
     "Console per l'operatore con stato, registri di messaggi ed eventi e coda di inoltro",
     "Cancellazione per numero ai sensi dell'articolo 17 del GDPR",
-    "Server MCP su https://mcp.eccos.chat/mcp: Claude, ChatGPT, Muse, Claude Code o Codex configurano e controllano il tuo WhatsApp al posto tuo, con il tuo accesso e senza superare il tuo ruolo",
+    "Server MCP su https://mcp.eccos.chat/mcp, anche nella directory dei connettori di Claude: Claude, ChatGPT, Muse, Claude Code o Codex configurano e controllano il tuo WhatsApp al posto tuo, con il tuo accesso e senza superare il tuo ruolo",
     "Gira per intero su Cloudflare Workers + Durable Objects, o come gateway più piccolo per un solo numero in un singolo binario Bun o in Docker, senza database né code esterni",
     "Licenza MIT e self-hosted: la tua app Meta, il tuo token, la tua infrastruttura",
   ],

@@ -242,7 +242,7 @@ If sending fails with error `#10` or `2593184`, see
 
 Support can repeat an import only by disconnecting the number and connecting it again through
 Meta's window, and Meta may refuse it again. Email support
-([santi@eccos.chat](mailto:santi@eccos.chat)) if you want to try.
+([support@eccos.chat](mailto:support@eccos.chat)) if you want to try.
 
 ## Sending fails with #10 or 2593184
 
@@ -310,7 +310,7 @@ requests (Meta did not answer, answered too late, or failed), and because Meta a
 only once, Eccos does not ask again on its own. Your WhatsApp Business app keeps working on your
 phone.
 
-**Fix it.** Email Eccos support ([santi@eccos.chat](mailto:santi@eccos.chat)), who can finish the
+**Fix it.** Email Eccos support ([support@eccos.chat](mailto:support@eccos.chat)), who can finish the
 connection. Do not connect the number again, here or in a second workspace.
 
 ## "Already connected to your workspace …" or "to another Eccos workspace"
@@ -325,7 +325,7 @@ of: ask an admin of that workspace to invite you.
 ## What to send support
 
 If none of these sections matches, or a fix does not work, email Eccos support at
-[santi@eccos.chat](mailto:santi@eccos.chat) with:
+[support@eccos.chat](mailto:support@eccos.chat) with:
 
 1. A screenshot of the **whole** Meta window, including the error code (such as `#2655122`) and
    the **Session ID** shown at the bottom.

@@ -48,7 +48,7 @@ Eccos checks the request before queueing anything:
 | `202` | Queued. The body is the broadcast (below). |
 | `400` | A malformed request. When recipients are invalid, `invalid` lists them (`index`, `error`, up to 100) and nothing is queued. |
 | `402` | The workspace's sending is paused (`code` is `subscription_required`): see [errors](/errors-and-rate-limits#errors). |
-| `403` | `account_suspended`: Eccos suspended your workspace. Or `waba_suspended`: Eccos suspended this WhatsApp Business Account only. Contact support ([santi@eccos.chat](mailto:santi@eccos.chat)). |
+| `403` | `account_suspended`: Eccos suspended your workspace. Or `waba_suspended`: Eccos suspended this WhatsApp Business Account only. Contact support ([support@eccos.chat](mailto:support@eccos.chat)). |
 | `404` | The WhatsApp Business Account, or the phone number, is not connected to your account. |
 | `409` | Five broadcasts are already running on this WhatsApp Business Account. Wait for one to finish or cancel one. Or `send_not_verified` / `send_blocked` (with `sendState`): the number cannot broadcast yet, see below. Or `bulk_paused` (with `reason`): see [Paused for reputation](#paused-for-reputation). Or `relay_only`: the workspace is [relay-only](/relay-only). |
 | `413` | The request body is over 8 MB. Split the recipients into several broadcasts. |
@@ -108,7 +108,7 @@ Messages to one person still go out.
 - A running broadcast waits with its recipients `queued`, and pending scheduled sends wait (and
   expire at `expiresAt`). Neither is cancelled, though a broadcast stops 97 days after it was created.
 - `quality_red` ends at the next daily read that finds no `RED` number. `meta_368` ends only when
-  Eccos support ([santi@eccos.chat](mailto:santi@eccos.chat)) lifts it; until a send from the number
+  Eccos support ([support@eccos.chat](mailto:support@eccos.chat)) lifts it; until a send from the number
   is delivered again, broadcasts keep waiting.
 - A delivered message never ends a pause: it may belong to a send from before the refusal.
 - [`GET /v1/wabas/{wabaId}/health`](/wabas#health-of-a-waba) shows it in `bulkPause`.

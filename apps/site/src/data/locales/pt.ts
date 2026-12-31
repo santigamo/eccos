@@ -27,7 +27,7 @@ const copy: Copy = {
     "Cadastro com Embedded Signup para que cada empresa conecte o próprio número",
     "Console do operador com status, registros de mensagens e eventos e a fila de reenvio",
     "Endpoint de apagamento por número, para o GDPR",
-    "Servidor MCP em https://mcp.eccos.chat/mcp: Claude, ChatGPT, Muse, Claude Code ou Codex configuram e verificam seu WhatsApp por você, com a sua conta e sem passar do seu papel",
+    "Servidor MCP em https://mcp.eccos.chat/mcp, também no diretório de conectores do Claude: Claude, ChatGPT, Muse, Claude Code ou Codex configuram e verificam seu WhatsApp por você, com a sua conta e sem passar do seu papel",
     "Roda inteiro na Cloudflare Workers + Durable Objects, ou como um gateway menor de um só número em um único binário do Bun ou no Docker, sem banco de dados nem fila externos",
     "Licença MIT e hospedável por você: seu app da Meta, seu token, sua infraestrutura",
   ],

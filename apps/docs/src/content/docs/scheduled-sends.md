@@ -50,7 +50,7 @@ The response is `{ "ok": true, "scheduled": { ... } }` (see [Follow it](#follow-
 | `200` | The key was pending: it was replaced. |
 | `400` | A malformed request: the key, a time, the recipient or the template. |
 | `402` | The workspace's sending is paused (`code` is `subscription_required`): see [errors](/errors-and-rate-limits#errors). |
-| `403` | `account_suspended`: Eccos suspended your workspace. Or `waba_suspended`: Eccos suspended this WhatsApp Business Account only. Contact support ([santi@eccos.chat](mailto:santi@eccos.chat)). |
+| `403` | `account_suspended`: Eccos suspended your workspace. Or `waba_suspended`: Eccos suspended this WhatsApp Business Account only. Contact support ([support@eccos.chat](mailto:support@eccos.chat)). |
 | `404` | The WhatsApp Business Account, or the phone number, is not connected to your account. |
 | `409` | `scheduled_send_not_pending` (with `status`): it was, or may have been, sent. Or `too_many_scheduled_sends`. Or `send_not_verified` / `send_blocked` (with `sendState`): the number cannot send in bulk yet, see [How it is sent](#how-it-is-sent). Or `bulk_paused` (with `reason`): see [Paused for reputation](/bulk-sending#paused-for-reputation). Or `relay_only`: the workspace is [relay-only](/relay-only). |
 | `413` | The request body is over 64 KB. |
