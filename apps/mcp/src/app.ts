@@ -156,6 +156,10 @@ export function createApp(registry: readonly ToolDefinition[] = TOOLS) {
     return jsonRpcError(500, -32603, "internal_error");
   });
   app.all(COPILOT_PATH, copilotRoute);
+  app.get("/.well-known/muse-challenge/:token", (c, next) => {
+    const token = c.env.MUSE_CHALLENGE;
+    return token && c.req.param("token") === token ? c.text(`muse-challenge=${token}`) : next();
+  });
   app.all("*", (c) => {
     server ??= resourceServer(c.env, registry);
     return server.fetch(c.req.raw, c.env, c.executionCtx as ExecutionContext);
