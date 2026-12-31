@@ -292,7 +292,8 @@ operator account).
     an erased message, or of one skipped later because its customer was erased;
   - the number is recorded in `erased_numbers`, with that wa_id and the BSUIDs that a raw payload still to be applied
     pairs with it, so history and app-state sync data that is still held raw is not written back into
-    the store when it is applied.
+    the store when it is applied. An operator's restore of the WABA's data
+    ([operations.md](./operations.md#restoring-a-wabas-data)) reads it too, and repeats the erasures made since.
 
   Known limitations: (a) a row that keeps only a Meta message id is matched on the number
   that id encodes, a format Meta does not document: an id without it, or an erasure by BSUID with no
