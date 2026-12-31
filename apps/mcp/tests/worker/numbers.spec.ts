@@ -5,6 +5,7 @@ import {
   activeWaba,
   call,
   connect,
+  ADMIN_CONNECTS_IN_CONSOLE,
   CONNECT_IN_CONSOLE,
   errorOf,
   gatewayStub,
@@ -62,7 +63,7 @@ describe("numbers_list", () => {
     const { detail } = (await call(client, "numbers_list")).structuredContent as { detail: string };
     await client.close();
 
-    expect(detail).toContain("where they sign in to Eccos and follow Meta's steps.");
+    expect(detail).toContain("at hand. You cannot do it for them.");
   });
 
   it("says why a WABA is disconnected and points at a new connection link", async () => {
@@ -577,7 +578,7 @@ describe("number_health_get", () => {
     const text = errorOf(await call(client, "number_health_get"));
     await client.close();
 
-    expect(text).toBe(`No WhatsApp Business account is connected to this workspace yet. ${CONNECT_IN_CONSOLE}`);
+    expect(text).toBe(`No WhatsApp Business account is connected to this workspace yet. ${ADMIN_CONNECTS_IN_CONSOLE}`);
   });
 
   it("sends a WABA that is not active to numbers_list", async () => {

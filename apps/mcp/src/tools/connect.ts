@@ -1,6 +1,7 @@
 import type { ConnectLinkSummary } from "@eccos/gateway-contract";
 import { z } from "zod";
 import { type Guidance, type Step, offer } from "./next";
+import { roleHolds } from "../permissions";
 import { type McpActor, ToolError, type ToolDeps, defineTool } from "./registry";
 import { isoAt, isoTime } from "./time";
 
@@ -13,8 +14,9 @@ const CONNECT_LINK_PATH = "/connect";
  * this connection's.
  */
 export const connectInConsole = (deps: ToolDeps, actor: McpActor) => {
-  const check = actor.workspaceName ? `, check that the workspace shown is "${actor.workspaceName}"` : "";
-  return `A workspace owner or admin connects a number at ${deps.consoleOrigin}/numbers: give them that address to open in a browser, where they sign in to Eccos${check} and follow Meta's steps. You cannot do it for them.`;
+  const who = roleHolds(actor.role, "administer") ? "The person you act for connects the number themselves" : "A workspace owner or admin connects the number";
+  const check = actor.workspaceName ? ` The workspace shown there must be "${actor.workspaceName}".` : "";
+  return `${who} at ${deps.consoleOrigin}/numbers: give them that address to open in a browser, best on a computer, where they sign in to Eccos and follow the steps on the page. Tell them it takes about five minutes, with their Facebook login and the phone that has the number at hand.${check} You cannot do it for them.`;
 };
 
 export const AFTER_CONNECTING: Step[] = [
