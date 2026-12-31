@@ -1764,7 +1764,7 @@ export class GatewayRPC extends WorkerEntrypoint<Env> implements GatewayApi {
     return getControlPlaneStub(this.env).setWabaSuspension(wabaId, reason);
   }
 
-  /** Operator-only and outside `GatewayApi`: the bookmarks {@link restoreWaba} takes, and the WABA's last restore. Changes nothing. */
+  /** Operator-only and outside `GatewayApi`: the bookmarks {@link restoreWaba} takes, and the WABA's last restore. Asking starts the object, which goes on with one under way. */
   async getRestorePoint(wabaId: string, accountId: string, at?: number) {
     const { wabaId: id } = await this.restorable(wabaId, accountId);
     let failed: unknown;

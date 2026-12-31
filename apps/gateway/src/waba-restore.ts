@@ -14,7 +14,6 @@ export const WABA_RESTORES_SCHEMA = `CREATE TABLE IF NOT EXISTS waba_restores (
   token      TEXT NOT NULL,
   account_id TEXT NOT NULL,
   undo       TEXT NOT NULL,
-  starts     INTEGER NOT NULL DEFAULT 0,
   undoing    TEXT,
   outcome    TEXT,
   started_at INTEGER NOT NULL
@@ -29,10 +28,12 @@ CREATE TABLE IF NOT EXISTS waba_restore_parts (
 /** What is kept goes in parts: a busy WABA's outgrows a row. */
 export const RESTORE_PART_BYTES = 1024 * 1024;
 
-/** Starts a restore may take. One that cannot settle in the time a start has is taken back, not tried for ever. */
-export const MAX_RESTORE_STARTS = 3;
+/** Starts that may try to settle a restore. One that does not fit in the time a start has is taken back, not tried for ever. */
+export const MAX_RESTORE_TRIES = 3;
 
 const TOKEN_KEY = "restore_token";
+/** In the restored data: how settling it goes. */
+const PROGRESS_KEY = "restore_progress";
 
 /** How long media received after the restored point outlives it, in case the restore is undone. */
 export const RESTORED_MEDIA_KEEP_MS = 7 * 86_400_000;
@@ -46,7 +47,7 @@ export interface KeptState {
   tables: Record<(typeof KEPT_TABLES)[number], Row[]>;
   counters: { name: string; seq: number }[];
   erased: { digits: string; erased_at: number }[];
-  media: string[];
+  media: { media_id: string; state: "stored" | "erased"; next_attempt_at: number | null }[];
 }
 
 export interface PendingRestore {
@@ -67,18 +68,35 @@ export function keptState(sql: SqlStorage): KeptState {
     tables: Object.fromEntries(KEPT_TABLES.map((table) => [table, rows<Row>(`SELECT * FROM ${table}`)])) as KeptState["tables"],
     counters: rows("SELECT name, seq FROM sqlite_sequence"),
     erased: rows("SELECT digits, erased_at FROM erased_numbers"),
-    media: rows<{ media_id: string }>("SELECT media_id FROM media WHERE state = 'stored'").map((row) => row.media_id),
+    media: rows("SELECT media_id, state, next_attempt_at FROM media WHERE state IN ('stored', 'erased')"),
   };
 }
 
-export function restoreToken(sql: SqlStorage): string | null {
-  return (sql.exec("SELECT value FROM ops_state WHERE key = ?", TOKEN_KEY).toArray()[0]?.value as string | undefined) ?? null;
+const note = (sql: SqlStorage, key: string) =>
+  (sql.exec("SELECT value FROM ops_state WHERE key = ?", key).toArray()[0]?.value as string | undefined) ?? null;
+
+function writeNote(sql: SqlStorage, key: string, value: string | null): void {
+  sql.exec("DELETE FROM ops_state WHERE key = ?", key);
+  if (value) sql.exec("INSERT INTO ops_state (key, value) VALUES (?, ?)", key, value);
 }
 
-export function writeRestoreToken(sql: SqlStorage, token: string | null): void {
-  sql.exec("DELETE FROM ops_state WHERE key = ?", TOKEN_KEY);
-  if (token) sql.exec("INSERT INTO ops_state (key, value) VALUES (?, ?)", TOKEN_KEY, token);
+export const restoreToken = (sql: SqlStorage) => note(sql, TOKEN_KEY);
+export const writeRestoreToken = (sql: SqlStorage, token: string | null) => writeNote(sql, TOKEN_KEY, token);
+
+export interface RestoreProgress {
+  token: string;
+  tries: number;
+  /** Set in the transaction that settles, so a settled restore is never settled again nor taken back. */
+  settled: (RestoreOutcome & { ok: true }) | null;
 }
+
+export function restoreProgress(sql: SqlStorage, token: string): RestoreProgress {
+  const progress = JSON.parse(note(sql, PROGRESS_KEY) ?? "null") as RestoreProgress | null;
+  return progress?.token === token ? progress : { token, tries: 0, settled: null };
+}
+
+export const writeRestoreProgress = (sql: SqlStorage, progress: RestoreProgress | null) =>
+  writeNote(sql, PROGRESS_KEY, progress && JSON.stringify(progress));
 
 /** Why the restored data may not stay: it was not this account's, was deleted for good, or was stored under another mode. */
 export function restoreRefusal(sql: SqlStorage, { kept, accountId }: PendingRestore): string | null {
@@ -107,15 +125,18 @@ export function putBack(sql: SqlStorage, kept: KeptState, now: number): KeptStat
     if (!row) sql.exec("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)", name, seq);
     else if (Number(row.seq) < seq) sql.exec("UPDATE sqlite_sequence SET seq = ? WHERE name = ?", seq, name);
   }
-  // A file downloaded after the point stays if a restored message shows it; the others end in a few days.
-  const shown = new Set(sql.exec("SELECT DISTINCT json_extract(content, '$.media.id') AS id FROM messages WHERE json_extract(content, '$.media.id') IS NOT NULL").toArray().map((row) => row.id));
-  for (const id of kept.media) {
+  // A file there is stays if a restored message shows it; the others end in a few days. One already being deleted goes on.
+  const shown = new Set(
+    sql.exec("SELECT DISTINCT json_extract(content, '$.media.id') AS id FROM messages WHERE json_extract(content, '$.media.id') IS NOT NULL").toArray().map((row) => row.id),
+  );
+  for (const { media_id, state, next_attempt_at } of kept.media) {
+    const stays = shown.has(media_id) && (state === "stored" || next_attempt_at !== null);
     sql.exec(
       `INSERT INTO media (media_id, state, attempts, next_attempt_at, updated_at) VALUES (?, ?, 0, ?, ?)
-       ON CONFLICT(media_id) DO UPDATE SET state = excluded.state, next_attempt_at = excluded.next_attempt_at WHERE state != 'stored'`,
-      id,
-      shown.has(id) ? "stored" : "erased",
-      shown.has(id) ? null : now + RESTORED_MEDIA_KEEP_MS,
+       ON CONFLICT(media_id) DO UPDATE SET state = excluded.state, next_attempt_at = excluded.next_attempt_at`,
+      media_id,
+      stays ? "stored" : "erased",
+      stays ? null : state === "stored" ? now + RESTORED_MEDIA_KEEP_MS : next_attempt_at,
       now,
     );
   }

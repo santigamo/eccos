@@ -606,7 +606,7 @@ or wait; a webhook that fails is sent again by Meta. On that start:
 - media received after the point is deleted 7 days later, so an undo within them finds it;
 - it undoes itself, with the reason, when the data was not this account's (`other_owner`), was deleted
   for good since (`purged_since`) or was stored under another mode (`storage_mode_changed`). Then nothing
-  changes, as when it cannot finish in three starts or fails (`settle_failed`).
+  changes, as when it fails or does not finish in three tries (`settle_failed`).
 
 A batch or an imported history that was waiting then is forwarded again. A batch keeps its
 `x-idempotency-key`; the history may be grouped differently, so its key may change.
@@ -615,7 +615,8 @@ A batch or an imported history that was waiting then is forwarded again. A batch
 (`waba_restores`), and the object goes on where it was the next time it starts. The first command shows how
 the last restore ended (`last`, whose `outcome` is null while it is under way), with its `undo`. While the
 object cannot finish one, it answers nobody. That includes every start while the control plane does not
-answer, as only it knows whether a restore is under way: Meta sends those webhooks again.
+answer, as only it knows whether a restore is under way: Meta sends those webhooks again, and the
+object's alarm (forwarding, scheduled sends, retention) tries again every minute.
 
 The control plane (accounts, keys, numbers) has no such call: going back there would revive revoked keys
 for every customer.

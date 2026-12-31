@@ -7,7 +7,7 @@ import { getControlPlaneStub } from "../../src/control-plane-stub";
 import { EccosGateway } from "../../src/gateway";
 import { getGatewayStubForWaba } from "../../src/gateway-stub";
 import { GatewayRPC } from "../../src/rpc";
-import { MAX_RESTORE_STARTS, RESTORED_MEDIA_KEEP_MS } from "../../src/waba-restore";
+import { MAX_RESTORE_TRIES, RESTORED_MEDIA_KEEP_MS } from "../../src/waba-restore";
 import { alarmOf, bootstrapAccount, holdAlarms, metaEnvelope, TEST_ACCOUNT_ID, TEST_WABA_ID } from "./helpers";
 
 /**
@@ -32,7 +32,7 @@ const query = (sql: string) => data((i) => i.sql.exec(sql).toArray());
 const messageIds = async () => (await query("SELECT id FROM messages ORDER BY id")).map((row) => row.id);
 const reply = (from: string, id: string) => ({ type: "reply" as const, from, messageId: id, text: `hello from ${from}`, at: Date.now(), phoneNumberId: "PNID1" });
 const outcome = () => cp((i) => i.lastRestore(TEST_WABA_ID)?.outcome);
-const token = () => query("SELECT value FROM ops_state WHERE key = 'restore_token'");
+const notes = () => query("SELECT key FROM ops_state WHERE key LIKE 'restore%'");
 
 function dump(sql: SqlStorage): Tables {
   const names = sql.exec("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_cf%' ESCAPE '\\'").toArray();
@@ -124,7 +124,7 @@ describe("restoring a WABA's data", () => {
     const before = await contents();
     await expect(restore("nowhere")).rejects.toThrow("nothing changed: not_restored");
     expect(await contents()).toEqual(before);
-    expect(await token()).toEqual([]);
+    expect(await notes()).toEqual([]);
   });
 
   it("does not take today's data for restored data when the end of a failed restore could not be noted", async () => {
@@ -135,8 +135,8 @@ describe("restoring a WABA's data", () => {
     await expect(restore("nowhere")).rejects.toThrow("still under way");
     close.mockRestore();
     expect(await query("SELECT status FROM scheduled_sends")).toEqual([{ status: "pending" }]);
-    expect(await outcome()).toMatchObject({ ok: false });
-    expect(await token()).toEqual([]);
+    expect(await outcome()).toEqual({ ok: false, reason: "not_restored" });
+    expect(await notes()).toEqual([]);
   });
 
   it("is not taken back when the control plane noted its end but the answer was lost", async () => {
@@ -151,6 +151,21 @@ describe("restoring a WABA's data", () => {
     expect(await restore()).toMatchObject({ erased: 0 });
     expect(await messageIds()).toEqual(["wamid.O"]);
     expect(armed).toEqual(["point"]);
+  });
+
+  it("settles once, and is not taken back, however long its end takes to be noted", async () => {
+    await data((i) => i.ingest([reply(PERSON, "wamid.P"), reply(OTHER, "wamid.O")]));
+    await savePoint();
+    await data((i) => i.eraseByPhone(PERSON));
+    const close = vi.spyOn(EccosControlPlane.prototype, "closeRestore").mockImplementation(() => {
+      throw new Error("the control plane is down");
+    });
+    await expect(restore()).rejects.toThrow("still under way");
+    close.mockRestore();
+    expect(await messageIds()).toEqual(["wamid.O"]);
+    expect(await outcome()).toEqual({ ok: true, erased: 1, scheduled: 0, broadcasts: 0 });
+    expect(armed).toEqual(["point"]);
+    expect(await notes()).toEqual([]);
   });
 
   it("brings lost messages back, and nobody erased since", async () => {
@@ -270,9 +285,10 @@ describe("restoring a WABA's data", () => {
     });
     await savePoint();
     const key = (id: string) => `waba/${TEST_WABA_ID}/media/${id}`;
-    for (const id of ["111", "222"]) {
+    // The third is being deleted: its row must outlive the restore, or its file would stay for ever.
+    for (const [id, state] of [["111", "stored"], ["222", "stored"], ["333", "erased"]] as const) {
       await env.MEDIA.put(key(id), "bytes");
-      await query(`INSERT INTO media (media_id, state, attempts, updated_at) VALUES ('${id}', 'stored', 0, 1)`);
+      await query(`INSERT INTO media (media_id, state, attempts, updated_at) VALUES ('${id}', '${state}', 0, 1)`);
     }
 
     await restore();
@@ -284,6 +300,7 @@ describe("restoring a WABA's data", () => {
     ]);
     expect(await data((i) => (i as unknown as { ctx: DurableObjectState }).ctx.storage.getAlarm())).toBeLessThanOrEqual(Date.now() + RESTORED_MEDIA_KEEP_MS);
     expect(await env.MEDIA.head(key("222"))).not.toBeNull();
+    expect(await env.MEDIA.head(key("333"))).toBeNull();
 
     await query("UPDATE media SET next_attempt_at = 1 WHERE state = 'erased'");
     await data((i) => alarmOf(i));
@@ -342,10 +359,33 @@ describe("restoring a WABA's data", () => {
     await data((i) => i.ingest([reply(OTHER, "wamid.O")]));
     await savePoint();
     await data((i) => i.ingest([reply(OTHER, "wamid.LATER")]));
-    const settle = vi.spyOn(EccosGateway.prototype as unknown as { settleRestore: () => Promise<never> }, "settleRestore").mockRejectedValue(new Error("out of time"));
+    // As a start that runs out of time: the object stops in the middle.
+    const settle = vi
+      .spyOn(EccosGateway.prototype as unknown as { conversationRetention: () => Promise<never> }, "conversationRetention")
+      .mockImplementation(function (this: unknown) {
+        (this as { ctx: DurableObjectState }).ctx.abort("out of time");
+        return new Promise<never>(() => {});
+      });
     await expect(restore()).rejects.toThrow("nothing changed: settle_failed");
-    expect(settle).toHaveBeenCalledTimes(MAX_RESTORE_STARTS);
+    expect(settle).toHaveBeenCalledTimes(MAX_RESTORE_TRIES);
+    // The simulator tells the first caller of the last stop.
+    await query("SELECT 1").catch(() => {});
     expect(await messageIds()).toEqual(["wamid.LATER", "wamid.O"]);
+  });
+
+  it("keeps the alarm of an object that cannot start while the control plane is down", async () => {
+    const alarm = () => data((i) => (i as unknown as { ctx: DurableObjectState }).ctx.storage.getAlarm());
+    await data((i) => {
+      const { ctx } = i as unknown as { ctx: DurableObjectState };
+      return ctx.storage.deleteAlarm();
+    });
+    const lookup = vi.spyOn(EccosControlPlane.prototype, "pendingRestore").mockImplementation(() => {
+      throw new Error("the control plane is down");
+    });
+    await data((i) => (i as unknown as { ctx: DurableObjectState }).ctx.abort("evicted")).catch(() => {});
+    expect(await webhook("wamid.DURING")).toBe(503);
+    lookup.mockRestore();
+    expect(await alarm()).toBeGreaterThan(Date.now());
   });
 
   it("keeps what outgrows a row", async () => {

@@ -141,11 +141,14 @@ import { SUBSCRIPTION_REQUIRED } from "./connect-policy";
 import { ACCOUNT_SUSPENDED } from "./account-suspension";
 import {
   keptState,
+  MAX_RESTORE_TRIES,
   type PendingRestore,
   putBack,
   restoreRefusal,
   type RestoreOutcome,
+  restoreProgress,
   restoreToken,
+  writeRestoreProgress,
   writeRestoreToken,
 } from "./waba-restore";
 import { WABA_SUSPENDED } from "./waba-suspension";
@@ -999,6 +1002,7 @@ export class EccosGateway extends DurableObject<Env> {
       this.adoptStorage(storage);
       this.sql.exec("DELETE FROM send_keys WHERE created_at < ?", Date.now() - SEND_KEY_TTL_MS);
       writeRestoreToken(this.sql, null);
+      writeRestoreProgress(this.sql, null);
       const kept = keptState(this.sql);
       writeRestoreToken(this.sql, token);
       await this.ctx.storage.sync();
@@ -1027,23 +1031,34 @@ export class EccosGateway extends DurableObject<Env> {
     }
     if (!restore.undoing) {
       const outcome = await this.settleRestore(restore);
-      if (outcome.ok) return controlPlane.closeRestore(wabaId, restore.token, outcome);
+      if (outcome.ok) {
+        await this.ctx.storage.setAlarm(Date.now());
+        await controlPlane.closeRestore(wabaId, restore.token, outcome);
+        writeRestoreProgress(this.sql, null);
+        return;
+      }
       await controlPlane.undoRestore(wabaId, restore.token, outcome.reason);
     }
     await this.armBookmark(restore.undo);
     await this.restart();
   }
 
-  /** What may not come back goes, and what was sent is not sent again. All or nothing. */
+  /** What may not come back goes, and what was sent is not sent again. All or nothing, and once. */
   private async settleRestore(restore: PendingRestore): Promise<RestoreOutcome> {
+    const { token } = restore;
+    const { tries, settled } = restoreProgress(this.sql, token);
+    if (settled) return settled;
     const refused = restoreRefusal(this.sql, restore);
     if (refused) return { ok: false, reason: refused };
+    if (tries >= MAX_RESTORE_TRIES) return { ok: false, reason: "settle_failed" };
+    writeRestoreProgress(this.sql, { token, tries: tries + 1, settled: null });
+    await this.ctx.storage.sync();
     try {
       const retention = await this.conversationRetention();
       if (typeof retention === "string") throw new Error("the retention window could not be read");
       const { contentDays, deliveryDays } = resolveRetentionDays(this.env);
       const now = Date.now();
-      const outcome = this.ctx.storage.transactionSync(() => {
+      return this.ctx.storage.transactionSync(() => {
         this.sql.exec("UPDATE scheduled_sends SET status = 'pending' WHERE status = 'sending'");
         const stopped = this.stopSends();
         discardNotices(this.sql);
@@ -1055,10 +1070,10 @@ export class EccosGateway extends DurableObject<Env> {
         if (retention.days !== null) this.pruneConversationsBefore(conversationCutoff(now, retention.days));
         // The alarm sweeps the rest at once, and deletes the files from R2.
         this.sql.exec("DELETE FROM config WHERE key = ?", LAST_SWEEP_KEY);
-        return { ok: true as const, erased: erased.length, ...stopped };
+        const outcome = { ok: true as const, erased: erased.length, ...stopped };
+        writeRestoreProgress(this.sql, { token, tries, settled: outcome });
+        return outcome;
       });
-      await this.ctx.storage.setAlarm(now);
-      return outcome;
     } catch (error) {
       this.logWarn("restore", "settle-failed", error);
       return { ok: false, reason: "settle_failed" };
@@ -1071,10 +1086,21 @@ export class EccosGateway extends DurableObject<Env> {
       try {
         return await getControlPlaneStub(this.env).pendingRestore(this.wabaIdForOps());
       } catch (error) {
-        if (attempt === 3) throw error;
+        if (attempt === 3) {
+          await this.keepAlarm();
+          throw error;
+        }
         await scheduler.wait(attempt * 100);
       }
     }
+  }
+
+  /** Cloudflare drops an alarm that fails for some two minutes, and a start refused fails the one that caused it: it goes on later. */
+  private async keepAlarm(): Promise<void> {
+    const at = await this.ctx.storage.getAlarm();
+    if (at !== null && at > Date.now()) return;
+    await this.ctx.storage.setAlarm(Date.now() + ROUTE_RETRY_MS);
+    await this.ctx.storage.sync();
   }
 
   // Cloudflare's recovery, which does not run locally: tests stand in for these three.

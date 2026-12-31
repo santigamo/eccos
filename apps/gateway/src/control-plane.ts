@@ -156,7 +156,7 @@ import {
 } from "./platform-notices";
 import { getGatewayStubForWaba } from "./gateway-stub";
 import { ACCOUNT_SUSPENDED, ACCOUNT_SUSPENDED_ERROR, SUSPENSION_COLUMNS, suspensionOf, validateSuspensionReason } from "./account-suspension";
-import { MAX_RESTORE_STARTS, type PendingRestore, RESTORE_PART_BYTES, type RestoreOutcome, WABA_RESTORES_SCHEMA } from "./waba-restore";
+import { type PendingRestore, RESTORE_PART_BYTES, type RestoreOutcome, WABA_RESTORES_SCHEMA } from "./waba-restore";
 import { WABA_SUSPENDED, WABA_SUSPENSIONS_SCHEMA, storeWabaSuspension, wabaSuspensionOf } from "./waba-suspension";
 import { BULK_PAUSE_COLUMNS, type BulkPauseLift, applyQualityPause, bulkPauseOf, isBulkPauseReason, liftPause, pauseFor368 } from "./bulk-pause";
 import {
@@ -2816,24 +2816,21 @@ export class EccosControlPlane extends DurableObject<Env> {
     });
   }
 
-  /** What the WABA's object asks each time it starts, which counts the start. */
+  /** What the WABA's object asks each time it starts. */
   pendingRestore(wabaId: string): PendingRestore | null {
     const row = this.sql
-      .exec(
-        "UPDATE waba_restores SET starts = starts + 1 WHERE waba_id = ? AND outcome IS NULL RETURNING token, account_id, undo, undoing, starts",
-        wabaId,
-      )
+      .exec("SELECT token, account_id, undo, undoing FROM waba_restores WHERE waba_id = ? AND outcome IS NULL", wabaId)
       .toArray()[0];
     if (!row) return null;
     const parts = this.sql.exec("SELECT chunk FROM waba_restore_parts WHERE waba_id = ? ORDER BY ordinal", wabaId).toArray();
     const decoder = new TextDecoder();
-    const kept = parts.map((part) => decoder.decode(part.chunk as ArrayBuffer, { stream: true })).join("");
+    const kept = parts.map((part) => decoder.decode(part.chunk as ArrayBuffer, { stream: true })).join("") + decoder.decode();
     return {
       token: row.token as string,
       accountId: row.account_id as string,
       undo: row.undo as string,
       kept: JSON.parse(kept) as PendingRestore["kept"],
-      undoing: (row.undoing as string | null) ?? (Number(row.starts) > MAX_RESTORE_STARTS ? "settle_failed" : null),
+      undoing: row.undoing as string | null,
     };
   }
 
